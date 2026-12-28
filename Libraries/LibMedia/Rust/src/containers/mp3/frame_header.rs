@@ -4,7 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::codec_id::CodecID;
+use crate::codec_parameters::ParsedCodec;
 use crate::codecs::bit_reader::BitReader;
+use crate::container_id::ContainerID;
+use crate::containers::audio_frames;
+use crate::containers::audio_frames::reader::read_exact;
+use crate::containers::mp3::stream_info::StreamInfo;
+use crate::decoder_error::DecoderErrorOr;
+use crate::media_stream::MediaStreamCursor;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -64,16 +72,24 @@ const SAMPLING_RATES: [[u16; 4]; 4] = [
 ];
 
 impl FrameHeader {
-    pub const SIZE: usize = 4;
     pub const CRC_SIZE: usize = 2;
     pub const SYNC_CODE_BIT_COUNT: u8 = 11;
     pub const SYNC_CODE: u16 = 0b111_1111_1111;
+}
 
-    pub const fn has_sync_code(value: u16) -> bool {
+impl audio_frames::FrameHeader for FrameHeader {
+    const DEMUXER_NAME: &'static str = "MP3 Demuxer";
+    const CONTAINER_ID: ContainerID = ContainerID::MPEGAudio;
+    const CODEC_ID: CodecID = CodecID::MP3;
+
+    const SIZE: usize = 4;
+    const BITRATE_SCAN_BYTE_COUNT: usize = 4096;
+
+    fn has_sync_code(value: u16) -> bool {
         (value >> (16 - Self::SYNC_CODE_BIT_COUNT)) == Self::SYNC_CODE
     }
 
-    pub fn parse(bytes: &[u8]) -> Option<FrameHeader> {
+    fn parse(bytes: &[u8]) -> Option<Self> {
         const SINGLE_CHANNEL_MODE: u8 = 0b11;
 
         let mut reader = BitReader::new(bytes);
@@ -143,6 +159,47 @@ impl FrameHeader {
             sample_count,
             frame_byte_size: slot_count.wrapping_add(u64::from(padding_bit)).wrapping_mul(slot_size) as u16,
         })
+    }
+
+    fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    fn channel_count(&self) -> u8 {
+        self.channel_count
+    }
+
+    fn sample_count(&self) -> u16 {
+        self.sample_count
+    }
+
+    fn frame_byte_size(&self) -> u16 {
+        self.frame_byte_size
+    }
+
+    fn describes_the_same_stream_as(&self, other: &Self) -> bool {
+        // Bitrate and padding differ from one frame to the next, and so does the mode extension of a joint
+        // stereo stream, but the rest of what a header describes holds for all the frames of a stream.
+        self.version == other.version
+            && self.layer == other.layer
+            && self.sample_rate == other.sample_rate
+            && self.channel_count == other.channel_count
+    }
+
+    fn read_stream_info<Cursor: MediaStreamCursor + ?Sized>(
+        &self,
+        cursor: &mut Cursor,
+        position: usize,
+    ) -> DecoderErrorOr<Option<StreamInfo>> {
+        let mut frame = vec![0u8; usize::from(self.frame_byte_size)];
+        if !read_exact(cursor, position, &mut frame)? {
+            return Ok(None);
+        }
+        Ok(StreamInfo::parse(&frame, self))
+    }
+
+    fn codec(&self) -> DecoderErrorOr<(ParsedCodec, Box<[u8]>)> {
+        Ok((ParsedCodec::new(CodecID::MP3), Box::default()))
     }
 }
 

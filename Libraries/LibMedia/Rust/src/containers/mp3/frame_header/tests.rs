@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::containers::audio_frames::FrameHeader as _;
 
 #[test]
 fn frame_header_describes_a_version_1_layer_iii_frame() {

@@ -67,7 +67,7 @@ fn stream_info_reads_the_info_tag_of_a_real_file() {
     assert_eq!(stream_info.encoder_delay, 576);
     assert_eq!(stream_info.encoder_padding, 1344);
 
-    assert_eq!(stream_info.total_sample_count(&header), Some(385920));
+    assert_eq!(stream_info.total_sample_count(header.sample_count), Some(385920));
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn stream_info_reads_a_xing_tag_without_a_seek_table() {
     assert_eq!(stream_info.byte_count, Some(250000));
     assert!(stream_info.seek_table.is_none());
     assert_eq!(stream_info.encoder_delay, 0);
-    assert_eq!(stream_info.total_sample_count(&header), Some(1152 * 1000));
+    assert_eq!(stream_info.total_sample_count(header.sample_count), Some(1152 * 1000));
 }
 
 #[test]

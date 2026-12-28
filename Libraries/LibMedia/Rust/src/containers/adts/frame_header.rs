@@ -4,7 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::codec_id::CodecID;
+use crate::codec_parameters::ParsedCodec;
+use crate::codecs::aac;
 use crate::codecs::bit_reader::BitReader;
+use crate::container_id::ContainerID;
+use crate::containers::audio_frames;
+use crate::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u8)]
@@ -50,27 +56,25 @@ const SAMPLING_RATES: [u32; 16] = [
 const CHANNEL_COUNTS: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 8];
 
 impl FrameHeader {
-    pub const SIZE: usize = 7;
     pub const CRC_SIZE: usize = 2;
     pub const SYNC_CODE_BIT_COUNT: u8 = 12;
     pub const SYNC_CODE: u16 = 0b1111_1111_1111;
     pub const SAMPLES_PER_BLOCK: u16 = 1024;
+}
 
-    // A frame carrying more than one block also carries the position of each one, so the frames a
-    // reader can walk are the ones it can find the audio in.
-    pub const fn payload_offset(&self) -> usize {
-        if self.has_crc {
-            Self::SIZE + Self::CRC_SIZE
-        } else {
-            Self::SIZE
-        }
-    }
+impl audio_frames::FrameHeader for FrameHeader {
+    const DEMUXER_NAME: &'static str = "ADTS Demuxer";
+    const CONTAINER_ID: ContainerID = ContainerID::AAC;
+    const CODEC_ID: CodecID = CodecID::AAC;
 
-    pub const fn has_sync_code(value: u16) -> bool {
+    const SIZE: usize = 7;
+    const BITRATE_SCAN_BYTE_COUNT: usize = 32 * 1024;
+
+    fn has_sync_code(value: u16) -> bool {
         (value >> (16 - Self::SYNC_CODE_BIT_COUNT)) == Self::SYNC_CODE
     }
 
-    pub fn parse(bytes: &[u8]) -> Option<FrameHeader> {
+    fn parse(bytes: &[u8]) -> Option<Self> {
         let mut reader = BitReader::new(bytes);
         if reader.read_bits::<u16>(usize::from(Self::SYNC_CODE_BIT_COUNT)) != Self::SYNC_CODE {
             return None;
@@ -118,16 +122,7 @@ impl FrameHeader {
             return None;
         }
 
-        let header_byte_size = if protection_absent {
-            Self::SIZE
-        } else {
-            Self::SIZE + Self::CRC_SIZE
-        };
-        if usize::from(frame_byte_size) <= header_byte_size {
-            return None;
-        }
-
-        Some(FrameHeader {
+        let header = FrameHeader {
             version,
             audio_object_type: profile.wrapping_add(1),
             has_crc: !protection_absent,
@@ -136,7 +131,70 @@ impl FrameHeader {
             block_count,
             sample_count: Self::SAMPLES_PER_BLOCK.wrapping_mul(u16::from(block_count)),
             frame_byte_size,
-        })
+        };
+        if usize::from(frame_byte_size) <= header.payload_offset() {
+            return None;
+        }
+        Some(header)
+    }
+
+    fn sample_rate(&self) -> u32 {
+        self.sample_rate
+    }
+
+    fn channel_count(&self) -> u8 {
+        self.channel_count
+    }
+
+    fn sample_count(&self) -> u16 {
+        self.sample_count
+    }
+
+    fn frame_byte_size(&self) -> u16 {
+        self.frame_byte_size
+    }
+
+    fn describes_the_same_stream_as(&self, other: &Self) -> bool {
+        // The length of a frame differs from one to the next, and so does the count of blocks within it,
+        // but the rest of what a header describes holds for all the frames of a stream.
+        self.version == other.version
+            && self.audio_object_type == other.audio_object_type
+            && self.sample_rate == other.sample_rate
+            && self.channel_count == other.channel_count
+    }
+
+    // A decoder is configured from the configuration record the header implies, so it is handed the same
+    // access units that a stream carrying that record in its container would hand it.
+    // A frame carrying more than one block also carries the position of each one, so the frames a
+    // reader can walk are the ones it can find the audio in.
+    fn payload_offset(&self) -> usize {
+        if self.has_crc {
+            Self::SIZE + Self::CRC_SIZE
+        } else {
+            Self::SIZE
+        }
+    }
+
+    // ADTS frames a stream without describing the codec that decodes it, so the description is the one its
+    // headers imply.
+    fn codec(&self) -> DecoderErrorOr<(ParsedCodec, Box<[u8]>)> {
+        // A stream carrying High Efficiency AAC names the sample rate of its core and leaves the rest to
+        // be found in the audio itself, so the record says what the headers say and no more.
+        let configuration = aac::create_configuration_record(
+            u32::from(self.audio_object_type),
+            self.sample_rate,
+            self.channel_count,
+            None,
+            &aac::GeneralAudioSpecificConfig::default(),
+        )?;
+        let parameters = aac::parse_configuration_record(&configuration, aac::MPEG4_AUDIO_OBJECT_TYPE_INDICATION);
+        let Some(parameters) = parameters else {
+            return Err(DecoderError::with_description(
+                DecoderErrorCategory::Corrupted,
+                "ADTS frames describe an unusable AAC configuration",
+            ));
+        };
+        Ok((ParsedCodec::from_aac(parameters), configuration))
     }
 }
 

@@ -6,10 +6,10 @@
 
 use crate::codec_id::CodecID;
 use crate::codec_parameters::ParsedCodec;
-use crate::codecs::aac;
 use crate::coded_frame::CodedFrame;
 use crate::container_id::{ContainerID, ContainerMediaType, ContainerMimeType};
-use crate::containers::adts::reader::{FrameIterator, Reader, Resynchronize};
+use crate::containers::audio_frames::FrameHeader;
+use crate::containers::audio_frames::reader::{FrameIterator, Reader, Resynchronize};
 use crate::containers::frame_scan_timeline::{
     self, DurationSource, FrameScanTimeline, SampleDuration, absorb_data_errors, duration_from_ticks,
     frame_duration_in_ticks,
@@ -31,18 +31,19 @@ use ak::time::Duration;
 use libaudio_rust::channel_map::{Channel, ChannelMap};
 use libaudio_rust::sample_specification::SampleSpecification;
 use libcore_rust::event_loop_handle::EventLoopHandle;
+use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-struct FrameScanSource;
+struct FrameScanSource<Header>(PhantomData<Header>);
 
-impl frame_scan_timeline::FrameScanSource for FrameScanSource {
+impl<Header: FrameHeader> frame_scan_timeline::FrameScanSource for FrameScanSource<Header> {
     fn next_frame(
         &self,
         cursor: &mut dyn MediaStreamCursor,
         position: usize,
     ) -> DecoderErrorOr<Option<frame_scan_timeline::Frame>> {
-        let mut iterator = FrameIterator::new(cursor, position, Resynchronize::Yes);
+        let mut iterator = FrameIterator::<Header, _>::new(cursor, position, Resynchronize::Yes);
         let frame = absorb_data_errors(iterator.next())?;
         let Some(frame) = frame else {
             return Ok(None);
@@ -50,10 +51,10 @@ impl frame_scan_timeline::FrameScanSource for FrameScanSource {
 
         Ok(Some(frame_scan_timeline::Frame {
             position: frame.position,
-            byte_size: usize::from(frame.header.frame_byte_size),
+            byte_size: usize::from(frame.header.frame_byte_size()),
             duration: SampleDuration {
-                sample_count: u32::from(frame.header.sample_count),
-                sample_rate: frame.header.sample_rate,
+                sample_count: u32::from(frame.header.sample_count()),
+                sample_rate: frame.header.sample_rate(),
             },
         }))
     }
@@ -64,7 +65,11 @@ impl frame_scan_timeline::FrameScanSource for FrameScanSource {
         start_byte: usize,
         upper_bound: usize,
     ) -> DecoderErrorOr<Option<usize>> {
-        absorb_data_errors(Reader::find_frame_boundary_at_or_after(cursor, start_byte, upper_bound))
+        absorb_data_errors(Reader::<Header>::find_frame_boundary_at_or_after(
+            cursor,
+            start_byte,
+            upper_bound,
+        ))
     }
 
     fn find_boundary_at_or_before(
@@ -74,7 +79,7 @@ impl frame_scan_timeline::FrameScanSource for FrameScanSource {
         lower_bound: usize,
         upper_bound: usize,
     ) -> DecoderErrorOr<Option<usize>> {
-        absorb_data_errors(Reader::find_frame_boundary_at_or_before(
+        absorb_data_errors(Reader::<Header>::find_frame_boundary_at_or_before(
             cursor,
             target_byte,
             lower_bound,
@@ -116,9 +121,7 @@ fn channel_map_from_channel_count(channel_count: u8) -> ChannelMap {
     }
 }
 
-fn create_track(reader: &Reader, codec_configuration: &[u8]) -> DecoderErrorOr<Track> {
-    let header = reader.frame_header();
-
+fn create_track<Header: FrameHeader>(header: &Header, codec: ParsedCodec) -> Track {
     let mut track = Track::new(
         TrackType::Audio,
         0,
@@ -128,30 +131,18 @@ fn create_track(reader: &Reader, codec_configuration: &[u8]) -> DecoderErrorOr<T
     );
     track.set_audio_data(AudioData {
         sample_specification: SampleSpecification::new(
-            header.sample_rate,
-            channel_map_from_channel_count(header.channel_count),
+            header.sample_rate(),
+            channel_map_from_channel_count(header.channel_count()),
         ),
     });
-
-    let parameters = aac::parse_configuration_record(codec_configuration, aac::MPEG4_AUDIO_OBJECT_TYPE_INDICATION);
-    let Some(parameters) = parameters else {
-        return Err(DecoderError::with_description(
-            DecoderErrorCategory::Corrupted,
-            "ADTS frames describe an unusable AAC configuration",
-        ));
-    };
-    track.set_parsed_codec(ParsedCodec::from_aac(parameters));
-
-    Ok(track)
+    track.set_parsed_codec(codec);
+    track
 }
 
-pub struct ADTSDemuxer {
+pub struct AudioFrameDemuxer<Header> {
     stream: Arc<dyn MediaStream>,
-    reader: Reader,
+    reader: Reader<Header>,
     track: Track,
-
-    // ADTS frames a stream without describing the codec that decodes it, so the description is the
-    // one its headers imply.
     codec_configuration: Arc<[u8]>,
 
     buffered_scan_thread: Option<Arc<DemuxerScanThread>>,
@@ -162,51 +153,50 @@ pub struct ADTSDemuxer {
     track_context_was_created: AtomicBool,
 }
 
-impl ADTSDemuxer {
+impl<Header: FrameHeader> AudioFrameDemuxer<Header> {
     pub fn supports_container_mime_type(mime_type: ContainerMimeType) -> bool {
-        mime_type.container_id == ContainerID::AAC && mime_type.media_type == ContainerMediaType::Audio
+        mime_type.container_id == Header::CONTAINER_ID && mime_type.media_type == ContainerMediaType::Audio
     }
 
     pub fn supports_codec_in_container(container_id: ContainerID, codec_id: CodecID) -> bool {
-        container_id == ContainerID::AAC && codec_id == CodecID::AAC
+        container_id == Header::CONTAINER_ID && codec_id == Header::CODEC_ID
     }
 
     pub fn from_stream(stream: &Arc<dyn MediaStream>) -> DecoderErrorOr<Arc<dyn Demuxer>> {
-        let reader = Reader::from_stream(&mut *stream.create_cursor())?;
+        let reader = Reader::<Header>::from_stream(&mut *stream.create_cursor())?;
         let Some(reader) = reader else {
             return Err(DecoderError::with_description(
                 DecoderErrorCategory::UnrecognizedFormat,
-                "Found no ADTS frames in the stream",
+                "Found no audio frames in the stream",
             ));
         };
 
-        let header = reader.frame_header();
-
-        // A stream carrying High Efficiency AAC names the sample rate of its core and leaves the rest to
-        // be found in the audio itself, so the record says what the headers say and no more.
-        let codec_configuration = aac::create_configuration_record(
-            u32::from(header.audio_object_type),
-            header.sample_rate,
-            header.channel_count,
-            None,
-            &aac::GeneralAudioSpecificConfig::default(),
-        )?;
-        let track = create_track(&reader, &codec_configuration)?;
-
-        let mut demuxer = ADTSDemuxer::new(stream, reader, track, codec_configuration);
+        let (codec, codec_configuration) = reader.frame_header().codec()?;
+        let track = create_track(reader.frame_header(), codec);
+        let mut demuxer = Self::new(stream, reader, track, codec_configuration);
         demuxer.start_buffered_scan_thread()?;
         Ok(Arc::new(demuxer))
     }
 
-    fn new(stream: &Arc<dyn MediaStream>, reader: Reader, track: Track, codec_configuration: Box<[u8]>) -> Self {
+    fn new(
+        stream: &Arc<dyn MediaStream>,
+        reader: Reader<Header>,
+        track: Track,
+        codec_configuration: Box<[u8]>,
+    ) -> Self {
         let mut seek_scanning_cursor = stream.create_cursor();
         seek_scanning_cursor.set_is_blocking(false);
+        let duration_source = if reader.duration_is_estimated() {
+            DurationSource::Estimated
+        } else {
+            DurationSource::Declared
+        };
         let timeline = Arc::new(FrameScanTimeline::new(
-            Box::new(FrameScanSource),
-            reader.first_frame_position(),
+            Box::new(FrameScanSource::<Header>(PhantomData)),
+            reader.first_audio_frame_position(),
             reader.duration(),
-            DurationSource::Estimated,
-            None,
+            duration_source,
+            reader.declared_audio_byte_count(),
         ));
         Self {
             stream: stream.clone(),
@@ -254,15 +244,15 @@ impl ADTSDemuxer {
     }
 
     fn reported_duration(&self) -> Duration {
-        // Like the timeline's, the estimated duration is unbounded until the size of the stream is known.
-        if self.stream.expected_size().is_none() {
+        // Like the timeline's, an estimated duration is unbounded until the size of the stream is known.
+        if self.reader.duration_is_estimated() && self.stream.expected_size().is_none() {
             return Duration::max();
         }
         self.reader.duration()
     }
 }
 
-impl Drop for ADTSDemuxer {
+impl<Header> Drop for AudioFrameDemuxer<Header> {
     fn drop(&mut self) {
         if let Some(buffered_scan_thread) = &self.buffered_scan_thread {
             buffered_scan_thread.shutdown();
@@ -270,7 +260,7 @@ impl Drop for ADTSDemuxer {
     }
 }
 
-impl Demuxer for ADTSDemuxer {
+impl<Header: FrameHeader> Demuxer for AudioFrameDemuxer<Header> {
     fn create_context_for_track(&self, track: &Track) -> DecoderErrorOr<Box<dyn DemuxerTrackReader>> {
         assert!(*track == self.track);
 
@@ -281,13 +271,13 @@ impl Demuxer for ADTSDemuxer {
         let control = Arc::new(CursorTrackControl {
             cursor_control: cursor.control(),
         });
-        Ok(Box::new(TrackContext {
+        Ok(Box::new(TrackContext::<Header> {
             stream: self.stream.clone(),
-            timeline: self.timeline.clone(),
             codec_configuration: self.codec_configuration.clone(),
+            timeline: self.timeline.clone(),
             seek_scanning_cursor: self.seek_scanning_cursor.clone(),
             status: TrackStatus {
-                iterator: FrameIterator::new(cursor, self.reader.first_frame_position(), Resynchronize::Yes),
+                iterator: FrameIterator::new(cursor, self.reader.first_audio_frame_position(), Resynchronize::Yes),
                 read_start_timestamp: Duration::zero(),
                 ticks_read_since_start: 0,
                 needs_codec_configuration: true,
@@ -312,7 +302,7 @@ impl Demuxer for ADTSDemuxer {
     }
 
     fn name(&self) -> String {
-        "ADTS Demuxer".into()
+        Header::DEMUXER_NAME.into()
     }
 
     fn select_fast_seek_target_for_track(&self, _track: &Track, target: Duration, _: SeekMode) -> Duration {
@@ -343,23 +333,23 @@ impl Demuxer for ADTSDemuxer {
     }
 }
 
-struct TrackStatus {
-    iterator: FrameIterator<Box<dyn MediaStreamCursor>>,
+struct TrackStatus<Header> {
+    iterator: FrameIterator<Header, Box<dyn MediaStreamCursor>>,
     read_start_timestamp: Duration,
     ticks_read_since_start: u64,
     needs_codec_configuration: bool,
 }
 
-struct TrackContext {
+struct TrackContext<Header> {
     stream: Arc<dyn MediaStream>,
-    timeline: Arc<FrameScanTimeline>,
     codec_configuration: Arc<[u8]>,
+    timeline: Arc<FrameScanTimeline>,
     seek_scanning_cursor: Arc<Mutex<Box<dyn MediaStreamCursor>>>,
-    status: TrackStatus,
+    status: TrackStatus<Header>,
     control: Arc<CursorTrackControl>,
 }
 
-impl DemuxerTrackReader for TrackContext {
+impl<Header: FrameHeader> DemuxerTrackReader for TrackContext<Header> {
     fn get_next_sample_for_track(&mut self) -> DecoderErrorOr<CodedFrame> {
         let status = &mut self.status;
 
@@ -372,15 +362,17 @@ impl DemuxerTrackReader for TrackContext {
         };
 
         let sample_duration = SampleDuration {
-            sample_count: u32::from(frame.header.sample_count),
-            sample_rate: frame.header.sample_rate,
+            sample_count: u32::from(frame.header.sample_count()),
+            sample_rate: frame.header.sample_rate(),
         };
-        let duration = Duration::from_time_units(i64::from(frame.header.sample_count), 1, frame.header.sample_rate);
+        let duration = Duration::from_time_units(i64::from(frame.header.sample_count()), 1, frame.header.sample_rate());
         let timestamp = status.read_start_timestamp + duration_from_ticks(status.ticks_read_since_start);
         status.ticks_read_since_start = status
             .ticks_read_since_start
             .saturating_add(frame_duration_in_ticks(&sample_duration));
 
+        // Even a decoder that needs no configuration needs one frame to be marked as the start of a decode
+        // sequence.
         let mut codec_configuration = None;
         if status.needs_codec_configuration {
             status.needs_codec_configuration = false;
@@ -389,7 +381,7 @@ impl DemuxerTrackReader for TrackContext {
 
         // Every frame can begin decoding, so every frame is a keyframe to seek to.
         Ok(CodedFrame::new(
-            CodecID::AAC,
+            Header::CODEC_ID,
             timestamp,
             timestamp,
             duration,

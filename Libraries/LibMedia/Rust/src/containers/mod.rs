@@ -5,6 +5,7 @@
  */
 
 pub mod adts;
+pub mod audio_frames;
 pub mod cached_byte_ranges;
 pub mod flac;
 pub mod frame_scan_timeline;
