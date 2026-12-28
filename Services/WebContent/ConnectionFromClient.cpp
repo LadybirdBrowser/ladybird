@@ -1467,9 +1467,7 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
             Web::Layout::ForcedReadScope read { *doc };
             if (doc->layout_node(read)) {
                 VERIFY(doc->has_committed_viewport_box());
-                StringBuilder builder;
-                Web::Painting::dump_stacking_context_tree(read, builder, *doc);
-                dbgln("{}", builder.string_view());
+                dbgln("{}", Web::Painting::dump_stacking_context_tree(read, *doc));
             }
         }
         return;
@@ -3057,7 +3055,7 @@ static void append_stacking_context_tree(Web::Page& page, StringBuilder& builder
         return;
     }
 
-    Web::Painting::dump_stacking_context_tree(read, builder, *document);
+    builder.append(Web::Painting::dump_stacking_context_tree(read, *document).to_utf8());
 }
 
 static void append_display_list(Web::Page& page, StringBuilder& builder)

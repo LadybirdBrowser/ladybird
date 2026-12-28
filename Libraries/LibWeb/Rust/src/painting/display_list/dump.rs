@@ -67,9 +67,7 @@ pub struct FfiDisplayListDumpOptions {
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiPaintingDumpCallbacks {
-    context: *mut c_void,
-    append_text: extern "C" fn(context: *mut c_void, bytes: *const u8, byte_count: usize),
-    gain_map_size: extern "C" fn(context: *mut c_void, image_frame: *const c_void, size: &mut IntSize),
+    gain_map_size: extern "C" fn(image_frame: *const c_void, size: &mut IntSize),
 }
 
 impl FfiPaintingDumpCallbacks {
@@ -78,13 +76,8 @@ impl FfiPaintingDumpCallbacks {
             return None;
         };
         let mut size = IntSize::default();
-        (self.gain_map_size)(self.context, frame.as_raw(), &mut size);
+        (self.gain_map_size)(frame.as_raw(), &mut size);
         (!size.is_empty()).then_some(size)
-    }
-
-    fn append_text(&self, _: &MainThread, text: &str) {
-        // The C++ sink copies the completed dump synchronously.
-        (self.append_text)(self.context, text.as_ptr(), text.len());
     }
 }
 
@@ -261,15 +254,12 @@ pub unsafe extern "C" fn painting_describe_owners_of_visual_context_nodes(
     visual_context_tree.structural_epoch
 }
 
+/// The dump of the display list that `host`'s document recorded last, with the nodes it names of the document's visual
+/// context tree, prepared up to date, as the raw word of a string that the caller takes.
+///
 /// # Safety
 ///
-/// Dumps `display_list` with the nodes it names of the visual context tree of `host`'s document, prepared up to date.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread; `display_list` is the storage handle of the display
-/// list, and it and every storage handle `callbacks` returns must remain live for this call. `document` must be the
-/// live document of `host`.
+/// `host` must be a live document host, on its document's thread, and `document` its live document.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn painting_dump(
     document: &crate::dom::node::NodeCell,
@@ -279,7 +269,7 @@ pub unsafe extern "C" fn painting_dump(
     device_viewport_rect: IntRect,
     options: FfiDisplayListDumpOptions,
     callbacks: FfiPaintingDumpCallbacks,
-) {
+) -> usize {
     let (mut main_thread, host) = host.enter();
     let options = if options.jsonl {
         FfiDisplayListDumpOptions {
@@ -446,7 +436,7 @@ pub unsafe extern "C" fn painting_dump(
         layer_label_of_current_top_level_record: String::new(),
     };
     records.dump_top_level_commands_with_their_layers(&display_list, &planned_layers);
-    callbacks.append_text(&main_thread, &output);
+    ak::Utf16String::from_utf8(&output).into_raw()
 }
 
 fn push_indent(output: &mut String, indent: usize) {

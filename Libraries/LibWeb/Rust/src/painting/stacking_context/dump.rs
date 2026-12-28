@@ -15,27 +15,7 @@ use crate::painting::paintable_geometry;
 use crate::painting::style_queries;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
-use std::ffi::c_void;
 use std::fmt::Write;
-
-/// What a stacking context dump asks the document. The fields are private: the callbacks are
-/// reached only through the methods below, which take the main thread token.
-///
-/// NB: The callbacks are typed as safe functions because the table only comes from the host through an export
-///     whose safety contract keeps them callable, and the private fields let nothing else call them.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiStackingContextDumpCallbacks {
-    context: *mut c_void,
-    append_text: extern "C" fn(context: *mut c_void, bytes: *const u8, byte_count: usize),
-}
-
-impl FfiStackingContextDumpCallbacks {
-    fn append_text(&self, _: &MainThread, text: &str) {
-        // The C++ sink copies the completed dump synchronously.
-        (self.append_text)(self.context, text.as_ptr(), text.len());
-    }
-}
 
 /// The stacking contexts below the viewport of `host`'s document `document`, or nothing where it has none.
 pub(crate) fn dump_stacking_context_tree(
@@ -70,20 +50,17 @@ pub(crate) fn dump_stacking_context_tree(
     output
 }
 
-/// # Safety
-///
-/// `append_text` copies the completed dump synchronously.
+/// The dump of [`dump_stacking_context_tree`], as the raw word of a string that the caller takes.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_dump_stacking_context_tree(
+pub extern "C" fn render_state_dump_stacking_context_tree(
     document: &crate::dom::node::NodeCell,
     host: EntryHost<'_>,
     read: &BegunRead,
-    callbacks: FfiStackingContextDumpCallbacks,
-) {
+) -> usize {
     let (mut main_thread, host) = host.enter();
     let document = NodeRef::from_cell(document, &main_thread);
     let output = dump_stacking_context_tree(&mut main_thread, document, host, read);
-    callbacks.append_text(&main_thread, &output);
+    ak::Utf16String::from_utf8(&output).into_raw()
 }
 
 /// One line of a stacking context dump: how deep the context is, and what its row says of it, or none for a row that
