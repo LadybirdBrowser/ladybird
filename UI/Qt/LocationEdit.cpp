@@ -109,15 +109,9 @@ private:
         QRectF pill(1, (height() - 18) / 2.0, width() - 2, 18);
         QPainterPath shape;
         shape.addRoundedRect(pill, 9, 9);
-        if (!pressed && !contrast) {
-            painter.fillPath(shape.translated(0, 0.5), QColor(0, 0, 0, dark ? 84 : 33));
-            painter.fillPath(shape, fill);
-            painter.fillPath(shape.subtracted(shape.translated(0, 1)), QColor(255, 255, 255, dark ? 33 : 255));
-        } else {
-            painter.fillPath(shape, fill);
-            if (contrast)
-                painter.strokePath(shape, QPen(ink, 1));
-        }
+        painter.fillPath(shape, fill);
+        if (contrast)
+            painter.strokePath(shape, QPen(ink, 1));
         if (hasFocus())
             painter.strokePath(shape, QPen(Theme::focus_edge(), 2));
         painter.setPen(ink);

@@ -427,55 +427,6 @@ static QPainterPath horizontal_selected_tab_path(QRectF const& body)
     return path;
 }
 
-static void paint_tab_highlight(QPainter& painter, QRectF const& body, qreal radius, bool dark)
-{
-    // The silver edge and the shading under it fade to nothing before the corners.
-    auto edge = body.adjusted(radius, 0, -radius, 0);
-    if (edge.isEmpty())
-        return;
-    QLinearGradient fade(edge.topLeft(), edge.topRight());
-    auto paint_row = [&](int row, QColor color) {
-        // The rows don't overlap, so applying the highlight opacity here avoids an intermediate layer.
-        color.setAlphaF(color.alphaF() * 0.5);
-        fade.setColorAt(0.5, color);
-        color.setAlpha(0);
-        fade.setColorAt(0, color);
-        fade.setColorAt(1, color);
-        painter.fillRect(QRectF(edge.left(), edge.top() + row, edge.width(), 1), fade);
-    };
-    paint_row(0, dark ? QColor(252, 253, 255, 133) : QColor(148, 155, 169, 128));
-    for (int row = 1; row < 6; ++row) {
-        auto shade = dark ? QColor(242, 244, 255) : QColor(226, 228, 234);
-        shade.setAlphaF((dark ? 0.07 : 0.44) * (6 - row) / 5);
-        paint_row(row, shade);
-    }
-}
-
-static void paint_selected_horizontal_tab(QPainter& painter, QPalette const& palette, QRectF const& body, QPainterPath const& path, bool dragging)
-{
-    auto const& chrome = Theme::chrome(palette);
-    if (Theme::has_increased_contrast()) {
-        painter.fillPath(path, chrome.toolbar);
-        painter.strokePath(path.translated(0, -0.5), QPen(chrome.divider, 1));
-        return;
-    }
-
-    auto dark = Theme::is_dark(palette);
-    if (!dragging) {
-        // Approximate a 3 px blur with concentric strokes. Only the outside half shows beyond the opaque tab.
-        auto shadow = dark ? QColor(0, 0, 0) : QColor(21, 23, 40);
-        auto outline = path.translated(0, 1);
-        constexpr Array<double, 4> weights { 0.25, 0.16, 0.07, 0.02 };
-        for (size_t i = 0; i < weights.size(); ++i) {
-            shadow.setAlphaF((dark ? 0.53 : 0.17) * weights[i]);
-            painter.strokePath(outline, QPen(shadow, 2 * i + 1));
-        }
-    }
-    painter.fillPath(path, ChromeStyle::horizontal_toolbar_top(palette));
-
-    paint_tab_highlight(painter, body, HORIZONTAL_SELECTED_TAB_RADIUS, dark);
-}
-
 // The hovered horizontal tab's outline: the selected tab's body, with its rounded top corners but without its feet.
 static QPainterPath horizontal_hovered_tab_path(QRectF const& body)
 {
@@ -618,30 +569,6 @@ static QColor vertical_tab_hover_surface(QPalette const& palette, qreal hover_pr
 static QColor horizontal_tab_separator(QPalette const& palette)
 {
     return Theme::chrome(palette).separator;
-}
-
-static void paint_selected_vertical_tab(QPainter& painter, QPalette const& palette, QRectF const& shape_rect, qreal radius)
-{
-    auto const& chrome = Theme::chrome(palette);
-    QPainterPath shape;
-    shape.addRoundedRect(shape_rect, radius, radius);
-    if (Theme::has_increased_contrast()) {
-        painter.fillPath(shape, chrome.sidebar_active_tab);
-        painter.strokePath(shape, QPen(chrome.divider, 1));
-        return;
-    }
-
-    auto dark = Theme::is_dark(palette);
-    auto shadow = dark ? QColor(0, 0, 0) : QColor(23, 23, 38);
-    auto outline = shape.translated(0, 1);
-    // Combine the short shadow and the wider, fainter one in concentric strokes.
-    constexpr Array<double, 5> weights { 0.31, 0.135, 0.04, 0.012, 0.003 };
-    for (size_t i = 0; i < weights.size(); ++i) {
-        shadow.setAlphaF((dark ? 0.60 : 0.22) * weights[i]);
-        painter.strokePath(outline, QPen(shadow, 2 * i + 1));
-    }
-    painter.fillPath(shape, chrome.sidebar_active_tab);
-    paint_tab_highlight(painter, shape_rect, radius, dark);
 }
 
 static QRectF collapsed_vertical_tab_shape_rect(QRectF const& rect)
@@ -1503,11 +1430,9 @@ void TabBar::paintEvent(QPaintEvent*)
         if (selection > 0.0) {
             painter.save();
             painter.setOpacity(selection);
-            if (is_vertical) {
-                paint_selected_vertical_tab(painter, Theme::chrome_palette(*this), shape_rect, vertical_tab_radius);
-            } else {
-                paint_selected_horizontal_tab(painter, Theme::chrome_palette(*this), horizontal_body_rect, tab_path, m_rendering_drag_image);
-            }
+            painter.fillPath(tab_path, is_vertical ? chrome.sidebar_active_tab : chrome.toolbar);
+            if (Theme::has_increased_contrast())
+                painter.strokePath(is_vertical ? tab_path : tab_path.translated(0, -0.5), QPen(chrome.divider, 1));
             painter.restore();
         }
 
@@ -2536,9 +2461,7 @@ QPixmap TabBar::render_tab_drag_pixmap(int index)
         shape.addRoundedRect(QRectF(QPointF(), tab_rect.size()), radius, radius);
         painter.setClipPath(shape);
         painter.fillPath(shape, Theme::chrome(*this).toolbar);
-        m_rendering_drag_image = true;
         render(&painter, QPoint(), QRegion(tab_rect), QWidget::DrawChildren);
-        m_rendering_drag_image = false;
         painter.setClipping(false);
         painter.setPen(QPen(dark ? QColor(255, 255, 255, 26) : QColor(0, 0, 0, 36), 1));
         painter.setBrush(Qt::NoBrush);
@@ -5565,11 +5488,10 @@ int TabWidget::sidebar_header_height() const
 }
 
 // The opaque surfaces that cover the page during the animation start at the top of the header.
-// Use the entire header's gradient even when a surface covers only part of its first row.
 void TabWidget::update_sidebar_header_background(QWidget& widget) const
 {
     auto palette = widget.palette();
-    palette.setBrush(QPalette::Window, ChromeStyle::sidebar_header_gradient(Theme::chrome_palette(*this), 0, sidebar_header_height()));
+    palette.setColor(QPalette::Window, Theme::chrome(*this).toolbar);
     widget.setPalette(palette);
 }
 
@@ -5592,7 +5514,7 @@ void TabWidget::paint_vertical_tabs_column()
         auto header_height = sidebar_header_height();
         if (!toolbar_is_in_sidebar())
             divider_top = header_height;
-        painter.fillRect(QRect(0, 0, column_rect.width(), header_height), ChromeStyle::sidebar_header_gradient(Theme::chrome_palette(*this), 0, header_height));
+        painter.fillRect(QRect(0, 0, column_rect.width(), header_height), chrome.toolbar);
         painter.fillRect(QRect(0, header_height, column_rect.width(), 1), chrome.divider);
     }
     painter.fillRect(QRect(page_edge_x, divider_top, 1, column_rect.height() - divider_top), chrome.divider);

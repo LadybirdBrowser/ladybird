@@ -53,6 +53,6 @@ TEST_CASE(popover_fields_and_buttons_in_dark_mode)
         image.fill(Ladybird::Theme::panel().surface);
         button->render(&image, {}, {}, {});
         if (!Ladybird::Theme::has_increased_contrast())
-            EXPECT(image.pixelColor(12, 0).lightness() > image.pixelColor(12, 5).lightness());
+            EXPECT_EQ(image.pixelColor(12, 0), image.pixelColor(12, 5));
     }
 }
