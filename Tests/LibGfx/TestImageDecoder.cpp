@@ -1502,11 +1502,37 @@ TEST_CASE(test_jxl_modular_simple_tree_upsample2_10bits)
     auto frame = TRY_OR_FAIL(decoder->frame(0));
 }
 
+TEST_CASE(test_jxl_animated)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jxl/three-frames.jxl"sv)));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    EXPECT_EQ(decoder->size(), Gfx::IntSize(8, 8));
+    EXPECT_EQ(decoder->frame_count(), 3u);
+    EXPECT(decoder->is_animated());
+
+    Array<Gfx::Color, 3> colors { Gfx::Color::NamedColor::Red, Gfx::Color(0, 255, 0), Gfx::Color::NamedColor::Blue };
+    for (size_t index : { 0, 1, 2, 2, 0, 2, 1 }) {
+        auto frame = TRY_OR_FAIL(decoder->frame(index));
+        EXPECT_EQ(frame.duration, 100);
+        EXPECT_EQ(frame.image->size(), Gfx::IntSize(8, 8));
+        EXPECT_EQ(frame.image->get_pixel(0, 0), colors[index]);
+        EXPECT_EQ(frame.image->get_pixel(7, 7), colors[index]);
+    }
+}
+
+TEST_CASE(test_jxl_animated_truncated)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jxl/three-frames.jxl"sv)));
+    auto truncated_file = file->bytes().slice(0, file->bytes().size() - 1);
+    EXPECT(Gfx::ImageDecoder::create(truncated_file).is_error());
+}
+
 TEST_CASE(test_jxl_truncated)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jxl/modular_simple_tree_upsample2_10bits_rct.jxl"sv)));
     auto truncated_file = file->bytes().slice(0, file->bytes().size() - 1);
-    EXPECT(Gfx::ImageDecoder::create(truncated_file).is_error());
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(truncated_file));
+    EXPECT(decoder->frame(0).is_error());
 }
 
 TEST_CASE(test_avif_simple_lossy)

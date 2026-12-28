@@ -41,13 +41,6 @@ impl GainMap {
     }
 }
 
-/// A frame of an animation that is decoded as a whole.
-pub struct AnimationFrame {
-    pub bitmap: Bitmap,
-    /// In milliseconds.
-    pub duration: u32,
-}
-
 /// The decoder of an open image file.
 pub trait ImageDecoder: Send {
     /// Decodes a frame that the image has at 1/reduction_denominator of its size. The denominator is 1 unless the image can
