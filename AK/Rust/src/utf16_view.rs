@@ -336,26 +336,111 @@ impl<'a> Utf16View<'a> {
     }
 }
 
-/// Hashes the code units of a string. Equal strings can have different storage, so this feeds the hasher the same
-/// UTF-16 code units in the same groups regardless of the width of the storage.
-pub fn hash_code_units<T: Copy + Into<u16>, H: Hasher>(units: &[T], state: &mut H) {
-    let (chunks, rest) = units.as_chunks::<8>();
-    // Up to seven code units fit in a word with their length. Send that word first, so that a short string needs only a
-    // single write.
-    let mut last = rest.len() as u128;
-    for &unit in rest {
-        last = (last << 16) | u128::from(unit.into());
+// Hash equal views with exactly the same sequence of writes, even when
+// only one view is stored as UTF-16. The low two bits of the first word
+// distinguish the four encodings. Each one includes the full length, so
+// the input to the hasher is prefix-free.
+const HASH_BLOCK_SIZE: usize = 256;
+
+impl Hash for Utf16View<'_> {
+    #[inline]
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        // For shorter values, widening as we go is cheaper than scanning
+        // for the narrowest encoding before we can start hashing.
+        if self.len() >= 384 {
+            hash_long(*self, state);
+            return;
+        }
+        match *self {
+            Self::Latin1(bytes) => hash_code_units(bytes, state, widen),
+            Self::Utf16(units) => hash_code_units(units, state, |u| *u),
+        }
     }
-    if chunks.is_empty() {
-        state.write_u128(last);
+}
+
+// For long strings, feed Latin-1 directly to the hasher. Pay for a width
+// check only on UTF-16. If all the units fit in Latin-1, narrow in fixed
+// blocks to bound stack usage and match the original write boundaries.
+fn hash_long(view: Utf16View<'_>, state: &mut impl Hasher) {
+    let length = (view.len() as u128) << 2;
+    match view {
+        Utf16View::Latin1(bytes) => {
+            state.write_u128(length | 2);
+            for chunk in bytes.chunks(HASH_BLOCK_SIZE) {
+                state.write(chunk);
+            }
+        }
+        Utf16View::Utf16(units) => {
+            if crate::StorageKind::for_utf16(units) == crate::StorageKind::Utf16 {
+                state.write_u128(length | 3);
+                u16::hash_slice(units, state);
+                return;
+            }
+            state.write_u128(length | 2);
+            let (blocks, tail) = units.as_chunks::<HASH_BLOCK_SIZE>();
+            for block in blocks {
+                state.write(&block.map(|unit| unit as u8));
+            }
+            if !tail.is_empty() {
+                // Narrow another full block, then skip the overlap.
+                let bytes = units.last_chunk::<HASH_BLOCK_SIZE>().unwrap().map(|unit| unit as u8);
+                state.write(&bytes[HASH_BLOCK_SIZE - tail.len()..]);
+            }
+        }
+    }
+}
+
+// The inline tag already encodes the length in the low byte.
+#[cfg(target_endian = "little")]
+#[inline]
+pub(super) fn hash_short_ascii(raw: usize, state: &mut impl Hasher) {
+    state.write_u128(packed(widen(&(raw as u64).to_le_bytes())));
+}
+
+#[inline(always)]
+fn widen(bytes: &[u8; 8]) -> [u16; 8] {
+    #[cfg(target_arch = "x86_64")]
+    {
+        use core::arch::x86_64::*;
+        // SAFETY: Each input holds exactly eight bytes and unpacking with
+        // zeroes yields eight zero-extended code units. x86-64 has SSE2.
+        unsafe {
+            let bytes = _mm_loadl_epi64(bytes.as_ptr().cast());
+            core::mem::transmute::<__m128i, [u16; 8]>(_mm_unpacklo_epi8(bytes, _mm_setzero_si128()))
+        }
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        bytes.map(u16::from)
+    }
+}
+
+#[inline(always)]
+fn packed(units: [u16; 8]) -> u128 {
+    let bytes = units.map(u16::to_le_bytes);
+    u128::from_le_bytes(*bytes.as_flattened().first_chunk().unwrap())
+}
+
+fn hash_code_units<T: Copy + Into<u16>, H: Hasher>(units: &[T], state: &mut H, expand: impl Fn(&[T; 8]) -> [u16; 8]) {
+    let Some(last) = units.last_chunk::<8>() else {
+        let mut word = 0u128;
+        for &unit in units.iter().rev() {
+            word = (word << 16) | u128::from(unit.into());
+        }
+        state.write_u128(
+            (word << 16)
+                | ((units.len() as u128) << crate::SHORT_STRING_BYTE_COUNT_SHIFT)
+                | crate::SHORT_STRING_FLAG as u128,
+        );
         return;
-    }
-    // The top bit is free. Set it to say that full chunks follow, with their count, keeping the input to the hasher
-    // prefix-free.
-    state.write_u128(last | (1 << 127));
-    state.write_usize(chunks.len());
-    for chunk in chunks {
-        u16::hash_slice(&chunk.map(Into::into), state);
+    };
+    // Include the last seven code units with the length. They may overlap
+    // earlier blocks, but this saves a variable-length tail on every string.
+    let length = units.len();
+    let tail = packed(expand(last)) & !0xffff;
+    state.write_u128(tail | ((length as u128) << 2));
+    for chunk in units.as_chunks::<8>().0 {
+        u16::hash_slice(&expand(chunk), state);
     }
 }
 
@@ -365,6 +450,54 @@ mod tests {
 
     fn code_units(input: &str) -> Vec<u16> {
         input.encode_utf16().collect()
+    }
+
+    // Record individual writes, as hashers may treat identical bytes split
+    // over a different number of calls differently.
+    fn hash_input(value: impl Hash) -> Vec<Vec<u8>> {
+        struct Recorder(Vec<Vec<u8>>);
+        impl Hasher for Recorder {
+            fn write(&mut self, bytes: &[u8]) {
+                self.0.push(bytes.to_vec());
+            }
+
+            fn finish(&self) -> u64 {
+                unreachable!()
+            }
+        }
+        let mut state = Recorder(Vec::new());
+        value.hash(&mut state);
+        state.0
+    }
+
+    #[test]
+    fn hashing_is_independent_of_storage_width_and_includes_the_length() {
+        let bytes: Vec<_> = (0..520).map(|i| (i * 13) as u8).collect();
+        let units: Vec<_> = bytes.iter().copied().map(u16::from).collect();
+        let mut prefixes = std::collections::HashSet::new();
+        for length in 0..=bytes.len() {
+            let input = hash_input(Utf16View::Latin1(&bytes[..length]));
+            assert_eq!(input, hash_input(Utf16View::Utf16(&units[..length])));
+            #[cfg(ladybird_links_ak)]
+            assert_eq!(input, hash_input(Utf16String::from_utf16(&units[..length])));
+            let zeroes = hash_input(Utf16View::Latin1(&[0; 520][..length]));
+            assert!(prefixes.insert(zeroes[0].clone()));
+        }
+    }
+
+    #[test]
+    fn hashing_covers_every_code_unit() {
+        for length in [1, 7, 8, 9, 15, 16, 23, 383, 384, 385, 511, 512, 519] {
+            let mut units = vec![0; length];
+            let zeroes = hash_input(Utf16View::Utf16(&units));
+            for index in 0..length {
+                for unit in [0xff, 0xd800] {
+                    units[index] = unit;
+                    assert_ne!(hash_input(Utf16View::Utf16(&units)), zeroes);
+                }
+                units[index] = 0;
+            }
+        }
     }
 
     #[test]

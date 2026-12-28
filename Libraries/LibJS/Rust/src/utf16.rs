@@ -1263,11 +1263,9 @@ impl PartialEq for Utf16View<'_> {
 impl Eq for Utf16View<'_> {}
 
 impl Hash for Utf16View<'_> {
+    #[inline]
     fn hash<H: Hasher>(&self, state: &mut H) {
-        match self {
-            Self::Ascii(bytes) | Self::Latin1(bytes) => ak::hash_code_units(bytes, state),
-            Self::Utf16(units) => ak::hash_code_units(units, state),
-        }
+        self.as_ak_view().hash(state);
     }
 }
 

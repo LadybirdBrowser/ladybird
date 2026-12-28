@@ -57,7 +57,7 @@ pub use scope_guard::ScopeGuard;
 pub use slice::{Span, SpanMut, slice_from_raw_parts, slice_from_raw_parts_mut};
 pub use string_conversions::{UnsignedInteger, parse_ascii_digits};
 pub use utf16_case::ascii_lowercase_short_raw;
-pub use utf16_view::{Utf16View, hash_code_units};
+pub use utf16_view::Utf16View;
 pub use word_chunk::WordChunk;
 pub use zone::{Zone, ZoneVec, ZoneVecIntoIter};
 pub use zone_bit_set::ZoneBitSet;
@@ -1483,11 +1483,14 @@ impl std::fmt::Debug for Utf16String {
 }
 
 impl std::hash::Hash for Utf16String {
+    #[inline]
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        match self.as_units() {
-            Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => hash_code_units(units, state),
-            Utf16StringUnits::Utf16(units) => hash_code_units(units, state),
+        #[cfg(target_endian = "little")]
+        if has_short_ascii_storage(self.raw_identity()) {
+            utf16_view::hash_short_ascii(self.raw_identity(), state);
+            return;
         }
+        Utf16View::from(self.as_units()).hash(state);
     }
 }
 
