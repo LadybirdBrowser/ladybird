@@ -19,95 +19,6 @@ use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 /// The longest string AK stores inline in its one-word representation, as ASCII.
 pub const MAX_SHORT_STRING_BYTE_COUNT: usize = size_of::<usize>() - 1;
 
-/// Finds the first index in `candidates` equal to `target`, processing 8 code units at a time so LLVM emits SIMD
-/// word comparisons (`pcmpeqw` / `cmeq`).
-#[inline]
-fn find_u16(candidates: &[u16], target: u16) -> Option<usize> {
-    let (chunks, remainder) = candidates.as_chunks::<8>();
-    for (chunk_index, chunk) in chunks.iter().enumerate() {
-        let mut any = false;
-        for &unit in chunk {
-            any |= unit == target;
-        }
-        if any {
-            for (lane, &unit) in chunk.iter().enumerate() {
-                if unit == target {
-                    return Some(chunk_index * 8 + lane);
-                }
-            }
-        }
-    }
-    remainder
-        .iter()
-        .position(|&unit| unit == target)
-        .map(|pos| chunks.len() * 8 + pos)
-}
-
-/// Mirrors AK::Span::index_of(): finds where `needle` first occurs in `haystack` at or after `start_offset`, comparing
-/// the whole needle only where `find_first` finds its first element. The needle must be non-empty and fit in the
-/// haystack after `start_offset`.
-fn find_subslice<T: Copy + PartialEq>(
-    haystack: &[T],
-    needle: &[T],
-    start_offset: usize,
-    find_first: impl Fn(&[T], T) -> Option<usize>,
-) -> Option<usize> {
-    let (&first, rest) = needle.split_first().expect("the needle is not empty");
-    if rest.is_empty() {
-        return find_first(&haystack[start_offset..], first).map(|pos| start_offset + pos);
-    }
-    let last_possible_offset = haystack.len() - needle.len();
-    let mut offset = start_offset;
-    while offset <= last_possible_offset {
-        offset += find_first(&haystack[offset..=last_possible_offset], first)?;
-        if haystack[offset + 1..offset + needle.len()] == *rest {
-            return Some(offset);
-        }
-        offset += 1;
-    }
-    None
-}
-
-/// How long a needle can be for a search in a haystack of the other width to copy it to the stack in that width. A
-/// longer needle is compared as it is (see find_mixed_width_subslice()).
-const MIXED_WIDTH_NEEDLE_STACK_CAPACITY: usize = 64;
-
-/// Finds where `needle` first occurs in `haystack` at or after `start_offset` when the two have code units of different
-/// widths, without a copy of the needle: `to_haystack_unit` gives a code unit of the needle in the width of the
-/// haystack, if it fits. The needle must be non-empty and fit in the haystack after `start_offset`.
-fn find_mixed_width_subslice<H: Copy + PartialEq, N: Copy>(
-    haystack: &[H],
-    needle: &[N],
-    start_offset: usize,
-    find_first: impl Fn(&[H], H) -> Option<usize>,
-    to_haystack_unit: impl Fn(N) -> Option<H>,
-) -> Option<usize> {
-    let (&first, rest) = needle.split_first().expect("the needle is not empty");
-    let first = to_haystack_unit(first)?;
-    let last_possible_offset = haystack.len() - needle.len();
-    let mut offset = start_offset;
-    while offset <= last_possible_offset {
-        offset += find_first(&haystack[offset..=last_possible_offset], first)?;
-        if haystack[offset + 1..offset + needle.len()]
-            .iter()
-            .zip(rest)
-            .all(|(&haystack_unit, &needle_unit)| to_haystack_unit(needle_unit) == Some(haystack_unit))
-        {
-            return Some(offset);
-        }
-        offset += 1;
-    }
-    None
-}
-
-#[inline]
-fn find_byte_subslice(haystack: &[u8], needle: &[u8], start_offset: usize) -> Option<usize> {
-    if let [byte] = *needle {
-        return memchr::memchr(byte, &haystack[start_offset..]).map(|pos| start_offset + pos);
-    }
-    memchr::memmem::find(&haystack[start_offset..], needle).map(|pos| start_offset + pos)
-}
-
 /// Mirrors AK::Utf16View: a borrowed run of UTF-16 code units, stored either as Latin-1 bytes or as UTF-16.
 #[derive(Clone, Copy, Debug)]
 pub enum Utf16View<'a> {
@@ -139,14 +50,13 @@ impl<'a> Utf16View<'a> {
     }
 
     #[inline]
+    pub fn as_ak_view(self) -> ak::Utf16View<'a> {
+        self.as_units().into()
+    }
+
+    #[inline]
     pub fn contains_code_unit(self, target: u16) -> bool {
-        match self {
-            Self::Ascii(units) => {
-                u8::try_from(target).is_ok_and(|byte| byte < 0x80 && memchr::memchr(byte, units).is_some())
-            }
-            Self::Latin1(units) => u8::try_from(target).is_ok_and(|byte| memchr::memchr(byte, units).is_some()),
-            Self::Utf16(units) => find_u16(units, target).is_some(),
-        }
+        self.as_ak_view().find_code_unit(target).is_some()
     }
 
     #[inline]
@@ -309,41 +219,16 @@ impl<'a> Utf16View<'a> {
 
     /// Mirrors AK::Utf16View::is_code_unit_less_than: compares the code units in order, and a proper prefix is less.
     pub fn is_code_unit_less_than(self, other: Utf16View<'_>) -> bool {
-        let common_length = self.length_in_code_units().min(other.length_in_code_units());
-
-        for position in 0..common_length {
-            let this_code_unit = self.code_unit_at(position);
-            let other_code_unit = other.code_unit_at(position);
-
-            if this_code_unit != other_code_unit {
-                return this_code_unit < other_code_unit;
-            }
-        }
-
-        self.length_in_code_units() < other.length_in_code_units()
+        self.as_ak_view() < other.as_ak_view()
     }
 
     pub fn starts_with(self, prefix: Utf16View<'_>) -> bool {
-        prefix.length_in_code_units() <= self.length_in_code_units()
-            && self.substring_view(0, prefix.length_in_code_units()) == prefix
+        self.as_ak_view().starts_with(prefix.as_ak_view())
     }
 
     /// Mirrors AK::Utf16View::equals_ignoring_ascii_case: equal code units once ASCII letters are lowercased.
     pub fn equals_ignoring_ascii_case(self, other: Utf16View<'_>) -> bool {
-        let to_ascii_lowercase = |code_unit: u16| {
-            if (u16::from(b'A')..=u16::from(b'Z')).contains(&code_unit) {
-                code_unit + 0x20
-            } else {
-                code_unit
-            }
-        };
-        self.length_in_code_units() == other.length_in_code_units()
-            && self
-                .code_units()
-                .zip(other.code_units())
-                .all(|(this_code_unit, other_code_unit)| {
-                    to_ascii_lowercase(this_code_unit) == to_ascii_lowercase(other_code_unit)
-                })
+        self.as_ak_view().equals_ignoring_ascii_case(other.as_ak_view())
     }
 
     pub fn ends_with_code_unit(self, code_unit: u16) -> bool {
@@ -353,55 +238,13 @@ impl<'a> Utf16View<'a> {
     /// Mirrors AK::Utf16View::find_code_unit_offset(Utf16View const&, size_t): the first offset at or after
     /// `start_offset` where `needle` occurs, which an empty needle does at `start_offset` itself unless that is past
     /// the end.
+    #[inline]
     pub fn find_code_unit_offset(self, needle: Utf16View<'_>, start_offset: usize) -> Option<usize> {
-        let needle_length = needle.length_in_code_units();
-        let maximum_offset = start_offset.checked_add(needle_length)?;
-        if maximum_offset > self.length_in_code_units() {
-            return None;
-        }
-
-        if needle_length == 0 {
-            return Some(start_offset);
-        }
-
-        // NB: A needle as long as the rest of the haystack can only be there, which needs no search.
-        if self.length_in_code_units() - start_offset == needle_length {
-            return (self.substring_view(start_offset, needle_length) == needle).then_some(start_offset);
-        }
-
-        match (self, needle) {
-            (Self::Ascii(haystack) | Self::Latin1(haystack), Utf16View::Ascii(needle) | Utf16View::Latin1(needle)) => {
-                find_byte_subslice(haystack, needle, start_offset)
-            }
-            (Self::Utf16(haystack), Utf16View::Utf16(needle)) => {
-                find_subslice(haystack, needle, start_offset, find_u16)
-            }
-            (Self::Utf16(haystack), Utf16View::Ascii(bytes) | Utf16View::Latin1(bytes)) => {
-                if bytes.len() > MIXED_WIDTH_NEEDLE_STACK_CAPACITY {
-                    return find_mixed_width_subslice(haystack, bytes, start_offset, find_u16, |byte| {
-                        Some(u16::from(byte))
-                    });
-                }
-                needle.with_utf16_code_units(|wide_needle| find_subslice(haystack, wide_needle, start_offset, find_u16))
-            }
-            (Self::Ascii(haystack) | Self::Latin1(haystack), Utf16View::Utf16(needle)) => {
-                if needle.len() > MIXED_WIDTH_NEEDLE_STACK_CAPACITY {
-                    return find_mixed_width_subslice(
-                        haystack,
-                        needle,
-                        start_offset,
-                        |haystack, byte| memchr::memchr(byte, haystack),
-                        |unit| u8::try_from(unit).ok(),
-                    );
-                }
-                let mut narrowed = [0u8; MIXED_WIDTH_NEEDLE_STACK_CAPACITY];
-                for (byte, &unit) in narrowed.iter_mut().zip(needle) {
-                    // NB: A haystack of bytes has no code unit above U+00FF.
-                    *byte = u8::try_from(unit).ok()?;
-                }
-                find_byte_subslice(haystack, &narrowed[..needle.len()], start_offset)
-            }
-        }
+        let remaining = self.length_in_code_units().checked_sub(start_offset)?;
+        self.substring_view(start_offset, remaining)
+            .as_ak_view()
+            .find(needle.as_ak_view())
+            .map(|offset| start_offset + offset)
     }
 
     /// Mirrors AK::Utf16View::validate(): whether the code units are well-formed UTF-16, without unpaired surrogates.
@@ -1401,15 +1244,9 @@ macro_rules! impl_utf16_display_through_display {
 impl_utf16_display_through_display!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize, f32, f64, bool, char);
 
 impl PartialEq for Utf16View<'_> {
+    #[inline]
     fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Ascii(left) | Self::Latin1(left), Self::Ascii(right) | Self::Latin1(right)) => left == right,
-            (Self::Utf16(left), Self::Utf16(right)) => left == right,
-            (Self::Ascii(bytes) | Self::Latin1(bytes), Self::Utf16(units))
-            | (Self::Utf16(units), Self::Ascii(bytes) | Self::Latin1(bytes)) => {
-                bytes.len() == units.len() && bytes.iter().zip(*units).all(|(&byte, &unit)| u16::from(byte) == unit)
-            }
-        }
+        self.as_ak_view() == other.as_ak_view()
     }
 }
 
@@ -1444,13 +1281,13 @@ impl<'a> From<&Utf16View<'a>> for Utf16View<'a> {
 
 impl PartialEq<&[u16]> for Utf16View<'_> {
     fn eq(&self, other: &&[u16]) -> bool {
-        self.code_units().eq(other.iter().copied())
+        self.as_ak_view() == ak::Utf16View::Utf16(other)
     }
 }
 
 impl PartialEq<str> for Utf16View<'_> {
     fn eq(&self, other: &str) -> bool {
-        self.code_units().eq(other.encode_utf16())
+        self.as_ak_view() == other
     }
 }
 
