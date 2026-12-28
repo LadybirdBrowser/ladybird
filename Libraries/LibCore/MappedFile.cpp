@@ -10,6 +10,7 @@
 #include <LibCore/File.h>
 #include <LibCore/MappedFile.h>
 #include <LibCore/System.h>
+#include <fcntl.h>
 #include <sys/mman.h>
 
 namespace Core {
@@ -79,6 +80,12 @@ ErrorOr<NonnullOwnPtr<MappedFile>> MappedFile::map_from_fd_range_and_close(int f
     case Mode::ReadOnly:
         protection = PROT_READ;
         flags = MAP_SHARED;
+#if defined(AK_OS_LINUX)
+        // NB: Older kernels refuse to share a mapping of a file that is sealed against writing, even a read-only one.
+        //     Nothing can change such a file, so a private mapping shows the same pages.
+        if (auto seals = ::fcntl(fd, F_GET_SEALS); seals >= 0 && (seals & F_SEAL_WRITE))
+            flags = MAP_PRIVATE;
+#endif
         break;
     case Mode::ReadWrite:
         protection = PROT_READ | PROT_WRITE;
