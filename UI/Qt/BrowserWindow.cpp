@@ -23,6 +23,7 @@
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BackgroundTabLoader.h>
 #include <UI/Qt/BrowserWindow.h>
+#include <UI/Qt/CardDialog.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/DevToolsBanner.h>
@@ -933,6 +934,16 @@ void BrowserWindow::open_new_tab(TabLocation location, bool allow_scripts_to_clo
 
 void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activate_tab, Optional<i32> history_step)
 {
+    // A restored tab can still be waiting for its first view. Retry before reading its
+    // history and copying its state, including the extension values kept for the retry.
+    if (source_tab.is_loaded() && source_tab.view().view_id() == 0) {
+        source_tab.view().reload();
+        if (source_tab.view().view_id() == 0) {
+            show_notice_dialog(this, "Duplicate Tab", "Could not duplicate the tab", "Try reloading the original tab first.");
+            return;
+        }
+    }
+
     // A tab that hasn't loaded keeps its history in the session store.
     Optional<WebView::SessionHistorySnapshot> history;
     if (source_tab.is_loaded() && !source_tab.view().deferred_first_load().has_value())
@@ -956,7 +967,17 @@ void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activa
     InitialTabState state;
     if (auto source_id = source_tab.last_view_id(); !history_step.has_value() && source_id.has_value())
         state.duplicate = Hub::TabToDuplicate { *source_id, !source_tab.is_loaded() };
-    auto& duplicate = create_new_tab(activate_tab, TabLocation::after_tab(source_tab), AK::move(state));
+    cancel_window_close_preflight();
+    // A retry only has the source view ID. If the source closes first, the new tab
+    // would get its history without its session storage or extension values.
+    bool copying_tab_state = state.duplicate.has_value();
+    auto* tab = new Tab(this, {}, AK::move(state));
+    if (copying_tab_state && !tab->view().view_id()) {
+        delete tab;
+        show_notice_dialog(this, "Duplicate Tab", "Could not duplicate the tab", "Try duplicating the tab again.");
+        return;
+    }
+    auto& duplicate = insert_new_tab(*tab, activate_tab, TabLocation::after_tab(source_tab), {});
     if (!history.has_value() || duplicate.view().restore_session_history_from_snapshot(history.release_value()).is_error())
         duplicate.navigate(fallback_url);
 }
