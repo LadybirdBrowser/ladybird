@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/first-line-floated-first-letter-ref.html">
+<style>
+body { margin: 8px; font: 20px/1.2 sans-serif; }
+p { margin: 0 0 10px; overflow: hidden; }
+p::first-letter { float: left; font-size: 2em; border-right: 5px solid; }
+.lined::first-line { color: green; font-size: 30px; }
+.blue::first-line { color: blue; }
+i { font-style: normal; letter-spacing: 3px; }
+.boxless { display: contents; color: purple; font-size: 1.5em; }
+.inline::first-letter { float: none; }
+.framed { border: 5px solid blue; }
+.framed::first-line { background: yellow; }
+.framed::first-letter { border: inherit; }
+</style>
+<p class="lined">Drop cap<br>rest</p>
+<p class="lined"><i>In a span</i><br>rest</p>
+<p class="lined"><span class="boxless">In a boxless element</span><br>rest</p>
+<p class="lined inline"><span class="boxless">Not floated</span><br>rest</p>
+<p class="framed">Framed<br>rest</p>
+<p class="lined">A</p>
+<p id="added">Added<br>rest</p>
+<p id="removed" class="lined">Removed<br>rest</p>
+<p id="removed-from-span" class="lined"><i>Removed</i><br>rest</p>
+<p id="changed" class="lined">Changed<br>rest</p>
+<p id="recolored" class="lined" style="color: red">Moved<br>rest</p>
+<script>
+document.body.offsetTop;
+requestAnimationFrame(() => requestAnimationFrame(() => {
+    added.className = "lined";
+    removed.className = "";
+    document.getElementById("removed-from-span").className = "";
+    changed.className = "lined blue";
+    recolored.style.color = "orange";
+    document.documentElement.className = "";
+}));
+</script>
+</html>

@@ -1491,11 +1491,7 @@ impl RetainedState {
     // https://drafts.csswg.org/css-pseudo-4/#first-letter-styling
     // NB: A `::first-letter` inherits from the element containing the letter, which is the
     //     originating element's descendant when the letter is inside one.
-    pub(in crate::css::style) fn first_letter_inheritance_parent(
-        &self,
-        node: StyleNodeID,
-        text: StyleNodeID,
-    ) -> Option<StyleNodeID> {
+    pub(crate) fn first_letter_inheritance_parent(&self, node: StyleNodeID, text: StyleNodeID) -> Option<StyleNodeID> {
         let parent = match self.assigned_slot_of(text) {
             Some(slot) => slot,
             None => {

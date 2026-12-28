@@ -11,6 +11,8 @@
             "p::first-line { --size: 10vw } span { font-size: var(--size, 1em) } span::before { content: 'x'; font-size: 10px }",
         "element without a box": "p::first-line { --size: 10vw } b { display: contents; font-size: var(--size, 1em) }",
         "custom property of the block": "p { --size: 10vh } p::first-line { font-size: var(--size) }",
+        "floated first letter":
+            "p { display: flow-root } p::first-line { --size: 10vw } p::first-letter { float: left; font-size: var(--size, 1em); line-height: 3 }",
         "media query": "@media (min-width: 350px) { p::first-line { font-size: 40px } }",
     };
 

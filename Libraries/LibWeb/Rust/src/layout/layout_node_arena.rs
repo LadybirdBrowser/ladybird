@@ -4889,18 +4889,54 @@ impl LayoutNodeArena {
         {
             return;
         }
-        let kind = data.kind.get();
         let Some(originating) = self.node_style_node(slot) else {
             return;
         };
         let Some(text) = self.node_style_node(data.first_child.get()) else {
             return;
         };
+        if self.is_floated_letter_on_first_line(slot) {
+            // NB: Refreshing the styles of first lines, which follows, styles this box.
+            self.note_first_letter_parent_style(slot, originating, text);
+            return;
+        }
         let derived = self.derive_first_letter_style_record(originating, text);
         self.note_first_letter_parent_style(slot, originating, text);
-        let Some(derived) = derived else {
+        if let Some(derived) = derived {
+            self.apply_first_letter_style_record(host_calls, slot, originating, derived);
+        }
+    }
+
+    /// Has the box `slot` of a `::first-letter` that no longer inherits from a first line inherit from its parent.
+    pub(super) fn reinherit_first_letter_box_from_parent(&mut self, host_calls: HostCalls<'_>, slot: NodeSlotId) {
+        self.reinherit_first_letter_box(host_calls, slot);
+        if self.first_letter_parent_styles.contains_key(&slot) {
+            return;
+        }
+        // NB: The parent is the originating element, for which the style engine holds the record.
+        let Some(originating) = self.node_style_node(slot) else {
             return;
         };
+        let derived = self.with_style_engine(|engine| {
+            let record =
+                engine.pseudo_published_style_record(originating, pseudo_kind_of(GENERATED_FOR_FIRST_LETTER))?;
+            Some(DerivedStyleRecord::pin(engine, record))
+        });
+        if let Some(derived) = derived {
+            self.apply_first_letter_style_record(host_calls, slot, originating, derived);
+        }
+    }
+
+    /// Has the box `slot` of the `::first-letter` of `originating` hold `derived`, or be built again where that style
+    /// generates another kind of box.
+    pub(super) fn apply_first_letter_style_record(
+        &mut self,
+        host_calls: HostCalls<'_>,
+        slot: NodeSlotId,
+        originating: StyleNodeID,
+        derived: DerivedStyleRecord,
+    ) {
+        let kind = self.data(slot).kind.get();
         if derived.record == self.node_style_record(slot) {
             self.with_style_engine(|engine| engine.unpin_layout_style_record(derived.record));
             return;

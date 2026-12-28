@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+body { margin: 8px; font: 20px/1.2 sans-serif; }
+p { margin: 0 0 10px; overflow: hidden; }
+b { float: left; font-weight: normal; font-size: 2em; border-right: 5px solid; }
+u { text-decoration: none; }
+.lined, .lined b { color: green; }
+.lined { font-size: 30px; }
+.lined b { font-size: 60px; }
+.blue, .blue b { color: blue; }
+i { font-style: normal; letter-spacing: 3px; }
+.boxless, .boxless b { display: inline; color: purple !important; }
+.lined .boxless { font-size: 1.5em; }
+.lined .boxless b { font-size: 2em; }
+.inline b { float: none; }
+.framed, .framed b { border: 5px solid blue; }
+.framed u { background: yellow; }
+</style>
+<p><u class="lined"><b>D</b>rop cap<br></u>rest</p>
+<p><u class="lined"><i><b>I</b>n a span</i><br></u>rest</p>
+<p><u class="lined"><span class="boxless"><b>I</b>n a boxless element</span><br></u>rest</p>
+<p class="inline"><u class="lined"><span class="boxless"><b>N</b>ot floated</span><br></u>rest</p>
+<p class="framed"><u><b>F</b>ramed<br></u>rest</p>
+<p><u class="lined"><b>A</b></u></p>
+<p><u class="lined"><b>A</b>dded<br></u>rest</p>
+<p><b>R</b>emoved<br>rest</p>
+<p><i><b>R</b>emoved</i><br>rest</p>
+<p><u class="lined blue"><b>C</b>hanged<br></u>rest</p>
+<p style="color: orange"><u class="lined"><b>M</b>oved<br></u>rest</p>

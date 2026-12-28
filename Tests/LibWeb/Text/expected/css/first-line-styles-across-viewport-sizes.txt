@@ -30,6 +30,10 @@ custom property of the block, 300x400: PASS
 custom property of the block, 400x400: PASS
 custom property of the block, 400x200: PASS
 custom property of the block, 300x200: PASS
+floated first letter, 300x400: PASS
+floated first letter, 400x400: PASS
+floated first letter, 400x200: PASS
+floated first letter, 300x200: PASS
 media query, 300x400: PASS
 media query, 400x400: PASS
 media query, 400x200: PASS
