@@ -24,7 +24,6 @@ use crate::bindings::dom_node::{hook_exception_in_realm, wrap_wrappable};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::InterfaceCell;
 use crate::bindings::lent_string::LentUtf16String;
-use crate::bindings::pending_exception::take_pending_exception;
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_promise, create_resolved_promise, mark_promise_as_handled, promise_from_abi,
     promise_object, promise_realm, react_to_promise, reject_promise, resolve_promise, upon_fulfillment,
@@ -97,15 +96,6 @@ pub extern "C" fn web_webidl_resolve_promise_with_undefined(promise: *mut c_void
     // SAFETY: C++ lends a live promise.
     let promise = unsafe { promise_from_abi(promise) };
     resolve_promise(vm, promise, Value::UNDEFINED);
-}
-
-/// reject_promise(), for C++, with the pending exception, which it takes: https://webidl.spec.whatwg.org/#reject
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_reject_promise_with_pending_exception(promise: *mut c_void) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
-    reject_promise(vm, promise, take_pending_exception());
 }
 
 /// resolve_promise(), for C++, with a boolean: https://webidl.spec.whatwg.org/#resolve

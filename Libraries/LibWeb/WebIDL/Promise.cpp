@@ -10,7 +10,6 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/Promise.h>
 
@@ -37,7 +36,6 @@ void web_webidl_reject_promise_with_dom_exception(HTML::EnvironmentSettingsObjec
 void web_webidl_reject_promise_with_simple_exception(HTML::EnvironmentSettingsObject*, Promise const&, SimpleExceptionType, FlatPtr message);
 Promise* web_webidl_upon_fulfillment_with_undefined(Promise const&, GC::Function<void()>* steps);
 Promise* web_webidl_react_to_promise_with_undefined(Promise const&, GC::Function<void()>& on_fulfilled, GC::Function<void()>& on_rejected);
-void web_webidl_reject_promise_with_pending_exception(Promise const&);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/webidl/promise.rs.
 bool web_webidl_run_reaction_steps(ReactionSteps&, Promise** result, DOM::RustFFI::HookException* exception);
@@ -125,11 +123,6 @@ void resolve_promise(Promise const& promise, Bindings::InterfaceName interface_n
 }
 
 // https://webidl.spec.whatwg.org/#reject
-void reject_promise(HTML::EnvironmentSettingsObject& settings_object, Promise const& promise, GC::Ref<DOMException> exception)
-{
-    web_webidl_reject_promise_with_dom_exception(&settings_object, promise, exception.ptr());
-}
-
 void reject_promise(Promise const& promise, GC::Ref<DOMException> exception)
 {
     web_webidl_reject_promise_with_dom_exception(nullptr, promise, exception.ptr());
@@ -138,11 +131,6 @@ void reject_promise(Promise const& promise, GC::Ref<DOMException> exception)
 void reject_promise(Promise const& promise, SimpleException exception)
 {
     web_webidl_reject_promise_with_simple_exception(nullptr, promise, exception.type, move(exception.message).into_raw());
-}
-
-void reject_promise(HTML::EnvironmentSettingsObject& settings_object, Promise const& promise, SimpleException exception)
-{
-    web_webidl_reject_promise_with_simple_exception(&settings_object, promise, exception.type, move(exception.message).into_raw());
 }
 
 // https://webidl.spec.whatwg.org/#dfn-perform-steps-once-promise-is-settled
@@ -187,26 +175,6 @@ void mark_promise_as_handled(Promise const& promise)
 PromiseState promise_state(Promise const& promise)
 {
     return web_webidl_promise_state(promise);
-}
-
-void reject_promise_with_exception(HTML::EnvironmentSettingsObject& settings_object, Promise const& promise, Exception exception)
-{
-    HTML::TemporaryExecutionContext execution_context { settings_object };
-    exception.visit(
-        [&](SimpleException& exception) { reject_promise(settings_object, promise, move(exception)); },
-        [&](GC::Ref<DOMException> exception) { reject_promise(settings_object, promise, exception); },
-        [&](PendingJavaScriptException) { web_webidl_reject_promise_with_pending_exception(promise); });
-}
-
-void reject_promise_with_exception(Promise const& promise, Exception exception)
-{
-    // NB: The errors are created in the realm of the promise, which is also the current realm while the promise is
-    //     rejected.
-    HTML::TemporaryExecutionContext execution_context { promise_relevant_settings_object(promise) };
-    exception.visit(
-        [&](SimpleException& exception) { reject_promise(promise, move(exception)); },
-        [&](GC::Ref<DOMException> exception) { reject_promise(promise, exception); },
-        [&](PendingJavaScriptException) { web_webidl_reject_promise_with_pending_exception(promise); });
 }
 
 }
