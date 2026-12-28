@@ -4,10 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+mod neon;
+#[cfg(target_arch = "x86_64")]
+mod x86;
+
+#[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+use neon as simd;
+#[cfg(target_arch = "x86_64")]
+use x86 as simd;
+
 use crate::utf16_view::any_unit;
 use crate::{
-    MAX_LENGTH_IN_CODE_UNITS, MAX_SHORT_UTF16_LENGTH, SHORT_UTF16_FLAG, StorageKind, Utf16String, Utf16StringUnits,
-    Utf16View, has_short_ascii_storage, has_short_storage,
+    MAX_LENGTH_IN_CODE_UNITS, SHORT_UTF16_FLAG, StorageKind, Utf16String, Utf16StringUnits, Utf16View,
+    has_short_ascii_storage, has_short_storage,
 };
 use std::mem::MaybeUninit;
 
@@ -41,6 +51,32 @@ fn change_short_case<const FIRST: u8, const BITS: usize>(raw: usize) -> usize {
     let after_last = low.wrapping_add(ones * (high_bit - FIRST as usize - 26));
     let letters = at_least_first & !after_last & !raw & (ones * high_bit) & !mask;
     raw ^ (letters >> (BITS - 6))
+}
+
+#[inline]
+fn map_short_latin1<const UPPER: bool>(raw: usize) -> Option<Utf16String> {
+    #[cfg(target_arch = "x86_64")]
+    let mapped = simd::map_short::<UPPER>(raw)?;
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    // SAFETY: This module is enabled only on AArch64 with NEON.
+    let mapped = unsafe { simd::map_short::<UPPER>(raw) }?;
+    #[cfg(not(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+    )))]
+    let mapped = {
+        let mut bytes = raw.to_le_bytes();
+        for byte in &mut bytes {
+            if UPPER && matches!(*byte, SHARP_S | Y_WITH_DIAERESIS | MICRO_SIGN) {
+                return None;
+            }
+            *byte = if UPPER { uppercase(*byte) } else { lowercase(*byte) };
+        }
+        usize::from_le_bytes(bytes)
+    };
+    // SAFETY: The byte-string tag is smaller than 'A'. Without expansion
+    // or widening, the width and length bits remain valid.
+    Some(unsafe { Utf16String::from_short_word(mapped) })
 }
 
 impl Utf16String {
@@ -116,6 +152,9 @@ impl Utf16String {
     }
 
     fn lowercase_slow(&self) -> Option<Self> {
+        if has_short_storage(self.raw_identity()) && self.raw_identity() & SHORT_UTF16_FLAG == 0 {
+            return map_short_latin1::<false>(self.raw_identity());
+        }
         match self.as_units() {
             Utf16StringUnits::Ascii(_) => Some(self.to_ascii_lowercase()),
             Utf16StringUnits::Latin1(bytes) => Some(self.map_latin1_case(bytes, lowercase)),
@@ -140,8 +179,16 @@ impl Utf16String {
         match self.as_units() {
             Utf16StringUnits::Ascii(_) => Some(self.to_ascii_uppercase()),
             Utf16StringUnits::Latin1(bytes) => {
-                if any_unit(bytes, |byte| matches!(byte, MICRO_SIGN | SHARP_S | Y_WITH_DIAERESIS)) {
-                    return uppercase_extended(bytes, max_length);
+                if has_short_storage(self.raw_identity()) {
+                    return map_short_latin1::<true>(self.raw_identity())
+                        .or_else(|| uppercase_short(bytes, max_length));
+                }
+                if bytes.len() < size_of::<usize>() {
+                    return uppercase_short(bytes, max_length);
+                }
+                let shape = UppercaseShape::analyze(bytes);
+                if shape.extra != 0 || shape.wide {
+                    return uppercase_extended(bytes, max_length, shape);
                 }
                 Some(self.map_latin1_case(bytes, uppercase))
             }
@@ -150,12 +197,12 @@ impl Utf16String {
     }
 
     fn map_latin1_case(&self, bytes: &[u8], map: impl Fn(u8) -> u8) -> Self {
-        if !any_unit(bytes, |byte| map(byte) != byte) {
-            return self.clone();
-        }
         if bytes.len() < size_of::<usize>() {
             let output = Self::short_string_bytes(bytes).map(map);
             return Self::from_short_latin1(output, bytes.len());
+        }
+        if !any_unit(bytes, |byte| map(byte) != byte) {
+            return self.clone();
         }
         // Every non-ASCII byte stays non-ASCII and every output fits in a byte.
         let result = Self::create_uninitialized(bytes.len(), StorageKind::Latin1);
@@ -194,75 +241,243 @@ const Y_WITH_DIAERESIS: u8 = 0xff;
 #[inline]
 fn lowercase(byte: u8) -> u8 {
     let changes = byte.is_ascii_uppercase() | ((byte.wrapping_sub(0xc0) < 31) & (byte != 0xd7));
-    byte | (u8::from(changes) << 5)
+    byte | if changes { 0x20 } else { 0 }
 }
 
 #[inline]
 fn uppercase(byte: u8) -> u8 {
     let changes = byte.is_ascii_lowercase() | ((byte.wrapping_sub(0xe0) < 31) & (byte != 0xf7));
-    byte ^ (u8::from(changes) << 5)
+    byte ^ if changes { 0x20 } else { 0 }
 }
 
-fn uppercase_extended(bytes: &[u8], max_length: usize) -> Option<Utf16String> {
-    let length = bytes
-        .len()
-        .checked_add(bytes.iter().filter(|&&byte| byte == SHARP_S).count())?;
+#[inline]
+fn uppercase_wide(byte: u8) -> u16 {
+    match byte {
+        MICRO_SIGN => 0x039c,
+        Y_WITH_DIAERESIS => 0x0178,
+        _ => u16::from(uppercase(byte)),
+    }
+}
+
+// The largest possible result of uppercasing an inline string is two
+// units per byte, even when both widening and expansion are needed.
+fn uppercase_short(bytes: &[u8], max_length: usize) -> Option<Utf16String> {
+    let mut buffer = [0u16; 2 * (size_of::<usize>() - 1)];
+    let mut length = 0;
+    for &byte in bytes {
+        let mapped = match byte {
+            SHARP_S => {
+                buffer[length] = u16::from(b'S');
+                length += 1;
+                u16::from(b'S')
+            }
+            _ => uppercase_wide(byte),
+        };
+        buffer[length] = mapped;
+        length += 1;
+    }
+    (length <= max_length).then(|| Utf16String::from_utf16(&buffer[..length]))
+}
+
+#[derive(Default)]
+struct UppercaseShape {
+    extra: usize,
+    wide: bool,
+    non_ascii: bool,
+}
+
+impl UppercaseShape {
+    #[inline]
+    fn analyze(bytes: &[u8]) -> Self {
+        let mut shape = Self::default();
+        let mut update = |block: &[u8; 64]| {
+            let mut count = 0u8;
+            let mut wide = false;
+            let mut non_ascii = false;
+            for &byte in block {
+                count += u8::from(byte == SHARP_S);
+                wide |= (byte == MICRO_SIGN) | (byte == Y_WITH_DIAERESIS);
+                non_ascii |= !byte.is_ascii() & (byte != SHARP_S);
+            }
+            shape.extra += usize::from(count);
+            shape.wide |= wide;
+            shape.non_ascii |= non_ascii;
+        };
+        let (blocks, tail) = bytes.as_chunks::<64>();
+        for block in blocks {
+            update(block);
+        }
+        #[cfg(target_arch = "x86_64")]
+        if !tail.is_empty() && is_x86_feature_detected!("avx512bw") {
+            use core::arch::x86_64::*;
+            // SAFETY: Load only the tail, leaving inactive lanes zero.
+            unsafe {
+                let lanes = (1u64 << tail.len()) - 1;
+                let input = _mm512_maskz_loadu_epi8(lanes, tail.as_ptr().cast());
+                let matches = |byte| _mm512_cmpeq_epi8_mask(input, _mm512_set1_epi8(byte as i8));
+                let sharp = matches(SHARP_S);
+                shape.extra += sharp.count_ones() as usize;
+                shape.wide |= matches(MICRO_SIGN) | matches(Y_WITH_DIAERESIS) != 0;
+                shape.non_ascii |= _mm512_movepi8_mask(input) & !sharp != 0;
+            }
+            return shape;
+        }
+        if !tail.is_empty() {
+            let mut block = [0; 64];
+            block[..tail.len()].copy_from_slice(tail);
+            update(&block);
+        }
+        shape
+    }
+}
+
+/// # Safety
+///
+/// `output` has room for exactly `length` result units. Each unit is
+/// two bytes if `WIDE`, otherwise one. Only sharp S can expand.
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+))]
+#[cfg_attr(target_arch = "x86_64", target_feature(enable = "ssse3,sse4.1,popcnt"))]
+#[cfg_attr(target_feature = "avx2", target_feature(enable = "avx2"))]
+#[cfg_attr(target_arch = "aarch64", target_feature(enable = "neon"))]
+unsafe fn uppercase_shuffled<const WIDE: bool>(mut bytes: &[u8], output: *mut u8, length: usize) {
+    let stride = if WIDE { 2 } else { 1 };
+    let mut offset = 0;
+    while !bytes.is_empty() {
+        // SAFETY: Each input byte produces at least one unit, and the
+        // offset counts the output for the prefix already consumed.
+        let dest = unsafe { output.add(offset * stride) };
+        #[cfg(target_feature = "avx2")]
+        if let Some(block)=bytes.first_chunk::<32>()
+            // SAFETY: At least 32 units remain and AVX2 is enabled.
+            && unsafe{simd::try_uppercase_32::<WIDE>(block,dest)}
+        {
+            offset += 32;
+            bytes = &bytes[32..];
+            continue;
+        }
+        let mut tail = [0; 16];
+        let block = bytes.first_chunk::<16>().unwrap_or_else(|| {
+            tail[..bytes.len()].copy_from_slice(bytes);
+            &tail
+        });
+        // Process 16 bytes at once unless there is a sharp S. In that
+        // case duplicate each of the first eight letters and shuffle
+        // away the unwanted copies, keeping both S bytes for each ß.
+        let (pair, consumed, produced) = simd::uppercase_block::<WIDE>(block);
+        let remaining = length - offset;
+        // SAFETY: Both vectors are initialized. The next iteration
+        // overwrites any excess lanes of a full store, and the last
+        // store excludes all padding.
+        unsafe {
+            if remaining >= 16 {
+                dest.copy_from_nonoverlapping(pair.as_ptr().cast(), 16 * stride);
+            } else {
+                dest.copy_from_nonoverlapping(pair.as_ptr().cast(), remaining * stride);
+            }
+        }
+        if consumed >= bytes.len() {
+            return;
+        }
+        bytes = &bytes[consumed..];
+        offset += produced;
+    }
+}
+
+fn uppercase_extended(bytes: &[u8], max_length: usize, shape: UppercaseShape) -> Option<Utf16String> {
+    let length = bytes.len().checked_add(shape.extra)?;
     if length > max_length.min(MAX_LENGTH_IN_CODE_UNITS) {
         return None;
     }
-
-    // Only sharp S expands. Keep the runs between expansions vectorizable.
-    fn write<T: From<u8>>(mut bytes: &[u8], mut output: &mut [MaybeUninit<T>], map: impl Fn(u8) -> T) {
-        while let Some(index) = Utf16View::Latin1(bytes).find_code_unit(u16::from(SHARP_S)) {
-            let (run, rest) = output.split_at_mut(index);
-            for (dest, &byte) in run.iter_mut().zip(&bytes[..index]) {
-                dest.write(map(byte));
-            }
-            rest[0].write(T::from(b'S'));
-            rest[1].write(T::from(b'S'));
-            bytes = &bytes[index + 1..];
-            output = &mut rest[2..];
-        }
-        assert_eq!(output.len(), bytes.len());
-        for (dest, &byte) in output.iter_mut().zip(bytes) {
-            dest.write(map(byte));
+    let kind = if shape.wide {
+        StorageKind::Utf16
+    } else {
+        StorageKind::one_byte(!shape.non_ascii)
+    };
+    let result = Utf16String::create_uninitialized(length, kind);
+    // SAFETY: We counted the extra S for every sharp S before allocating,
+    // and selected UTF-16 whenever a micro sign or ÿ needs widening.
+    unsafe {
+        if shape.wide {
+            write_uppercase::<true>(bytes, result.long_storage(), length);
+        } else {
+            write_uppercase::<false>(bytes, result.long_storage(), length);
         }
     }
-
-    if any_unit(bytes, |byte| matches!(byte, MICRO_SIGN | Y_WITH_DIAERESIS)) {
-        let map = |byte| match byte {
-            MICRO_SIGN => 0x039c,
-            Y_WITH_DIAERESIS => 0x0178,
-            _ => u16::from(uppercase(byte)),
-        };
-        if length <= MAX_SHORT_UTF16_LENGTH {
-            let mut output = [MaybeUninit::new(0); MAX_SHORT_UTF16_LENGTH];
-            write(bytes, &mut output[..length], map);
-            // SAFETY: Every unit was initialized to zero or overwritten by write().
-            let output = output.map(|unit| unsafe { unit.assume_init() });
-            return Some(Utf16String::from_short_wide(&output[..length]));
-        }
-        let result = Utf16String::create_uninitialized(length, StorageKind::Utf16);
-        // SAFETY: The new allocation has room for exactly `length` aligned UTF-16 code units.
-        let output = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), length) };
-        write(bytes, output, map);
-        return Some(result);
-    }
-
-    let is_ascii = !any_unit(bytes, |byte| !byte.is_ascii() & (byte != SHARP_S));
-    if length < size_of::<usize>() {
-        let mut output = [MaybeUninit::new(0); size_of::<usize>()];
-        write(bytes, &mut output[..length], uppercase);
-        // SAFETY: Every byte was initialized to zero or overwritten by write().
-        let output = output.map(|byte| unsafe { byte.assume_init() });
-        return Some(Utf16String::from_short_latin1(output, length));
-    }
-
-    let result = Utf16String::create_uninitialized(length, StorageKind::one_byte(is_ascii));
-    // SAFETY: The new allocation has room for exactly `length` bytes.
-    let output = unsafe { crate::slice_from_raw_parts_mut(result.long_storage().cast(), length) };
-    write(bytes, output, uppercase);
     Some(result)
+}
+
+/// # Safety
+///
+/// The allocation must fit the entire uppercase result at the specified
+/// width, including any extra units for sharp S.
+unsafe fn write_uppercase<const WIDE: bool>(bytes: &[u8], output: *mut u8, length: usize) {
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx512bw")
+        && is_x86_feature_detected!("avx512vl")
+        && is_x86_feature_detected!("avx512vbmi2")
+        && is_x86_feature_detected!("bmi2")
+    {
+        if WIDE && length == bytes.len() {
+            // The one-to-one loop vectorizes without a compression mask.
+            for (index, &byte) in bytes.iter().enumerate() {
+                // SAFETY: Each byte has exactly one UTF-16 slot.
+                unsafe {
+                    output.cast::<u16>().add(index).write(uppercase_wide(byte));
+                }
+            }
+        } else {
+            // SAFETY: All required features are present and the caller
+            // has allocated the complete uppercase result.
+            unsafe {
+                simd::uppercase_expanding::<WIDE>(bytes, output);
+            }
+        }
+        return;
+    }
+    #[cfg(target_arch = "x86_64")]
+    let shuffle =
+        is_x86_feature_detected!("ssse3") && is_x86_feature_detected!("sse4.1") && is_x86_feature_detected!("popcnt");
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    let shuffle = true;
+    #[cfg(any(
+        target_arch = "x86_64",
+        all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+    ))]
+    if shuffle {
+        // SAFETY: The target supports byte shuffles and the caller
+        // has allocated the complete uppercase result.
+        unsafe {
+            uppercase_shuffled::<WIDE>(bytes, output, length);
+        }
+        return;
+    }
+    if WIDE {
+        // SAFETY: There are exactly `length` aligned UTF-16 slots.
+        let units = unsafe { crate::slice_from_raw_parts_mut(output.cast(), length) };
+        write_portable(bytes, units, uppercase_wide);
+    } else {
+        // SAFETY: There are exactly `length` byte slots.
+        let units = unsafe { crate::slice_from_raw_parts_mut(output.cast(), length) };
+        write_portable(bytes, units, uppercase);
+    }
+}
+
+fn write_portable<T: From<u8>>(bytes: &[u8], output: &mut [MaybeUninit<T>], map: impl Fn(u8) -> T) {
+    let mut offset = 0;
+    for &byte in bytes {
+        if byte == SHARP_S {
+            output[offset].write(T::from(b'S'));
+            output[offset + 1].write(T::from(b'S'));
+            offset += 2;
+        } else {
+            output[offset].write(map(byte));
+            offset += 1;
+        }
+    }
+    assert_eq!(offset, output.len());
 }
 
 #[cfg(all(test, ladybird_links_ak))]
@@ -310,6 +525,53 @@ mod tests {
             assert_eq!(string.try_to_uppercase(length - 1), None);
         }
     }
+
+    #[test]
+    fn uppercase_across_expansion_and_width_boundaries() {
+        fn check(bytes: &[u8]) {
+            let input = Utf16String::from_latin1(bytes);
+            let expected: String = bytes
+                .iter()
+                .copied()
+                .map(char::from)
+                .flat_map(char::to_uppercase)
+                .collect();
+            let expected = Utf16String::from_utf8(&expected);
+            let length = expected.length_in_code_units();
+            assert!(input.try_to_uppercase(length - 1).is_none());
+            let actual = input.try_to_uppercase(length).unwrap();
+            assert_eq!(actual, expected);
+            assert_eq!(
+                std::mem::discriminant(&actual.as_units()),
+                std::mem::discriminant(&expected.as_units())
+            );
+        }
+
+        // Every possible choice of duplicated letters in an eight-byte group.
+        for mask in 0u16..=255 {
+            let mut input = *b"abcdefgh";
+            for (index, byte) in input.iter_mut().enumerate() {
+                if mask & (1 << index) != 0 {
+                    *byte = SHARP_S;
+                }
+            }
+            check(&input);
+            check(&[&input[..], b"\x00\xb5\xff"].concat());
+        }
+
+        for length in 1..=193 {
+            let mut input = vec![SHARP_S; length];
+            check(&input);
+            input[length - 1] = Y_WITH_DIAERESIS;
+            check(&input);
+            input.fill(b'a');
+            input[length / 2] = SHARP_S;
+            check(&input);
+            input[0] = MICRO_SIGN;
+            check(&input);
+        }
+    }
+
     #[test]
     fn ascii_case_mapping_keeps_non_ascii_units_and_reuses_unchanged_storage() {
         let bytes: Vec<u16> = (0..=255).collect();

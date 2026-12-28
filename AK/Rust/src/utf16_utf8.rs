@@ -16,11 +16,6 @@ mod avx512;
 pub(crate) mod decode;
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 mod neon;
-#[cfg(any(
-    target_arch = "x86_64",
-    all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
-))]
-mod pack;
 mod scan;
 #[cfg(target_arch = "x86_64")]
 mod sse;
