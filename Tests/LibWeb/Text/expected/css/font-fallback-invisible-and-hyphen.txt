@@ -1,0 +1,10 @@
+plain: 40x20
+non-breaking hyphen: 40x20
+U+200C: 40x20, alone at the start: 40x20
+U+200D: 40x20, alone at the start: 40x20
+U+200E: 40x20, alone at the start: 40x20
+U+200F: 40x20, alone at the start: 40x20
+U+2060: 40x20, alone at the start: 40x20
+U+2064: 40x20, alone at the start: 40x20
+U+FE0F: 40x20, alone at the start: 40x20
+the Hangul filler of another font is used: true
