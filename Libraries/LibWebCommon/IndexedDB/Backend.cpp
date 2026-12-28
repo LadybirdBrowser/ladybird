@@ -61,6 +61,7 @@ static FFI::IndexedDbPersistenceCallbacks callbacks_for(BackendPersistence& pers
         .delete_store = [](void* context, u64 store) { static_cast<BackendPersistence*>(context)->delete_store(store); },
         .delete_database = [](void* context) { static_cast<BackendPersistence*>(context)->delete_database(); },
         .end_write = [](void* context, bool durable) { return static_cast<BackendPersistence*>(context)->end_write(durable); },
+        .delete_storage_key = [](void* context, u8 const* storage_key, size_t length) { return static_cast<BackendPersistence*>(context)->delete_storage_key(StringView { storage_key, length }); },
     };
 }
 

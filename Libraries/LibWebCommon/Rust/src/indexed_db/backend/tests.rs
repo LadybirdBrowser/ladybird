@@ -1268,6 +1268,10 @@ impl persistence::Persistence for FlakyPersistence {
     fn write(&mut self, storage_key: &str, database: &[u8], writes: Vec<persistence::Write>, durable: bool) -> bool {
         self.1.write(storage_key, database, writes, durable)
     }
+
+    fn delete_storage_key(&mut self, storage_key: &str) -> bool {
+        self.0.get() && self.1.delete_storage_key(storage_key)
+    }
 }
 
 impl persistence::Persistence for FailingPersistence {
@@ -1283,6 +1287,10 @@ impl persistence::Persistence for FailingPersistence {
 
     fn read_value(&mut self, _: &str, _: &[u8], _: u64, _: &[u8]) -> Option<Vec<u8>> {
         None
+    }
+
+    fn delete_storage_key(&mut self, _: &str) -> bool {
+        false
     }
 
     fn write(&mut self, _: &str, _: &[u8], _: Vec<persistence::Write>, _: bool) -> bool {
@@ -1320,6 +1328,13 @@ impl persistence::Persistence for FakePersistence {
     fn read_value(&mut self, storage_key: &str, database: &[u8], store: u64, key: &[u8]) -> Option<Vec<u8>> {
         let row = (storage_key.to_owned(), database.to_vec(), store, key.to_vec());
         self.0.borrow().records.get(&row).map(|(value, _)| value.clone())
+    }
+
+    fn delete_storage_key(&mut self, storage_key: &str) -> bool {
+        let mut rows = self.0.borrow_mut();
+        rows.databases.retain(|(key, _), _| key != storage_key);
+        rows.records.retain(|(key, ..), _| key != storage_key);
+        true
     }
 
     fn write(&mut self, storage_key: &str, database: &[u8], writes: Vec<persistence::Write>, _: bool) -> bool {
@@ -2151,6 +2166,75 @@ fn clearing_a_storage_key_closes_its_connections_and_deletes_its_databases() {
         harness.backend.storage_keys_written_since(0),
         vec!["https://other.example".to_owned()]
     );
+}
+
+#[test]
+fn a_failed_clear_preserves_every_database_of_the_key_for_a_retry() {
+    let rows = Rc::new(core::cell::RefCell::new(Rows::default()));
+    {
+        let mut harness = persistent_harness(&rows);
+        let client = harness.client();
+        harness.database_with_records(client, &[(1.0, b"one")]);
+        let (_, upgrade) = harness.open(client, "other", Some(1));
+        harness.commit(client, upgrade.unwrap());
+    }
+
+    // Only the profile knows when these databases were written. Removing just the newer
+    // one could hide the storage key from a retry with the same cutoff.
+    let available = Rc::new(core::cell::Cell::new(true));
+    let mut harness = Harness::with_backend(Backend::with_persistence(Box::new(FlakyPersistence(
+        Rc::clone(&available),
+        FakePersistence(Rc::clone(&rows)),
+    ))));
+    let client = harness.client();
+    assert!(harness.open(client, "db", None).1.is_none());
+    assert!(harness.backend.storage_keys_written_since(0).is_empty());
+
+    available.set(false);
+    assert!(!harness.backend.clear_storage_key(STORAGE_KEY));
+    assert_eq!(harness.backend.databases[STORAGE_KEY].len(), 2);
+    assert_eq!(rows.borrow().databases.len(), 2);
+    assert_eq!(rows.borrow().records.len(), 1);
+
+    available.set(true);
+    // A write after the clock went back must not hide this key from the retry.
+    let cutoff = now() + 3_600_000;
+    harness.backend.written.insert(STORAGE_KEY.to_owned(), cutoff);
+    let (_, upgrade) = harness.open(client, "other", Some(2));
+    harness.commit(client, upgrade.unwrap());
+    assert_eq!(harness.backend.storage_keys_written_since(cutoff), vec![STORAGE_KEY]);
+
+    assert!(harness.backend.clear_storage_key(STORAGE_KEY));
+    assert!(harness.backend.storage_keys_written_since(0).is_empty());
+    assert_eq!(harness.backend.usage(STORAGE_KEY), 0);
+    assert!(rows.borrow().databases.is_empty());
+    assert!(rows.borrow().records.is_empty());
+}
+
+#[test]
+fn clearing_a_key_that_failed_to_load_allows_the_same_client_to_write() {
+    let rows = Rc::new(core::cell::RefCell::new(Rows::default()));
+    let available = Rc::new(core::cell::Cell::new(false));
+    let mut harness = Harness::with_backend(Backend::with_persistence(Box::new(FlakyPersistence(
+        Rc::clone(&available),
+        FakePersistence(rows),
+    ))));
+    let client = harness.client();
+    assert!(!harness.backend.clear_storage_key(STORAGE_KEY));
+    let request = harness.request();
+    harness.backend.handle(client, Request::Databases { request });
+    assert!(matches!(&harness.events()[..], [(_, Event::DatabasesFailed { .. })]));
+
+    available.set(true);
+    assert!(harness.backend.clear_storage_key(STORAGE_KEY));
+    harness.database_with_records(client, &[(1.0, b"one")]);
+
+    // Asking for usage must not load a second copy of the database from the profile.
+    let usage = bytes_of(&harness.backend.databases[STORAGE_KEY]);
+    assert_eq!(harness.backend.usage(STORAGE_KEY), usage);
+    let request = harness.request();
+    harness.backend.handle(client, Request::Databases { request });
+    assert!(matches!(&harness.events()[..], [(_, Event::DatabasesListed { databases, .. })] if databases.len() == 1));
 }
 
 #[test]

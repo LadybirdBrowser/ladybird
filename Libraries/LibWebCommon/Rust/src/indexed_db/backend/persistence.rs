@@ -68,6 +68,9 @@ pub trait Persistence {
     /// The value of a record's row, if there is one that could be read.
     fn read_value(&mut self, storage_key: &str, database: &[u8], store: u64, key: &[u8]) -> Option<Vec<u8>>;
 
+    /// Deletes the databases and records of a storage key in one transaction.
+    fn delete_storage_key(&mut self, storage_key: &str) -> bool;
+
     /// Applies the changes to one database's rows, all or none, and returns whether it did.
     fn write(&mut self, storage_key: &str, database: &[u8], writes: Vec<Write>, durable: bool) -> bool;
 }

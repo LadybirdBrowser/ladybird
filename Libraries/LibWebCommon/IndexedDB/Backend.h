@@ -49,6 +49,9 @@ public:
     // Returns whether the changes were made.
     // A durable write returns only once its changes have reached the disk.
     virtual bool end_write(bool durable) = 0;
+
+    // Delete all databases and records of the storage key in a single transaction.
+    virtual bool delete_storage_key(StringView storage_key) = 0;
 };
 
 class WEBCOMMON_API Backend {
