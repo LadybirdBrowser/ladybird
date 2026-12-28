@@ -59,46 +59,64 @@ fn entry(character: char, mapping: impl Iterator<Item = char>, suffixes: &mut Ve
     entry
 }
 
-// In the supplementary planes case partners have the same high
-// surrogate. Generate ranges of low surrogates with the same offset.
+// In the supplementary planes most case partners have the same high
+// surrogate. Generate ranges of low surrogates with the same offset,
+// and list the characters that map to anything else.
 #[derive(Default)]
-struct Ranges(Vec<(u16, u16, u16, i32)>);
+struct SupplementaryMappings {
+    ranges: Vec<(u16, u16, u16, i32)>,
+    others: Vec<(u16, u16)>,
+}
 
-impl Ranges {
-    fn add(&mut self, character: char, mut mapping: impl Iterator<Item = char>) {
-        let mapped = mapping.next().unwrap();
-        assert!(mapping.next().is_none());
-        if mapped == character {
+impl SupplementaryMappings {
+    fn add(&mut self, character: char, mapping: impl Iterator<Item = char>) {
+        let mut source = [0; 2];
+        character.encode_utf16(&mut source);
+        let [high, low] = source;
+        let target: Vec<u16> = String::from_iter(mapping).encode_utf16().collect();
+        if target == source {
             return;
         }
-        let mut source = [0; 2];
-        let mut target = [0; 2];
-        character.encode_utf16(&mut source);
-        mapped.encode_utf16(&mut target);
-        let [high, low] = source;
-        assert_eq!(high, target[0]);
-        let delta = i32::from(target[1]) - i32::from(low);
-        if let Some((previous, _, last, offset)) = self.0.last_mut()
+        let delta = match target[..] {
+            [target_high, target_low] if target_high == high => i32::from(target_low) - i32::from(low),
+            _ => {
+                self.others.push((high, low));
+                return;
+            }
+        };
+        if let Some((previous, _, last, offset)) = self.ranges.last_mut()
             && *previous == high
             && *last + 1 == low
             && *offset == delta
         {
             *last = low;
         } else {
-            self.0.push((high, low, low, delta));
+            self.ranges.push((high, low, low, delta));
         }
     }
 
-    fn emit(&self, source: &mut String, name: &str) {
+    fn highs(&self) -> impl Iterator<Item = u16> {
+        let others = self.others.iter().map(|other| other.0);
+        self.ranges.iter().map(|range| range.0).chain(others)
+    }
+
+    fn emit(&self, source: &mut String, name: &str, others_name: &str) {
         writeln!(
             source,
             "#[inline] fn {name}(high: u16, low: u16) -> u16 {{ match (high, low) {{"
         )
         .unwrap();
-        for &(high, first, last, delta) in &self.0 {
+        for (high, first, last, delta) in &self.ranges {
             writeln!(source, "({high}, {first}..={last}) => low {delta:+},").unwrap();
         }
         writeln!(source, "_ => low, }} }}").unwrap();
+        let others = &self.others;
+        writeln!(
+            source,
+            "static {others_name}: [(u16, u16); {}] = {others:?};",
+            others.len()
+        )
+        .unwrap();
     }
 }
 
@@ -106,8 +124,8 @@ pub(super) fn generate(output_directory: &Path) {
     let mut lower = Vec::new();
     let mut upper = Vec::new();
     let mut suffixes = Vec::new();
-    let mut lower_ranges = Ranges::default();
-    let mut upper_ranges = Ranges::default();
+    let mut lower_supplementary = SupplementaryMappings::default();
+    let mut upper_supplementary = SupplementaryMappings::default();
     let mut changed_blocks = [0u32; 64];
     let mut pages = [0u16; 32];
     let mut context = UNCASED;
@@ -142,8 +160,8 @@ pub(super) fn generate(output_directory: &Path) {
                 changed_blocks[block / 32] |= 1 << (block % 32);
             }
         } else {
-            lower_ranges.add(character, character.to_lowercase());
-            upper_ranges.add(character, character.to_uppercase());
+            lower_supplementary.add(character, character.to_lowercase());
+            upper_supplementary.add(character, character.to_uppercase());
         }
     }
     let mut source = String::new();
@@ -157,13 +175,13 @@ pub(super) fn generate(output_directory: &Path) {
     .unwrap();
     writeln!(source, "static CONTEXTS: [u32; {}] = {contexts:?};", contexts.len()).unwrap();
     writeln!(source, "static CHANGED_BLOCKS: [u32; 64] = {changed_blocks:?};").unwrap();
-    let highs = lower_ranges.0.iter().chain(&upper_ranges.0).map(|range| range.0);
-    let first = highs.clone().min().unwrap();
-    let last = highs.max().unwrap();
+    let highs = || lower_supplementary.highs().chain(upper_supplementary.highs());
+    let first = highs().min().unwrap();
+    let last = highs().max().unwrap();
     writeln!(source, "const FIRST_CASED_HIGH: u16 = {first};").unwrap();
     writeln!(source, "const LAST_CASED_HIGH: u16 = {last};").unwrap();
     writeln!(source, "static CASED_PAGES: [u16;32] = {pages:?};").unwrap();
-    lower_ranges.emit(&mut source, "lower_supplementary");
-    upper_ranges.emit(&mut source, "upper_supplementary");
+    lower_supplementary.emit(&mut source, "lower_supplementary", "LOWER_SUPPLEMENTARY_OTHERS");
+    upper_supplementary.emit(&mut source, "upper_supplementary", "UPPER_SUPPLEMENTARY_OTHERS");
     std::fs::write(output_directory.join("utf16_case_tables.rs"), source).expect("Failed to write case tables");
 }
