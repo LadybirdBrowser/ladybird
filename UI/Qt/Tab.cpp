@@ -301,6 +301,17 @@ void Tab::initialize(Optional<u64> hub_view_id)
         }
         if (m_window_is_closing)
             return;
+        if (m_window->tab_count() == 1 && m_window->is_deciding_on_downloads()) {
+            Application::the().last_page_closed_during_download_prompt([tab = QPointer { this }] {
+                if (!tab || tab->tab_index() < 0)
+                    return;
+                auto& window = *tab->m_window;
+                if (window.tab_count() == 1)
+                    window.open_new_tab();
+                window.definitely_close_tab(tab->tab_index());
+            });
+            return;
+        }
         if (auto on_decision = AK::move(m_on_close_decision))
             on_decision(*this, CloseDecision::Approved);
         else
@@ -364,13 +375,6 @@ void Tab::initialize(Optional<u64> hub_view_id)
             dismiss_location_bar_notification();
     };
     view().add_navigation_listener(AK::move(search_listener));
-    view().on_load_start = [this] {
-        // The first load can arrive while a close is already asking the initial
-        // document. That check will ask again. A later navigation still cancels it.
-        if (!exchange(m_has_started_first_load, true) && m_checking_initial_document)
-            return;
-        m_window->on_tab_load_start(*this);
-    };
     view().on_load_from_user_input = [this] {
         did_start_user_navigation();
     };
@@ -1506,27 +1510,7 @@ void Tab::request_window_close_preflight(Function<void(bool)> on_complete)
         return;
     }
 
-    if (m_has_started_first_load) {
-        m_page_dialogs->request_close_preflight(AK::move(on_complete));
-        return;
-    }
-
-    // An extension can remove a window as soon as windows.create() resolves, before its
-    // first load starts. If it starts during the check, ask the page again before closing.
-    // Never retry a refusal or a check that a later close request has superseded.
-    m_checking_initial_document = true;
-    m_page_dialogs->request_close_preflight([tab = QPointer { this }, generation = m_close_generation, on_complete = AK::move(on_complete)](bool approved) mutable {
-        if (tab) {
-            if (generation != tab->m_close_generation)
-                return;
-            tab->m_checking_initial_document = false;
-            if (approved && tab->m_has_started_first_load) {
-                tab->request_window_close_preflight(AK::move(on_complete));
-                return;
-            }
-        }
-        on_complete(approved);
-    });
+    m_page_dialogs->request_close_preflight(AK::move(on_complete));
 }
 
 bool Tab::is_window_close_preflight_current() const
@@ -1537,7 +1521,6 @@ bool Tab::is_window_close_preflight_current() const
 void Tab::cancel_window_close_preflight()
 {
     // Dismissing a prompt on behalf of the window must not resume a tab close.
-    m_checking_initial_document = false;
     clear_close_decision_callback();
     if (is_loaded())
         m_page_dialogs->cancel_close_preflight();
