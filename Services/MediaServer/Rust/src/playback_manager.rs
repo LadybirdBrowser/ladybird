@@ -265,9 +265,6 @@ pub(crate) struct PlaybackManagerCore {
 }
 
 impl PlaybackManager {
-    pub const EXPECTED_VIDEO_TRACK_COUNT: usize = 1;
-    pub const EXPECTED_AUDIO_TRACK_COUNT: usize = 1;
-
     pub fn create(
         event_loop: EventLoopHandle,
         audio_output_factory: Arc<AudioOutputFactory>,
