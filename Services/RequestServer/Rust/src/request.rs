@@ -934,12 +934,18 @@ unsafe extern "C" fn on_data_received(buffer: *mut c_char, size: usize, count: u
         // the client of the new response headers and data.
         // NB: This comes before the cookies of the response are stored, as the response is one like any other from here
         //     on, which the webRequest listeners of extensions see first.
+        let still_cached = request
+            .cache_entry_reader
+            .as_ref()
+            .is_some_and(CacheEntryReader::has_response);
         if request.revalidation_failed().is_err() {
             return CURL_WRITEFUNC_ERROR;
         }
 
-        // NB: The request had the entry to itself while it revalidated it, so nothing else has it open.
-        request.cache_entry_writer = request.create_disk_cache_entry().ok().flatten();
+        // Don't put the response back in the cache if it was cleared during revalidation.
+        if still_cached {
+            request.cache_entry_writer = request.create_disk_cache_entry().ok().flatten();
+        }
     }
 
     // libcurl delivers the same data again once the transfer is unpaused.

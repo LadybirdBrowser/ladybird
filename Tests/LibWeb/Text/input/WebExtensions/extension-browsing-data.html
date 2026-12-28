@@ -36,9 +36,8 @@
             });
             const memory = await make();
             const count = async url => await (await fetch(server.recordedRequestCountURL(url), { cache: "no-store" })).json();
-            const loadDisk = async disk => {
-                await (await fetch(disk, { headers: { "X-Ladybird-Enable-Disk-Cache": "1" } })).text();
-            };
+            const loadDisk = async disk =>
+                (await fetch(disk, { headers: { "X-Ladybird-Enable-Disk-Cache": "1" } })).text();
             const check = async clear => {
                 // A clear must leave the live cache directory usable for new entries.
                 const disk = await make();
@@ -58,6 +57,38 @@
             await check(() => run("remove"));
             await check(async () => println(`normal windows only: ${await regular.remove("removeCache", {})}`));
             await run({ closeTab: privateTab });
+
+            // Hold the response to a conditional request across the clear. It can still
+            // satisfy the fetch, but must not put the entry back in the cache.
+            const token = crypto.randomUUID();
+            const path = `/revalidate-${token}`;
+            const disk = await server.createEcho("GET", path, {
+                status: 200,
+                body: "before",
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "no-cache", ETag: '"v1"' },
+            });
+            await loadDisk(disk);
+            await server.createEcho("GET", path, {
+                replace: true,
+                status: 200,
+                body: "after",
+                headers: { "Access-Control-Allow-Origin": "*", "Cache-Control": "max-age=3600" },
+                wait_for_unblock: token,
+            });
+            const pending = loadDisk(disk);
+            try {
+                while ((await count(disk)) < 2) await timeout(10);
+                const headers = new Headers(await (await fetch(server.recordedRequestHeadersURL(disk))).json());
+                println(
+                    `clear during revalidation of ${headers.get("If-None-Match")}: ${await regular.remove("removeCache", {})}`
+                );
+            } finally {
+                await fetch(`${server.baseURL}/unblock/${token}`);
+            }
+            println(`replacement response: ${await pending}`);
+            await loadDisk(disk);
+            println(`server requests after revalidation: ${await count(disk)}`);
+
             const otherSite = new URL(await make());
             otherSite.hostname = `${crypto.randomUUID()}.localhost`;
             await run({ closeWhileClearing: otherSite.href });

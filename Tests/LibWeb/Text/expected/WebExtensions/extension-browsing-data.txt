@@ -8,4 +8,7 @@ cleared with remove
 server requests: memory 4, disk 2
 normal windows only: resolved
 server requests: memory 4, disk 2
+clear during revalidation of "v1": resolved
+replacement response: after
+server requests after revalidation: 3
 clear while closing a tab: ok
