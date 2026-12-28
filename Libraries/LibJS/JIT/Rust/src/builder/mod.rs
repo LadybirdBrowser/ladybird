@@ -718,6 +718,11 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         } else {
             0..0
         };
+        let bytecode_size = snapshot
+            .executables
+            .iter()
+            .map(|executable| executable.bytecode.len())
+            .sum();
         Ok(Self {
             snapshot,
             runtime: &snapshot.runtime,
@@ -728,7 +733,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 legacy_arguments,
                 heap_region_offset_mask: snapshot.runtime.heap_region_offset_mask,
                 heap_region_base: snapshot.runtime.heap_region_base,
-                ..Graph::new_in(zone)
+                ..Graph::with_capacity_for(bytecode_size, zone)
             },
             work,
             order: ZoneVec::new_in(work),

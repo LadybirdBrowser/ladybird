@@ -175,8 +175,9 @@ impl<'a> CodeBuffer<'a> {
         Self {
             bytes,
             lost: 0,
-            labels: ZoneVec::new_in(work),
-            fixups: ZoneVec::new_in(work),
+            // NB: Most functions have fewer of these. Room that is not used takes no memory.
+            labels: ZoneVec::with_capacity_in(512, work),
+            fixups: ZoneVec::with_capacity_in(1024, work),
             cell_places: ZoneVec::new_in(work),
             last_jump: Cell::new(None),
             error: None,
