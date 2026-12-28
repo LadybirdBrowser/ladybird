@@ -129,7 +129,7 @@ public:
 
     // When the destination is inside subdirectories named by an extension, keep the partial file in the
     // downloads directory and create the subdirectories only when the file is complete.
-    u64 download_file(DownloadSource const&, URL::URL const&, LexicalPath, MayReplaceDestination = MayReplaceDestination::No, HTTPResponsePolicy = HTTPResponsePolicy::Default, StringView temporary_directory = {});
+    u64 download_file(DownloadSource const&, URL::URL const&, LexicalPath, MayReplaceDestination = MayReplaceDestination::No, HTTPResponsePolicy = HTTPResponsePolicy::Default, StringView temporary_directory = {}, RequestCredentials = RequestCredentials::Include);
     using ResponseFinished = Function<void(u64 decoded_body_size, Requests::RequestTimingInfo const*,
         Optional<StringView> error)>;
     // Whether an adopted download may make requests of its own.
@@ -217,6 +217,7 @@ private:
 class WEBVIEW_API FileDownloaderObserver {
 public:
     FileDownloaderObserver();
+    explicit FileDownloaderObserver(FileDownloader&);
     virtual ~FileDownloaderObserver();
 
     virtual void download_added(FileDownloader::Download const&) { }

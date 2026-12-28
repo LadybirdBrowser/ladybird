@@ -208,9 +208,9 @@ u64 FileDownloader::add_failed_download(DownloadSource const& source, URL::URL c
     return add_download(source, download, url, destination);
 }
 
-u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination, HTTPResponsePolicy response_policy, StringView temporary_directory)
+u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& url, LexicalPath destination, MayReplaceDestination may_replace_destination, HTTPResponsePolicy response_policy, StringView temporary_directory, RequestCredentials request_credentials)
 {
-    auto credentials = FFI::DownloadCredentials::Include;
+    auto credentials = static_cast<FFI::DownloadCredentials>(request_credentials);
     FFI::FfiNewDownload download {};
     download.may_replace_destination = may_replace_destination == MayReplaceDestination::Yes;
     download.temporary_directory = ffi_bytes(temporary_directory);
@@ -609,7 +609,12 @@ void FileDownloader::remove_observer(Badge<FileDownloaderObserver>, FileDownload
 }
 
 FileDownloaderObserver::FileDownloaderObserver()
-    : m_file_downloader(Application::the().file_downloader())
+    : FileDownloaderObserver(Application::the().file_downloader())
+{
+}
+
+FileDownloaderObserver::FileDownloaderObserver(FileDownloader& file_downloader)
+    : m_file_downloader(file_downloader)
 {
     m_file_downloader->add_observer({}, *this);
 }

@@ -357,6 +357,11 @@ private:
 
 class DownloadWatcher final : public WebView::FileDownloaderObserver {
 public:
+    explicit DownloadWatcher(WebView::FileDownloader& downloader = WebView::Application::the().file_downloader())
+        : WebView::FileDownloaderObserver(downloader)
+    {
+    }
+
     virtual void download_updated(WebView::FileDownloader::Download const& download) override
     {
         if (download.id != m_download_id)
@@ -1213,6 +1218,34 @@ TEST_CASE(file_downloader)
         VERIFY(!downloader.download(id).has_value());
         VERIFY(downloader.download(other_id).has_value());
         outln("ending a private session removes only its own paused downloads and partial files");
+    }
+
+    {
+        TestHttpServer server { body, RangeSupport::Yes };
+        auto url = URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}/file", server.port())).release_value();
+        auto& cookie_jar = *WebView::Application::default_session().cookie_jar;
+        auto set_cookie = [&](StringView cookie) {
+            cookie_jar.set_cookie(url, HTTP::Cookie::parse_cookie(url, cookie).release_value(), HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
+        };
+        set_cookie("marker=1"sv);
+        ScopeGuard remove_cookie = [&] { set_cookie("marker=1; Max-Age=0"sv); };
+        VERIFY(!cookie_jar.get_cookie(url, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site()).is_empty());
+
+        auto downloads_of_user = WebView::Application::the().file_downloader().downloads().size();
+        WebView::FileDownloader downloader;
+        DownloadWatcher watcher { downloader };
+        auto destination = LexicalPath::join(test_directory, "without-credentials.bin"sv);
+        watcher.watch(downloader.download_file(WebView::IsPrivate::No, url, destination, WebView::FileDownloader::MayReplaceDestination::Yes, WebView::FileDownloader::HTTPResponsePolicy::Default, {}, WebView::FileDownloader::RequestCredentials::Omit));
+        Core::EventLoop::current().spin_until([&] { return watcher.is_finished(); });
+        VERIFY(watcher.status() == WebView::FileDownloader::DownloadStatus::Completed);
+        expect_file_matches(destination.string(), body.bytes());
+
+        VERIFY(!server.range_requests().is_empty());
+        for (auto const& cookies : server.request_cookies())
+            VERIFY(cookies.is_empty());
+        VERIFY(WebView::Application::the().file_downloader().downloads().size() == downloads_of_user);
+        Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+        outln("a separate downloader without credentials: {} requests, {} of them ranged", server.request_count(), server.range_requests().size());
     }
 
     {
