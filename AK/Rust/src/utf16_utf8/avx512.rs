@@ -275,20 +275,22 @@ pub(super) fn latin1_length(bytes: &[u8]) -> usize {
     length
 }
 
+// Interleave the selected halves of two byte vectors.
+pub(super) const fn interleave_indices(offset: u8) -> [u8; 64] {
+    let mut array = [0; 64];
+    let mut i = 0;
+    while i < 64 {
+        array[i] = offset + i as u8 / 2 + (i as u8 % 2) * 64;
+        i += 1;
+    }
+    array
+}
+
 /// # Safety
 ///
 /// `output` must have room for the UTF-8 encoding of `bytes`.
 #[target_feature(enable = "avx512bw,avx512vbmi,avx512vbmi2,avx512vl,bmi2")]
 pub(super) unsafe fn latin1(mut bytes: &[u8], output: &mut [MaybeUninit<u8>]) -> usize {
-    const fn indices(offset: u8) -> [u8; 64] {
-        let mut array = [0; 64];
-        let mut i = 0;
-        while i < 64 {
-            array[i] = offset + i as u8 / 2 + (i as u8 % 2) * 64;
-            i += 1;
-        }
-        array
-    }
     let mut length = 0;
     // Each half encodes to between 32 and 64 bytes. Full-width stores
     // are cheaper here than computing masks. Leave at least 32 more
@@ -312,8 +314,8 @@ pub(super) unsafe fn latin1(mut bytes: &[u8], output: &mut [MaybeUninit<u8>]) ->
             // SAFETY: Full-width index arrays and sufficient room for
             // both overlapping stores as explained above.
             unsafe {
-                let left = compress(_mm512_loadu_si512(indices(0).as_ptr().cast()), mask);
-                let right = compress(_mm512_loadu_si512(indices(32).as_ptr().cast()), mask >> 32);
+                let left = compress(_mm512_loadu_si512(interleave_indices(0).as_ptr().cast()), mask);
+                let right = compress(_mm512_loadu_si512(interleave_indices(32).as_ptr().cast()), mask >> 32);
                 _mm512_storeu_si512(dst.cast(), left);
                 _mm512_storeu_si512(dst.add(32 + (mask as u32).count_ones() as usize).cast(), right);
             }
