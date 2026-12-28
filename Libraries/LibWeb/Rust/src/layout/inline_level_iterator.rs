@@ -1738,6 +1738,10 @@ impl PreparedInlineContent {
             } else {
                 Vec::new()
             };
+        if atomic_sizing != AtomicInlineSizing::Contributions {
+            let is_atomic_inline = |item: &&PreparedItem| item.type_() == ItemType::Element;
+            context.reserve_atomic_inlines(self.items.iter().filter(is_atomic_inline).count());
+        }
         let (entered_box_model_nodes, empty_inline_boxes, items) = RunItemResolver {
             context,
             prepared: &self,

@@ -467,13 +467,17 @@ impl PlacedChild {
 
     /// The child with the insets its parent resolved for it as an in-flow box.
     pub(crate) fn with_in_flow_box_insets(mut self, insets: abspos_engine::InFlowBoxInsets) -> Self {
+        self.take_in_flow_box_insets(insets);
+        self
+    }
+
+    pub(crate) fn take_in_flow_box_insets(&mut self, insets: abspos_engine::InFlowBoxInsets) {
         if let Some(used_insets) = insets.used_insets {
             self.facts_decided_by_parent.used_insets = used_insets;
         }
         if let Some(default_scroll_shift) = insets.default_scroll_shift {
             self.facts_decided_by_parent.default_scroll_shift = Some(default_scroll_shift);
         }
-        self
     }
 
     /// The child with what its parent decided its fragment shows of the parent's layout.
