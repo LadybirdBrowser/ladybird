@@ -111,7 +111,7 @@ TEST_CASE(fresh_database_migrates_to_the_latest_schema)
     for (auto table : { "Sessions"sv, "SessionTabs"sv, "SessionUsedSteps"sv, "SessionHistories"sv, "SessionNestedHistories"sv, "SessionEntries"sv, "SessionUpgradeInsecureNavigations"sv })
         EXPECT(TRY_OR_FAIL(database->table_exists(table)));
 
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 16u });
 }
 
 TEST_CASE(deleting_a_session_cascades_through_its_tabs)
@@ -158,7 +158,7 @@ TEST_CASE(version_4_database_migrates_to_the_latest_schema)
     rewind_sessions_schema_to_version_4(*database);
 
     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 16u });
     EXPECT(TRY_OR_FAIL(database->table_exists("SessionUpgradeInsecureNavigations"sv)));
     EXPECT_EQ(select_i64(*database, "SELECT pinned FROM SessionTabs WHERE id = 2;"_string), 0);
     EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM Sessions WHERE id = 1 AND width IS NULL;"_string), 1);
@@ -183,7 +183,7 @@ TEST_CASE(version_12_local_file_roots_migrate_to_held_local_file_content)
     TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 12 WHERE store = 'Sessions';"sv));
 
     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 16u });
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/a.html';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'https://b.example/';"_string), 0);
 }
@@ -208,12 +208,39 @@ TEST_CASE(version_13_file_entries_migrate_to_held_local_file_content)
     TRY_OR_FAIL(database->execute_raw("UPDATE SchemaVersions SET version = 13 WHERE store = 'Sessions';"sv));
 
     EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
-    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 14u });
+    EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 16u });
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/a.html';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/b.pdf';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/c.html';"_string), 1);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'file:///tmp/missing.html';"_string), 0);
     EXPECT_EQ(select_i64(*database, "SELECT held_local_file_content FROM SessionEntries WHERE url = 'https://d.example/';"_string), 0);
+}
+
+TEST_CASE(sessions_survive_the_migration_from_versions_14_and_15)
+{
+    for (u32 version : { 14u, 15u, 16u }) {
+        auto database = create_session_database();
+        {
+            auto store = TRY_OR_FAIL(SessionStore::create(*database));
+            auto tab = open_tab(*store, TRY_OR_FAIL(store->window_opened()), "about:blank"sv);
+            store->update_tab_state({ .tab_id = tab, .history = make_snapshot({ "https://a.example/"sv, "https://b.example/"sv }), .url = parse_url("https://b.example/"sv) });
+            store->flush_dirty_state();
+        }
+        if (version == 15u)
+            TRY_OR_FAIL(database->execute_raw("ALTER TABLE SessionEntries ADD COLUMN is_browser_html INTEGER NOT NULL DEFAULT 0;"sv));
+        TRY_OR_FAIL(database->execute_raw(ByteString::formatted("UPDATE SchemaVersions SET version = {} WHERE store = 'Sessions';", version)));
+
+        EXPECT_EQ(TRY_OR_FAIL(SessionStore::migrate_schema(*database)), Database::MigrationOutcome::Success);
+        EXPECT_EQ(TRY_OR_FAIL(database->schema_version("Sessions"sv)), Optional<u32> { 16u });
+        EXPECT_EQ(select_i64(*database, "SELECT COUNT(*) FROM pragma_table_info('SessionEntries') WHERE name = 'is_browser_html';"_string), 0);
+
+        auto store = TRY_OR_FAIL(SessionStore::create(*database));
+        auto unit = TRY_OR_FAIL(store->take_most_recently_closed());
+        VERIFY(unit.has_value());
+        EXPECT_EQ(unit->tabs.size(), 1uz);
+        VERIFY(unit->tabs[0].history.has_value());
+        EXPECT_EQ(unit->tabs[0].history->entries.size(), 2uz);
+    }
 }
 
 TEST_CASE(pushed_tab_state_flushes_to_rows)

@@ -32,6 +32,8 @@ static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_VERSION = 11u;
 static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_ROOTS_VERSION = 12u;
 static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_AGAIN_VERSION = 13u;
 static constexpr u32 SESSIONS_SCHEMA_LOCAL_FILE_CONTENT_FROM_ORIGIN_VERSION = 14u;
+// Some databases are at version 15, with an is_browser_html column that no code uses.
+static constexpr u32 SESSIONS_SCHEMA_WITHOUT_BROWSER_HTML_VERSION = 16u;
 
 // After this many unclean exits in a row, launch restore stops, so a session that crashes the browser doesn't restore
 // into the same crash every time.
@@ -334,6 +336,20 @@ ErrorOr<Database::MigrationOutcome> SessionStore::PersistedStorage::migrate_sche
                 UPDATE SessionEntries SET held_local_file_content = 1
                 WHERE url LIKE 'file:%' AND (origin_kind IN (2, 4) OR (origin_kind = 3 AND origin_scheme IN ('file', 'resource')));
             )#"sv,
+        },
+        {
+            .version = SESSIONS_SCHEMA_WITHOUT_BROWSER_HTML_VERSION,
+            .backfill = [](Database::Database& database) -> ErrorOr<void> {
+                bool has_column = false;
+                auto find_column = TRY(database.prepare_statement("SELECT 1 FROM pragma_table_info('SessionEntries') WHERE name = 'is_browser_html';"sv));
+                TRY(database.try_execute_statement(find_column, [&](auto) -> ErrorOr<void> {
+                    has_column = true;
+                    return {};
+                }));
+                if (has_column)
+                    TRY(database.execute_raw("ALTER TABLE SessionEntries DROP COLUMN is_browser_html;"sv));
+                return {};
+            },
         },
     });
 
