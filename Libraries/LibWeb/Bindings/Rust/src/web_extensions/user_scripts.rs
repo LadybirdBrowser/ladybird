@@ -425,11 +425,8 @@ impl Membrane {
             Object::create(vm, realm, None)
         } else if Value::from_object(object).is_constructor() {
             let constructor = realm.intrinsics().object_constructor(vm).upcast::<FunctionObject>();
-            BoundFunction::create(vm, realm, constructor, Value::UNDEFINED, &[], false)
-                .ok()
-                .flatten()
+            BoundFunction::create(vm, realm, constructor, Value::UNDEFINED, &[])
                 .expect("binding %Object% runs no script")
-                .0
                 .upcast::<Object>()
         } else {
             NativeFunction::create(

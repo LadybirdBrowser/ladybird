@@ -271,6 +271,7 @@ impl DescriptorArray {
     }
 
     /// The metadata of the property with the given enum index, if it has the key.
+    #[inline(always)]
     pub fn metadata_of_key_at_enum_index(
         &self,
         enum_index: u32,
