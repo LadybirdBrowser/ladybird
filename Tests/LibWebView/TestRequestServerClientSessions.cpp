@@ -423,14 +423,18 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
     Test::PageServer server([](StringView path, StringView request) -> Test::PageResponse {
+        if (path == "/copy"sv)
+            return { .body = "<script>document.title = 'result:' + (sessionStorage.marker || 'empty')</script>"sv };
         if (path == "/write"sv)
             return { .headers = "Set-Cookie: marker=private; HttpOnly\r\n"sv, .body = "<script>localStorage.marker = 'private'; document.title = 'result:stored'</script>"sv };
         if (request.contains("marker=private"sv))
             return { .body = "<script>document.title = 'result:cookie:' + localStorage.marker</script>"sv };
         return { .body = "<script>document.title = 'result:' + (localStorage.marker || 'empty')</script>"sv };
     });
-    auto visit = [&](StringView path) {
+    auto visit = [&](StringView path, Optional<u64> copy_from = {}) {
         auto view = WebView::HeadlessWebView::create(theme, { 800, 600 }, WebView::IsPrivate::Yes);
+        if (copy_from.has_value())
+            view->copy_tab_state_from(*copy_from, false);
         view->load_from_browser_ui(server.url("127.0.0.1"sv, path));
         Core::EventLoop::current().spin_until([&] { return view->title().starts_with("result:"_utf16); });
         return view;
@@ -441,7 +445,15 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
         EXPECT_EQ(visit("/read"sv)->title(), "result:cookie:private"sv);
     }
     Core::EventLoop::current().spin_until([] { return !WebView::Application::private_session_if_open(); });
-    EXPECT_EQ(visit("/read"sv)->title(), "result:empty"sv);
+    auto old_view = visit("/read"sv);
+    EXPECT_EQ(old_view->title(), "result:empty"sv);
+    old_view->run_javascript("sessionStorage.marker = 'previous'; document.title = 'ready'"_string);
+    VERIFY(Test::spin_until([&] { return old_view->title() == "ready"sv; }));
+    EXPECT_EQ(visit("/copy"sv, old_view->view_id())->title(), "result:previous"sv);
+    app->reset_private_browsing_session();
+    auto new_view = visit("/write"sv);
+    EXPECT_EQ(visit("/copy"sv, old_view->view_id())->title(), "result:empty"sv);
+    EXPECT(!new_view->copy_session_history_from(*old_view));
 }
 
 // RequestServer asks the UI process for the cookies of a request by the ID of the client that made it. The UI process
