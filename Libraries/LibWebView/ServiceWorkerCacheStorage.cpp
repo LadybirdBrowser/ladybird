@@ -363,13 +363,14 @@ void ServiceWorkerCacheStorage::remove_stored_request_response_list(CacheId cach
         warnln("Unable to delete the stored request response list of a cache of the Cache API: {}", result.error());
 }
 
-ErrorOr<void> ServiceWorkerCacheStorage::remove_caches(ReadonlySpan<CacheId> cache_ids)
+void ServiceWorkerCacheStorage::remove_cache(CacheId cache_id)
 {
-    if (m_store && !cache_ids.is_empty())
-        TRY(m_store->delete_caches_and_items(cache_ids));
-    for (auto cache_id : cache_ids)
-        forget_cache(cache_id);
-    return {};
+    if (m_store) {
+        if (auto result = m_store->delete_cache(cache_id); result.is_error())
+            warnln("Unable to delete a stored cache of the Cache API: {}", result.error());
+        remove_stored_request_response_list(cache_id);
+    }
+    forget_cache(cache_id);
 }
 
 CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWorkerPartition const& partition, Web::HTML::EnvironmentId const& client, CacheStorageNameRequest const& request)
@@ -805,10 +806,8 @@ void ServiceWorkerCacheStorage::remove_caches_of_partitions_matching(Function<bo
         if (matches(cache->partition))
             removed_caches.append(cache_id);
     }
-    if (auto result = remove_caches(removed_caches); result.is_error()) {
-        warnln("Unable to clear Cache Storage: {}", result.error());
-        return;
-    }
+    for (auto cache_id : removed_caches)
+        remove_cache(cache_id);
     m_name_to_cache_maps.remove_all_matching([&](auto const& caches) { return matches(caches->partition); });
 }
 
@@ -819,7 +818,11 @@ ErrorOr<void> ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTim
         if (cache->last_write >= since && (!matches || matches(cache->partition.storage_key.origin)))
             removed_caches.append(cache_id);
     }
-    TRY(remove_caches(removed_caches));
+    // Keep the live caches available for a retry if the browsing data removal fails.
+    if (m_store && !removed_caches.is_empty())
+        TRY(m_store->delete_caches_and_items(removed_caches));
+    for (auto cache_id : removed_caches)
+        forget_cache(cache_id);
     for (auto& caches : m_name_to_cache_maps) {
         caches->name_to_cache_map.remove_all_matching([&](auto const& cache_name, auto const& cache_id) {
             if (!removed_caches.contains_slow(cache_id))

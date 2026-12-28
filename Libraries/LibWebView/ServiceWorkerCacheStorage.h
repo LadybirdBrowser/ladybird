@@ -129,7 +129,7 @@ private:
     Vector<Web::ServiceWorker::CachedRequestResponse> copies_of(RequestResponseList const&, ReadonlySpan<size_t> indices, WithBodies);
     Vector<Web::ServiceWorker::CachedRequestResponse> copies_for_first_match(RequestResponseList const&, ReadonlySpan<size_t> indices);
     void take_up_stored_caches(Function<bool(ServiceWorkerPartition const&)> const& is_wanted);
-    ErrorOr<void> remove_caches(ReadonlySpan<Web::ServiceWorker::CacheId>);
+    void remove_cache(Web::ServiceWorker::CacheId);
     void remove_stored_request_response_list(Web::ServiceWorker::CacheId);
 
     Vector<NonnullOwnPtr<PartitionCaches>> m_name_to_cache_maps;
