@@ -202,7 +202,10 @@ const MIN_COUNTED_STORAGE_SIZE: usize = 1024;
 /// The storage that a string brings to the heap. Storage that something else has as well, as a text node has that of its
 /// data, is not new: counting it each time a script reads the data would start collections that free none of it.
 fn size_of_new_storage(string: &Utf16String) -> usize {
-    if string.is_only_owner_of_storage() {
+    // Skip inspecting the allocation if even two bytes per code unit
+    // would be below the threshold used by both callers.
+    let may_count = string.length_in_code_units() >= MIN_COUNTED_STORAGE_SIZE / size_of::<u16>();
+    if may_count && string.is_only_owner_of_storage() {
         utf16_string_external_memory_size(string)
     } else {
         0
@@ -255,17 +258,57 @@ impl PrimitiveString {
         ))
     }
 
-    pub fn create(vm: &Vm, string: Utf16String) -> Gc<PrimitiveString> {
-        let length = string.length_in_code_units();
+    // Check the tag and byte directly on short strings. Taking a view of
+    // the word here makes the caller spill and reassemble its bytes even
+    // when the string is longer than one character.
+    #[inline]
+    fn trivial_string(vm: &Vm, length: usize, raw: usize, first: impl FnOnce() -> u16) -> Option<Gc<PrimitiveString>> {
         if length == 0 {
-            return vm.empty_string();
+            return Some(vm.empty_string());
         }
-
-        if length == 1 {
-            let code_unit = string.as_units().code_unit_at(0);
-            if is_ascii(code_unit) {
-                return vm.single_ascii_character_string(code_unit as u8);
+        if length != 1 {
+            return None;
+        }
+        if ak::has_short_ascii_storage(raw) {
+            return Some(vm.single_ascii_character_string(ak::first_byte_of_short_ascii_storage(raw)));
+        }
+        if !ak::has_short_storage(raw) {
+            let unit = first();
+            if is_ascii(unit) {
+                return Some(vm.single_ascii_character_string(unit as u8));
             }
+        }
+        None
+    }
+
+    /// Map directly into the inline storage of a new cell, reusing the
+    /// original if the letters already have the requested case.
+    #[inline]
+    pub(crate) fn try_map_inline_ascii_case<const UPPERCASE: bool>(&self, vm: &Vm) -> Option<Gc<PrimitiveString>> {
+        let length = self.length_in_utf16_code_units();
+        if !(size_of::<usize>()..=INLINE_STRING_CAPACITY).contains(&length) {
+            return None;
+        }
+        let characters = self.flat_ascii_characters()?;
+        let mut original = [0; INLINE_STRING_CAPACITY];
+        copy_few_bytes(&mut original, characters);
+        let mut mapped = original;
+        if UPPERCASE {
+            mapped.make_ascii_uppercase();
+        } else {
+            mapped.make_ascii_lowercase();
+        }
+        if mapped == original {
+            return Some(Gc::from_ref(self));
+        }
+        Some(Self::create_from_inline_characters(vm, mapped, length))
+    }
+
+    pub fn create(vm: &Vm, string: Utf16String) -> Gc<PrimitiveString> {
+        if let Some(trivial) = Self::trivial_string(vm, string.length_in_code_units(), string.raw_identity(), || {
+            string.as_units().code_unit_at(0)
+        }) {
+            return trivial;
         }
 
         if ak::has_short_storage(string.raw_identity()) {
@@ -391,16 +434,10 @@ impl PrimitiveString {
     }
 
     pub fn create_from_fly_string(vm: &Vm, string: &Utf16FlyString) -> Gc<PrimitiveString> {
-        let length = string.length_in_code_units();
-        if length == 0 {
-            return vm.empty_string();
-        }
-
-        if length == 1 {
-            let code_unit = string.as_units().code_unit_at(0);
-            if is_ascii(code_unit) {
-                return vm.single_ascii_character_string(code_unit as u8);
-            }
+        if let Some(trivial) = Self::trivial_string(vm, string.length_in_code_units(), string.raw_identity(), || {
+            string.as_units().code_unit_at(0)
+        }) {
+            return trivial;
         }
 
         Self::create_from_nontrivial_fly_string(vm, string)
@@ -448,16 +485,10 @@ impl PrimitiveString {
 
     /// The interned string with these contents, see is_interned().
     pub fn create_interned(vm: &Vm, string: &Utf16FlyString) -> Gc<PrimitiveString> {
-        let length = string.length_in_code_units();
-        if length == 0 {
-            return vm.empty_string();
-        }
-
-        if length == 1 {
-            let code_unit = string.as_units().code_unit_at(0);
-            if is_ascii(code_unit) {
-                return vm.single_ascii_character_string(code_unit as u8);
-            }
+        if let Some(trivial) = Self::trivial_string(vm, string.length_in_code_units(), string.raw_identity(), || {
+            string.as_units().code_unit_at(0)
+        }) {
+            return trivial;
         }
 
         let cache_slot = Self::fly_string_cache_slot(vm, string);

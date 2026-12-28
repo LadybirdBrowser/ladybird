@@ -353,21 +353,25 @@ impl StringPrototype {
 
     /// `S.toLowerCase()` of the string `S`, which runs no code.
     pub fn to_lowercase_string(vm: &Vm, string: Gc<PrimitiveString>) -> ThrowCompletionOr<Value> {
-        Self::map_case(vm, string, Utf16String::try_to_lowercase)
+        Self::map_case::<false>(vm, string)
     }
 
     /// `S.toUpperCase()` of the string `S`, which runs no code.
     pub fn to_uppercase_string(vm: &Vm, string: Gc<PrimitiveString>) -> ThrowCompletionOr<Value> {
-        Self::map_case(vm, string, Utf16String::try_to_uppercase)
+        Self::map_case::<true>(vm, string)
     }
 
-    fn map_case(
-        vm: &Vm,
-        string: Gc<PrimitiveString>,
-        map: impl FnOnce(&Utf16String, usize) -> Option<Utf16String>,
-    ) -> ThrowCompletionOr<Value> {
+    fn map_case<const UPPERCASE: bool>(vm: &Vm, string: Gc<PrimitiveString>) -> ThrowCompletionOr<Value> {
+        if let Some(mapped) = string.try_map_inline_ascii_case::<UPPERCASE>(vm) {
+            return Ok(Value::from_string(mapped));
+        }
         let original = string.utf16_string_in_place();
-        let Some(mapped) = map(original, crate::utf16::MAX_STRING_LENGTH) else {
+        let mapped = if UPPERCASE {
+            original.try_to_uppercase(crate::utf16::MAX_STRING_LENGTH)
+        } else {
+            original.try_to_lowercase(crate::utf16::MAX_STRING_LENGTH)
+        };
+        let Some(mapped) = mapped else {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
         };
         if original.raw_identity() == mapped.raw_identity() {

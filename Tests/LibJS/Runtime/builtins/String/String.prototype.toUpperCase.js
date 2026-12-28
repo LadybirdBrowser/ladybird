@@ -34,3 +34,14 @@ test("expansions mixed with supplementary letters and unpaired surrogates", () =
     expect((prefix + "𐐨ﬃßΐ").toUpperCase()).toBe(prefix + "𐐀FFISSΙ\u0308\u0301");
     expect("\uD801ß\uDC00ıſ".toUpperCase()).toBe("\uD801SS\uDC00IS");
 });
+
+test("uppercase ASCII across inline storage boundaries", () => {
+    for (const length of [7, 8, 15, 16, 17, 31, 32, 33]) {
+        const input = "az\0{".repeat(9).slice(0, length);
+        const expected = "AZ\0{".repeat(9).slice(0, length);
+        const result = input.toUpperCase();
+        expect(result).toBe(expected);
+        expect(result.toUpperCase()).toBe(expected);
+        expect({ [result]: length }[expected]).toBe(length);
+    }
+});

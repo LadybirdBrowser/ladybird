@@ -34,3 +34,14 @@ test("final sigma uses the original text across combining marks and surrogate pa
     expect("𐐀Σ ΣΣ".toLowerCase()).toBe("𐐨ς σς");
     expect("A\uD801ΣAΣ\uDC00A".toLowerCase()).toBe("a\uD801σaς\uDC00a");
 });
+
+test("lowercase ASCII across inline storage boundaries", () => {
+    for (const length of [7, 8, 15, 16, 17, 31, 32, 33]) {
+        const input = "AZ\0[".repeat(9).slice(0, length);
+        const expected = "az\0[".repeat(9).slice(0, length);
+        const result = input.toLowerCase();
+        expect(result).toBe(expected);
+        expect(result.toLowerCase()).toBe(expected);
+        expect({ [result]: length }[expected]).toBe(length);
+    }
+});
