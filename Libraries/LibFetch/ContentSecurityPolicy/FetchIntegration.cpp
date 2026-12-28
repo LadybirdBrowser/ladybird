@@ -142,7 +142,11 @@ static PolicyList const& csp_list_governing_request(Fetch::Infrastructure::Reque
 //          extension's web accessible resources.
 static bool is_exempt_from_fetch_directives(Fetch::Infrastructure::Request const& request)
 {
-    return URL::is_extension_scheme(request.current_url().scheme());
+    if (URL::is_extension_scheme(request.current_url().scheme()))
+        return true;
+
+    // INTEROP: Fetch directives do not govern about: URLs in child navigables.
+    return request.current_url().scheme() == "about"sv && request.is_navigation_request();
 }
 
 // https://w3c.github.io/webappsec-csp/#report-for-request

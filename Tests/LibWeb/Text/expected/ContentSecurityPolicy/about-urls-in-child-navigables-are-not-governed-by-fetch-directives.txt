@@ -1,0 +1,4 @@
+Document of an iframe that navigated: about:blank
+Document of an object: about:blank
+Child navigables of an embed: 1
+Violations: object-src blocked data
