@@ -119,6 +119,7 @@ case "${ID}" in
             libtool \
             libwayland-dev \
             libxcb-icccm4-dev \
+            libxss-dev \
             lld-"${LLVM_VERSION}" \
             llvm-"${LLVM_VERSION}" \
             nasm \
@@ -158,6 +159,7 @@ case "${ID}" in
             libglvnd-devel \
             libstdc++-devel \
             libtool \
+            libXScrnSaver-devel \
             lld \
             llvm \
             nasm \
