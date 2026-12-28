@@ -98,8 +98,9 @@ extern "C" GifStatus ladybird_gif_next_frame(void* opaque_decoder, GifFrame* fra
     return GifStatus::Ok;
 }
 
-extern "C" bool ladybird_gif_draw_frame(void* opaque_decoder, Bytes canvas)
+extern "C" bool ladybird_gif_draw_frame(void* opaque_decoder, Bytes canvas, u32* drawn_row_end)
 {
+    *drawn_row_end = 0;
     auto& decoder = *static_cast<Decoder*>(opaque_decoder);
     wuffs_base__pixel_buffer pixel_buffer {};
     auto status = wuffs_base__pixel_buffer__set_from_slice(&pixel_buffer, &decoder.canvas_config, wuffs_base__make_slice_u8(canvas.data(), canvas.size()));
@@ -110,6 +111,7 @@ extern "C" bool ladybird_gif_draw_frame(void* opaque_decoder, Bytes canvas)
 
     auto blend = decoder.overwrites_instead_of_blending ? WUFFS_BASE__PIXEL_BLEND__SRC : WUFFS_BASE__PIXEL_BLEND__SRC_OVER;
     status = wuffs_gif__decoder__decode_frame(&decoder.decoder, &pixel_buffer, &decoder.data, blend, wuffs_base__make_slice_u8(decoder.work_buffer.data(), decoder.work_buffer.size()), nullptr);
+    *drawn_row_end = wuffs_gif__decoder__frame_dirty_rect(&decoder.decoder).max_excl_y;
     return wuffs_base__status__is_ok(&status);
 }
 
