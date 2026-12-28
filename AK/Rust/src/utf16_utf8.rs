@@ -13,7 +13,12 @@ use std::mem::MaybeUninit;
 mod avx2;
 #[cfg(target_arch = "x86_64")]
 mod avx512;
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+mod neon;
+#[cfg(any(
+    target_arch = "x86_64",
+    all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
+))]
 mod pack;
 mod scan;
 #[cfg(target_arch = "x86_64")]
@@ -109,6 +114,11 @@ pub unsafe fn convert_latin1_to_utf8(bytes: &[u8], output: &mut [MaybeUninit<u8>
             // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT. See above for capacity.
             return unsafe { sse::latin1(bytes, output) };
         }
+    }
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    if bytes.len() >= 8 {
+        // SAFETY: NEON is enabled and the caller guarantees enough space.
+        return unsafe { neon::latin1(bytes, output) };
     }
     encode_latin1_scalar(bytes, output)
 }
@@ -269,6 +279,11 @@ pub unsafe fn convert_valid_utf16_to_utf8(units: &[u16], output: &mut [MaybeUnin
             }
             return unsafe { sse::encode_tail(units, output, 0) };
         }
+    }
+    #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
+    if units.len() >= 8 {
+        // SAFETY: NEON is enabled and the caller guarantees valid input and sufficient output space.
+        return unsafe { neon::encode(units, output) };
     }
     encode_scalar(units, 0, output)
 }
