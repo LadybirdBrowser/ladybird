@@ -66,7 +66,7 @@ impl UsvString {
     pub(crate) fn utf8_length(&self) -> usize {
         match self.units() {
             Utf16StringUnits::Ascii(bytes) => bytes.len(),
-            Utf16StringUnits::Latin1(bytes) => bytes.len() + bytes.iter().filter(|&&byte| byte >= 0x80).count(),
+            Utf16StringUnits::Latin1(bytes) => ak::utf8_length_from_latin1(bytes),
             Utf16StringUnits::Utf16(code_units) => utf8_length_from_valid_utf16(code_units),
         }
     }
@@ -85,14 +85,8 @@ impl UsvString {
                 bytes.len()
             }
             Utf16StringUnits::Latin1(bytes) => {
-                let mut length = 0;
-                for &byte in bytes {
-                    let mut buffer = [0; 2];
-                    let encoded = char::from(byte).encode_utf8(&mut buffer).as_bytes();
-                    output[length..length + encoded.len()].write_copy_of_slice(encoded);
-                    length += encoded.len();
-                }
-                length
+                // SAFETY: The caller provides enough room for the UTF-8 encoding.
+                unsafe { ak::convert_latin1_to_utf8(bytes, output) }
             }
             Utf16StringUnits::Utf16(code_units) => {
                 debug_assert!(output.len() >= utf8_length_from_valid_utf16(code_units));
@@ -124,17 +118,18 @@ impl UsvString {
     }
 
     pub(crate) fn to_utf8(&self) -> String {
-        match self.units() {
-            Utf16StringUnits::Ascii(bytes) => String::from_utf8(bytes.to_vec()),
-            Utf16StringUnits::Latin1(bytes) => Ok(bytes.iter().map(|&byte| char::from(byte)).collect()),
-            Utf16StringUnits::Utf16(code_units) => String::from_utf16(code_units).map_err(|_| unreachable!()),
-        }
-        .expect("a USVString is well-formed")
+        ak::Utf16View::from(self.units())
+            .to_utf8_if_well_formed()
+            .expect("a USVString is well-formed")
     }
 
     /// The string of the code units, with U+FFFD in place of every surrogate that is not part of a pair.
     pub(crate) fn from_utf16_replacing_lone_surrogates(code_units: &[u16]) -> Self {
-        Self(to_well_formed(&Utf16String::from_utf16(code_units)))
+        Self(
+            ak::Utf16View::Utf16(code_units)
+                .replace_unpaired_surrogates()
+                .unwrap_or_else(|| Utf16String::from_utf16(code_units)),
+        )
     }
 }
 
@@ -190,7 +185,11 @@ pub(crate) fn to_usv_string(vm: &Vm, value: Value) -> ThrowCompletionOr<UsvStrin
     let string = to_dom_string(vm, value)?;
 
     // 2. Return an IDL USVString value that is the result of converting string to a sequence of scalar values.
-    Ok(UsvString(to_well_formed(&string)))
+    Ok(UsvString(
+        ak::Utf16View::from(string.as_units())
+            .replace_unpaired_surrogates()
+            .unwrap_or(string),
+    ))
 }
 
 // https://webidl.spec.whatwg.org/#js-to-ByteString

@@ -304,11 +304,6 @@ fn text_for_positions(searchable_text: &SearchableText, start: BlockPosition, en
     text
 }
 
-/// The length of `text` in code points, where a surrogate pair is one code point.
-fn length_in_code_points(text: &[u16]) -> usize {
-    char::decode_utf16(text.iter().copied()).count()
-}
-
 fn encode_term(term: &[u16]) -> String {
     liburl_rust::url::utf8_percent_encode_utf16_with_component_set(term).replace('-', "%2D")
 }
@@ -613,7 +608,7 @@ pub(super) fn generate_text_fragment(
     // the UA can encode the string as a range-based match.
     let selected_text = text_for_positions(&searchable_text, selected_range.start, selected_range.end);
     let mut directive = TextDirective::default();
-    if start_block_index == end_block_index && length_in_code_points(&selected_text) <= 300 {
+    if start_block_index == end_block_index && ak::Utf16View::Utf16(&selected_text).length_in_code_points() <= 300 {
         directive.start = selected_text;
     } else {
         let start_words = word_spans(
