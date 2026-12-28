@@ -1,0 +1,95 @@
+﻿<!doctype html>
+<meta charset="utf-8">
+<title>CSS Lists and Counters: counters(c, &quot;.", georgian)</title>
+<link rel="help" href="https://drafts.csswg.org/css-lists/#inheriting-counters">
+<link rel="match" href="../../../../expected/wpt-import/css/css-lists/counters-004-ref.html">
+<meta name="assert" content="counters are not inherited from the ancestor, when can be inherited from the previous sibling">
+<style type="text/css">
+body, #test span:first-child { counter-reset: c; }
+p, #test span { counter-increment: c; }
+#test span::before { content: counters(c, ".", georgian); }</style>
+<p>The following two lines should look the same:</p>
+<div id="test">
+  <span></span>
+  <span></span>
+  <span></span>
+  <span></span>
+  <span></span>
+  <span></span>
+  <span></span>
+  <span></span>
+  <span></span>
+  <span></span>
+  <span></span>
+  <span></span>
+  <span style="counter-reset: c 19"></span>
+  <span style="counter-reset: c 29"></span>
+  <span style="counter-reset: c 39"></span>
+  <span style="counter-reset: c 49"></span>
+  <span style="counter-reset: c 59"></span>
+  <span style="counter-reset: c 69"></span>
+  <span style="counter-reset: c 79"></span>
+  <span style="counter-reset: c 89"></span>
+  <span style="counter-reset: c 99"></span>
+  <span style="counter-reset: c 199"></span>
+  <span style="counter-reset: c 299"></span>
+  <span style="counter-reset: c 399"></span>
+  <span style="counter-reset: c 499"></span>
+  <span style="counter-reset: c 599"></span>
+  <span style="counter-reset: c 699"></span>
+  <span style="counter-reset: c 799"></span>
+  <span style="counter-reset: c 899"></span>
+  <span style="counter-reset: c 999"></span>
+  <span style="counter-reset: c 1999"></span>
+  <span style="counter-reset: c 2999"></span>
+  <span style="counter-reset: c 3999"></span>
+  <span style="counter-reset: c 4999"></span>
+  <span style="counter-reset: c 5999"></span>
+  <span style="counter-reset: c 6999"></span>
+  <span style="counter-reset: c 7999"></span>
+  <span style="counter-reset: c 8999"></span>
+  <span style="counter-reset: c 9999"></span>
+  <span style="counter-reset: c 19998"></span>
+</div>
+<div>
+  <span>ა.ა</span>
+  <span>ა.ბ</span>
+  <span>ა.გ</span>
+  <span>ა.დ</span>
+  <span>ა.ე</span>
+  <span>ა.ვ</span>
+  <span>ა.ზ</span>
+  <span>ა.ჱ</span>
+  <span>ა.თ</span>
+  <span>ა.ი</span>
+  <span>ა.ია</span>
+  <span>ა.იბ</span>
+  <span>ა.კ</span>
+  <span>ა.ლ</span>
+  <span>ა.მ</span>
+  <span>ა.ნ</span>
+  <span>ა.ჲ</span>
+  <span>ა.ო</span>
+  <span>ა.პ</span>
+  <span>ა.ჟ</span>
+  <span>ა.რ</span>
+  <span>ა.ს</span>
+  <span>ა.ტ</span>
+  <span>ა.ჳ</span>
+  <span>ა.ფ</span>
+  <span>ა.ქ</span>
+  <span>ა.ღ</span>
+  <span>ა.ყ</span>
+  <span>ა.შ</span>
+  <span>ა.ჩ</span>
+  <span>ა.ც</span>
+  <span>ა.ძ</span>
+  <span>ა.წ</span>
+  <span>ა.ჭ</span>
+  <span>ა.ხ</span>
+  <span>ა.ჴ</span>
+  <span>ა.ჯ</span>
+  <span>ა.ჰ</span>
+  <span>ა.ჵ</span>
+  <span>ა.ჵჰშჟთ</span>
+</div>
