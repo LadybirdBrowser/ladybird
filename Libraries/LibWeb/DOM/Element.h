@@ -769,6 +769,8 @@ public:
     // Rust/src/dom/element_core.rs.
     u8 class_state() const { return m_element_core.class_state; }
 
+    virtual void computed_properties_changed() { }
+
 protected:
     // The presentational hints of the classes whose steps are in C++, see Rust/src/dom/element_steps.rs, which
     // attribute_is_presentational_hint() and append_presentational_hints() run.
@@ -798,7 +800,6 @@ protected:
     // https://dom.spec.whatwg.org/#concept-element-attributes-change-ext
     MUST_UPCALL virtual void attribute_changed(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);
 
-    virtual void computed_properties_changed() { }
     virtual void prepare_for_style_computation() { }
 
     virtual void visit_edges(Cell::Visitor&) override;

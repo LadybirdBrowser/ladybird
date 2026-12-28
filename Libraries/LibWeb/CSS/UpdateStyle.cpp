@@ -507,6 +507,16 @@ void StyleEngineFFI::web_css_install_styles(StyleReactionApplication* applicatio
     if (invalidation.needs_repaint())
         Painting::request_document_repaint(document, invalidation.invalidates_hit_test_display_list() ? InvalidateDisplayList::PaintCommandsAndHitTestList : InvalidateDisplayList::PaintCommands);
     application->invalidation |= invalidation;
+
+    // The form controls that take a style bring their shadow trees in line with it, which writes style attributes and
+    // can create elements. Those are the input of the next style update, so this waits until the whole installation is
+    // in: The starting style of an element installed later is read with none of that pending.
+    for (auto const& element_effects : ReadonlySpan<InstalledElementEffects> { effects, effect_count }) {
+        if (!has_flag(static_cast<CSS::MainEffects>(element_effects.effects), CSS::MainEffects::FormControl))
+            continue;
+        if (auto* element = element_for(element_effects.style_node); element && element->has_style())
+            element->computed_properties_changed();
+    }
 }
 
 ContainerLayoutUpToDate lay_out_container_for_style_update(DOM::Document& document)
