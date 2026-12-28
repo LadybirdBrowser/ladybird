@@ -17,14 +17,12 @@ use super::mutation_observers::queue_a_tree_mutation_record;
 use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
-use super::node_ref::RawNullableNodeRef;
 use super::pre_insert::ChildrenToExclude;
 use super::pre_insert::PreInsertValidity;
 use super::pre_insert::ensure_pre_insert_validity_of;
 use super::remove::DescendantRemoval;
 use super::remove::remove;
 use super::remove::remove_all_children_with_steps;
-use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
 use crate::dom::entry_node::EntryNode;
 use crate::stage::MainThread;
@@ -214,23 +212,4 @@ pub extern "C" fn rust_dom_replace(parent: EntryNode<'_>, node: &NodeCell, child
     with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
         replace(main_thread, child, node, parent, nodes)
     })
-}
-
-/// Replaces all of `parent`'s children with `node`, or with nothing where it is null, for DOM::Node. `list` holds the
-/// lists of steps 1 to 4.
-///
-/// # Safety
-///
-/// The nodes must be live and rooted for the call, `list` the core of an empty DOM::RootedNodeList that lives for the
-/// call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_replace_all(
-    parent: EntryNode<'_>,
-    node: RawNullableNodeRef,
-    list: &RootedNodeListCore,
-) {
-    let (mut main_thread, parent) = parent.enter();
-    // SAFETY: The list lives for the call, and only this code uses it.
-    let mut list = unsafe { RootedNodes::from_core(list) };
-    replace_all_collecting(&mut main_thread, node.into(), parent, &mut list);
 }

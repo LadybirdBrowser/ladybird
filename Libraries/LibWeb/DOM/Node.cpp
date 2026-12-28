@@ -356,13 +356,6 @@ CSS::StyleScope Node::style_scope() const
     return document().style_scope();
 }
 
-// https://dom.spec.whatwg.org/#concept-child-text-content
-Utf16String Node::child_text_content() const
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/queries.rs.
-    return Utf16String::adopt_raw(RustFFI::rust_dom_child_text_content(this));
-}
-
 // https://dom.spec.whatwg.org/#concept-shadow-including-root
 Node& Node::shadow_including_root()
 {
@@ -904,14 +897,6 @@ bool Node::is_shadow_including_inclusive_ancestor_of(Node const& other) const
 {
     // A shadow-including inclusive ancestor is an object or one of its shadow-including ancestors.
     return other.is_shadow_including_inclusive_descendant_of(*this);
-}
-
-// https://dom.spec.whatwg.org/#concept-node-replace-all
-void Node::replace_all(GC::Ptr<Node> node)
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/replace.rs, with the lists of steps 1 to 4 rooted by the list.
-    RootedNodeList nodes;
-    RustFFI::rust_dom_replace_all(this, node.ptr(), &nodes.core());
 }
 
 extern "C" {
