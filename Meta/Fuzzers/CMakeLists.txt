@@ -36,6 +36,9 @@ if (APPLE)
     target_link_libraries(fuzz_matroska_reader INTERFACE "-framework IOSurface")
 endif()
 import_rust_crate(MANIFEST_PATH WasmParser/Cargo.toml CRATE_NAME fuzz_wasm_parser FEATURES allocator)
+import_rust_crate(MANIFEST_PATH WOFF/Cargo.toml CRATE_NAME fuzz_woff FEATURES allocator)
+# The crate calls into the C++ that the crate of LibGfx calls into.
+target_link_libraries(fuzz_woff INTERFACE LibCore LibGfx LibIPC $<LINK_ONLY:harfbuzz>)
 
 foreach(target IN LISTS FUZZER_TARGETS)
   add_simple_fuzzer("Fuzz${target}" "${FUZZER_DEPENDENCIES_${target}}")

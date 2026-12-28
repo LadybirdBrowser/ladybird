@@ -4,12 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGfx/Font/Typeface.h>
 #include <stddef.h>
+#include <stdint.h>
 
-extern "C" int LLVMFuzzerTestOneInput(u8 const* data, size_t size)
+extern "C" void fuzz_woff(uint8_t const* data, size_t size);
+
+extern "C" int LLVMFuzzerTestOneInput(uint8_t const* data, size_t size)
 {
-    AK::set_debug_enabled(false);
-    (void)Gfx::Typeface::try_load_from_temporary_memory({ data, size });
+    fuzz_woff(data, size);
     return 0;
 }
