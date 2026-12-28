@@ -2164,7 +2164,7 @@ void Application::finish_quit()
             return;
     }
 
-    // The windows stay open until the installer is elevated, because the user can still decline the UAC prompt.
+    // The windows stay open until the installer is ready. It can still fail, or the user can decline its UAC prompt.
     if (m_restart == Restart::ByInstaller && !m_restart_command.installer.has_value()) {
         start_update_installer();
         return;
@@ -3026,7 +3026,7 @@ void Application::restart_to_install_update()
     quit();
 }
 
-// Verifying the signature reads the whole installer, so it runs on a worker thread.
+// An installer reads the whole download to verify it, so it starts on a worker thread.
 void Application::start_update_installer()
 {
     if (!m_update_offer.has_value() || m_update_offer->kind != UpdateOffer::Kind::RestartToInstallUpdate) {
@@ -3242,7 +3242,7 @@ void Application::show_update_popover(BrowserWindow& window)
         text = qformatted("You're on {}. Your system's software updater installs it.", current_version);
         primary = release_notes.release_value();
     }
-    if (offer.install_method == WebView::InstallMethod::Installer && offer.has_artifact)
+    if (first_is_one_of(offer.install_method, WebView::InstallMethod::AppImage, WebView::InstallMethod::Installer) && offer.has_artifact)
         primary = { "Install update", [] { Application::the().download_update(); } };
 #    if defined(LADYBIRD_HAS_SPARKLE)
     if (offer.install_method == WebView::InstallMethod::AppBundle) {
@@ -3274,6 +3274,10 @@ Optional<Application::RestartCommand> Application::take_restart_command()
         return {};
     auto command = move(m_restart_command);
     command.relaunched_by_updater = first_is_one_of(m_restart, Restart::ByUpdater, Restart::ByInstaller);
+    if (command.installer.has_value() && command.installer->executable_to_start.has_value()) {
+        command.executable = command.installer->executable_to_start.release_value();
+        command.relaunched_by_updater = false;
+    }
     return command;
 }
 
