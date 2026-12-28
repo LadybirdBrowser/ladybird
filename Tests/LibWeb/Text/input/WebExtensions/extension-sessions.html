@@ -167,6 +167,21 @@
         const after = (await call("getRecentlyClosed")).result;
         println(`entry gone: ${!after.some(entry => entry.window?.sessionId === closed.sessionId)}`);
 
+        // The tab details alone exceed the 4 MiB limit of the UI's reply.
+        // Keep the window restorable and the neighboring tab visible.
+        const tab = { url: "https://page.seen.sessions.test/" + "x".repeat(4096) };
+        const large = await internals.changeHistoryForTesting(
+            "sessions-close",
+            JSON.stringify({ extension, time: 2850, maximized: true, restoreAs: replacement.window, tabs: Array(1024).fill(tab) })
+        );
+        if (large !== "") throw new Error(large);
+        await nextMessage(message => message.changed);
+        const [summary, neighbor] = (await call("getRecentlyClosed", { maxResults: 2 })).result;
+        println(`large window: ${summary.window.state}, tabs ${summary.window.tabs}, next ${neighbor.tab.title}`);
+        const reopened = await call("restore", summary.window.sessionId);
+        if (!reopened.error) await nextMessage(message => message.changed);
+        println(`restored large window: ${reopened.result?.window.id === otherWindow}`);
+
         await closeWindow();
         // A window too large for a Hub report mustn't hide the most recent restorable session.
         const answer = await internals.changeHistoryForTesting(

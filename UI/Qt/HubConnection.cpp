@@ -462,7 +462,7 @@ void HubConnection::extension_read_closed_sessions(u64 max_results, IPC::Reply<S
             window_keys.set(*window->session_window_id(), window->hub_window_key());
     }
     auto& session = Application::session_store(WebView::IsPrivate::No);
-    JsonArray array;
+    Vector<JsonObject> entries;
     for (auto const& unit : session.recently_closed_units(max_results, SessionStore::ClosedUnitsFor::ExtensionList)) {
         JsonObject object;
         object.set("id"sv, static_cast<u64>(unit.id));
@@ -494,9 +494,9 @@ void HubConnection::extension_read_closed_sessions(u64 max_results, IPC::Reply<S
                 object.set("index"sv, *unit.source_tab_index);
             object.set("pinned"sv, unit.pinned);
         }
-        array.must_append(move(object));
+        entries.append(move(object));
     }
-    reply(array.serialized());
+    reply(WebView::ExtensionPlaces::serialize_closed_sessions(entries));
 }
 
 void HubConnection::extension_forget_closed_session(Optional<u64> source_window_key, u64 closed_session_id, IPC::Reply<bool> reply)

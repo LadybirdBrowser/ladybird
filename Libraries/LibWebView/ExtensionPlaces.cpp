@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/Base64.h>
 #include <AK/HashMap.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/StringBuilder.h>
 #include <LibDatabase/Database.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
@@ -195,12 +197,67 @@ bool can_restore_closed_window(size_t tab_count)
     return tab_count > 0 && tab_count <= WindowReport::max_view_count;
 }
 
-static String read_closed_sessions_for_testing(Extension const& extension)
+// A window has one session ID, however many tabs it contains. Reserve room for all
+// IDs before adding any tab details, so one large window can't hide the other entries.
+String serialize_closed_sessions(ReadonlySpan<JsonObject> entries)
 {
-    JsonArray array;
-    for (auto const& entry : s_test_closed_sessions->ensure(extension.load_serial()))
-        array.must_append(entry);
-    return array.serialized();
+    entries = entries.trim(FFI::MAX_SESSION_RESULTS);
+    Vector<String> records;
+    size_t size = 2; // The surrounding brackets.
+    for (auto const& entry : entries) {
+        JsonObject summary;
+        entry.for_each_member([&](auto const& key, auto const& value) {
+            if (key == "tabs"sv)
+                summary.set(key, JsonValue {});
+            else if (!key.is_one_of("url"sv, "title"sv))
+                summary.set(key, value);
+        });
+        if (!records.is_empty())
+            ++size; // The comma between entries.
+        records.append(summary.serialized());
+        size += records.last().byte_count();
+    }
+
+    if (size > FFI::MAX_CLOSED_SESSIONS_JSON_LENGTH)
+        return {};
+
+    for (size_t i = 0; i < entries.size(); ++i) {
+        auto const& entry = entries[i];
+        // Don't serialize a large window if the unescaped text alone is too big.
+        auto available = FFI::MAX_CLOSED_SESSIONS_JSON_LENGTH - size + records[i].byte_count();
+        size_t text_bytes = 0;
+        auto too_large = [&](JsonObject const& tab) {
+            for (auto field : { "url"sv, "title"sv }) {
+                if (auto value = tab.get_string(field); value.has_value())
+                    text_bytes += value->byte_count();
+            }
+            return text_bytes > available;
+        };
+        if (auto tabs = entry.get_array("tabs"sv); tabs.has_value()) {
+            if (any_of(tabs->values(), [&](auto const& tab) { return tab.is_object() && too_large(tab.as_object()); }))
+                continue;
+        } else if (too_large(entry)) {
+            continue;
+        }
+
+        auto record = entry.serialized();
+        if (record.byte_count() <= available) {
+            size = size - records[i].byte_count() + record.byte_count();
+            records[i] = move(record);
+        }
+    }
+
+    StringBuilder builder;
+    builder.append('[');
+    builder.join(","sv, records);
+    builder.append(']');
+    return MUST(builder.to_string());
+}
+
+static String read_closed_sessions_for_testing(Extension const& extension, u64 max_results)
+{
+    auto& entries = s_test_closed_sessions->ensure(extension.load_serial());
+    return serialize_closed_sessions(entries.span().trim(max_results));
 }
 
 static void respond(Request const& request, ExtensionAPIAnswer const& answer)
@@ -461,7 +518,7 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
         if (s_ui->read_closed_sessions)
             s_ui->read_closed_sessions(max_results, move(done));
         else if (is_test_mode())
-            done(read_closed_sessions_for_testing(extension));
+            done(read_closed_sessions_for_testing(extension, max_results));
         else
             done(IPC::ReplyError::PeerDisconnected);
         return;

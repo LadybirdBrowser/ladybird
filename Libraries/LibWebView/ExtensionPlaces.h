@@ -95,6 +95,7 @@ WEBVIEW_API void closed_sessions_changed();
 
 // A restored window must fit in one complete report from the UI.
 WEBVIEW_API bool can_restore_closed_window(size_t tab_count);
+WEBVIEW_API String serialize_closed_sessions(ReadonlySpan<JsonObject>);
 
 // The UI holds only the former view ID or window key. Keep the values with each extension
 // so unloading it or revoking its sessions permission also releases the saved values.

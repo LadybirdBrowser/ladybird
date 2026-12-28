@@ -325,30 +325,32 @@ pub fn recently_closed_result(
     for (id, entry) in entries {
         let session_id = ids.session_id_of(id)?;
         let last_modified = entry.get("closedAt").and_then(Value::as_i64).unwrap_or(0);
-        if let Some(tabs) = entry.get("tabs").and_then(Value::as_array) {
-            let tabs: Vec<_> = tabs
-                .iter()
-                .enumerate()
-                .map(|(index, tab)| {
-                    let active = tab.get("active").and_then(Value::as_bool).unwrap_or(false);
-                    let mut tab = closed_tab(tab, active, model, &sees_url);
-                    tab.insert("index".to_owned(), json!(index));
-                    tab
-                })
-                .collect();
+        if let Some(tabs) = entry.get("tabs") {
             let maximized = entry.get("maximized").and_then(Value::as_bool).unwrap_or(false);
-            sessions.push(json!({
-                "lastModified": last_modified,
-                "window": {
-                    "sessionId": session_id,
-                    "focused": false,
-                    "incognito": false,
-                    "type": "normal",
-                    "state": if maximized { "maximized" } else { "normal" },
-                    "alwaysOnTop": false,
-                    "tabs": tabs,
-                },
-            }));
+            let mut window = json!({
+                "sessionId": session_id,
+                "focused": false,
+                "incognito": false,
+                "type": "normal",
+                "state": if maximized { "maximized" } else { "normal" },
+                "alwaysOnTop": false,
+            });
+            // The UI sends null for a window whose tabs didn't fit. It still has
+            // a session ID and can be restored or forgotten as a whole.
+            if let Some(tabs) = tabs.as_array() {
+                let tabs = tabs
+                    .iter()
+                    .enumerate()
+                    .map(|(index, tab)| {
+                        let active = tab.get("active").and_then(Value::as_bool).unwrap_or(false);
+                        let mut tab = closed_tab(tab, active, model, &sees_url);
+                        tab.insert("index".to_owned(), json!(index));
+                        Value::Object(tab)
+                    })
+                    .collect();
+                window["tabs"] = Value::Array(tabs);
+            }
+            sessions.push(json!({ "lastModified": last_modified, "window": window }));
         } else {
             let mut tab = closed_tab(entry, false, model, &sees_url);
             tab.insert("sessionId".to_owned(), json!(session_id));
