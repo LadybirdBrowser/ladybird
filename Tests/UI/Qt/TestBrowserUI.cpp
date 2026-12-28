@@ -13,6 +13,7 @@
 #include <LibCore/File.h>
 #include <LibCore/Process.h>
 #include <LibCore/Promise.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibGfx/Bitmap.h>
 #include <LibIPC/ThreadSafeMessagePoster.h>
 #include <LibTest/TemporaryDirectory.h>
@@ -28,6 +29,7 @@
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/ContextMenus.h>
+#include <UI/Qt/DialogLifetime.h>
 #include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/ExtensionPopover.h>
 #include <UI/Qt/ExtensionSidePanel.h>
@@ -59,6 +61,7 @@
 #include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListView>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -2735,7 +2738,7 @@ TEST_CASE(extension_window_tells_what_its_page_uses)
     auto window = open_extension_window();
     VERIFY(window);
     auto shown_labels = [&] {
-        auto labels = window->findChildren<QLabel*>({}, Qt::FindDirectChildrenOnly);
+        auto labels = window->findChildren<QLabel*>(Qt::FindDirectChildrenOnly);
         labels.removeIf([](auto* label) { return !label->isVisible(); });
         return labels;
     };
@@ -3779,8 +3782,122 @@ TEST_CASE(closing_a_tab_closes_its_open_file_picker)
     QPointer tab = window.current_tab();
     QPointer picker = show_open_file_picker(*tab);
     tab->request_close();
-    EXPECT(QTest::qWaitFor([&] { return !tab; }));
+    EXPECT(QTest::qWaitFor([&] { return !tab && picker && !picker->isVisible(); }));
+}
+
+// Runs the callback once Qt's file dialog asks the user something, which it does from an event loop of its own.
+static void when_file_picker_asks(QFileDialog& picker, Function<void()> callback)
+{
+    auto* timer = new QTimer(qApp);
+    QObject::connect(timer, &QTimer::timeout, [timer, picker = QPointer { &picker }, callback = AK::move(callback)] {
+        if (picker && !picker->findChild<QMessageBox*>())
+            return;
+        timer->stop();
+        timer->deleteLater();
+        if (picker)
+            callback();
+    });
+    timer->start(10);
+}
+
+static void enter_missing_file(QFileDialog& picker)
+{
+    picker.findChild<QLineEdit*>()->setText("missing");
+    static_cast<QDialog&>(picker).accept();
+}
+
+TEST_CASE(a_file_picker_that_the_user_did_not_answer_outlives_every_event_loop)
+{
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    QPointer picker = show_open_file_picker(*window.current_tab());
+    auto times_finished = 0;
+    QObject::connect(picker, &QDialog::finished, qApp, [&] {
+        ++times_finished;
+        QApplication::processEvents();
+        EXPECT(picker);
+    });
+    picker->close();
+    VERIFY(picker);
+    static_cast<QDialog&>(*picker).done(QDialog::Accepted);
+    EXPECT_EQ(times_finished, 1);
+
+    QTimer::singleShot(0, [] { });
+    QApplication::processEvents();
+    QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    EXPECT(picker && !picker->isVisible());
+    FileDialog::destroy_all();
     EXPECT(!picker);
+}
+
+TEST_CASE(closing_a_tab_ends_a_file_picker_that_asks_something)
+{
+    Test::TemporaryDirectory directory { "TestBrowserUI"sv };
+    auto path = directory.path().append("kept.html"sv).string();
+    MUST(MUST(Core::File::open(path, Core::File::OpenMode::Write))->write_until_depleted("kept"sv));
+
+    auto& window = new_window_with_blank_tabs(3);
+    auto cleanup = delete_after_test(window);
+
+    for (bool deletes_file : { false, true }) {
+        QPointer tab = window.current_tab();
+        QPointer picker = show_open_file_picker(*tab);
+        bool asked = false;
+        when_file_picker_asks(*picker, [&] {
+            asked = true;
+            tab->request_close();
+        });
+        if (deletes_file) {
+            picker->setDirectory(qstring_from_ak_string(directory.path().string()));
+            auto* files = picker->findChild<QListView*>("listView");
+            VERIFY(files && QTest::qWaitFor([&] { return files->model()->rowCount(files->rootIndex()) == 1; }));
+            files->setCurrentIndex(files->model()->index(0, 0, files->rootIndex()));
+            auto* delete_file = picker->findChild<QAction*>("qt_delete_action");
+            VERIFY(delete_file);
+            delete_file->setEnabled(true);
+            delete_file->trigger();
+        } else {
+            enter_missing_file(*picker);
+        }
+        EXPECT(asked);
+        EXPECT(QTest::qWaitFor([&] { return !tab && picker && !picker->isVisible(); }));
+    }
+    EXPECT(FileSystem::exists(path));
+}
+
+TEST_CASE(a_page_that_withdraws_its_file_picker_ends_the_question_of_the_picker)
+{
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    auto& view = window.view();
+    HubClientStub& ui = HubConnection::the();
+    EXPECT(!MUST(ui.handle(make<Messages::HubClient::ViewRequestFilePicker>(view.view_id(), Web::HTML::FileFilter {}, Web::HTML::AllowMultipleFiles::No))));
+    QPointer picker = view.findChild<QFileDialog*>();
+    VERIFY(picker && QTest::qWaitForWindowExposed(picker));
+
+    bool asked = false;
+    when_file_picker_asks(*picker, [&] {
+        asked = true;
+        view.on_withdraw_file_picker();
+    });
+    enter_missing_file(*picker);
+    EXPECT(asked);
+    EXPECT(QTest::qWaitFor([&] { return picker && !picker->isVisible(); }));
+}
+
+TEST_CASE(closing_a_window_closes_the_question_about_its_downloads)
+{
+    QPointer window = new QWidget;
+    window->show();
+    QPointer question = new QMessageBox(window);
+    close_dialog_with_parent(*question);
+    question->addButton("Quit", QMessageBox::DestructiveRole);
+    auto* cancel = question->addButton(QMessageBox::Cancel);
+    QTimer::singleShot(0, window, &QObject::deleteLater);
+    question->exec();
+    VERIFY(question);
+    EXPECT(!window && question->clickedButton() == cancel);
+    delete question;
 }
 
 TEST_CASE(open_file_loads_the_chosen_file)

@@ -70,6 +70,7 @@
 #include <UI/Qt/Bookmarks.h>
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/CompositorLayersWindow.h>
+#include <UI/Qt/DialogLifetime.h>
 #include <UI/Qt/DownloadsPage.h>
 #include <UI/Qt/EventLoopImplementationQt.h>
 #include <UI/Qt/ExtensionWindow.h>
@@ -968,7 +969,9 @@ Optional<int> Application::exit_status_if_done() const { return m_exit_status_if
 
 ErrorOr<int> Application::execute()
 {
-    return m_event_loop->exec();
+    auto exit_code = m_event_loop->exec();
+    FileDialog::destroy_all();
+    return exit_code;
 }
 
 class Application::ActionSettingsObserver final : public WebView::SettingsObserver {
@@ -2019,8 +2022,7 @@ void Application::show_open_file_picker(QWidget* parent, QString const& title, Q
     // NB: A page can close its tab or window, and so destroy the parent, while the user is choosing. The picker must
     //     not run an event loop of its own then, as a platform's native picker is destroyed inside that loop.
     auto directory = qstring_from_ak_string(settings().last_open_directory(is_private));
-    auto* dialog = new QFileDialog(parent, title, directory, name_filter);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto* dialog = new FileDialog(parent, title, directory, name_filter);
     dialog->setFileMode(QFileDialog::ExistingFile);
 
     QObject::connect(dialog, &QDialog::finished, dialog, [dialog, is_private, on_chosen = move(on_chosen)](int result) {
@@ -2177,7 +2179,11 @@ Function<void()> Application::prepare_to_stop_active_downloads(QWidget* parent)
 {
     auto cancel_unresumable = RemoteDownloads::the().has_unresumable_downloads();
     if (cancel_unresumable) {
-        QPointer<QMessageBox> dialog = new QMessageBox(parent ? parent : active_window_if_any());
+        if (!parent)
+            parent = active_window_if_any();
+        QPointer<QMessageBox> dialog = new QMessageBox(parent);
+        if (parent)
+            close_dialog_with_parent(*dialog);
         dialog->setWindowTitle(BROWSER_NAME);
         dialog->setIcon(QMessageBox::Warning);
         dialog->setText("Downloads are still in progress.");
@@ -2189,7 +2195,8 @@ Function<void()> Application::prepare_to_stop_active_downloads(QWidget* parent)
         if (!dialog)
             return {};
 
-        auto wants_to_quit = dialog->clickedButton() == quit_button;
+        // The dialog has lost its parent if the window went away in the meantime.
+        auto wants_to_quit = dialog->parentWidget() == parent && dialog->clickedButton() == quit_button;
         delete dialog;
         if (!wants_to_quit)
             return {};
@@ -2767,8 +2774,7 @@ void Application::ask_user_for_download_path(ByteString const& file, IPC::Reply<
     if (!QDir { directory }.exists())
         directory = QDir::homePath();
 
-    auto* dialog = new QFileDialog(nullptr, "Select save location", directory);
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    auto* dialog = new FileDialog(nullptr, "Select save location", directory);
     dialog->setAcceptMode(QFileDialog::AcceptSave);
     dialog->selectFile(qstring_from_ak_string(suggested_path.basename()));
 
