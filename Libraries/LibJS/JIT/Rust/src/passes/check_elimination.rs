@@ -42,6 +42,7 @@ use core::ops::ControlFlow;
 use super::edit;
 use super::edit::Replacements;
 use super::facts::BranchKey;
+use super::facts::BranchKeys;
 use super::facts::ElementCount;
 use super::facts::Established;
 use super::facts::Facts;
@@ -77,6 +78,8 @@ struct Decisions<'w> {
     stable_shapes: ZoneVec<'w, CellId>,
     /// The cases of the shape switch being visited that can match.
     possible: ZoneVec<'w, (ShapeCheck, BlockId)>,
+    /// The numbers that the facts name branch keys by. They last from one visit to the next, as facts do.
+    branch_keys: BranchKeys<'w>,
 }
 
 /// Facts flowing along edges, each with the block the edge leads to.
@@ -205,6 +208,7 @@ pub fn run(graph: &mut Graph, work: &Zone, steps: &mut [Zone; 2]) {
         assumptions: ZoneVec::new_in(work),
         stable_shapes: ZoneVec::new_in(work),
         possible: ZoneVec::new_in(work),
+        branch_keys: BranchKeys::new_in(work),
     };
     let mut round = Round::new(graph, &mut decisions, work);
     // NB: The facts of each block copy lists of the facts before it, which a zone takes back only all at once. So
@@ -614,7 +618,7 @@ fn visit_value_branch<'f>(
     let Some(key) = BranchKey::of(graph, condition, inputs) else {
         return Some(facts);
     };
-    let mut passed = match facts.split_on_branch(key) {
+    let mut passed = match facts.split_on_branch(decisions.branch_keys.id(key)) {
         ControlFlow::Break(holds) => {
             let target = if holds { if_true } else { if_false };
             decisions.controls.push((control, NewControl::Jump { target }));
