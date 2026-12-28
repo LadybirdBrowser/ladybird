@@ -220,7 +220,8 @@ impl URL {
         let serialized = if bytes.len() <= INLINE_STRING_CAPACITY {
             PrimitiveString::create_from_ascii(cx.vm(), bytes)
         } else {
-            PrimitiveString::create(cx.vm(), url.share())
+            let string = url.share(|string| PrimitiveString::account_new_storage(cx.vm(), string));
+            PrimitiveString::create(cx.vm(), string)
         };
         self.serialized.set(Some(serialized));
         Ok(Value::from_string(serialized))

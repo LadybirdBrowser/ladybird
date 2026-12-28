@@ -41,5 +41,14 @@
         println(params.toString());
         println(new URLSearchParams("??a=é&b=⭐").toString());
         println(new URLSearchParams("??a=%ff%2b+").toString());
+
+        const longURL = "https://example.com/" + "a".repeat(2048);
+        url.href = longURL;
+        println(url.href === longURL);
+        url.hash = "changed";
+        const retained = url.href;
+        params.set("key", "value");
+        println(retained === longURL + "#changed");
+        println(url.toJSON() === longURL + "?key=value#changed");
     });
 </script>

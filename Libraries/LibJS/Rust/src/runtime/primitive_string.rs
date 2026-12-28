@@ -275,12 +275,18 @@ impl PrimitiveString {
         Self::allocate_with_storage(vm, string)
     }
 
-    fn allocate_with_storage(vm: &Vm, string: Utf16String) -> Gc<PrimitiveString> {
+    /// Count new storage towards the next collection before sharing it with another owner.
+    /// Once the string is shared, create() treats its storage as already accounted for.
+    pub fn account_new_storage(vm: &Vm, string: &Utf16String) {
         // NB: Without this, a page could make long strings by the gigabyte before its cells started a collection.
-        let storage_size = size_of_new_storage(&string);
+        let storage_size = size_of_new_storage(string);
         if storage_size >= MIN_COUNTED_STORAGE_SIZE {
             vm.heap().did_allocate_external_memory(storage_size);
         }
+    }
+
+    fn allocate_with_storage(vm: &Vm, string: Utf16String) -> Gc<PrimitiveString> {
+        Self::account_new_storage(vm, &string);
         vm.heap().allocate(|_| Self::new(string))
     }
 
