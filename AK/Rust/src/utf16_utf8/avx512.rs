@@ -360,7 +360,7 @@ pub(super) fn append(output: &mut Vec<u8>, units: &[u16], policy: UnpairedSurrog
         return None;
     }
     let length = units.len() + encoding.extra_bytes - 2 * encoding.pairs;
-    output.reserve(length);
+    super::reserve_bytes(output, length);
     // SAFETY: The analysis above counted the exact output length and
     // identified whether the input can contain any unpaired surrogates.
     let written = unsafe { encode(output.spare_capacity_mut(), units, unpaired.then_some(policy)) };
