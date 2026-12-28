@@ -87,6 +87,7 @@ QColor chrome_muted_text(QPalette const&);
 // The amber dot that tells of waiting crash reports.
 QColor crash_reports_dot_color(QPalette const&);
 QFont chrome_title_font();
+QFont address_field_font();
 
 QString style_sheet_color(QColor const&);
 QString panel_button_style_sheet(QString const& selector, QString const& primary = {}, int horizontal_padding = 15);

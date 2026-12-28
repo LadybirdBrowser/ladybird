@@ -19,6 +19,7 @@
 #include <QGraphicsEffect>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QListView>
 #include <QMenu>
 #include <QMouseEvent>
@@ -328,6 +329,25 @@ TEST_CASE(address_is_edited_decoded_and_copied_from_its_start_encoded)
     field.setSelection(0, QStringLiteral("https://example.com/é/..").length());
     field.copy_selected_text();
     EXPECT(clipboard->text() == QStringLiteral("https://example.com/é/.."));
+}
+
+TEST_CASE(address_is_larger_than_the_interface_font_only_on_windows)
+{
+    auto settings = WebView::Settings::create_from_json("{}"sv);
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
+
+    auto* completion_title = field.findChild<QLabel*>("LadybirdLocationCompletionTitle");
+    VERIFY(completion_title);
+    EXPECT_EQ(completion_title->font().pixelSize(), 12);
+
+    auto address_size = field.font().pointSizeF();
+    auto interface_size = QApplication::font().pointSizeF();
+#if defined(AK_OS_WINDOWS)
+    EXPECT(address_size > interface_size);
+#else
+    EXPECT_EQ(address_size, interface_size);
+#endif
 }
 
 TEST_CASE(address_field_rings_keyboard_focus_only)
