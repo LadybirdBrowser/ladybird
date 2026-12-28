@@ -37,7 +37,11 @@ public:
 
     // Sends a method call, and gives its reply, or the error that takes the place of one, to the function. Says no
     // when the call could not be sent, and the function then never runs.
-    bool send_with_reply(DBusMessage*, Function<void(DBusMessage& reply)> on_reply);
+    enum class ReplyTimeLimit : u8 {
+        Default,
+        None,
+    };
+    bool send_with_reply(DBusMessage*, Function<void(DBusMessage& reply)> on_reply, ReplyTimeLimit = ReplyTimeLimit::Default);
 
     // Closes the connection, after which none of its filters run and no call gets a reply.
     // NB: A filter or the function of a reply must not call this.

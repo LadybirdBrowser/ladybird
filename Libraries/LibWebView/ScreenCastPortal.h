@@ -106,6 +106,7 @@ private:
     void did_change_portal_owner(PortalOwnerChange const&);
     void portal_is_gone();
     void send_close(ByteString const& path, char const* interface);
+    void close_withdrawn_request(Choice&, ByteString const& request_handle);
 
     Choice* find_choice(u64 choice_id) const;
     ByteString next_handle_token();

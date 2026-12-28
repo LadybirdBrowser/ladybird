@@ -10,6 +10,7 @@
 #include <AK/Vector.h>
 #include <LibCore/Environment.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Timer.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibURL/URL.h>
 #include <LibWebView/DBusEventLoopConnection.h>
@@ -68,6 +69,7 @@ struct OpenURIRequest : public RefCounted<OpenURIRequest> {
     };
     Vector<EarlyResponse> early_responses;
     Function<void(bool)> on_complete;
+    RefPtr<Core::Timer> time_limit;
     bool is_complete { false };
 };
 
@@ -89,6 +91,7 @@ static void complete(OpenURIRequest& request, bool taken)
     if (request.is_complete)
         return;
     request.is_complete = true;
+    request.time_limit->stop();
 
     // The connection can't be closed from its own filter or reply, and a callback that spins an event loop would close
     // it there, so the callback and the close both run after them.
@@ -97,6 +100,15 @@ static void complete(OpenURIRequest& request, bool taken)
         request->connection->close();
         live_requests().remove_first_matching([&](auto const& live_request) { return live_request.ptr() == request.ptr(); });
     });
+}
+
+static void close_unanswered(OpenURIRequest& request)
+{
+    auto* message = dbus_message_new_method_call(portal_bus_name, request.request_handle.characters(), request_interface, "Close");
+    auto was_sent = request.connection->send_with_reply(message, [&request](DBusMessage&) { complete(request, true); });
+    dbus_message_unref(message);
+    if (!was_sent)
+        complete(request, true);
 }
 
 static void append_string_option(DBusMessageIter& options, char const* key, ByteString const& value)
@@ -147,7 +159,7 @@ static DBusHandlerResult did_receive_message(DBusConnection*, DBusMessage* messa
     return DBUS_HANDLER_RESULT_HANDLED;
 }
 
-void open_uri_through_portal(URL::URL const& url, Optional<String> const& activation_token, Function<void(bool)> on_complete)
+void open_uri_through_portal(URL::URL const& url, Optional<String> const& activation_token, Function<void(bool)> on_complete, AK::Duration time_limit)
 {
     DBusError error;
     dbus_error_init(&error);
@@ -162,6 +174,9 @@ void open_uri_through_portal(URL::URL const& url, Optional<String> const& activa
     auto request = adopt_ref(*new OpenURIRequest);
     request->connection = DBusEventLoopConnection::adopt(connection);
     request->on_complete = move(on_complete);
+    // The request goes only once it's complete, and it stops its timer then.
+    request->time_limit = Core::Timer::create_single_shot(time_limit, [&request = *request] { close_unanswered(request); });
+    request->time_limit->start();
     live_requests().append(request);
 
     dbus_connection_add_filter(connection, did_receive_message, request.ptr(), nullptr);
