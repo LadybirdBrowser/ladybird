@@ -65,7 +65,8 @@ private:
 
     private:
         Policies m_policies;
-        Policies m_dirty_policies;
+        // Ordered, so that a policy is saved under its canonical name before the one that it replaces expires.
+        OrderedHashMap<String, StoredPolicy> m_dirty_policies;
     };
 
     struct WEBVIEW_API PersistedStorage {
