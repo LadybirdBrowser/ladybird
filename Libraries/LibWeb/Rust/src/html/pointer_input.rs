@@ -26,6 +26,7 @@ use crate::html::hover_link::enclosing_link_element;
 pub use crate::html::input_interaction::{
     committed_slider_value, drag_slider_to, end_slider_drag, may_drag_slider, slider_dragged_by_press, slider_value,
 };
+use crate::html::navigable_container::natural_size_of_shown_content_document;
 use crate::html::offset_parent::flat_tree_parent_element;
 pub use crate::html::popover::LightDismissEventType;
 pub use crate::html::select_rendering::{choose_pressed_list_box_option, report_list_box_choice};
@@ -330,7 +331,14 @@ pub fn position_in_content_navigable(
 ) -> Option<CssPixelPoint> {
     let (main_thread, document) = main_thread_and_node(cx, document);
     let geometry = MouseEventGeometry::of_document(&main_thread, document);
-    geometry.position_in_content_navigable(slot, position, pointer)
+    // NB: The paint facts of the box have the natural size as of the last frame, which may be older than the layout.
+    let natural_size = document_and_host(&main_thread, document)?
+        .row_identities(forced_read())
+        .style_node(slot)
+        .and_then(|container| node_for_style_node(document, container.raw()))
+        .and_then(natural_size_of_shown_content_document)
+        .unwrap_or_default();
+    geometry.position_in_content_navigable(slot, &natural_size, position, pointer)
 }
 
 /// Whether the mouse event with the id `input_event_id` is older than the newest pointer move that `document` heard of,

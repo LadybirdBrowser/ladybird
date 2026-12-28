@@ -56,6 +56,7 @@ use crate::layout::script_entries::{TextRange, text_range_rects, unrendered_text
 use crate::layout::used_values::FfiCssPixelSize;
 use crate::painting::ffi::render_state_has_paintable_row;
 use crate::painting::hit_test::to_css_point;
+use crate::painting::host::FfiNaturalSize;
 use crate::painting::paint_read::{GeometryRead as _, PaintRead, PaintRow};
 use crate::painting::paintable_data::{
     SELECTION_STATE_END, SELECTION_STATE_FULL, SELECTION_STATE_START, SELECTION_STATE_START_AND_END,
@@ -2615,10 +2616,11 @@ impl<'a> MouseEventGeometry<'a> {
 
     /// The position in the viewport of the content navigable that the box in `slot` shows, of `position` in the visual
     /// viewport of the document, or none if that box shows no content navigable. A position that `pointer` hits is also
-    /// none where it hits the container itself.
+    /// none where it hits the container itself. The document in it has the natural size `natural_size`.
     pub(crate) fn position_in_content_navigable(
         &self,
         slot: NodeSlotId,
+        natural_size: &FfiNaturalSize,
         position: CssPixelPoint,
         pointer: ContentNavigablePointer,
     ) -> Option<CssPixelPoint> {
@@ -2630,15 +2632,10 @@ impl<'a> MouseEventGeometry<'a> {
             return None;
         }
         let (context, content_box, rect) = host.read_rows(forced_read(), false, |rows| {
-            let natural_size = rows
-                .replaced_paint_facts(slot)
-                .and_then(|facts| facts.navigable_container())
-                .unwrap_or_default()
-                .natural_size;
             (
                 PlacedContext::of_box(rows, slot),
                 paintable_geometry::page_rect_or_default(rows, slot),
-                paintable_geometry::content_navigable_rect_or_default(rows, slot, &natural_size),
+                paintable_geometry::content_navigable_rect_or_default(rows, slot, natural_size),
             )
         });
         let page_point = self

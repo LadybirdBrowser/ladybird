@@ -540,6 +540,16 @@ pub extern "C" fn rust_html_embed_or_object_document_activity_changed(element: E
     }
 }
 
+/// The natural size of the document that `container` shows in its content navigable, if it is an embed or object element
+/// that shows one.
+pub(crate) fn natural_size_of_shown_content_document(container: NodeRef) -> Option<FfiNaturalSize> {
+    match container.class_id() {
+        NodeClassId::HTMLEmbedElement => embed::natural_size_of_shown_content_document(container),
+        NodeClassId::HTMLObjectElement => object::natural_size_of_shown_content_document(container),
+        _ => None,
+    }
+}
+
 /// Writes the natural size of the document that `container` shows in its content navigable to `natural_size`, and
 /// returns whether it is an embed or object element that shows one.
 #[unsafe(no_mangle)]
@@ -548,11 +558,7 @@ pub extern "C" fn rust_html_navigable_container_natural_size_of_shown_content_do
     natural_size: &mut FfiNaturalSize,
 ) -> bool {
     let (_, container) = container.enter();
-    let shown = match container.class_id() {
-        NodeClassId::HTMLEmbedElement => embed::natural_size_of_shown_content_document(container),
-        NodeClassId::HTMLObjectElement => object::natural_size_of_shown_content_document(container),
-        _ => None,
-    };
+    let shown = natural_size_of_shown_content_document(container);
     if let Some(shown) = shown {
         *natural_size = shown;
     }

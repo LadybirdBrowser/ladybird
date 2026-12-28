@@ -22,6 +22,9 @@
         const down = { type: "pointerDown", button: 0 };
         const up = { type: "pointerUp", button: 0 };
 
+        // The natural size of the document is known once that has a layout.
+        object.contentDocument.documentElement.getBoundingClientRect();
+
         // The content box clips the document, which is 200px by 100px large and reaches 50px out of it on both sides.
         object.style.objectFit = "cover";
         await perform("cover, in the content box", "mouse", move(20, 60), down, up);
