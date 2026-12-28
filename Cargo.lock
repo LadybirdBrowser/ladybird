@@ -2463,7 +2463,9 @@ dependencies = [
  "libregex_compiler",
  "libregex_rust",
  "libunicode_rust",
+ "memchr",
  "rustc-demangle",
+ "wide",
 ]
 
 [[package]]

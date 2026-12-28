@@ -133,6 +133,9 @@ pub fn utf8_percent_encode_utf16_with_component_set(input: &[u16]) -> String {
 }
 
 pub(super) fn percent_decode_input(input: super::UrlInput<'_>) -> Vec<u8> {
+    if let super::UrlInput::Utf8(input) = input {
+        return percent_decode_bytes(input.as_bytes());
+    }
     let mut output = Vec::with_capacity(input.len());
     let mut characters = input.chars();
     while let Some(character) = characters.next() {
@@ -152,42 +155,135 @@ pub(super) fn percent_decode_input(input: super::UrlInput<'_>) -> Vec<u8> {
     output
 }
 
-// https://url.spec.whatwg.org/#percent-decode
-pub fn percent_decode_bytes(input: &[u8]) -> Vec<u8> {
-    // 1. Let output be an empty byte sequence.
-    let mut output = Vec::with_capacity(input.len());
+pub(super) const HEX_VALUE: [u8; 256] = {
+    let mut values = [0xff; 256];
+    let mut i = 0;
+    while i < 10 {
+        values[b'0' as usize + i] = i as u8;
+        i += 1;
+    }
+    let mut i = 0;
+    while i < 6 {
+        values[b'A' as usize + i] = i as u8 + 10;
+        values[b'a' as usize + i] = i as u8 + 10;
+        i += 1;
+    }
+    values
+};
 
-    // 2. For each byte byte in input:
-    let mut index = 0;
-    while index < input.len() {
-        let byte = input[index];
-        let hex_digits = input.get(index + 1..index + 3);
+#[inline]
+pub(super) fn decode_hex_pair([high, low]: [u8; 2]) -> Option<u8> {
+    let high = HEX_VALUE[high as usize];
+    let low = HEX_VALUE[low as usize];
+    (high | low != 0xff).then_some((high << 4) | low)
+}
 
-        // 1. If byte is not 0x25 (%), then append byte to output.
-        // 2. Otherwise, if byte is 0x25 (%) and the next two bytes after byte in input are not in the ranges 0x30 (0)
-        //    to 0x39 (9), 0x41 (A) to 0x46 (F), and 0x61 (a) to 0x66 (f), all inclusive, append byte to output.
-        let Some(&[high, low]) = hex_digits.filter(|_| byte == b'%') else {
-            output.push(byte);
-            index += 1;
-            continue;
+// Consider 16 possible starts of percent escapes at once. The
+// extra two bytes let either of the last lanes start an escape.
+// Two valid escapes cannot overlap because '%' is not a hex digit.
+#[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
+#[inline(never)]
+fn decode_blocks<const PLUS_AS_SPACE: bool>(mut input: &[u8], output: &mut [u8]) -> (usize, usize) {
+    use wide::u8x16;
+    #[inline]
+    fn hex(input: u8x16) -> (u8x16, u8x16) {
+        let digit = input - u8x16::splat(b'0');
+        let letter = (input | u8x16::splat(32)) - u8x16::splat(b'a');
+        let decimal = digit.simd_lt(10);
+        (
+            decimal | letter.simd_lt(6),
+            decimal.select(digit, letter + u8x16::splat(10)),
+        )
+    }
+    let mut written = 0;
+    while let Some(block) = input.first_chunk::<18>() {
+        let chunk = |i: usize| u8x16::from_array(*block[i..].first_chunk::<16>().unwrap());
+        let bytes = chunk(0);
+        let percents = bytes.simd_eq(b'%');
+        let bytes = if PLUS_AS_SPACE {
+            bytes.simd_eq(b'+').select(u8x16::splat(b' '), bytes)
+        } else {
+            bytes
         };
-        if !high.is_ascii_hexdigit() || !low.is_ascii_hexdigit() {
-            output.push(byte);
-            index += 1;
+        let dst = &mut output[written..written + 16];
+        if !percents.any() {
+            dst.copy_from_slice(&bytes.to_array());
+            written += 16;
+            input = &input[16..];
             continue;
         }
+        let (valid_high, high) = hex(chunk(1));
+        let (valid_low, low) = hex(chunk(2));
+        let decode = percents & valid_high & valid_low;
+        let result = decode.select((high << 4u32) | low, bytes);
+        let mask = decode.to_bitmask();
+        let remove = (mask << 1) | (mask << 2);
+        written += super::scan::compact_block(result, remove & 0xffff, dst);
+        input = &input[16 + (remove >> 16).count_ones() as usize..];
+    }
+    (input.len(), written)
+}
 
-        // 3. Otherwise:
-        //     1. Let bytePoint be the two bytes after byte in input, decoded, and then interpreted as a hexadecimal
-        //        number.
-        //     2. Append a byte whose value is bytePoint to output.
-        //     3. Skip the next two bytes in input.
-        let hex_value = |digit: u8| (digit as char).to_digit(16).expect("the digit is a hex digit") as u8;
-        output.push((hex_value(high) << 4) | hex_value(low));
-        index += 3;
+// https://url.spec.whatwg.org/#percent-decode
+#[inline]
+pub(super) fn percent_decode_into<const PLUS_AS_SPACE: bool>(mut input: &[u8], output: &mut [u8]) -> usize {
+    let mut written = 0;
+    #[cfg(any(target_feature = "ssse3", target_feature = "neon"))]
+    if input.len() >= 32 {
+        let (remaining, n) = decode_blocks::<PLUS_AS_SPACE>(input, output);
+        input = &input[input.len() - remaining..];
+        written = n;
     }
 
-    // 3. Return output.
+    while let Some((&byte, rest)) = input.split_first() {
+        // Decode a percent sign followed by two ASCII hex digits. Leave
+        // incomplete and non-hexadecimal escapes intact.
+        if byte == b'%'
+            && let Some((pair, tail)) = rest.split_first_chunk::<2>()
+            && let Some(decoded) = decode_hex_pair(*pair)
+        {
+            output[written] = decoded;
+            written += 1;
+            input = tail;
+            continue;
+        }
+        // Form data turns literal plus signs into spaces before percent
+        // decoding. A plus sign produced by decoding %2B stays a plus.
+        if PLUS_AS_SPACE && byte == b'+' {
+            output[written] = b' ';
+        } else if !cfg!(any(target_feature = "ssse3", target_feature = "neon"))
+            && byte != b'%'
+            && input.len() >= 32
+            && rest[0] != b'%'
+            && (!PLUS_AS_SPACE || rest[0] != b'+')
+        {
+            let delimiter = if PLUS_AS_SPACE {
+                memchr::memchr2(b'%', b'+', rest)
+            } else {
+                memchr::memchr(b'%', rest)
+            };
+            let end = delimiter.map_or(input.len(), |i| i + 1);
+            output[written..written + end].copy_from_slice(&input[..end]);
+            written += end;
+            input = &input[end..];
+            continue;
+        } else {
+            output[written] = byte;
+        }
+        written += 1;
+        input = rest;
+    }
+    written
+}
+
+pub fn percent_decode_bytes(input: &[u8]) -> Vec<u8> {
+    let Some(first) = memchr::memchr(b'%', input) else {
+        return input.to_vec();
+    };
+    let mut output = vec![0; input.len()];
+    output[..first].copy_from_slice(&input[..first]);
+    let length = percent_decode_into::<false>(&input[first..], &mut output[first..]);
+    output.truncate(first + length);
     output
 }
 

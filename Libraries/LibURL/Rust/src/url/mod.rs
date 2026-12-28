@@ -10,6 +10,7 @@ mod host;
 mod input;
 mod parser;
 mod percent_encoding;
+mod scan;
 mod scheme;
 mod serialize;
 #[cfg(test)]

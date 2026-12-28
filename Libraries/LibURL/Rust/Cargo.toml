@@ -14,7 +14,9 @@ ladybird_allocator = { path = "../../RustAllocator", optional = true }
 libregex_compiler = { path = "../../LibRegex/Compiler/Rust" }
 libregex_rust = { path = "../../LibRegex/Rust" }
 libunicode_rust = { path = "../../LibUnicode/Rust", features = ["idna"] }
+memchr = "2"
 rustc-demangle = "0.1"
+wide = "1.8"
 
 [features]
 default = []
