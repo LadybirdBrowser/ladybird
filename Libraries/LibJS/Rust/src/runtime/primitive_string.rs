@@ -284,24 +284,28 @@ impl PrimitiveString {
     /// Map directly into the inline storage of a new cell, reusing the
     /// original if the letters already have the requested case.
     #[inline]
-    pub(crate) fn try_map_inline_ascii_case<const UPPERCASE: bool>(&self, vm: &Vm) -> Option<Gc<PrimitiveString>> {
+    pub(crate) fn try_map_inline_case<const UPPERCASE: bool>(&self, vm: &Vm) -> Option<Gc<PrimitiveString>> {
         let length = self.length_in_utf16_code_units();
         if !(size_of::<usize>()..=INLINE_STRING_CAPACITY).contains(&length) {
             return None;
         }
-        let characters = self.flat_ascii_characters()?;
+        let characters = self.flat_latin1_characters()?;
         let mut original = [0; INLINE_STRING_CAPACITY];
         copy_few_bytes(&mut original, characters);
         let mut mapped = original;
-        if UPPERCASE {
-            mapped.make_ascii_uppercase();
+        if original.is_ascii() {
+            if UPPERCASE {
+                mapped.make_ascii_uppercase();
+            } else {
+                mapped.make_ascii_lowercase();
+            }
         } else {
-            mapped.make_ascii_lowercase();
+            mapped = ak::try_map_latin1_case::<UPPERCASE, _>(original)?;
         }
         if mapped == original {
             return Some(Gc::from_ref(self));
         }
-        Some(Self::create_from_inline_characters(vm, mapped, length))
+        Some(Self::create_from_latin1(vm, &mapped[..length]))
     }
 
     pub fn create(vm: &Vm, string: Utf16String) -> Gc<PrimitiveString> {
@@ -358,72 +362,57 @@ impl PrimitiveString {
         Some(Self::create_from_nontrivial_fly_string(vm, &string))
     }
 
-    /// Creates a string of the first `length` of `characters`, which are ASCII.
-    fn create_from_inline_characters(
-        vm: &Vm,
-        characters: [u8; INLINE_STRING_CAPACITY],
-        length: usize,
-    ) -> Gc<PrimitiveString> {
-        // The callers already handled empty strings and single ASCII characters.
-        debug_assert!((2..=INLINE_STRING_CAPACITY).contains(&length));
-        if length < size_of::<usize>() {
-            return Self::try_create_from_short_ascii(vm, &characters, length).expect("a short ASCII string");
+    pub fn create_from_latin1(vm: &Vm, characters: &[u8]) -> Gc<PrimitiveString> {
+        if !(size_of::<usize>()..=INLINE_STRING_CAPACITY).contains(&characters.len()) {
+            return Self::create(vm, Utf16String::from_latin1(characters));
         }
-        InlineString::create(vm, Utf16View::Ascii(&characters[..length]))
+        let view = if characters.is_ascii() {
+            Utf16View::Ascii(characters)
+        } else {
+            Utf16View::Latin1(characters)
+        };
+        InlineString::create(vm, view)
     }
 
     pub fn create_from_utf16_view(vm: &Vm, string: Utf16View<'_>) -> Gc<PrimitiveString> {
-        if let Utf16View::Ascii(characters) = string {
-            return Self::create_from_ascii(vm, characters);
+        match string {
+            Utf16View::Ascii(bytes) => Self::create_from_ascii(vm, bytes),
+            Utf16View::Latin1(bytes) => Self::create_from_latin1(vm, bytes),
+            Utf16View::Utf16(_) => Self::create(vm, string.to_utf16_string()),
         }
-        Self::create(vm, string.to_utf16_string())
     }
 
-    /// Creates a string directly from concatenated views without intermediate `Utf16StringBuilder` allocations,
-    /// using inline ASCII storage whenever the concatenated result is short ASCII.
+    /// Create a string directly from concatenated views, keeping
+    /// Latin-1 bytes inline whenever they fit.
     pub fn create_from_views(vm: &Vm, views: &[Utf16View<'_>]) -> Gc<PrimitiveString> {
         let mut total_length = 0usize;
         let mut all_ascii = true;
         for view in views {
             total_length += view.length_in_code_units();
-            if !matches!(view, Utf16View::Ascii(_)) {
-                all_ascii = false;
+            match view {
+                Utf16View::Ascii(_) => {}
+                Utf16View::Latin1(_) => all_ascii = false,
+                Utf16View::Utf16(_) => return Self::create(vm, concatenate(views)),
             }
         }
         if total_length == 0 {
             return vm.empty_string();
         }
-        if all_ascii && total_length <= INLINE_STRING_CAPACITY {
-            if total_length == 1 {
-                let byte = views
-                    .iter()
-                    .find_map(|view| match view {
-                        Utf16View::Ascii([byte, ..]) => Some(*byte),
-                        _ => None,
-                    })
-                    .expect("total_length is 1");
-                return vm.single_ascii_character_string(byte);
-            }
+        let pieces = views.iter().map(|view| match view {
+            Utf16View::Ascii(bytes) | Utf16View::Latin1(bytes) => *bytes,
+            Utf16View::Utf16(_) => unreachable!("all views are one byte per code unit"),
+        });
+        if total_length <= INLINE_STRING_CAPACITY {
             let mut inline_characters = [0u8; INLINE_STRING_CAPACITY];
             let mut offset = 0usize;
-            for view in views {
-                let Utf16View::Ascii(bytes) = view else {
-                    unreachable!("all_ascii was checked");
-                };
-                inline_characters[offset..offset + bytes.len()].copy_from_slice(bytes);
+            for bytes in pieces {
+                copy_few_bytes(&mut inline_characters[offset..], bytes);
                 offset += bytes.len();
             }
-            return Self::create_from_inline_characters(vm, inline_characters, total_length);
+            return Self::create_from_latin1(vm, &inline_characters[..total_length]);
         }
         if all_ascii {
-            let string = Utf16String::from_latin1_concatenation(
-                total_length,
-                true,
-                views.iter().map(|view| match view {
-                    Utf16View::Ascii(bytes) => *bytes,
-                    _ => unreachable!("all_ascii was checked"),
-                }),
-            );
+            let string = Utf16String::from_latin1_concatenation(total_length, true, pieces);
             return Self::allocate_with_storage(vm, string);
         }
         Self::create(vm, concatenate(views))
@@ -553,14 +542,14 @@ impl PrimitiveString {
         if length > INLINE_STRING_CAPACITY {
             return None;
         }
-        let (Some(lhs_characters), Some(rhs_characters)) = (lhs.flat_ascii_characters(), rhs.flat_ascii_characters())
+        let (Some(lhs_characters), Some(rhs_characters)) = (lhs.flat_latin1_characters(), rhs.flat_latin1_characters())
         else {
             return None;
         };
         let mut characters = [0; INLINE_STRING_CAPACITY];
         copy_few_bytes(&mut characters, lhs_characters);
         copy_few_bytes(&mut characters[lhs_characters.len()..], rhs_characters);
-        Some(Self::create_from_inline_characters(vm, characters, length))
+        Some(Self::create_from_latin1(vm, &characters[..length]))
     }
 
     pub fn create_from_concatenation(
@@ -601,7 +590,7 @@ impl PrimitiveString {
             return short_flat_string;
         }
 
-        // OPTIMIZATION: Copying a few ASCII characters is cheaper than making a rope and resolving it later.
+        // OPTIMIZATION: Copying a few bytes is cheaper than making a rope and resolving it later.
         if let Some(inline_string) = Self::try_create_inline_concatenated_string(vm, &lhs, &rhs) {
             return inline_string;
         }
@@ -627,22 +616,15 @@ impl PrimitiveString {
             return string;
         }
 
-        // OPTIMIZATION: A few ASCII characters are copied rather than kept in their source, which a substring would keep
-        //               alive and copy out of when resolved.
+        // OPTIMIZATION: Copy a few Latin-1 bytes now so a substring does not have to keep the source alive.
         if code_unit_length <= INLINE_STRING_CAPACITY
-            && let Some(characters) = string.flat_ascii_characters()
+            && let Some(characters) = string.flat_latin1_characters()
         {
             let characters = &characters[code_unit_offset..];
-            if code_unit_length == 1 {
-                return vm.single_ascii_character_string(characters[0]);
-            }
             if code_unit_length < size_of::<usize>() {
-                return Self::try_create_from_short_ascii(vm, characters, code_unit_length)
-                    .expect("a short ASCII string");
+                return Self::create(vm, Utf16String::from_latin1_prefix(characters, code_unit_length));
             }
-            let mut copied_characters = [0; INLINE_STRING_CAPACITY];
-            copy_few_bytes(&mut copied_characters, &characters[..code_unit_length]);
-            return Self::create_from_inline_characters(vm, copied_characters, code_unit_length);
+            return Self::create_from_latin1(vm, &characters[..code_unit_length]);
         }
 
         Self::create_from_part_of_string(vm, string, code_unit_offset, code_unit_length)
@@ -1020,18 +1002,16 @@ impl PrimitiveString {
         fly_string
     }
 
-    /// The characters of a string that is inline or resolved and ASCII.
+    /// The bytes of a flat string with one code unit per byte.
     #[inline(always)]
-    fn flat_ascii_characters(&self) -> Option<&[u8]> {
+    fn flat_latin1_characters(&self) -> Option<&[u8]> {
         match self.deferred_kind() {
-            DeferredKind::Inline => Some(InlineString::bytes(self)),
+            DeferredKind::Inline | DeferredKind::InlineLatin1 => Some(InlineString::bytes(self)),
             DeferredKind::None => match Utf16View::of_string(self.resolved_utf16_string()?) {
-                Utf16View::Ascii(characters) => Some(characters),
-                Utf16View::Latin1(_) | Utf16View::Utf16(_) => None,
+                Utf16View::Ascii(characters) | Utf16View::Latin1(characters) => Some(characters),
+                Utf16View::Utf16(_) => None,
             },
-            DeferredKind::Rope | DeferredKind::Substring | DeferredKind::InlineLatin1 | DeferredKind::InlineUtf16 => {
-                None
-            }
+            DeferredKind::Rope | DeferredKind::Substring | DeferredKind::InlineUtf16 => None,
         }
     }
 

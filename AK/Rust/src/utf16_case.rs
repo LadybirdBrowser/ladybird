@@ -66,16 +66,7 @@ fn map_short_latin1<const UPPER: bool>(raw: usize) -> Option<Utf16String> {
         target_arch = "x86_64",
         all(target_arch = "aarch64", target_endian = "little", target_feature = "neon")
     )))]
-    let mapped = {
-        let mut bytes = raw.to_le_bytes();
-        for byte in &mut bytes {
-            if UPPER && matches!(*byte, SHARP_S | Y_WITH_DIAERESIS | MICRO_SIGN) {
-                return None;
-            }
-            *byte = if UPPER { uppercase(*byte) } else { lowercase(*byte) };
-        }
-        usize::from_le_bytes(bytes)
-    };
+    let mapped = usize::from_le_bytes(try_map_latin1_case::<UPPER, _>(raw.to_le_bytes())?);
     // SAFETY: The byte-string tag is smaller than 'A'. Without expansion
     // or widening, the width and length bits remain valid.
     Some(unsafe { Utf16String::from_short_word(mapped) })
@@ -255,6 +246,24 @@ fn lowercase(byte: u8) -> u8 {
 #[inline]
 fn uppercase(byte: u8) -> u8 {
     byte ^ (u8::from(changes_case::<true>(byte)) << 5)
+}
+
+/// Map a fixed block of Latin-1 in the root locale. An uppercase
+/// mapping that expands or needs UTF-16 must use the full string path.
+#[inline]
+pub fn try_map_latin1_case<const UPPER: bool, const N: usize>(mut bytes: [u8; N]) -> Option<[u8; N]> {
+    // Collect exceptional lanes alongside the mapping so the loop
+    // vectorizes and we only branch once per block.
+    let mut extended = [0; N];
+    for (byte, flag) in bytes.iter_mut().zip(&mut extended) {
+        if UPPER {
+            *flag = u8::from(matches!(*byte, MICRO_SIGN | SHARP_S | Y_WITH_DIAERESIS));
+            *byte = uppercase(*byte);
+        } else {
+            *byte = lowercase(*byte);
+        }
+    }
+    (!UPPER || extended == [0; N]).then_some(bytes)
 }
 
 #[inline]
@@ -596,6 +605,26 @@ mod tests {
             let length = upper.length_in_code_units();
             assert_eq!(string.try_to_uppercase(length), Some(upper));
             assert_eq!(string.try_to_uppercase(length - 1), None);
+        }
+    }
+
+    #[test]
+    fn fixed_latin1_blocks_detect_widening_and_expansion_in_every_lane() {
+        for lane in 0..32 {
+            for byte in 0..=u8::MAX {
+                let mut bytes = [0; 32];
+                bytes[lane] = byte;
+                let source = char::from(byte);
+                let mut expected = [0; 32];
+                expected[lane] = source.to_lowercase().next().unwrap() as u8;
+                assert_eq!(try_map_latin1_case::<false, _>(bytes), Some(expected));
+
+                let mut upper = source.to_uppercase();
+                let first = upper.next().unwrap();
+                let fits = u8::try_from(u32::from(first)).is_ok() && upper.next().is_none();
+                expected[lane] = first as u8;
+                assert_eq!(try_map_latin1_case::<true, _>(bytes), fits.then_some(expected));
+            }
         }
     }
 

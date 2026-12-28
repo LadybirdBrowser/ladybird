@@ -66,7 +66,7 @@ pub use scope_guard::ScopeGuard;
 pub use slice::{Span, SpanMut, slice_from_raw_parts, slice_from_raw_parts_mut};
 pub use string_conversions::{UnsignedInteger, parse_ascii_digits};
 pub use utf16_builder::Utf16StringBuilder;
-pub use utf16_case::ascii_lowercase_short_raw;
+pub use utf16_case::{ascii_lowercase_short_raw, try_map_latin1_case};
 pub use utf16_copy::convert_latin1_to_utf16;
 pub use utf16_storage::is_ascii;
 pub use utf16_utf8::decode::checked::{utf16_from_wtf8, validate_utf8, validate_wtf8};
@@ -645,6 +645,19 @@ impl Utf16String {
     #[inline]
     pub fn from_ascii(string: &[u8]) -> Self {
         Self::try_from_ascii(string).expect("an ASCII string holds ASCII bytes")
+    }
+
+    /// Creates a string from the first `length` Latin-1 bytes of `string`.
+    #[inline]
+    pub fn from_latin1_prefix(string: &[u8], length: usize) -> Self {
+        // OPTIMIZATION: If a whole word can be read, mask out the bytes after the prefix instead of
+        //               copying a variable number of bytes into a zero-filled word.
+        if length < size_of::<usize>()
+            && let Some(&word) = string.first_chunk()
+        {
+            return Self::from_short_latin1(first_bytes_of_word(word, length), length);
+        }
+        Self::from_latin1(&string[..length])
     }
 
     /// Creates a string in AK's native representation from bytes that are known to be ASCII, without looking at them.
@@ -2436,6 +2449,21 @@ mod tests {
             assert!(Utf16FlyString::try_from_short_ascii_prefix(&bytes, length + 1).is_none());
             assert!(Utf16FlyString::try_from_short_ascii_prefix(&bytes[..length], length + 1).is_none());
             bytes[length] = length as u8;
+        }
+    }
+
+    #[test]
+    #[cfg(ladybird_links_ak)]
+    fn latin1_prefixes_classify_only_the_requested_bytes() {
+        for bytes in [b"ascii\xff\0zzz", b"\xe9\0abcdefg\0"] {
+            for length in 0..=bytes.len() {
+                let prefix = Utf16String::from_latin1_prefix(bytes, length);
+                let copy = Utf16String::from_latin1(&bytes[..length]);
+                assert_eq!(prefix, copy);
+                if length < size_of::<usize>() {
+                    assert_eq!(prefix.raw_identity(), copy.raw_identity());
+                }
+            }
         }
     }
 

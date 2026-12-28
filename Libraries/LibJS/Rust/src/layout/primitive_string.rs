@@ -52,7 +52,7 @@ const _: () = {
     assert!(size_of::<PrimitiveString>() == 16);
 };
 
-/// The number of bytes used when assembling a short ASCII string in a fixed-size buffer.
+/// The number of bytes used when assembling a short Latin-1 string in a fixed-size buffer.
 pub const INLINE_STRING_CAPACITY: usize = 32;
 
 /// OPTIMIZATION: The code units follow the header in a fixed-size cell. Each capacity has
