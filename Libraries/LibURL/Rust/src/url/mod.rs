@@ -7,7 +7,6 @@
 mod blob_url_entry;
 pub mod form_urlencoded;
 mod host;
-#[cfg(test)]
 mod idna;
 mod input;
 mod parser;

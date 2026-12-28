@@ -224,14 +224,6 @@ impl<'a> UrlInput<'a> {
         }
     }
 
-    pub(crate) fn to_utf16(self) -> std::borrow::Cow<'a, [u16]> {
-        match self {
-            Self::Utf8(text) => std::borrow::Cow::Owned(text.encode_utf16().collect()),
-            Self::Latin1(text) => std::borrow::Cow::Owned(text.iter().map(|&byte| u16::from(byte)).collect()),
-            Self::Utf16(text) => std::borrow::Cow::Borrowed(text),
-        }
-    }
-
     pub(crate) fn trim_ascii_c0(self) -> Self {
         match self {
             Self::Utf8(text) => Self::Utf8(text.trim_matches(is_ascii_c0_control_or_space)),

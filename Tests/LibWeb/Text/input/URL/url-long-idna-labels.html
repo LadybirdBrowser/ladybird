@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        // The Punycode encoder's length limit is measured in UTF-16 code units per label.
+        const label = "\u{20BB7}".repeat(500);
+        println(URL.canParse("https://" + label + ".example/"));
+        println(URL.canParse("https://" + label + "a.example/"));
+        println(URL.canParse("https://" + label + "." + label + "/"));
+        println(URL.canParse("https://" + label + "\u00AD.example/"));
+        println(URL.canParse("https://xn--7l3i" + "a".repeat(1000) + ".\u00E9/"));
+    });
+</script>
