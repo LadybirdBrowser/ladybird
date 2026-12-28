@@ -27,6 +27,7 @@
 #include <QClipboard>
 #include <QDynamicPropertyChangeEvent>
 #include <QEasingCurve>
+#include <QFontMetrics>
 #include <QGraphicsEffect>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -849,6 +850,8 @@ void LocationEdit::show_autocomplete()
 void LocationEdit::changeEvent(QEvent* event)
 {
     QLineEdit::changeEvent(event);
+    if (event->type() == QEvent::FontChange)
+        update_text_margins();
     if (event->type() == QEvent::ActivationChange) {
         highlight_location();
         // The focus ring only shows in the active window, though the field keeps its focus and its editing session.
@@ -1437,7 +1440,12 @@ void LocationEdit::update_text_margins()
 {
     if (!m_in_use_chips.is_empty())
         fit_in_use_chips();
-    setTextMargins(m_text_leading_margin, 0, trailing_text_margin(), 0);
+    // QLineEdit centers the line of the font, which in fonts like Segoe UI has more room above the letters than below, so
+    // the text looks low. A margin below it moves the text up by half as much, to center its capital letters.
+    QFontMetricsF const metrics(font(), this);
+    auto capitals_below_center = metrics.ascent() - (metrics.capHeight() + metrics.height()) / 2;
+    auto bottom_margin = max(qRound(capitals_below_center * 2), 0);
+    setTextMargins(m_text_leading_margin, 0, trailing_text_margin(), bottom_margin);
 }
 
 int LocationEdit::trailing_text_margin() const
