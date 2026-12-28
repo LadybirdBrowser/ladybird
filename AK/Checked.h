@@ -364,17 +364,6 @@ public:
     }
 
     template<typename U, typename V>
-    [[nodiscard]] static constexpr bool subtraction_would_overflow(U u, V v)
-    {
-#if __has_builtin(__builtin_sub_overflow_p)
-        return __builtin_sub_overflow_p(u, v, (T)0);
-#else
-        T result;
-        return __builtin_sub_overflow(u, v, &result);
-#endif
-    }
-
-    template<typename U, typename V>
     [[nodiscard]] static constexpr bool multiplication_would_overflow(U u, V v)
     {
 #if __has_builtin(__builtin_mul_overflow_p)
