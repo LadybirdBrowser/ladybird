@@ -79,7 +79,6 @@ use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::form_owner::is_listed;
 use crate::html::form_owner::reset_form_owner;
 use crate::html::form_submission;
-use crate::html::html_element;
 use crate::html::hyperlink::cannot_navigate;
 use crate::html::input_state;
 use crate::html::navigable::UserNavigationInvolvement;
@@ -325,7 +324,7 @@ pub(crate) fn attribute_change_steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#implicit-submission
-pub(crate) fn implicitly_submit_form(main_thread: &mut MainThread<'_>, form: NodeRef) {
+pub(crate) fn implicitly_submit_form(main_thread: &mut MainThread<'_>, form: NodeRef, modifiers: u32) {
     // If the user agent supports letting the user submit a form implicitly (for example, on some platforms hitting the
     // "enter" key while a text control is focused implicitly submits the form), then doing so for a form, whose default
     // button has activation behavior and is not disabled, must cause the user agent to fire a click event at that
@@ -334,7 +333,13 @@ pub(crate) fn implicitly_submit_form(main_thread: &mut MainThread<'_>, form: Nod
         if element_steps::activation_behavior_of(main_thread, default_button).is_some()
             && !is_disabled_form_control(main_thread, default_button)
         {
-            html_element::click(main_thread, default_button);
+            hooks::fire_a_synthetic_pointer_event(
+                main_thread,
+                default_button,
+                ak::fly_string_raw!("click"),
+                false,
+                modifiers,
+            );
         }
         return;
     }
