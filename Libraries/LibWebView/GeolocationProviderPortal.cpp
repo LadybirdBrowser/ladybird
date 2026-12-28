@@ -145,18 +145,12 @@ void GeolocationProviderPortal::report_system_prompt()
 
 void GeolocationProviderPortal::close_start_request(ByteString const& request_handle, bool may_be_asking_user)
 {
-    auto* message = dbus_message_new_method_call(portal_bus_name, request_handle.characters(), request_interface, "Close");
-    // A portal that went away took the request with it, so the bus needn't start another one for this.
-    dbus_message_set_auto_start(message, false);
-    auto was_sent = m_event_loop_connection->send_with_reply(
-        message, [this, request_handle](DBusMessage&) {
-            m_start_requests_being_closed.remove(request_handle);
-            report_system_prompt();
-        },
-        DBusEventLoopConnection::ReplyTimeLimit::None);
-    dbus_message_unref(message);
-    if (was_sent && may_be_asking_user)
+    if (may_be_asking_user)
         m_start_requests_being_closed.set(request_handle);
+    close_portal_request(*m_event_loop_connection, request_handle, [this, request_handle] {
+        m_start_requests_being_closed.remove(request_handle);
+        report_system_prompt();
+    });
     report_system_prompt();
 }
 
@@ -289,8 +283,12 @@ void GeolocationProviderPortal::did_receive_signal(DBusMessage& message)
 
     auto const* path = dbus_message_get_path(&message);
     if (dbus_message_is_signal(&message, request_interface, "Response")) {
-        if (m_session_state == SessionState::Starting && path && m_start_request_handle == path)
+        if (!path)
+            return;
+        if (m_session_state == SessionState::Starting && m_start_request_handle == path)
             did_respond_to_start(message);
+        else if (m_start_requests_being_closed.remove(path))
+            report_system_prompt();
         return;
     }
     if (dbus_message_is_signal(&message, session_interface, "Closed")) {
