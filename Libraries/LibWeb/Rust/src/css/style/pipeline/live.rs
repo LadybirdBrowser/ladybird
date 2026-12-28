@@ -272,7 +272,10 @@ struct InvalidateScratch {
     new_previous_siblings: Vec<(StyleNodeID, [Option<StyleNodeID>; 2])>,
     /// The children of one parent, on one side.
     children: Vec<StyleNodeID>,
-    /// Where each child of one parent stood before, sorted by child.
+    /// The type of each of `children`, where the selectors read positions among those of one type.
+    child_types: Vec<Option<ElementType>>,
+    /// Where each child of one parent stood before, in their order, but for those that may have moved
+    /// among the others, which are sorted by child.
     positions_before: Vec<(StyleNodeID, SiblingPosition)>,
     /// Where each child of one parent stands now, in their order.
     positions: Vec<(StyleNodeID, SiblingPosition)>,
@@ -292,6 +295,7 @@ impl InvalidateScratch {
             + vec_bytes(&self.moves)
             + vec_bytes(&self.new_previous_siblings)
             + vec_bytes(&self.children)
+            + vec_bytes(&self.child_types)
             + vec_bytes(&self.positions_before)
             + vec_bytes(&self.positions)
             + vec_bytes(&self.types)
@@ -305,6 +309,7 @@ impl InvalidateScratch {
         recycle(&mut self.moves);
         recycle(&mut self.new_previous_siblings);
         recycle(&mut self.children);
+        recycle(&mut self.child_types);
         recycle(&mut self.positions_before);
         recycle(&mut self.positions);
         recycle(&mut self.types);
@@ -314,10 +319,10 @@ impl InvalidateScratch {
 }
 
 /// Measure where each of `children` stands among them into `positions`, and among those of its
-/// type where `type_of` tells it, which `types` is room for.
+/// type where `child_types` tells it, which `types` is room for.
 fn measure_sibling_positions(
     children: &[StyleNodeID],
-    type_of: Option<&dyn Fn(StyleNodeID) -> Option<ElementType>>,
+    child_types: Option<&[Option<ElementType>]>,
     types: &mut Vec<(ElementType, usize)>,
     positions: &mut Vec<(StyleNodeID, SiblingPosition)>,
 ) {
@@ -330,15 +335,15 @@ fn measure_sibling_positions(
         };
         (child, position)
     }));
-    let Some(type_of) = type_of else {
+    let Some(child_types) = child_types else {
         return;
     };
     types.clear();
     types.extend(
-        children
+        child_types
             .iter()
             .enumerate()
-            .filter_map(|(index, &child)| Some((type_of(child)?, index))),
+            .filter_map(|(index, &child_type)| Some((child_type?, index))),
     );
     types.sort_unstable();
     for run in types.chunk_by(|a, b| a.0 == b.0) {
@@ -1218,6 +1223,7 @@ impl Live {
             moves,
             new_previous_siblings,
             children: children_scratch,
+            child_types,
             positions_before,
             positions,
             types,
@@ -1475,47 +1481,56 @@ impl Live {
             let before_count = children_scratch.len();
             children_scratch.extend(projection.children(parent));
             let (before, now) = children_scratch.split_at(before_count);
+            child_types.clear();
+            if reads_type_positions {
+                child_types.extend(before.iter().map(|&child| type_before(child)));
+                child_types.extend(now.iter().map(|&child| type_now(child)));
+            }
+            let types_of_children = reads_type_positions.then(|| child_types.split_at(before_count));
             // NB: A child among those both sides start with alike stands where it stood counted
             //     from the start, and one among those they end with alike counted from the end,
             //     among those of its type too where the types are alike. Where every child of one
             //     side is among those, the others arrived, which are restyled whole, or left.
-            let alike = |(&before, &now): (&StyleNodeID, &StyleNodeID)| {
-                before == now && (!reads_type_positions || type_before(before) == type_now(now))
+            let alike = |before_index: usize, now_index: usize| {
+                before[before_index] == now[now_index]
+                    && types_of_children
+                        .is_none_or(|(types_before, types_now)| types_before[before_index] == types_now[now_index])
             };
-            let common_start = before.iter().zip(now).take_while(|&pair| alike(pair)).count();
-            let common_end = before
-                .iter()
-                .rev()
-                .zip(now.iter().rev())
-                .take(before.len().min(now.len()) - common_start)
-                .take_while(|&pair| alike(pair))
+            let shorter = before.len().min(now.len());
+            let common_start = (0..shorter).take_while(|&index| alike(index, index)).count();
+            let common_end = (1..=shorter - common_start)
+                .take_while(|&from_end| alike(before.len() - from_end, now.len() - from_end))
                 .count();
             let may_move = |from_end: bool, index: usize| match from_end {
                 false => index >= common_start,
                 true => index < now.len() - common_end,
             };
             let reads_from = |from_end: bool| reads_position(from_end, false) || reads_position(from_end, true);
-            if !(reads_from(false) && common_start < before.len().min(now.len())
-                || reads_from(true) && common_end < before.len().min(now.len()))
-            {
+            if !(reads_from(false) && common_start < shorter || reads_from(true) && common_end < shorter) {
                 continue;
             }
-            positions_before.clear();
-            if !before.is_empty() {
-                measure_sibling_positions(
-                    before,
-                    reads_type_positions.then_some(&type_before as &dyn Fn(_) -> _),
-                    types,
-                    positions_before,
-                );
-                positions_before.sort_unstable_by_key(|&(child, _)| child);
-            }
             measure_sibling_positions(
-                now,
-                reads_type_positions.then_some(&type_now as &dyn Fn(_) -> _),
+                before,
+                types_of_children.map(|(types_before, _)| types_before),
                 types,
-                positions,
+                positions_before,
             );
+            measure_sibling_positions(now, types_of_children.map(|(_, types_now)| types_now), types, positions);
+            // OPTIMIZATION: The children both sides start or end with alike are found by their index. Only those
+            //               between them, few where a child arrived or left, are searched for.
+            let between = &mut positions_before[common_start..before.len() - common_end];
+            between.sort_unstable_by_key(|&(child, _)| child);
+            let index_before = |child, index| {
+                if index < common_start {
+                    Some(index)
+                } else if index >= now.len() - common_end {
+                    Some(before.len() - (now.len() - index))
+                } else {
+                    let found = positions_before[common_start..before.len() - common_end]
+                        .binary_search_by_key(&child, |&(child, _)| child);
+                    Some(common_start + found.ok()?)
+                }
+            };
             for (index, &(child, position)) in positions.iter().enumerate() {
                 if ![false, true]
                     .into_iter()
@@ -1524,7 +1539,7 @@ impl Live {
                     continue;
                 }
                 // An element that arrived is restyled with its descendants.
-                let Ok(before_index) = positions_before.binary_search_by_key(&child, |&(child, _)| child) else {
+                let Some(before_index) = index_before(child, index) else {
                     continue;
                 };
                 let before_position = positions_before[before_index].1;
