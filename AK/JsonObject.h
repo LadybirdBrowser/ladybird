@@ -56,7 +56,6 @@ public:
         return {};
     }
 
-    Optional<u16> get_u16(StringView key) const;
     Optional<i32> get_i32(StringView key) const;
     Optional<u32> get_u32(StringView key) const;
     Optional<i64> get_i64(StringView key) const;
