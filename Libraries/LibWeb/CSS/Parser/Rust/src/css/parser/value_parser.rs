@@ -9,9 +9,9 @@ use crate::css::css_enums::{
     background_box, display_inside, display_outside, keyword, keyword_from_ascii_case_insensitive,
     keyword_to_background_box, keyword_to_cross_origin_modifier_value, keyword_to_cursor_predefined,
     keyword_to_display_inside, keyword_to_display_outside, keyword_to_referrer_policy_modifier_value,
-    keyword_to_symbols_type, keyword_to_text_box_trim, keyword_to_text_decoration_line,
-    keyword_to_text_underline_position_horizontal, keyword_to_text_underline_position_vertical, repetition,
-    symbols_type, text_underline_position_horizontal, text_underline_position_vertical,
+    keyword_to_symbols_type, keyword_to_text_box_trim, keyword_to_text_underline_position_horizontal,
+    keyword_to_text_underline_position_vertical, repetition, symbols_type, text_underline_position_horizontal,
+    text_underline_position_vertical,
 };
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_string::{CssString, CssStringList};
@@ -1589,194 +1589,126 @@ fn keyword_value_list(keywords: Vec<u16>) -> StyleValueData {
     )
 }
 
+/// Parses a value that is either one of some keywords, or a combination of others in any order.
 fn parse_keyword_combination_property(property: u16, values: &[ComponentValue]) -> ParseOutcome {
-    let Some(mut keywords) = keyword_sequence(values) else {
+    let Some(keywords) = keyword_sequence(values) else {
         return ParseOutcome::Invalid;
     };
-    if keywords.is_empty() {
-        return ParseOutcome::Invalid;
-    }
 
-    let parsed = match property {
-        property_id::CONTAIN => {
-            if keywords.len() == 1 && matches!(keywords[0], keyword::NONE | keyword::STRICT | keyword::CONTENT) {
-                StyleValueData::Keyword { keyword: keywords[0] }
-            } else {
-                let order = [
-                    keyword::SIZE,
-                    keyword::INLINE_SIZE,
-                    keyword::LAYOUT,
-                    keyword::STYLE,
-                    keyword::PAINT,
-                ];
-                let size_count = keywords
-                    .iter()
-                    .filter(|&&value| matches!(value, keyword::SIZE | keyword::INLINE_SIZE))
-                    .count();
-                if size_count > 1 || keywords.iter().any(|value| !order.contains(value)) {
-                    return ParseOutcome::Invalid;
-                }
-                let original_length = keywords.len();
-                keywords.sort_by_key(|value| order.iter().position(|candidate| candidate == value));
-                keywords.dedup();
-                if keywords.len() != original_length {
-                    return ParseOutcome::Invalid;
-                }
-                keyword_value_list(keywords)
-            }
-        }
-        property_id::CONTAINER_TYPE => {
-            if keywords == [keyword::NORMAL] {
-                StyleValueData::Keyword {
-                    keyword: keyword::NORMAL,
-                }
-            } else {
-                let order = [keyword::SIZE, keyword::INLINE_SIZE, keyword::SCROLL_STATE];
-                let size_count = keywords
-                    .iter()
-                    .filter(|&&value| matches!(value, keyword::SIZE | keyword::INLINE_SIZE))
-                    .count();
-                if size_count > 1 || keywords.iter().any(|value| !order.contains(value)) {
-                    return ParseOutcome::Invalid;
-                }
-                let original_length = keywords.len();
-                keywords.sort_by_key(|value| order.iter().position(|candidate| candidate == value));
-                keywords.dedup();
-                if keywords.len() != original_length {
-                    return ParseOutcome::Invalid;
-                }
-                keyword_value_list(keywords)
-            }
-        }
-        property_id::POSITION_VISIBILITY => {
-            if keywords == [keyword::ALWAYS] {
-                StyleValueData::Keyword {
-                    keyword: keyword::ALWAYS,
-                }
-            } else {
-                let order = [keyword::ANCHORS_VALID, keyword::ANCHORS_VISIBLE, keyword::NO_OVERFLOW];
-                if keywords.iter().any(|value| !order.contains(value)) {
-                    return ParseOutcome::Invalid;
-                }
-                let original_length = keywords.len();
-                keywords.sort_by_key(|value| order.iter().position(|candidate| candidate == value));
-                keywords.dedup();
-                if keywords.len() != original_length {
-                    return ParseOutcome::Invalid;
-                }
-                keyword_value_list(keywords)
-            }
-        }
-        property_id::TOUCH_ACTION => {
-            if keywords.len() == 1 && matches!(keywords[0], keyword::AUTO | keyword::NONE | keyword::MANIPULATION) {
-                StyleValueData::Keyword { keyword: keywords[0] }
-            } else {
-                let horizontal = [keyword::PAN_X, keyword::PAN_LEFT, keyword::PAN_RIGHT];
-                let vertical = [keyword::PAN_Y, keyword::PAN_UP, keyword::PAN_DOWN];
-                let horizontal_count = keywords.iter().filter(|value| horizontal.contains(value)).count();
-                let vertical_count = keywords.iter().filter(|value| vertical.contains(value)).count();
-                let pinch_count = keywords.iter().filter(|&&value| value == keyword::PINCH_ZOOM).count();
-                if horizontal_count > 1
-                    || vertical_count > 1
-                    || pinch_count > 1
-                    || keywords.iter().any(|value| {
-                        !horizontal.contains(value) && !vertical.contains(value) && *value != keyword::PINCH_ZOOM
-                    })
-                {
-                    return ParseOutcome::Invalid;
-                }
-                keywords.sort_by_key(|value| {
-                    if horizontal.contains(value) {
-                        0
-                    } else if vertical.contains(value) {
-                        1
-                    } else {
-                        2
-                    }
-                });
-                keyword_value_list(keywords)
-            }
-        }
+    // The keywords that make a value on their own, those that combine, in canonical order, and the groups of these that
+    // a value has at most one of.
+    let (alone, combining, exclusive): (&[u16], &[u16], &[&[u16]]) = match property {
+        property_id::CONTAIN => (
+            &[keyword::NONE, keyword::STRICT, keyword::CONTENT],
+            &[
+                keyword::SIZE,
+                keyword::INLINE_SIZE,
+                keyword::LAYOUT,
+                keyword::STYLE,
+                keyword::PAINT,
+            ],
+            &[&[keyword::SIZE, keyword::INLINE_SIZE]],
+        ),
+        property_id::CONTAINER_TYPE => (
+            &[keyword::NORMAL],
+            &[keyword::SIZE, keyword::INLINE_SIZE, keyword::SCROLL_STATE],
+            &[&[keyword::SIZE, keyword::INLINE_SIZE]],
+        ),
+        property_id::POSITION_VISIBILITY => (
+            &[keyword::ALWAYS],
+            &[keyword::ANCHORS_VALID, keyword::ANCHORS_VISIBLE, keyword::NO_OVERFLOW],
+            &[],
+        ),
+        property_id::TOUCH_ACTION => (
+            &[keyword::AUTO, keyword::NONE, keyword::MANIPULATION],
+            &[
+                keyword::PAN_X,
+                keyword::PAN_LEFT,
+                keyword::PAN_RIGHT,
+                keyword::PAN_Y,
+                keyword::PAN_UP,
+                keyword::PAN_DOWN,
+                keyword::PINCH_ZOOM,
+            ],
+            &[
+                &[keyword::PAN_X, keyword::PAN_LEFT, keyword::PAN_RIGHT],
+                &[keyword::PAN_Y, keyword::PAN_UP, keyword::PAN_DOWN],
+            ],
+        ),
         // https://drafts.csswg.org/css-text-4/#text-autospace-property
         // normal | <autospace> | auto
         // <autospace> = no-autospace | [ ideograph-alpha || ideograph-numeric || punctuation ] || [ insert | replace ]
         property_id::TEXT_AUTOSPACE => {
-            if keywords.len() == 1 && matches!(keywords[0], keyword::NORMAL | keyword::AUTO | keyword::NO_AUTOSPACE) {
-                StyleValueData::Keyword { keyword: keywords[0] }
-            } else {
-                let order = [
+            // NB: The spacing classes form one operand of the outer ||, so a mode can only come before or after
+            //     all of them.
+            if keywords.len() > 2
+                && keywords[1..keywords.len() - 1]
+                    .iter()
+                    .any(|value| matches!(*value, keyword::INSERT | keyword::REPLACE))
+            {
+                return ParseOutcome::Invalid;
+            }
+            (
+                &[
+                    keyword::NORMAL,
+                    keyword::AUTO,
+                    keyword::NO_AUTOSPACE,
                     keyword::IDEOGRAPH_ALPHA,
                     keyword::IDEOGRAPH_NUMERIC,
                     keyword::PUNCTUATION,
                     keyword::INSERT,
                     keyword::REPLACE,
-                ];
-                let is_mode = |value: &u16| matches!(*value, keyword::INSERT | keyword::REPLACE);
-                // NB: The spacing classes form one operand of the outer ||, so a mode can only come before or after
-                //     all of them.
-                let mode_splits_classes = keywords.len() > 2 && keywords[1..keywords.len() - 1].iter().any(is_mode);
-                if keywords.iter().any(|value| !order.contains(value))
-                    || keywords.iter().filter(|value| is_mode(value)).count() > 1
-                    || mode_splits_classes
-                {
-                    return ParseOutcome::Invalid;
-                }
-                let original_length = keywords.len();
-                keywords.sort_by_key(|value| order.iter().position(|candidate| candidate == value));
-                keywords.dedup();
-                if keywords.len() != original_length {
-                    return ParseOutcome::Invalid;
-                }
-                if keywords.len() == 1 {
-                    StyleValueData::Keyword { keyword: keywords[0] }
-                } else {
-                    keyword_value_list(keywords)
-                }
-            }
+                ],
+                &[
+                    keyword::IDEOGRAPH_ALPHA,
+                    keyword::IDEOGRAPH_NUMERIC,
+                    keyword::PUNCTUATION,
+                    keyword::INSERT,
+                    keyword::REPLACE,
+                ],
+                &[&[keyword::INSERT, keyword::REPLACE]],
+            )
         }
-        property_id::WHITE_SPACE_TRIM => {
-            if keywords == [keyword::NONE] {
-                StyleValueData::Keyword { keyword: keyword::NONE }
-            } else {
-                let order = [keyword::DISCARD_BEFORE, keyword::DISCARD_AFTER, keyword::DISCARD_INNER];
-                if keywords.iter().any(|value| !order.contains(value)) {
-                    return ParseOutcome::Invalid;
-                }
-                let original_length = keywords.len();
-                keywords.sort_by_key(|value| order.iter().position(|candidate| candidate == value));
-                keywords.dedup();
-                if keywords.len() != original_length {
-                    return ParseOutcome::Invalid;
-                }
-                keyword_value_list(keywords)
-            }
-        }
+        property_id::WHITE_SPACE_TRIM => (
+            &[keyword::NONE],
+            &[keyword::DISCARD_BEFORE, keyword::DISCARD_AFTER, keyword::DISCARD_INNER],
+            &[],
+        ),
         property_id::TEXT_DECORATION_LINE => {
-            if keywords == [keyword::NONE] {
-                StyleValueData::Keyword { keyword: keyword::NONE }
-            } else {
-                if keywords
-                    .iter()
-                    .any(|&value| value == keyword::NONE || keyword_to_text_decoration_line(value).is_none())
-                    || (keywords.len() > 1
-                        && keywords
-                            .iter()
-                            .any(|&value| matches!(value, keyword::SPELLING_ERROR | keyword::GRAMMAR_ERROR)))
-                {
-                    return ParseOutcome::Invalid;
-                }
-                let original_length = keywords.len();
-                keywords.sort_by_key(|&value| keyword_to_text_decoration_line(value));
-                keywords.dedup();
-                if keywords.len() != original_length {
-                    return ParseOutcome::Invalid;
-                }
-                keyword_value_list(keywords)
-            }
+            let lines = &[
+                keyword::UNDERLINE,
+                keyword::OVERLINE,
+                keyword::LINE_THROUGH,
+                keyword::BLINK,
+                keyword::SPELLING_ERROR,
+                keyword::GRAMMAR_ERROR,
+            ];
+            // NB: spelling-error and grammar-error combine with nothing.
+            let combining = if keywords.len() == 1 { &lines[..] } else { &lines[..4] };
+            (&[keyword::NONE], combining, &[])
         }
         _ => return ParseOutcome::NotHandled,
     };
-    ParseOutcome::Parsed(shared_style_value(parsed))
+    if let [keyword] = keywords[..]
+        && alone.contains(&keyword)
+    {
+        return ParseOutcome::Parsed(shared_style_value(StyleValueData::Keyword { keyword }));
+    }
+    let in_canonical_order: Vec<u16> = combining
+        .iter()
+        .copied()
+        .filter(|keyword| keywords.contains(keyword))
+        .collect();
+    // NB: The lengths differ where a keyword is repeated or does not combine.
+    if keywords.is_empty()
+        || in_canonical_order.len() != keywords.len()
+        || exclusive
+            .iter()
+            .any(|group| group.iter().filter(|keyword| keywords.contains(keyword)).count() > 1)
+    {
+        return ParseOutcome::Invalid;
+    }
+    ParseOutcome::Parsed(shared_style_value(keyword_value_list(in_canonical_order)))
 }
 
 fn parse_paint_order_property(values: &[ComponentValue]) -> ParseOutcome {
