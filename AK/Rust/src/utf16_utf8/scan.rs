@@ -8,7 +8,7 @@
 
 use super::Utf16View;
 #[cfg(target_arch = "x86_64")]
-use super::avx512;
+use super::{avx2, avx512};
 use core::mem::MaybeUninit;
 
 // Most text has no surrogates. Skip whole blocks before tracking pairs.
@@ -51,6 +51,12 @@ fn visit_surrogates(units: &[u16], mut visit: impl FnMut(usize, u32, u32) -> boo
     debug_assert!(units.len() >= 4);
     #[inline(always)]
     fn masks16(units: &[u16; 16]) -> (u32, u32) {
+        #[cfg(target_arch = "x86_64")]
+        // SAFETY: SSE2 is enabled for this build.
+        unsafe {
+            super::sse::surrogate_masks(units.first_chunk().unwrap(), units.last_chunk().unwrap())
+        }
+        #[cfg(not(target_arch = "x86_64"))]
         {
             let mut highs = 0;
             let mut lows = 0;
@@ -63,6 +69,12 @@ fn visit_surrogates(units: &[u16], mut visit: impl FnMut(usize, u32, u32) -> boo
     }
     #[inline(always)]
     fn masks(units: &[u16; 32]) -> (u32, u32) {
+        #[cfg(all(target_arch = "x86_64", target_feature = "avx2"))]
+        // SAFETY: AVX2 is enabled for this build.
+        unsafe {
+            super::avx2::surrogate_masks(units.first_chunk().unwrap(), units.last_chunk().unwrap())
+        }
+        #[cfg(not(all(target_arch = "x86_64", target_feature = "avx2")))]
         {
             let (a, b) = masks16(units.first_chunk().unwrap());
             let (c, d) = masks16(units.last_chunk().unwrap());
@@ -150,14 +162,80 @@ pub(super) fn valid_prefix(units: &[u16]) -> usize {
     length - pending as usize
 }
 
+#[inline(always)]
+#[cfg(target_arch = "x86_64")]
+pub(super) fn repair_blocks<const N: usize>(
+    units: &[u16],
+    output: &mut [MaybeUninit<u16>],
+    masks: impl Fn(&[u16; N], &[u16; N]) -> (u32, u32),
+    replace: impl Fn([u16; N], u16) -> [u16; N],
+) {
+    const {
+        assert!(N == 8 || N == 16);
+    }
+    let length = units.len();
+    assert!(length >= 2 * N && output.len() >= length);
+    let mut start = 0;
+    let mut pending = 0u32;
+    // Overlap the last block so we can use full-width stores throughout.
+    // On overlap the high-surrogate carry comes from the unit preceding
+    // this block, not the last unit of the previous block.
+    let last = length - 2 * N;
+    loop {
+        if start > last {
+            start = last;
+            pending = u32::from(units[start - 1] >> 10 == 0x36);
+        }
+        let block = &units[start..start + 2 * N];
+        let mut first = *block.first_chunk::<N>().unwrap();
+        let mut second = *block.last_chunk::<N>().unwrap();
+        let (highs, lows) = masks(&first, &second);
+        let expected = (highs << 1) | pending;
+        // Each mismatch marks a lone low, or the lane following a lone
+        // high. Defer the last high until we see the next block.
+        let mismatch = (expected ^ lows) & (u32::MAX >> (32 - 2 * N));
+        if mismatch != 0 {
+            let bad = (lows & mismatch) | (highs & (mismatch >> 1));
+            if pending & mismatch != 0 {
+                output[start - 1].write(0xfffd);
+            }
+            first = replace(first, bad as u16);
+            second = replace(second, (bad >> N) as u16);
+        }
+        pending = highs >> (2 * N - 1);
+        let block = &mut output[start..start + 2 * N];
+        block[..N].write_copy_of_slice(&first);
+        block[N..].write_copy_of_slice(&second);
+        start += 2 * N;
+        if start >= length {
+            break;
+        }
+    }
+    if pending != 0 {
+        output[length - 1].write(0xfffd);
+    }
+}
+
 #[inline]
 pub(super) fn repair(units: &[u16], dest: &mut [MaybeUninit<u16>]) {
     assert!(dest.len() >= units.len());
     #[cfg(target_arch = "x86_64")]
-    if is_x86_feature_detected!("avx512bw") {
-        // SAFETY: The CPU supports AVX-512BW and there's space for every unit.
-        unsafe { avx512::repair(units, dest.as_mut_ptr().cast()) };
-        return;
+    {
+        if is_x86_feature_detected!("avx512bw") {
+            // SAFETY: The CPU supports AVX-512BW and there's space for every unit.
+            unsafe { avx512::repair(units, dest.as_mut_ptr().cast()) };
+            return;
+        }
+        if units.len() >= 32 && is_x86_feature_detected!("avx2") {
+            // SAFETY: The CPU supports AVX2.
+            unsafe { avx2::repair(units, dest) };
+            return;
+        }
+        if units.len() >= 16 && is_x86_feature_detected!("sse4.1") {
+            // SAFETY: The CPU supports SSE4.1.
+            unsafe { super::sse::repair(units, dest) };
+            return;
+        }
     }
     portable_repair(units, dest);
 }
