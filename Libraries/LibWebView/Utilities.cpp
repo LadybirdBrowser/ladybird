@@ -156,7 +156,11 @@ ErrorOr<JsonObject> read_json_file(ByteString const& path)
 
 ErrorOr<void> write_json_file(ByteString const& path, JsonValue const& value)
 {
-    auto json = value.serialized();
+    return write_serialized_json_file(path, value.serialized());
+}
+
+ErrorOr<void> write_serialized_json_file(ByteString const& path, StringView json)
+{
     auto error = FFI::webview_write_json_file(ffi_bytes(path), ffi_bytes(json));
     if (error == 0)
         return {};

@@ -8,8 +8,10 @@
 #include <AK/Base64.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
+#include <AK/JsonObjectSerializer.h>
 #include <AK/NumericLimits.h>
 #include <AK/Random.h>
+#include <AK/StringBuilder.h>
 #include <LibCore/File.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibURL/Parser.h>
@@ -17,6 +19,7 @@
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
+#include <RustFFI.h>
 
 namespace WebView {
 
@@ -206,7 +209,7 @@ BookmarkStore BookmarkStore::create(ByteString bookmarks_path, FaviconStore& fav
     if (!FileSystem::exists(store.m_bookmarks_path)) {
         store.m_items = create_default_bookmarks();
         store.read_missing_favicons();
-        store.persist_bookmarks();
+        store.persist_bookmarks(store.m_items);
         return store;
     }
 
@@ -342,46 +345,56 @@ Optional<String> BookmarkStore::insert_item(BookmarkItem item, Optional<String c
     return id;
 }
 
+BookmarkItem BookmarkStore::create_bookmark(BookmarkItem::Bookmark bookmark, UnixDateTime now)
+{
+    if (bookmark.favicon_hash.has_value())
+        cache_favicon(*bookmark.favicon_hash);
+
+    return {
+        .id = generate_random_uuid(),
+        .date_added = now,
+        .last_modified = now,
+        .data = move(bookmark),
+    };
+}
+
 Optional<String> BookmarkStore::add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id, bool favicon_is_site_fallback, Optional<size_t> index)
 {
-    if (favicon_hash.has_value())
-        cache_favicon(*favicon_hash);
-
-    BookmarkItem item {
-        .id = generate_random_uuid(),
-        .date_added = UnixDateTime::now(),
-        .last_modified = UnixDateTime::now(),
-        .data = BookmarkItem::Bookmark {
-            .url = move(url),
-            .title = move(title),
-            .favicon_hash = move(favicon_hash),
-            .favicon_is_site_fallback = favicon_is_site_fallback,
-        },
+    BookmarkItem::Bookmark bookmark {
+        .url = move(url),
+        .title = move(title),
+        .favicon_hash = move(favicon_hash),
+        .favicon_is_site_fallback = favicon_is_site_fallback,
     };
-
-    return insert_item(move(item), target_folder_id, index);
+    return insert_item(create_bookmark(move(bookmark), UnixDateTime::now()), target_folder_id, index);
 }
 
-Optional<String> BookmarkStore::add_folder(Optional<String> title, Optional<String const&> target_folder_id, Optional<size_t> index)
+Optional<String> BookmarkStore::add_folder(Optional<String> title, Optional<String const&> target_folder_id, Optional<size_t> index, Vector<BookmarkItem::Bookmark> bookmarks)
 {
+    auto now = UnixDateTime::now();
+    Vector<BookmarkItem> children;
+    children.ensure_capacity(bookmarks.size());
+    for (auto& bookmark : bookmarks)
+        children.unchecked_append(create_bookmark(move(bookmark), now));
+
     BookmarkItem item {
         .id = generate_random_uuid(),
-        .date_added = UnixDateTime::now(),
-        .last_modified = UnixDateTime::now(),
+        .date_added = now,
+        .last_modified = now,
         .data = BookmarkItem::Folder {
             .title = move(title),
-            .children = {},
+            .children = move(children),
         },
     };
 
     return insert_item(move(item), target_folder_id, index);
 }
 
-void BookmarkStore::import_items(JsonArray const& items_array)
+bool BookmarkStore::import_items(JsonArray const& items_array)
 {
     auto imported_items = parse_bookmark_items(items_array);
     if (imported_items.is_empty())
-        return;
+        return false;
 
     auto now = UnixDateTime::now();
 
@@ -399,11 +412,12 @@ void BookmarkStore::import_items(JsonArray const& items_array)
     HashTable<String> ids;
     make_ids_unique(items, ids);
     if (!commit_items(move(items)))
-        return;
+        return false;
 
     read_missing_favicons();
     notify_change({ BookmarkChange::Kind::Created, m_items.last(), { {}, m_items.size() - 1 } });
     notify_observers();
+    return true;
 }
 
 bool BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback, FolderChange folder_change)
@@ -654,9 +668,9 @@ void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favic
         root_site = favicon_site_key(page_url);
 
     bool favicon_is_referenced = false;
-    bool bookmarks_changed = false;
-    for_each_bookmark(m_items, [&](BookmarkItem& item) {
-        auto& bookmark = item.bookmark();
+    HashMap<String, bool> changed_bookmarks;
+    for_each_bookmark(m_items, [&](BookmarkItem const& item) {
+        auto const& bookmark = item.bookmark();
         favicon_is_referenced |= bookmark.favicon_hash == favicon_hash;
 
         auto normalized_bookmark_url = favicon_page_url(bookmark.url);
@@ -676,18 +690,27 @@ void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favic
         if (bookmark.favicon_hash == favicon_hash && bookmark.favicon_is_site_fallback == matches_site)
             return;
 
-        bookmark.favicon_hash = favicon_hash;
-        bookmark.favicon_is_site_fallback = matches_site;
-        item.last_modified = UnixDateTime::now();
-        bookmarks_changed = true;
+        changed_bookmarks.set(item.id, matches_site);
     });
 
     if (!favicon_is_referenced)
         return;
 
     auto favicon_became_available = cache_favicon(favicon_hash);
-    if (bookmarks_changed)
-        persist_bookmarks();
+    bool bookmarks_changed = false;
+    if (!changed_bookmarks.is_empty()) {
+        // A favicon hash can also push the serialized items over the reader's limit.
+        auto items = m_items;
+        auto now = UnixDateTime::now();
+        for_each_bookmark(items, [&](BookmarkItem& item) {
+            if (auto matches_site = changed_bookmarks.get(item.id); matches_site.has_value()) {
+                item.bookmark().favicon_hash = favicon_hash;
+                item.bookmark().favicon_is_site_fallback = *matches_site;
+                item.last_modified = now;
+            }
+        });
+        bookmarks_changed = commit_items(move(items));
+    }
 
     if (bookmarks_changed || favicon_became_available)
         notify_observers();
@@ -749,53 +772,71 @@ bool BookmarkStore::cache_favicon(String const& favicon_hash)
     return true;
 }
 
-JsonValue BookmarkStore::serialize_store() const
-{
-    JsonObject root;
-    root.set(VERSION_KEY, 2);
-    root.set(ITEMS_KEY, serialize_items());
-    return root;
-}
-
-bool BookmarkStore::persist_bookmarks()
+bool BookmarkStore::persist_bookmarks(ReadonlySpan<BookmarkItem> items) const
 {
     if (m_load_failed)
         return false;
+
+    // Measure exactly the array sent to the Hub, including JSON escaping, while writing
+    // the profile file. Only measure the old tree if this edit is over the limit.
+    StringBuilder builder;
+    auto root = MUST(JsonObjectSerializer<>::try_create(builder));
+    MUST(root.add(VERSION_KEY, 2));
+    auto array = MUST(root.add_array(ITEMS_KEY));
+    auto start = builder.length() - 1; // Include the opening bracket.
+    for (auto const& item : items)
+        MUST(array.add(serialize_bookmark_item(item, {})));
+    MUST(array.finish());
+    auto length = builder.length() - start;
+    MUST(root.finish());
+    if (length > FFI::MAX_BOOKMARK_TREE_JSON_LENGTH && length > serialize_items().serialized().byte_count())
+        return false;
+
     if (m_bookmarks_path.is_empty())
         return true;
-    if (auto result = write_json_file(m_bookmarks_path, serialize_store()); result.is_error()) {
+    if (auto result = write_serialized_json_file(m_bookmarks_path, builder.string_view()); result.is_error()) {
         warnln("Unable to persist Ladybird bookmarks: {}", result.error());
         return false;
     }
     return true;
 }
 
-static size_t bookmark_depth(ReadonlySpan<BookmarkItem> items)
+struct BookmarkTreeSize {
+    size_t depth { 0 };
+    size_t count { 0 };
+};
+
+static BookmarkTreeSize bookmark_tree_size(ReadonlySpan<BookmarkItem> items)
 {
-    size_t depth = 0;
+    BookmarkTreeSize size { .count = items.size() };
     for (auto const& item : items) {
-        auto children_depth = item.is_folder() ? bookmark_depth(item.folder().children) : 0;
-        depth = max(depth, children_depth + 1);
+        auto children = item.is_folder() ? bookmark_tree_size(item.folder().children) : BookmarkTreeSize {};
+        size.depth = max(size.depth, children.depth + 1);
+        size.count += children.count;
     }
-    return depth;
+    return size;
 }
 
-// Write the new tree before publishing the edit to observers. If the atomic replacement
-// fails, keep the old tree, including the dates and positions of every affected folder.
+// Publish only edits that the Hub can still read. Users with an oversized profile
+// can shrink it in steps, so reject only growth beyond a limit.
 bool BookmarkStore::commit_items(Vector<BookmarkItem> items)
 {
-    // The Hub reads one array plus an object and a children array per folder. serde_json
-    // rejects the 128th nested container. Allow users to shorten an existing deeper tree.
+    // One array plus an object and a children array per folder. serde_json rejects
+    // the 128th nested container.
     constexpr size_t maximum_depth = 63;
-    auto depth = bookmark_depth(items);
-    if (depth > maximum_depth && depth > bookmark_depth(m_items))
-        return false;
+    auto size = bookmark_tree_size(items);
+    if (size.depth > maximum_depth || size.count > FFI::MAX_BOOKMARK_ITEMS) {
+        auto previous = bookmark_tree_size(m_items);
+        if (size.depth > maximum_depth && size.depth > previous.depth)
+            return false;
+        if (size.count > FFI::MAX_BOOKMARK_ITEMS && size.count > previous.count)
+            return false;
+    }
 
-    swap(m_items, items);
-    if (persist_bookmarks())
-        return true;
-    swap(m_items, items);
-    return false;
+    if (!persist_bookmarks(items))
+        return false;
+    m_items = move(items);
+    return true;
 }
 
 void BookmarkStore::notify_change(BookmarkChange const& change)

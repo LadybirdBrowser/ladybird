@@ -17,10 +17,14 @@ use super::parse_url;
 use super::tabs::optional_string;
 
 /// The longest JSON of the bookmarks that the Hub reads from the UI.
-pub const MAX_TREE_JSON_LENGTH: usize = 64 * 1024 * 1024;
+pub const MAX_BOOKMARK_TREE_JSON_LENGTH: usize = 64 * 1024 * 1024;
 
 /// The most bookmarks and folders that the Hub reads from the UI.
 const MAX_NODES: usize = 100_000;
+
+/// The UI stores only the children of the toolbar. Reserve the root and all standard folders.
+pub const MAX_BOOKMARK_ITEMS: usize = 99_995;
+const _: () = assert!(MAX_BOOKMARK_ITEMS + 1 + STANDARD_FOLDERS.len() == MAX_NODES);
 
 /// The most IDs that bookmarks.get() takes. The other browser gives a node for each ID, also for an ID given twice.
 const MAX_IDS: usize = 10_000;
@@ -176,7 +180,7 @@ impl Tree {
     /// Reads the bookmarks that the UI gives as a JSON array of items, see BookmarkStore::serialize_items().
     fn read(items_json: &str) -> Result<Tree, String> {
         let unreadable = || "The bookmarks cannot be read".to_owned();
-        if items_json.len() > MAX_TREE_JSON_LENGTH {
+        if items_json.len() > MAX_BOOKMARK_TREE_JSON_LENGTH {
             return Err(unreadable());
         }
         let Ok(Value::Array(items)) = serde_json::from_str::<Value>(items_json) else {
@@ -185,11 +189,9 @@ impl Tree {
         let mut tree = Tree { nodes: Vec::new() };
         tree.add_folder(ROOT_ID, None, 0, "", (0, 0));
         for (id, index, title) in STANDARD_FOLDERS {
-            let folder = tree.add_folder(id, Some(0), index, title, (0, 0));
-            if id == TOOLBAR_ID {
-                tree.add_items(folder, &items).ok_or_else(unreadable)?;
-            }
+            tree.add_folder(id, Some(0), index, title, (0, 0));
         }
+        tree.add_items(tree.find(TOOLBAR_ID)?, &items).ok_or_else(unreadable)?;
         Ok(tree)
     }
 
@@ -643,10 +645,14 @@ mod tests {
     fn bad_or_huge_bookmarks_are_not_read() {
         assert!(handle("getTree", &[], "{}").is_err());
         assert!(handle("getTree", &[], r#"[{"id":"x","type":"separator"}]"#).is_err());
-        let many: Vec<Value> = (0..MAX_NODES)
-            .map(|i| json!({ "id": i.to_string(), "type": "bookmark", "url": "https://a.example/" }))
-            .collect();
-        assert!(handle("getTree", &[], &Value::Array(many).to_string()).is_err());
+        let item = r#"{"id":"x","type":"folder","children":[]}"#;
+        let mut many = format!("[{}]", vec![item; MAX_BOOKMARK_ITEMS].join(","));
+        assert_eq!(Tree::read(&many).unwrap().nodes.len(), MAX_NODES);
+        many.pop();
+        many.push(',');
+        many.push_str(item);
+        many.push(']');
+        assert!(Tree::read(&many).is_err());
         let mut deep = json!([]);
         for _ in 0..200 {
             deep = json!([{ "id": "d", "type": "folder", "children": deep }]);

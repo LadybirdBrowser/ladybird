@@ -41,6 +41,7 @@ private:
     void save();
 
     String m_bookmark_id;
+    QString m_original_name;
     Optional<String> m_original_folder_id;
     QLabel* m_title_label { nullptr };
     QLineEdit* m_name_field { nullptr };

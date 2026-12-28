@@ -5610,7 +5610,7 @@ pub unsafe extern "C" fn web_extensions_bookmarks_result(
         // SAFETY: The caller lends the bytes.
         let (function, arguments_json) = unsafe { (function.to_string_lossy(), arguments_json.to_string_lossy()) };
         // NB: The bookmarks are bounded before they are read.
-        if items_json.length > bookmarks::MAX_TREE_JSON_LENGTH {
+        if items_json.length > bookmarks::MAX_BOOKMARK_TREE_JSON_LENGTH {
             let message = "The bookmarks cannot be read";
             // SAFETY: The caller passes a callback that is safe to call with `ctx`.
             unsafe { on_answer(ctx, true, FfiBytes::from_slice(message.as_bytes())) };

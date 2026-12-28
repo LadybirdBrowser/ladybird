@@ -39,6 +39,8 @@ public:
 
     void add_bookmark(WebView::BookmarkItem::Bookmark, Optional<String const&> target_folder_id = {});
     void edit_bookmark(String const& id, WebView::BookmarkItem::Bookmark, WebView::BookmarkStore::FolderChange);
+    void move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index);
+    void remove_items(ReadonlySpan<String> ids);
     Vector<WebView::AutocompleteSuggestion> suggestions_for(StringView query, size_t max_suggestions) const;
 
     static QList<QKeySequence> shortcuts();

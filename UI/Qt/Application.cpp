@@ -3594,27 +3594,39 @@ static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_
     BookmarkDialog::Type dialog_type,
     Optional<URL::URL const&> current_url,
     Optional<String const&> current_title,
-    Optional<String const&> selected_folder_id = {})
+    Optional<String const&> selected_folder_id,
+    Optional<String> bookmark_id = {})
 {
     auto const& folders = Application::bookmark_store().root_items();
 
     auto* dialog = new BookmarkDialog(parent, dialog_type, current_url, current_title, selected_folder_id, folders);
     auto promise = Application::BookmarkPromise::construct();
 
-    QObject::connect(dialog, &QDialog::finished, [promise, dialog = QPointer { dialog }](auto result) {
+    QObject::connect(dialog, &QDialog::finished, [promise, dialog = QPointer { dialog }, bookmark_id = move(bookmark_id), original_title = dialog->title(), original_url = dialog->url()](auto result) {
         if (result != QDialog::Accepted || !dialog) {
             promise->reject(Error::from_errno(ECANCELED));
             return;
         }
 
-        auto url = WebView::sanitize_url(ak_string_from_qstring(dialog->url()));
+        // An extension may have edited the bookmark while the dialog was open.
+        // Apply only the fields whose displayed text the user changed.
+        Optional<WebView::BookmarkItem const&> item;
+        if (bookmark_id.has_value())
+            item = Application::bookmark_store().find_item_by_id(*bookmark_id);
+        Optional<URL::URL> url;
+        if (item.has_value() && item->is_bookmark() && dialog->url() == original_url)
+            url = item->bookmark().url;
+        else
+            url = WebView::sanitize_url(ak_string_from_qstring(dialog->url()));
         if (!url.has_value()) {
             promise->reject(Error::from_errno(EINVAL));
             return;
         }
 
         Optional<String> title;
-        if (auto title_text = ak_string_from_qstring(dialog->title()); !title_text.is_empty())
+        if (item.has_value() && item->is_bookmark() && dialog->title() == original_title)
+            title = item->bookmark().title;
+        else if (auto title_text = ak_string_from_qstring(dialog->title()); !title_text.is_empty())
             title = move(title_text);
 
         Optional<String> target_folder_id;
@@ -3651,7 +3663,7 @@ NonnullRefPtr<Application::BookmarkPromise> Application::display_add_bookmark_di
 
 NonnullRefPtr<Application::BookmarkPromise> Application::display_edit_bookmark_dialog(WebView::BookmarkItem const& current_bookmark, Optional<String const&> parent_folder_id) const
 {
-    return display_add_or_edit_bookmark_dialog(active_tab(), BookmarkDialog::Type::EditBookmark, current_bookmark.bookmark().url, current_bookmark.bookmark().title, parent_folder_id);
+    return display_add_or_edit_bookmark_dialog(active_tab(), BookmarkDialog::Type::EditBookmark, current_bookmark.bookmark().url, current_bookmark.bookmark().title, parent_folder_id, current_bookmark.id);
 }
 
 static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_folder_dialog(
@@ -3664,15 +3676,20 @@ static NonnullRefPtr<Application::BookmarkPromise> display_add_or_edit_bookmark_
     auto* dialog = new BookmarkDialog(parent, dialog_type, {}, current_title, selected_folder_id, Application::bookmark_store().root_items(), excluded_folder_id);
     auto promise = Application::BookmarkPromise::construct();
 
-    QObject::connect(dialog, &QDialog::finished, [promise, dialog = QPointer { dialog }](auto result) {
+    QObject::connect(dialog, &QDialog::finished, [promise, dialog = QPointer { dialog }, folder_id = excluded_folder_id.copy(), original_title = dialog->title()](auto result) {
         if (result != QDialog::Accepted || !dialog) {
             promise->reject(Error::from_errno(ECANCELED));
             return;
         }
 
         Optional<String> title;
-        if (auto title_text = ak_string_from_qstring(dialog->title()); !title_text.is_empty())
+        if (folder_id.has_value() && dialog->title() == original_title) {
+            auto item = Application::bookmark_store().find_item_by_id(*folder_id);
+            if (item.has_value() && item->is_folder())
+                title = item->folder().title;
+        } else if (auto title_text = ak_string_from_qstring(dialog->title()); !title_text.is_empty()) {
             title = move(title_text);
+        }
 
         Optional<String> target_folder_id;
         if (auto target_folder_id_text = ak_string_from_qstring(dialog->selected_folder_id()); !target_folder_id_text.is_empty())

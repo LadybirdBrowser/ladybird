@@ -83,13 +83,13 @@ void BookmarksPage::move_items(JsonValue const& data)
         return;
 
     auto target_folder_id = object.get_string("targetFolderId"sv);
-    Application::bookmark_store().move_items(item_ids(object), target_folder_id, *index);
+    Application::bookmarks().move_items(item_ids(object), target_folder_id, *index);
 }
 
 void BookmarksPage::delete_items(JsonValue const& data)
 {
     if (data.is_object())
-        Application::bookmark_store().remove_items(item_ids(data.as_object()));
+        Application::bookmarks().remove_items(item_ids(data.as_object()));
 }
 
 void BookmarksPage::new_folder(JsonValue const& data)
@@ -102,7 +102,8 @@ void BookmarksPage::new_folder(JsonValue const& data)
 
     Application::the().display_add_bookmark_folder_dialog({}, target_folder_id)->when_resolved([](Application::BookmarkDialogResult result) {
         auto& folder = result.data.get<WebView::BookmarkItem::Folder>();
-        Application::bookmark_store().add_folder(move(folder.title), result.target_folder_id);
+        if (!Application::bookmark_store().add_folder(move(folder.title), result.target_folder_id).has_value())
+            Application::the().display_error_dialog("Could not save the bookmark folder."sv);
     });
 }
 
@@ -111,7 +112,8 @@ void BookmarksPage::import_bookmarks(JsonValue const& data)
     if (!data.is_array())
         return;
 
-    Application::bookmark_store().import_items(data.as_array());
+    if (!Application::bookmark_store().import_items(data.as_array()))
+        Application::the().display_error_dialog("Could not import the bookmarks."sv);
 }
 
 static void show_export_error(Error const& error)

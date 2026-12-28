@@ -954,6 +954,39 @@ TEST_CASE(bookmark_dialog_only_saves_when_accepted)
     VERIFY(QTest::qWaitFor([&] { return !dialog; }));
     EXPECT_EQ(folder_title(), "Renamed"_string);
 
+    // An extension can edit the item while the dialog is open. Reverting a field leaves that edit alone.
+    dialog = open_dialog();
+    auto* title = dialog->findChild<QLineEdit*>("LadybirdBookmarkDialogTitle");
+    title->setText("Temporary");
+    VERIFY(store.edit_folder(folder, "Extension"_string));
+    title->setText("Renamed");
+    press_key_in_focused_widget(Qt::Key_Return);
+    VERIFY(QTest::qWaitFor([&] { return !dialog; }));
+    EXPECT_EQ(folder_title(), "Extension"_string);
+
+    // Changing only the title of a bookmark must keep the new URL.
+    auto id = store.add_bookmark(URL::about_blank(), "Bookmark"_string, {}, folder).release_value();
+    auto& menu = Application::bookmarks().create_context_menu(menu_parent, Bookmarks::ContextMenuType::Bookmark, id, folder, folder);
+    for (auto* action : menu.actions()) {
+        if (action->text().startsWith("Edit…"))
+            action->trigger();
+    }
+    VERIFY(QTest::qWaitFor([] { return QApplication::activeModalWidget(); }));
+    dialog = QApplication::activeModalWidget();
+    auto* url_field = dialog->findChild<QLineEdit*>("LadybirdBookmarkDialogUrl");
+    VERIFY(url_field);
+    VERIFY(QTest::qWaitFor([&] { return QApplication::focusWidget() == url_field; }));
+    auto url = URL::Parser::basic_parse("https://example.com/new#page"sv).release_value();
+    VERIFY(store.edit_bookmark(id, url, "Bookmark"_string, {}));
+    title = dialog->findChild<QLineEdit*>("LadybirdBookmarkDialogTitle");
+    VERIFY(title);
+    title->setText("User");
+    press_key_in_focused_widget(Qt::Key_Return);
+    VERIFY(QTest::qWaitFor([&] { return !dialog; }));
+    auto const& bookmark = store.find_item_by_id(id)->bookmark();
+    EXPECT_EQ(bookmark.title, "User"_string);
+    EXPECT(bookmark.url.equals(url));
+
     store.remove_item(folder);
 }
 

@@ -1066,6 +1066,8 @@ void BookmarksBar::drop_dragged_item(QPoint global_position)
     auto id = ak_string_from_qstring(m_dragged_item_id);
     auto target = m_drop_target;
     stop_drag();
+    if (target == DropTarget {})
+        return;
 
     auto& store = Application::bookmark_store();
 
@@ -1084,16 +1086,14 @@ void BookmarksBar::drop_dragged_item(QPoint global_position)
     auto current_index = siblings.find_first_index_if([&](auto const& item) { return item.id == id; });
 
     if (target.folder_action) {
-        if (!current_index.has_value())
-            store.move_item(id, folder_id, NumericLimits<size_t>::max());
+        if (current_index.has_value())
+            return;
+        target.index = NumericLimits<size_t>::max();
+    } else if (current_index.has_value() && first_is_one_of(target.index, *current_index, *current_index + 1)) {
         return;
     }
-    if (target == DropTarget {})
-        return;
-    if (current_index.has_value() && first_is_one_of(target.index, *current_index, *current_index + 1))
-        return;
 
-    store.move_item(id, folder_id, target.index);
+    Application::bookmarks().move_items({ &id, 1 }, folder_id, target.index);
 }
 
 void BookmarksBar::stop_drag()

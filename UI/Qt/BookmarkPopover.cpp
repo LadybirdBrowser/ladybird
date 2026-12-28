@@ -63,7 +63,7 @@ BookmarkPopover::BookmarkPopover(QWidget* parent)
     remove_button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     QObject::connect(remove_button, &QPushButton::clicked, this, [this] {
         m_is_removed = true;
-        Function<void()> remove = [this] { Application::bookmark_store().remove_item(m_bookmark_id); };
+        Function<void()> remove = [this] { Application::bookmarks().remove_items({ &m_bookmark_id, 1 }); };
         if (on_remove)
             on_remove(remove);
         else
@@ -95,6 +95,7 @@ void BookmarkPopover::set_bookmark(String id, JustAdded just_added)
 
     auto const& bookmark = item->bookmark();
     m_name_field->setText(qstring_from_ak_string(bookmark.title.value_or({})));
+    m_original_name = m_name_field->text();
 
     m_original_folder_id = AK::move(position.parent_id);
     if (m_folder_picker)
@@ -120,16 +121,16 @@ void BookmarkPopover::save()
     if (!item.has_value() || !item->is_bookmark())
         return;
 
-    Optional<String> title;
-    if (auto name = ak_string_from_qstring(m_name_field->text()); !name.is_empty())
-        title = AK::move(name);
+    // An extension can rename the bookmark while the popover is open.
+    auto name = m_name_field->text();
     auto target_folder_text = m_folder_picker ? m_folder_picker->currentData().toString() : QString {};
     auto target_folder_id = target_folder_text.isEmpty() ? Optional<String> {} : Optional<String> { ak_string_from_qstring(target_folder_text) };
-    if (title == item->bookmark().title && target_folder_id == m_original_folder_id)
+    if (name == m_original_name && target_folder_id == m_original_folder_id)
         return;
 
     auto bookmark = item->bookmark();
-    bookmark.title = AK::move(title);
+    if (name != m_original_name)
+        bookmark.title = name.isEmpty() ? Optional<String> {} : Optional<String> { ak_string_from_qstring(name) };
     Application::bookmarks().edit_bookmark(m_bookmark_id, AK::move(bookmark), { m_original_folder_id, target_folder_id });
 }
 

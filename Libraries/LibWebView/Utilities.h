@@ -44,6 +44,7 @@ WEBVIEW_API ErrorOr<JsonObject> read_json_file(ByteString const& path);
 // Shown by the desktop for an inhibition of sleep, as "Playing audio on example.com". Any application can read it, so
 // private pages leave their site out.
 WEBVIEW_API ByteString sleep_inhibition_reason(StringView activity, URL::URL const&, IsPrivate);
+ErrorOr<void> write_serialized_json_file(ByteString const& path, StringView json);
 WEBVIEW_API ErrorOr<void> write_json_file(ByteString const& path, JsonValue const& value);
 
 // NB: A profile database that cannot be written, as a read-only or full one, loses the change rather than stop the

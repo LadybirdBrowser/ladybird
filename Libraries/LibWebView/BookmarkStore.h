@@ -101,10 +101,10 @@ public:
     Optional<BookmarkItem const&> find_bookmark_by_url(URL::URL const&) const;
     Optional<BookmarkItem const&> find_item_by_id(StringView id, BookmarkPosition* = nullptr) const;
 
-    void import_items(JsonArray const& items_array);
+    bool import_items(JsonArray const& items_array);
 
     Optional<String> add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id = {}, bool favicon_is_site_fallback = false, Optional<size_t> index = {});
-    Optional<String> add_folder(Optional<String> title, Optional<String const&> target_folder_id = {}, Optional<size_t> index = {});
+    Optional<String> add_folder(Optional<String> title, Optional<String const&> target_folder_id = {}, Optional<size_t> index = {}, Vector<BookmarkItem::Bookmark> bookmarks = {});
 
     // The folder picker can be open while an extension moves the item.
     struct FolderChange {
@@ -137,8 +137,7 @@ private:
     void read_missing_favicons();
     bool cache_favicon(String const& favicon_hash);
 
-    JsonValue serialize_store() const;
-    bool persist_bookmarks();
+    bool persist_bookmarks(ReadonlySpan<BookmarkItem>) const;
     bool commit_items(Vector<BookmarkItem>);
     struct EditedFields {
         bool title { false };
@@ -147,6 +146,7 @@ private:
     bool commit_edit(Vector<BookmarkItem>, BookmarkItem const&, EditedFields, BookmarkPosition const&, FolderChange const&);
     bool commit_move(Vector<BookmarkItem>, ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index, EditedFields);
     void notify_edit(BookmarkItem const&, EditedFields);
+    BookmarkItem create_bookmark(BookmarkItem::Bookmark, UnixDateTime);
     Optional<String> insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index);
     void notify_change(BookmarkChange const&);
     void notify_observers();
