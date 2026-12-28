@@ -30,6 +30,8 @@ use core::mem::MaybeUninit;
 #[cfg(target_arch = "x86_64")]
 mod avx2;
 #[cfg(target_arch = "x86_64")]
+mod avx512;
+#[cfg(target_arch = "x86_64")]
 mod sse;
 
 const LAST_LATIN1_LEAD: u8 = 0xc3;
@@ -122,6 +124,10 @@ static PACK: [[u8; 16]; 256] = {
 fn analyze(text: &str) -> Shape {
     #[cfg(target_arch = "x86_64")]
     {
+        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vbmi") {
+            // SAFETY: The CPU supports AVX-512BW and VBMI.
+            return unsafe { avx512::analyze(text) };
+        }
         if super::has_sse4_1_with_popcnt() {
             // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT.
             return unsafe { sse::analyze(text) };
@@ -151,6 +157,9 @@ unsafe fn decode_latin1(text: &str, output: &mut [MaybeUninit<u8>]) -> usize {
     {
         // SAFETY: The caller guarantees sufficient capacity and Latin-1
         // input. Select a backend only if all required features are present.
+        if is_x86_feature_detected!("avx512bw") && is_x86_feature_detected!("avx512vbmi2") {
+            return unsafe { avx512::decode_latin1(text, output) };
+        }
         if super::has_sse4_1_with_popcnt() {
             return unsafe { sse::decode_latin1(text, output) };
         }
@@ -174,6 +183,12 @@ unsafe fn decode_utf16(text: &str, output: &mut [MaybeUninit<u16>]) -> usize {
     {
         // SAFETY: The caller guarantees sufficient capacity, and each
         // backend is selected only when all required features are present.
+        if is_x86_feature_detected!("avx512bw")
+            && is_x86_feature_detected!("avx512vbmi2")
+            && is_x86_feature_detected!("avx512vbmi")
+        {
+            return unsafe { avx512::decode_utf16(text, output) };
+        }
         if super::has_sse4_1_with_popcnt() {
             return unsafe { sse::decode_utf16(text, output) };
         }
@@ -382,7 +397,7 @@ mod tests {
         }
         #[cfg(target_arch = "x86_64")]
         if super::super::has_sse4_1_with_popcnt() {
-            // SAFETY: The CPU supports SSSE3, SSE4.1 and POPCNT.
+            // SAFETY: Check the shorter vectors even on AVX-512 machines.
             let shape = unsafe { sse::analyze(text) };
             assert_eq!(shape.length, expected.len());
             assert_eq!(shape.kind() == StorageKind::Latin1, latin1);
