@@ -77,7 +77,7 @@ pub struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
-            show_all_tabs_button: true,
+            show_all_tabs_button: false,
             show_sidebar_button: true,
             show_home_button: false,
             show_menu_bar: false,

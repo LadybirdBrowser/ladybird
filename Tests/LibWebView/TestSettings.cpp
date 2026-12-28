@@ -38,7 +38,7 @@ static constexpr auto EVERY_SETTING = R"({
     ],
     "translationPrefersHigherQuality": true,
     "appearance": {
-        "showAllTabsButton": false,
+        "showAllTabsButton": true,
         "showSidebarButton": false,
         "showHomeButton": true,
         "showMenuBar": true,
@@ -205,7 +205,7 @@ TEST_CASE(every_setting_reaches_its_reader)
     EXPECT(window.maximized);
 
     auto const& appearance = settings.appearance();
-    EXPECT(!appearance.show_all_tabs_button);
+    EXPECT(appearance.show_all_tabs_button);
     EXPECT(!appearance.show_sidebar_button);
     EXPECT(appearance.show_home_button);
     EXPECT(appearance.show_menu_bar);
@@ -295,6 +295,7 @@ TEST_CASE(what_is_set_is_what_is_read)
     auto settings = Settings::create_from_json(EVERY_SETTING);
     auto other = Settings::create_from_json("{}"sv);
 
+    EXPECT(!other.appearance().show_all_tabs_button);
     other.set_appearance(settings.appearance());
     other.set_tab_settings(settings.tab_settings());
     // Showing everything in the sidebar opened it.
