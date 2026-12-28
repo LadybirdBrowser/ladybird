@@ -1,0 +1,26 @@
+# Copyright (c) 2026-present, the Ladybird developers.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+
+[package]
+name = "ak_ffi"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[features]
+native-heap = ["allocator_ffi/native-heap"]
+
+# After changing dependencies, regenerate the Flatpak sources:
+#   python3 Meta/CMake/flatpak/generate-cargo-sources.py
+[dependencies]
+ak = { path = ".." }
+allocator_ffi = { path = "../../../Libraries/LibAllocator/FFI" }
+foldhash = "0.2"
+hashbrown = { version = "0.17.1", default-features = false }
+
+[lints]
+workspace = true

@@ -51,9 +51,10 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     generate_static_fly_strings();
     println!("cargo:rerun-if-env-changed=LADYBIRD_LINKS_AK");
+    println!("cargo:rerun-if-env-changed=LADYBIRD_BUILDS_AK");
     println!("cargo:rerun-if-env-changed=LLVM_LIBC_INCLUDE_DIR");
     println!("cargo::rustc-check-cfg=cfg(ladybird_links_ak)");
-    if env::var_os("LADYBIRD_LINKS_AK").is_some() {
+    if env::var_os("LADYBIRD_LINKS_AK").is_some() || env::var_os("LADYBIRD_BUILDS_AK").is_some() {
         println!("cargo::rustc-cfg=ladybird_links_ak");
         return;
     }

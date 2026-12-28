@@ -95,6 +95,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ak_ffi"
+version = "0.1.0"
+dependencies = [
+ "ak",
+ "allocator_ffi",
+ "foldhash 0.2.0",
+ "hashbrown 0.17.1",
+]
+
+[[package]]
 name = "alloc-no-stdlib"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

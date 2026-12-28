@@ -76,9 +76,12 @@ add_custom_command(
     DEPFILE "${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticStringTable.d"
 )
 list(APPEND SOURCES "${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticStringTable.cpp")
-set(LADYBIRD_STATIC_FLY_STRINGS "${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticFlyStrings.rs" PARENT_SCOPE)
+set(LADYBIRD_STATIC_FLY_STRINGS "${CMAKE_CURRENT_BINARY_DIR}/Utf16StaticFlyStrings.rs")
+set(LADYBIRD_STATIC_FLY_STRINGS "${LADYBIRD_STATIC_FLY_STRINGS}" PARENT_SCOPE)
+add_custom_target(generate_utf16_static_strings DEPENDS "${LADYBIRD_STATIC_FLY_STRINGS}")
 
 ladybird_lib(AK ak)
+add_dependencies(AK generate_utf16_static_strings)
 
 configure_file(Debug.h.in Debug.h @ONLY)
 
@@ -109,30 +112,37 @@ if (ENABLE_ALLOCATION_TRACING)
     target_compile_definitions(AK PRIVATE ENABLE_ALLOCATION_TRACING)
 endif()
 
+# Only the archive linked into AK may own the fly-string table. The ak
+# crate itself is an rlib that appears in several libraries in a process.
+set(ak_ffi_features)
 if (ENABLE_LADYBIRD_ALLOCATOR)
-    import_rust_crate(
-        MANIFEST_PATH ../Libraries/LibAllocator/FFI/Cargo.toml
-        CRATE_NAME allocator_ffi
-        NO_AK
-        FEATURES native-heap
-    )
-    target_link_libraries(AK PRIVATE "$<BUILD_INTERFACE:allocator_ffi>")
-    if (NOT BUILD_SHARED_LIBS)
-        # Imported Cargo targets cannot be exported. Static AK consumers
-        # need the archive and its platform link requirements.
-        install(FILES "$<TARGET_FILE:allocator_ffi>" DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT Lagom_Development)
-        get_target_property(allocator_archive allocator_ffi IMPORTED_LOCATION)
-        get_filename_component(allocator_filename "${allocator_archive}" NAME)
-        get_property(allocator_libraries TARGET allocator_ffi PROPERTY INTERFACE_LINK_LIBRARIES)
-        get_property(allocator_options TARGET allocator_ffi PROPERTY INTERFACE_LINK_OPTIONS)
-        set(allocator_libdir "${CMAKE_INSTALL_LIBDIR}")
-        if (NOT IS_ABSOLUTE "${allocator_libdir}")
-            set(allocator_libdir "$<INSTALL_PREFIX>/${allocator_libdir}")
-        endif()
-        target_link_libraries(AK INTERFACE "$<INSTALL_INTERFACE:${allocator_libdir}/${allocator_filename};${allocator_libraries}>")
-        target_link_options(AK INTERFACE "$<INSTALL_INTERFACE:${allocator_options}>")
-    endif()
+    list(APPEND ak_ffi_features native-heap)
     target_compile_definitions(AK PUBLIC ENABLE_LADYBIRD_ALLOCATOR)
+endif()
+import_rust_crate(
+    MANIFEST_PATH Rust/FFI/Cargo.toml
+    CRATE_NAME ak_ffi
+    NO_AK
+    SEPARATE_TARGET_DIR
+    ENVIRONMENT LADYBIRD_BUILDS_AK=1
+    FEATURES ${ak_ffi_features}
+)
+add_dependencies(ak_ffi-build generate_utf16_static_strings)
+target_link_libraries(AK PRIVATE "$<BUILD_INTERFACE:ak_ffi>")
+if (NOT BUILD_SHARED_LIBS)
+    # Imported Cargo targets cannot be exported. Static AK consumers
+    # need the archive and its platform link requirements.
+    install(FILES "$<TARGET_FILE:ak_ffi>" DESTINATION "${CMAKE_INSTALL_LIBDIR}" COMPONENT Lagom_Development)
+    get_target_property(ak_archive ak_ffi IMPORTED_LOCATION)
+    get_filename_component(ak_filename "${ak_archive}" NAME)
+    get_property(ak_libraries TARGET ak_ffi PROPERTY INTERFACE_LINK_LIBRARIES)
+    get_property(ak_options TARGET ak_ffi PROPERTY INTERFACE_LINK_OPTIONS)
+    set(ak_libdir "${CMAKE_INSTALL_LIBDIR}")
+    if (NOT IS_ABSOLUTE "${ak_libdir}")
+        set(ak_libdir "$<INSTALL_PREFIX>/${ak_libdir}")
+    endif()
+    target_link_libraries(AK INTERFACE "$<INSTALL_INTERFACE:${ak_libdir}/${ak_filename};${ak_libraries}>")
+    target_link_options(AK INTERFACE "$<INSTALL_INTERFACE:${ak_options}>")
 endif()
 
 # FIXME: Make this generic for all imported shared library dependencies and apply globally
@@ -182,5 +192,10 @@ if (ENABLE_INSTALL_HEADERS)
 endif()
 
 test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME ak IN libhttp_rust)
-test_rust_crate(MANIFEST_PATH ../Libraries/LibAllocator/FFI/Cargo.toml CRATE_NAME allocator_ffi)
+test_rust_crate(
+    MANIFEST_PATH ../Libraries/LibAllocator/FFI/Cargo.toml
+    CRATE_NAME allocator_ffi
+    IN ak_ffi
+    FEATURES ${ak_ffi_features}
+)
 test_rust_crate(MANIFEST_PATH ../Libraries/LibAllocator/Cargo.toml CRATE_NAME liballocator IN allocation_replay)

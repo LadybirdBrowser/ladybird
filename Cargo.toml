@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "AK/Rust",
+    "AK/Rust/FFI",
     "Libraries/LibAllocator",
     "Libraries/LibAllocator/Derive",
     "Libraries/LibAllocator/FFI",
