@@ -243,7 +243,7 @@ pub fn call_function_object(
             context.function.set(Some(callee.upcast()));
             context.lexical_environment.set(callee.environment());
             vm.push_execution_context_in_realm(NonNull::from(context), Some(callee.shape().realm()));
-            let result = vm.run_executable(NonNull::from(context), executable, 0);
+            let result = vm.run_in_current_context(context, executable, 0);
             vm.pop_execution_context();
             return result.map_err(Throw::new);
         }

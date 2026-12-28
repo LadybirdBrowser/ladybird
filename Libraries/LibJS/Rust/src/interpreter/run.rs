@@ -85,6 +85,7 @@ impl Vm {
     }
 
     /// Runs `executable` in the current context, whose `this` register is already set up.
+    #[inline]
     pub(crate) fn run_in_current_context(
         &self,
         context_ref: &ExecutionContext,
@@ -162,6 +163,7 @@ impl Vm {
     /// Runs the running `context` from `entry_point` in the JIT code of its executable, if it has code with an entry
     /// there: its entry at the function's start, or the resume entry of a generator's continuation. Returns how the
     /// code returned, if it ran.
+    #[inline]
     fn enter_jit_code_at(
         &self,
         context: NonNull<ExecutionContext>,
