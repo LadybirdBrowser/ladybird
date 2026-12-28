@@ -1221,7 +1221,7 @@ mod tests {
                         first_line_max_content: FirstLineMaxContent::default(),
                         depends_on_percentage_block_size: false,
                         depends_on_percentage_inline_basis: false,
-                        depends_on_block_size: false,
+                        depends_on_block_size: Some(false),
                     },
                 );
         }

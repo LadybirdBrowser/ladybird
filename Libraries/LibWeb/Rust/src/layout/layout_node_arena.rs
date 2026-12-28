@@ -232,6 +232,34 @@ impl<V> IntrinsicMeasurements<V> {
     }
 }
 
+impl IntrinsicMeasurements<IntrinsicInlineSizeMeasurement> {
+    /// Whether `probe` finds no answer only because nothing asked yet whether a measurement read its block size.
+    fn answer_waits_for_block_size_dependency(&self, probe: &IntrinsicSizeCacheKey) -> bool {
+        let probe = PackedIntrinsicSizeCacheKey::new(probe);
+        self.entries.iter().any(|(key, measurement)| {
+            measurement.depends_on_block_size.is_none()
+                && key.answers(
+                    &probe,
+                    ObservedKeyParts {
+                        other_axis_size: false,
+                        ..measurement.observed_key_parts()
+                    },
+                )
+        })
+    }
+
+    /// Notes for the measurements made in the frame of `probe` whether they read their block size, where that was not
+    /// asked yet.
+    fn settle_block_size_dependency(&mut self, probe: &IntrinsicSizeCacheKey, depends_on_block_size: bool) {
+        let probe = PackedIntrinsicSizeCacheKey::new(probe);
+        for (key, measurement) in &mut self.entries {
+            if (key.flags ^ probe.flags) & PackedIntrinsicSizeCacheKey::TRANSPOSED == 0 {
+                measurement.depends_on_block_size.get_or_insert(depends_on_block_size);
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum IntrinsicSizeCacheKind {
     MinContentInline,
@@ -262,7 +290,8 @@ pub(crate) struct IntrinsicInlineSizeMeasurement {
     pub(crate) first_line_max_content: FirstLineMaxContent,
     pub(crate) depends_on_percentage_block_size: bool,
     pub(crate) depends_on_percentage_inline_basis: bool,
-    pub(crate) depends_on_block_size: bool,
+    /// Whether the measurement read the block size it was made at, or none where nothing asked that yet.
+    pub(crate) depends_on_block_size: Option<bool>,
 }
 
 impl IntrinsicInlineSizeMeasurement {
@@ -270,7 +299,7 @@ impl IntrinsicInlineSizeMeasurement {
         IntrinsicMeasurementDependencies {
             percentage_block_size: self.depends_on_percentage_block_size,
             percentage_inline_basis: self.depends_on_percentage_inline_basis,
-            block_size: self.depends_on_block_size,
+            block_size: self.depends_on_block_size != Some(false),
         }
     }
 }
@@ -278,7 +307,7 @@ impl IntrinsicInlineSizeMeasurement {
 impl IntrinsicMeasurement for IntrinsicInlineSizeMeasurement {
     fn observed_key_parts(&self) -> ObservedKeyParts {
         ObservedKeyParts {
-            other_axis_size: self.depends_on_block_size,
+            other_axis_size: self.depends_on_block_size != Some(false),
             percentage_inline_basis: self.depends_on_percentage_inline_basis,
             percentage_block_bases: self.depends_on_percentage_block_size,
         }
@@ -390,6 +419,33 @@ impl IntrinsicSizeCaches {
         key: IntrinsicSizeCacheKey,
     ) -> Option<IntrinsicInlineSizeMeasurement> {
         self.with_maps(node, |maps| maps.content_inline_sizes.answer(&key))
+    }
+
+    /// As `intrinsic_inline_size_measurement_cache_get`, but asks `may_depend_on_block_size` about `node` where a
+    /// measurement made at another block size answers `key` unless it read that size.
+    // OPTIMIZATION: To answer that takes a walk of the boxes inside `node`, and most boxes are only ever looked up at
+    //               the block size they were measured at.
+    pub(crate) fn intrinsic_inline_size_measurement_cache_get_at_any_block_size(
+        &self,
+        node: NodeSlotId,
+        key: IntrinsicSizeCacheKey,
+        may_depend_on_block_size: impl FnOnce() -> bool,
+    ) -> Option<IntrinsicInlineSizeMeasurement> {
+        let answer = self.intrinsic_inline_size_measurement_cache_get(node, key);
+        if answer.is_some() {
+            return answer;
+        }
+        self.with_maps(node, |maps| {
+            maps.content_inline_sizes
+                .answer_waits_for_block_size_dependency(&key)
+                .then_some(())
+        })?;
+        let depends_on_block_size = may_depend_on_block_size();
+        self.with_maps_mut(node, |maps| {
+            maps.content_inline_sizes
+                .settle_block_size_dependency(&key, depends_on_block_size);
+        });
+        self.intrinsic_inline_size_measurement_cache_get(node, key)
     }
 
     pub(crate) fn intrinsic_inline_size_measurement_cache_put(
@@ -10053,7 +10109,7 @@ mod tests {
             first_line_max_content: super::FirstLineMaxContent::without_floats(CssPixels::from_raw(192)),
             depends_on_percentage_block_size: false,
             depends_on_percentage_inline_basis: false,
-            depends_on_block_size: false,
+            depends_on_block_size: Some(false),
         };
         scratch
             .intrinsic_size_caches
@@ -10250,7 +10306,7 @@ mod tests {
             first_line_max_content: super::FirstLineMaxContent::without_floats(CssPixels::from_raw(size)),
             depends_on_percentage_block_size: dependencies.percentage_block_size,
             depends_on_percentage_inline_basis: dependencies.percentage_inline_basis,
-            depends_on_block_size: dependencies.block_size,
+            depends_on_block_size: Some(dependencies.block_size),
         }
     }
 

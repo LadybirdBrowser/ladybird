@@ -3063,15 +3063,24 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             .max_content_block_size_cache_put(node, key, value);
     }
 
+    fn intrinsic_inline_measurement(
+        &self,
+        node: Node,
+        key: IntrinsicSizeCacheKey,
+    ) -> Option<IntrinsicInlineSizeMeasurement> {
+        self.pass
+            .intrinsic_size_caches()
+            .intrinsic_inline_size_measurement_cache_get_at_any_block_size(node, key, || {
+                self.intrinsic_inline_size_may_depend_on_block_size(node)
+            })
+    }
+
     fn intrinsic_inline_measurement_cache_get(
         &self,
         node: Node,
         key: IntrinsicSizeCacheKey,
     ) -> Option<IntrinsicInlineSizeMeasurement> {
-        let measurement = self
-            .pass
-            .intrinsic_size_caches()
-            .intrinsic_inline_size_measurement_cache_get(node, key)?;
+        let measurement = self.intrinsic_inline_measurement(node, key)?;
         self.charge_measurement_dependency_to_measured_box_and_containing_block(
             node,
             measurement.depends_on_percentage_block_size,
@@ -3840,11 +3849,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     ) -> Option<ContentInlineSizeMeasurementAhead> {
         let node = sized.node;
         let key = self.intrinsic_size_cache_key(block_size, constraints);
-        if self
-            .pass
-            .intrinsic_size_caches()
-            .intrinsic_inline_size_measurement_cache_get(node, key)
-            .is_some()
+        if self.intrinsic_inline_measurement(node, key).is_some()
             || self.content_inline_size_ignoring_content(node).is_some()
             || (block_size.is_none()
                 && self
@@ -3912,7 +3917,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                 first_line_max_content: FirstLineMaxContent::without_floats(sizes.max),
                 depends_on_percentage_block_size: self.skipped_child_depends_on_percentage_block_size(node),
                 depends_on_percentage_inline_basis: self.measurement_root_observes_percentage_inline_basis(node),
-                depends_on_block_size: self.intrinsic_inline_size_may_depend_on_block_size(node),
+                depends_on_block_size: None,
             });
         }
         let key = self.intrinsic_size_cache_key(block_size, constraints);
@@ -3924,7 +3929,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         let trace = self.pass.layout_trace().intrinsic_size_miss(node, kind);
         let scope = || intrinsic_sizing::ContentSizingScope::new(&self.pass, node, constraints, block_size);
         let facts = self.facts(node);
-        let (source, mut sizes) = if self.establishes_orthogonal_flow(node) {
+        let (source, sizes) = if self.establishes_orthogonal_flow(node) {
             (
                 "ORTHOGONAL FLOW",
                 intrinsic_sizing::content_sizes_of_orthogonal_flow(self.pass, &scope(), constraints),
@@ -3969,9 +3974,6 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                 ),
             }
         };
-        if !sizes.dependencies.block_size {
-            sizes.dependencies.block_size = self.intrinsic_inline_size_may_depend_on_block_size(node);
-        }
         if let Some(trace) = &trace {
             trace.append(" FROM ");
             trace.append(source);
@@ -4001,7 +4003,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             },
             depends_on_percentage_block_size: sizes.dependencies.percentage_block_size,
             depends_on_percentage_inline_basis: sizes.dependencies.percentage_inline_basis,
-            depends_on_block_size: sizes.dependencies.block_size,
+            depends_on_block_size: sizes.dependencies.block_size.then_some(true),
         };
         self.intrinsic_inline_measurement_cache_put(node, key, measurement);
         ContentInlineSizeAnswers::from_measurement(measurement)
