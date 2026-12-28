@@ -13,7 +13,6 @@ use ak::Utf16StringUnits;
 use ak::character_types::is_ascii_space;
 use core::cell::UnsafeCell;
 use core::marker::PhantomData;
-use core::sync::atomic::Ordering;
 
 super::trace::fields_without_cells!(FlyStringField, OptionalFlyStringField, OptionalStringField, StringField);
 
@@ -449,78 +448,17 @@ pub(crate) fn units_end_in_ascii_whitespace(string: Utf16StringUnits<'_>) -> boo
 
 pub use ak::ascii_lowercase_short_raw;
 
-/// The hash AK gives a string, as AK::Utf16String::hash() works it out: AK::string_hash() of its code units, which a
-/// long string caches in its header once it is worked out.
-///
-/// # Safety
-///
-/// `raw` must be the raw word of a live string, which lives for the call.
-pub unsafe fn string_hash(raw: usize) -> u32 {
-    // SAFETY: The string is live, see the safety section.
-    let work_out_hash = || units_hash(&unsafe { ak::utf16_string_units(&raw) });
-    if raw == 0 || is_unique_raw(raw) {
-        return work_out_hash();
-    }
-    // SAFETY: The string is live, see the safety section, and its storage starts with its header.
-    let header = unsafe { &*core::ptr::with_exposed_provenance::<ak::Utf16StringDataHeader>(raw) };
-    let mut hash = header.hash.load(Ordering::Relaxed);
-    if hash == 0 {
-        hash = work_out_hash();
-        // NB: Every thread that works out the hash of the string stores the same one. AK reads it once the flag is set.
-        header.hash.store(hash, Ordering::Relaxed);
-        header.flags.fetch_or(ak::HAS_HASH, Ordering::Release);
-    }
-    hash
-}
+pub use ak::utf16_string_hash as string_hash;
 
-/// The hash AK gives a string with the code units `units`, as AK::Utf16View::hash() works it out.
+/// The hash AK gives a string with the code units `units`.
 pub fn units_hash(units: &Utf16StringUnits<'_>) -> u32 {
-    // OPTIMIZATION: Each storage is hashed in a loop of its own, rather than through an iterator chained over both.
-    let (length, hash) = match *units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => (
-            units.len(),
-            units
-                .iter()
-                .fold(0, |hash, &unit| units_hash_step(hash, u32::from(unit))),
-        ),
-        Utf16StringUnits::Utf16(units) => (
-            units.len(),
-            units
-                .iter()
-                .fold(0, |hash, &unit| units_hash_step(hash, u32::from(unit))),
-        ),
-    };
-    if length == 0 {
-        return 0;
-    }
-    finish_units_hash(hash)
+    ak::Utf16View::from(*units).string_hash()
 }
 
-/// The hash units_hash() works out for the characters of `literal`, for constants.
+/// The same hash for a non-empty ASCII literal.
 pub const fn ascii_literal_hash(literal: &str) -> u32 {
     assert!(literal.is_ascii() && !literal.is_empty());
-    let bytes = literal.as_bytes();
-    let mut hash = 0;
-    let mut index = 0;
-    while index < bytes.len() {
-        hash = units_hash_step(hash, bytes[index] as u32);
-        index += 1;
-    }
-    finish_units_hash(hash)
-}
-
-#[inline(always)]
-const fn units_hash_step(hash: u32, unit: u32) -> u32 {
-    let hash = hash.wrapping_add(unit);
-    let hash = hash.wrapping_add(hash << 10);
-    hash ^ (hash >> 6)
-}
-
-#[inline(always)]
-const fn finish_units_hash(hash: u32) -> u32 {
-    let hash = hash.wrapping_add(hash << 3);
-    let hash = hash ^ (hash >> 11);
-    hash.wrapping_add(hash << 15)
+    ak::Utf16View::Latin1(literal.as_bytes()).string_hash()
 }
 
 /// Appends `units` to `output`.

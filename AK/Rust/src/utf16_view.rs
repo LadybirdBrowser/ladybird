@@ -228,6 +228,21 @@ impl<'a> Utf16View<'a> {
         }
     }
 
+    /// AK::string_hash over the code units in either width.
+    pub const fn string_hash(self) -> u32 {
+        let mut hash = 0u32;
+        let mut index = 0;
+        while index < self.len() {
+            hash = hash.wrapping_add(self.unit(index) as u32);
+            hash = hash.wrapping_add(hash << 10);
+            hash ^= hash >> 6;
+            index += 1;
+        }
+        hash = hash.wrapping_add(hash << 3);
+        hash ^= hash >> 11;
+        hash.wrapping_add(hash << 15)
+    }
+
     pub fn code_units(self) -> impl Iterator<Item = u16> + 'a {
         let (narrow, wide): (&[u8], &[u16]) = match self {
             Self::Latin1(code_units) => (code_units, &[]),
@@ -295,7 +310,7 @@ impl<'a> Utf16View<'a> {
     }
 
     #[inline]
-    pub fn len(&self) -> usize {
+    pub const fn len(&self) -> usize {
         match self {
             Self::Latin1(code_units) => code_units.len(),
             Self::Utf16(code_units) => code_units.len(),

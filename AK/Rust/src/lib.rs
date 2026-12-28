@@ -422,6 +422,13 @@ macro_rules! impl_utf16_string_owner {
                 self.0.raw.get()
             }
 
+            /// The deterministic 32-bit hash used by AK's hash tables.
+            #[inline]
+            pub fn string_hash(&self) -> u32 {
+                // SAFETY: This owner keeps the storage live during the call.
+                unsafe { utf16_string_hash(self.raw_identity()) }
+            }
+
             /// Borrows the shared Latin-1 or UTF-16 character storage directly.
             #[inline]
             pub fn as_units(&self) -> Utf16StringUnits<'_> {
@@ -1646,6 +1653,38 @@ unsafe fn string_header(raw: &usize) -> &Utf16StringDataHeader {
     }
 }
 
+/// The same hash as `AK::Utf16String::hash()`, cached in long string storage.
+///
+/// # Safety
+///
+/// `raw` must be zero or the word of a string that stays live for this call.
+#[inline]
+pub unsafe fn utf16_string_hash(raw: usize) -> u32 {
+    if raw == 0 || has_short_ascii_storage(raw) {
+        // SAFETY: The bytes are in this word or the string is empty.
+        return Utf16View::from(unsafe { utf16_string_units(&raw) }).string_hash();
+    }
+    // SAFETY: The caller keeps this long string live for the call.
+    let header = unsafe { string_header(&raw) };
+    // NB: The hash can be zero. Static strings always have their hash.
+    if header.flags.load(Ordering::Acquire) & HAS_HASH != 0 {
+        return header.hash.load(Ordering::Relaxed);
+    }
+
+    // SAFETY: The caller keeps the string alive for this call.
+    unsafe { cache_string_hash(raw, header) }
+}
+
+#[inline(never)]
+unsafe fn cache_string_hash(raw: usize, header: &Utf16StringDataHeader) -> u32 {
+    // SAFETY: The caller keeps the string alive. Concurrent readers compute
+    // the same hash and publish it with the same release operation as AK.
+    let hash = Utf16View::from(unsafe { utf16_string_units(&raw) }).string_hash();
+    header.hash.store(hash, Ordering::Relaxed);
+    header.flags.fetch_or(HAS_HASH, Ordering::Release);
+    hash
+}
+
 /// Decodes the storage referenced by a raw `AK::Utf16String` representation.
 ///
 /// # Safety
@@ -1801,6 +1840,7 @@ mod tests {
             let string = unsafe { Utf16FlyString::from_static_string_offset(offset as u32) };
             let length = string.length_in_code_units();
             assert!(length > 0);
+            assert_eq!(string.string_hash(), Utf16View::from(string.as_units()).string_hash());
             let storage_size = match string.as_units() {
                 Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
                 Utf16StringUnits::Utf16(units) => size_of_val(units),
@@ -1810,6 +1850,33 @@ mod tests {
         }
         assert_eq!(offset * 2, table.len());
         assert!(count > 0);
+    }
+
+    #[test]
+    fn native_hash_matches_ak_for_inline_strings_and_both_storage_widths() {
+        assert_eq!(Utf16String::default().string_hash(), 0);
+        assert_eq!(fly_string!("div").string_hash(), 0x18098661);
+        assert_eq!(Utf16View::Latin1(b"ab\0cd").string_hash(), 0x46486162);
+        assert_eq!(Utf16View::Latin1(b"r\xe9sum\xe9").string_hash(), 0xe64f3008);
+        assert_eq!(Utf16View::Utf16(&[0xd800, 97, 0xdfff]).string_hash(), 0x5db74123);
+    }
+
+    #[cfg(ladybird_links_ak)]
+    #[test]
+    fn native_hash_is_cached_even_when_zero() {
+        for input in [&[0; 9][..], &[0xe9, 0xff, 0xf8], &[0xd800, 97, 0xdfff]] {
+            let string = Utf16String::from_utf16(input);
+            let expected = Utf16View::Utf16(input).string_hash();
+            assert_eq!(string.string_hash(), expected);
+            let raw = string.raw_identity();
+            // SAFETY: Each input needs long storage, and the owner is still live.
+            let header = unsafe { string_header(&raw) };
+            assert_ne!(header.flags.load(Ordering::Acquire) & HAS_HASH, 0);
+            assert_eq!(header.hash.load(Ordering::Relaxed), expected);
+            let fly = Utf16FlyString::from_utf16(input);
+            assert_eq!(fly.string_hash(), expected);
+            assert_eq!(string.string_hash(), expected);
+        }
     }
 
     #[test]
