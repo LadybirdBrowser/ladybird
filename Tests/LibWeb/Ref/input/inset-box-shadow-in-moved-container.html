@@ -1,0 +1,29 @@
+<!doctype html>
+<link rel="match" href="../expected/inset-box-shadow-in-moved-container.html">
+<style>
+    body { margin: 0; }
+    #clip {
+        position: absolute;
+        left: 20px;
+        top: 20px;
+        width: 100px;
+        height: 60px;
+        overflow: hidden;
+    }
+    #container {
+        position: absolute;
+        left: 0;
+        top: 0;
+        transform: translateX(-8390870px);
+    }
+    #box {
+        position: absolute;
+        left: 8390820px;
+        top: 0;
+        width: 200px;
+        height: 60px;
+        border-radius: 18px;
+        box-shadow: inset 0 0 4px green;
+    }
+</style>
+<div id="clip"><div id="container"><div id="box"></div></div></div>
