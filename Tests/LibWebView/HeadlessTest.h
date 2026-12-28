@@ -48,6 +48,9 @@ public:
 
     ByteString const& directory() const { return m_directory; }
 
+    // Gives each test a deadline of its own in a suite whose tests share an environment.
+    void restart_timeout(unsigned timeout_seconds = 60);
+
     template<typename ApplicationType = HeadlessApplication>
     ErrorOr<NonnullOwnPtr<ApplicationType>> create_application(ReadonlySpan<StringView> extra_arguments = {})
     {

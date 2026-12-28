@@ -216,6 +216,7 @@ if (NOT WIN32)
         TestHTTPAuthentication.cpp
         TestHeadlessTestEnvironment.cpp
         TestHistoryResourceAccess.cpp
+        TestHistoryTraversalPolicies.cpp
         TestImageDecoderIsolation.cpp
         TestInputMethodState.cpp
         TestInspectDOMTree.cpp

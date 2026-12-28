@@ -67,7 +67,7 @@ HeadlessTestEnvironment::HeadlessTestEnvironment(StringView name, unsigned timeo
     : m_directory(ByteString::formatted("{}/Ladybird-{}-{}", Core::StandardPaths::tempfile_directory(), name, generate_random_uuid()))
 {
     // Each source suite runs in a fresh process. Keep its deadline even if its event loop stops making progress.
-    alarm(timeout_seconds);
+    restart_timeout(timeout_seconds);
 
     // NB: Other threads can post through the previous test's event loop until it's destroyed, which comes after its
     //     events are discarded. Those posts are for its application, which is gone, too.
@@ -99,6 +99,11 @@ HeadlessTestEnvironment::~HeadlessTestEnvironment()
             MUST(move(result));
     }
     alarm(0);
+}
+
+void HeadlessTestEnvironment::restart_timeout(unsigned timeout_seconds)
+{
+    alarm(timeout_seconds);
 }
 
 Optional<ByteString> HeadlessTestEnvironment::ladybird_binary_path()
