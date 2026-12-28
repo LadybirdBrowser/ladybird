@@ -254,6 +254,10 @@ private:
         : HeadlessWebView(move(theme), ExtensionPopup::minimum_size.to_type<Web::DevicePixels>(), owner_view.is_private())
     {
         m_is_extension_popup = true;
+        // A popup can change its URL without loading a new document or resizing.
+        on_url_change = [owner_view_id = owner_view.view_id()](auto const&) {
+            Application::the().extension_popup_state_may_have_changed(owner_view_id);
+        };
         on_request_alert = [this](auto const&, auto const&) { alert_closed(); };
         on_request_confirm = [this](auto const&, auto const&) { confirm_closed(false); };
         on_request_prompt = [this](auto const&, auto const&, auto const&) { prompt_closed({}); };

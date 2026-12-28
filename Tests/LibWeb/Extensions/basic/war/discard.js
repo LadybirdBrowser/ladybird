@@ -48,21 +48,21 @@ addEventListener("message", async ({ data: { url, ids } }) => {
         await run(second, "scrollTo(0, 250); sessionStorage.name = 'second'");
         await tabs.update(first, { muted: true, autoDiscardable: false });
         const { documentId } = await browser.webNavigation.getFrame({ tabId: first, frameId: 0 });
-        // Let the setup entries finish before the bounded wait for discard starts.
+        // Finish the setup before the bounded wait for discard. A replacement
+        // arriving during the final snapshot can legitimately cancel discard.
         const prepareHistory = `
             sessionStorage.name = 'first';
-            for (let number = 1; number <= 7; ++number)
+            for (let number = 0; number < 7; ++number)
                 history.pushState({ number }, '', location.href);
+            history.replaceState({ number: 7 }, '', location.href);
             internals.flushSessionHistoryTraversalQueue();
         `;
         await run(first, prepareHistory);
-        // Discard while the child frame is catching up. Another update can
-        // arrive while the browser is saving the page for discard.
+        // Leave one history length update in flight for the child frame.
         const changeHistory = `
-            history.pushState({ number: 8 }, '', location.href);
-            scrollTo(0, 350);
-            history.replaceState({ number: 42 }, '', location.href);
-            setTimeout(() => history.replaceState({ number: 42 }, '', location.href), 0);
+            history.pushState({ number: 42 }, '', location.href);
+            // The hidden page need not render before it gets discarded.
+            void scrollTo(0, 350);
         `;
         await run(first, changeHistory);
         await tabs.discard([active, second, first, first]);
