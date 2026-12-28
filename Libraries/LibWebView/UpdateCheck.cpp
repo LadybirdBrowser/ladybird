@@ -39,6 +39,7 @@ namespace WebView {
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
 
 static constexpr size_t maximum_feed_size = 4 * MiB;
+static constexpr size_t maximum_attestation_size = 1 * MiB;
 static constexpr auto request_timeout = AK::Duration::from_seconds(30);
 // The downloader waits up to a minute before it retries a request, and reports nothing meanwhile.
 static constexpr auto longest_wait_for_data = AK::Duration::from_seconds(120);
@@ -422,18 +423,52 @@ void UpdateChecker::skip_version(String const& version)
     write_state(state);
 }
 
+static ErrorOr<ByteString> sha256_of(Core::File& file)
+{
+    Crypto::Hash::Hasher hasher { Crypto::Hash::HashKind::SHA256 };
+    auto buffer = TRY(ByteBuffer::create_uninitialized(1 * MiB));
+    while (!file.is_eof())
+        hasher.update(TRY(file.read_some(buffer)));
+    return encode_hex(hasher.finish().bytes());
+}
+
 ErrorOr<void> check_downloaded_artifact(ByteString const& path, u64 expected_size, StringView expected_sha256)
 {
     auto file = TRY(Core::File::open(path, Core::File::OpenMode::Read));
     if (TRY(file->size()) != expected_size)
         return Error::from_string_literal("The download has another size than releases.json gives");
-
-    Crypto::Hash::Hasher hasher { Crypto::Hash::HashKind::SHA256 };
-    auto buffer = TRY(ByteBuffer::create_uninitialized(1 * MiB));
-    while (!file->is_eof())
-        hasher.update(TRY(file->read_some(buffer)));
-    if (!encode_hex(hasher.finish().bytes()).equals_ignoring_ascii_case(expected_sha256))
+    if (!TRY(sha256_of(*file)).equals_ignoring_ascii_case(expected_sha256))
         return Error::from_string_literal("The download has another SHA-256 than releases.json gives");
+    return {};
+}
+
+ByteString attestation_path(ByteString const& artifact_path)
+{
+    return ByteString::formatted("{}.sigstore.json", artifact_path);
+}
+
+// An attestation that cannot be read is an error. It tells nothing about the AppImage.
+static ErrorOr<bool> is_appimage_attested(ByteString const& attestation_path, StringView version, StringView sha256)
+{
+    auto file = TRY(Core::File::open(attestation_path, Core::File::OpenMode::Read));
+    if (TRY(file->size()) > maximum_attestation_size) {
+        warnln("Unable to verify Ladybird {}: The attestation is too large", version);
+        return false;
+    }
+    auto attestation = TRY(file->read_until_eof());
+
+    ByteString error;
+    auto is_attested = FFI::webview_check_appimage_attestation(ffi_bytes(StringView { attestation.bytes() }), ffi_bytes(LADYBIRD_ATTESTATION_PUBLIC_KEY ""sv), ffi_bytes(version), ffi_bytes(sha256), &error, set_byte_string);
+    if (!is_attested)
+        warnln("Unable to verify Ladybird {}: {}", version, error);
+    return is_attested;
+}
+
+ErrorOr<void> check_appimage(ByteString const& path, ByteString const& attestation_path, StringView version)
+{
+    auto file = TRY(Core::File::open(path, Core::File::OpenMode::Read));
+    if (!TRY(is_appimage_attested(attestation_path, version, TRY(sha256_of(*file)))))
+        return Error::from_string_literal("The attestation does not prove that the AppImage is a release of Ladybird");
     return {};
 }
 

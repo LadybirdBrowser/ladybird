@@ -67,6 +67,8 @@ constexpr StringView RELEASES_FEED_URL = "https://download.ladybird.org/releases
 WEBVIEW_API AK::Duration time_until_next_update_check(UnixDateTime last_check, UnixDateTime now, AK::Duration interval);
 WEBVIEW_API String release_page_url(StringView version);
 WEBVIEW_API ErrorOr<void> check_downloaded_artifact(ByteString const& path, u64 expected_size, StringView expected_sha256);
+WEBVIEW_API ByteString attestation_path(ByteString const& artifact_path);
+WEBVIEW_API ErrorOr<void> check_appimage(ByteString const& path, ByteString const& attestation_path, StringView version);
 WEBVIEW_API void remove_old_artifacts(ByteString const& directory, UnixDateTime now);
 
 class WEBVIEW_API UpdateChecker : public Weakable<UpdateChecker> {

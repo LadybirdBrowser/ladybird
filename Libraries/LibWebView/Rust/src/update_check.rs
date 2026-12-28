@@ -113,14 +113,8 @@ fn runs_on_macos_version(download: &Map<String, Value>, macos_version: Option<&s
     }
 }
 
-// releases.json names architectures the way that each kind of package does.
 fn architecture_name(system: &SystemDescription) -> Option<&'static str> {
-    let install_method = system.install_method.traits();
-    match system.architecture {
-        Architecture::X86_64 => install_method.x86_64_name,
-        Architecture::AArch64 => install_method.aarch64_name,
-        Architecture::Other => None,
-    }
+    system.install_method.traits().architecture_name(system.architecture)
 }
 
 fn downloads_of(release: &Map<String, Value>) -> impl Iterator<Item = &Map<String, Value>> {

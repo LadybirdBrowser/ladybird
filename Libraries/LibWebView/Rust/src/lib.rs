@@ -41,6 +41,7 @@ pub mod system_description;
 pub mod system_description_ffi;
 #[cfg(unix)]
 pub mod terminal;
+pub mod update_attestation;
 pub mod update_check;
 pub mod update_check_ffi;
 pub mod web_extensions;
