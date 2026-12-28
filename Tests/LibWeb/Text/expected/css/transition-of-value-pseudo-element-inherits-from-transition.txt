@@ -1,0 +1,9 @@
+Started:
+    element: rgb(0, 0, 0) to rgb(0, 0, 100)
+    ::before: rgb(0, 0, 0) to rgb(0, 0, 100)
+Element halfway through its transition:
+    element: rgb(0, 0, 0) to rgb(0, 0, 100)
+    ::before: rgb(0, 0, 0) to rgb(0, 0, 100)
+Element styled again:
+    element: rgb(0, 0, 0) to rgb(0, 0, 100)
+    ::before: rgb(0, 0, 0) to rgb(0, 0, 100)
