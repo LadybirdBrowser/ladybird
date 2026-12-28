@@ -1600,7 +1600,7 @@ pub(crate) fn find_first_letter_in_text(
     next_grapheme_boundary: impl Fn(usize) -> usize,
     code_point_facts: impl Fn(u32) -> CodePointCategoryFacts,
 ) -> FirstLetterTarget {
-    // NB: Matches the first-letter text pattern: (P (Zs|P)*)? (L|N|S) ((Zs|P-(Ps|Pd))* (P-(Ps|Pd))?)?
+    // NB: Matches the first-letter text pattern: (P (Zs|P)*)? (L|N|S) ((Zs|P-(Ps|Pd))* P-(Ps|Pd))?
 
     let code_units = text.len();
     let mut match_start = 0;
@@ -1660,9 +1660,10 @@ pub(crate) fn find_first_letter_in_text(
 
         let mut letter_end = next_grapheme_boundary(cursor);
 
-        // Trailing group: greedy match of (Zs|P-(Ps|Pd))*.
-        while letter_end < code_units {
-            let code_point = code_point_at(text, letter_end);
+        // Trailing group: greedy match of (Zs|P-(Ps|Pd))*, up to the last punctuation in it.
+        let mut cursor = letter_end;
+        while cursor < code_units {
+            let code_point = code_point_at(text, cursor);
             let facts = code_point_facts(code_point);
             // For the trailing run: Zs excluding U+3000 IDEOGRAPHIC SPACE and word separators.
             // NB: css-text-4 defines word separators as a non-exhaustive list, but of the seven code
@@ -1678,7 +1679,10 @@ pub(crate) fn find_first_letter_in_text(
             if !is_trailing_intervening_space && !is_trailing_punctuation {
                 break;
             }
-            letter_end = next_grapheme_boundary(letter_end);
+            cursor = next_grapheme_boundary(cursor);
+            if is_trailing_punctuation {
+                letter_end = cursor;
+            }
         }
 
         return FirstLetterTarget {
