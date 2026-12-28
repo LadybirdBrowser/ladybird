@@ -4,8 +4,9 @@ at most twelve by default: true
 /first: Frequent, url, null
 /third: Most recent, url, null
 /fourth: Earlier, url, null
+next site after repeated hosts: /first, /third
 new tab groups by host: true
-all pages: /first, /second, /third, /fourth, /alias
+all pages: /first, /second, /alias, /extra, /third, /fourth
 no stored icons: true
 limit: 1
 limit must be an integer from 1 to 100
