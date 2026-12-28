@@ -19,6 +19,7 @@
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Variant.h>
 #include <LibCompositing/RustFFI.h>
+#include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibFetch/ContentSecurityPolicy/Directives/DirectiveOperations.h>
 #include <LibFetch/Fetch/Fetching/Checks.h>
@@ -323,7 +324,9 @@ void LocalNavigable::remove_from_all_local_navigables()
 void LocalNavigable::finalize()
 {
     destroy_compositor_context();
-    DOM::RustFFI::rust_html_finalize_local_navigable(&m_local_core);
+    // NB: The load event of the container document may go ahead without this navigable, and scheduling that allocates.
+    if (auto* delayer = DOM::RustFFI::rust_html_finalize_local_navigable(&m_local_core))
+        Core::deferred_invoke([delayer] { DOM::RustFFI::rust_html_end_container_document_load_event_delay(delayer); });
     Base::finalize();
 }
 
