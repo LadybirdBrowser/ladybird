@@ -740,7 +740,7 @@ mod tests {
                     scale: 1.0,
                     horizontal_scale: 1.0,
                     orientation: GlyphRunOrientation::Horizontal,
-                    font_smoothing: 0,
+                    font_smoothing: FontSmoothing::Auto,
                 },
                 &layers,
                 expected,

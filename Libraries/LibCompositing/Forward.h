@@ -20,5 +20,6 @@ struct PictureInPictureControlsState;
 struct UIOverlays;
 
 struct DisplayListGlyph;
+enum class FontSmoothing : u8;
 
 }

@@ -16,7 +16,6 @@
 #include <AK/Tuple.h>
 #include <AK/Utf16String.h>
 #include <AK/Utf16View.h>
-#include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCore/Forward.h>
 #include <LibCore/StatsLog.h>
 #include <LibGC/RootVector.h>

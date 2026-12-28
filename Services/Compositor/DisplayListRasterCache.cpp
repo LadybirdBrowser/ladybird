@@ -13,7 +13,6 @@
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/SkiaUtils.h>
 #include <Compositor/VideoFrameSkia.h>
-#include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/DisplayList/PainterTypesRustFFI.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ColorSpace.h>
@@ -285,7 +284,7 @@ static u64 text_blob_glyph_hash(ReadonlySpan<DisplayListGlyph> glyphs)
     return hash;
 }
 
-static sk_sp<SkTextBlob> make_text_blob(Gfx::FFI::FontFacts const& font, float scale, ReadonlySpan<DisplayListGlyph> glyphs, u8 font_smoothing, bool uses_lcd_text)
+static sk_sp<SkTextBlob> make_text_blob(Gfx::FFI::FontFacts const& font, float scale, ReadonlySpan<DisplayListGlyph> glyphs, FontSmoothing font_smoothing, bool uses_lcd_text)
 {
     if (font.request.is_invisible)
         return nullptr;
@@ -293,7 +292,7 @@ static sk_sp<SkTextBlob> make_text_blob(Gfx::FFI::FontFacts const& font, float s
     if (!maybe_sk_font.has_value())
         return nullptr;
     auto& sk_font = *maybe_sk_font;
-    apply_font_smoothing(sk_font, static_cast<FontSmoothing>(font_smoothing));
+    apply_font_smoothing(sk_font, font_smoothing);
     SkTextBlobBuilder builder;
     auto const& run = builder.allocRunPos(sk_font, glyphs.size());
 
@@ -306,7 +305,7 @@ static sk_sp<SkTextBlob> make_text_blob(Gfx::FFI::FontFacts const& font, float s
     return builder.make();
 }
 
-sk_sp<SkTextBlob> DisplayListRasterCache::text_blob(Gfx::FFI::FontFacts const& font, FontResourceId font_id, float scale, ReadonlySpan<DisplayListGlyph> glyphs, u8 font_smoothing, bool uses_lcd_text)
+sk_sp<SkTextBlob> DisplayListRasterCache::text_blob(Gfx::FFI::FontFacts const& font, FontResourceId font_id, float scale, ReadonlySpan<DisplayListGlyph> glyphs, FontSmoothing font_smoothing, bool uses_lcd_text)
 {
     constexpr size_t max_text_blob_cache_bytes = 4 * MiB;
     constexpr auto text_blob_idle_duration = AK::Duration::from_milliseconds(250);

@@ -702,6 +702,17 @@ pub fn command_bounding_rect_computed_from_payload(
     visit_command_struct(command_type, BoundingRect(payload))
 }
 
+/// The `-webkit-font-smoothing` that glyphs are drawn with.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Immutable, IntoBytes, TryFromBytes)]
+#[repr(u8)]
+pub enum FontSmoothing {
+    #[default]
+    Auto,
+    None,
+    Antialiased,
+    SubpixelAntialiased,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Immutable, IntoBytes, TryFromBytes)]
 #[repr(C, packed)]
 pub struct DrawGlyphRun {
@@ -717,7 +728,7 @@ pub struct DrawGlyphRun {
     pub horizontal_scale: f32,
     pub color: Color,
     pub orientation: GlyphRunOrientation,
-    pub font_smoothing: u8,
+    pub font_smoothing: FontSmoothing,
 }
 display_list_record_fields!(DrawGlyphRun {
     stroke_width,
@@ -1152,7 +1163,7 @@ pub struct PaintTextShadow {
     /// How much the glyphs and their positions are drawn narrower than they are shaped.
     pub horizontal_scale: f32,
     pub orientation: GlyphRunOrientation,
-    pub font_smoothing: u8,
+    pub font_smoothing: FontSmoothing,
 }
 display_list_record_fields!(PaintTextShadow {
     font_id,

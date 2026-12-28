@@ -748,7 +748,7 @@ static Optional<UncachedGlyphRun> uncached_glyph_run(Gfx::FFI::FontFacts const& 
     if (!sk_font.has_value())
         return {};
     if (!is_canvas_text)
-        apply_font_smoothing(*sk_font, static_cast<FontSmoothing>(draw.font_smoothing));
+        apply_font_smoothing(*sk_font, draw.font_smoothing);
     // NB: Preserve canvas text's fractional baseline and unhinted outline geometry.
     sk_font->setHinting(SkFontHinting::kNone);
     sk_font->setForceAutoHinting(false);
