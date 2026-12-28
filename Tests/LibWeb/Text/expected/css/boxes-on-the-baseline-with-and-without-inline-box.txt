@@ -1,0 +1,45 @@
+line-height: 20px, boxes without text: same
+line-height: 20px, boxes and text: same
+line-height: 20px, margins, borders and padding: same
+line-height: 20px, negative margins: same
+line-height: 20px, margins too large to add up: same
+line-height: 20px, boxes of several lines: same
+line-height: 20px, a box that clips: same
+line-height: 20px, replaced elements and controls: same
+line-height: 20px, several lines: same
+line-height: normal, boxes without text: same
+line-height: normal, boxes and text: same
+line-height: normal, margins, borders and padding: same
+line-height: normal, negative margins: same
+line-height: normal, margins too large to add up: same
+line-height: normal, boxes of several lines: same
+line-height: normal, a box that clips: same
+line-height: normal, replaced elements and controls: same
+line-height: normal, several lines: same
+line-height: 0, boxes without text: same
+line-height: 0, boxes and text: same
+line-height: 0, margins, borders and padding: same
+line-height: 0, negative margins: same
+line-height: 0, margins too large to add up: same
+line-height: 0, boxes of several lines: same
+line-height: 0, a box that clips: same
+line-height: 0, replaced elements and controls: same
+line-height: 0, several lines: same
+emphasis marks, boxes without text: same
+emphasis marks, boxes and text: same
+emphasis marks, margins, borders and padding: same
+emphasis marks, negative margins: same
+emphasis marks, margins too large to add up: same
+emphasis marks, boxes of several lines: same
+emphasis marks, a box that clips: same
+emphasis marks, replaced elements and controls: same
+emphasis marks, several lines: same
+vertical-lr, boxes without text: same
+vertical-lr, boxes and text: same
+vertical-lr, margins, borders and padding: same
+vertical-lr, negative margins: same
+vertical-lr, margins too large to add up: same
+vertical-lr, boxes of several lines: same
+vertical-lr, a box that clips: same
+vertical-lr, replaced elements and controls: same
+vertical-lr, several lines: same

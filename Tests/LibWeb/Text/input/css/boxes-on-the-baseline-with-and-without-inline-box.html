@@ -1,0 +1,71 @@
+<!doctype html>
+<style>
+    .lines {
+        position: relative;
+        width: 600px;
+        font: 16px/20px serif;
+    }
+    .lines b {
+        display: inline-block;
+        font-weight: normal;
+    }
+</style>
+<body></body>
+<script src="../include.js"></script>
+<script>
+    // An empty inline box in the style of its block takes no room, but has the line aligned box by box, instead of all
+    // boxes on the baseline in one step. Both have to put everything in the same place.
+    const lines = {
+        "boxes without text": "<b style='width: 20px; height: 30px'></b><b style='width: 20px; height: 10px'></b>",
+        "boxes and text": "one <b style='width: 20px; height: 30px'></b> two <b>three</b> four",
+        "margins, borders and padding":
+            "a <b style='margin: 7px 0 11px; border: 3px solid; padding: 2px 0 9px'>b</b> <b style='margin: 13px 0'></b>",
+        "negative margins":
+            "a <b style='height: 40px; margin: -25px 0 5px'></b> <b style='height: 10px; margin-bottom: -30px'>b</b>",
+        "margins too large to add up":
+            "a <b style='margin-top: -33554432px'></b> <b style='margin-top: -20000000px'>b</b>",
+        "boxes of several lines": "a <b>b<br>c<br>d</b> <b style='font-size: 30px; line-height: 50px'>e<br>f</b>",
+        "a box that clips": "a <b style='overflow: hidden; height: 33px'>b<br>c</b> d",
+        "replaced elements and controls":
+            "a <canvas width=20 height=35></canvas> <button>b</button> <input size=3 value=c> <textarea rows=2></textarea>",
+        "several lines": "<b style='width: 400px; height: 30px'></b> a <b style='width: 400px; height: 5px'></b> b",
+    };
+    const styles = {
+        "line-height: 20px": "",
+        "line-height: normal": "line-height: normal",
+        "line-height: 0": "line-height: 0",
+        "emphasis marks": "text-emphasis: dot",
+        "vertical-lr": "writing-mode: vertical-lr; text-orientation: sideways",
+    };
+
+    function layOut(html, style) {
+        const container = document.createElement("div");
+        container.className = "lines";
+        container.style.cssText = style;
+        container.innerHTML = html;
+        document.body.append(container);
+        const origin = container.getBoundingClientRect();
+        const places = [];
+        const add = (name, rect) =>
+            places.push([name, rect.x - origin.x, rect.y - origin.y, rect.width, rect.height].join(" "));
+        add("block", origin);
+        for (const node of container.childNodes) {
+            if (node.localName === "span") continue;
+            const range = document.createRange();
+            range.selectNode(node);
+            for (const rect of range.getClientRects()) add(node.nodeName, rect);
+        }
+        container.remove();
+        return places.join("\n");
+    }
+
+    test(() => {
+        for (const [styleName, style] of Object.entries(styles)) {
+            for (const [name, html] of Object.entries(lines)) {
+                const inOneStep = layOut(html, style);
+                const boxByBox = layOut(html.replaceAll(/<(b|canvas)\b/g, "<span></span><$1"), style);
+                println(`${styleName}, ${name}: ${inOneStep === boxByBox ? "same" : `${inOneStep}\nbut\n${boxByBox}`}`);
+            }
+        }
+    });
+</script>
