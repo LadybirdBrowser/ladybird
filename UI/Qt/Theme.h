@@ -104,6 +104,7 @@ ChromeColors const& chrome();
 void mark_private_window(QWidget& window);
 bool set_extension_colors(QWidget& window, StringView colors_json);
 void clear_extension_colors(QWidget& window);
+QPalette base_chrome_palette(QWidget const&);
 QPalette chrome_palette(QWidget const&);
 bool is_private(QPalette const&);
 ChromeColors const& chrome(QPalette const&);

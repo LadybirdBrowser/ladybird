@@ -512,14 +512,19 @@ bool set_extension_colors(QWidget& window, StringView colors_json)
 }
 
 // NB: A palette is marked as private by its color for visited links, which nothing in the chrome uses.
-QPalette chrome_palette(QWidget const& widget)
+QPalette base_chrome_palette(QWidget const& widget)
 {
     auto palette = widget.palette();
-    auto const* window = widget.window();
-    if (window && window->property(PRIVATE_WINDOW_PROPERTY).toBool()) {
+    if (auto const* window = widget.window(); window && window->property(PRIVATE_WINDOW_PROPERTY).toBool())
         palette.setColor(QPalette::LinkVisited, private_chrome.strip);
-    } else if (!s_extension_themes.isEmpty() && !has_increased_contrast()) {
-        auto theme = s_extension_themes.constFind(window);
+    return palette;
+}
+
+QPalette chrome_palette(QWidget const& widget)
+{
+    auto palette = base_chrome_palette(widget);
+    if (!s_extension_themes.isEmpty() && !is_private(palette) && !has_increased_contrast()) {
+        auto theme = s_extension_themes.constFind(widget.window());
         if (theme != s_extension_themes.cend())
             return theme->palette;
     }

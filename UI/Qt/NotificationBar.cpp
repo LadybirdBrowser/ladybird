@@ -96,16 +96,19 @@ bool NotificationBar::event(QEvent* event)
 
 void NotificationBar::update_chrome_style()
 {
+    // Keep browser warnings in the window's normal or private colors, even with an extension theme.
+    auto palette = Theme::base_chrome_palette(*this);
+
     // NB: Setting a style sheet changes the palette, so it is only set when it changed, or it would set itself forever.
-    if (auto style_sheet = ChromeStyle::notification_bar_style_sheet(Theme::chrome_palette(*this)); styleSheet() != style_sheet)
+    if (auto style_sheet = ChromeStyle::notification_bar_style_sheet(palette); styleSheet() != style_sheet)
         setStyleSheet(style_sheet);
     if (m_close_button)
-        m_close_button->setIcon(create_chrome_icon(ChromeIcon::Close, Theme::chrome(*this).icon));
+        m_close_button->setIcon(create_chrome_icon(ChromeIcon::Close, Theme::chrome(palette).icon));
 }
 
 void NotificationBar::paintEvent(QPaintEvent*)
 {
-    auto const& chrome = Theme::chrome(*this);
+    auto const& chrome = Theme::chrome(Theme::base_chrome_palette(*this));
 
     QPainter painter(this);
     painter.fillRect(QRect { 0, 0, width(), BAR_HEIGHT }, chrome.toolbar);

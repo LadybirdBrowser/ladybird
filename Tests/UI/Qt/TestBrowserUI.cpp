@@ -2877,6 +2877,13 @@ TEST_CASE(unhandled_external_address_without_search_keeps_the_current_page)
     VERIFY(label);
     EXPECT_EQ(label->textFormat(), Qt::PlainText);
     EXPECT(label->text().contains("ladybird-test-unhandled:<b>value</b>"));
+
+    auto unthemed = notification()->grab().toImage();
+    auto colors = R"({"toolbar":[255,255,255,255],"toolbar_field":[0,0,0,255],"toolbar_field_text":[255,255,255,255]})"sv;
+    VERIFY(Theme::set_extension_colors(window, colors));
+    SystemAppearance::notify_widgets_of_palette_change(&window);
+    EXPECT(notification()->grab().toImage() == unthemed);
+
     auto* button = notification()->findChild<QPushButton*>();
     VERIFY(button);
     button->click();
