@@ -32,11 +32,13 @@ class WEBVIEW_API SessionHistoryTraversalQueue
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    // A traversal or a reload doesn't hold the queue while it loads. Others run then, but for those that wait for it.
+    // Steps don't hold the queue while they load documents. Others run then, but for those that wait for them.
     enum class WaitFor : u8 {
         Nothing,
         // For steps that count from the position that a traversal is to reach.
         RunningTraversal,
+        // For what script asks for, in the order that it does, and for what needs the history to be settled.
+        AllLoads,
     };
 
     // The callback tells whether there is something to wait for.

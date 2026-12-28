@@ -2510,3 +2510,188 @@ TEST_CASE(process_of_a_loaded_frame_dies_before_the_frame_switches)
     EXPECT_EQ(test.displayed(), "/page /f2 /g2"sv);
     EXPECT(!test.view().is_loading());
 }
+
+// The page is /b, which a traversal went back to, and its second frame is still loading. The tab went from /a to /b, whose
+// frames then went from /f1 to /f2 and from /g1 to /g2, and to /c.
+static void go_back_to_a_page_with_a_slow_frame(HistoryTest& test, StringView host_of_frame = "127.0.0.1"sv)
+{
+    test.serve("/b", "<iframe src=/f1></iframe><iframe src=/g1></iframe>");
+    test.load("/a"sv);
+    test.load("/b"sv);
+    test.load_in_frame(0, "/f2"sv);
+    test.load_in_frame(1, test.url("/g2"sv, host_of_frame).serialize().to_byte_string());
+    test.load("/c"sv);
+    test.hold("/g2");
+    test.press_and_wait_for_request(-1, "/g2"sv);
+    // The other frame doesn't wait for this one.
+    // A navigation of it before it has loaded would be a replacement.
+    test.wait_for("the other frame"sv, [&] { return test.displayed().starts_with("/b /f2 "sv) && test.traversable().children()[0]->active_document().is_completely_loaded(); });
+}
+
+TEST_CASE(restored_frames_load_at_the_same_time)
+{
+    for (auto host_of_frame : hosts) {
+        HistoryTest test;
+        test.serve("/b", "<iframe src=/f1></iframe><iframe src=/g1></iframe>");
+        test.load("/b"sv);
+        test.load_in_frame(0, "/f2"sv);
+        test.load_in_frame(1, test.url("/g2"sv, host_of_frame).serialize().to_byte_string());
+        test.load("/c"sv);
+        test.hold("/f2");
+        test.hold("/g2");
+        auto requests_for_f2 = test.requests_for("/f2"sv);
+        auto requests_for_g2 = test.requests_for("/g2"sv);
+        test.press(-1);
+        // The server hasn't answered for either.
+        test.wait_for("both requests"sv, [&] { return test.requests_for("/f2"sv) > requests_for_f2 && test.requests_for("/g2"sv) > requests_for_g2; });
+        test.release();
+        test.settle();
+        // The page can't read a frame of the other host.
+        EXPECT_EQ(test.traversable().children()[1]->active_session_history_entry()->url.serialize_path(), "/g2"sv);
+        EXPECT_EQ(test.controls(), "/b 3/4 back forward"sv);
+        EXPECT_EQ(test.requests_for("/f2"sv), requests_for_f2 + 1);
+        EXPECT_EQ(test.requests_for("/g2"sv), requests_for_g2 + 1);
+    }
+}
+
+TEST_CASE(traversal_to_another_page_while_a_restored_frame_is_slow)
+{
+    struct Press {
+        int delta;
+        StringView path;
+        StringView controls;
+    };
+    for (auto [delta, path, controls] : { Press { -3, "/a"sv, "/a 1/5 forward"sv }, Press { 1, "/c"sv, "/c 5/5 back"sv } }) {
+        HistoryTest test;
+        go_back_to_a_page_with_a_slow_frame(test);
+        test.press(delta);
+        // The server hasn't answered for /g2.
+        test.settle();
+        EXPECT_EQ(test.displayed(), path);
+        EXPECT_EQ(test.controls(), controls);
+        test.release();
+        test.settle();
+        EXPECT_EQ(test.displayed(), path);
+    }
+}
+
+TEST_CASE(back_in_the_slow_restored_frame)
+{
+    for (auto host_of_frame : hosts) {
+        HistoryTest test;
+        go_back_to_a_page_with_a_slow_frame(test, host_of_frame);
+        test.press(-1);
+        // The server hasn't answered for /g2.
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/b /f2 /g1"sv);
+        EXPECT_EQ(test.controls(), "/b 3/5 back forward"sv);
+        test.release();
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/b /f2 /g1"sv);
+        test.traverse(1);
+        // The page can't read a frame of the other host.
+        EXPECT_EQ(test.traversable().children()[1]->active_session_history_entry()->url.serialize_path(), "/g2"sv);
+    }
+}
+
+TEST_CASE(back_in_another_frame_than_the_slow_restored_one)
+{
+    // The slow frame has the same entry at the step that the press goes to, so it goes on loading that.
+    HistoryTest test;
+    test.serve("/b", "<iframe src=/f1></iframe><iframe src=/g1></iframe>");
+    test.load("/b"sv);
+    test.load_in_frame(1, "/g2"sv);
+    test.load_in_frame(0, "/f2"sv);
+    test.load("/c"sv);
+    test.hold("/g2");
+    auto requests = test.requests_for("/g2"sv);
+    test.press_and_wait_for_request(-1, "/g2"sv);
+    test.wait_for("the other frame"sv, [&] { return test.displayed().starts_with("/b /f2 "sv); });
+    test.press(-1);
+    // The server hasn't answered for /g2.
+    test.wait_for("the press"sv, [&] { return test.displayed().starts_with("/b /f1 "sv); });
+    EXPECT_EQ(test.controls(), "/b 2/4 back forward"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b /f1 /g2"sv);
+    EXPECT_EQ(test.requests_for("/g2"sv), requests + 1);
+    EXPECT(test.displays_current_step());
+}
+
+TEST_CASE(reload_while_a_restored_frame_is_slow)
+{
+    HistoryTest test;
+    go_back_to_a_page_with_a_slow_frame(test);
+    auto requests = test.requests_for("/b"sv);
+    test.view().reload();
+    // The server hasn't answered for /g2. The reload starts the frames over.
+    test.wait_for_request("/b"sv, requests);
+    test.wait_for("the page"sv, [&] { return test.displayed() == "/b /f1 /g1"sv; });
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b /f1 /g1"sv);
+}
+
+TEST_CASE(new_address_while_a_restored_frame_is_slow)
+{
+    HistoryTest test;
+    go_back_to_a_page_with_a_slow_frame(test);
+    test.view().load_from_browser_ui(test.url("/d"sv));
+    // The server hasn't answered for /g2.
+    test.wait_for("the page"sv, [&] { return test.displayed() == "/d"sv; });
+    test.settle();
+    EXPECT_EQ(test.controls(), "/d 5/5 back"sv);
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/d"sv);
+}
+
+TEST_CASE(navigation_of_another_frame_while_a_restored_frame_is_slow)
+{
+    HistoryTest test;
+    go_back_to_a_page_with_a_slow_frame(test);
+    test.run("frame(0).location.href = '/f3'"sv);
+    // The server hasn't answered for /g2.
+    test.wait_for("the navigation"sv, [&] { return test.displayed().starts_with("/b /f3 "sv); });
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b /f3 /g2"sv);
+    EXPECT_EQ(test.controls(), "/b 5/5 back"sv);
+}
+
+TEST_CASE(removal_of_a_slow_restored_frame)
+{
+    for (auto host_of_frame : hosts) {
+        HistoryTest test;
+        go_back_to_a_page_with_a_slow_frame(test, host_of_frame);
+        test.run("document.querySelectorAll('iframe')[1].remove()"sv);
+        // The server hasn't answered for /g2.
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/b /f2"sv);
+    }
+}
+
+TEST_CASE(stop_while_a_restored_frame_is_slow)
+{
+    // Today: the frame goes on loading.
+    HistoryTest test;
+    go_back_to_a_page_with_a_slow_frame(test);
+    test.view().stop_loading();
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b /f2 /g2"sv);
+    EXPECT_EQ(test.controls(), "/b 4/5 back forward"sv);
+    test.traverse(-1);
+    EXPECT_EQ(test.displayed(), "/b /f2 /g1"sv);
+}
+
+TEST_CASE(close_while_a_restored_frame_is_slow)
+{
+    HistoryTest test;
+    go_back_to_a_page_with_a_slow_frame(test);
+    bool closed = false;
+    test.view().on_close = [&] { closed = true; };
+    test.traversable().definitely_close_top_level_traversable(false);
+    // The server hasn't answered for /g2.
+    test.wait_for("the tab to close"sv, [&] { return closed; });
+}
