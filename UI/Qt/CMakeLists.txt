@@ -318,10 +318,10 @@ if (HAS_DIRECTX)
 endif()
 
 if (WIN32)
-    target_sources(ladybird_impl PRIVATE CaptureAuthorizerWindows.cpp DefaultBrowserWindows.cpp DisplaySourcesWindows.cpp SpellCheckerWindows.cpp TouchpadGesturesWindows.cpp)
-    target_link_libraries(ladybird_impl PRIVATE dwmapi runtimeobject shlwapi)
+    target_sources(ladybird_impl PRIVATE CaptureAuthorizerWindows.cpp DefaultBrowserWindows.cpp DisplaySourcesWindows.cpp SpellCheckerWindows.cpp TouchpadGesturesWindows.cpp UpdateInstallerWindows.cpp)
+    target_link_libraries(ladybird_impl PRIVATE advapi32 crypt32 dwmapi runtimeobject shlwapi version wintrust)
 else()
-    target_sources(ladybird_impl PRIVATE DisplaySources.cpp)
+    target_sources(ladybird_impl PRIVATE DisplaySources.cpp UpdateInstaller.cpp)
 endif()
 
 qt_add_executable(ladybird main.cpp ladybird.qrc)

@@ -1432,7 +1432,7 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
         m_update_button->setChecked(m_update_popover && m_update_popover->isVisible());
         Application::the().show_update_popover(browser_window());
     });
-    set_update_button_label(Application::the().update_button_label());
+    set_update_button(Application::the().update_button_label(), Application::the().is_update_button_enabled());
 
     // NB: The application's home and reload actions own the shortcuts, so the window and its View menu share one action for each.
     //     The window also stays shown while a page is full screen, which the toolbar doesn't.
@@ -2825,7 +2825,7 @@ void WindowToolbar::update_update_button_corner()
         m_update_button->setStyleSheet(style_sheet);
 }
 
-void WindowToolbar::set_update_button_label(Optional<QString> const& label)
+void WindowToolbar::set_update_button(Optional<QString> const& label, bool is_enabled)
 {
     if (m_update_popover)
         m_update_popover->close();
@@ -2834,6 +2834,7 @@ void WindowToolbar::set_update_button_label(Optional<QString> const& label)
         return;
     }
     m_update_button->setText(*label);
+    m_update_button->setEnabled(is_enabled);
     m_update_button->show();
 }
 

@@ -74,6 +74,7 @@ private:
     virtual void display_openssl_mismatch(PlatformFeatures::OpenSSLFacts const&) override;
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
     virtual void display_update_check_result(WebView::UpdateCheckResult const&, WebView::UpdateCheckTrigger) override;
+    virtual void finish_update_download(String const& version, Optional<ByteString> path) override;
 #endif
     virtual void set_clipboard_text(String, ClipboardType) override;
     virtual void insert_clipboard_item(Web::Clipboard::SystemClipboardItem) override;

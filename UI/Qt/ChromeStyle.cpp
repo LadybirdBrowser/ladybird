@@ -2396,6 +2396,8 @@ QLabel#LadybirdPageCardText {{
 QString update_button_style_sheet(QMargins const& margins, int top_trailing_radius)
 {
     auto primary = Theme::primary();
+    auto disabled = primary;
+    disabled.setAlphaF(0.5f);
     return qformatted(R"(
 QPushButton#LadybirdUpdateButton {{
     color: #ffffff;
@@ -2419,8 +2421,12 @@ QPushButton#LadybirdUpdateButton:checked {{
 QPushButton#LadybirdUpdateButton:pressed {{
     background: {2};
 }}
+
+QPushButton#LadybirdUpdateButton:disabled {{
+    background: {8};
+}}
 )",
-        style_sheet_color(primary), style_sheet_color(primary.darker(110)), style_sheet_color(primary.darker(122)), static_cast<int>(CONTROL_FRAME_RADIUS), UPDATE_BUTTON_HEIGHT, top_trailing_radius, margins.right(), margins.left());
+        style_sheet_color(primary), style_sheet_color(primary.darker(110)), style_sheet_color(primary.darker(122)), static_cast<int>(CONTROL_FRAME_RADIUS), UPDATE_BUTTON_HEIGHT, top_trailing_radius, margins.right(), margins.left(), style_sheet_color(disabled));
 }
 
 static void paint_circular_control_frame(QPainter& painter, QRect const& rect, qreal device_pixel_ratio, QColor const& background, QColor const& border)

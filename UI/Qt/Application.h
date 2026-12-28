@@ -12,6 +12,7 @@
 #include <AK/Optional.h>
 #include <AK/Platform.h>
 #include <AK/String.h>
+#include <AK/Time.h>
 #include <LibCore/Forward.h>
 #include <LibCore/Platform/ProcessStatistics.h>
 #include <LibCore/Process.h>
@@ -27,6 +28,7 @@
 #include <LibWebView/UpdateCheck.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/UpdateInstaller.h>
 
 #include <QApplication>
 #include <QPointer>
@@ -177,13 +179,16 @@ public:
         Vector<ByteString> arguments;
         Optional<Core::Process> hub;
         bool relaunched_by_updater { false };
+        Optional<RunningUpdateInstaller> installer;
 
         ErrorOr<void> run();
     };
     Function<bool()> is_active = [] { return QGuiApplication::applicationState() == Qt::ApplicationActive; };
     Function<void(QWidget&)> alert = [](QWidget& window) { QApplication::alert(&window); };
+    ErrorOr<RunningUpdateInstaller> (*run_update_installer)(ByteString const&, StringView) = RunningUpdateInstaller::start;
     void offer_restart_after_update(WebView::UpdateCheckTrigger);
     Optional<QString> update_button_label() const;
+    bool is_update_button_enabled() const { return m_restart != Restart::ByInstaller; }
     void show_update_popover(BrowserWindow&);
     void restart();
     Optional<RestartCommand> take_restart_command();
@@ -342,7 +347,8 @@ private:
     void display_openssl_mismatch(String const& curl_openssl_version, String const& linked_openssl_version);
     void show_openssl_mismatch_card(BrowserWindow&);
 #if defined(LADYBIRD_HAS_UPDATE_CHECK)
-    void display_update_check_result(WebView::UpdateCheckResult::Kind, Optional<String> const& version, Optional<URL::URL> const& release_notes, WebView::InstallMethod, WebView::UpdateCheckTrigger);
+    void display_update_check_result(WebView::UpdateCheckResult::Kind, Optional<String> const& version, Optional<URL::URL> const& release_notes, WebView::InstallMethod, bool has_artifact, WebView::UpdateCheckTrigger);
+    void finish_update_download(String const& version, Optional<ByteString> path);
 #endif
     void open_file(String const& path) const;
 
@@ -539,6 +545,7 @@ private:
     bool m_quit_in_progress { false };
     bool m_quit_is_finishing { false };
     Vector<QPointer<QWidget>> m_windows_awaiting_quit_preflight;
+    Function<void()> m_stop_downloads_for_quit;
 
 #if defined(AK_OS_LINUX)
     void watch_for_replaced_installation();
@@ -548,6 +555,7 @@ private:
         None,
         ByLadybird,
         ByUpdater,
+        ByInstaller,
     };
     Restart m_restart { Restart::None };
     bool m_installation_replaced { false };
@@ -555,17 +563,29 @@ private:
     struct UpdateOffer {
         enum class Kind : u8 {
             UpdateAvailable,
+            DownloadingUpdate,
+            RestartToInstallUpdate,
             RestartAfterUpdate,
         };
         Kind kind { Kind::UpdateAvailable };
         String version;
         Optional<URL::URL> release_notes;
         WebView::InstallMethod install_method { WebView::InstallMethod::Manual };
+        bool has_artifact { false };
         bool is_debug { false };
+        ByteString artifact_path {};
     };
     void set_update_offer(Optional<UpdateOffer>);
+    void update_update_buttons();
     void show_automatic_update_offer();
     static MessagePopover::Action go_to_downloads_action();
+#if defined(LADYBIRD_HAS_UPDATE_CHECK)
+    void download_update();
+#endif
+    void restart_to_install_update();
+    void start_update_installer();
+    void wait_for_update_installer(MonotonicTime deadline);
+    void cancel_update_installation(StringView reason);
     Optional<UpdateOffer> m_update_offer;
     bool m_profile_is_temporary { false };
     RestartCommand m_restart_command;

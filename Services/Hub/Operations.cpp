@@ -346,6 +346,15 @@ void hub_skip_update_version(Arguments::SkipUpdateVersion& arguments)
 #endif
 }
 
+void hub_download_update(Arguments::DownloadUpdate& arguments)
+{
+    [[maybe_unused]] auto& version = arguments.version;
+#if defined(LADYBIRD_HAS_UPDATE_CHECK)
+    if (auto* update_checker = Application::the().update_checker())
+        update_checker->download_update(version);
+#endif
+}
+
 void hub_launch_devtools_client()
 {
     if (auto result = Application::the().launch_devtools_client(); result.is_error())
