@@ -99,6 +99,7 @@ public:
     // Stops the wait of the request if it still waits, which then gets its answer. What the user was asked for the
     // request can stay with the user.
     virtual void cancel_open_storage(u64) { }
+    virtual void set_storage_time_limit_for_testing(AK::Duration) { }
     // Whether the platform has a place to keep credentials in.
     virtual bool can_keep_credentials() { return true; }
     // Whether the platform can have a credential at the moment, which it can say also while what keeps the

@@ -245,6 +245,17 @@ void ScreenCastPortal::send_close(ByteString const& path, char const* interface)
     dbus_message_unref(message);
 }
 
+// The call keeps the choice, and what its answer holds, until the portal has closed the request.
+void ScreenCastPortal::close_withdrawn_request(Choice& choice, ByteString const& request_handle)
+{
+    if (!m_connection || !dbus_validate_path(request_handle.characters(), nullptr))
+        return;
+    auto* message = dbus_message_new_method_call(portal_bus_name, request_handle.characters(), request_interface, "Close");
+    dbus_message_set_auto_start(message, false);
+    (void)m_event_loop_connection->send_with_reply(message, [choice = NonnullRefPtr { choice }](DBusMessage&) { }, DBusEventLoopConnection::ReplyTimeLimit::None);
+    dbus_message_unref(message);
+}
+
 ByteString ScreenCastPortal::next_handle_token()
 {
     return ByteString::formatted("ladybird_screen_cast{}", m_next_token++);
@@ -286,6 +297,10 @@ void ScreenCastPortal::withdraw(u64 choice_id)
         return;
     NonnullRefPtr choice = *found_choice;
     choice->is_withdrawn = true;
+    // What the answer holds counts as an open prompt, so it stays until the portal has closed the dialog that it may
+    // show. The other steps can wait for the portal for longer, and show none.
+    if (choice->step != Step::SelectingSources && choice->step != Step::Starting)
+        choice->on_answer = nullptr;
     switch (choice->step) {
     case Step::ReadingProperties:
         forget(*choice);
@@ -297,8 +312,9 @@ void ScreenCastPortal::withdraw(u64 choice_id)
     case Step::Starting:
     case Step::OpeningRemote:
         // Closing the session leaves a request that it started open, along with any dialog that the request shows.
-        if (!choice->request_handle.is_empty())
-            send_close(choice->request_handle, request_interface);
+        // The portal can only close a request that it has replied to, so one that it hasn't is left to its reply.
+        if (!choice->request_handle.is_empty() && !choice->is_waiting_for_reply_to_request)
+            close_withdrawn_request(*choice, choice->request_handle);
         send_close(choice->session_handle, session_interface);
         choice->session_handle = {};
         forget(*choice);
@@ -383,10 +399,11 @@ void ScreenCastPortal::send_request(Choice& choice, Step step, char const* metho
     append_options(options);
     dbus_message_iter_close_container(&arguments, &options);
 
+    // A portal that takes long can still show the dialog of any request but the one that makes the session.
+    auto time_limit = step == Step::CreatingSession ? DBusEventLoopConnection::ReplyTimeLimit::Default : DBusEventLoopConnection::ReplyTimeLimit::None;
     auto was_sent = m_event_loop_connection->send_with_reply(message, [weak_this = make_weak_ptr(), choice = NonnullRefPtr { choice }, step](DBusMessage& reply) {
         if (weak_this)
-            weak_this->did_reply_to_request(*choice, step, reply);
-    });
+            weak_this->did_reply_to_request(*choice, step, reply); }, time_limit);
     dbus_message_unref(message);
     if (!was_sent)
         fail(choice, ScreenCastFailure::Failed);
@@ -394,17 +411,22 @@ void ScreenCastPortal::send_request(Choice& choice, Step step, char const* metho
 
 void ScreenCastPortal::did_reply_to_request(Choice& choice, Step step, DBusMessage& reply)
 {
-    // A Response that came before the reply moved the choice on already.
-    if (choice.step != step)
+    char const* request_handle = nullptr;
+    if (dbus_message_get_type(&reply) == DBUS_MESSAGE_TYPE_METHOD_RETURN)
+        dbus_message_get_args(&reply, nullptr, DBUS_TYPE_OBJECT_PATH, &request_handle, DBUS_TYPE_INVALID);
+    // A Response that came before the reply moved the choice on already, unless it was withdrawn.
+    if (choice.step != step) {
+        if (choice.is_withdrawn && request_handle)
+            close_withdrawn_request(choice, request_handle);
         return;
+    }
     choice.is_waiting_for_reply_to_request = false;
     auto early_responses = move(choice.early_responses);
     ScopeGuard unref_early_responses = [&] {
         for (auto* response : early_responses)
             dbus_message_unref(response);
     };
-    char const* request_handle = nullptr;
-    if (dbus_message_get_type(&reply) != DBUS_MESSAGE_TYPE_METHOD_RETURN || !dbus_message_get_args(&reply, nullptr, DBUS_TYPE_OBJECT_PATH, &request_handle, DBUS_TYPE_INVALID)) {
+    if (!request_handle) {
         if (choice.is_withdrawn)
             forget(choice);
         else

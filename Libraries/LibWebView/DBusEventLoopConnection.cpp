@@ -65,12 +65,13 @@ void DBusEventLoopConnection::close()
     m_connection = nullptr;
 }
 
-bool DBusEventLoopConnection::send_with_reply(DBusMessage* message, Function<void(DBusMessage& reply)> on_reply)
+bool DBusEventLoopConnection::send_with_reply(DBusMessage* message, Function<void(DBusMessage& reply)> on_reply, ReplyTimeLimit time_limit)
 {
     if (!m_connection)
         return false;
     DBusPendingCall* pending = nullptr;
-    if (!dbus_connection_send_with_reply(m_connection, message, &pending, -1) || !pending)
+    auto timeout = time_limit == ReplyTimeLimit::None ? DBUS_TIMEOUT_INFINITE : DBUS_TIMEOUT_USE_DEFAULT;
+    if (!dbus_connection_send_with_reply(m_connection, message, &pending, timeout) || !pending)
         return false;
     auto call = make<PendingCall>(*this, pending, move(on_reply));
     auto notify_was_set = dbus_pending_call_set_notify(
