@@ -11,12 +11,12 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::{Span, Utf16String};
+use ak::{Span, Utf16String, Utf16StringBuilder};
 use libjs_rust::api::{
     Array, ConsoleClient, ConsoleClientMethods, ConsoleLogLevel, ConsolePrinterArguments, ConsoleTrace,
     DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorData, ErrorKind, ErrorType, Gc, MarkedVec,
-    NativeFunction, Object, PropertyAttributes, PropertyKey, Realm, RecordedCell, ThrowCompletionOr, Trace,
-    Utf16StringBuilder, Utf16View, Value, Vm, new_object_environment,
+    NativeFunction, Object, PropertyAttributes, PropertyKey, Realm, RecordedCell, ThrowCompletionOr, Trace, Utf16View,
+    Value, Vm, new_object_environment,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, InvalidSelectors};
 use libweb_rust::dom::node::NodeCell;
@@ -448,7 +448,7 @@ fn printer<'vm>(
             break;
         }
     }
-    let output = output_builder.to_utf16_string();
+    let output = output_builder.into_utf16_string();
     crate::html::debug_output::output_debug_message(log_level, Utf16View::of_string(&output));
 
     let Some(devtools_console) = devtools_console else {
