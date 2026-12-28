@@ -143,6 +143,11 @@ if (NOT BUILD_SHARED_LIBS)
     endif()
     target_link_libraries(AK INTERFACE "$<INSTALL_INTERFACE:${ak_libdir}/${ak_filename};${ak_libraries}>")
     target_link_options(AK INTERFACE "$<INSTALL_INTERFACE:${ak_options}>")
+
+    # The Rust archive calls back into AK. Give one-pass linkers another
+    # chance to pull in those objects after they have seen ak_ffi.
+    # TARGET_NAME keeps the reference valid in the installed export.
+    target_link_libraries(AK INTERFACE "$<TARGET_FILE:$<TARGET_NAME:AK>>")
 endif()
 
 # FIXME: Make this generic for all imported shared library dependencies and apply globally
