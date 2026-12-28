@@ -252,6 +252,11 @@ fn checked_offset(start: usize, length: usize) -> Option<u32> {
     u32::try_from(start.checked_add(length)?).ok()
 }
 
+#[inline]
+fn delimiter_offset(start: usize, length: usize) -> Option<u32> {
+    checked_offset(start, length).filter(|&offset| offset != super::URL_OFFSET_NONE)
+}
+
 // AD-HOC: Component offsets are 32-bit, so longer URLs are treated as failure.
 fn exceeds_maximum_length(url: &Url) -> bool {
     checked_offset(0, url.as_str().len()).is_none()
@@ -512,6 +517,15 @@ fn input_and_output_accept_the_same_length_limit() {
 }
 
 #[test]
+fn relative_query_must_leave_room_for_the_fragment_delimiter() {
+    // A reference like "?q#needs space" can resume at the fragment.
+    let end = u32::MAX as usize;
+    assert_eq!(delimiter_offset(end - 3, 2), Some(u32::MAX - 1));
+    assert_eq!(delimiter_offset(end - 2, 2), None);
+    assert_eq!(delimiter_offset(end - 1, 2), None);
+}
+
+#[test]
 fn rewritten_authority_must_leave_room_for_the_suffix() {
     // Exercise the length boundary without allocating a multi-gigabyte URL.
     let prefix = "http://0.0.0.0/".len();
@@ -524,7 +538,7 @@ fn rewritten_authority_must_leave_room_for_the_suffix() {
 
     // A delimiter after a long path must not wrap into the authority.
     let mut components = UrlComponents::default();
-    for suffix in [b"aa?", b"aa#", b"aa?x".as_slice(), b"aa#x"] {
+    for suffix in [b"a?".as_slice(), b"a#", b"aa?", b"aa#", b"aa?x", b"aa#x"] {
         let start = u32::MAX as usize - 1;
         assert!(Parser::new(None).scan_suffix(suffix, start, &mut components).is_none());
         assert_eq!(components.query_start, super::URL_OFFSET_NONE);

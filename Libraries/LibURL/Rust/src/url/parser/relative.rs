@@ -157,16 +157,16 @@ impl Parser {
             let state = if *marker == b'?' { State::Query } else { State::Fragment };
             let clean = if state == State::Query {
                 end = end.min(components.query_start as usize);
-                components.query_start = end as u32;
+                components.query_start = super::delimiter_offset(end, 0)?;
                 let position = QUERY.find(tail);
                 if tail.get(position) == Some(&b'#') {
-                    components.fragment_start = (end + position + 1) as u32;
+                    components.fragment_start = super::delimiter_offset(end, position + 1)?;
                     FRAGMENT.find(&tail[position + 1..]) == tail.len() - position - 1
                 } else {
                     position == tail.len()
                 }
             } else {
-                components.fragment_start = end as u32;
+                components.fragment_start = super::delimiter_offset(end, 0)?;
                 FRAGMENT.find(tail) == tail.len()
             };
             #[cfg(feature = "debug-validation-errors")]
@@ -179,10 +179,7 @@ impl Parser {
                 return self.normalize(&base.as_str()[..end], &tail, components, state);
             }
         }
-        let len = end.checked_add(text.len())?;
-        if len > URL_OFFSET_NONE as usize {
-            return None;
-        }
+        let len = super::checked_offset(end, text.len())? as usize;
         let mut output = String::with_capacity(len);
         output.push_str(&base.as_str()[..end]);
         output.push_str(text);
