@@ -11,6 +11,7 @@ use crate::painting::record::paint::text_emphasis::EmphasisMarkRun;
 use crate::painting::record::trace::Observer;
 
 use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::css_enums::keyword;
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::svg_paint::svg_paint_color;
 use crate::layout::node_data::{NodeFlag, NodeSlotId};
@@ -24,6 +25,7 @@ use crate::painting::record::PaintRecorder;
 use crate::painting::record::inputs::CaretTarget;
 use crate::painting::selection::{HighlightPseudoElement, SearchTextHighlights, SelectionRange};
 use crate::painting::space::Space;
+use crate::painting::style_queries::system_color;
 use crate::painting::text_fragment::{self, SelectionOffsets};
 use libgfx_rust::path::Path;
 use libgfx_rust::{
@@ -327,10 +329,11 @@ fn highlight_style<O: Observer>(
         HighlightLayer::TextFragmentIndication => Arc::new(SelectionStyleAnswer {
             facts: crate::painting::host::FfiSelectionStyleFacts {
                 colors_authored: true,
-                background_color: recorder.inputs.mark_color,
-                text_color: crate::painting::display_list::commands::OptionalColor::some(
-                    recorder.inputs.mark_text_color,
-                ),
+                background_color: system_color(keyword::MARK, false),
+                text_color: crate::painting::display_list::commands::OptionalColor::some(system_color(
+                    keyword::MARKTEXT,
+                    false,
+                )),
                 ..Default::default()
             },
             shadows: Vec::new(),

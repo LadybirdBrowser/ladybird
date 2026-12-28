@@ -9,7 +9,7 @@ use smallvec::{SmallVec, smallvec};
 use crate::css::computed_value_types::{ComputedFilter, ComputedStyleValueHandle, MaskValues};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{
-    backface_visibility, content_visibility, isolation, line_style, mix_blend_mode, outline_style, overflow,
+    backface_visibility, content_visibility, isolation, keyword, line_style, mix_blend_mode, outline_style, overflow,
     positioning, transform_style,
 };
 use crate::css::css_pixels::CssPixels;
@@ -19,6 +19,7 @@ use crate::css::style_value::StyleValueData;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::{self, NodeShape};
 use crate::painting::paint_read::{PaintRead, PaintRow};
+use libgfx_rust::Color;
 
 pub(crate) const SEPARATOR_COMMA: u8 = 1;
 
@@ -685,9 +686,20 @@ pub(crate) fn outline_geometry(style: ComputedValuesView<'_>) -> Option<OutlineG
     Some(OutlineGeometry { line_style, width })
 }
 
-pub(crate) fn auto_outline_data(auto_outline_color: u32) -> OutlineData {
+/// The system color the CSS keyword `keyword_code` names in a dark or a light color scheme.
+pub(crate) fn system_color(keyword_code: u16, dark: bool) -> Color {
+    let rgba = crate::css::color_resolution::system_color_for_keyword(keyword_code, dark)
+        .expect("system color keyword resolves");
+    Color::from_rgba(rgba.r, rgba.g, rgba.b, rgba.a)
+}
+
+pub(crate) fn auto_outline_color() -> Color {
+    system_color(keyword::ACCENTCOLOR, false)
+}
+
+pub(crate) fn auto_outline_data() -> OutlineData {
     OutlineData {
-        color: auto_outline_color,
+        color: auto_outline_color().0,
         geometry: OutlineGeometry {
             line_style: line_style::SOLID,
             width: CssPixels::from_integer(2),
@@ -700,7 +712,6 @@ pub(crate) fn outline_data(
     arena: &impl PaintRead,
     node: NodeSlotId,
     window_is_focused: impl FnOnce() -> bool,
-    auto_outline_color: u32,
 ) -> Option<OutlineData> {
     let style = arena.node_style_if_live(node)?;
     let is_auto = style.misc_layout().outline_style == outline_style::AUTO;
@@ -709,7 +720,7 @@ pub(crate) fn outline_data(
     }
     let geometry = outline_geometry(style)?;
     let color = if is_auto {
-        auto_outline_color
+        auto_outline_color().0
     } else {
         style.outline_color()
     };

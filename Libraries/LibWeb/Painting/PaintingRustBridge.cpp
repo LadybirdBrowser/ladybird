@@ -328,9 +328,7 @@ struct RecordingInputsStorage {
 
 static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::BegunRead const& read, DOM::Document& document, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config, InspectorOverlayInputs const& overlay_inputs)
 {
-    auto device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
     auto navigable = document.navigable();
-    auto device_viewport_rect = navigable->present_viewport_rect();
     auto has_root_blocking_wheel_event_listener = Painting::has_root_blocking_wheel_event_listener(document);
     auto& inputs = storage.inputs;
     auto find_in_page_dim = document.page().find_in_page_dim(document);
@@ -339,9 +337,6 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     // find are cleared. Before then they would be painted as ordinary highlights.
     inputs.dims_page_for_find_in_page = find_in_page_dim.is_dimmed || find_in_page_dim.is_fading;
     inputs.find_in_page_current_match_scale = find_in_page_dim.current_match_scale;
-    auto mark_color_scheme = document.page().preferred_color_scheme();
-    inputs.mark_color = CSS::SystemColor::mark(mark_color_scheme);
-    inputs.mark_text_color = CSS::SystemColor::mark_text(mark_color_scheme);
     if (overlay_inputs.highlighted_layout_node) {
         inputs.has_inspector_highlight = true;
         inputs.inspector_highlight_paintable = committed_row_slot(*overlay_inputs.highlighted_layout_node);
@@ -387,7 +382,7 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
             .text_byte_count = inspector_highlight_label_text.length(),
         };
     }
-    inputs.device_viewport_rect = device_viewport_rect;
+    inputs.device_viewport_rect = navigable->present_viewport_rect();
     inputs.css_viewport_rect = navigable->viewport_rect();
     inputs.should_show_line_box_borders = config.should_show_line_box_borders;
     inputs.force_dark_enabled = config.force_dark_enabled;
@@ -408,7 +403,6 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
     inputs.publishes_recording = cache_mode == PaintCommandCacheMode::ReadWrite;
     {
         inputs.window_is_focused = navigable->is_focused();
-        inputs.outline_auto_color = CSS::SystemColor::accent_color(CSS::PreferredColorScheme::Auto);
         auto palette = document.page().palette();
         inputs.palette_is_dark = palette.is_dark();
         auto palette_color_scheme = palette.is_dark() ? CSS::PreferredColorScheme::Dark : CSS::PreferredColorScheme::Light;
@@ -448,25 +442,10 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
         inputs.canvas_fill_rect = config.canvas_fill_rect;
         inputs.canvas_color = CSS::SystemColor::canvas(color_scheme);
         inputs.opaque_canvas = opaque_canvas;
-        Gfx::IntRect bitmap_rect { {}, device_viewport_rect.size() };
-        inputs.bitmap_rect = bitmap_rect;
         inputs.background_color = document.background_color(read);
     }
     inputs.has_navigable_container_with_composited_context = reconcile_navigable_container_paint_facts(read, document);
     inputs.surface_clear_color = surface_clear_color;
-    bool viewport_keeps_horizontal_scrolls = false;
-    bool viewport_keeps_vertical_scrolls = false;
-    if (auto* viewport_box = document.layout_node(read)) {
-        viewport_keeps_horizontal_scrolls = Painting::box_ending_scroll_chain(*viewport_box, 1, 0) == viewport_box;
-        viewport_keeps_vertical_scrolls = Painting::box_ending_scroll_chain(*viewport_box, 0, 1) == viewport_box;
-    }
-    inputs.has_async_scrolling_metadata = true;
-    inputs.async_scrolling_metadata = {
-        .document_id = document.unique_id().value(),
-        .viewport_keeps_horizontal_scrolls = viewport_keeps_horizontal_scrolls,
-        .viewport_keeps_vertical_scrolls = viewport_keeps_vertical_scrolls,
-        .device_pixels_per_css_pixel = device_pixels_per_css_pixel,
-    };
 }
 
 Optional<DisplayListRecording> start_rust_display_list_recording(Layout::BegunRead const& read, DOM::Document& document, u64 visual_context_tree_structural_epoch, Optional<Gfx::Color> surface_clear_color, PaintCommandCacheMode cache_mode, HTML::PaintConfig const& config, InspectorOverlayInputs const& overlay_inputs, Optional<Compositor::FlightPresentation> committed)
