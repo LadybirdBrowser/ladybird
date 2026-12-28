@@ -640,7 +640,7 @@ impl InFlowBlockCacheStore {
             Some((_, stamp)) => stamp,
             None => {
                 self.last_stamp
-                    .fetch_update(
+                    .try_update(
                         std::sync::atomic::Ordering::Relaxed,
                         std::sync::atomic::Ordering::Relaxed,
                         |last| last.checked_add(1),
