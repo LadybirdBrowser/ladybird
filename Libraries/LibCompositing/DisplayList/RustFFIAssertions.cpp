@@ -13,6 +13,7 @@
 #include <LibCompositing/TypesRustFFI.h>
 #include <LibCompositing/Video/VideoSinkHandle.h>
 #include <LibGfx/AffineTransform.h>
+#include <LibGfx/AntiAliasing.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/ColorFilterType.h>
 #include <LibGfx/CompositingAndBlendingOperator.h>
@@ -20,6 +21,7 @@
 #include <LibGfx/GradientInterpolation.h>
 #include <LibGfx/LineStyle.h>
 #include <LibGfx/Matrix4x4.h>
+#include <LibGfx/Orientation.h>
 #include <LibGfx/Point.h>
 #include <LibGfx/Rect.h>
 #include <LibGfx/ScalingMode.h>

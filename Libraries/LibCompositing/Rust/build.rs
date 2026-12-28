@@ -80,22 +80,11 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
         ("ClipNodeIndex", "Compositing::ClipNodeIndex"),
         ("EffectNodeIndex", "Compositing::EffectNodeIndex"),
         ("ContextRef", "Compositing::ContextRef"),
-        ("DisplayListCommandType", "Compositing::DisplayListCommandType"),
-        ("FillRoundedRectRing", "Compositing::FillRoundedRectRing"),
         ("ReplayClip", "Compositing::ReplayClip"),
         ("ReplayLayer", "Compositing::ReplayLayer"),
         ("CanvasId", "Compositing::CanvasId"),
         ("VideoSinkHandle", "Media::VideoSinkHandle"),
-        ("Canvas2DPaintKind", "Compositing::Canvas2DPaintKind"),
-        ("Canvas2DPatternRepetition", "Compositing::Canvas2DPatternRepetition"),
         ("PathGeometryData", "Gfx::FFI::PathGeometryData"),
-        ("CompositorScrollNodeKind", "Compositing::CompositorScrollNodeKind"),
-        ("CompositorScrollNodeRecord", "Compositing::CompositorScrollNodeRecord"),
-        (
-            "CompositorSnapContainerRecord",
-            "Compositing::CompositorSnapContainerRecord",
-        ),
-        ("CompositorSnapAreaRecord", "Compositing::CompositorSnapAreaRecord"),
     ] {
         config.export.exclude.push(rust_name.to_string());
         config.export.rename.insert(rust_name.to_string(), cpp_name.to_string());
@@ -124,8 +113,10 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
             "LibGfx/Vector3.h",
             "LibGfx/WindingRule.h",
             "LibCompositing/DisplayList/ContextRef.h",
-            "LibCompositing/Forward.h",
             "LibCompositing/DisplayList/DisplayListCommandsGenerated.h",
+            "LibCompositing/DisplayList/DisplayListResourceIds.h",
+            "LibCompositing/Forward.h",
+            "LibMedia/VideoSinkHandle.h",
         ]
         .map(String::from),
     );
@@ -330,7 +321,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         libgfx_src_dir.join("paint_enums.rs"),
     ];
     let commands_source = manifest_dir.join("src/display_list/commands.rs");
-    let scroll_table_source = manifest_dir.join("src/visual_context/scroll_table.rs");
     let types_sources: Vec<PathBuf> = libgfx_type_sources
         .iter()
         .cloned()
@@ -356,92 +346,56 @@ fn main() -> Result<(), Box<dyn Error>> {
     );
     generate_ffi_header_strict(types_config, &types_sources, &out_dir, Path::new("TypesRustFFI.h"));
 
-    // The display list commands, which are the same struct on both sides of the boundary.
-    let mut commands_config = base_config;
-    commands_config.layout.aligned_n = Some("alignas".to_string());
-    commands_config.namespaces = Some(vec!["Compositing".to_string()]);
-    let types_with_existing_cpp_definitions = [
-        "SpatialNodeIndex",
-        "ClipNodeIndex",
-        "EffectNodeIndex",
-        "ContextRef",
-        "FontResourceId",
-        "ImageFrameResourceId",
-        "VideoSinkHandle",
-        "DisplayListResourceId",
-        "CanvasId",
-        "CompositorContextId",
-        "UniqueNodeId",
+    // What the C++ painter is handed of a display list. The commands themselves stay in Rust.
+    let mut painter_types_config = base_config;
+    painter_types_config.namespaces = Some(vec!["Compositing".to_string()]);
+    painter_types_config.export.include = [
+        "Blend",
+        "ClipMode",
+        "DisplayListGlyph",
+        "DisplayListGradientSpreadMethod",
+        "LayerColorFilter",
+        "Repeat",
+        "ReplayClip",
+        "ReplayLayer",
+    ]
+    .map(String::from)
+    .to_vec();
+    painter_types_config.export.exclude = [
         "OptionalFloatRect",
         "OptionalColor",
         "VISUAL_VIEWPORT_NODE_INDEX",
         "DISPLAY_LIST_COMMAND_TYPE_COUNT",
-    ];
-    commands_config.export.include = public_type_names(&commands_source)?
-        .into_iter()
-        .filter(|name| !types_with_existing_cpp_definitions.contains(&name.as_str()))
-        .collect();
-    commands_config.export.include.extend(
-        public_type_names(&scroll_table_source)?
-            .into_iter()
-            .filter(|name| name != "CompositorScrollTable"),
-    );
-    commands_config.export.exclude = types_with_existing_cpp_definitions
-        .iter()
-        .map(|name| name.to_string())
-        .collect();
-    let references_renamed_to_real_types = [
-        ("CssPixels", "Web::CSSPixels"),
-        ("FfiCssPixelPoint", "Web::CSSPixelPoint"),
-        ("FfiCssPixelRect", "Web::CSSPixelRect"),
+        "RECORD_BOUNDS_LIMIT_IN_DEVICE_PIXELS",
+    ]
+    .map(String::from)
+    .to_vec();
+    for (rust_name, cpp_name) in [
         ("OptionalFloatRect", "Optional<Gfx::FloatRect>"),
         ("OptionalColor", "Optional<Gfx::Color>"),
-        ("CompositorContextId", "Web::CompositorContextId"),
-        ("UniqueNodeId", "Web::UniqueNodeID"),
-        ("VideoSinkHandle", "Media::VideoSinkHandle"),
-    ];
-    for (rust_name, cpp_name) in references_renamed_to_real_types
-        .into_iter()
-        .chain(CPP_NAMES_OF_GFX_TYPES)
+    ]
+    .into_iter()
+    .chain(CPP_NAMES_OF_GFX_TYPES)
     {
-        commands_config
+        painter_types_config
             .export
             .rename
             .insert(rust_name.to_string(), cpp_name.to_string());
     }
-    commands_config.includes = [
-        "AK/Forward.h",
+    painter_types_config.includes = [
         "AK/Optional.h",
-        "AK/Types.h",
-        "LibGfx/AffineTransform.h",
-        "LibGfx/AntiAliasing.h",
         "LibGfx/Color.h",
         "LibGfx/CompositingAndBlendingOperator.h",
         "LibGfx/CornerRadii.h",
-        "LibGfx/Forward.h",
-        "LibGfx/GradientInterpolation.h",
-        "LibGfx/InterpolationColorSpace.h",
-        "LibGfx/LineStyle.h",
-        "LibGfx/Orientation.h",
         "LibGfx/Point.h",
         "LibGfx/Rect.h",
-        "LibGfx/ScalingMode.h",
-        "LibGfx/Size.h",
-        "LibGfx/StrokeStyle.h",
-        "LibGfx/WindingRule.h",
-        "LibCompositing/DisplayList/ContextRef.h",
-        "LibCompositing/DisplayList/DisplayListResourceIds.h",
         "LibCompositing/Forward.h",
-        "LibMedia/VideoSinkHandle.h",
-        "LibWebCommon/PixelUnits.h",
-        "LibCompositing/Types.h",
     ]
-    .into_iter()
     .map(String::from)
-    .collect();
+    .to_vec();
     generate_ffi_header_strict(
-        commands_config,
-        &[commands_source, scroll_table_source],
+        painter_types_config,
+        &[commands_source],
         &out_dir,
         Path::new("DisplayList/DisplayListCommandsGenerated.h"),
     );

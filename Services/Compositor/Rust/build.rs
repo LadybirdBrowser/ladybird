@@ -68,7 +68,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("EncodedValue", "AK::ReadonlyBytes"),
         ("FfiRasterPainter", "Compositing::RustFFI::FfiRasterPainter"),
         ("CanvasId", "Compositing::CanvasId"),
-        ("Canvas2DColorSpace", "Compositing::Canvas2DColorSpace"),
         ("IntPoint", "Gfx::IntPoint"),
         (
             "Web_Bindings_PredefinedColorSpace",
