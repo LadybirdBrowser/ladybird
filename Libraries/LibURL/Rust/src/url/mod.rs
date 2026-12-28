@@ -12,6 +12,8 @@ mod parser;
 mod percent_encoding;
 mod scheme;
 mod serialize;
+#[cfg(test)]
+mod tests;
 mod types;
 
 use crate::origin::Host;
@@ -33,6 +35,7 @@ pub use self::types::State;
 pub use self::types::URL_OFFSET_NONE;
 pub use self::types::Url;
 pub use self::types::UrlComponents;
+pub use self::types::UrlPart;
 pub use self::types::UrlRef;
 
 #[derive(Debug, Default)]

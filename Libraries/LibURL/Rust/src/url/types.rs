@@ -101,7 +101,52 @@ impl Default for UrlComponents {
     }
 }
 
+/// The parts of a URL exposed by the URL interface. Ranges include punctuation as
+/// specified by the corresponding getters, e.g. the colon at the end of protocol.
+#[derive(Clone, Copy)]
+pub enum UrlPart {
+    Protocol,
+    Username,
+    Password,
+    Host,
+    Hostname,
+    Port,
+    Pathname,
+    Search,
+    Hash,
+}
+
 impl UrlComponents {
+    // All parts are slices of the ASCII serialization, whether stored in a Rust
+    // string or in the one-byte storage of an AK string.
+    #[inline(always)]
+    fn part_range(&self, part: UrlPart, length: usize) -> Option<Range<usize>> {
+        let end = length as u32;
+        let range = match part {
+            UrlPart::Protocol => 0..self.scheme_end + 1,
+            UrlPart::Username if self.username_end > self.scheme_end + 3 => self.scheme_end + 3..self.username_end,
+            UrlPart::Password if self.username_end + 1 < self.host_start => self.username_end + 1..self.host_start - 1,
+            UrlPart::Host if self.host_kind != HostKind::Null => self.host_start..self.path_start,
+            UrlPart::Hostname if self.host_kind != HostKind::Null => self.host_start..self.host_end,
+            UrlPart::Pathname => {
+                let end = (self.query_start.min(self.fragment_start) as usize).min(length);
+                return Some(self.path_start as usize..end);
+            }
+            UrlPart::Port if self.has_port => self.host_end + 1..self.path_start,
+            UrlPart::Search if self.query_start < self.fragment_start.min(end).saturating_sub(1) => {
+                self.query_start..self.fragment_start.min(end)
+            }
+            UrlPart::Hash if self.fragment_start < end.saturating_sub(1) => self.fragment_start..end,
+            _ => return None,
+        };
+        Some(range.start as usize..range.end as usize)
+    }
+
+    #[inline(always)]
+    pub(super) fn part_bytes<'a>(&self, part: UrlPart, bytes: &'a [u8]) -> &'a [u8] {
+        self.part_range(part, bytes.len()).map_or(&[], |range| &bytes[range])
+    }
+
     fn query_start(&self) -> Option<u32> {
         (self.query_start != URL_OFFSET_NONE).then_some(self.query_start)
     }
@@ -165,6 +210,20 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
         &self.as_str()[start as usize..end as usize]
     }
 
+    // An absent query or fragment has offset URL_OFFSET_NONE. When the
+    // requested end is absent we only need to slice at the start.
+    #[inline(always)]
+    fn slice_until(&self, start: u32, end: u32) -> &str {
+        let text = self.as_str();
+        let start = start as usize;
+        let end = end as usize;
+        if end >= text.len() {
+            &text[start..]
+        } else {
+            &text[start..end]
+        }
+    }
+
     pub(crate) fn end_offset(&self) -> u32 {
         self.as_str().len() as u32
     }
@@ -187,10 +246,26 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
 
     // https://url.spec.whatwg.org/#concept-url-serializer
     pub fn serialize(&self, exclude_fragment: ExcludeFragment) -> &str {
-        match (exclude_fragment, self.components.fragment_start()) {
-            (ExcludeFragment::Yes, Some(fragment_start)) => self.slice(0, fragment_start),
-            _ => self.as_str(),
+        match exclude_fragment {
+            ExcludeFragment::No => self.as_str(),
+            ExcludeFragment::Yes => self.slice_until(0, self.components.fragment_start),
         }
+    }
+
+    /// Borrow the ASCII serialization for byte-oriented callers.
+    pub fn serialize_bytes(&self, exclude_fragment: ExcludeFragment) -> &[u8] {
+        let bytes = self.as_str().as_bytes();
+        match exclude_fragment {
+            ExcludeFragment::No => bytes,
+            ExcludeFragment::Yes => &bytes[..bytes.len().min(self.components.fragment_start as usize)],
+        }
+    }
+
+    /// Borrow a serialized URL component with the punctuation used by the URL interface.
+    #[inline(always)]
+    pub fn part(&self, part: UrlPart) -> &[u8] {
+        let bytes = self.as_str().as_bytes();
+        self.components.part_bytes(part, bytes)
     }
 
     // https://url.spec.whatwg.org/#url-rendering
@@ -210,6 +285,12 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
         self.slice(0, self.components.scheme_end)
     }
 
+    #[inline(always)]
+    fn part_str(&self, part: UrlPart) -> Option<&str> {
+        let text = self.as_str();
+        self.components.part_range(part, text.len()).map(|range| &text[range])
+    }
+
     pub fn scheme_type(&self) -> SchemeType {
         self.components.scheme_type
     }
@@ -220,18 +301,11 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
     }
 
     pub fn username(&self) -> &str {
-        if self.components.host_kind == HostKind::Null {
-            return "";
-        }
-        self.slice(self.components.scheme_end + 3, self.components.username_end)
+        self.part_str(UrlPart::Username).unwrap_or_default()
     }
 
     pub fn password(&self) -> &str {
-        let components = self.components;
-        if components.host_kind == HostKind::Null || components.username_end + 1 >= components.host_start {
-            return "";
-        }
-        self.slice(components.username_end + 1, components.host_start - 1)
+        self.part_str(UrlPart::Password).unwrap_or_default()
     }
 
     // https://url.spec.whatwg.org/#include-credentials
@@ -253,8 +327,7 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
 
     // https://url.spec.whatwg.org/#concept-host-serializer
     pub fn serialized_host(&self) -> Option<&str> {
-        (self.components.host_kind != HostKind::Null)
-            .then(|| self.slice(self.components.host_start, self.components.host_end))
+        self.part_str(UrlPart::Hostname)
     }
 
     // https://url.spec.whatwg.org/#empty-host
@@ -272,8 +345,12 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
     }
 
     // https://url.spec.whatwg.org/#url-path-serializer
+    #[inline(always)]
     pub fn serialize_path(&self) -> &str {
-        self.slice(self.components.path_start, self.path_end())
+        self.slice_until(
+            self.components.path_start,
+            self.components.query_start.min(self.components.fragment_start),
+        )
     }
 
     pub fn path_segments(&self) -> impl Iterator<Item = &str> + Clone {
@@ -295,20 +372,19 @@ impl<Serialization: AsRef<str>, BlobUrlEntrySlot> Url<Serialization, BlobUrlEntr
 
     pub fn query(&self) -> Option<&str> {
         let query_start = self.components.query_start()?;
-        let query_end = self.components.fragment_start().unwrap_or(self.end_offset());
-        Some(self.slice(query_start + 1, query_end))
+        Some(self.slice_until(query_start + 1, self.components.fragment_start))
     }
 
     pub fn fragment(&self) -> Option<&str> {
         let fragment_start = self.components.fragment_start()?;
-        Some(self.slice(fragment_start + 1, self.end_offset()))
+        Some(&self.as_str()[fragment_start as usize + 1..])
     }
 
     fn path_end(&self) -> u32 {
         self.components
-            .query_start()
-            .or(self.components.fragment_start())
-            .unwrap_or(self.end_offset())
+            .query_start
+            .min(self.components.fragment_start)
+            .min(self.end_offset())
     }
 }
 

@@ -23,7 +23,7 @@ pub fn is_url_too_long_to_navigate_to(url: &Url) -> bool {
         "data" => MAXIMUM_DATA_URL_LENGTH,
         _ => MAXIMUM_LENGTH,
     };
-    let length_without_fragment = url.serialize(ExcludeFragment::Yes).len();
+    let length_without_fragment = url.serialize_bytes(ExcludeFragment::Yes).len();
     length_without_fragment > maximum_length || url.as_str().len() - length_without_fragment > MAXIMUM_FRAGMENT_LENGTH
 }
 
