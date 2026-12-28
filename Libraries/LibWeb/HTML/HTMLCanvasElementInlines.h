@@ -9,7 +9,7 @@
 // NB: The shell HTMLCanvasElement.h, which Rust/build.rs generates, ends by including this.
 
 #include <AK/Optional.h>
-#include <LibCompositing/DisplayList/DisplayListResourceIds.h>
+#include <LibCompositing/ResourceIds.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Size.h>
 #include <LibWeb/DOM/RustFFI.h>

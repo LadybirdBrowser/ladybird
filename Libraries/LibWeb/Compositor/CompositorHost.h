@@ -13,7 +13,7 @@
 #include <AK/OwnPtr.h>
 #include <AK/Types.h>
 #include <AK/Vector.h>
-#include <LibCompositing/DisplayList/DisplayListResourceIds.h>
+#include <LibCompositing/ResourceIds.h>
 #include <LibCompositing/Types.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/Point.h>

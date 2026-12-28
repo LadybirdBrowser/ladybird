@@ -8,7 +8,7 @@
 
 #include <AK/Noncopyable.h>
 #include <AK/Optional.h>
-#include <LibCompositing/DisplayList/DisplayListResourceIds.h>
+#include <LibCompositing/ResourceIds.h>
 #include <LibGfx/Forward.h>
 #include <LibGfx/Size.h>
 
