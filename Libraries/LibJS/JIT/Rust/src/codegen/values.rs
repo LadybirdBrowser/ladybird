@@ -182,7 +182,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Branches to `fail` unless input `index` of `node` has `tag`, which
     /// takes no code if the graph knows that it does.
     pub(super) fn branch_unless_input_has_tag(&mut self, node: NodeId, index: usize, tag: u16, fail: Label) {
-        if self.graph.known_tag(self.graph.node(node).inputs[index]) != Some(tag) {
+        if self.graph.known_input_tag(node, index) != Some(tag) {
             let (value, scratch) = (self.input(node, index), self.pinned.scratch);
             self.branch_on_tag(Condition::NotEqual, value, tag, scratch, fail);
         }

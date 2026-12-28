@@ -26,16 +26,18 @@ jit.prepare(anyValue);
 anyValue(new Thing(1));
 for (let i = 0; i < 24; ++i) anyValue(shapes[i % 12]);
 jit.compile(anyValue);
-if (anyValue(shapes[5]) !== shapes[5] || anyValue(new Thing(4)) !== 4 || anyValue(7) !== 7)
-    throw new Error("wrong values");
+if (anyValue(shapes[5]) !== shapes[5] || anyValue(new Thing(4)) !== 4) throw new Error("wrong values");
 if (jit.exitCount(anyValue) !== 0) throw new Error("other callees exited");
+// The lookup saw only objects, so its base is one after a check, which the builtin's receiver then needs no more, and
+// another value exits.
+if (anyValue(7) !== 7 || jit.exitCount(anyValue) !== 1) throw new Error("a number did not exit");
 
 // CHECK-FUNCTION: anyValue
 // CHECK-PASS: frame initialization
 // CHECK-COUNT-1: CallSlowPath GetById
 // CHECK-COUNT-1: BranchTaggedEquals ({{v[0-9]+}}, #0x{{[0-9a-f]+}})
-// CHECK-COUNT-1: BranchObject
-// CHECK-COUNT-2: CallSlowPath Call
+// CHECK-COUNT-0: BranchObject
+// CHECK-COUNT-1: CallSlowPath Call
 // CHECK-COUNT-0: CallNative
 
 // Map.prototype.get after a function of the page, through its runtime helper.
@@ -132,5 +134,5 @@ if (builtinFirst(shapes[3]) !== shapes[3] || builtinFirst(new Thing(5)) !== 5) t
 // CHECK-FUNCTION: builtinFirst
 // CHECK-PASS: frame initialization
 // CHECK-COUNT-1: BranchTaggedEquals ({{v[0-9]+}}, #0x{{[0-9a-f]+}})
-// CHECK-COUNT-1: BranchObject
+// CHECK-COUNT-0: BranchObject
 // CHECK-COUNT-0: CallNative

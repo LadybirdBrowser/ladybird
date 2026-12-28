@@ -1101,6 +1101,7 @@ pub(crate) mod property_access {
             .iter()
             .map(|cache| PropertyCacheSnapshot {
                 kind: cache.kind,
+                megamorphic_for_primitives: false,
                 entries: snapshot.add(&cache.entries),
                 primitive_method: None,
                 proxy_get: List::empty(),
@@ -1855,12 +1856,34 @@ pub(crate) mod property_access {
             cache(vec![own(GetOwnProperty, 0x100, 1)]),
             cache(vec![own(PropertyCacheEntryType::AddOwnProperty, 0x100, 1)]),
         ];
-        let exit_sites = vec![(program.offsets[2], ExitKind::BadShape)];
+        let exit_sites = vec![
+            (program.offsets[1], ExitKind::NotObject),
+            (program.offsets[2], ExitKind::BadShape),
+        ];
         let dump = dump_with_caches(&program, caches, exit_sites);
         assert!(!dump.contains("Check"), "{dump}");
         // NB: Unspeculated accesses probe the live caches instead.
         assert_eq!(dump.matches("= ProbePropertyCache").count(), 3, "{dump}");
         assert_eq!(dump.matches("= ProbePropertyStore").count(), 1, "{dump}");
+    }
+
+    #[test]
+    fn megamorphic_gets_of_one_value_share_an_object_check() {
+        let program = assemble(|_| {
+            vec![
+                get_by_id(r(5), a(0), 0),
+                get_by_id(r(6), a(0), 1),
+                Instruction::Return { value: r(6) },
+            ]
+        });
+        let megamorphic = || PropertyCache {
+            kind: PropertyCacheKind::Megamorphic,
+            entries: vec![own(GetOwnProperty, 0x100, 1)],
+        };
+        let caches = vec![megamorphic(), megamorphic()];
+        let dump = dump_with_caches(&program, caches, Vec::new());
+        assert_eq!(dump.matches("CheckObject").count(), 1, "{dump}");
+        assert_eq!(dump.matches("= ProbePropertyCache").count(), 2, "{dump}");
     }
 
     #[test]

@@ -787,6 +787,8 @@ pub enum PropertyCacheKind {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PropertyCacheSnapshot {
     pub kind: PropertyCacheKind,
+    /// Whether the cache is megamorphic and has the property for primitives.
+    pub megamorphic_for_primitives: bool,
     /// The non-empty entries.
     pub entries: List<PropertyCacheEntrySnapshot>,
     /// The method the cache only ever found for strings or for numbers, if it did (see `PrimitiveMethodSnapshot`).

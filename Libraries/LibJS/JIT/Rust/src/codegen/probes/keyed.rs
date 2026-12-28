@@ -313,7 +313,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // entries for the shapes of their prototypes.
         // NB: Strings do have some, whose keys the caches know nothing of.
         self.masm.bind(primitive);
-        if self.graph.known_tag(self.graph.node(node).inputs[0]) != Some(value::OBJECT_TAG) {
+        if self.graph.known_input_tag(node, 0) != Some(value::OBJECT_TAG) {
             let snapshot = &self.snapshot.executables[executable as usize];
             let prototypes = [
                 (value::INT32_TAG, snapshot.number_prototype),

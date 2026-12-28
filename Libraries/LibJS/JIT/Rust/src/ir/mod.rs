@@ -2124,6 +2124,9 @@ pub struct Graph<'z> {
     /// stores to them (the verifier enforces this), so the register allocator reloads what was loaded from them from
     /// there (see `regalloc::frame_home()`).
     pub unwritten_slots: ak::ZoneBitSet<'z>,
+    /// The nodes whose input 0 is a value that a refinement knew to be an object, once `edit::remove_refinements()`
+    /// made it an unrefined value.
+    pub object_inputs: ZoneVec<'z, NodeId>,
 }
 
 impl<'z> Graph<'z> {
@@ -2158,6 +2161,7 @@ impl<'z> Graph<'z> {
             legacy_arguments: 0..0,
             legacy_arguments_guards: ZoneVec::new_in(zone),
             unwritten_slots: ak::ZoneBitSet::new_in(0, zone),
+            object_inputs: ZoneVec::new_in(zone),
         }
     }
 
@@ -2195,6 +2199,7 @@ impl<'z> Graph<'z> {
             legacy_arguments,
             legacy_arguments_guards,
             unwritten_slots,
+            object_inputs,
         } = self;
         let list = |values: &[NodeId]| ZoneVec::from_slice_in(values, zone);
         let mut unwritten = ak::ZoneBitSet::new_in(unwritten_slots.capacity(), zone);
@@ -2265,6 +2270,7 @@ impl<'z> Graph<'z> {
                 zone,
             ),
             unwritten_slots: unwritten,
+            object_inputs: ZoneVec::from_slice_in(object_inputs, zone),
         }
     }
 
@@ -2610,6 +2616,34 @@ impl<'z> Graph<'z> {
             Op::LoadPropertyIteratorKey => Some(value::STRING_TAG),
             _ => None,
         }
+    }
+
+    /// Like `known_tag()`, for the value that is input `index` of `node`, where a check that the input depended on may
+    /// also tell.
+    pub fn known_input_tag(&self, node: NodeId, index: usize) -> Option<u16> {
+        if index == 0 && self.object_inputs.binary_search(&node).is_ok() {
+            return Some(value::OBJECT_TAG);
+        }
+        self.known_tag(self.node(node).inputs[index])
+    }
+
+    /// Whether `id` is a refinement of a value to one that is an object.
+    pub fn is_refined_to_object(&self, mut id: NodeId) -> bool {
+        while let Some(index) = self.node(id).op.refined_input() {
+            if matches!(
+                self.node(id).op,
+                Op::CheckObject
+                    | Op::CheckShape { .. }
+                    | Op::Refine {
+                        condition: BranchCondition::Object,
+                        holds: true,
+                    }
+            ) {
+                return true;
+            }
+            id = self.node(id).inputs[index];
+        }
+        false
     }
 
     /// The value of `id`, if it is a `Repr::Int32` constant.
