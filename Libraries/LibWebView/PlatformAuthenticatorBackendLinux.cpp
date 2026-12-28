@@ -12,6 +12,7 @@
 #include <AK/ScopeGuard.h>
 #include <AK/Time.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/Timer.h>
 #include <LibThreading/Thread.h>
 #include <LibUnicode/Normalize.h>
 #include <LibWebView/Application.h>
@@ -51,6 +52,7 @@ static_assert(shortest_browser_pin == FFI::SHORTEST_PIN);
 // NB: These calls block the event loop, so a service that does not answer must not hold it for long. Only the wait
 //     for the user to unlock the keyring is on a thread of its own, see open_storage().
 static constexpr auto blocking_call_timeout = AK::Duration::from_seconds(5);
+// How long a request waits for the user to unlock the keyring. The prompt of the keyring can stay open for longer.
 static constexpr auto keyring_prompt_timeout = AK::Duration::from_seconds(120);
 // How long the keyring is not asked to unlock again after it stayed locked, so that a page that asks again and again
 // does not put one prompt after the other in front of the user.
@@ -240,14 +242,14 @@ public:
     char const* collection() const { return m_collection.characters(); }
 
     // Makes the call, and gives the name of the error to the caller that asks for it when the call fails.
-    Message call(Message const& message, Optional<ByteString&> error_name = {})
+    Message call(Message const& message, Optional<ByteString&> error_name = {}, Optional<int> timeout_in_milliseconds = {})
     {
         auto timeout = blocking_call_timeout;
         if (m_deadline.has_value())
             timeout = max(*m_deadline - MonotonicTime::now(), AK::Duration::from_milliseconds(1));
         DBusError error;
         dbus_error_init(&error);
-        auto* reply = dbus_connection_send_with_reply_and_block(m_connection, message.ptr(), static_cast<int>(timeout.to_milliseconds()), &error);
+        auto* reply = dbus_connection_send_with_reply_and_block(m_connection, message.ptr(), timeout_in_milliseconds.value_or(static_cast<int>(timeout.to_milliseconds())), &error);
         if (!reply) {
             warnln("Passkeys: The D-Bus call {} failed: {}", dbus_message_get_member(message.ptr()), error.message ? error.message : "unknown error");
             if (error_name.has_value())
@@ -408,13 +410,16 @@ public:
         ByteString prompt_path { prompt };
         auto match_rule = ByteString::formatted("type='signal',interface='{}',member='Completed',path='{}'", secrets_prompt_interface, prompt_path);
         dbus_bus_add_match(m_connection, match_rule.characters(), nullptr);
+        auto owner_match_rule = ByteString::formatted("type='signal',sender='{}',interface='{}',member='NameOwnerChanged'", DBUS_SERVICE_DBUS, DBUS_INTERFACE_DBUS);
+        dbus_bus_add_match(m_connection, owner_match_rule.characters(), nullptr);
 
         auto message = Message::method_call(secrets_bus_name, prompt_path.characters(), secrets_prompt_interface, "Prompt");
         DBusMessageIter arguments;
         dbus_message_iter_init_append(message.ptr(), &arguments);
         // NB: This is the ID of the window that the prompt belongs to. The backend knows no window.
         append_string(arguments, "");
-        auto reply = call(message);
+        // NB: A service that takes long can still show the prompt.
+        auto reply = call(message, {}, DBUS_TIMEOUT_INFINITE);
         if (!reply)
             return false;
         // NB: Every program on the bus can send a signal that names this prompt. The answer of the user is the signal
@@ -424,13 +429,12 @@ public:
             return false;
         ByteString service_name { sender };
 
-        // NB: This holds the caller for as long as the user takes. The prompt is a window of the keyring, which does
+        // NB: This holds the caller for as long as the prompt is open. The prompt is a window of the keyring, which does
         //     not need the event loop of the browser.
-        auto deadline = MonotonicTime::now() + keyring_prompt_timeout;
-        while (MonotonicTime::now() < deadline) {
-            if (!dbus_connection_read_write(m_connection, 100))
-                return false;
+        do {
             while (auto signal = Message { dbus_connection_pop_message(m_connection) }) {
+                if (is_disconnect_of(signal, service_name))
+                    return false;
                 if (!dbus_message_is_signal(signal.ptr(), secrets_prompt_interface, "Completed") || !dbus_message_has_path(signal.ptr(), prompt_path.characters()) || !dbus_message_has_sender(signal.ptr(), service_name.characters()))
                     continue;
                 DBusMessageIter results;
@@ -439,11 +443,24 @@ public:
                     dbus_message_iter_get_basic(&results, &was_dismissed);
                 return !was_dismissed;
             }
-        }
+        } while (dbus_connection_read_write(m_connection, -1));
         return false;
     }
 
 private:
+    // Whether the bus says that the connection with the unique name is gone.
+    static bool is_disconnect_of(Message const& signal, ByteString const& unique_name)
+    {
+        if (!dbus_message_is_signal(signal.ptr(), DBUS_INTERFACE_DBUS, "NameOwnerChanged") || !dbus_message_has_sender(signal.ptr(), DBUS_SERVICE_DBUS))
+            return false;
+        char const* name = nullptr;
+        char const* old_owner = nullptr;
+        char const* new_owner = nullptr;
+        if (!dbus_message_get_args(signal.ptr(), nullptr, DBUS_TYPE_STRING, &name, DBUS_TYPE_STRING, &old_owner, DBUS_TYPE_STRING, &new_owner, DBUS_TYPE_INVALID))
+            return false;
+        return unique_name == name && *new_owner == '\0';
+    }
+
     bool connect()
     {
         m_connection = dbus_bus_get_private(DBUS_BUS_SESSION, nullptr);
@@ -613,7 +630,11 @@ public:
             on_done();
             return request_id;
         }
-        m_keyring_unlock->waiting.append({ request_id, move(on_done) });
+        auto time_limit = Core::Timer::create_single_shot(m_storage_time_limit, [keyring_unlock = m_keyring_unlock, request_id] {
+            stop_waiting(*keyring_unlock, request_id);
+        });
+        time_limit->start();
+        m_keyring_unlock->waiting.append({ request_id, move(on_done), move(time_limit) });
         if (m_keyring_unlock->is_asking_user)
             return request_id;
         // NB: The user answers the prompt of the keyring in their own time, and the event loop does not wait for it.
@@ -642,20 +663,9 @@ public:
         return request_id;
     }
 
-    virtual void cancel_open_storage(u64 request_id) override
-    {
-        auto& waiting = m_keyring_unlock->waiting;
-        auto index = waiting.find_first_index_if([&](auto const& request) { return request.id == request_id; });
-        if (!index.has_value())
-            return;
-        auto request = waiting.take(*index);
-        // NB: The prompt of the keyring stays with the user, because the service cannot take it back, see
-        //     SecretService::complete_prompt(). The thread goes on for it, so that the next request waits for
-        //     that prompt, and a page that asks and takes back again and again gets no prompt for each time.
-        Core::EventLoop::current().deferred_invoke([on_done = move(request.on_done)] mutable {
-            on_done();
-        });
-    }
+    virtual void cancel_open_storage(u64 request_id) override { stop_waiting(*m_keyring_unlock, request_id); }
+
+    virtual void set_storage_time_limit_for_testing(AK::Duration time_limit) override { m_storage_time_limit = time_limit; }
 
     virtual u64 verify_user(String const&, RequestPin request_pin, Function<void(bool)> on_complete) override
     {
@@ -1032,6 +1042,7 @@ private:
     struct StorageRequest {
         u64 id { 0 };
         Function<void()> on_done;
+        NonnullRefPtr<Core::Timer> time_limit;
     };
     // What the event loop knows of the thread that unlocks the keyring. The thread only keeps it alive, so that its
     // answer has a place to go when the backend is gone.
@@ -1040,6 +1051,22 @@ private:
         bool is_asking_user { false };
         Optional<MonotonicTime> locked_until;
     };
+
+    static void stop_waiting(KeyringUnlock& keyring_unlock, u64 request_id)
+    {
+        auto& waiting = keyring_unlock.waiting;
+        auto index = waiting.find_first_index_if([&](auto const& request) { return request.id == request_id; });
+        if (!index.has_value())
+            return;
+        // NB: The prompt of the keyring stays with the user, because the service cannot take it back, see
+        //     SecretService::complete_prompt(). The thread goes on for it, so that the next request waits for
+        //     that prompt, and a page that asks and takes back again and again gets no prompt for each time.
+        Core::EventLoop::current().deferred_invoke([request = waiting.take(*index)] mutable {
+            request.on_done();
+        });
+    }
+
+    AK::Duration m_storage_time_limit { keyring_prompt_timeout };
     u64 m_storage_request_id { 0 };
     NonnullRefPtr<KeyringUnlock> m_keyring_unlock { make_ref_counted<KeyringUnlock>() };
 
