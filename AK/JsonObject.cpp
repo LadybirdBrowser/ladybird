@@ -65,11 +65,6 @@ Optional<JsonValue const&> JsonObject::get(StringView key) const
     return it->value;
 }
 
-Optional<u16> JsonObject::get_u16(StringView key) const
-{
-    return get_integer<u16>(key);
-}
-
 Optional<i32> JsonObject::get_i32(StringView key) const
 {
     return get_integer<i32>(key);
