@@ -246,28 +246,54 @@ impl Heap {
     /// the cell is in the heap.
     pub fn allocate<T: GcCell>(&self, build: impl FnOnce(&DeferGc<'_>) -> T) -> Gc<T> {
         const { assert!(size_of::<T>() >= MIN_CELL_SIZE) };
-        let allocator = self.allocator_for(T::CLASS);
+        // SAFETY: The allocator is the one of the cell's static class, or the one that this class shares, whose cells
+        //         keep the class in a word after the T.
+        unsafe {
+            self.allocate_cell(
+                self.allocator_for(T::CLASS),
+                T::CLASS,
+                T::CLASS.shares_allocator(),
+                build,
+            )
+        }
+    }
+
+    /// Moves the cell of `class` that `build` returns into the storage of `allocator`, followed by the class if
+    /// `class_in_tail`.
+    ///
+    /// # Safety
+    ///
+    /// The allocator must belong to this heap and hand out storage with the size of a T, and of a word after it if
+    /// `class_in_tail`, and with the alignment of a T.
+    #[inline(always)]
+    unsafe fn allocate_cell<T: GcCell>(
+        &self,
+        allocator: HeapAllocator,
+        class: &'static Class,
+        class_in_tail: bool,
+        build: impl FnOnce(&DeferGc<'_>) -> T,
+    ) -> Gc<T> {
+        let tail_size = if class_in_tail { size_of::<&'static Class>() } else { 0 };
+        let initialize_tail = |tail: *mut u8| {
+            if class_in_tail {
+                // SAFETY: A cell of a shared allocator has room for its class right after the T, 8-byte aligned.
+                unsafe { tail.cast::<&'static Class>().write(class) };
+            }
+        };
         let defer_gc = DeferGc::of_heap(self);
         let cell = build(&defer_gc);
-        if T::CLASS.shares_allocator() {
-            let initialize_tail = |tail: *mut u8| {
-                // SAFETY: A cell of a shared allocator has room for its class right after the T, 8-byte aligned.
-                unsafe { tail.cast::<&'static Class>().write(T::CLASS) };
-            };
-            // SAFETY: The allocator is the one that the cell's static class shares, whose cells have the size of a T
-            //         and a word, and the alignment of the class with the same layout that T extends.
-            return unsafe {
-                self.allocate_with(
-                    allocator,
-                    size_of::<T>() + size_of::<&'static Class>(),
-                    AllocationKind::Cell(&defer_gc),
-                    cell,
-                    initialize_tail,
-                )
-            };
+        // SAFETY: Every cell starts with its header.
+        debug_assert!(unsafe { (*core::ptr::from_ref(&cell).cast::<CellHeader>()).kind } == class.kind());
+        // SAFETY: Guaranteed by the caller.
+        unsafe {
+            self.allocate_with(
+                allocator,
+                size_of::<T>() + tail_size,
+                AllocationKind::Cell(&defer_gc),
+                cell,
+                initialize_tail,
+            )
         }
-        // SAFETY: The allocator is the one of the cell's static class, whose cells have the size and alignment of a T.
-        unsafe { self.allocate_with(allocator, size_of::<T>(), AllocationKind::Cell(&defer_gc), cell, |_| {}) }
     }
 
     /// allocate() into the storage of `allocator`, which was created for the class of the cell or a class it derives
@@ -301,39 +327,9 @@ impl Heap {
         debug_assert!(
             allocator.class.type_info.cell_size as usize == size_of::<T>() && allocator.class.is_subclass_of(T::CLASS)
         );
-        let defer_gc = DeferGc::of_heap(self);
-        let cell = build(&defer_gc);
-        // SAFETY: Every cell starts with its header.
-        debug_assert!(unsafe { (*core::ptr::from_ref(&cell).cast::<CellHeader>()).kind } == allocator.class.kind());
-        if !allocator.class_in_tail {
-            // SAFETY: The allocator's cells have the size of a T, as the caller guarantees, and T's alignment, as its
-            //         class extends T's.
-            return unsafe {
-                self.allocate_with(
-                    allocator.allocator,
-                    size_of::<T>(),
-                    AllocationKind::Cell(&defer_gc),
-                    cell,
-                    |_| {},
-                )
-            };
-        }
-        let class = allocator.class;
-        let initialize_tail = |tail: *mut u8| {
-            // SAFETY: A cell of a shared allocator has room for its class right after the T, 8-byte aligned.
-            unsafe { tail.cast::<&'static Class>().write(class) };
-        };
-        // SAFETY: The cells of a shared allocator have the size of a T and a word, and T's alignment, as its class
-        //         extends T's.
-        unsafe {
-            self.allocate_with(
-                allocator.allocator,
-                size_of::<T>() + size_of::<&'static Class>(),
-                AllocationKind::Cell(&defer_gc),
-                cell,
-                initialize_tail,
-            )
-        }
+        // SAFETY: The allocator's cells have the size of a T, as the caller guarantees, and of the class after it if
+        //         the allocator is shared, and T's alignment, as its class extends T's.
+        unsafe { self.allocate_cell(allocator.allocator, allocator.class, allocator.class_in_tail, build) }
     }
 
     /// Move a fully constructed cell into the given size class and fill the remaining space
