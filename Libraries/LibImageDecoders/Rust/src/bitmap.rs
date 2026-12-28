@@ -6,6 +6,7 @@
 
 use crate::exif::Orientation;
 use crate::image_decoder::DecodeError;
+use crate::memory::Reservation;
 use crate::pixel_memory::{BYTES_PER_PIXEL, PixelMemory};
 use libimagedecoderclient_rust::frame::FramePixels;
 pub use libimagedecoderclient_rust::image::{AlphaType, BitmapFormat};
@@ -20,20 +21,23 @@ pub struct BitmapBuffer {
     size: IntSize,
     format: BitmapFormat,
     alpha_type: AlphaType,
+    _reservation: Reservation,
 }
 
 impl BitmapBuffer {
     /// The bitmap holds zeros at first.
     pub fn new(format: BitmapFormat, alpha_type: AlphaType, size: IntSize) -> Result<Self, DecodeError> {
-        if size.byte_count_of_bitmap().is_none() {
+        let Some(byte_count) = size.byte_count_of_bitmap() else {
             return Err(DecodeError("The image is empty or too large"));
-        }
+        };
+        let reservation = Reservation::new(byte_count)?;
         let memory = PixelMemory::new(size, format).map_err(|_| DecodeError("Could not allocate a bitmap"))?;
         Ok(Self {
             memory,
             size,
             format,
             alpha_type,
+            _reservation: reservation,
         })
     }
 

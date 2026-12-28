@@ -6,6 +6,7 @@
 
 use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat, Pixel};
 use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, OpenImage};
+use crate::memory::Reservation;
 use ak::{Span, SpanMut};
 use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
 use std::ffi::c_void;
@@ -44,6 +45,8 @@ struct Animation {
     _data: EncodedImage,
     pixel_count: usize,
     decoded_frame_count: usize,
+    /// For the two canvases that the decoder keeps, which it allocates itself.
+    _working_memory: Reservation,
 }
 
 // SAFETY: The decoder is not tied to a thread, and this is its only owner.
@@ -51,6 +54,7 @@ unsafe impl Send for Animation {}
 
 impl Animation {
     fn open(data: &EncodedImage, size: IntSize) -> Result<Self, DecodeError> {
+        let working_memory = Reservation::new(2 * size.byte_count_of_bitmap().unwrap_or(0))?;
         // SAFETY: The data outlives the decoder.
         let decoder = unsafe { ladybird_webp_open_animation(Span::new(data), size) };
         Ok(Self {
@@ -58,6 +62,7 @@ impl Animation {
             _data: data.clone(),
             pixel_count: size.width as usize * size.height as usize,
             decoded_frame_count: 0,
+            _working_memory: working_memory,
         })
     }
 
@@ -104,9 +109,10 @@ impl WebP {
     fn decode_animation_frame(&mut self, index: usize) -> Result<Bitmap, DecodeError> {
         let mut bitmap = BitmapBuffer::new(self.format, AlphaType::Unpremultiplied, self.size)?;
         // A frame that was decoded before takes starting over. So does any frame after a failure.
-        let mut animation = match self.animation.take() {
-            Some(animation) if index >= animation.decoded_frame_count => animation,
-            _ => Animation::open(&self.data, self.size)?,
+        let animation = self.animation.take();
+        let mut animation = match animation.filter(|animation| index >= animation.decoded_frame_count) {
+            Some(animation) => animation,
+            None => Animation::open(&self.data, self.size)?,
         };
         while animation.decoded_frame_count < index {
             animation.decode_next_frame()?;

@@ -7,6 +7,7 @@
 use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat};
 use crate::exif::Orientation;
 use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, OpenImage};
+use crate::memory::Reservation;
 use ak::{Span, SpanMut};
 use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
 use std::ffi::c_void;
@@ -96,6 +97,8 @@ struct Avif {
     stored_size: IntSize,
     orientation: Orientation,
     format: BitmapFormat,
+    /// For the frame that the decoder keeps once it has decoded one, which it allocates itself.
+    working_memory: Option<Reservation>,
 }
 
 // SAFETY: The decoder is not tied to a thread, and this is its only owner.
@@ -127,6 +130,7 @@ pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
         } else {
             BitmapFormat::BGRx8888
         },
+        working_memory: None,
     };
     let mut image = OpenImage {
         loop_count: description.loop_count,
@@ -150,6 +154,11 @@ pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
 impl ImageDecoder for Avif {
     fn frame(&mut self, index: usize, _reduction_denominator: u8) -> Result<Bitmap, DecodeError> {
         let mut bitmap = BitmapBuffer::new(self.format, AlphaType::Unpremultiplied, self.stored_size)?;
+        if self.working_memory.is_none() {
+            // An estimate of the planes that the decoder keeps.
+            let byte_count = self.stored_size.byte_count_of_bitmap().unwrap_or(0);
+            self.working_memory = Some(Reservation::new(byte_count)?);
+        }
         let pitch = bitmap.pitch();
         let pixels = SpanMut::new(bitmap.pixels_mut());
         // SAFETY: The decoder is open.

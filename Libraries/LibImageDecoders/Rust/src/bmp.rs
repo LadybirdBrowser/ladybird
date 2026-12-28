@@ -6,6 +6,7 @@
 
 use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat};
 use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, OpenImage};
+use crate::memory::Reservation;
 use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
 use std::ops::Range;
 
@@ -560,9 +561,10 @@ impl BmpDecoder {
         }
     }
 
-    // Returns the decoded pixel data, which of its pixels are set, and the offset in `data` where the RLE data ends.
-    // The pixels that are not set were skipped and are transparent.
-    fn decode_rle_data(&self, data: &[u8], bits_per_pixel: u16) -> Option<(Vec<u8>, Vec<bool>, usize)> {
+    // Returns the decoded pixel data, which of its pixels are set, the offset in `data` where the RLE data ends, and
+    // the share of the memory budget that the first two take up. The pixels that are not set were skipped and are
+    // transparent.
+    fn decode_rle_data(&self, data: &[u8], bits_per_pixel: u16) -> Option<(Vec<u8>, Vec<bool>, usize, Reservation)> {
         let rle_data = data.get(self.data_offset..)?;
         let mut reader = Reader::new(rle_data);
         let compression = self.compression;
@@ -577,11 +579,12 @@ impl BmpDecoder {
         if buffer_size > MAX_RLE_BUFFER_SIZE {
             return None;
         }
+        let pixel_count = width.checked_mul(total_rows)?;
+        let reservation = Reservation::new(buffer_size.checked_add(pixel_count)? as u64).ok()?;
         let mut buffer = Vec::new();
         buffer.try_reserve_exact(buffer_size).ok()?;
         buffer.resize(buffer_size, 0);
         let mut pixel_is_set = Vec::new();
-        let pixel_count = width.checked_mul(total_rows)?;
         pixel_is_set.try_reserve_exact(pixel_count).ok()?;
         pixel_is_set.resize(pixel_count, false);
 
@@ -693,7 +696,7 @@ impl BmpDecoder {
         }
 
         let end_offset = self.data_offset + (rle_data.len() - reader.remaining());
-        Some((buffer, pixel_is_set, end_offset))
+        Some((buffer, pixel_is_set, end_offset, reservation))
     }
 
     fn masked_color(&self, data: u32) -> u32 {
