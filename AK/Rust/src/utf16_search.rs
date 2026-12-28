@@ -24,6 +24,65 @@ impl Utf16View<'_> {
         self.search::<true>(needle)
     }
 
+    /// Offset of the first matching code unit. The predicate must be pure.
+    /// SIMD scans can evaluate it more than once or in any order.
+    #[inline]
+    pub fn position(self, predicate: impl Fn(u16) -> bool) -> Option<usize> {
+        self.find_matching::<false>(predicate)
+    }
+
+    /// Yield every position that matches the predicate. As for `position`,
+    /// the predicate must be pure. Keep any later matches in the block
+    /// so the next call can return them without scanning it again.
+    #[inline]
+    pub fn matching_positions(self, predicate: impl Fn(u16) -> bool) -> impl Iterator<Item = usize> {
+        const BYTE_LANES: usize = 64;
+        const WORD_LANES: usize = 32;
+        let mut next = 0;
+        let mut start = 0;
+        let mut pending = 0u64;
+        core::iter::from_fn(move || {
+            if pending == 0 {
+                if next >= self.len() {
+                    return None;
+                }
+                (start, pending) = match self {
+                    Self::Latin1(bytes) => next_matches::<_, BYTE_LANES>(bytes, next, &predicate),
+                    Self::Utf16(units) => next_matches::<_, WORD_LANES>(units, next, &predicate),
+                };
+                if pending == 0 {
+                    next = self.len();
+                    return None;
+                }
+                next = start
+                    + match self {
+                        Self::Latin1(_) => BYTE_LANES,
+                        Self::Utf16(_) => WORD_LANES,
+                    };
+            }
+            let bit = pending.trailing_zeros();
+            pending &= pending - 1;
+            Some(start + bit as usize)
+        })
+    }
+
+    /// Like `position`, starting from the end of the string.
+    #[inline]
+    pub fn rposition(self, predicate: impl Fn(u16) -> bool) -> Option<usize> {
+        self.find_matching::<true>(predicate)
+    }
+
+    #[inline]
+    fn find_matching<const REVERSE: bool>(self, predicate: impl Fn(u16) -> bool) -> Option<usize> {
+        match self {
+            Self::Latin1(bytes) if bytes.len() >= 64 => {
+                find_match::<_, REVERSE, 64>(bytes, bytes, |a, _| predicate(u16::from(a)))
+            }
+            Self::Latin1(bytes) => find_match::<_, REVERSE, 16>(bytes, bytes, |a, _| predicate(u16::from(a))),
+            Self::Utf16(units) => find_match::<_, REVERSE, 32>(units, units, |a, _| predicate(a)),
+        }
+    }
+
     #[inline]
     pub fn find_code_unit(self, unit: u16) -> Option<usize> {
         self.search_unit::<false>(unit)
@@ -296,6 +355,47 @@ fn find_match<T: Copy, const REVERSE: bool, const LANES: usize>(
     }
 }
 
+// Keep the block scan out of the loop that consumes the individual bits.
+#[inline(never)]
+fn next_matches<T: Copy + Into<u16>, const N: usize>(
+    units: &[T],
+    offset: usize,
+    predicate: &impl Fn(u16) -> bool,
+) -> (usize, u64) {
+    #[inline(always)]
+    fn mask<T: Copy + Into<u16>, const N: usize>(units: &[T; N], predicate: &impl Fn(u16) -> bool) -> u64 {
+        let mut matches = [0u8; N];
+        for (slot, &unit) in matches.iter_mut().zip(units) {
+            *slot = 0u8.wrapping_sub(u8::from(predicate(unit.into())));
+        }
+        matching_lanes(&matches)
+    }
+
+    if units.len() < N {
+        // Use an actual input unit as padding. The predicate need only
+        // accept values that occur in the string.
+        let mut padded = [units[0]; N];
+        padded[..units.len()].copy_from_slice(units);
+        return (0, mask(&padded, predicate) & ((1u64 << units.len()) - 1));
+    }
+
+    let mut start = offset;
+    for block in units[offset..].as_chunks::<N>().0 {
+        let bits = mask(block, predicate);
+        if bits != 0 {
+            return (start, bits);
+        }
+        start += N;
+    }
+    if start != units.len() {
+        // Ignore the lanes already visited in the preceding block.
+        let tail = units.len() - N;
+        let bits = mask(units.last_chunk::<N>().unwrap(), predicate);
+        return (tail, bits & (u64::MAX << (start - tail)));
+    }
+    (start, 0)
+}
+
 #[cfg(not(target_arch = "x86_64"))]
 #[inline(always)]
 fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
@@ -345,6 +445,47 @@ fn matching_lanes<const N: usize>(matches: &[u8; N]) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn predicate_search_returns_the_matching_lane_in_either_direction() {
+        for length in 0..=133 {
+            let mut bytes = vec![0x20; length];
+            let mut wide = vec![0x3000; length];
+            for index in 0..length {
+                bytes[index] = 0xff;
+                wide[index] = 0xd800;
+                for view in [Utf16View::Latin1(&bytes), Utf16View::Utf16(&wide)] {
+                    let matches = |unit| unit == 0xff || unit == 0xd800;
+                    assert_eq!(view.position(matches), Some(index));
+                    assert_eq!(view.rposition(matches), Some(index));
+                }
+                bytes[index] = 0x20;
+                wide[index] = 0x3000;
+            }
+            for view in [Utf16View::Latin1(&bytes), Utf16View::Utf16(&wide)] {
+                assert_eq!(view.position(|unit| unit == 0), None);
+                assert_eq!(view.rposition(|unit| unit == 0), None);
+            }
+        }
+    }
+
+    #[test]
+    fn matching_positions_visits_each_match_once() {
+        let bytes: Vec<_> = (0..=200).map(|i| (i * 13 + 19) as u8).collect();
+        let wide: Vec<_> = bytes.iter().map(|&byte| 0xd800 | u16::from(byte)).collect();
+        for length in 0..=197 {
+            for view in [
+                Utf16View::Latin1(&bytes[3..][..length]),
+                Utf16View::Utf16(&wide[3..][..length]),
+            ] {
+                for mask in [0, 1, 3, 0x1f, 0x3f, 0x7f, 0xffff] {
+                    let matches = |unit: u16| unit & mask == mask;
+                    let expected = (0..length).filter(|&i| matches(view.unit(i)));
+                    assert!(view.matching_positions(matches).eq(expected));
+                }
+            }
+        }
+    }
 
     fn check_search(haystack: &[u8], needle: &[u8]) {
         let wide: Vec<_> = haystack.iter().copied().map(u16::from).collect();
