@@ -233,10 +233,30 @@ fn trim_c0_control_or_space_code_units<T: Copy + Into<u32>>(units: &[T]) -> &[T]
     &units[start..end]
 }
 
+/// A short, initialized scratch buffer can be checked in complete SIMD
+/// blocks, including the ASCII padding after the last byte written.
+#[inline]
+pub(super) fn scratch_str(bytes: &[u8], written: usize) -> &str {
+    let end = written.next_multiple_of(64).min(bytes.len());
+    &simdutf8::basic::from_utf8(&bytes[..end]).expect("valid UTF-8 output")[..written]
+}
+
+/// Borrow a UTF-8 buffer, including the ASCII case. Validate even an ASCII
+/// input since callers can construct Utf16StringUnits::Ascii from arbitrary bytes.
+#[inline]
+pub(super) fn validated_str(bytes: &[u8]) -> &str {
+    if bytes.len() < 64 {
+        str::from_utf8(bytes).expect("valid UTF-8 output")
+    } else {
+        simdutf8::basic::from_utf8(bytes).expect("valid UTF-8 output")
+    }
+}
+
 impl<'a> From<ak::Utf16StringUnits<'a>> for UrlInput<'a> {
+    #[inline]
     fn from(units: ak::Utf16StringUnits<'a>) -> Self {
         match units {
-            ak::Utf16StringUnits::Ascii(bytes) => Self::Utf8(core::str::from_utf8(bytes).expect("ASCII is UTF-8")),
+            ak::Utf16StringUnits::Ascii(bytes) => Self::Utf8(validated_str(bytes)),
             ak::Utf16StringUnits::Latin1(bytes) => Self::Latin1(bytes),
             ak::Utf16StringUnits::Utf16(units) => Self::Utf16(units),
         }

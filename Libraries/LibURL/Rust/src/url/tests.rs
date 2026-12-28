@@ -114,3 +114,22 @@ fn encode_utf8_at_block_boundaries() {
         );
     }
 }
+
+#[test]
+fn serialize_native_form_fields() {
+    use ak::Utf16StringUnits::{Ascii, Latin1, Utf16};
+    for n in [0, 1, 16, 128, 169, 170, 171, 508, 509, 510, 511, 512, 513, 1024] {
+        let name = "n".repeat(n);
+        let pairs = [
+            (Ascii(name.as_bytes()), Latin1(b"\xe9 +%")),
+            (Utf16(&[0xD83D, 0xDE80]), Utf16(&[0xD800, 0x26, 0xDC00])),
+            (Ascii(b""), Ascii(b"")),
+        ];
+        form_urlencoded::serialize_utf16_with(pairs, |encoded| {
+            assert_eq!(
+                encoded,
+                format!("{name}=%C3%A9+%2B%25&%F0%9F%9A%80=%EF%BF%BD%26%EF%BF%BD&=")
+            );
+        });
+    }
+}
