@@ -456,3 +456,53 @@ fn rewritten_serializations_own_their_bytes() {
         assert_eq!(url.components(), parse(expected).components());
     }
 }
+
+#[test]
+fn relative_references_inherit_the_right_prefix() {
+    for (base, input, expected) in [
+        ("https://u:p@h:99/a/b/c?q#f", ".././../d?#g", "https://u:p@h:99/d?#g"),
+        ("https://h/a/b/c?q#f", "..%2f/../%2E./d", "https://h/a/d"),
+        ("https://h/a//c?q#f", "../", "https://h/a/"),
+        ("https://h/a/b/c?q#f", "https:?Q#", "https://h/a/b/c?Q#"),
+        (
+            "https://h/a/b/c?q#f",
+            " \t#new fragment",
+            "https://h/a/b/c?q#new%20fragment",
+        ),
+        ("file:///c:/a/b", "/d", "file:///c:/d"),
+        ("file:///c:/a/b", "/D|/d", "file:///D:/d"),
+        ("file:///c:/a/b", "../../../d", "file:///c:/d"),
+        ("custom:/.//x", "z", "custom:/.//z"),
+        ("custom:/.//x", "/z", "custom:/z"),
+        ("custom:p?x#f", "#", "custom:p?x#"),
+    ] {
+        let base = parse(base);
+        let url = basic_parse(input, BasicParseOptions::new().base_url(&base)).unwrap();
+        assert_eq!(url.as_str(), expected, "base {base:?} reference {input}");
+        assert_eq!(url.components(), parse(expected).components());
+    }
+    let base = parse("opaque:value");
+    for reference in ["", "?", "/path", "../x"] {
+        assert!(basic_parse(reference, BasicParseOptions::new().base_url(&base)).is_none());
+    }
+}
+
+#[test]
+fn credentials_and_network_references() {
+    let base = parse("https://a:b@old:82/a?b#c");
+    for (input, expected) in [
+        ("//u@v:p@host/a", "https://u%40v:p@host/a"),
+        ("//u @v:@host", "https://u%20%40v@host/"),
+        ("//:p:q@127.1:00443", "https://:p%3Aq@127.0.0.1/"),
+        ("//\tu\n:\rp@host\\..\\x", "https://u:p@host/x"),
+        ("/\\//host/../../x", "https://host/x"),
+        ("//0.0.0.0\r/../", "https://0.0.0.0/"),
+        ("wss://\t@z/new", "wss://z/new"),
+        ("file://d:/..", "file:///d:/"),
+        ("custom://É/a\\b", "custom://%C3%89/a\\b"),
+    ] {
+        let parsed = basic_parse(input, BasicParseOptions::new().base_url(&base)).unwrap();
+        assert_eq!(parsed.as_str(), expected, "{input:?}");
+        assert_eq!(parsed.components(), parse(expected).components());
+    }
+}
