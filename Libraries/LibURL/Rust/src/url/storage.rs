@@ -21,6 +21,16 @@ enum Storage {
 }
 
 impl UrlStorage {
+    pub fn can_parse(input: Utf16String, options: BasicParseOptions<'_>) -> bool {
+        if !cfg!(feature = "debug-validation-errors")
+            && options.encoding.is_none()
+            && let Some(valid) = super::parser::can_parse_prefix(input.as_units(), options.base_url.as_ref())
+        {
+            return valid;
+        }
+        Self::parse(input, options).is_some()
+    }
+
     pub fn parse(input: Utf16String, options: BasicParseOptions<'_>) -> Option<Self> {
         let units = input.as_units();
         if let Utf16StringUnits::Ascii(bytes) = units {

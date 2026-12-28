@@ -27,6 +27,7 @@ use crate::textcodec::get_output_encoding;
 use authority::file_url;
 use preprocess::InputBuffer;
 pub(super) use setters::basic_parse_with_state_override;
+pub(super) use special::can_parse_prefix;
 use special::special_scheme;
 
 #[cfg(feature = "debug-validation-errors")]

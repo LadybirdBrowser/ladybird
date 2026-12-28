@@ -13,8 +13,7 @@ use super::authority::{authority_components, port_length, split_credentials, spl
 use super::{InputBuffer, Parser};
 use crate::url::host::{ends_in_a_number_checker, ipv4_serialization};
 use crate::url::scan::{self, HOST, LOWERCASE_HOST};
-use crate::url::{HostKind, ParsedUrl, SchemeType, State, UrlComponents};
-use crate::url::{URL_OFFSET_NONE, UrlRef};
+use crate::url::{HostKind, ParsedUrl, SchemeType, State, URL_OFFSET_NONE, UrlComponents, UrlInput, UrlRef};
 
 enum SpecialUrl {
     Canonical(UrlComponents),
@@ -44,6 +43,71 @@ pub(super) fn special_scheme(bytes: &[u8]) -> Option<(usize, SchemeType)> {
 #[inline]
 pub(super) fn missing_host(prefix: &[u8]) -> bool {
     special_scheme(prefix).is_some_and(|(start, _)| matches!(prefix.get(start), Some(b'?' | b'#')))
+}
+
+// Parsing a path, query or fragment cannot fail once the authority
+// and output size are known. Check that prefix only for URL.canParse.
+// Leave uncertain cases to the same parser that constructs URL records.
+pub(in crate::url) fn can_parse_prefix(input: ak::Utf16StringUnits<'_>, base: Option<&UrlRef<'_>>) -> Option<bool> {
+    // At most nine bytes per percent-encoded UTF-16 code unit, plus
+    // a slash and the optional "/." disambiguation marker.
+    let available = (URL_OFFSET_NONE as usize).saturating_sub(base.map_or(0, |base| base.as_str().len()));
+    if available < 3 || input.len() > (available - 3) / 9 {
+        return None;
+    }
+    match input {
+        ak::Utf16StringUnits::Ascii(bytes) | ak::Utf16StringUnits::Latin1(bytes) => can_parse_bytes(bytes, true, base),
+        ak::Utf16StringUnits::Utf16(units) => {
+            // Only ASCII bytes affect the prefix checks. Narrow a bounded
+            // prefix, keeping all other characters outside the ASCII range.
+            let mut prefix = [0; 64];
+            for (dst, src) in prefix.iter_mut().zip(units) {
+                *dst = (*src).min(255) as u8;
+            }
+            can_parse_bytes(
+                &prefix[..units.len().min(prefix.len())],
+                units.len() <= prefix.len(),
+                base,
+            )
+        }
+    }
+}
+
+#[inline]
+fn can_parse_bytes(input: &[u8], complete: bool, base: Option<&UrlRef<'_>>) -> Option<bool> {
+    if let Some((start, _)) = special_scheme(input) {
+        let authority = &input[start..];
+        if (complete && authority.is_empty()) || matches!(authority.first(), Some(b'?' | b'#')) {
+            return Some(false);
+        }
+        let length = HOST.find_short(authority);
+        if length == 0 || ends_in_a_number_checker(&authority[..length]) {
+            return None;
+        }
+        let mut suffix = &authority[length..];
+        if let Some(port) = suffix.strip_prefix(b":") {
+            let (n, _) = super::parse_port(UrlInput::Latin1(port))?;
+            suffix = &port[n..];
+        }
+        if (complete && suffix.is_empty()) || matches!(suffix.first(), Some(b'/' | b'\\' | b'?' | b'#')) {
+            return Some(true);
+        }
+        return None;
+    }
+    // An ordinary relative reference inherits a validated authority.
+    match input.first() {
+        Some(0..=32) => return None,
+        Some(b'#') => return Some(base.is_some()),
+        Some(b'/' | b'\\') if matches!(input.get(1), Some(b'/' | b'\\' | b'\r' | b'\n' | b'\t')) => return None,
+        Some(c) if c.is_ascii_alphabetic() => {
+            let end = scan::SCHEME_END.find_short(input);
+            if (!complete && end == input.len()) || matches!(input.get(end), Some(b':' | b'\r' | b'\n' | b'\t')) {
+                return None;
+            }
+        }
+        _ => (),
+    }
+    Some(base.is_some_and(|base| !base.has_opaque_path()))
 }
 
 impl Parser {
