@@ -12,7 +12,7 @@ use core::ffi::c_void;
 use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, PrimitiveString, RecordedCell, Trace, Value, Vm, max_js_string_length};
 use liburl_rust::origin::Origin;
-use liburl_rust::url::{ExcludeFragment, State, UrlPart};
+use liburl_rust::url::{ExcludeFragment, State, UrlInput, UrlPart};
 use liburl_rust::{BasicParseOptions, Url, basic_parse, basic_parse_with_state_override};
 
 use super::url_search_params::{URLSearchParams, parse_search};
@@ -243,13 +243,7 @@ impl URL {
     pub(crate) fn set_protocol(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         // The protocol setter steps are to basic URL parse the given value, followed by U+003A (:), with this's URL as
         // url and scheme start state as state override.
-        let value_with_colon = format!("{}:", value.to_utf8());
-        basic_parse_with_state_override(
-            value_with_colon.as_str(),
-            &mut self.url.borrow_mut(),
-            State::SchemeStart,
-            None,
-        );
+        self.url.borrow_mut().set_protocol(value.units());
         Ok(())
     }
 
@@ -398,10 +392,8 @@ impl URL {
         }
 
         // 2. Empty this's URL's path.
-        url.set_path(core::iter::empty());
-
         // 3. Basic URL parse the given value with this's URL as url and path start state as state override.
-        basic_parse_with_state_override(value.units(), &mut url, State::PathStart, None);
+        url.parse_and_set_path(value.units());
         Ok(())
     }
 
@@ -432,13 +424,11 @@ impl URL {
         }
 
         // 3. Let input be the given value with a single leading U+003F (?) removed, if any.
-        let input = value.strip_ascii_prefix(b'?').unwrap_or(value);
+        let input = UrlInput::from(value.units()).without_leading_ascii(b'?');
 
         // 4. Set url's query to the empty string.
-        url.set_query(Some(""));
-
         // 5. Basic URL parse input with url as url and query state as state override.
-        basic_parse_with_state_override(input.units(), &mut url, State::Query, None);
+        url.parse_and_set_query(input, None);
 
         // 6. Set this's query object's list to the result of parsing url's query.
         if let Some(query_object) = self.query.get() {
@@ -478,13 +468,11 @@ impl URL {
         }
 
         // 2. Let input be the given value with a single leading U+0023 (#) removed, if any.
-        let input = value.strip_ascii_prefix(b'#').unwrap_or(value);
+        let input = UrlInput::from(value.units()).without_leading_ascii(b'#');
 
         // 3. Set this's URL's fragment to the empty string.
-        url.set_fragment(Some(""));
-
         // 4. Basic URL parse input with this's URL as url and fragment state as state override.
-        basic_parse_with_state_override(input.units(), &mut url, State::Fragment, None);
+        url.parse_and_set_fragment(input);
         Ok(())
     }
 }
