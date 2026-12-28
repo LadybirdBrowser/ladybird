@@ -6,11 +6,34 @@
 
 //! Basic URL parser with a state override. These calls edit an existing URL.
 
-use encoding_rs::Encoding;
+use encoding_rs::{Encoding, UTF_8};
 
 use super::{Parser, exceeds_maximum_length, output_encoding, report_validation_error};
 use crate::url::host::parse_host_into;
-use crate::url::{HostKind, SchemeType, State, Url, UrlInput, is_special_scheme};
+use crate::url::{HostKind, SchemeType, State, Url, UrlInput, is_special_scheme, scan};
+
+#[cfg(feature = "debug-validation-errors")]
+use super::validate_url_units;
+use crate::url::percent_encoding::PercentEncodeSet;
+
+impl<Slot> Url<String, Slot> {
+    /// Clear the path and run the basic URL parser with a path start override.
+    pub fn parse_and_set_path<'a>(&mut self, input: impl Into<UrlInput<'a>>) {
+        if !self.has_opaque_path() {
+            parse_component::<true, _>(input.into(), self, State::PathStart, None);
+        }
+    }
+
+    /// Set a non-null query from unencoded input, excluding the leading '?'.
+    pub fn parse_and_set_query<'a>(&mut self, input: impl Into<UrlInput<'a>>, encoding: Option<&str>) {
+        parse_component::<true, _>(input.into(), self, State::Query, encoding);
+    }
+
+    /// Set a non-null fragment from unencoded input, excluding the leading '#'.
+    pub fn parse_and_set_fragment<'a>(&mut self, input: impl Into<UrlInput<'a>>) {
+        parse_component::<true, _>(input.into(), self, State::Fragment, None);
+    }
+}
 
 pub(in crate::url) fn basic_parse_with_state_override<Slot>(
     input: UrlInput<'_>,
@@ -18,7 +41,136 @@ pub(in crate::url) fn basic_parse_with_state_override<Slot>(
     state_override: State,
     encoding: Option<&str>,
 ) -> bool {
+    parse_component::<false, _>(input, url, state_override, encoding)
+}
+
+#[inline]
+fn parse_component<const REPLACE: bool, Slot>(
+    input: UrlInput<'_>,
+    url: &mut Url<String, Slot>,
+    state_override: State,
+    encoding: Option<&str>,
+) -> bool {
+    // When the operation starts by emptying the component we can replace
+    // it in one move. Otherwise the state override appends to it.
+    if let UrlInput::Utf8(text) = input
+        && text.len()
+            < (u32::MAX as usize)
+                .saturating_sub(url.serialization.len())
+                .saturating_sub(3)
+    {
+        let bytes = text.as_bytes();
+        let appended = match state_override {
+            State::PathStart
+                if url.scheme_type() != SchemeType::File
+                    && scan::scan_path(bytes, 0, url.is_special()) == bytes.len() =>
+            {
+                url.write_path_text(text, REPLACE);
+                true
+            }
+            State::Query if scan::QUERY.find(bytes) == bytes.len() => {
+                if REPLACE {
+                    url.set_query(Some(text));
+                } else {
+                    url.append_query_text(text);
+                }
+                true
+            }
+            State::Fragment if scan::FRAGMENT.find(bytes) == bytes.len() => {
+                if REPLACE {
+                    url.set_fragment(Some(text));
+                } else {
+                    if url.components.fragment_start == u32::MAX {
+                        url.serialization.reserve(1 + text.len());
+                        url.set_fragment_to_empty();
+                    }
+                    url.serialization.push_str(text);
+                }
+                true
+            }
+            _ => false,
+        };
+        if appended {
+            #[cfg(feature = "debug-validation-errors")]
+            validate_url_units(input, state_override, 0);
+            #[cfg(debug_assertions)]
+            url.as_url_ref().verify_invariants();
+            return true;
+        }
+    }
+    if !cfg!(feature = "debug-validation-errors")
+        && (state_override == State::Fragment
+            || (state_override == State::Query && output_encoding(encoding) == UTF_8)
+            || (state_override == State::PathStart
+                && !matches!(input, UrlInput::Utf8(_))
+                && url.scheme_type() != SchemeType::File))
+        && input.len() < (u32::MAX as usize).saturating_sub(url.serialization.len()) / 9
+    {
+        encode_override(input, url, state_override, REPLACE);
+        return true;
+    }
+    if !REPLACE
+        && url.serialization.len() < u32::MAX as usize - 8
+        && state_override == State::Port
+        && !input.contains_tab_or_newline()
+    {
+        return parse_and_set_port(url, input);
+    }
+    if REPLACE {
+        match state_override {
+            State::PathStart => url.set_path([]),
+            State::Query => url.set_query(Some("")),
+            State::Fragment => url.set_fragment(Some("")),
+            _ => unreachable!(),
+        }
+    }
     override_slow(input, url, state_override, encoding)
+}
+
+// No byte can change state inside a query or fragment setter. Discard
+// tabs and newlines in the same pass that transcodes and escapes the input.
+fn encode_override<Slot>(input: UrlInput<'_>, url: &mut Url<String, Slot>, state: State, replace: bool) {
+    use crate::url::percent_encoding::PercentEncoder;
+    use PercentEncodeSet::{Fragment, Path, Query, SpecialQuery};
+    const fn table(set: PercentEncodeSet) -> [[u8; 4]; 256] {
+        let mut table = set.short_table();
+        table[b'\t' as usize] = [0; 4];
+        table[b'\n' as usize] = [0; 4];
+        table[b'\r' as usize] = [0; 4];
+        table
+    }
+    let mut buffer = if state == State::Fragment {
+        PercentEncoder::<259>::new(Fragment, &const { table(Fragment) })
+    } else if state == State::PathStart {
+        PercentEncoder::new(Path, &const { table(Path) })
+    } else if url.is_special() {
+        PercentEncoder::new(SpecialQuery, &const { table(SpecialQuery) })
+    } else {
+        PercentEncoder::new(Query, &const { table(Query) })
+    };
+    buffer.field(input);
+    buffer.finish_with(|text| {
+        if state == State::PathStart {
+            if scan::scan_path(text.as_bytes(), 0, url.is_special()) == text.len() {
+                url.write_path_text(&text, replace);
+            } else {
+                if replace {
+                    url.set_path([]);
+                }
+                override_slow(UrlInput::Utf8(&text), url, state, None);
+            }
+        } else if state == State::Query {
+            if replace {
+                url.set_query(Some(&text));
+            } else {
+                url.append_query_text(&text);
+            }
+        } else if replace || url.components.fragment_start == u32::MAX {
+            url.set_fragment(Some(&text));
+        } else {
+            url.serialization.push_str(&text);
+        }
+    });
 }
 
 #[inline(never)]

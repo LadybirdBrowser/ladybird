@@ -780,6 +780,28 @@ impl<Slot> Url<String, Slot> {
         }
     }
 
+    #[inline]
+    pub(super) fn write_path_text(&mut self, text: &str, replace: bool) {
+        let slash =
+            !text.starts_with('/') && (self.is_special() || !text.is_empty() || self.host_kind() == HostKind::Null);
+        let end = self.path_end();
+        let start = if replace { self.components.path_start } else { end };
+        self.replace_delimited(start..end, Offset::QueryStart, if slash { "/" } else { "" }, text, "");
+        if self.host_kind() == HostKind::Null {
+            self.update_empty_first_segment_marker();
+        }
+    }
+
+    pub(super) fn append_query_text(&mut self, text: &str) {
+        if self.components.query_start().is_none() {
+            self.set_query(Some(text));
+        } else if let Some(end) = self.components.fragment_start() {
+            self.replace_range(end..end, text, Offset::FragmentStart);
+        } else {
+            self.serialization.push_str(text);
+        }
+    }
+
     // Only the components after the one being parsed must be saved. If both
     // are present they already occupy one contiguous range.
     pub(super) fn detach_tail(&mut self, include_query: bool) -> Option<DetachedTail> {

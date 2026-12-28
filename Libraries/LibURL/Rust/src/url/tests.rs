@@ -211,3 +211,19 @@ fn state_overrides_append_to_existing_components() {
     assert!(basic_parse_with_state_override("g h", &mut url, State::Fragment, None));
     assert_eq!(url.as_str(), "https://example.org/a/d%3F%23?be%23f#cg%20h");
 }
+
+#[test]
+fn replacing_a_component_preserves_the_following_components() {
+    let mut url = parse("https://user@example.org/a?b#c");
+    url.parse_and_set_path("x/../y?#");
+    assert_eq!(url.as_str(), "https://user@example.org/y%3F%23?b#c");
+    url.parse_and_set_query("q\t=#é", None);
+    assert_eq!(url.as_str(), "https://user@example.org/y%3F%23?q=%23%C3%A9#c");
+    url.parse_and_set_fragment(" part\n#2 ");
+    assert_eq!(
+        url.as_str(),
+        "https://user@example.org/y%3F%23?q=%23%C3%A9#%20part#2%20"
+    );
+    assert!(url.set_protocol("http"));
+    assert_eq!(url.scheme(), "http");
+}
