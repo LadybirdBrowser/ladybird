@@ -37,6 +37,7 @@ pub mod tearable_atomic;
 pub mod thread_qos;
 pub mod time;
 pub mod unicode_utils;
+mod utf16_search;
 mod utf16_view;
 pub mod waiter_list;
 #[cfg(all(windows, target_arch = "x86_64"))]
