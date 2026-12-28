@@ -512,7 +512,7 @@ private:
     void forget_view_of(Tab&);
     QToolButton* m_new_tab_button { nullptr };
     QToolButton* m_all_tabs_button { nullptr };
-    bool m_show_all_tabs_button { true };
+    bool m_show_all_tabs_button { false };
     ChromeHeaderButton* m_bookmarks_menu_button { nullptr };
     QMenu* m_bookmarks_menu { nullptr };
     AllTabsPopover* m_all_tabs_popover { nullptr };
