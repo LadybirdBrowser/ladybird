@@ -19,12 +19,19 @@ test("finds short string keys however they are stored", () => {
 test("Latin-1 and UTF-16 keys keep their identity across width and length boundaries", () => {
     for (const key of ["é\0øÿÜÀß", "é\0øÿÜÀßÿ", "中b", "😃a", "\ud83d", "\ude03", "\u0100\0", "\0\u0100"]) {
         const source = "large string with a wide character 😀" + key + "!";
-        const map = new Map([[key, 1]]);
         const slice = source.slice(-key.length - 1, -1);
-        expect(map.get(slice)).toBe(1);
-        map.set(slice, 2);
-        expect(map.size).toBe(1);
-        expect(map.get(String.fromCharCode(...key.split("").map(c => c.charCodeAt(0))))).toBe(2);
+        const rebuilt = String.fromCharCode(...key.split("").map(c => c.charCodeAt(0)));
+
+        // The ninth insertion builds the hash index. Exercise both lookup paths.
+        for (const initialSize of [0, 8]) {
+            const map = new Map();
+            for (let i = 0; i < initialSize; ++i) map.set(i, i);
+            map.set(key, 1);
+            expect(map.get(slice)).toBe(1);
+            map.set(slice, 2);
+            expect(map.size).toBe(initialSize + 1);
+            expect(map.get(rebuilt)).toBe(2);
+        }
         expect({ [key]: 3 }[slice]).toBe(3);
     }
 });
