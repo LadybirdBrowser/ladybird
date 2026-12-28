@@ -545,7 +545,7 @@ TEST_CASE(extension_new_tab_page_at_startup_in_new_windows_and_on_home)
     EXPECT(QTest::qWaitFor([&] { return private_window.view().url() == URL::about_newtab(); }));
 }
 
-TEST_CASE(floating_sidebar_buttons_keep_the_header_background)
+TEST_CASE(vertical_tabs_share_the_toolbar_background)
 {
     if (SystemAppearance::prefers_reduced_motion())
         return;
@@ -581,6 +581,10 @@ TEST_CASE(floating_sidebar_buttons_keep_the_header_background)
                     EXPECT_EQ(buttons.pixel(12, y), header.pixel(12, y));
             }
             animation->setCurrentTime(animation->duration());
+            auto sidebar = background(*column);
+            auto toolbar_color = Theme::chrome(tabs).toolbar;
+            for (int y = 0; y < sidebar.height(); ++y)
+                EXPECT_EQ(sidebar.pixelColor(12, y), toolbar_color);
         }
     }
 }

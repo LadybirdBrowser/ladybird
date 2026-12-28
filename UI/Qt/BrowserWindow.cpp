@@ -2983,7 +2983,7 @@ QColor BrowserWindow::window_background() const
 {
     auto palette = Theme::chrome_palette(*this);
     if (m_sidebar_layout.has_value() && m_sidebar_layout->vertical_tabs_enabled)
-        return ChromeStyle::chrome_sidebar_background(palette);
+        return ChromeStyle::chrome_background(palette);
     return ChromeStyle::chrome_tab_strip_background(palette);
 }
 

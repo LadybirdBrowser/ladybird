@@ -68,7 +68,6 @@ enum class WindowActivity : u8 {
 WindowActivity window_activity(QWidget const&);
 
 QColor chrome_tab_strip_background(QPalette const&);
-QColor chrome_sidebar_background(QPalette const&);
 QColor chrome_background(QPalette const&);
 QColor chrome_surface(QPalette const&);
 QColor chrome_surface_recessed(QPalette const&);
