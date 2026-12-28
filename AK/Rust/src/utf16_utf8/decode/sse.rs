@@ -29,36 +29,59 @@ fn partial(bytes: &[u8]) -> __m128i {
     }
 }
 
+// For an isolated non-ASCII sequence, widen the preceding run and
+// decode just one code point. At most four of the first sixteen
+// bytes are non-ASCII, so the first eight units fit even for exact
+// output buffers. Overlap the two stores for prefixes of 9..15 bytes.
+#[target_feature(enable = "ssse3,sse4.1,popcnt")]
+fn decode_isolated_sequence(
+    bytes: __m128i,
+    mask: i32,
+    input: &[u8],
+    output: &mut [MaybeUninit<u16>],
+) -> Option<(usize, usize)> {
+    let ascii = mask.trailing_zeros() as usize;
+    // Keep using the vector decoder if there are high bytes beyond
+    // this character's maximum width or another one follows closely.
+    if mask >> ascii > 0xf || (input.len() >= 24 && !input[ascii + 4..ascii + 8].is_ascii()) {
+        return None;
+    }
+    let dest = output.first_chunk_mut::<8>()?;
+    // SAFETY: Both source and destination have eight lanes.
+    unsafe { _mm_storeu_si128(dest.as_mut_ptr().cast(), _mm_cvtepu8_epi16(bytes)) };
+    if ascii > 8 {
+        let last = input[..ascii].last_chunk::<8>()?;
+        let dest = output[..ascii].last_chunk_mut::<8>()?;
+        // SAFETY: Load eight ASCII bytes and widen them into eight units.
+        unsafe {
+            let bytes = _mm_loadl_epi64(last.as_ptr().cast());
+            _mm_storeu_si128(dest.as_mut_ptr().cast(), _mm_cvtepu8_epi16(bytes));
+        }
+    }
+    let (width, units) = super::checked::decode_one(&input[ascii..], &mut output[ascii..])?;
+    Some((ascii + width, ascii + units))
+}
+
+#[target_feature(enable = "ssse3,sse4.1,popcnt")]
+fn widen_ascii_prefix(input: &[u8], output: &mut [MaybeUninit<u16>]) -> usize {
+    if input.len() < 64 {
+        return 0;
+    }
+    if is_x86_feature_detected!("avx2") {
+        // SAFETY: AVX2 is available and the input has at least 64 bytes.
+        unsafe { avx2::widen_ascii(input, output) }
+    } else {
+        widen_ascii(input, output)
+    }
+}
+
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
 pub(super) fn checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Option<usize> {
     assert!(input.len() <= output.len());
-    let mut prefix = if input.len() >= 64 {
-        if is_x86_feature_detected!("avx2") {
-            // SAFETY: AVX2 is available and the input has at least 64 bytes.
-            unsafe { avx2::widen_ascii(input, output) }
-        } else {
-            widen_ascii(input, output)
-        }
-    } else {
-        0
-    };
-    let mut tail = &input[prefix..];
-    while let Some((block, rest)) = tail.split_first_chunk::<16>() {
-        // SAFETY: The input and destination both include this block.
-        let bytes = unsafe { _mm_loadu_si128(block.as_ptr().cast()) };
-        if _mm_movemask_epi8(bytes) != 0 {
-            break;
-        }
-        let dest = output.as_mut_ptr();
-        unsafe {
-            _mm_storeu_si128(dest.add(prefix).cast(), _mm_cvtepu8_epi16(bytes));
-            _mm_storeu_si128(
-                dest.add(prefix + 8).cast(),
-                _mm_unpackhi_epi8(bytes, _mm_setzero_si128()),
-            );
-        }
-        tail = rest;
-        prefix += 16;
+    let (consumed, prefix) = decode_ascii_runs(input, output);
+    let tail = &input[consumed..];
+    if tail.is_empty() {
+        return Some(prefix);
     }
     if tail.len() < 24 {
         return Some(prefix + super::checked::scalar_checked_utf16(tail, &mut output[prefix..])?);
@@ -67,38 +90,81 @@ pub(super) fn checked_utf16(input: &[u8], output: &mut [MaybeUninit<u16>]) -> Op
         return None;
     }
     // SAFETY: The suffix is valid and there is room for each byte.
-    Some(prefix + unsafe { decode_utf16(tail, &mut output[prefix..]) })
+    Some(prefix + unsafe { decode_tail(tail, &mut output[prefix..]) })
+}
+
+#[target_feature(enable = "ssse3,sse4.1,popcnt")]
+fn widen_block(bytes: __m128i, dest: &mut [MaybeUninit<u16>; 16]) {
+    // SAFETY: Both halves are within the 16-unit destination.
+    unsafe {
+        _mm_storeu_si128(dest.as_mut_ptr().cast(), _mm_cvtepu8_epi16(bytes));
+        _mm_storeu_si128(
+            dest.as_mut_ptr().add(8).cast(),
+            _mm_unpackhi_epi8(bytes, _mm_setzero_si128()),
+        );
+    }
+}
+
+// Long ASCII runs with occasional multibyte characters can be
+// validated and widened in a single pass. Stop on a character
+// boundary before a denser run or a malformed sequence.
+#[target_feature(enable = "ssse3,sse4.1,popcnt")]
+fn decode_ascii_runs(input: &[u8], output: &mut [MaybeUninit<u16>]) -> (usize, usize) {
+    let mut prefix = widen_ascii_prefix(input, output);
+    let mut tail = &input[prefix..];
+    while let Some((block, rest)) = tail.split_first_chunk::<16>() {
+        // SAFETY: The input has at least 16 bytes.
+        let bytes = unsafe { _mm_loadu_si128(block.as_ptr().cast()) };
+        let mask = _mm_movemask_epi8(bytes);
+        if mask != 0 {
+            if mask.count_ones() > 4 {
+                break;
+            }
+            let Some((consumed, units)) = decode_isolated_sequence(bytes, mask, tail, &mut output[prefix..]) else {
+                break;
+            };
+            prefix += units;
+            tail = &tail[consumed..];
+            let ascii = widen_ascii_prefix(tail, &mut output[prefix..]);
+            tail = &tail[ascii..];
+            prefix += ascii;
+            continue;
+        }
+        let dest = output[prefix..].first_chunk_mut::<16>().unwrap();
+        widen_block(bytes, dest);
+        // Widen an overlapping final block when the suffix is ASCII.
+        if !rest.is_empty() && rest.len() < 16 {
+            let last = tail.last_chunk::<16>().unwrap();
+            // SAFETY: The final block contains 16 input bytes.
+            let bytes = unsafe { _mm_loadu_si128(last.as_ptr().cast()) };
+            if _mm_movemask_epi8(bytes) == 0 {
+                let dest = output[prefix + rest.len()..].first_chunk_mut::<16>().unwrap();
+                widen_block(bytes, dest);
+                return (input.len(), prefix + tail.len());
+            }
+        }
+        tail = rest;
+        prefix += 16;
+    }
+    (input.len() - tail.len(), prefix)
 }
 
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
 pub(super) fn validate<const ALLOW_SURROGATES: bool>(input: &[u8]) -> bool {
     let mut previous = _mm_setzero_si128();
     let mut invalid = previous;
-    let mut tail = input;
     if input.len() >= 64 && is_x86_feature_detected!("avx2") {
-        let (blocks, rest) = input.as_chunks::<32>();
-        // SAFETY: AVX2 is available.
-        let Some(last) = (unsafe { avx2::validate::<ALLOW_SURROGATES>(blocks) }) else {
-            return false;
-        };
-        previous = last;
-        tail = rest;
+        // SAFETY: AVX2 is available and the input has at least 64 bytes.
+        return unsafe { avx2::validate::<ALLOW_SURROGATES>(input) };
     }
     let tables = const { super::checked::block::pair_tables(ALLOW_SURROGATES) };
     // SAFETY: Each row of the classifier has exactly 16 entries.
     let table = |i: usize| unsafe { _mm_loadu_si128(tables[i].as_ptr().cast()) };
     let mask = _mm_set1_epi8(15);
     let high = |v| _mm_and_si128(_mm_srli_epi16::<4>(v), mask);
-    while !tail.is_empty() {
-        let bytes = if let Some((block, rest)) = tail.split_first_chunk::<16>() {
-            tail = rest;
-            // SAFETY: The block is 16 bytes long.
-            unsafe { _mm_loadu_si128(block.as_ptr().cast()) }
-        } else {
-            let last = partial(tail);
-            tail = &[];
-            last
-        };
+
+    let pending = |previous| _mm_subs_epu8(previous, _mm_set_epi32(super::checked::block::MAX_COMPLETE, -1, -1, -1));
+    let check = |previous, bytes, invalid| {
         let one = _mm_alignr_epi8::<15>(bytes, previous);
         let two = _mm_alignr_epi8::<14>(bytes, previous);
         let three = _mm_alignr_epi8::<13>(bytes, previous);
@@ -110,10 +176,46 @@ pub(super) fn validate<const ALLOW_SURROGATES: bool>(input: &[u8]) -> bool {
         let from_four = _mm_subs_epu8(three, _mm_set1_epi8(0x70));
         let pair = _mm_and_si128(_mm_or_si128(from_three, from_four), _mm_set1_epi8(-128));
         let errors = _mm_xor_si128(conditions, pair);
-        invalid = _mm_or_si128(invalid, errors);
+
+        _mm_or_si128(invalid, errors)
+    };
+    // One ASCII check covers four vectors. The previous vector
+    // must end on a character boundary before the batch can be skipped.
+    let (batches, mut tail) = input.as_chunks::<64>();
+
+    for batch in batches {
+        if batch.iter().fold(true, |ascii, b| ascii & b.is_ascii()) {
+            invalid = _mm_or_si128(invalid, pending(previous));
+            previous = _mm_setzero_si128();
+            continue;
+        }
+
+        for block in batch.as_chunks::<16>().0 {
+            // SAFETY: Each block contains a full vector.
+            let bytes = unsafe { _mm_loadu_si128(block.as_ptr().cast()) };
+            invalid = check(previous, bytes, invalid);
+            previous = bytes;
+        }
+    }
+    while !tail.is_empty() {
+        let bytes = if let Some((block, rest)) = tail.split_first_chunk::<16>() {
+            tail = rest;
+            // SAFETY: The block is 16 bytes long.
+            unsafe { _mm_loadu_si128(block.as_ptr().cast()) }
+        } else {
+            let last = partial(tail);
+            tail = &[];
+            last
+        };
+        if _mm_movemask_epi8(bytes) == 0 {
+            invalid = _mm_or_si128(invalid, pending(previous));
+        } else {
+            invalid = check(previous, bytes, invalid);
+        }
         previous = bytes;
     }
-    _mm_testz_si128(invalid, invalid) != 0 && super::checked::block::complete::<16>(input)
+    invalid = _mm_or_si128(invalid, pending(previous));
+    _mm_testz_si128(invalid, invalid) != 0
 }
 
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
@@ -453,6 +555,27 @@ fn fixed(text: &[u8], output: &mut [MaybeUninit<u16>]) -> (usize, usize) {
 /// full UTF-16 encoding.
 #[target_feature(enable = "ssse3,sse4.1,popcnt")]
 pub(super) unsafe fn decode_utf16(text: &[u8], output: &mut [MaybeUninit<u16>]) -> usize {
+    // Look past a possible four-byte sequence at the start. Dense
+    // multibyte text benefits from going straight to the full decoder.
+    if text.len() >= 32 && (text[0].is_ascii() || text[4].is_ascii()) {
+        let (consumed, prefix) = decode_ascii_runs(text, output);
+        let tail = &text[consumed..];
+        if tail.is_empty() {
+            return prefix;
+        }
+        let output = &mut output[prefix..];
+        if tail.len() <= 4 {
+            return prefix + super::checked::scalar_checked_utf16(tail, output).unwrap();
+        }
+        // SAFETY: The suffix is valid and the destination has room.
+        return prefix + unsafe { decode_tail(tail, output) };
+    }
+    // SAFETY: The caller guarantees valid input and sufficient capacity.
+    unsafe { decode_tail(text, output) }
+}
+
+#[target_feature(enable = "ssse3,sse4.1,popcnt")]
+unsafe fn decode_tail(text: &[u8], output: &mut [MaybeUninit<u16>]) -> usize {
     let mut tail = text;
     let mut previous = _mm_setzero_si128();
     let mut written = 0;
@@ -470,18 +593,13 @@ pub(super) unsafe fn decode_utf16(text: &[u8], output: &mut [MaybeUninit<u16>]) 
         };
         let sign = _mm_movemask_epi8(bytes);
         if sign == 0 && tail.len() >= 64 {
-            // SAFETY: Dispatch to AVX2 only when supported.
-            let count = if is_x86_feature_detected!("avx2") {
-                unsafe { avx2::widen_ascii(tail, &mut output[written..]) }
-            } else {
-                widen_ascii(tail, &mut output[written..])
-            };
-            if count != 0 {
-                tail = &tail[count..];
-                written += count;
-                previous = bytes;
-                continue;
-            }
+            // An ASCII byte always starts a new character. A long
+            // ASCII run can follow a dense non-ASCII prefix.
+            let (consumed, units) = decode_ascii_runs(tail, &mut output[written..]);
+            tail = &tail[consumed..];
+            written += units;
+            previous = _mm_setzero_si128();
+            continue;
         }
 
         if sign != 0 && tail.len() >= 96 && is_x86_feature_detected!("avx2") {

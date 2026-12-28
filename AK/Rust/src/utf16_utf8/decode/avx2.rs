@@ -4,8 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Process 32 input bytes at a time and hand the remainder to SSE.
-//! On a block boundary, keep the last 16 input bytes for lookbehind.
+//! Process 32 input bytes at a time. Decoding hands the remainder to
+//! SSE with the last 16 input bytes for lookbehind. Validation uses
+//! an overlapping final block and never needs to switch vector widths.
 
 use super::{PACK, UNITS_AND_BMP};
 use core::arch::x86_64::*;
@@ -13,7 +14,8 @@ use core::mem::MaybeUninit;
 
 #[target_feature(enable = "avx2")]
 #[inline]
-pub(super) fn validate<const ALLOW_SURROGATES: bool>(blocks: &[[u8; 32]]) -> Option<__m128i> {
+pub(super) fn validate<const ALLOW_SURROGATES: bool>(input: &[u8]) -> bool {
+    let (blocks, tail) = input.as_chunks::<32>();
     let tables = const { super::checked::block::pair_tables(ALLOW_SURROGATES) };
     // SAFETY: Each row of the classifier has exactly 16 entries.
     let table = |i: usize| _mm256_broadcastsi128_si256(unsafe { _mm_loadu_si128(tables[i].as_ptr().cast()) });
@@ -21,9 +23,14 @@ pub(super) fn validate<const ALLOW_SURROGATES: bool>(blocks: &[[u8; 32]]) -> Opt
     let high = |v| _mm256_and_si256(_mm256_srli_epi16::<4>(v), mask);
     let mut previous = _mm256_setzero_si256();
     let mut invalid = previous;
-    for block in blocks {
-        // SAFETY: The block is 32 bytes long.
-        let bytes = unsafe { _mm256_loadu_si256(block.as_ptr().cast()) };
+
+    let pending = |previous| {
+        _mm256_subs_epu8(
+            previous,
+            _mm256_set_epi32(super::checked::block::MAX_COMPLETE, -1, -1, -1, -1, -1, -1, -1),
+        )
+    };
+    let check = |previous, bytes, invalid| {
         let align = _mm256_permute2x128_si256::<0x21>(previous, bytes);
         let one = _mm256_alignr_epi8::<15>(bytes, align);
         let two = _mm256_alignr_epi8::<14>(bytes, align);
@@ -36,10 +43,52 @@ pub(super) fn validate<const ALLOW_SURROGATES: bool>(blocks: &[[u8; 32]]) -> Opt
         let from_four = _mm256_subs_epu8(three, _mm256_set1_epi8(0x70));
         let pair = _mm256_and_si256(_mm256_or_si256(from_three, from_four), _mm256_set1_epi8(-128));
         let errors = _mm256_xor_si256(conditions, pair);
-        invalid = _mm256_or_si256(invalid, errors);
+
+        _mm256_or_si256(invalid, errors)
+    };
+    // ASCII cannot complete a sequence started in the previous batch.
+    let (batches, blocks) = blocks.as_chunks::<2>();
+
+    for batch in batches {
+        if batch.as_flattened().iter().fold(true, |ascii, b| ascii & b.is_ascii()) {
+            invalid = _mm256_or_si256(invalid, pending(previous));
+            previous = _mm256_setzero_si256();
+            continue;
+        }
+
+        for block in batch {
+            // SAFETY: Each block contains a full vector.
+            let bytes = unsafe { _mm256_loadu_si256(block.as_ptr().cast()) };
+            invalid = check(previous, bytes, invalid);
+            previous = bytes;
+        }
+    }
+    let finish = |previous, bytes, invalid| {
+        if _mm256_movemask_epi8(bytes) == 0 {
+            _mm256_or_si256(invalid, pending(previous))
+        } else {
+            check(previous, bytes, invalid)
+        }
+    };
+    for block in blocks {
+        // SAFETY: The block is 32 bytes long.
+        let bytes = unsafe { _mm256_loadu_si256(block.as_ptr().cast()) };
+        invalid = finish(previous, bytes, invalid);
         previous = bytes;
     }
-    (_mm256_testz_si256(invalid, invalid) != 0).then_some(_mm256_extracti128_si256::<1>(previous))
+    if !tail.is_empty() {
+        let last = input.last_chunk::<64>().unwrap();
+        // SAFETY: Both halves of this window hold 32 bytes. Checking the
+        // overlap again needs only the last three bytes of the first half.
+        unsafe {
+            previous = _mm256_loadu_si256(last.as_ptr().cast());
+            let bytes = _mm256_loadu_si256(last.as_ptr().add(32).cast());
+            invalid = finish(previous, bytes, invalid);
+            previous = bytes;
+        }
+    }
+    invalid = _mm256_or_si256(invalid, pending(previous));
+    _mm256_testz_si256(invalid, invalid) != 0
 }
 
 #[target_feature(enable = "avx2")]
