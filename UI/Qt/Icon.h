@@ -86,8 +86,8 @@ constexpr inline int CHROME_ICON_CANVAS_SIZE = 16;
 constexpr inline int TOOLBAR_ICON_SIZE = 18;
 
 QIcon load_icon_from_uri(StringView);
-// An image that borrows the pixels of the bitmap, or a null image for a bitmap of no format that Qt has.
-QImage image_borrowing_bitmap(Gfx::Bitmap const&);
+// An image with its own copy of the pixels of the bitmap, or a null image for a bitmap of no format that Qt has.
+QImage image_from_bitmap(Gfx::Bitmap const&);
 QPixmap favicon_with_rounded_corners(QPixmap const&);
 QIcon favicon_from_png(ReadonlyBytes, int logical_size);
 QIcon favicon_in_color(QIcon const&, QColor const&);

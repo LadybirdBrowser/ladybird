@@ -117,9 +117,7 @@ QIcon icon_of_extension_action(Hub::ExtensionActionState const& state)
 {
     if (!state.icon.has_value() || !state.icon->is_valid())
         return {};
-    auto const& bitmap = *state.icon->bitmap();
-    // NB: The image only borrows the pixels of the bitmap, so the pixmap copies them.
-    auto image = image_borrowing_bitmap(bitmap);
+    auto image = image_from_bitmap(*state.icon->bitmap());
     if (image.isNull())
         return {};
     return QIcon(QPixmap::fromImage(image));
