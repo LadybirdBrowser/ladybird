@@ -914,6 +914,7 @@ void BrowserWindow::on_devtools_disabled()
 Tab& BrowserWindow::new_tab_from_url(URL::URL const& url, Web::HTML::ActivateTab activate_tab, TabLocation location)
 {
     auto& tab = create_new_tab(activate_tab, location);
+    m_tabs_container->prepare_hidden_tab_for(tab, url);
     tab.navigate(url);
     return tab;
 }
@@ -953,6 +954,7 @@ void BrowserWindow::duplicate_tab(Tab& source_tab, Web::HTML::ActivateTab activa
     }
 
     auto& duplicate = create_new_tab(activate_tab, TabLocation::after_tab(source_tab));
+    m_tabs_container->prepare_hidden_tab_for(duplicate, fallback_url);
     if (!history.has_value() || duplicate.view().restore_session_history_from_snapshot(history.release_value()).is_error())
         duplicate.navigate(fallback_url);
 }
@@ -1035,6 +1037,7 @@ Tab& BrowserWindow::create_restored_tab(RestoredSessionTab const& restored, int 
         set_current_tab(tab);
     m_tabs_container->insert_tab(index, tab, "New Tab");
     initialize_tab(tab);
+    m_tabs_container->prepare_hidden_tab_for(*tab, restored.url);
 
     auto history = session().load_tab_history(restored.tab_id);
     if (!history.has_value() || tab->view().restore_session_history_from_snapshot(history.release_value()).is_error())
