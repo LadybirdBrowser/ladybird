@@ -36,15 +36,11 @@ fn expose_compositor_connection_as_cpp_type(config: &mut cbindgen::Config) {
 fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
     config.export.exclude.extend(
         [
-            "OptionalFloatRect",
             "OptionalColor",
             "OptionalCssPixels",
             "OptionalCssPixelRect",
             "OptionalIntRect",
-            "ClipMode",
             "FfiChromeMetrics",
-            "ReplayClip",
-            "ReplayLayer",
         ]
         .map(String::from),
     );
@@ -53,30 +49,15 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
         ("FloatPoint", "Gfx::FloatPoint"),
         ("IntSize", "Gfx::IntSize"),
         ("RawSharedMemoryHandle", "Core::Handle::NativeType"),
-        ("FloatSize", "Gfx::FloatSize"),
-        ("FloatVector3", "Gfx::FloatVector3"),
         ("IntRect", "Gfx::IntRect"),
         ("FloatRect", "Gfx::FloatRect"),
         ("Color", "Gfx::Color"),
-        ("AffineTransform", "Gfx::AffineTransform"),
-        ("FloatMatrix4x4", "Gfx::FloatMatrix4x4"),
-        ("CornerRadius", "Gfx::CornerRadius"),
-        ("CornerRadii", "Gfx::CornerRadii"),
-        ("GradientInterpolationMethod", "Gfx::GradientInterpolationMethod"),
-        ("WindingRule", "Gfx::WindingRule"),
-        ("CompositingAndBlendingOperator", "Gfx::CompositingAndBlendingOperator"),
-        ("ColorFilterType", "Gfx::ColorFilterType"),
         ("ScalingMode", "Gfx::ScalingMode"),
-        ("InterpolationColorSpace", "Gfx::InterpolationColorSpace"),
-        ("OptionalFloatRect", "Optional<Gfx::FloatRect>"),
         ("OptionalColor", "Optional<Gfx::Color>"),
         ("OptionalCssPixels", "Optional<Web::CSSPixels>"),
         ("OptionalCssPixelRect", "Optional<Web::CSSPixelRect>"),
         ("OptionalIntRect", "Optional<Gfx::IntRect>"),
-        ("ClipMode", "Compositing::ClipMode"),
         ("FfiChromeMetrics", "Web::ChromeMetrics"),
-        ("ReplayClip", "Compositing::ReplayClip"),
-        ("ReplayLayer", "Compositing::ReplayLayer"),
     ] {
         config.export.rename.insert(rust_name.to_string(), cpp_name.to_string());
     }
@@ -110,13 +91,8 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
 fn expose_compositing_types_as_cpp_types(config: &mut cbindgen::Config) {
     for name in [
         "NodeSlotId",
-        "FfiFilterFunction",
-        "FfiFilterFunctionKind",
         "FfiVisualContextTreeInputs",
         "FfiVisualAnimationTargetKind",
-        "FfiVisualAnimationTransformOperationKind",
-        "FfiCompositorAnimationPublishOutcome",
-        "FfiDisplayListReplayCallbacks",
         "FfiEasingDescriptor",
         "FfiEasingKind",
         "FfiLinearEasingPoint",
@@ -1925,16 +1901,10 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     }
     // The timing the host publishes of an effect it samples, an effect it samples, and the source of a scroll timeline
     // the host is asked about, which no function here takes.
-    animations_config.export.include.extend(
-        [
-            "EffectTimingSnapshot",
-            "FfiTargetFacts",
-            "FfiScrollTimelineSource",
-            "FfiDocumentClock",
-            "FfiScrollTimelineBoxes",
-        ]
-        .map(String::from),
-    );
+    animations_config
+        .export
+        .include
+        .extend(["EffectTimingSnapshot", "FfiTargetFacts", "FfiDocumentClock"].map(String::from));
     let animation_timing_dir = manifest_dir.join("../../LibCompositing/Rust/src/animation_timing");
     rerun_if_changed_recursively(&animation_timing_dir);
     generate_ffi_header(

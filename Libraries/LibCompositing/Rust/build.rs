@@ -17,21 +17,7 @@ mod webgl_wire;
 #[path = "generate/webgl_wire_model.rs"]
 mod webgl_wire_model;
 
-fn expose_css_pixel_types_as_web_types(config: &mut cbindgen::Config) {
-    for (rust_name, cpp_name) in [
-        ("CssPixels", "Web::CSSPixels"),
-        ("FfiCssPixelPoint", "Web::CSSPixelPoint"),
-        ("FfiCssPixelSize", "Web::CSSPixelSize"),
-        ("FfiCssPixelRect", "Web::CSSPixelRect"),
-    ] {
-        config.export.exclude.push(rust_name.to_string());
-        config.export.rename.insert(rust_name.to_string(), cpp_name.to_string());
-    }
-    config.includes.push("LibWebCommon/PixelUnits.h".to_string());
-}
-
-const CPP_NAMES_OF_GFX_TYPES: [(&str, &str); 24] = [
-    ("IntPoint", "Gfx::IntPoint"),
+const CPP_NAMES_OF_GFX_TYPES: [(&str, &str); 16] = [
     ("FloatPoint", "Gfx::FloatPoint"),
     ("IntSize", "Gfx::IntSize"),
     ("FloatSize", "Gfx::FloatSize"),
@@ -41,20 +27,13 @@ const CPP_NAMES_OF_GFX_TYPES: [(&str, &str); 24] = [
     ("Color", "Gfx::Color"),
     ("AffineTransform", "Gfx::AffineTransform"),
     ("FloatMatrix4x4", "Gfx::FloatMatrix4x4"),
-    ("CornerRadius", "Gfx::CornerRadius"),
     ("CornerRadii", "Gfx::CornerRadii"),
     ("GradientInterpolationMethod", "Gfx::GradientInterpolationMethod"),
-    ("GradientInterpolationType", "Gfx::GradientInterpolationMethod::Type"),
-    ("RectangularColorSpace", "Gfx::RectangularColorSpace"),
-    ("PolarColorSpace", "Gfx::PolarColorSpace"),
-    ("HueInterpolationMethod", "Gfx::HueInterpolationMethod"),
-    ("InterpolationColorSpace", "Gfx::InterpolationColorSpace"),
     ("WindingRule", "Gfx::WindingRule"),
     ("CapStyle", "Gfx::CapStyle"),
     ("JoinStyle", "Gfx::JoinStyle"),
     ("ScalingMode", "Gfx::ScalingMode"),
     ("CompositingAndBlendingOperator", "Gfx::CompositingAndBlendingOperator"),
-    ("ColorFilterType", "Gfx::ColorFilterType"),
 ];
 
 // The types the C++ side defines itself, which the generated header refers to by their C++ names.
@@ -62,15 +41,11 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
     for (rust_name, cpp_name) in [
         ("OptionalFloatRect", "Optional<Gfx::FloatRect>"),
         ("OptionalColor", "Optional<Gfx::Color>"),
-        ("OptionalCssPixels", "Optional<Web::CSSPixels>"),
-        ("OptionalCssPixelRect", "Optional<Web::CSSPixelRect>"),
-        ("OptionalIntRect", "Optional<Gfx::IntRect>"),
         ("Blend", "Compositing::Blend"),
         ("ClipMode", "Compositing::ClipMode"),
         ("FontSmoothing", "Compositing::FontSmoothing"),
         ("ReplayClip", "Compositing::ReplayClip"),
         ("ReplayLayer", "Compositing::ReplayLayer"),
-        ("CanvasId", "Compositing::CanvasId"),
         ("VideoSinkHandle", "Media::VideoSinkHandle"),
         ("PathGeometryData", "Gfx::FFI::PathGeometryData"),
     ] {
@@ -202,7 +177,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     // The entry points and the plain values that cross the boundary - namespace Compositing::RustFFI.
     let mut ffi_config = base_config.clone();
     ffi_config.namespaces = Some(vec!["Compositing".to_string(), "RustFFI".to_string()]);
-    expose_css_pixel_types_as_web_types(&mut ffi_config);
     expose_shared_abi_types_as_cpp_types(&mut ffi_config);
     ffi_config.export.exclude.extend([
         "MOMENTUM_DISTANCE_SHARE_PER_FRAME".to_string(),
@@ -239,12 +213,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     // headers refer to here.
     ffi_config.export.include = [
         "NodeSlotId",
-        "FfiFilterFunction",
-        "FfiFilterFunctionKind",
         "FfiVisualContextTreeInputs",
         "FfiVisualAnimationTargetKind",
-        "FfiVisualAnimationTransformOperationKind",
-        "FfiCompositorAnimationPublishOutcome",
         "FfiRasterPainter",
         "FfiEasingDescriptor",
         "FfiEasingKind",
@@ -258,7 +228,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/node_slot_id.rs"),
             manifest_dir.join("src/css_pixels.rs"),
             manifest_dir.join("src/easing.rs"),
-            manifest_dir.join("src/filter_bytes.rs"),
             manifest_dir.join("src/visual_context/ffi_types.rs"),
             manifest_dir.join("src/host/replay.rs"),
             manifest_dir.join("src/overlays.rs"),
