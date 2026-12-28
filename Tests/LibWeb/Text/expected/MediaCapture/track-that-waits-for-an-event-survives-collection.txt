@@ -1,0 +1,4 @@
+a track of a display: ended, ended
+a clone of one: ended, ended
+a track that mutes: mute, live
+no session is left: true

@@ -996,6 +996,7 @@ impl MediaDevices {
     }
 
     fn tie_track_source(&self, vm: &Vm, track: Ref<MediaStreamTrack>) {
+        track.source_was_tied_to(self.window.realm());
         self.media_stream_track_sources
             .borrow_mut()
             .push(GcWeak::new(vm.heap(), track));
