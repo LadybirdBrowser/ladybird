@@ -409,7 +409,8 @@ void BookmarkStore::import_items(JsonArray const& items_array)
 bool BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback, FolderChange folder_change)
 {
     auto items = m_items;
-    auto item = find_item_by_id_impl(items, id);
+    BookmarkPosition position;
+    auto item = find_item_by_id_impl(items, id, &position);
     if (!item.has_value() || !item->is_bookmark())
         return false;
 
@@ -427,31 +428,32 @@ bool BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> 
     bookmark.title = move(title);
     item->last_modified = UnixDateTime::now();
 
-    return commit_edit(move(items), *item, { title_changed, url_changed }, folder_change);
+    return commit_edit(move(items), *item, { title_changed, url_changed }, position, folder_change);
 }
 
 bool BookmarkStore::edit_folder(StringView id, Optional<String> title, FolderChange folder_change)
 {
     auto items = m_items;
-    auto item = find_item_by_id_impl(items, id);
+    BookmarkPosition position;
+    auto item = find_item_by_id_impl(items, id, &position);
     if (!item.has_value() || !item->is_folder())
         return false;
 
     bool title_changed = item->folder().title != title;
-    if (!title_changed && folder_change.from == folder_change.to)
-        return true;
-
     item->folder().title = move(title);
     item->last_modified = UnixDateTime::now();
 
-    return commit_edit(move(items), *item, { .title = title_changed }, folder_change);
+    return commit_edit(move(items), *item, { .title = title_changed }, position, folder_change);
 }
 
-bool BookmarkStore::commit_edit(Vector<BookmarkItem> items, BookmarkItem const& item, EditedFields fields, FolderChange const& folder_change)
+bool BookmarkStore::commit_edit(Vector<BookmarkItem> items, BookmarkItem const& item, EditedFields fields, BookmarkPosition const& position, FolderChange const& folder_change)
 {
-    if (folder_change.from != folder_change.to)
-        return commit_move(move(items), { &item.id, 1 }, folder_change.to, NumericLimits<size_t>::max(), fields);
+    // Only move the item if the user changed folders and it isn't already where they want it.
+    if (folder_change.original != folder_change.selected && position.parent_id != folder_change.selected)
+        return commit_move(move(items), { &item.id, 1 }, folder_change.selected, NumericLimits<size_t>::max(), fields);
 
+    if (!fields.title && !fields.url)
+        return true;
     if (!commit_items(move(items)))
         return false;
     notify_edit(item, fields);

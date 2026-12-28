@@ -14,3 +14,5 @@ unchanged after failure: true
 events after failure: false
 saved folder: Renamed in 60
 edit events: Renamed, 61 to 60
+after concurrent move: First in 59 at 0
+moved again: false

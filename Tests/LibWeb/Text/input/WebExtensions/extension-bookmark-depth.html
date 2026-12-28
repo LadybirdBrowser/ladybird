@@ -39,22 +39,31 @@
             println(`child followed folder: ${(await call("get", "child"))[0].parentId === subtree}`);
 
             // The folder dialog can rename and move a folder in one edit.
-            const editFolder = parentId => internals.changeHistoryForTesting(
+            const editFolder = (originalParentId, parentId, title) => internals.changeHistoryForTesting(
                 "bookmarks-edit-folder",
-                JSON.stringify({ extension: id, id: subtree, title: "Renamed", parentId })
+                JSON.stringify({ extension: id, id: subtree, title, originalParentId, parentId })
             );
-            println(`edit failed: ${!!(await editFolder("62"))}`);
+            println(`edit failed: ${!!(await editFolder("61", "62", "Renamed"))}`);
             const [unchanged] = await call("get", subtree);
             println(`unchanged after failure: ${unchanged.title === subtree && unchanged.parentId === "61"}`);
             println(`events after failure: ${messages.some(message => message.id === subtree)}`);
 
-            const error = await editFolder("60");
+            const error = await editFolder("61", "60", "Renamed");
             if (error) throw new Error(error);
             const [saved] = await call("get", subtree);
             const changed = await event("onChanged", subtree);
             const moved = await event("onMoved", subtree);
             println(`saved folder: ${saved.title} in ${saved.parentId}`);
             println(`edit events: ${changed.title}, ${moved.oldParentId} to ${moved.parentId}`);
+
+            // While the dialog is open, an extension puts the folder first in the selected parent.
+            await call("move", subtree, { parentId: "59", index: 0 });
+            await event("onMoved", subtree);
+            const save = await editFolder("60", "59", "First");
+            if (save) throw new Error(save);
+            const [first] = await call("get", subtree);
+            println(`after concurrent move: ${first.title} in ${first.parentId} at ${first.index}`);
+            println(`moved again: ${messages.some(message => message.event === "onMoved" && message.id === subtree)}`);
         } finally {
             await internals.unloadExtension(id);
         }
