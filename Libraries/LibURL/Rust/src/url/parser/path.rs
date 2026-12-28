@@ -416,11 +416,11 @@ impl Parser {
         match input.get(i) {
             None => return Some(()),
             Some(b'?') if i + 1 == input.len() => {
-                components.query_start = super::checked_offset(start, i)?;
+                components.query_start = super::delimiter_offset(start, i)?;
                 return Some(());
             }
             Some(b'#') if i + 1 == input.len() => {
-                components.fragment_start = super::checked_offset(start, i)?;
+                components.fragment_start = super::delimiter_offset(start, i)?;
                 return Some(());
             }
             Some(b'?' | b'#') => (),
@@ -438,7 +438,7 @@ impl Parser {
         components: &mut UrlComponents,
     ) -> Option<()> {
         if input.get(i) == Some(&b'?') {
-            components.query_start = super::checked_offset(start, i)?;
+            components.query_start = super::delimiter_offset(start, i)?;
             i += 1;
             let query = &input[i..];
             i += if query.len() < 8 {
@@ -451,7 +451,7 @@ impl Parser {
             }
         }
         if input.get(i) == Some(&b'#') {
-            components.fragment_start = super::checked_offset(start, i)?;
+            components.fragment_start = super::delimiter_offset(start, i)?;
             i += 1;
             if i < input.len() {
                 i += FRAGMENT.find(&input[i..]);

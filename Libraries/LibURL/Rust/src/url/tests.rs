@@ -466,6 +466,7 @@ fn relative_references_inherit_the_right_prefix() {
         ("https://h/a/b/c?q#f", "..%2f/../%2E./d", "https://h/a/d"),
         ("https://h/a//c?q#f", "../", "https://h/a/"),
         ("https://h/a/b/c?q#f", "https:?Q#", "https://h/a/b/c?Q#"),
+        ("https://h/p?old#x", "?q#needs space", "https://h/p?q#needs%20space"),
         (
             "https://h/a/b/c?q#f",
             " \t#new fragment",
