@@ -713,7 +713,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         ElementSteps::box_kind(ElementBoxKind::Video)
             .with_payload(&html_video_element::PAYLOAD)
             .with_creation_steps(media::creation_steps)
-            .with_finalizer(media::finalize)
+            .with_finalizer(html_video_element::finalize)
             .with_removing_steps(media::removing_steps)
             .with_adopting_steps(html_video_element::adopting_steps)
             .with_children_changed_steps(media::children_changed_steps)

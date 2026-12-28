@@ -294,14 +294,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
         return;
     }
     if (auto const* video = as_if<HTML::HTMLVideoElement>(element)) {
-        SizeWithAspectRatio natural_size;
-        if (auto size = HTML::natural_video_element_size(*video); size.has_value()) {
-            if (size->is_empty())
-                natural_size = { 0, 0, {} };
-            else
-                natural_size = { size->width(), size->height(), size->width() / size->height() };
-        }
-        set_natural_size_input(style_engine, node, natural_size);
+        set_natural_size_input(style_engine, node, HTML::natural_video_element_size(*video));
         return;
     }
     if (auto const* image = as_if<SVG::SVGImageElement>(element)) {

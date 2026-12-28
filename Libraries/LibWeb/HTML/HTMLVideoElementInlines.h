@@ -17,6 +17,7 @@
 #include <LibGfx/Size.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 #include <LibWebCommon/PixelUnits.h>
 
 namespace Web::HTML {
@@ -29,10 +30,7 @@ u32 video_width(HTMLVideoElement const&);
 u32 video_height(HTMLVideoElement const&);
 
 Optional<Gfx::Size<u32>> natural_video_media_size(HTMLVideoElement const&);
-Optional<CSSPixelSize> natural_video_element_size(HTMLVideoElement const&);
-
-// The frame lives until the poster frame of the element changes.
-Gfx::DecodedImageFrame const* video_poster_frame(HTMLVideoElement const&);
+CSS::SizeWithAspectRatio natural_video_element_size(HTMLVideoElement const&);
 
 DOM::RustFFI::VideoRepresentation current_video_representation(HTMLVideoElement const&);
 

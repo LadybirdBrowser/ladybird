@@ -42,7 +42,7 @@ void web_rust_css_image_resources_image_data_did_update(void* client);
 bool web_html_decoded_image_data_document_is_fully_active_and_visible(DOM::DocumentObserver&);
 }
 
-static CSS::SizeWithAspectRatio natural_size_from(Layout::RustFFI::FfiNaturalSize const& natural_size)
+CSS::SizeWithAspectRatio natural_size_from(Layout::RustFFI::FfiNaturalSize const& natural_size)
 {
     CSS::SizeWithAspectRatio result { natural_size.width, natural_size.height, {} };
     if (natural_size.has_aspect_ratio)
@@ -309,6 +309,10 @@ void web_html_decoded_image_data_notify_clients(void* const* slots, size_t count
         // NB: Any other slot names an element that shows the image data in its image box. An SVG image works out its
         //     natural size again after it redraws itself or changes color scheme, while that of a raster image stays.
         auto& element = *static_cast<DOM::Element*>(slot);
+        if (is<HTML::HTMLVideoElement>(element)) {
+            DOM::RustFFI::rust_html_video_element_poster_frame_changed(&element);
+            continue;
+        }
         if (auto image_data = HTML::shown_image_data_of(element); !image_data || image_data->is_vector())
             CSS::record_element_replaced_content_input(element);
         Painting::push_replaced_image_paint_facts(element);

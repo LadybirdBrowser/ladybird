@@ -154,7 +154,7 @@ static void queue_video_paint_facts(HTML::HTMLVideoElement const& element)
     }
     case DOM::RustFFI::VideoRepresentation::PosterFrame:
         facts.representation = Layout::RustFFI::FfiVideoRepresentation::PosterFrame;
-        facts.poster_frame = HTML::video_poster_frame(video_element);
+        facts.poster_video = &video_element;
         break;
     case DOM::RustFFI::VideoRepresentation::TransparentBlack:
         facts.representation = Layout::RustFFI::FfiVideoRepresentation::TransparentBlack;

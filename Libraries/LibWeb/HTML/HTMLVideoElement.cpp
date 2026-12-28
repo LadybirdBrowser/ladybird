@@ -11,20 +11,16 @@
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/Fetch/Fetching/Fetching.h>
-#include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
-#include <LibWeb/Fetch/Infrastructure/FetchController.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/PictureInPicture/PictureInPictureWindow.h>
-#include <LibWeb/Platform/ImageDecoder.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::HTML {
@@ -32,13 +28,10 @@ namespace Web::HTML {
 extern "C" {
 // Defined in Bindings/Rust/src/html/html_video_element.rs.
 void web_rust_html_video_element_request_picture_in_picture(DOM::Node*, WebIDL::Promise*);
-void web_rust_html_video_element_process_response(DOM::Node*, Fetch::Infrastructure::ResponseView*, size_t poster_url);
 
 // Declared in Bindings/Rust/src/html/html_video_element.rs.
 bool web_html_video_element_has_picture_in_picture_support(HTMLVideoElement*);
 void web_html_video_element_enqueue_picture_in_picture_request(HTMLVideoElement*, WebIDL::Promise*);
-Fetch::Infrastructure::FetchController* web_html_video_element_fetch_poster_frame(HTMLVideoElement*, Fetch::Infrastructure::Request*);
-void web_html_video_element_decode_poster_frame(HTMLVideoElement*, u8 const* image_data, size_t image_data_length, size_t poster_url);
 }
 
 void set_intrinsic_video_dimensions(HTMLVideoElement& video, Gfx::Size<u32> dimensions)
@@ -65,17 +58,11 @@ Optional<Gfx::Size<u32>> natural_video_media_size(HTMLVideoElement const& video)
     return Gfx::Size<u32> { width, height };
 }
 
-Optional<CSSPixelSize> natural_video_element_size(HTMLVideoElement const& video)
+CSS::SizeWithAspectRatio natural_video_element_size(HTMLVideoElement const& video)
 {
-    CSSPixelSize size;
-    if (!DOM::RustFFI::rust_html_video_element_natural_element_size(&video, &size))
-        return {};
-    return size;
-}
-
-Gfx::DecodedImageFrame const* video_poster_frame(HTMLVideoElement const& video)
-{
-    return static_cast<Gfx::DecodedImageFrame const*>(DOM::RustFFI::rust_html_video_element_poster_frame(&video));
+    Layout::RustFFI::FfiNaturalSize natural_size {};
+    Layout::RustFFI::rust_html_video_element_natural_size(&video, &natural_size);
+    return natural_size_from(natural_size);
 }
 
 DOM::RustFFI::VideoRepresentation current_video_representation(HTMLVideoElement const& video)
@@ -164,41 +151,52 @@ void web_html_video_element_enqueue_picture_in_picture_request(HTMLVideoElement*
     video->document().page().picture_in_picture_controller().enqueue_request(*video, *promise);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#attr-video-poster
-Fetch::Infrastructure::FetchController* web_html_video_element_fetch_poster_frame(HTMLVideoElement* video, Fetch::Infrastructure::Request* request)
-{
-    Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::DeliverStreamToConsumerAgent };
-    fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(GC::Weak { *video }, request->url()), [](auto& weak_video, auto& poster_url, GC::Ref<Fetch::Infrastructure::ResponseView> response) {
-        if (weak_video)
-            web_rust_html_video_element_process_response(weak_video.ptr().ptr(), response.ptr(), Utf16String::from_utf8(poster_url.serialize()).into_raw());
-    });
-
-    return Fetch::Fetching::fetch(relevant_settings_object(*video), *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#attr-video-poster
-void web_html_video_element_decode_poster_frame(HTMLVideoElement* video, u8 const* image_data, size_t image_data_length, size_t raw_poster_url)
-{
-    // 7. If an image is thus obtained, the poster frame is that image. Otherwise, there is no poster frame.
-    Platform::decode_first_frame({ image_data, image_data_length }, [weak_video = GC::Weak { *video }, poster_url = Utf16String::adopt_raw(raw_poster_url)](Gfx::DecodedImageFrame const* frame) {
-        if (!weak_video)
-            return;
-        // FIXME: Show the poster frame in its color space.
-        auto* poster_frame = frame ? new Gfx::DecodedImageFrame(frame->without_gain_map().with_pixels_reinterpreted_in({})) : nullptr;
-        DOM::RustFFI::rust_html_video_element_set_poster_frame(weak_video.ptr().ptr(), poster_frame);
-        if (!frame)
-            return;
-
-        // https://w3c.github.io/paint-timing/#sec-modifications-dom
-        // When an Element element's associated image request has become completely available, run the algorithm to process an
-        // image that finished loading passing in element and its associated image request as inputs.
-        web_rust_paint_timing_process_an_image_that_finished_loading(*weak_video, Utf16String { poster_url }.into_raw(), nullptr, true, frame->width(), frame->height());
-    });
-}
-
 }
 
 namespace Web::DOM::RustFFI {
+
+static NonnullRefPtr<Fetch::Infrastructure::Request> create_poster_request(Document& document, URL::URL const& url)
+{
+    // https://html.spec.whatwg.org/multipage/media.html#attr-video-poster
+    // 5. Let request be a new request whose URL is the resulting URL record, client is the element's node document's
+    //    relevant settings object, destination is "image", initiator type is "video", credentials mode is "include",
+    //    and whose use-URL-credentials flag is set.
+    using Request = Fetch::Infrastructure::Request;
+    auto request = Request::create();
+    request->set_url(url);
+    request->set_client(document.relevant_settings_object().address());
+    request->set_destination(Request::Destination::Image);
+    request->set_initiator_type(Request::InitiatorType::Video);
+    request->set_credentials_mode(Request::CredentialsMode::Include);
+    request->set_use_url_credentials(true);
+    return request;
+}
+
+void* web_html_video_element_poster_request(Node* video, void const* raw_url)
+{
+    URL::URL url;
+    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
+    auto request = create_poster_request(video->document(), url);
+    return HTML::SharedResourceRequest::get_or_create(video->document(), *request).ptr();
+}
+
+void web_html_video_element_fetch_poster(Node* video, void* raw_poster_request, u64 fetch_id)
+{
+    auto& poster_request = *static_cast<HTML::SharedResourceRequest*>(raw_poster_request);
+    auto steps_for = [&](ImageElementFetchEnd fetch_end) {
+        // NB: The request may outlive the interest of the element in it, so its callbacks must not keep the element alive.
+        return GC::create_function<void()>(GC::Heap::the(), GC::captures(GC::Weak { *video }, fetch_id, fetch_end), [](auto& weak_video, auto& fetch_id, auto& fetch_end) {
+            if (weak_video)
+                rust_html_video_element_poster_fetch_ended(weak_video.ptr().ptr(), fetch_id, fetch_end);
+        });
+    };
+    // NB: The element delays the load event itself, for as long as it waits for this poster frame.
+    using Request = HTML::SharedResourceRequest;
+    (void)poster_request.add_removable_callbacks(steps_for(ImageElementFetchEnd::Loaded), steps_for(ImageElementFetchEnd::Failed), steps_for(ImageElementFetchEnd::Stopped), Request::ReadsPixels::No, Request::DelaysLoadEvent::No);
+
+    if (poster_request.needs_fetching())
+        poster_request.fetch_resource(create_poster_request(video->document(), poster_request.url()));
+}
 
 u32 web_dom_document_increment_video_frame_request_callback_identifier(Node* document)
 {

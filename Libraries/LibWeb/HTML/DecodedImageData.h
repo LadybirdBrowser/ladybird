@@ -19,6 +19,12 @@
 #include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 #include <LibWebCommon/PixelUnits.h>
 
+namespace Web::Layout::RustFFI {
+
+struct FfiNaturalSize;
+
+}
+
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/images.html#img-req-data
@@ -73,6 +79,7 @@ struct ShownImage {
     CSS::SizeWithAspectRatio natural_size;
 };
 WEB_API Optional<ShownImage> shown_image_of(DOM::Element const&);
+CSS::SizeWithAspectRatio natural_size_from(Layout::RustFFI::FfiNaturalSize const&);
 // The color scheme in which the element draws an SVG image, in its box or anywhere else.
 WEB_API CSS::PreferredColorScheme vector_image_color_scheme_of(DOM::Element const&);
 // As vector_image_color_scheme_of(), for whatever draws the image outside of a rendering update, e.g. a script: brings the

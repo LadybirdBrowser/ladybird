@@ -21,7 +21,7 @@ use crate::painting::display_list::commands::{
 use crate::painting::force_dark::ForceDarkRole;
 use crate::painting::record::PaintRecorder;
 use crate::painting::record::paint::background::{paint_image_content, to_gfx_scaling_mode};
-use crate::painting::replaced_paint_facts::{ReplacedPaintFacts, VideoPaintFacts};
+use crate::painting::replaced_paint_facts::{ImagePaintFacts, ReplacedPaintFacts, VideoPaintFacts};
 use libgfx_rust::{Color, CornerRadii, CornerRadius, FloatRect, IntRect, ScalingMode};
 
 /// The content box of a replaced box in device pixels: the inner edges of its border as the border painter draws them,
@@ -227,6 +227,54 @@ fn replaced_style<O: Observer>(recorder: &PaintRecorder<'_, O>, paintable: NodeS
         })
 }
 
+/// Paints the image `facts` describes into the content box of a replaced box, as object-fit and object-position place
+/// it.
+fn paint_fitted_image<O: Observer>(
+    recorder: &mut PaintRecorder<'_, O>,
+    paintable: NodeSlotId,
+    facts: &ImagePaintFacts,
+    object_fit: u8,
+    image_rendering: u8,
+) {
+    let image_rect = recorder.content_box_rect(paintable);
+    let image_rect_device_pixels = replaced_content_device_rect(recorder, paintable);
+    // https://drafts.csswg.org/css-images/#the-object-fit
+    let concrete_object_size = if object_fit == object_fit::FILL
+        && matches!(
+            facts.content,
+            crate::painting::image_content::ImageContent::Vector { .. }
+        ) {
+        // NB: An SVG image fills the content box with its viewport, even where its natural size is zero in an
+        //     axis, which leaves no concrete object size to scale.
+        image_rect.size()
+    } else {
+        run_default_sizing_algorithm(None, None, &facts.natural, image_rect.size())
+    };
+
+    let draw_rect = get_replaced_box_painting_area(recorder, paintable, object_fit, concrete_object_size);
+    if !draw_rect.is_empty() {
+        let (content_rect, corner_radii) = replaced_content_clip_geometry(recorder, paintable);
+        let mut inline_clips = Vec::new();
+        if let Some(corner_radii) = corner_radii {
+            inline_clips.push(PendingInlineClip::intersecting_rounded_rect(content_rect, corner_radii));
+        }
+        if !image_rect_device_pixels.contains_rect(draw_rect) {
+            inline_clips.push(PendingInlineClip::intersecting_float_rect(content_rect));
+        }
+        let dest_rect = draw_rect.to_float();
+        recorder.record_with_inline_clips(&inline_clips, |recorder| {
+            paint_replaced_image_content(
+                recorder,
+                paintable,
+                &facts.content,
+                dest_rect,
+                (object_fit == object_fit::FILL).then_some(image_rect.size()),
+                image_rendering,
+            );
+        });
+    }
+}
+
 pub(crate) fn paint_image_foreground<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: NodeSlotId) {
     let facts = recorder
         .source
@@ -237,41 +285,7 @@ pub(crate) fn paint_image_foreground<O: Observer>(recorder: &mut PaintRecorder<'
     let image_rect = recorder.content_box_rect(paintable);
     let image_rect_device_pixels = replaced_content_device_rect(recorder, paintable);
     if facts.content != crate::painting::image_content::ImageContent::None {
-        // https://drafts.csswg.org/css-images/#the-object-fit
-        let concrete_object_size = if object_fit == object_fit::FILL
-            && matches!(
-                facts.content,
-                crate::painting::image_content::ImageContent::Vector { .. }
-            ) {
-            // NB: An SVG image fills the content box with its viewport, even where its natural size is zero in an
-            //     axis, which leaves no concrete object size to scale.
-            image_rect.size()
-        } else {
-            run_default_sizing_algorithm(None, None, &facts.natural, image_rect.size())
-        };
-
-        let draw_rect = get_replaced_box_painting_area(recorder, paintable, object_fit, concrete_object_size);
-        if !draw_rect.is_empty() {
-            let (content_rect, corner_radii) = replaced_content_clip_geometry(recorder, paintable);
-            let mut inline_clips = Vec::new();
-            if let Some(corner_radii) = corner_radii {
-                inline_clips.push(PendingInlineClip::intersecting_rounded_rect(content_rect, corner_radii));
-            }
-            if !image_rect_device_pixels.contains_rect(draw_rect) {
-                inline_clips.push(PendingInlineClip::intersecting_float_rect(content_rect));
-            }
-            let dest_rect = draw_rect.to_float();
-            recorder.record_with_inline_clips(&inline_clips, |recorder| {
-                paint_replaced_image_content(
-                    recorder,
-                    paintable,
-                    &facts.content,
-                    dest_rect,
-                    (object_fit == object_fit::FILL).then_some(image_rect.size()),
-                    image_rendering,
-                );
-            });
-        }
+        paint_fitted_image(recorder, paintable, &facts, object_fit, image_rendering);
     } else if !image_rect_device_pixels.is_empty()
         && let Some(parent) = recorder.source.node_parent_if_live(paintable)
         && recorder.source.node_kind_if_live(parent) == Some(NodeKind::ListItemMarkerBox)
@@ -438,6 +452,10 @@ pub(crate) fn paint_video_foreground<O: Observer>(recorder: &mut PaintRecorder<'
         .and_then(|facts| facts.video())
         .unwrap_or_default();
     let (object_fit, image_rendering) = replaced_style(recorder, paintable);
+    if let VideoPaintFacts::PosterFrame(Some(poster_frame)) = &facts {
+        paint_fitted_image(recorder, paintable, poster_frame, object_fit, image_rendering);
+        return;
+    }
     let video_rect = replaced_content_device_rect(recorder, paintable);
     let (content_rect, corner_radii) = replaced_content_clip_geometry(recorder, paintable);
     let mut inline_clips = vec![PendingInlineClip::intersecting_float_rect(content_rect)];
@@ -463,29 +481,7 @@ pub(crate) fn paint_video_foreground<O: Observer>(recorder: &mut PaintRecorder<'
                     .draw_video_frame(dst_rect, VideoSinkHandle(video_frame.sink_handle), scaling_mode);
             }
         }
-        VideoPaintFacts::PosterFrame(Some(poster_frame)) => {
-            let frame_size = (poster_frame.width(), poster_frame.height());
-            let dst_rect = get_replaced_box_painting_area(
-                recorder,
-                paintable,
-                object_fit,
-                CssPixelSize::new(
-                    CssPixels::from_integer(frame_size.0 as i64),
-                    CssPixels::from_integer(frame_size.1 as i64),
-                ),
-            );
-            if !dst_rect.is_empty() {
-                crate::painting::record::paint::background::paint_drawn_image(
-                    recorder,
-                    &crate::painting::drawn_image::DrawnImage::Frame(poster_frame.clone()),
-                    dst_rect.to_float(),
-                    image_rendering,
-                    Blend::NORMAL,
-                    ForceDarkRole::Foreground,
-                );
-            }
-        }
-        VideoPaintFacts::VideoFrame(None) | VideoPaintFacts::PosterFrame(None) => {}
+        VideoPaintFacts::VideoFrame(None) | VideoPaintFacts::PosterFrame(_) => {}
         VideoPaintFacts::TransparentBlack => {
             recorder
                 .recorder
