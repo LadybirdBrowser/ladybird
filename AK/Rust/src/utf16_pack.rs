@@ -34,8 +34,73 @@ const fn pack_table<const WIDE: bool>() -> [[u8; 16]; 256] {
     table
 }
 
-pub(super) static TWO: [[u8; 16]; 256] = pack_table::<false>();
-pub(super) static THREE: [[u8; 16]; 256] = pack_table::<true>();
+// Aligned shuffle indices let SSSE3 use a memory operand for PSHUFB.
+#[repr(align(16))]
+struct PackTable([[u8; 16]; 256]);
+
+pub(super) static TWO: &[[u8; 16]; 256] = &PackTable(pack_table::<false>()).0;
+pub(super) static THREE: &[[u8; 16]; 256] = &PackTable(pack_table::<true>()).0;
+
+// Rust 1.98 lowers _mm_packus_epi16 and _mm256_packus_epi16 to a
+// min and max on each argument followed by PACKUSWB. The instruction
+// itself already saturates signed words to unsigned bytes.
+#[cfg(target_arch = "x86_64")]
+pub(super) mod x86 {
+    use core::arch::x86_64::*;
+
+    #[inline]
+    pub(crate) fn pack_bytes(left: __m128i, right: __m128i) -> __m128i {
+        if cfg!(target_feature = "avx") {
+            // SAFETY: Use the VEX encoding in AVX code.
+            return unsafe { pack_bytes_avx(left, right) };
+        }
+        let mut bytes = left;
+        // SAFETY: SSE2 is always present on x86-64.
+        unsafe {
+            core::arch::asm!(
+                "packuswb {bytes}, {right}",
+                bytes = inout(xmm_reg) bytes,
+                right = in(xmm_reg) right,
+                options(pure, nomem, nostack, preserves_flags),
+            );
+        }
+        bytes
+    }
+
+    #[inline]
+    #[target_feature(enable = "avx")]
+    pub(crate) fn pack_bytes_avx(left: __m128i, right: __m128i) -> __m128i {
+        let bytes;
+        // SAFETY: The caller guarantees AVX.
+        unsafe {
+            core::arch::asm!(
+                "vpackuswb {bytes}, {left}, {right}",
+                bytes = lateout(xmm_reg) bytes,
+                left = in(xmm_reg) left,
+                right = in(xmm_reg) right,
+                options(pure, nomem, nostack, preserves_flags),
+            );
+        }
+        bytes
+    }
+
+    #[inline]
+    #[target_feature(enable = "avx2")]
+    pub(crate) fn pack_bytes_avx2(left: __m256i, right: __m256i) -> __m256i {
+        let bytes;
+        // SAFETY: The caller guarantees AVX2.
+        unsafe {
+            core::arch::asm!(
+                "vpackuswb {bytes}, {left}, {right}",
+                bytes = lateout(ymm_reg) bytes,
+                left = in(ymm_reg) left,
+                right = in(ymm_reg) right,
+                options(pure, nomem, nostack, preserves_flags),
+            );
+        }
+        bytes
+    }
+}
 
 #[cfg(all(target_arch = "aarch64", target_endian = "little", target_feature = "neon"))]
 #[inline]

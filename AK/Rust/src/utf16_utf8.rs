@@ -625,6 +625,30 @@ mod tests {
     }
 
     #[test]
+    fn encode_ascii_runs_separated_by_multibyte_characters() {
+        for offset in 0..128 {
+            for sequence in [&[0xe9][..], &[0x7ff], &[0x800], &[0xd800, 0xdc00]] {
+                let mut units = vec![0x61; offset];
+                units.extend_from_slice(sequence);
+                units.extend([0x20; 130]);
+                units.extend_from_slice(sequence);
+                check_utf16(&units);
+            }
+        }
+        // The last group of 32 Latin-1 bytes can be all ASCII. Its
+        // encoded length can be less than the size of one vector.
+        for offset in 0..64 {
+            let mut input = [b'a'; 64];
+            input[offset] = 0xff;
+            let expected: String = input.iter().copied().map(char::from).collect();
+            // SAFETY: The destination holds exactly the encoded length.
+            check_bytes(expected.as_bytes(), |dest| unsafe {
+                convert_latin1_to_utf8(&input, dest)
+            });
+        }
+    }
+
+    #[test]
     fn utf8_handles_each_byte_length_and_partial_blocks() {
         for length in 0..=131 {
             let units: Vec<_> = [0, 0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000, 0xffff]

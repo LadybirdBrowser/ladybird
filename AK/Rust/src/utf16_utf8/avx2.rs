@@ -7,6 +7,7 @@
 //! AVX2 UTF-8 conversion and replacement of unpaired surrogates.
 
 use super::sse::{encode_tail, pack};
+use crate::utf16_pack::x86::{pack_bytes_avx, pack_bytes_avx2};
 use core::mem::MaybeUninit;
 use std::arch::x86_64::*;
 
@@ -77,12 +78,10 @@ pub(super) unsafe fn encode(units: &[u16], output: &mut [MaybeUninit<u8>]) -> us
     // excess bytes that will be overwritten by the next group.
     while units.len() - offset >= 28 {
         let input = unsafe { _mm256_loadu_si256(units.as_ptr().add(offset).cast()) };
-        let lower = _mm256_castsi256_si128(input);
-        let upper = _mm256_extracti128_si256::<1>(input);
-        let narrow = _mm_packus_epi16(lower, upper);
+        let narrow = || pack_bytes_avx(_mm256_castsi256_si128(input), _mm256_extracti128_si256::<1>(input));
         if _mm256_testz_si256(input, _mm256_set1_epi16(-128)) != 0 {
             unsafe {
-                _mm_storeu_si128(dest.cast(), narrow);
+                _mm_storeu_si128(dest.cast(), narrow());
                 dest = dest.add(16);
             }
             // SAFETY: After the first 16, read two more full vectors.
@@ -94,7 +93,7 @@ pub(super) unsafe fn encode(units: &[u16], output: &mut [MaybeUninit<u8>]) -> us
                 if _mm256_testz_si256(_mm256_or_si256(a, b), _mm256_set1_epi16(-128)) == 0 {
                     break;
                 }
-                let narrowed = _mm256_permute4x64_epi64::<0xd8>(_mm256_packus_epi16(a, b));
+                let narrowed = _mm256_permute4x64_epi64::<0xd8>(pack_bytes_avx2(a, b));
                 unsafe {
                     _mm256_storeu_si256(dest.cast(), narrowed);
                     dest = dest.add(32);
@@ -102,7 +101,7 @@ pub(super) unsafe fn encode(units: &[u16], output: &mut [MaybeUninit<u8>]) -> us
                 offset += 32;
             }
         } else if _mm256_testz_si256(input, _mm256_set1_epi16(-2048)) != 0 {
-            let mask = _mm_movemask_epi8(narrow);
+            let mask = _mm_movemask_epi8(narrow());
             let first = _mm256_srli_epi16::<6>(input);
             let last = _mm256_slli_epi16::<8>(input);
             let bits = _mm256_and_si256(_mm256_or_si256(first, last), _mm256_set1_epi16(0x3f1f));
@@ -118,43 +117,50 @@ pub(super) unsafe fn encode(units: &[u16], output: &mut [MaybeUninit<u8>]) -> us
             }
         } else {
             let zero = _mm256_setzero_si256();
-            let ascii = _mm256_cmpeq_epi16(_mm256_and_si256(input, _mm256_set1_epi16(-128)), zero);
-            let small = _mm256_cmpeq_epi16(_mm256_and_si256(input, _mm256_set1_epi16(-2048)), zero);
-            let base = _mm256_or_si256(
-                _mm256_set1_epi16(0x8080u16 as i16),
-                _mm256_and_si256(small, _mm256_set1_epi16(0x40)),
-            );
+            let top = _mm256_and_si256(input, _mm256_set1_epi16(-2048));
+            let small = _mm256_cmpeq_epi16(top, zero);
+            let surrogate = _mm256_cmpeq_epi16(top, _mm256_set1_epi16(0xd800u16 as i16));
+            let short = _mm256_or_si256(small, surrogate);
             let last = _mm256_slli_epi16::<8>(input);
             let first = _mm256_and_si256(_mm256_srli_epi16::<6>(input), _mm256_set1_epi16(63));
             let bits = _mm256_or_si256(_mm256_and_si256(last, _mm256_set1_epi16(0x3f00)), first);
-            let mut payload = _mm256_blendv_epi8(_mm256_or_si256(bits, base), input, ascii);
+            let mut payload = _mm256_or_si256(bits, _mm256_set1_epi16(0x8080u16 as i16));
             let prefix = _mm256_or_si256(_mm256_srli_epi16::<12>(input), _mm256_set1_epi16(0xe0));
-            let surrogate = _mm256_cmpeq_epi16(_mm256_srli_epi16::<11>(input), _mm256_set1_epi16(0x1b));
-            if _mm256_movemask_epi8(surrogate) != 0 {
-                // SAFETY: A low surrogate needs two bits from the previous
-                // unit. Shift the first block instead of reading before it.
-                let before = if offset != 0 {
-                    unsafe { _mm256_loadu_si256(units.as_ptr().add(offset - 1).cast()) }
-                } else {
-                    _mm256_alignr_epi8::<14>(input, _mm256_permute2x128_si256::<0x08>(input, input))
-                };
-                let low = _mm256_cmpeq_epi16(_mm256_srli_epi16::<10>(input), _mm256_set1_epi16(0x37));
-                let top = _mm256_add_epi16(input, _mm256_set1_epi16(64));
-                let fields = _mm256_or_si256(_mm256_srli_epi16::<8>(top), _mm256_slli_epi16::<6>(top));
-                let head = _mm256_or_si256(
-                    _mm256_and_si256(fields, _mm256_set1_epi16(0x3f07)),
-                    _mm256_set1_epi16(0x80f0u16 as i16),
-                );
-                let tail = _mm256_or_si256(
-                    _mm256_andnot_si256(_mm256_set1_epi16(0x30), payload),
-                    _mm256_and_si256(_mm256_set1_epi16(0x30), _mm256_slli_epi16::<4>(before)),
-                );
-                payload = _mm256_blendv_epi8(payload, _mm256_blendv_epi8(head, tail, low), surrogate);
-            }
-            // One bit for the second output byte, another for the
-            // optional three-byte prefix. Every surrogate emits two.
-            let maskbits = _mm256_blendv_epi8(ascii, _mm256_or_si256(small, surrogate), _mm256_set1_epi16(-256));
-            let mask = !_mm256_movemask_epi8(maskbits) as u32;
+            let ascii = _mm256_cmpeq_epi16(_mm256_and_si256(input, _mm256_set1_epi16(-128)), zero);
+            // When all short lanes are ASCII, the two presence bits
+            // are identical. Skip two-byte and surrogate handling.
+            let maskbits = if _mm256_testc_si256(ascii, short) != 0 {
+                payload = _mm256_blendv_epi8(payload, input, ascii);
+                short
+            } else {
+                let base = _mm256_and_si256(small, _mm256_set1_epi16(0x40));
+                payload = _mm256_blendv_epi8(_mm256_or_si256(payload, base), input, ascii);
+                if _mm256_movemask_epi8(surrogate) != 0 {
+                    // SAFETY: A low surrogate needs two bits from the previous
+                    // unit. Shift the first block instead of reading before it.
+                    let before = if offset != 0 {
+                        unsafe { _mm256_loadu_si256(units.as_ptr().add(offset - 1).cast()) }
+                    } else {
+                        _mm256_alignr_epi8::<14>(input, _mm256_permute2x128_si256::<0x08>(input, input))
+                    };
+                    let low = _mm256_cmpeq_epi16(_mm256_srli_epi16::<10>(input), _mm256_set1_epi16(0x37));
+                    let top = _mm256_add_epi16(input, _mm256_set1_epi16(64));
+                    let fields = _mm256_or_si256(_mm256_srli_epi16::<8>(top), _mm256_slli_epi16::<6>(top));
+                    let head = _mm256_or_si256(
+                        _mm256_and_si256(fields, _mm256_set1_epi16(0x3f07)),
+                        _mm256_set1_epi16(0x80f0u16 as i16),
+                    );
+                    let tail = _mm256_or_si256(
+                        _mm256_andnot_si256(_mm256_set1_epi16(0x30), payload),
+                        _mm256_and_si256(_mm256_set1_epi16(0x30), _mm256_slli_epi16::<4>(before)),
+                    );
+                    payload = _mm256_blendv_epi8(payload, _mm256_blendv_epi8(head, tail, low), surrogate);
+                }
+                // One bit for the second output byte, another for the
+                // optional three-byte prefix. Every surrogate emits two.
+                _mm256_blendv_epi8(ascii, short, _mm256_set1_epi16(-256))
+            };
+            let mask = _mm256_movemask_epi8(_mm256_andnot_si256(maskbits, _mm256_set1_epi8(-128))) as u32;
             let even = _mm256_unpacklo_epi16(payload, prefix);
             let odd = _mm256_unpackhi_epi16(payload, prefix);
             if mask == u32::MAX {
