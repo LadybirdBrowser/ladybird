@@ -94,7 +94,6 @@ async function runAuthRequiredTest(extensionNames, cases) {
     const fetched = message();
     const tab = window.open(page);
     for (const line of await fetched) println(line);
-    tab.close();
     for (const name of Object.keys(paths)) {
         if (name === "page") continue;
         const count = await (await fetch(`${server.baseURL}/recorded-request-count${paths[name]}`)).json();
@@ -112,4 +111,7 @@ async function runAuthRequiredTest(extensionNames, cases) {
         }
         report.remove();
     }
+    // Reading an opaque response's empty body can finish while the request is still in flight.
+    // Wait for the reports above to see the last webRequest events before closing the tab.
+    tab.close();
 }
