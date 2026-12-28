@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<style>
+    #target {
+        color: rgb(0, 0, 0);
+        transition: color 10s linear;
+    }
+    #target.changed {
+        color: rgb(0, 0, 100);
+    }
+    #target::before {
+        content: "before";
+        transition: color 10s linear;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        function report(when) {
+            document.body.offsetWidth;
+            println(`${when}:`);
+            for (const animation of document.getAnimations()) {
+                const { pseudoElement } = animation.effect;
+                const colors = animation.effect.getKeyframes().map(keyframe => keyframe.color);
+                println(`    ${pseudoElement ?? "element"}: ${colors.join(" to ")}`);
+            }
+        }
+
+        document.body.offsetWidth;
+        target.className = "changed";
+        report("Started");
+
+        const transition = target.getAnimations()[0];
+        transition.pause();
+        transition.currentTime = 5000;
+        report("Element halfway through its transition");
+        target.style.opacity = 0.5;
+        report("Element styled again");
+    });
+</script>
