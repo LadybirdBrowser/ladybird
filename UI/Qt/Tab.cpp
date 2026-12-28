@@ -656,7 +656,7 @@ void Tab::ensure_loaded()
     if (is_loaded())
         return;
 
-    // Until initialize() has built the view, url() reads the deferred tab's URL, so the deferred tab stays until then.
+    // The view starts out blank. Keep the destination URL through loaded() so the window can lay out the tab for it.
     auto deferred_url = m_deferred_tab->url;
     auto history = AK::move(m_deferred_tab->history);
     auto discarded_tab_state_id = m_deferred_tab->discarded_tab_state_id;
@@ -664,7 +664,6 @@ void Tab::ensure_loaded()
     initialize({});
     if (m_deferred_tab->allow_scripts_to_close)
         view().allow_scripts_to_close();
-    m_deferred_tab.clear();
     m_favicon_shrunk_until_loaded = true;
     // NB: The view tells that its load started only later. Should no load start by then, the favicon grows back.
     QTimer::singleShot(LOAD_START_WAIT_FOR_SHRUNK_FAVICON_MS, this, [this] {
@@ -680,6 +679,7 @@ void Tab::ensure_loaded()
     if (m_session_tab_id.has_value())
         view().set_session_tab_id(*m_session_tab_id);
     emit loaded();
+    m_deferred_tab.clear();
 
     if (auto* navigation = first_load.get_pointer<Web::HTML::PreparedNavigationDescriptor>()) {
         view().load(AK::move(*navigation));
@@ -698,7 +698,7 @@ void Tab::ensure_loaded()
 
 URL::URL Tab::url() const
 {
-    if (!is_loaded())
+    if (m_deferred_tab.has_value())
         return m_deferred_tab->url;
     return view().deferred_first_load().value_or(view().url());
 }
@@ -709,15 +709,21 @@ bool Tab::is_new_tab_page() const
     if (!URL::is_extension_scheme(configured.scheme()) && url() == configured)
         return true;
 
+    if (is_loaded() && view().extension_document_url().has_value())
+        return is_new_tab_page_url(*view().extension_document_url());
+    return is_new_tab_page_url(url());
+}
+
+bool Tab::is_new_tab_page_url(URL::URL const& url) const
+{
+    auto const& configured = Application::settings().new_tab_page_url();
+    if (!URL::is_extension_scheme(configured.scheme()) && url == configured)
+        return true;
+
     auto page = configured;
     if (auto* hub = HubConnection::the_if_connected(); hub && hub->new_tab_page_override().has_value() && WebView::Settings::allows_new_tab_page_override(m_window->is_private(), configured))
         page = *hub->new_tab_page_override();
-    if (!URL::is_extension_scheme(page.scheme()))
-        return false;
-
-    if (is_loaded() && view().extension_document_url().has_value())
-        return view().extension_document_url()->equals(page, URL::ExcludeFragment::Yes);
-    return url().equals(page, URL::ExcludeFragment::Yes);
+    return URL::is_extension_scheme(page.scheme()) && url.equals(page, URL::ExcludeFragment::Yes);
 }
 
 Optional<SessionTabId> Tab::session_tab_id() const
