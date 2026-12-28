@@ -167,6 +167,10 @@ public:
     void end_changing_navigable_job(ChangingNavigable&);
     void end_loading_jobs();
     bool is_switching_a_navigable() const { return m_continuation_being_applied; }
+    bool has_begun_to_switch() const
+    {
+        return any_of(m_changing_navigables, [](auto const& changing_navigable) { return changing_navigable->continuation.has_value(); });
+    }
     void process_changing_navigable_continuations();
 
 private:

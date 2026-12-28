@@ -836,6 +836,8 @@ void CanonicalTraversable::reload(BypassCache bypass_cache, Optional<Utf16String
 {
     auto user_involvement = Web::HTML::UserNavigationInvolvement::BrowserUI;
 
+    end_earlier_traversals();
+
     // NB: A reload from the browser's UI is the newest navigation. The navigation under way is abandoned, and the
     //     active document's load is no longer the one tracked.
     if (has_uncommitted_navigation())
@@ -1193,6 +1195,8 @@ void CanonicalTraversable::traverse_the_history_by_delta(int delta, Function<voi
         return;
     }
 
+    drop_queued_script_traversals();
+
     // 1. Let sourceSnapshotParams and initiatorToCheck be null.
     // 2. Let userInvolvement be "browser UI".
     // 4. Append the following session history traversal steps to traversable:
@@ -1215,6 +1219,7 @@ void CanonicalTraversable::traverse_the_history_to_step(i32 step, Function<void(
         return;
     }
 
+    drop_queued_script_traversals();
     m_history_traversal_queue.append_session_history_traversal_steps([this, step, on_ready = move(on_ready)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
         run_browser_ui_traversal_at_queue_position([this, step]() -> Optional<i32> {
             if (!m_session_history.used_steps().contains_slow(step))
@@ -1259,6 +1264,7 @@ void CanonicalTraversable::supersede_running_traversal(i32 target_step, Function
 {
     auto& operation = *m_running_traversal;
     VERIFY(operation.queue_promise);
+    drop_queued_script_traversals();
 
     // AD-HOC: A navigable that is switching to its target entry finishes, but loads for others are canceled.
     if (operation.algorithm && operation.algorithm->is_switching_a_navigable()) {
@@ -2761,6 +2767,11 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
     if (operation.requesting_page)
         add_history_operation_completion_endpoint(operation, *operation.requesting_page);
 
+    if (operation.is_script_traversal() && operation.sequence_number < m_last_user_action) {
+        finish_history_operation(operation.operation_id, Web::HistoryTraversalAborted {});
+        return;
+    }
+
     operation.parameters.visit(
         [&](Web::ReloadHistoryOperationParameters const& parameters) {
             apply_the_reload_history_step(operation, parameters);
@@ -3098,6 +3109,26 @@ void CanonicalTraversable::drop_next_traversal(HistoryOperation& operation)
         view->update_navigation_action_state();
     if (next_traversal->on_ready)
         next_traversal->on_ready();
+}
+
+// What the user does last has the last word, so a reload or a new address doesn't wait for an earlier traversal to load.
+// That traversal ends, and those that script asked for before now don't run. A navigable that is switching to its target
+// entry finishes.
+void CanonicalTraversable::end_earlier_traversals()
+{
+    drop_queued_script_traversals();
+
+    auto* traversal = m_running_traversal;
+    if (!traversal)
+        return;
+    drop_next_traversal(*traversal);
+
+    if (traversal->algorithm && traversal->algorithm->has_begun_to_switch()) {
+        traversal->algorithm->end_loading_jobs();
+        traversal->algorithm->process_changing_navigable_continuations();
+        return;
+    }
+    finish_history_operation(traversal->operation_id, Web::HistoryTraversalAborted {});
 }
 
 void CanonicalTraversable::abandon_traversal_load()
