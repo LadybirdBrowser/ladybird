@@ -58,7 +58,7 @@ struct MainFetchPreparation {
 };
 [[nodiscard]] FETCH_API MainFetchPreparation prepare_main_fetch(Infrastructure::FetchParams const&, ContentSecurityPolicy::ViolationReporter const&, Engine::KnownHSTSHostProvider&);
 NonnullRefPtr<PendingResponse> recursive_main_fetch(Infrastructure::FetchParams const&, ContentSecurityPolicy::ViolationReporter const&, Engine::KnownHSTSHostProvider&);
-[[nodiscard]] FETCH_API Optional<String> host_to_match_against_known_hsts_hosts(Infrastructure::Request const&);
+[[nodiscard]] FETCH_API Optional<String> host_to_match_against_known_hsts_hosts(URL::URL const&);
 FETCH_API void upgrade_request_to_https(Infrastructure::Request&);
 void run_main_fetch_parallel_steps(Engine::MainFetchInput, NonnullRefPtr<Engine::FetchEngineRecord>);
 void fetch_response_handover(Infrastructure::FetchParams const&, Infrastructure::Response&);

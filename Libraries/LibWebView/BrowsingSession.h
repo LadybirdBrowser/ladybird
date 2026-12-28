@@ -48,6 +48,7 @@ public:
     void add_browsing_owner() { ++m_browsing_owners; }
     void remove_browsing_owner();
     bool may_start_download() const;
+    bool is_known_hsts_host(StringView) const;
     bool browsing_has_ended() const { return m_browsing_has_ended; }
 
     // No two sessions of the application share an ID.

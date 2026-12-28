@@ -18,12 +18,17 @@ const SECOND: Duration = Duration::from_secs(1);
 
 struct TestHost {
     options: Cell<DownloadOptions>,
+    hsts: Cell<bool>,
     marked: RefCell<Vec<(PathBuf, bool)>>,
 }
 
 impl Host for Rc<TestHost> {
     fn options(&self) -> DownloadOptions {
         self.options.get()
+    }
+
+    fn should_upgrade_to_https(&self, _: DownloadId, url: &Url) -> bool {
+        self.hsts.get() && url.scheme() == "http" && url.serialized_host() == Some("a.test")
     }
 
     fn move_file(&self, from: &Path, to: &Path, may_replace: bool) -> Result<()> {
@@ -80,6 +85,7 @@ impl Browser {
                 restarts_stalled_connections: true,
             }),
             marked: RefCell::default(),
+            hsts: Cell::new(false),
         });
         Self {
             downloads: Downloads::new(Box::new(host.clone())),
@@ -343,6 +349,171 @@ fn errors_fail_the_download_and_leave_no_file() {
             .unwrap()
             .starts_with("Unable to save downloaded file: ")
     );
+}
+
+#[test]
+fn hsts_precedes_the_credentials_check_on_each_redirect() {
+    let mut browser = Browser::new();
+    browser.host.hsts.set(true);
+    let mut new = browser.new_download();
+    new.url = url("https://a.test/file");
+    new.retry_credentials = Some(DownloadCredentials::SameOrigin);
+    let (_, first) = browser.start(new);
+    browser.respond(&first, 302, &[("Location", "http://a.test/other")]);
+    let next = browser.request();
+    assert_eq!(next.url.as_str(), "https://a.test/other");
+    assert!(next.includes_credentials);
+    browser.respond(&next, 302, &[("Location", "http://b.test/file")]);
+    let away = browser.request();
+    assert!(!away.includes_credentials);
+    browser.respond(&away, 302, &[("Location", "http://a.test/final")]);
+    let last = browser.request();
+    assert_eq!(last.url.as_str(), "https://a.test/final");
+    assert!(!last.includes_credentials);
+}
+
+#[test]
+fn hsts_changes_the_origin_of_the_first_request_and_of_a_retry() {
+    let mut browser = Browser::new();
+    browser.host.hsts.set(true);
+    let mut new = browser.new_download();
+    new.retry_credentials = Some(DownloadCredentials::SameOrigin);
+    let (id, first) = browser.start(new);
+    assert_eq!(first.url.as_str(), "https://a.test/file");
+    assert!(!first.includes_credentials);
+    browser.downloads.cancel(id);
+    let actions = browser.actions();
+    browser.wake(&actions);
+    browser.downloads.retry(id, false);
+    let retry = browser.request();
+    assert_eq!(retry.url.as_str(), "https://a.test/file");
+    assert!(!retry.includes_credentials);
+}
+
+#[test]
+fn hsts_upgraded_downloads_resume_with_https_ranges() {
+    let mut browser = Browser::new();
+    browser.downloads.restore(Vec::new(), 0);
+    browser.host.hsts.set(true);
+    let (id, first) = browser.start(browser.new_download());
+    browser.respond(&first, 302, &[("Location", "/other")]);
+    let next = browser.request();
+    assert_eq!(next.url.as_str(), "https://a.test/other");
+    browser.respond_splittable(&next);
+    browser.receive(&next, 0, 10);
+    browser.downloads.pause(id);
+    let record = last_record(browser.actions()).unwrap();
+    assert_eq!(record.display_url, "http://a.test/file");
+    assert_eq!(record.url, "https://a.test/other");
+
+    browser.host.hsts.set(false);
+    browser.downloads.resume(id);
+    let requests = browser.requests();
+    assert_eq!(requests.len(), 4);
+    assert!(requests[0].range.as_ref().unwrap().starts_with("bytes=10-"));
+    for request in requests {
+        assert!(request.range.is_some());
+        assert_eq!(request.if_range.as_deref(), Some("\"1\""));
+        assert_eq!(request.url.as_str(), "https://a.test/other");
+    }
+}
+
+#[test]
+fn hsts_discards_partial_http_files_on_resume() {
+    for connections in [1, 4] {
+        for restore in [false, true] {
+            let mut browser = Browser::new();
+            browser.downloads.restore(Vec::new(), 0);
+            browser.host.options.set(DownloadOptions {
+                maximum_connections: connections,
+                ..browser.host.options.get()
+            });
+            let (id, first) = browser.start(browser.new_download());
+            browser.respond_splittable(&first);
+            browser.receive(&first, 0, MIB + 1);
+            let ranges = browser.requests();
+            assert_eq!(ranges.len(), connections as usize - 1);
+            if let Some(range) = ranges.last() {
+                browser.respond_with_range(range);
+                browser.receive(range, 6 * MIB, 64);
+            }
+            browser.downloads.pause(id);
+            let record = last_record(browser.actions()).unwrap();
+            assert_eq!(record.url, "http://a.test/file");
+            let partial = record.temporary_path.clone();
+            if restore {
+                browser.downloads = Downloads::new(Box::new(browser.host.clone()));
+                browser.downloads.restore(vec![record], 0);
+            }
+
+            browser.host.hsts.set(true);
+            browser.downloads.resume(id);
+            let whole = browser.request();
+            assert_eq!((&whole.range, &whole.if_range), (&None, &None));
+            assert_eq!(whole.url.as_str(), "https://a.test/file");
+            assert_eq!(browser.get(id).downloaded_size, 0);
+            assert_eq!(std::fs::metadata(partial).unwrap().len(), 0);
+            browser.respond(&whole, 200, &[("Content-Length", "3")]);
+            browser.receive(&whole, 100, 3);
+            browser.finish(&whole, 3, None);
+            assert_eq!(std::fs::read(&browser.get(id).destination).unwrap(), body(100, 3));
+        }
+    }
+}
+
+#[test]
+fn hsts_restarts_the_whole_download_on_a_segment_retry() {
+    let mut browser = Browser::new();
+    let (id, requests) = browser.start_split();
+    browser.receive(&requests[0], 0, 32);
+    browser.host.hsts.set(true);
+    browser.finish(&requests[1], 0, Some("Disconnected"));
+    let whole = browser.request();
+    assert!(whole.range.is_none() && whole.if_range.is_none());
+    assert_eq!(whole.url.as_str(), "https://a.test/file");
+    browser.receive(&requests[0], 32, 32);
+    assert_eq!(browser.get(id).downloaded_size, 0);
+    assert!(browser.downloads.segments(id).is_empty());
+}
+
+#[test]
+fn hsts_only_replaces_an_adopted_response_if_it_can_be_requested_again() {
+    for credentials in [Some(DownloadCredentials::Include), None] {
+        let mut browser = Browser::new();
+        let mut new = browser.new_download();
+        new.can_restart_from_zero = false;
+        new.retry_credentials = credentials;
+        let id = browser.downloads.add(new);
+        let request = browser.downloads.adopt_response(id).unwrap();
+        let headers = header_list(&[("Content-Length", "100"), ("Accept-Ranges", "bytes"), ("ETag", "\"1\"")]);
+        browser
+            .downloads
+            .did_receive_headers(id, request, &headers, Some(200), None, true);
+        browser.downloads.did_receive_data(id, Some(request), b"partial");
+        browser.downloads.pause(id);
+        browser.host.hsts.set(true);
+        browser.downloads.resume(id);
+        if credentials.is_some() {
+            let whole = browser.request();
+            assert_eq!(whole.url.as_str(), "https://a.test/file");
+            assert!(whole.range.is_none() && whole.if_range.is_none());
+        } else {
+            assert!(browser.requests().is_empty());
+            assert_eq!(browser.get(id).status, DownloadStatus::Failed);
+        }
+    }
+}
+
+#[test]
+fn hsts_takes_effect_before_splitting_an_http_response() {
+    let mut browser = Browser::new();
+    let (id, first) = browser.start(browser.new_download());
+    browser.host.hsts.set(true);
+    browser.respond_splittable(&first);
+    let whole = browser.request();
+    assert_eq!(whole.url.as_str(), "https://a.test/file");
+    assert!(whole.range.is_none() && whole.if_range.is_none());
+    assert!(!browser.get(id).can_resume);
 }
 
 #[test]
