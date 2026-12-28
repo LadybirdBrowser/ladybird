@@ -216,17 +216,6 @@ impl<'a> UrlInput<'a> {
         output[start..].make_ascii_lowercase();
     }
 
-    pub(crate) fn ascii_string(self) -> Option<String> {
-        let mut output = String::with_capacity(self.len());
-        for character in self.chars() {
-            if !character.is_ascii() {
-                return None;
-            }
-            output.push(character);
-        }
-        Some(output)
-    }
-
     pub(crate) fn is_ascii(self) -> bool {
         match self {
             Self::Utf8(text) => text.is_ascii(),

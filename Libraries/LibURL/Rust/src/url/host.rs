@@ -5,7 +5,6 @@
  */
 
 use std::net::Ipv4Addr;
-use std::net::Ipv6Addr;
 
 use super::UrlInput;
 
@@ -22,7 +21,9 @@ use super::percent_encoding::{
     HEX_VALUE, PercentEncodeSet, percent_decode_input, percent_decode_into, percent_encode_input_into,
 };
 use super::serialize::serialize_ipv4_address;
-use super::serialize::serialize_ipv6_address;
+
+mod ipv6;
+pub(super) use ipv6::{Ipv6Host, parse_ipv6_address};
 
 // https://url.spec.whatwg.org/#forbidden-host-code-point
 pub(super) const fn is_forbidden_host_code_point(code_point: char) -> bool {
@@ -415,229 +416,6 @@ fn parse_ipv4_octets(input: &[u8]) -> Result<[u8; 4], &'static str> {
     Ok(values.to_array().map(|x| x as u8))
 }
 
-// https://url.spec.whatwg.org/#concept-ipv6-parser
-fn parse_ipv6_address(input: &str) -> Option<Ipv6Addr> {
-    // 1. Let address be a new IPv6 address whose pieces are all 0.
-    let mut address = [0u16; 8];
-
-    // 2. Let pieceIndex be 0.
-    let mut piece_index = 0usize;
-
-    // 3. Let compress be null.
-    let mut compress = None;
-
-    // 4. Let pointer be a pointer for input.
-    let bytes = input.as_bytes();
-    let mut pointer = 0usize;
-
-    // 5. If c is U+003A (:), then:
-    if bytes.get(pointer) == Some(&b':') {
-        // 1. If remaining does not start with U+003A (:), IPv6-invalid-compression validation error, return failure.
-        if bytes.get(pointer + 1) != Some(&b':') {
-            report_validation_error(State::Host, 0, None, "IPv6-invalid-compression");
-            return None;
-        }
-
-        // 2. Increase pointer by 2.
-        pointer += 2;
-
-        // 3. Increase pieceIndex by 1 and then set compress to pieceIndex.
-        piece_index += 1;
-        compress = Some(piece_index);
-    }
-
-    // 6. While c is not the EOF code point:
-    while let Some(&code_point) = bytes.get(pointer) {
-        // 1. If pieceIndex is 8, IPv6-too-many-pieces validation error, return failure.
-        if piece_index == 8 {
-            report_validation_error(State::Host, 0, None, "IPv6-too-many-pieces");
-            return None;
-        }
-
-        // 2. If c is U+003A (:), then:
-        if code_point == b':' {
-            // 1. If compress is non-null, IPv6-multiple-compression validation error, return failure.
-            if compress.is_some() {
-                report_validation_error(State::Host, 0, None, "IPv6-multiple-compression");
-                return None;
-            }
-
-            // 2. Increase pointer and pieceIndex by 1, set compress to pieceIndex, and then continue.
-            pointer += 1;
-            piece_index += 1;
-            compress = Some(piece_index);
-            continue;
-        }
-
-        // 3. Let value and length be 0.
-        let mut value = 0u32;
-        let mut length = 0usize;
-
-        // 4. While length is less than 4 and c is an ASCII hex digit, set value to value × 0x10 + c interpreted as
-        //     hexadecimal number, and increase pointer and length by 1.
-        while length < 4 {
-            let Some(&code_point) = bytes.get(pointer) else {
-                break;
-            };
-            let Some(digit) = char::from(code_point).to_digit(16) else {
-                break;
-            };
-            value = value * 0x10 + digit;
-            pointer += 1;
-            length += 1;
-        }
-
-        // 5. If c is U+002E (.), then:
-        if bytes.get(pointer) == Some(&b'.') {
-            // 1. If length is 0, IPv4-in-IPv6-invalid-code-point validation error, return failure.
-            if length == 0 {
-                report_validation_error(State::Host, 0, None, "IPv4-in-IPv6-invalid-code-point");
-                return None;
-            }
-
-            // 2. Decrease pointer by length.
-            pointer -= length;
-
-            // 3. If pieceIndex is greater than 6, IPv4-in-IPv6-too-many-pieces validation error, return failure.
-            if piece_index > 6 {
-                report_validation_error(State::Host, 0, None, "IPv4-in-IPv6-too-many-pieces");
-                return None;
-            }
-
-            // 4. Let numbersSeen be 0.
-            let mut numbers_seen = 0usize;
-
-            // 5. While c is not the EOF code point:
-            while let Some(&code_point) = bytes.get(pointer) {
-                // 1. Let ipv4Piece be null.
-                let mut ipv4_piece = None;
-
-                // 2. If numbersSeen is greater than 0, then:
-                if numbers_seen > 0 {
-                    // 1. If c is a U+002E (.) and numbersSeen is less than 4, then increase pointer by 1.
-                    if code_point == b'.' && numbers_seen < 4 {
-                        pointer += 1;
-                    }
-                    // 2. Otherwise, IPv4-in-IPv6-invalid-code-point validation error, return failure.
-                    else {
-                        report_validation_error(State::Host, 0, None, "IPv4-in-IPv6-invalid-code-point");
-                        return None;
-                    }
-                }
-
-                // 3. If c is not an ASCII digit, IPv4-in-IPv6-invalid-code-point validation error, return failure.
-                let Some(&code_point) = bytes.get(pointer) else {
-                    break;
-                };
-                if !code_point.is_ascii_digit() {
-                    report_validation_error(State::Host, 0, None, "IPv4-in-IPv6-invalid-code-point");
-                    return None;
-                }
-
-                // 4. While c is an ASCII digit:
-                while let Some(&code_point) = bytes.get(pointer) {
-                    if !code_point.is_ascii_digit() {
-                        break;
-                    }
-
-                    // 1. Let number be c interpreted as decimal number.
-                    let number = u32::from(code_point - b'0');
-
-                    // 2. If ipv4Piece is null, then set ipv4Piece to number.
-                    if ipv4_piece.is_none() {
-                        ipv4_piece = Some(number);
-                    }
-                    // 3. Otherwise, if ipv4Piece is 0, IPv4-in-IPv6-invalid-code-point validation error, return failure.
-                    else if ipv4_piece == Some(0) {
-                        report_validation_error(State::Host, 0, None, "IPv4-in-IPv6-invalid-code-point");
-                        return None;
-                    }
-                    // 4. Otherwise, set ipv4Piece to ipv4Piece × 10 + number.
-                    else {
-                        ipv4_piece = Some(ipv4_piece.unwrap() * 10 + number);
-                    }
-
-                    // 5. If ipv4Piece is greater than 255, IPv4-in-IPv6-out-of-range-part validation error, return failure.
-                    if ipv4_piece.unwrap() > 255 {
-                        report_validation_error(State::Host, 0, None, "IPv4-in-IPv6-out-of-range-part");
-                        return None;
-                    }
-
-                    // 6. Increase pointer by 1.
-                    pointer += 1;
-                }
-
-                // 5. Set address[pieceIndex] to address[pieceIndex] × 0x100 + ipv4Piece.
-                address[piece_index] = address[piece_index] * 0x100 + ipv4_piece.unwrap() as u16;
-
-                // 6. Increase numbersSeen by 1.
-                numbers_seen += 1;
-
-                // 7. If numbersSeen is 2 or 4, then increase pieceIndex by 1.
-                if numbers_seen == 2 || numbers_seen == 4 {
-                    piece_index += 1;
-                }
-            }
-
-            // 6. If numbersSeen is not 4, IPv4-in-IPv6-too-few-parts validation error, return failure.
-            if numbers_seen != 4 {
-                report_validation_error(State::Host, 0, None, "IPv4-in-IPv6-too-few-parts");
-                return None;
-            }
-
-            // 7. Break.
-            break;
-        }
-        // 6. Otherwise, if c is U+003A (:):
-        else if bytes.get(pointer) == Some(&b':') {
-            // 1. Increase pointer by 1.
-            pointer += 1;
-
-            // 2. If c is the EOF code point, IPv6-invalid-code-point validation error, return failure.
-            if bytes.get(pointer).is_none() {
-                report_validation_error(State::Host, 0, None, "IPv6-invalid-code-point");
-                return None;
-            }
-        }
-        // 7. Otherwise, if c is not the EOF code point, IPv6-invalid-code-point validation error, return failure.
-        else if bytes.get(pointer).is_some() {
-            report_validation_error(State::Host, 0, None, "IPv6-invalid-code-point");
-            return None;
-        }
-
-        // 8. Set address[pieceIndex] to value.
-        address[piece_index] = value as u16;
-
-        // 9. Increase pieceIndex by 1.
-        piece_index += 1;
-    }
-
-    // 7. If compress is non-null, then:
-    if let Some(compress) = compress {
-        // 1. Let swaps be pieceIndex − compress.
-        let mut swaps = piece_index - compress;
-
-        // 2. Set pieceIndex to 7.
-        piece_index = 7;
-
-        // 3. While pieceIndex is not 0 and swaps is greater than 0, swap address[pieceIndex] with
-        //    address[compress + swaps − 1], and then decrease both pieceIndex and swaps by 1.
-        while piece_index != 0 && swaps > 0 {
-            address.swap(piece_index, compress + swaps - 1);
-            piece_index -= 1;
-            swaps -= 1;
-        }
-    }
-    // 8. Otherwise, if compress is null and pieceIndex is not 8, IPv6-too-few-pieces validation error, return failure.
-    else if piece_index != 8 {
-        report_validation_error(State::Host, 0, None, "IPv6-too-few-pieces");
-        return None;
-    }
-
-    // 9. Return address.
-    Some(Ipv6Addr::from(address))
-}
-
 // https://url.spec.whatwg.org/#ends-in-a-number-checker
 #[inline(always)]
 pub(super) fn ends_in_a_number_checker(input: &[u8]) -> bool {
@@ -724,16 +502,35 @@ pub(crate) fn parse_host_into(input: UrlInput<'_>, is_opaque: bool, output: &mut
     // 1. If input starts with U+005B ([), then:
     if input.starts_with("[") {
         // 1. If input does not end with U+005D (]), IPv6-unclosed validation error, return failure.
-        if input.chars().last() != Some(']') {
+        let closed = match input {
+            UrlInput::Utf8(input) => input.ends_with(']'),
+            UrlInput::Latin1(input) => input.ends_with(b"]"),
+            UrlInput::Utf16(input) => input.ends_with(&[u16::from(b']')]),
+        };
+        if !closed {
             report_validation_error(State::Host, 0, None, "IPv6-unclosed");
             return None;
         }
 
-        // 2. Return the result of IPv6 parsing input with its leading U+005B ([) and trailing U+005D (]) removed.
-        let address = parse_ipv6_address(&input.slice(1..input.len() - 1).ascii_string()?)?;
-        output.push('[');
-        serialize_ipv6_address(address, output);
-        output.push(']');
+        // 2. Parse the address between the brackets.
+        // At most six "ffff:" pieces plus "255.255.255.255" fit between the brackets.
+        let mut buffer = [0; 45];
+        let bytes = match input.slice(1..input.len() - 1) {
+            UrlInput::Utf8(input) => input.as_bytes(),
+            UrlInput::Latin1(input) => input,
+            UrlInput::Utf16(input) => {
+                let bytes = buffer.get_mut(..input.len())?;
+                for (byte, &unit) in bytes.iter_mut().zip(input) {
+                    *byte = u8::try_from(unit).ok()?;
+                }
+                bytes
+            }
+        };
+        match parse_ipv6_address(bytes, &mut [0; 64])? {
+            Ipv6Host::Canonical { uppercase: true } => input.append_ascii_lowercase_to(output),
+            Ipv6Host::Canonical { uppercase: false } => input.append_ascii_to(output),
+            Ipv6Host::Rewritten(text) => output.push_str(text),
+        }
         return Some(HostKind::Ipv6);
     }
 
