@@ -9,9 +9,9 @@
 
 use core::ops::Range;
 
-use ak::Utf16View;
+use ak::{Utf16StringBuilder, Utf16View};
 use liballocator::{Element, Vector};
-use libjs_rust::api::{TokenCategory, Utf16StringBuilder, Utf16View as JsUtf16View, tokenize};
+use libjs_rust::api::{TokenCategory, Utf16View as JsUtf16View, tokenize};
 use liburl_rust::{RustUrl, Url};
 use libweb_css_syntax::block::Unit;
 use libweb_css_syntax::css_tokenizer::{TokenizerInput, filter_code_points};
@@ -458,7 +458,7 @@ fn write_page(source: &CodeUnits, spans: &[Span], url: &Url) -> UsvString {
 </html>
 ",
     );
-    UsvString::from_utf16_string(&page.to_utf16_string())
+    UsvString::from_utf16_string(&page.into_utf16_string())
 }
 
 fn append_text(page: &mut Utf16StringBuilder, text: Utf16View<'_>) {

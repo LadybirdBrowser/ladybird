@@ -12,8 +12,8 @@
 use core::cell::{Cell, RefCell, RefMut};
 use core::ffi::c_void;
 
-use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Trace, Utf16StringBuilder, Utf16View, utf16_string_external_memory_size};
+use ak::{Utf16FlyString, Utf16String, Utf16StringBuilder};
+use libjs_rust::api::{Trace, Utf16View, utf16_string_external_memory_size};
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 use libweb_rust::dom::bindings::{self as dom_bindings, TokenListAttribute};
@@ -321,7 +321,7 @@ impl DOMTokenList {
             message.append_ascii("Attribute ");
             message.append(attribute);
             message.append_ascii(" does not define any supported tokens");
-            return Err(Exception::TypeError(message.to_utf16_string()));
+            return Err(Exception::TypeError(message.into_utf16_string()));
         };
 
         // 2. Let lowercaseToken be token, in ASCII lowercase.
@@ -482,7 +482,7 @@ fn serialize_ordered_set(token_set: &[Utf16String]) -> Utf16String {
         }
         builder.append(Utf16View::of_string(token));
     }
-    builder.to_utf16_string()
+    builder.into_utf16_string()
 }
 
 /// The DOMTokenList of the reflected IDL attribute of `this`, an element of a class whose payload Rust does not define,

@@ -11,11 +11,11 @@
 use core::cell::Cell;
 use core::ffi::c_void;
 
-use ak::Utf16String;
+use ak::{Utf16String, Utf16StringBuilder};
 use libjs_rust::api::{
     DebuggerPauseInfo, Environment, ExecutionContext, GlobalEnvironment, MarkedVec, ObjectEnvironment,
-    PauseOnExceptions, PauseReason, PropertyKey, ResumeMode, Root, UpdateOriginalBindings, Utf16StringBuilder,
-    Utf16View, Value, Vm, length_of_array_like,
+    PauseOnExceptions, PauseReason, PropertyKey, ResumeMode, Root, UpdateOriginalBindings, Utf16View, Value, Vm,
+    length_of_array_like,
 };
 
 use crate::bindings::global_object::window_from_global_object;
@@ -399,7 +399,7 @@ fn logpoint_arguments(
     expression.append_ascii("[");
     expression.append(Utf16View::of_string(log_value));
     expression.append_ascii("]");
-    let expression = expression.to_utf16_string();
+    let expression = expression.into_utf16_string();
     let value = evaluate_in_frame(vm, paused, frame, Utf16View::of_string(&expression)).map_err(error_text)?;
     if !value.is_object() {
         return Err("Logpoint expression did not produce an argument list".to_string());

@@ -7,8 +7,8 @@
 
 //! DataTransferItemList, https://html.spec.whatwg.org/multipage/dnd.html#the-datatransferitemlist-interface
 
-use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Trace, Utf16StringBuilder, Utf16View, Vm};
+use ak::{Utf16FlyString, Utf16String, Utf16StringBuilder};
+use libjs_rust::api::{Trace, Utf16View, Vm};
 
 use super::data_transfer::DataTransfer;
 use super::data_transfer_item::DataTransferItem;
@@ -73,7 +73,7 @@ impl DataTransferItemList {
             let mut message = Utf16StringBuilder::new();
             message.append_ascii("There is already a DataTransferItem with type ");
             message.append(format);
-            return Err(Exception::Dom("NotSupportedError", message.to_utf16_string()));
+            return Err(Exception::Dom("NotSupportedError", message.into_utf16_string()));
         }
 
         // Otherwise, add an item to the drag data store item list whose kind is text, whose type string is equal to the

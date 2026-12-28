@@ -8,8 +8,8 @@
 
 //! https://html.spec.whatwg.org/multipage/dom.html#domstringmap
 
-use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{Trace, Utf16StringBuilder, Utf16View, Vm};
+use ak::{Utf16FlyString, Utf16String, Utf16StringBuilder};
+use libjs_rust::api::{Trace, Utf16View, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -139,7 +139,7 @@ impl DOMStringMap {
         }
 
         // 4. If name is not a valid attribute local name, then throw an "InvalidCharacterError" DOMException.
-        let data_name = builder.to_utf16_string();
+        let data_name = builder.into_utf16_string();
         if !is_valid_attribute_local_name(&data_name) {
             return Err(Exception::Dom(
                 "InvalidCharacterError",
@@ -179,7 +179,7 @@ impl DOMStringMap {
         }
 
         // 3. Remove an attribute by name given name and the DOMStringMap's associated element.
-        let data_name = Utf16FlyString::from_utf16_string(&builder.to_utf16_string());
+        let data_name = Utf16FlyString::from(builder.as_view());
         self.associated_element.remove_attribute(&data_name);
 
         Ok(())
@@ -253,7 +253,7 @@ fn property_name_from_data_attribute_name(name: Utf16View<'_>) -> Option<Utf16St
         character_index += 1;
     }
 
-    Some(builder.to_utf16_string())
+    Some(builder.into_utf16_string())
 }
 
 fn data_attribute_name_matches_property_name(attribute_name: Utf16View<'_>, property_name: Utf16View<'_>) -> bool {
