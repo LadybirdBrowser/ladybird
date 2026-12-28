@@ -1583,10 +1583,7 @@ impl TypedArrayPrototype {
         }
 
         // 9. Return R.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            builder.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
     }
 
     // 23.2.3.19 %TypedArray%.prototype.keys ( ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.keys
@@ -2128,10 +2125,7 @@ impl TypedArrayPrototype {
         }
 
         // 7. Return R.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            builder.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
     }
 
     // 23.2.3.32 %TypedArray%.prototype.toReversed ( ), https://tc39.es/ecma262/#sec-%typedarray%.prototype.toreversed

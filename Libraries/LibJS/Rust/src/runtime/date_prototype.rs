@@ -1305,10 +1305,7 @@ impl DatePrototype {
         let mut string = Utf16StringBuilder::new();
         string.append(Utf16View::of_string(&time_string(local_time(time))));
         string.append(Utf16View::of_string(&time_zone_string(time)));
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            string.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, string)))
     }
 
     // 21.4.4.43 Date.prototype.toUTCString ( ), https://tc39.es/ecma262/#sec-date.prototype.toutcstring

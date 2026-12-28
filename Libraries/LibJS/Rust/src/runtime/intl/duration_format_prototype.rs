@@ -232,10 +232,7 @@ impl DurationFormatPrototype {
         }
 
         // 7. Return result.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            result.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, result)))
     }
 
     // 13.3.4 Intl.DurationFormat.prototype.formatToParts ( duration ), https://tc39.es/ecma402/#sec-Intl.DurationFormat.prototype.formatToParts

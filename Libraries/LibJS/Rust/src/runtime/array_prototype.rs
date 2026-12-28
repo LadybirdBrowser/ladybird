@@ -792,10 +792,7 @@ impl ArrayPrototype {
         }
 
         // 8. Return result.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            builder.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
     }
 
     // 23.1.3.19 Array.prototype.keys ( ), https://tc39.es/ecma262/#sec-array.prototype.keys
@@ -1454,10 +1451,7 @@ impl ArrayPrototype {
         }
 
         // 7. Return R.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            builder.into_utf16_string(),
-        )))
+        Ok(Value::from_string(PrimitiveString::create_from_builder(vm, builder)))
     }
 
     // 23.1.3.33 Array.prototype.toReversed ( ), https://tc39.es/ecma262/#sec-array.prototype.toreversed

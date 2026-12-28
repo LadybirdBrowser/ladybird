@@ -374,6 +374,17 @@ impl PrimitiveString {
         InlineString::create(vm, view)
     }
 
+    /// Keep a small Latin-1 result in the new cell. Larger buffers
+    /// can pass directly from the builder to the string.
+    pub(crate) fn create_from_builder(vm: &Vm, builder: Utf16StringBuilder) -> Gc<PrimitiveString> {
+        if builder.len() <= INLINE_STRING_CAPACITY
+            && let ak::Utf16View::Latin1(bytes) = builder.as_view()
+        {
+            return Self::create_from_latin1(vm, bytes);
+        }
+        Self::create(vm, builder.into_utf16_string())
+    }
+
     pub fn create_from_utf16_view(vm: &Vm, string: Utf16View<'_>) -> Gc<PrimitiveString> {
         match string {
             Utf16View::Ascii(bytes) => Self::create_from_ascii(vm, bytes),
