@@ -18,7 +18,8 @@ namespaces = ["Gfx", "FFI"]
 
 # The byte layout the filter codec writes is defined by these enums, and the C++ reader that
 # builds Skia filters from it decodes them from the same definitions. The HarfBuzz structs are
-# the crate's copies of HarfBuzz's own, which LibGfx checks against the HarfBuzz headers.
+# the crate's copies of HarfBuzz's own, which LibGfx checks against the HarfBuzz headers. The types
+# at the end are its copies of LibGfx's own, which RustFFIAssertions.cpp checks.
 [export]
 include = [
     "FilterOperationType",
@@ -39,6 +40,29 @@ include = [
     "FontFacts",
     "TypefaceFacts",
     "FrozenFontListRef",
+    "AffineTransform",
+    "CapStyle",
+    "Color",
+    "ColorFilterType",
+    "CompositingAndBlendingOperator",
+    "CornerRadii",
+    "CornerRadius",
+    "FloatMatrix4x4",
+    "FloatPoint",
+    "FloatRect",
+    "FloatSize",
+    "GradientInterpolationMethod",
+    "GradientInterpolationType",
+    "HueInterpolationMethod",
+    "IntPoint",
+    "IntRect",
+    "IntSize",
+    "InterpolationColorSpace",
+    "JoinStyle",
+    "PolarColorSpace",
+    "RectangularColorSpace",
+    "ScalingMode",
+    "WindingRule",
 ]
 
 # NB: The spans and strings that Rust lends or borrows have the layout of AK's.

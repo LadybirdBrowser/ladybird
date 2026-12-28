@@ -1,6 +1,5 @@
 set(SOURCES
     CanvasColorSpace.cpp
-    DisplayList/RustFFIAssertions.cpp
     Scrolling/SmoothScrollAnimation.cpp
     UIOverlays.cpp
 )
@@ -26,7 +25,6 @@ import_rust_crate(
     FEATURES allocator
     FFI_HEADERS
         RustFFI.h
-        TypesRustFFI.h
         PainterTypesRustFFI.h
 )
 target_link_libraries(libcompositing_rust INTERFACE LibGfx)

@@ -109,22 +109,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
     );
 }
 
-fn public_type_names(path: &Path) -> Result<Vec<String>, Box<dyn Error>> {
-    println!("cargo:rerun-if-changed={}", path.display());
-    let mut names = Vec::new();
-    for line in std::fs::read_to_string(path)?.lines() {
-        for prefix in ["pub struct ", "pub enum "] {
-            if let Some(rest) = line.strip_prefix(prefix) {
-                let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-                if !name.is_empty() {
-                    names.push(name);
-                }
-            }
-        }
-    }
-    Ok(names)
-}
-
 fn generate_ipc_definitions(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let source_dir = manifest_dir.join("../../..");
     let definitions = [
@@ -289,45 +273,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         Path::new("RustFFI.h"),
     );
 
-    // The mirrors of the LibGfx value types, which the C++ side checks its own layouts against.
-    let mut types_config = base_config.clone();
-    types_config.namespaces = Some(vec!["Compositing".to_string(), "RustFFI".to_string()]);
-    expose_css_pixel_types_as_web_types(&mut types_config);
-    let libgfx_src_dir = manifest_dir.join("../../LibGfx/Rust/src");
-    // Every type declared in these is exported; `commands.rs` is parsed only so cbindgen can
-    // resolve the signatures that mention its types, which are defined in C++.
-    let libgfx_type_sources = [
-        libgfx_src_dir.join("geometry.rs"),
-        libgfx_src_dir.join("matrix.rs"),
-        libgfx_src_dir.join("color.rs"),
-        libgfx_src_dir.join("corner_radii.rs"),
-        libgfx_src_dir.join("paint_enums.rs"),
-    ];
-    let commands_source = manifest_dir.join("src/display_list/commands.rs");
-    let types_sources: Vec<PathBuf> = libgfx_type_sources
-        .iter()
-        .cloned()
-        .chain([commands_source.clone()])
-        .collect();
-    types_config.export.include = Vec::new();
-    for libgfx_source in &libgfx_type_sources {
-        types_config.export.include.extend(public_type_names(libgfx_source)?);
-    }
-    types_config.export.include.extend(
-        [
-            "OptionalFloatRect",
-            "OptionalColor",
-            "FontResourceId",
-            "ImageFrameResourceId",
-            "VideoSinkHandle",
-            "CanvasId",
-            "CompositorContextId",
-            "UniqueNodeId",
-        ]
-        .map(String::from),
-    );
-    generate_ffi_header_strict(types_config, &types_sources, &out_dir, Path::new("TypesRustFFI.h"));
-
     // What the C++ painter is handed of a display list. The commands themselves stay in Rust.
     let mut painter_types_config = base_config;
     painter_types_config.namespaces = Some(vec!["Compositing".to_string()]);
@@ -378,7 +323,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     .to_vec();
     generate_ffi_header_strict(
         painter_types_config,
-        &[commands_source],
+        &[manifest_dir.join("src/display_list/commands.rs")],
         &out_dir,
         Path::new("PainterTypesRustFFI.h"),
     );

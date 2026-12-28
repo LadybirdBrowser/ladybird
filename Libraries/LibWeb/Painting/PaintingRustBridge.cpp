@@ -54,6 +54,10 @@ static_assert(sizeof(RustOptionalLayout<CSSPixelRect>) == sizeof(Optional<CSSPix
 static_assert(alignof(RustOptionalLayout<CSSPixelRect>) == alignof(Optional<CSSPixelRect>));
 static_assert(sizeof(RustOptionalLayout<Gfx::IntRect>) == sizeof(Optional<Gfx::IntRect>));
 static_assert(alignof(RustOptionalLayout<Gfx::IntRect>) == alignof(Optional<Gfx::IntRect>));
+static_assert(sizeof(RustOptionalLayout<Gfx::FloatRect>) == sizeof(Optional<Gfx::FloatRect>));
+static_assert(alignof(RustOptionalLayout<Gfx::FloatRect>) == alignof(Optional<Gfx::FloatRect>));
+static_assert(sizeof(RustOptionalLayout<Gfx::Color>) == sizeof(Optional<Gfx::Color>));
+static_assert(alignof(RustOptionalLayout<Gfx::Color>) == alignof(Optional<Gfx::Color>));
 
 static_assert(sizeof(Optional<CSSPixels>) == 8);
 static_assert(alignof(Optional<CSSPixels>) == 4);
