@@ -242,6 +242,9 @@ ladybird_lib(LibWebView webview EXPLICIT_SYMBOL_EXPORT)
 add_dependencies(LibWebView generate_build_information)
 if (LADYBIRD_ENABLE_UPDATE_CHECK)
     target_compile_definitions(LibWebView PUBLIC LADYBIRD_HAS_UPDATE_CHECK)
+
+    set(LADYBIRD_ATTESTATION_PUBLIC_KEY "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAERzejaRKImZCpzlASDV0p2pQaZwXwp9349G1N6AMPKujD2NsFtd3t3RoKe5iEQd9w+4QcakMw2mtzlpb4zTZO2g==" CACHE STRING "The public ECDSA key, in base64, that the attestations of releases are signed with")
+    target_compile_definitions(LibWebView PRIVATE LADYBIRD_ATTESTATION_PUBLIC_KEY="${LADYBIRD_ATTESTATION_PUBLIC_KEY}")
 endif()
 
 target_link_libraries(LibWebView PUBLIC LibCompositing LibFetch LibPlatformFeatures LibSandbox LibWebCommon)

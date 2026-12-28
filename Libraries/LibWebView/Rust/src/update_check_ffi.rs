@@ -14,6 +14,7 @@ use crate::ffi_bytes::{FfiBytes, OnBytes};
 use crate::rust_panic::abort_on_panic;
 use crate::system_description::{InstallMethod, SystemDescription};
 use crate::system_description_ffi::FfiSystemFacts;
+use crate::update_attestation::check_appimage_attestation;
 use crate::update_check::{
     AvailableUpdate, CountedPeriods, UpdateCheckResultKind, UpdateCheckTrigger, newest_release_for_system,
     release_page_url, result_to_report, update_check_header,
@@ -48,6 +49,37 @@ pub unsafe extern "C" fn webview_release_page_url(version: FfiBytes, context: *m
             on_url(context, FfiBytes::from_slice(url.as_bytes()));
         }
     });
+}
+
+/// Whether the attestation proves that the AppImage of the version for this architecture has the SHA-256. Returns false
+/// after a call of `on_error` if it does not. The public key is the base64 of a SubjectPublicKeyInfo.
+///
+/// # Safety
+/// The arguments must lend their bytes for the call, and `on_error` must accept `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn webview_check_appimage_attestation(
+    attestation: FfiBytes,
+    public_key: FfiBytes,
+    version: FfiBytes,
+    sha256: FfiBytes,
+    context: *mut c_void,
+    on_error: OnBytes,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes, and gives a callback that takes the context.
+        unsafe {
+            let result = check_appimage_attestation(
+                attestation.as_slice(),
+                &public_key.to_string_lossy(),
+                &version.to_string_lossy(),
+                &sha256.to_string_lossy(),
+            );
+            if let Err(error) = result {
+                on_error(context, FfiBytes::from_slice(error.as_bytes()));
+            }
+            result.is_ok()
+        }
+    })
 }
 
 /// Hands `on_header` the header that a check sends. A check that `counts_installation` counts it for the periods that
