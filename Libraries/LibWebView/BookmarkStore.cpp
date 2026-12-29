@@ -306,6 +306,25 @@ static Vector<BookmarkItem>& find_target_folder(Vector<BookmarkItem>& items, Opt
     return items;
 }
 
+static JsonValue serialize_bookmark_items(ReadonlySpan<BookmarkItem> items, BookmarkStore::FaviconReader const& read_favicon)
+{
+    JsonArray serialized;
+    serialized.ensure_capacity(items.size());
+    for (auto const& item : items)
+        serialized.must_append(serialize_bookmark_item(item, read_favicon));
+    return serialized;
+}
+
+Optional<String> BookmarkStore::try_insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index, size_t maximum_serialized_bytes)
+{
+    auto items = m_items;
+    auto& folder = find_target_folder(items, target_folder_id);
+    folder.insert(min(index.value_or(folder.size()), folder.size()), item);
+    if (serialize_bookmark_items(items, {}).serialized().byte_count() > maximum_serialized_bytes)
+        return {};
+    return insert_item(move(item), target_folder_id, index);
+}
+
 String BookmarkStore::insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index)
 {
     auto& folder = find_target_folder(m_items, target_folder_id);
@@ -631,13 +650,7 @@ Optional<ByteBuffer> BookmarkStore::favicon_png(String const& favicon_hash) cons
 
 JsonValue BookmarkStore::serialize_items(FaviconReader const& read_favicon) const
 {
-    JsonArray items;
-    items.ensure_capacity(m_items.size());
-
-    for (auto const& item : m_items)
-        items.must_append(serialize_bookmark_item(item, read_favicon));
-
-    return items;
+    return serialize_bookmark_items(m_items, read_favicon);
 }
 
 static void collect_favicon_hashes(ReadonlySpan<BookmarkItem> items, HashTable<String>& hashes)
