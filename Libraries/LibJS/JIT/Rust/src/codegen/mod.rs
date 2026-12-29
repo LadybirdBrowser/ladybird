@@ -938,7 +938,11 @@ fn fused_comparison_branch(graph: &Graph, allocation: &Allocation, block: BlockI
     };
     let is_comparison = matches!(
         graph.node(comparison).op,
-        Op::StringsEqual { .. } | Op::StringEqualsValue { .. } | Op::SameValue | Op::HasInPrototypeChain
+        Op::StringsEqual { .. }
+            | Op::StringEqualsValue { .. }
+            | Op::SameValue
+            | Op::HasInPrototypeChain
+            | Op::TypeofIs { .. }
     );
     (is_comparison
         && graph.node(control).inputs[0] == comparison
@@ -2612,6 +2616,19 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         (ComparisonUse::Value { done }, if_true, if_false)
     }
 
+    /// Once every path has branched to one of the comparison's labels,
+    /// only a comparison used as a value needs code there.
+    fn emit_comparison_result(&mut self, usage: ComparisonUse, output: Gpr, if_true: Label, if_false: Label) {
+        if let ComparisonUse::Value { done } = usage {
+            self.masm.bind(if_true);
+            self.masm.move_imm32(output, 1);
+            self.masm.jump(done);
+            self.masm.bind(if_false);
+            self.masm.move_imm32(output, 0);
+            self.masm.bind(done);
+        }
+    }
+
     fn emit_has_in_prototype_chain(&mut self, node: NodeId) {
         let exit = self.exit_site(node);
         let (value, prototype) = (self.input(node, 0), self.input(node, 1));
@@ -2652,14 +2669,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.emit_unbox_cell(output, prototype);
         self.masm.branch64(Condition::Equal, object, output, found);
         self.masm.jump(walk);
-        if let ComparisonUse::Value { done } = comparison_use {
-            self.masm.bind(found);
-            self.masm.move_imm32(output, 1);
-            self.masm.jump(done);
-            self.masm.bind(not_found);
-            self.masm.move_imm32(output, 0);
-            self.masm.bind(done);
-        }
+        self.emit_comparison_result(comparison_use, output, found, not_found);
     }
 
     /// Whether objects the code meets may have the `[[IsHTMLDDA]]` internal

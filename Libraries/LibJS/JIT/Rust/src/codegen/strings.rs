@@ -589,13 +589,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// Whether `typeof` of input 0 of `node` is the string of `kind` (or
-    /// not, if not `equal`), as a `Repr::Bool`, like `emit_typeof()` but
-    /// without making the string.
+    /// not, if not `equal`), without making the string.
     pub(super) fn emit_typeof_is(&mut self, node: NodeId, kind: TypeofKind, equal: bool) {
         let scratch = self.pinned.scratch;
         let value = self.input(node, 0);
         let output = self.output(node);
-        let (is, is_not, done) = (self.masm.new_label(), self.masm.new_label(), self.masm.new_label());
+        let (comparison_use, if_true, if_false) = self.comparison_use();
+        let (is, is_not) = if equal {
+            (if_true, if_false)
+        } else {
+            (if_false, if_true)
+        };
         self.extract_tag(scratch, value);
         let tag = |kind| match kind {
             TypeofKind::String => Some(value::STRING_TAG),
@@ -658,11 +662,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 }
             }
         }
-        self.masm.bind(is);
-        self.masm.move_imm32(output, u32::from(equal));
-        self.masm.jump(done);
-        self.masm.bind(is_not);
-        self.masm.move_imm32(output, u32::from(!equal));
-        self.masm.bind(done);
+        self.emit_comparison_result(comparison_use, output, if_true, if_false);
     }
 }
