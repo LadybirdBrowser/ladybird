@@ -33,15 +33,12 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::editing::history::forget_steps_for;
 use crate::html::color_well;
-use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
-use crate::html::constraint_validation::VALIDITY_TOO_LONG;
-use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
+use crate::html::constraint_validation::with_length_validity_flags;
 use crate::html::date_time_fields;
 use crate::html::document_accessibility;
 use crate::html::file_input;
 use crate::html::form_controls::is_disabled_form_control;
-use crate::html::form_controls::non_negative_attribute;
 use crate::html::form_owner::form_owner;
 use crate::html::input;
 use crate::html::input::InputException;
@@ -809,38 +806,8 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wante
     }
 
     // https://html.spec.whatwg.org/multipage/input.html#do-not-apply
-    if wanted & (VALIDITY_TOO_LONG | VALIDITY_TOO_SHORT) == 0
-        || (wanted & VALIDITY_STOP_AT_FIRST != 0 && flags != 0)
-        || facts & INPUT_FACT_MAXLENGTH_APPLIES == 0
-        || !core.has(TEXT_CONTROL_DIRTY_VALUE)
-        || !core.has(TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT)
-    {
-        return flags;
-    }
-    let length = i64::try_from(core.value().length_in_code_units()).unwrap_or(i64::MAX);
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#limiting-user-input-length:-the-maxlength-attribute
-    // Constraint validation: If an element has a maximum allowed value length, its dirty value flag is true, its value
-    // was last changed by a user edit (as opposed to a change made by a script), and the length of the element's API
-    // value is greater than the element's maximum allowed value length, then the element is suffering from being too
-    // long.
-    if wanted & VALIDITY_TOO_LONG != 0 {
-        let maximum_length = non_negative_attribute(element, ak::fly_string_raw!("maxlength"));
-        if maximum_length >= 0 && length > maximum_length {
-            flags |= VALIDITY_TOO_LONG;
-        }
-    }
-
-    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#setting-minimum-input-length-requirements:-the-minlength-attribute
-    // Constraint validation: If an element has a minimum allowed value length, its dirty value flag is true, its value
-    // was last changed by a user edit (as opposed to a change made by a script), its value is not the empty string, and
-    // the length of the element's API value is less than the element's minimum allowed value length, then the element
-    // is suffering from being too short.
-    if wanted & VALIDITY_TOO_SHORT != 0 && !(wanted & VALIDITY_STOP_AT_FIRST != 0 && flags != 0) {
-        let minimum_length = non_negative_attribute(element, ak::fly_string_raw!("minlength"));
-        if minimum_length >= 0 && length != 0 && length < minimum_length {
-            flags |= VALIDITY_TOO_SHORT;
-        }
+    if facts & INPUT_FACT_MAXLENGTH_APPLIES != 0 {
+        flags = with_length_validity_flags(element, core, wanted, flags, core.value().length_in_code_units());
     }
     flags
 }
