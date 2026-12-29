@@ -9,6 +9,23 @@
 
 namespace Web::DOM {
 
+// Whether DOM/NodeClasses.json lists T under the class it derives from.
+template<typename T>
+static constexpr bool is_listed_under_its_base()
+{
+    if constexpr (IsSame<T, Node>)
+        return NodeClassTraits<T>::parent == NodeClassId::NotANode;
+    else
+        return NodeClassTraits<T>::parent == NodeClassTraits<typename T::Base>::id;
+}
+
+// NB: Every class DOM/NodeClasses.json lists is checked here, including those no node is ever constructed as, and
+//     GC::CellConstructionHook in DOM/Node.h checks that it lists every class a node is constructed as.
+#define __ENUMERATE_NODE_CLASS(T) \
+    static_assert(is_listed_under_its_base<T>(), "DOM/NodeClasses.json must list each class of nodes under the class it derives from");
+ENUMERATE_NODE_CLASSES(__ENUMERATE_NODE_CLASS)
+#undef __ENUMERATE_NODE_CLASS
+
 // The C++ half of the nodes whose objects libweb_rust defines (see Rust/src/dom/node_objects.rs): the vtable pointers
 // of their classes, and what C++ does with the members it keeps in the opaque slots of their prefixes.
 struct RustNodeObjectHooks {

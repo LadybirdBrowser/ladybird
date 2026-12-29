@@ -22,7 +22,6 @@
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
@@ -481,12 +480,6 @@ WebIDL::ExceptionOr<GC::Ref<Node>> Node::clone_node(GC::Ptr<Document> document, 
     if (!copy)
         return take_hook_exception(exception);
     return GC::Ref { *copy };
-}
-
-// NB: What adopting a node asks of it, see Rust/src/dom/adopt.rs.
-void RustFFI::web_dom_node_adopted_from(Node* node, Node* old_document)
-{
-    node->adopted_from(as<Document>(*old_document));
 }
 
 bool Node::is_editable_or_editing_host() const
@@ -1039,11 +1032,6 @@ public:
         // AD-HOC: Notify the UI if it is interested in DOM mutations (i.e. for DevTools).
         if (page.listen_for_dom_mutations())
             page.client().page_did_mutate_dom(type, *target, NodeList::create_static(added_nodes), NodeList::create_static(removed_nodes), previous_sibling, next_sibling, attribute_name);
-    }
-
-    static u8 box_kind(Node* element)
-    {
-        return to_underlying(as<Element>(*element).box_kind());
     }
 
     static void document_title_changed(Node* document_node)
@@ -1744,7 +1732,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .style_engine_staged_first_input = RustDOMHooks::style_engine_staged_first_input,
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },
     .append_presentational_hints = RustDOMHooks::append_presentational_hints,
-    .box_kind = RustDOMHooks::box_kind,
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .disabled_state_may_have_changed = RustDOMHooks::disabled_state_may_have_changed,

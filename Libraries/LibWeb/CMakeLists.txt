@@ -80,7 +80,6 @@ set(SOURCES
     DOM/NamedNodeMap.cpp
     DOM/Node.cpp
     DOM/NodeBindingsExports.cpp
-    DOM/NodeClassSteps.cpp
     DOM/NodeIdentity.cpp
     DOM/NodeList.cpp
     DOM/NodeObjects.cpp

@@ -377,10 +377,6 @@ public:
     bool has_element_style_flag(u16 flag) const { return m_element_core.style_flags & flag; }
 
 protected:
-    // Which principal box an element of a class whose box kind is in C++ asks for, before its computed style has a
-    // say, see Rust/src/dom/element_steps.rs, which Rust/src/css/style/element_facts.rs asks.
-    virtual CSS::ElementBoxKind box_kind() const;
-
     explicit Element(VtableProbe);
     explicit Element(RustMadePrefix);
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Element() override;

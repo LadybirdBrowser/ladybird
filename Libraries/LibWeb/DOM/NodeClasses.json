@@ -41,16 +41,16 @@
                     "HTML::HTMLHeadElement": "shell",
                     "HTML::HTMLHeadingElement": "shell",
                     "HTML::HTMLHtmlElement": "shell",
-                    "HTML::HTMLImageElement": ["shell", "inlines", "adopting steps"],
+                    "HTML::HTMLImageElement": ["shell", "inlines"],
                     "HTML::HTMLLIElement": "shell",
                     "HTML::HTMLLabelElement": "shell",
                     "HTML::HTMLLegendElement": "shell",
-                    "HTML::HTMLLinkElement": ["shell", "adopting steps"],
+                    "HTML::HTMLLinkElement": "shell",
                     "HTML::HTMLMapElement": "shell",
                     "HTML::HTMLMarqueeElement": "shell",
                     "HTML::HTMLMediaElement": ["shell", "inlines", {
-                        "HTML::HTMLAudioElement": ["shell", "adopting steps"],
-                        "HTML::HTMLVideoElement": ["shell", "inlines", "adopting steps"]
+                        "HTML::HTMLAudioElement": "shell",
+                        "HTML::HTMLVideoElement": ["shell", "inlines"]
                     }],
                     "HTML::HTMLMenuElement": "shell",
                     "HTML::HTMLMetaElement": "shell",
@@ -66,13 +66,13 @@
                     "HTML::HTMLPreElement": "shell",
                     "HTML::HTMLProgressElement": "shell",
                     "HTML::HTMLQuoteElement": "shell",
-                    "HTML::HTMLScriptElement": ["shell", "adopting steps"],
+                    "HTML::HTMLScriptElement": "shell",
                     "HTML::HTMLSelectElement": ["shell", "inlines"],
                     "HTML::HTMLSelectedContentElement": "shell",
                     "HTML::HTMLSlotElement": ["shell", "inlines"],
-                    "HTML::HTMLSourceElement": ["shell", "adopting steps"],
+                    "HTML::HTMLSourceElement": "shell",
                     "HTML::HTMLSpanElement": "shell",
-                    "HTML::HTMLStyleElement": ["shell", "adopting steps"],
+                    "HTML::HTMLStyleElement": "shell",
                     "HTML::HTMLSummaryElement": "shell",
                     "HTML::HTMLTableCaptionElement": "shell",
                     "HTML::HTMLTableCellElement": "shell",
@@ -80,21 +80,21 @@
                     "HTML::HTMLTableElement": "shell",
                     "HTML::HTMLTableRowElement": "shell",
                     "HTML::HTMLTableSectionElement": "shell",
-                    "HTML::HTMLTemplateElement": ["shell", "adopting steps"],
+                    "HTML::HTMLTemplateElement": "shell",
                     "HTML::HTMLTimeElement": "shell",
                     "HTML::HTMLTitleElement": "shell",
                     "HTML::HTMLTrackElement": "shell",
                     "HTML::HTMLUListElement": "shell",
                     "HTML::HTMLUnknownElement": "shell",
                     "HTML::FormAssociatedTextControlElement": ["shell", "inlines", {
-                        "HTML::HTMLInputElement": ["shell", "inlines", "adopting steps"],
+                        "HTML::HTMLInputElement": ["shell", "inlines"],
                         "HTML::HTMLTextAreaElement": "shell"
                     }],
                     "HTML::NavigableContainer": ["shell", "inlines", {
-                        "HTML::HTMLEmbedElement": ["shell", "adopting steps"],
+                        "HTML::HTMLEmbedElement": "shell",
                         "HTML::HTMLFrameElement": "shell",
                         "HTML::HTMLIFrameElement": ["shell", "inlines"],
-                        "HTML::HTMLObjectElement": ["shell", "adopting steps"]
+                        "HTML::HTMLObjectElement": "shell"
                     }]
                 }],
                 "MathML::MathMLElement": ["shell", {
@@ -102,7 +102,7 @@
                     "MathML::MathMLMiElement": "shell",
                     "MathML::MathMLMspaceElement": "shell"
                 }],
-                "SVG::SVGElement": ["shell", "adopting steps", {
+                "SVG::SVGElement": ["shell", {
                     "SVG::SVGAnimationElement": ["shell", {
                         "SVG::SVGAnimateElement": "shell",
                         "SVG::SVGAnimateMotionElement": "shell",

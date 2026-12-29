@@ -30,7 +30,6 @@
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/AttributeInvalidator.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
@@ -374,11 +373,6 @@ void Element::remove_attribute(Utf16FlyString const& name)
 bool Element::has_attribute(Utf16FlyString const& name) const
 {
     return find_attribute_index(name).has_value();
-}
-
-CSS::ElementBoxKind Element::box_kind() const
-{
-    return CSS::ElementBoxKind::FromDisplay;
 }
 
 bool Element::attribute_is_presentational_hint(Utf16FlyString const& name) const

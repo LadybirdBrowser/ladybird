@@ -815,8 +815,7 @@ pub mod element_construction_fact {
 
 /// Which principal box an element asks for before its computed style has a say. The element's own
 /// type and state decide this; the tree build resolves it against the computed `display` and
-/// `appearance`. Mirrors the C++ `CSS::ElementBoxKind`, which lists the same kinds in the same
-/// order and crosses the boundary as its underlying byte.
+/// `appearance`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 #[repr(u8)]
 pub enum ElementBoxKind {
@@ -856,12 +855,6 @@ pub enum ElementBoxKind {
 }
 
 impl ElementBoxKind {
-    pub(crate) fn from_raw(raw: u8) -> Self {
-        assert!(raw <= Self::WordBreakOpportunity as u8);
-        // SAFETY: The kinds are numbered from zero without gaps.
-        unsafe { core::mem::transmute::<u8, Self>(raw) }
-    }
-
     /// Whether `appearance: none` suppresses the kind's native widget, leaving the box to the
     /// element's computed display.
     /// https://drafts.csswg.org/css-ui/#appearance-switching
