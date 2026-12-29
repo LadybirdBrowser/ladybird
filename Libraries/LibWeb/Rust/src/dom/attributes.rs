@@ -767,8 +767,8 @@ fn handle_attribute_changes_of(
         enqueue_an_attribute_changed_callback_reaction(
             main_thread,
             element,
-            parts.local_name().raw_identity(),
-            parts.namespace().map_or(0, |namespace| namespace.raw_identity()),
+            parts.local_name(),
+            parts.namespace(),
             || (old_value.map(to_string), new_value.map(to_string)),
         );
     }

@@ -255,8 +255,9 @@ use crate::html::custom_element_algorithms;
 pub use crate::html::custom_element_algorithms::AutonomousCustomElementError;
 use crate::html::custom_element_reactions;
 use crate::html::custom_element_registry;
+use crate::html::custom_element_registry::CustomElementDefinition;
+use crate::html::custom_element_registry::CustomElementRegistry;
 pub use crate::html::custom_element_registry::InitializeError;
-use crate::html::custom_element_registry::RawCustomElementDefinition;
 use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::declarative_refresh;
 use crate::html::dialog;
@@ -5235,18 +5236,12 @@ pub fn with_custom_element_reactions<R>(cx: impl OnMainThread, original_steps: i
 /// Steps 1 to 5 of https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
 ///
 /// Returns false if step 1 returns.
-///
-/// # Safety
-///
-/// `definition` must be live.
-pub unsafe fn begin_upgrading_an_element(
+pub fn begin_upgrading_an_element(
     cx: impl OnMainThread,
     element: &NodeCell,
-    definition: RawCustomElementDefinition,
+    definition: CustomElementDefinition,
 ) -> bool {
     let (mut main_thread, element) = main_thread_and_node(cx, element);
-    // SAFETY: Guaranteed by the caller.
-    let definition = unsafe { definition.get() }.expect("an element is upgraded with a definition");
     custom_element_algorithms::begin_upgrading_an_element(&mut main_thread, element, definition)
 }
 
@@ -5365,20 +5360,23 @@ pub fn custom_element_registry_of_document(cx: impl OnMainThread, document: &Nod
         .into()
 }
 
-/// The custom element definition of `element`, or null.
-pub fn custom_element_definition_of_element(cx: impl OnMainThread, element: &NodeCell) -> RawCustomElementDefinition {
-    custom_element_registry::custom_element_definition(node(cx, element)).into()
+/// The custom element definition of `element`, if it has one.
+pub fn custom_element_definition_of_element(
+    cx: impl OnMainThread,
+    element: &NodeCell,
+) -> Option<CustomElementDefinition> {
+    custom_element_registry::custom_element_definition(node(cx, element))
 }
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
 pub fn look_up_a_custom_element_definition_of_element(
     cx: impl OnMainThread,
     element: &NodeCell,
-) -> RawCustomElementDefinition {
+) -> Option<CustomElementDefinition> {
     let element = node(cx, element);
     let core = element.element_core().expect("an element has an element core");
     let registry = custom_element_registry::look_up_a_custom_element_registry(element);
-    custom_element_registry::look_up_a_custom_element_definition(registry, core.qualified_name().parts(), None).into()
+    custom_element_registry::look_up_a_custom_element_definition(registry, core.qualified_name().parts(), None)
 }
 
 /// https://dom.spec.whatwg.org/#concept-element-is-value
@@ -5425,22 +5423,16 @@ pub fn finish_upgrading_an_element(cx: impl OnMainThread, element: &NodeCell) {
 }
 
 /// Steps 5.1.3.3 to 5.1.3.11 of https://dom.spec.whatwg.org/#concept-create-element
-///
-/// # Safety
-///
-/// `registry` must be null or live.
-pub unsafe fn finish_constructing_an_autonomous_custom_element(
+pub fn finish_constructing_an_autonomous_custom_element(
     cx: impl OnMainThread,
     result: &NodeCell,
     document: &NodeCell,
     local_name: &ak::Utf16FlyString,
     prefix: Option<&ak::Utf16FlyString>,
-    registry: RawCustomElementRegistry,
-) -> Result<(), AutonomousCustomElementError> {
+    registry: Option<CustomElementRegistry>,
+) -> Result<NodeRef, AutonomousCustomElementError> {
     let (mut main_thread, result) = main_thread_and_node(cx, result);
     let document = node(cx, document);
-    // SAFETY: Guaranteed by the caller.
-    let registry = unsafe { registry.get() };
     custom_element_algorithms::finish_constructing_an_autonomous_custom_element(
         &mut main_thread,
         result,
@@ -5448,29 +5440,30 @@ pub unsafe fn finish_constructing_an_autonomous_custom_element(
         local_name,
         prefix,
         registry,
-    )
+    )?;
+    Ok(result)
 }
 
 /// Steps 9.6 to 9.9 of https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
 ///
 /// # Safety
 ///
-/// `registry` must be null or live, and `definition` live.
+/// `registry` must be null or live.
 pub unsafe fn finish_html_element_constructor(
     cx: impl OnMainThread,
     element: &NodeCell,
     registry: RawCustomElementRegistry,
-    definition: RawCustomElementDefinition,
+    definition: CustomElementDefinition,
     is_value: Option<&ak::Utf16FlyString>,
 ) {
     let (mut main_thread, element) = main_thread_and_node(cx, element);
     // SAFETY: Guaranteed by the caller.
-    let (registry, definition) = unsafe { (registry.get(), definition.get()) };
+    let registry = unsafe { registry.get() };
     custom_element_algorithms::finish_html_element_constructor(
         &mut main_thread,
         element,
         registry,
-        definition.expect("a constructor has a definition"),
+        definition,
         is_value,
     );
 }
@@ -5507,23 +5500,23 @@ pub fn create_element_for_html_constructor(
 ///
 /// # Safety
 ///
-/// `registry` and `definition` must be live.
+/// `registry` must be live.
 pub unsafe fn upgrade_particular_elements_within_a_document(
     cx: impl OnMainThread,
     registry: RawCustomElementRegistry,
     document: &NodeCell,
-    definition: RawCustomElementDefinition,
+    definition: CustomElementDefinition,
     local_name: &ak::Utf16FlyString,
     name: Option<&ak::Utf16FlyString>,
 ) {
     let (mut main_thread, document) = main_thread_and_node(cx, document);
     // SAFETY: Guaranteed by the caller.
-    let (registry, definition) = unsafe { (registry.get(), definition.get()) };
+    let registry = unsafe { registry.get() };
     custom_element_registry::upgrade_particular_elements_within_a_document(
         &mut main_thread,
         registry.expect("the caller passes a registry"),
         document,
-        definition.expect("the caller passes a definition"),
+        definition,
         local_name,
         name,
     );

@@ -313,8 +313,6 @@ public:
     // The name of the role of the element, a static string, if it has one.
     // https://w3c.github.io/core-aam/#roleMappingComputedRole
 
-    GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
-
     bool is_custom() const;
 
     // https://dom.spec.whatwg.org/#concept-element-is-value

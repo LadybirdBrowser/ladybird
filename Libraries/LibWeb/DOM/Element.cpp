@@ -55,7 +55,6 @@
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -584,10 +583,7 @@ bool Element::style_attribute_is_watched_as_it_changes() const
 {
     if (document().page().listen_for_dom_mutations() || document().observes_content_blocker_removals())
         return true;
-    if (!is_custom())
-        return false;
-    auto definition = custom_element_definition();
-    return definition && definition->observes_attribute(HTML::AttributeNames::style);
+    return is_custom() && RustFFI::rust_html_custom_element_observes_style_attribute(this);
 }
 
 void Element::prepare_for_inline_style_change()
@@ -1086,11 +1082,6 @@ bool Element::has_display_contents() const
 {
     auto const* box_values = style_group<CSS::ComputedValues::BoxValues>();
     return box_values && CSS::Display { box_values->display }.is_contents();
-}
-
-GC::Ptr<HTML::CustomElementDefinition> Element::custom_element_definition() const
-{
-    return RustFFI::rust_html_custom_element_definition(this);
 }
 
 // https://dom.spec.whatwg.org/#concept-element-custom

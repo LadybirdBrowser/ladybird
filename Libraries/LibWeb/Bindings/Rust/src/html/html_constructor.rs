@@ -16,7 +16,7 @@ use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, Gc, Object, RawNativeFunctionResult, ThrowCompletionOr, Value, Vm, object_from_abi};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
-use libweb_rust::html::custom_element_registry::{RawCustomElementDefinition, RawCustomElementRegistry};
+use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 
 use crate::bindings::custom_element_prototype::remember_custom_element_definition_prototype;
 use crate::bindings::dom_node::DomNode;
@@ -27,6 +27,7 @@ use crate::bindings::wrapper::{set_prototype_of_main_world_wrapper, wrap_wrappab
 use crate::dom::document_or_shadow_root::{NodeObject, web_dom_node_object};
 use crate::html::custom_element_algorithms::active_custom_element_constructor_registry;
 use crate::html::custom_element_registry::CustomElementRegistry;
+use crate::html::custom_element_registry::handle_of_definition;
 
 /// What the [HTMLConstructor] steps of an interface need of it, which its generated bindings give.
 pub struct HtmlConstructorInterface {
@@ -174,7 +175,7 @@ fn html_constructor(
                 on_main_thread(vm),
                 element.as_ref(),
                 RawCustomElementRegistry::from_raw(registry),
-                RawCustomElementDefinition::from_raw(definition.as_ptr().cast()),
+                handle_of_definition(definition),
                 is_value,
             );
         }

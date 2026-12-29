@@ -9,7 +9,6 @@
 
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
 
 namespace Web::HTML {
 
@@ -21,8 +20,6 @@ class WEB_API CustomElementRegistry final : public Bindings::RustInterfaceCell {
 
 public:
     [[nodiscard]] static GC::Ref<CustomElementRegistry> create_global(DOM::Document&);
-
-    bool is_scoped() const;
 };
 
 GC::Ptr<CustomElementRegistry> look_up_a_custom_element_registry(DOM::Node const&);

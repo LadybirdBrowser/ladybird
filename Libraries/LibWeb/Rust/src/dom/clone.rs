@@ -54,6 +54,7 @@ use crate::html::custom_element_registry::is_a_global_custom_element_registry;
 use crate::html::custom_element_registry::is_value;
 use crate::html::custom_element_registry::keep_custom_element_registry_null;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
+use crate::html::custom_element_registry::set_custom_element_registry_of_document;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::html_or_svg_element;
 use crate::namespace;
@@ -172,7 +173,16 @@ fn clone_single_element(
 fn clone_single_document(_: &mut MainThread<'_>, document: NodeRef, node: NodeRef) -> NodeRef {
     // SAFETY: The documents are live.
     let copy: Option<NodeRef> = unsafe { web_dom_document_clone_single_document(document, node) }.into();
-    copy.expect("a document was made")
+    let copy = copy.expect("a document was made");
+
+    // 5.3. If node's custom element registry's is scoped is true, then set copy's custom element registry to node's
+    //      custom element registry.
+    if let Some(registry) = CustomElementRegistry::of_document(node)
+        && registry.is_scoped()
+    {
+        set_custom_element_registry_of_document(copy, Some(registry));
+    }
+    copy
 }
 
 /// What every step of one clone works with: the slot of the DOMException a step throws, the fallback

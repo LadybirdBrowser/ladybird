@@ -987,8 +987,7 @@ Node* RustFFI::web_dom_document_clone_single_document(Node* document, Node* node
 
     //       3. If node’s custom element registry’s is scoped is true, then set copy’s custom element registry to
     //          node’s custom element registry.
-    if (auto registry = source.custom_element_registry(); registry && registry->is_scoped())
-        copy->set_custom_element_registry(registry);
+    // NB: The caller does this, see clone_single_document() in Rust/src/dom/clone.rs.
 
     //    -> Otherwise
     //       Do nothing.
