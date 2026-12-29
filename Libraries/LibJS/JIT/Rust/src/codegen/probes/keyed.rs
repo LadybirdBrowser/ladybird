@@ -418,13 +418,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let fail = failure.0;
         self.unbox_object_input_or_branch(registers.object, node, 0, fail);
         // NB: The embedder has a say in what gets private elements.
-        self.masm.load16(
-            registers.shape,
-            &Address::new(registers.object, self.runtime.offsets.object_flags as i32),
+        self.branch_on_object_flags(
+            Condition::NonZero,
+            registers.object,
+            self.runtime.layout.object_flag_is_platform_object,
+            fail,
         );
-        let platform_object = u32::from(self.runtime.layout.object_flag_is_platform_object);
-        self.masm
-            .branch_test32(Condition::NonZero, registers.shape, platform_object, fail);
         let key = MegamorphicKey::Keyed { key };
         self.probe_cache_entry(&registers, executable, cache, key, fail)?;
         self.branch_unless_dictionary_generation_matches(registers.shape, registers.entry, fail);
@@ -533,14 +532,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let not_index = self.masm.new_label();
         self.branch_on_tag(Condition::NotEqual, key, value::INT32_TAG, scratch, not_index);
         self.masm.branch_test32(Condition::NonZero, key, 0x8000_0000, probe);
-        self.masm.load16(
-            scratch,
-            &Address::new(address, self.runtime.offsets.object_flags as i32),
-        );
-        self.masm.branch_test32(
+        self.branch_on_object_flags(
             Condition::NonZero,
-            scratch,
-            u32::from(layout.object_flag_is_typed_array | layout.object_flag_may_interfere),
+            address,
+            layout.object_flag_is_typed_array | layout.object_flag_may_interfere,
             probe,
         );
         self.masm.load8(

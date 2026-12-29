@@ -1023,6 +1023,17 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         });
     }
 
+    fn branch_test16_memory(&mut self, condition: Condition, address: &Address, mask: u16, target: Label) {
+        debug_assert!(matches!(condition, Condition::Zero | Condition::NonZero));
+        self.branch_group(|m| {
+            match u8::try_from(mask) {
+                Ok(byte) => m.assembler.test8_mi(address, byte),
+                Err(_) => m.assembler.test16_mi(address, mask),
+            }
+            m.assembler.jcc(condition_code(condition), target);
+        });
+    }
+
     fn branch16_memory_imm(&mut self, condition: Condition, address: &Address, imm: u16, target: Label) {
         // NB: 16-bit compares only see the low 16 bits, so a sign-extended
         //     imm8 matches the zero-extended value if it has the same bits.

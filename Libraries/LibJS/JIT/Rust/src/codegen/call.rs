@@ -481,16 +481,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     self.load_call_operand(value, CallOperand::Slot(target))?;
                     self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, slow);
                     self.emit_unbox_cell(scratch, value);
-                    self.masm.load16(
-                        scratch,
-                        &Address::new(scratch, self.runtime.offsets.object_flags as i32),
-                    );
-                    self.masm.branch_test32(
-                        Condition::Zero,
-                        scratch,
-                        u32::from(self.runtime.object_flag_is_function),
-                        slow,
-                    );
+                    self.branch_on_object_flags(Condition::Zero, scratch, self.runtime.object_flag_is_function, slow);
                 }
 
                 // Reading the length and elements of a packed array cannot run JS.
@@ -498,14 +489,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.load_call_operand(value, CallOperand::Slot(list))?;
                 self.unbox_object_or_branch(array, value, slow);
                 self.branch_unless_elements_kind(array, ElementsKind::Packed, slow);
-                self.masm
-                    .load16(scratch, &Address::new(array, self.runtime.offsets.object_flags as i32));
-                self.masm.branch_test32(
-                    Condition::Zero,
-                    scratch,
-                    u32::from(layout.object_flag_has_magical_length),
-                    slow,
-                );
+                self.branch_on_object_flags(Condition::Zero, array, layout.object_flag_has_magical_length, slow);
                 self.masm.load32(
                     count,
                     &Address::new(array, layout.object_indexed_array_like_size as i32),
@@ -1124,14 +1108,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let layout = self.runtime.dynamic_calls;
         self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, fail);
         self.emit_unbox_cell(temp, value);
-        self.masm
-            .load16(scratch, &Address::new(temp, self.runtime.offsets.object_flags as i32));
-        self.masm.branch_test32(
-            Condition::Zero,
-            scratch,
-            u32::from(layout.object_flag_is_ecmascript_function),
-            fail,
-        );
+        self.branch_on_object_flags(Condition::Zero, temp, layout.object_flag_is_ecmascript_function, fail);
         // OPTIMIZATION: The function's compressed shared data is the shared
         //               data's compressed pointer exactly when it is that
         //               shared data, so it is compared without decoding.

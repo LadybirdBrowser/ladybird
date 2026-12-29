@@ -59,14 +59,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         self.masm
             .branch32_memory_imm(Condition::NotEqual, &Address::new(object, indexed_size), 0, slow);
-        self.masm
-            .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
-        self.masm.branch_test32(
-            Condition::NonZero,
-            scratch,
-            u32::from(layout.object_flag_has_magical_length),
-            slow,
-        );
+        self.branch_on_object_flags(Condition::NonZero, object, layout.object_flag_has_magical_length, slow);
 
         // The keys are those of a plain receiver of this shape.
         self.emit_load_compressed_cell(current, &Address::new(object, object_shape));

@@ -185,13 +185,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     fn load_result_wrapper(&mut self, implementation: Gpr, wrappers: WrapperOffsets, output: Gpr, slow: Label) {
         self.load_main_world_wrapper(implementation, wrappers, output, slow);
         self.masm.branch64_imm(Condition::Equal, output, 0, slow);
-        let scratch = self.pinned.scratch;
-        self.masm
-            .load16(scratch, &Address::new(output, self.runtime.offsets.object_flags as i32));
-        self.masm.branch_test32(
+        self.branch_on_object_flags(
             Condition::NonZero,
-            scratch,
-            u32::from(self.runtime.layout.object_flag_is_global_object),
+            output,
+            self.runtime.layout.object_flag_is_global_object,
             slow,
         );
     }

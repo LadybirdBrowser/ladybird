@@ -877,6 +877,20 @@ impl<'a> Assembler<'a> {
         self.buffer.emit_u8(imm);
     }
 
+    /// `test word [address], imm16`.
+    pub fn test16_mi(&mut self, address: &Address, imm: u16) {
+        self.emit_instruction(
+            Prefix::OperandSize,
+            false,
+            &[0xf7],
+            0,
+            Rm::Mem(*address),
+            ByteRegisters::No,
+            2,
+        );
+        self.buffer.emit_u16(imm);
+    }
+
     pub fn neg(&mut self, width: Width, reg: Gpr) {
         self.emit_instruction(
             Prefix::None,

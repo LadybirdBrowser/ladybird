@@ -32,6 +32,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .expect("the target has enough floating point registers")
     }
 
+    pub(super) fn branch_on_object_flags(&mut self, condition: Condition, object: Gpr, mask: u16, target: Label) {
+        let flags = Address::new(object, self.runtime.offsets.object_flags as i32);
+        self.masm.branch_test16_memory(condition, &flags, mask, target);
+    }
+
     /// Branches on the truthiness of `value`: to `if_true` or `if_false` for
     /// objects (falsy only if they are `[[IsHTMLDDA]]`), strings (falsy only
     /// if empty) and doubles other than NaN, to `low_bits` for booleans,
@@ -62,14 +67,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             let not_object = self.masm.new_label();
             self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, not_object);
             self.emit_unbox_cell(scratch, value);
-            self.masm.load16(
-                scratch,
-                &Address::new(scratch, self.runtime.offsets.object_flags as i32),
-            );
-            self.masm.branch_test32(
+            self.branch_on_object_flags(
                 Condition::Zero,
                 scratch,
-                u32::from(self.runtime.layout.object_flag_is_htmldda),
+                self.runtime.layout.object_flag_is_htmldda,
                 if_true,
             );
             self.masm.jump(if_false);
