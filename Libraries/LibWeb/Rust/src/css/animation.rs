@@ -2406,10 +2406,6 @@ fn combine_legacy_rgb(
     )))
 }
 
-fn empty_shape_points() -> RetainedShapePointList {
-    RetainedShapePointList::from_vec(Vec::new())
-}
-
 fn interpolate_basic_shape_component(
     property_id: u16,
     from: &RetainedStyleValueData,
@@ -2562,13 +2558,11 @@ fn interpolate_basic_shape(
         return None;
     }
 
-    let empty = RetainedStyleValueData::none;
     match *from_kind {
         BASIC_SHAPE_INSET => {
             // If both shapes are of type inset(), interpolate between each value in the shape functions.
             Some(StyleValueData::BasicShape {
                 shape: StyleValueBox::new(BasicShapeData {
-                    kind: *from_kind,
                     v0: interpolate_basic_shape_component(property_id, from_v0, to_v0, delta),
                     v1: interpolate_basic_shape_component(property_id, from_v1, to_v1, delta),
                     v2: interpolate_basic_shape_component(property_id, from_v2, to_v2, delta),
@@ -2576,10 +2570,7 @@ fn interpolate_basic_shape(
                     // NB: The border radii of the inset cannot become negative.
                     v4: interpolate_scalar_value(property_id, from_v4.data(), to_v4.data(), delta, &[])
                         .unwrap_or_else(|| interpolate_basic_shape_component(property_id, from_v4, to_v4, delta)),
-                    fill_rule: 0,
-                    points: empty_shape_points(),
-                    path: crate::css::css_path::CssPath::none(),
-                    commands: crate::css::style_value::ShapeCommands::default(),
+                    ..BasicShapeData::empty(*from_kind)
                 }),
             })
         }
@@ -2588,7 +2579,7 @@ fn interpolate_basic_shape(
             // as <length-percentage> (rather than keywords), interpolate between each value in the shape functions.
             let radius = interpolate_scalar_value(property_id, from_v0.data(), to_v0.data(), delta, &[])?;
             let position = match (from_v1.optional_data(), to_v1.optional_data()) {
-                (None, None) => empty(),
+                (None, None) => RetainedStyleValueData::none(),
                 _ => {
                     let from_default;
                     let to_default;
@@ -2609,16 +2600,9 @@ fn interpolate_basic_shape(
             };
             Some(StyleValueData::BasicShape {
                 shape: StyleValueBox::new(BasicShapeData {
-                    kind: *from_kind,
                     v0: radius,
                     v1: position,
-                    v2: empty(),
-                    v3: empty(),
-                    v4: empty(),
-                    fill_rule: 0,
-                    points: empty_shape_points(),
-                    path: crate::css::css_path::CssPath::none(),
-                    commands: crate::css::style_value::ShapeCommands::default(),
+                    ..BasicShapeData::empty(*from_kind)
                 }),
             })
         }
@@ -2642,7 +2626,7 @@ fn interpolate_basic_shape(
                 })
                 .collect();
             let radius = if from_v0.optional_data().is_none() && to_v0.optional_data().is_none() {
-                empty()
+                RetainedStyleValueData::none()
             } else {
                 clamp_negative_length_to_zero(interpolate_basic_shape_component(
                     property_id,
@@ -2653,16 +2637,10 @@ fn interpolate_basic_shape(
             };
             Some(StyleValueData::BasicShape {
                 shape: StyleValueBox::new(BasicShapeData {
-                    kind: *from_kind,
                     v0: radius,
-                    v1: empty(),
-                    v2: empty(),
-                    v3: empty(),
-                    v4: empty(),
                     fill_rule: *from_fill_rule,
                     points: RetainedShapePointList::from_vec(points),
-                    path: crate::css::css_path::CssPath::none(),
-                    commands: crate::css::style_value::ShapeCommands::default(),
+                    ..BasicShapeData::empty(*from_kind)
                 }),
             })
         }
@@ -2682,16 +2660,9 @@ fn interpolate_basic_shape(
                 .interpolate(to_absolute.as_ref().unwrap_or(to_path), delta as f32)?;
             Some(StyleValueData::BasicShape {
                 shape: StyleValueBox::new(BasicShapeData {
-                    kind: *from_kind,
-                    v0: empty(),
-                    v1: empty(),
-                    v2: empty(),
-                    v3: empty(),
-                    v4: empty(),
                     fill_rule: *from_fill_rule,
-                    points: empty_shape_points(),
                     path: crate::css::css_path::CssPath::new(path),
-                    commands: crate::css::style_value::ShapeCommands::default(),
+                    ..BasicShapeData::empty(*from_kind)
                 }),
             })
         }
@@ -2713,7 +2684,6 @@ fn interpolate_shape_commands(
     (to_fill_rule, to_commands, to_points): (u8, &[crate::css::style_value::ShapeCommand], &[RetainedShapePoint]),
     delta: f64,
 ) -> Option<StyleValueData> {
-    let empty = RetainedStyleValueData::none;
     // https://drafts.csswg.org/css-shapes-1/#interpolating-shape
     // For this purpose, commands are "the same" if they use the same command keyword, and use the same
     // <by-to> keyword. For curve and smooth, they also must have the same number of control points.
@@ -2759,7 +2729,7 @@ fn interpolate_shape_commands(
             from.optional_data(),
             to.optional_data(),
         ) {
-            (None, None) => Some(empty()),
+            (None, None) => Some(RetainedStyleValueData::none()),
             (Some(from), Some(to)) => interpolate_scalar_value(property_id, from, to, delta, &[]),
             _ => None,
         };
@@ -2770,16 +2740,10 @@ fn interpolate_shape_commands(
     }
     Some(StyleValueData::BasicShape {
         shape: StyleValueBox::new(BasicShapeData {
-            kind: BASIC_SHAPE_SHAPE,
-            v0: empty(),
-            v1: empty(),
-            v2: empty(),
-            v3: empty(),
-            v4: empty(),
             fill_rule: from_fill_rule,
             points: RetainedShapePointList::from_vec(points),
-            path: crate::css::css_path::CssPath::none(),
             commands: crate::css::style_value::ShapeCommands::from_vec(commands),
+            ..BasicShapeData::empty(BASIC_SHAPE_SHAPE)
         }),
     })
 }
@@ -2881,25 +2845,20 @@ fn composite_basic_shape(
         return None;
     }
 
-    let empty = RetainedStyleValueData::none;
     match *underlying_kind {
         BASIC_SHAPE_INSET => Some(StyleValueData::BasicShape {
             shape: StyleValueBox::new(BasicShapeData {
-                kind: *underlying_kind,
                 v0: composite_retained_value(underlying_v0, animated_v0, operation)?,
                 v1: composite_retained_value(underlying_v1, animated_v1, operation)?,
                 v2: composite_retained_value(underlying_v2, animated_v2, operation)?,
                 v3: composite_retained_value(underlying_v3, animated_v3, operation)?,
                 v4: composite_retained_value(underlying_v4, animated_v4, operation)?,
-                fill_rule: 0,
-                points: empty_shape_points(),
-                path: crate::css::css_path::CssPath::none(),
-                commands: crate::css::style_value::ShapeCommands::default(),
+                ..BasicShapeData::empty(*underlying_kind)
             }),
         }),
         BASIC_SHAPE_CIRCLE | BASIC_SHAPE_ELLIPSE => {
             let position = match (underlying_v1.optional_data(), animated_v1.optional_data()) {
-                (None, None) => empty(),
+                (None, None) => RetainedStyleValueData::none(),
                 _ => {
                     let underlying_default;
                     let animated_default;
@@ -2920,16 +2879,9 @@ fn composite_basic_shape(
             };
             Some(StyleValueData::BasicShape {
                 shape: StyleValueBox::new(BasicShapeData {
-                    kind: *underlying_kind,
                     v0: composite_retained_value(underlying_v0, animated_v0, operation)?,
                     v1: position,
-                    v2: empty(),
-                    v3: empty(),
-                    v4: empty(),
-                    fill_rule: 0,
-                    points: empty_shape_points(),
-                    path: crate::css::css_path::CssPath::none(),
-                    commands: crate::css::style_value::ShapeCommands::default(),
+                    ..BasicShapeData::empty(*underlying_kind)
                 }),
             })
         }
@@ -2953,7 +2905,7 @@ fn composite_basic_shape(
                 })
                 .collect::<Option<Vec<_>>>()?;
             let radius = if underlying_v0.optional_data().is_none() && animated_v0.optional_data().is_none() {
-                empty()
+                RetainedStyleValueData::none()
             } else {
                 clamp_negative_length_to_zero(composite_retained_value(
                     &polygon_radius(underlying_v0),
@@ -2963,16 +2915,10 @@ fn composite_basic_shape(
             };
             Some(StyleValueData::BasicShape {
                 shape: StyleValueBox::new(BasicShapeData {
-                    kind: *underlying_kind,
                     v0: radius,
-                    v1: empty(),
-                    v2: empty(),
-                    v3: empty(),
-                    v4: empty(),
                     fill_rule: *underlying_fill_rule,
                     points: RetainedShapePointList::from_vec(points),
-                    path: crate::css::css_path::CssPath::none(),
-                    commands: crate::css::style_value::ShapeCommands::default(),
+                    ..BasicShapeData::empty(*underlying_kind)
                 }),
             })
         }
