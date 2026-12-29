@@ -142,6 +142,27 @@ impl Document {
         }
         BoundaryPlace::of_boundary_point(self, a).compare(self, &BoundaryPlace::of_boundary_point(self, b))
     }
+
+    /// The slot that has `node` among its assigned nodes in this tree.
+    fn slot_around(self, node: NodeRef) -> Option<NodeRef> {
+        node.assigned_slot().filter(|&slot| self.parent(node) == Some(slot))
+    }
+
+    /// Whether `node` has a next sibling once every slot is replaced by what it shows.
+    pub(crate) fn has_next_sibling_outside_slots(self, node: NodeRef) -> bool {
+        let shows_something = |node| !is_slot(node) || self.children(node).next().is_some();
+        core::iter::successors(Some(node), |&node| self.parent(node).filter(|&parent| is_slot(parent))).any(|node| {
+            match self.slot_around(node) {
+                // OPTIMIZATION: The last nodes come first, as almost any of them answers this without a walk to `node`.
+                Some(slot) => (0..assigned_node_count(slot))
+                    .rev()
+                    .map(|index| assigned_node(slot, index))
+                    .take_while(|&sibling| sibling != node)
+                    .any(shows_something),
+                None => core::iter::successors(node.next_sibling(), |node| node.next_sibling()).any(shows_something),
+            }
+        })
+    }
 }
 
 /// A boundary point with its place in a tree.
@@ -166,11 +187,12 @@ impl<N: Copy + PartialEq> BoundaryPlace<N> {
     /// The place in the flat tree of the boundary point (`node`, `offset`), which is right before `child`, or after the
     /// last child for none. The first and last boundary point in a host are around all it shows, and one before a child
     /// that no slot shows is at the end of the host.
-    pub(crate) fn in_flat_tree(tree: impl FlatTree<Node = N>, node: N, offset: u32, mut child: Option<N>) -> Self {
+    pub(crate) fn in_flat_tree(tree: impl FlatTree<Node = N>, mut node: N, offset: u32, mut child: Option<N>) -> Self {
         let mut container = node;
         if tree.dom_parent(node).is_none()
             && let Some(host) = tree.parent(node)
         {
+            node = host;
             container = host;
         } else if child == tree.first_dom_child(node) && (child.is_some() || offset == 0) {
             child = tree.children(node).next();
@@ -202,6 +224,12 @@ impl<N: Copy + PartialEq> BoundaryPlace<N> {
             child,
             path,
         }
+    }
+
+    /// The child of `ancestor` that is an inclusive ancestor of the container.
+    pub(crate) fn child_on_path_from(&self, ancestor: N) -> Option<N> {
+        let index = self.path.iter().position(|&node| node == ancestor)?;
+        self.path.get(index + 1).copied()
     }
 
     /// How many nodes the paths to this place and `other` have in common.
