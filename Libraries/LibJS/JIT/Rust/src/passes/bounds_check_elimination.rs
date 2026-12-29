@@ -137,6 +137,10 @@ fn fixed_range(op: &Op) -> Option<Range> {
     }
 }
 
+/// How many values deep a range is computed. Operands further away have no
+/// known range, so that long chains of arithmetic don't overflow the stack.
+const MAX_RANGE_DEPTH: usize = 128;
+
 struct Ranges<'a, 'd> {
     graph: &'a Graph<'a>,
     dominators: &'a Dominators<'d>,
@@ -146,6 +150,8 @@ struct Ranges<'a, 'd> {
     /// would give them.
     assumed: &'a ZoneMap<'a, NodeId, Range>,
     known: ZoneMap<'a, NodeId, Option<Range>>,
+    /// How many ranges are being computed.
+    depth: usize,
 }
 
 impl Ranges<'_, '_> {
@@ -156,10 +162,15 @@ impl Ranges<'_, '_> {
         if let Some(range) = self.known.get(&value) {
             return *range;
         }
+        if self.depth == MAX_RANGE_DEPTH {
+            return None;
+        }
         // NB: Cycles through phis that are no induction variables have no
         //     range; a phi in progress has none until it is done.
         self.known.insert(value, None);
+        self.depth += 1;
         let range = self.compute(value);
+        self.depth -= 1;
         self.known.insert(value, range);
         range
     }
@@ -532,6 +543,7 @@ fn entering_counters<'w>(
         phi_blocks,
         assumed: &none,
         known: ZoneMap::new_in(work),
+        depth: 0,
     };
     let mut pending = ZoneVec::new_in(work);
     let mut seen = ZoneBitSet::new_in(graph.nodes.len(), work);
@@ -666,6 +678,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
         phi_blocks: &phi_blocks,
         assumed: &entering,
         known: ZoneMap::new_in(work),
+        depth: 0,
     };
     let implied = passing.len();
     passing.extend(checks.iter().copied().filter(|check| {

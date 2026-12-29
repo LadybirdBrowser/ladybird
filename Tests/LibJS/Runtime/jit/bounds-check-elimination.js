@@ -85,3 +85,22 @@ test("scaled indices keep their arithmetic where it may overflow", () => {
     for (const start of [0, 1, 0x3ffffffe, 0x3fffffff, -0x40000000, -3, 0x7ffffffe])
         expect(read(heap, start)).toBe(expected(heap, start));
 });
+
+test("indices at the end of long chains of arithmetic", () => {
+    const steps = 40000;
+    for (const step of ["t = (t + x) | 0;", "t = (x + t) | 0;"]) {
+        const makeRead = new Function(
+            "heap",
+            `return function (x, i) {
+                x |= 0;
+                let t = i & 1023;
+                ${step.repeat(steps)}
+                return heap[t >> 2];
+            };`
+        );
+        const heap = new Int32Array(1024).map((_, index) => index);
+        const read = compiled(makeRead(heap), 0, 4);
+        expect(read(0, 40)).toBe(10);
+        expect(read(1, 40)).toBe(undefined);
+    }
+});
