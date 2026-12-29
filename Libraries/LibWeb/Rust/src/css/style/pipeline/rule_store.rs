@@ -68,9 +68,8 @@ struct Sheet {
     /// Top-level rules, in source order.
     rules: Arc<Vec<RuleID>>,
     rule_order: Arc<OrderMaintenance>,
-    /// Whether `rules` and `rule_order` are the ones the process shares, which documents whose
-    /// sheets hold their rules alike share. An edit copies them first.
-    rules_shared: bool,
+    // The parse can be shared across documents. Hashing both arrays after each CSSOM edit would read the entire sheet.
+    offered_for_sharing: bool,
     attachments: Vec<Attachment>,
     /// Whether the sheet's own conditions currently hold. A sheet whose media does not match
     /// contributes nothing, and a rule inside it can reach no element.
@@ -517,7 +516,7 @@ impl RuleStore {
             origin,
             rules: Arc::default(),
             rule_order: Arc::default(),
-            rules_shared: false,
+            offered_for_sharing: false,
             attachments: Vec::new(),
             conditions_hold: true,
             selectors: SheetSelectors::default(),
@@ -1000,6 +999,7 @@ impl RuleStore {
         self.retire_rules(&removed);
         self.rule_order_mut(sheet).remove_all();
         self.sheets[sheet.0 as usize].rules = Arc::default();
+        self.sheets[sheet.0 as usize].offered_for_sharing = false;
     }
 
     fn retire_rules(&mut self, rules: &[RuleID]) {
@@ -1410,9 +1410,9 @@ impl RuleStore {
             self.rule_versions.share(&process_indexes.rule_version_pages);
             self.rules.share(&process_indexes.rule_record_pages);
             self.native.targets.share(&process_indexes.target_pages);
-            for sheet in self.sheets.iter_mut().filter(|sheet| !sheet.rules_shared) {
+            for sheet in self.sheets.iter_mut().filter(|sheet| !sheet.offered_for_sharing) {
                 process_indexes.share_sheet_rules(&mut sheet.rules, &mut sheet.rule_order);
-                sheet.rules_shared = true;
+                sheet.offered_for_sharing = true;
             }
         }
     }
@@ -1420,14 +1420,12 @@ impl RuleStore {
     /// The top-level rules of `sheet`, to edit, which no other document's sheet holds then.
     fn top_level_rules_mut(&mut self, sheet: SheetID) -> &mut Vec<RuleID> {
         let sheet = &mut self.sheets[sheet.0 as usize];
-        sheet.rules_shared = false;
         Arc::make_mut(&mut sheet.rules)
     }
 
     /// The rule order of `sheet`, to edit, which no other document's sheet holds then.
     fn rule_order_mut(&mut self, sheet: SheetID) -> &mut OrderMaintenance {
         let sheet = &mut self.sheets[sheet.0 as usize];
-        sheet.rules_shared = false;
         Arc::make_mut(&mut sheet.rule_order)
     }
 }
