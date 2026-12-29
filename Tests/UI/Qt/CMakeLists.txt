@@ -97,7 +97,7 @@ if (TARGET Qt6::QOffscreenIntegrationPlugin)
     add_test(NAME TestUIQt COMMAND TestUIQt WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
 
     if (LINUX AND NOT ANDROID)
-        find_program(DBUS_DAEMON dbus-daemon)
+        ladybird_find_program(DBUS_DAEMON dbus-daemon)
         if (DBUS_DAEMON)
             ladybird_test("TestSettingsPortal.cpp" UI/Qt LIBS ladybird_impl Qt::DBus)
             ladybird_import_qt_plugin(TestSettingsPortal QOffscreenIntegrationPlugin)

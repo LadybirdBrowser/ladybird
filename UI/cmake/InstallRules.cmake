@@ -209,7 +209,7 @@ if (vcpkg_runtime_dependencies)
             )
             if (LINUX AND NOT vcpkg_library_install_dir STREQUAL "lib")
                 # Make the imported plugin's runpath relative to the actual library destination.
-                find_program(PATCHELF_EXECUTABLE patchelf REQUIRED)
+                ladybird_find_program(PATCHELF_EXECUTABLE patchelf REQUIRED)
                 install(CODE "
                     set(qt_library_dir \"${vcpkg_library_install_dir}\")
                     set(qt_plugin_dir \"\${CMAKE_INSTALL_PREFIX}/${plugin_install_dir}\")
