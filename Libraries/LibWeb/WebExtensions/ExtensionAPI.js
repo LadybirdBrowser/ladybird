@@ -2251,9 +2251,10 @@
 
     // The time of a date in a history or download query in milliseconds since the epoch. Pass invalid dates
     // through as "invalid" so the Hub can name the offending argument in its error.
-    function queryTime(value) {
+    function queryTime(value, allowNegative = false) {
         if (value == null) return null;
-        if (typeof value === "number") return NumberIsInteger(value) && value >= 0 ? value : "invalid";
+        if (typeof value === "number")
+            return NumberIsInteger(value) && (allowNegative || value >= 0) ? value : "invalid";
         if (typeof value === "string") {
             if (call(RegExpPrototypeExec, /^\d+$/, value) !== null) value = NumberParseInt(value, 10);
             value = new DateConstructor(value);
@@ -4189,7 +4190,7 @@
                             ["url", "title", "transition", "visitTime"],
                             "details"
                         );
-                        return [{ url, title, transition, visitTime: queryTime(visitTime) }];
+                        return [{ url, title, transition, visitTime: queryTime(visitTime, true) }];
                     },
                     nothing
                 ),
