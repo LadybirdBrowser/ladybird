@@ -82,13 +82,13 @@ impl<'w> Replacements<'w> {
 /// Makes every use of a refined value (see `Op::refined_input()`) a use of
 /// the value it refines, once the passes no longer move or share nodes:
 /// `Refine` nodes go away, and checks no longer have a value, so that
-/// refining costs no register.
+/// refining costs no register. This also lets us fold the addresses of
+/// embedded cells, since no load can move above its check anymore.
 pub fn remove_refinements(graph: &mut Graph, work: &Zone) {
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
-    let mut checks = ZoneVec::new_in(work);
+    let mut addresses = ZoneVec::new_in(work);
     let mut object_inputs = ZoneBitSet::new_in(graph.nodes.len(), graph.zone);
-    let mut changed = false;
     for block in &graph.blocks {
         for node in block.body.iter().chain(&block.control) {
             let data = graph.node(*node);
@@ -98,51 +98,24 @@ pub fn remove_refinements(graph: &mut Graph, work: &Zone) {
             {
                 object_inputs.insert(node.index());
             }
-            let Some(index) = data.op.refined_input() else {
-                continue;
-            };
-            if data.repr.is_some() {
-                replacements.replace(*node, data.inputs[index]);
-                changed = true;
-            }
-            match data.op {
-                Op::Refine { .. } => {
-                    removed.insert(node.index());
-                    changed = true;
-                }
-                _ => checks.push(*node),
-            }
-        }
-    }
-    if !changed {
-        return;
-    }
-    // NB: No node moves above another one anymore, so each stays below the check its input depended on. Value numbering
-    //     still merges nodes, but keeps the one that dominates the others, which is below its own check.
-    graph.object_inputs = object_inputs;
-    replacements.apply(graph);
-    remove_body_nodes(graph, &removed);
-    for check in checks {
-        graph.nodes[check.index()].repr = None;
-    }
-}
-
-/// Makes the addresses of embedded cells constants, once `remove_refinements()` leaves no check that what is read at
-/// one could move above, so that they take no register.
-pub fn fold_constant_addresses(graph: &mut Graph, work: &Zone) {
-    let mut replacements = Replacements::new(graph, work);
-    let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
-    let mut addresses = ZoneVec::new_in(work);
-    for block in &graph.blocks {
-        for node in &block.body {
-            let data = graph.node(*node);
             if data.op == Op::CellAddress
-                && let Op::Constant(bits) = graph.node(data.inputs[0]).op
+                && let Some(bits) = graph.constant_value(data.inputs[0])
             {
                 let address = graph.cell_address_of(bits);
                 if graph.embedded_cells.contains(&CellId::from_address(address)) {
                     addresses.push((*node, address));
                 }
+            }
+            let Some(index) = data.op.refined_input() else {
+                continue;
+            };
+            if data.repr.is_some() {
+                replacements.replace(*node, data.inputs[index]);
+            }
+            if matches!(data.op, Op::Refine { .. }) {
+                removed.insert(node.index());
+            } else {
+                graph.nodes[node.index()].repr = None;
             }
         }
     }
@@ -150,6 +123,9 @@ pub fn fold_constant_addresses(graph: &mut Graph, work: &Zone) {
         replacements.replace(node, graph.typed_constant(address, Repr::Pointer));
         removed.insert(node.index());
     }
+    // NB: No node moves above another one anymore, so each stays below the check its input depended on. Value numbering
+    //     still merges nodes, but keeps the one that dominates the others, which is below its own check.
+    graph.object_inputs = object_inputs;
     replacements.apply(graph);
     remove_body_nodes(graph, &removed);
 }

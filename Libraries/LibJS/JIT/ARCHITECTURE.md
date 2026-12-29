@@ -141,11 +141,11 @@ on. Where there is no such value, as after a merge of paths that established the
 different checks, the check stays. `AddNamed` establishes a shape but has no value, so its object
 stands for it: what it writes keeps the loads that rely on the shape behind it.
 Global value numbering does not look through them, since a node shared with another of a weaker
-refinement would lose its dependency. After the last optimization pass, every use of a refined
-value becomes a use of the value itself (`edit::remove_refinements()`): `Refine` nodes go away,
-checks lose their values, addresses of constants become constants
-(`edit::fold_constant_addresses()`), and a final round of value numbering merges the nodes that
-differed only in their refinements. Register allocation and code generation never see a refinement.
+refinement would lose its dependency. After the last optimization pass, `edit::remove_refinements()`
+replaces each use of a refined value with the value itself. It removes `Refine` nodes, drops the
+results of checks and folds the addresses of embedded cells into constants. A final round of value
+numbering merges the nodes that differed only in their refinements. Register allocation
+and code generation never see a refinement.
 
 ### 3.3 Op reference
 
