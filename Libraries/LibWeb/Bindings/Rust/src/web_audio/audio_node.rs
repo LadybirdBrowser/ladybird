@@ -110,6 +110,30 @@ impl Wrappable for AudioNode {
 
 impl GetTheParent for AudioNode {}
 
+/// Like inherits!, for a kind of AudioNode that keeps its parent in `node` and has nothing to do of its own when it is
+/// finalized.
+macro_rules! inherits_audio_node {
+    ($child:ident, $parent:ident) => {
+        $crate::bindings::interface::inherits!($child, $parent, node);
+
+        impl $crate::bindings::interface::Wrappable for $child {
+            fn cpp_parent(&self) -> Option<core::ptr::NonNull<core::ffi::c_void>> {
+                self.node.cpp_parent()
+            }
+
+            const FINALIZES: bool = <$parent as $crate::bindings::interface::Wrappable>::FINALIZES;
+
+            fn finalize(node: $crate::bindings::interface::Ref<Self>) {
+                <$parent as $crate::bindings::interface::Wrappable>::finalize($crate::bindings::interface::upcast(
+                    node,
+                ));
+            }
+        }
+    };
+}
+
+pub(crate) use inherits_audio_node;
+
 impl AudioNode {
     pub(crate) fn new(_defer_gc: &DeferGc<'_>, context: AnyBaseAudioContext, channel_count: u32) -> Self {
         let node_id = context.next_node_id();

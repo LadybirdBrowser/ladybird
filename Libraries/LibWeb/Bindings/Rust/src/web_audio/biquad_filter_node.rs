@@ -6,8 +6,6 @@
  */
 
 use std::cell::Cell;
-use std::ffi::c_void;
-use std::ptr::NonNull;
 use std::sync::Arc;
 
 use libjs_rust::api::TypedArrayBase;
@@ -19,12 +17,13 @@ use libweb_webaudio::rendering::render_nodes::create_biquad_filter_render_node;
 
 use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
+    inherits_audio_node,
 };
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::GetTheParent;
-use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
+use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 pub(crate) use libweb_webaudio::rendering::biquad_coefficients::BiquadFilterType;
@@ -50,19 +49,7 @@ pub(crate) struct BiquadFilterNode {
     gain: Ref<AudioParam>,
 }
 
-inherits!(BiquadFilterNode, AudioNode, node);
-
-impl Wrappable for BiquadFilterNode {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.node.cpp_parent()
-    }
-
-    const FINALIZES: bool = true;
-
-    fn finalize(node: Ref<Self>) {
-        node.node.finalize_node();
-    }
-}
+inherits_audio_node!(BiquadFilterNode, AudioNode);
 
 impl GetTheParent for BiquadFilterNode {}
 

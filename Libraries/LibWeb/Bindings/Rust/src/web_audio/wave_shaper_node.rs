@@ -6,8 +6,6 @@
 
 use std::cell::Cell;
 use std::cell::RefCell;
-use std::ffi::c_void;
-use std::ptr::NonNull;
 use std::sync::Arc;
 
 use libjs_rust::api::{Gc, RecordedCell, Trace, Value};
@@ -20,10 +18,11 @@ use libweb_webaudio::rendering::render_nodes::create_wave_shaper_render_node;
 use super::audio_array::{copy_float32_array, float32_array_length, overwrite_float32_array};
 use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
+    inherits_audio_node,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::GetTheParent;
-use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
+use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
 use crate::bindings::{Exception, WebIdlResult};
@@ -51,19 +50,7 @@ pub(crate) struct WaveShaperNode {
     oversample: Cell<OverSampleType>,
 }
 
-inherits!(WaveShaperNode, AudioNode, node);
-
-impl Wrappable for WaveShaperNode {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.node.cpp_parent()
-    }
-
-    const FINALIZES: bool = true;
-
-    fn finalize(node: Ref<Self>) {
-        node.node.finalize_node();
-    }
-}
+inherits_audio_node!(WaveShaperNode, AudioNode);
 
 impl GetTheParent for WaveShaperNode {}
 

@@ -7,8 +7,6 @@
  */
 
 use std::cell::Cell;
-use std::ffi::c_void;
-use std::ptr::NonNull;
 use std::sync::Arc;
 
 use libjs_rust::api::{RecordedCell, Trace};
@@ -18,13 +16,14 @@ use libweb_webaudio::rendering::render_nodes::create_oscillator_render_node;
 
 use super::audio_node::{
     AnyAudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
+    inherits_audio_node,
 };
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use super::periodic_wave::PeriodicWave;
 use crate::bindings::event_target::GetTheParent;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
+use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -48,19 +47,7 @@ pub(crate) struct OscillatorNode {
     periodic_wave: RecordedCell<Option<Ref<PeriodicWave>>>,
 }
 
-inherits!(OscillatorNode, AudioScheduledSourceNode, node);
-
-impl Wrappable for OscillatorNode {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.node.cpp_parent()
-    }
-
-    const FINALIZES: bool = true;
-
-    fn finalize(node: Ref<Self>) {
-        node.node.parent().finalize_node();
-    }
-}
+inherits_audio_node!(OscillatorNode, AudioScheduledSourceNode);
 
 impl GetTheParent for OscillatorNode {}
 
