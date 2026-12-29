@@ -8,6 +8,7 @@
 //! requests of a tee share.
 
 use core::cell::Cell;
+use core::ops::Deref;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, RecordedCell, Trace, Value, Vm};
 
@@ -42,14 +43,10 @@ use crate::streams::readable_stream_default_reader::{
 };
 use crate::streams::underlying_source::ReadableStreamController;
 
-/// The variables of ReadableStreamDefaultTee that its algorithms and its read request share,
-/// https://streams.spec.whatwg.org/#abstract-opdef-readablestreamdefaulttee
+/// The variables that the algorithms of both kinds of tee have.
 #[derive(Trace)]
-pub(crate) struct DefaultTeeState {
+pub(crate) struct CommonTeeState {
     stream: Ref<ReadableStream>,
-    reader: Ref<ReadableStreamDefaultReader>,
-    reading: Cell<bool>,
-    read_again: Cell<bool>,
     canceled1: Cell<bool>,
     canceled2: Cell<bool>,
     reason1: RecordedCell<StoredValue>,
@@ -57,6 +54,92 @@ pub(crate) struct DefaultTeeState {
     branch1: RecordedCell<Option<Ref<ReadableStream>>>,
     branch2: RecordedCell<Option<Ref<ReadableStream>>>,
     cancel_promise: StoredPromise,
+}
+
+impl CommonTeeState {
+    fn new(cx: &BrandedCallContext<'_>, stream: Ref<ReadableStream>) -> Self {
+        Self {
+            stream,
+            canceled1: Cell::new(false),
+            canceled2: Cell::new(false),
+            reason1: RecordedCell::new(StoredValue::UNDEFINED),
+            reason2: RecordedCell::new(StoredValue::UNDEFINED),
+            branch1: RecordedCell::new(None),
+            branch2: RecordedCell::new(None),
+            cancel_promise: StoredPromise::create(cx.vm(), cx.realm()),
+        }
+    }
+
+    /// Runs the steps with a context of the realm of cancelPromise, which the read requests run in.
+    fn with_context<R>(&self, vm: &Vm, steps: impl for<'w> FnOnce(&BrandedCallContext<'w>) -> R) -> R {
+        with_call_context(vm, self.cancel_promise.realm(), steps)
+    }
+
+    fn branch1(&self) -> Ref<ReadableStream> {
+        self.branch1.get().expect("the tee has created its branches")
+    }
+
+    fn branch2(&self) -> Ref<ReadableStream> {
+        self.branch2.get().expect("the tee has created its branches")
+    }
+
+    /// The cancel1Algorithm of the tee.
+    pub(crate) fn cancel1_algorithm(&self, cx: &BrandedCallContext<'_>, reason: Value) -> StoredPromise {
+        // 1. Set canceled1 to true.
+        self.canceled1.set(true);
+
+        // 2. Set reason1 to reason.
+        self.reason1.set(reason.into());
+
+        // 3. If canceled2 is true,
+        if self.canceled2.get() {
+            // 1. Let compositeReason be ! CreateArrayFromList(« reason1, reason2 »).
+            let composite_reason = create_array_from_list(cx, &[self.reason1.get().raw(), self.reason2.get().raw()]);
+
+            // 2. Let cancelResult be ! ReadableStreamCancel(stream, compositeReason).
+            let cancel_result = readable_stream_cancel(cx, self.stream, composite_reason);
+
+            // 3. Resolve cancelPromise with cancelResult.
+            self.cancel_promise.resolve(cx.vm(), cancel_result);
+        }
+
+        // 4. Return cancelPromise.
+        self.cancel_promise
+    }
+
+    /// The cancel2Algorithm of the tee.
+    pub(crate) fn cancel2_algorithm(&self, cx: &BrandedCallContext<'_>, reason: Value) -> StoredPromise {
+        // 1. Set canceled2 to true.
+        self.canceled2.set(true);
+
+        // 2. Set reason2 to reason.
+        self.reason2.set(reason.into());
+
+        // 3. If canceled1 is true,
+        if self.canceled1.get() {
+            // 1. Let compositeReason be ! CreateArrayFromList(« reason1, reason2 »).
+            let composite_reason = create_array_from_list(cx, &[self.reason1.get().raw(), self.reason2.get().raw()]);
+
+            // 2. Let cancelResult be ! ReadableStreamCancel(stream, compositeReason).
+            let cancel_result = readable_stream_cancel(cx, self.stream, composite_reason);
+
+            // 3. Resolve cancelPromise with cancelResult.
+            self.cancel_promise.resolve(cx.vm(), cancel_result);
+        }
+
+        // 4. Return cancelPromise.
+        self.cancel_promise
+    }
+}
+
+/// The variables of ReadableStreamDefaultTee that its algorithms and its read request share,
+/// https://streams.spec.whatwg.org/#abstract-opdef-readablestreamdefaulttee
+#[derive(Trace)]
+pub(crate) struct DefaultTeeState {
+    common: CommonTeeState,
+    reader: Ref<ReadableStreamDefaultReader>,
+    reading: Cell<bool>,
+    read_again: Cell<bool>,
     #[gc(untraced)]
     clone_for_branch2: bool,
 }
@@ -67,12 +150,15 @@ impl EmbedderValue for DefaultTeeState {
     const CLASS: &'static EmbedderClass<Self> = &DEFAULT_TEE_STATE_CLASS;
 }
 
-impl DefaultTeeState {
-    /// Runs the steps with a context of the realm of cancelPromise, which the read request runs in.
-    fn with_context<R>(&self, vm: &Vm, steps: impl for<'w> FnOnce(&BrandedCallContext<'w>) -> R) -> R {
-        with_call_context(vm, self.cancel_promise.realm(), steps)
-    }
+impl Deref for DefaultTeeState {
+    type Target = CommonTeeState;
 
+    fn deref(&self) -> &CommonTeeState {
+        &self.common
+    }
+}
+
+impl DefaultTeeState {
     /// branch1.[[controller]] and branch2.[[controller]].
     fn controllers(
         &self,
@@ -80,9 +166,10 @@ impl DefaultTeeState {
         Ref<ReadableStreamDefaultController>,
         Ref<ReadableStreamDefaultController>,
     ) {
-        let branch1 = self.branch1.get().expect("the tee has created its branches");
-        let branch2 = self.branch2.get().expect("the tee has created its branches");
-        (default_controller_of(branch1), default_controller_of(branch2))
+        (
+            default_controller_of(self.branch1()),
+            default_controller_of(self.branch2()),
+        )
     }
 
     /// The pullAlgorithm of the tee.
@@ -107,62 +194,6 @@ impl DefaultTeeState {
 
         // 5. Return a promise resolved with undefined.
         StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED)
-    }
-
-    /// The cancel1Algorithm of the tee.
-    pub(crate) fn cancel1_algorithm(
-        this: Gc<EmbedderCell<Self>>,
-        cx: &BrandedCallContext<'_>,
-        reason: Value,
-    ) -> StoredPromise {
-        // 1. Set canceled1 to true.
-        this.canceled1.set(true);
-
-        // 2. Set reason1 to reason.
-        this.reason1.set(reason.into());
-
-        // 3. If canceled2 is true,
-        if this.canceled2.get() {
-            // 1. Let compositeReason be ! CreateArrayFromList(« reason1, reason2 »).
-            let composite_reason = create_array_from_list(cx, &[this.reason1.get().raw(), this.reason2.get().raw()]);
-
-            // 2. Let cancelResult be ! ReadableStreamCancel(stream, compositeReason).
-            let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
-
-            // 3. Resolve cancelPromise with cancelResult.
-            this.cancel_promise.resolve(cx.vm(), cancel_result);
-        }
-
-        // 4. Return cancelPromise.
-        this.cancel_promise
-    }
-
-    /// The cancel2Algorithm of the tee.
-    pub(crate) fn cancel2_algorithm(
-        this: Gc<EmbedderCell<Self>>,
-        cx: &BrandedCallContext<'_>,
-        reason: Value,
-    ) -> StoredPromise {
-        // 1. Set canceled2 to true.
-        this.canceled2.set(true);
-
-        // 2. Set reason2 to reason.
-        this.reason2.set(reason.into());
-
-        // 3. If canceled1 is true,
-        if this.canceled1.get() {
-            // 1. Let compositeReason be ! CreateArrayFromList(« reason1, reason2 »).
-            let composite_reason = create_array_from_list(cx, &[this.reason1.get().raw(), this.reason2.get().raw()]);
-
-            // 2. Let cancelResult be ! ReadableStreamCancel(stream, compositeReason).
-            let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
-
-            // 3. Resolve cancelPromise with cancelResult.
-            this.cancel_promise.resolve(cx.vm(), cancel_result);
-        }
-
-        // 4. Return cancelPromise.
-        this.cancel_promise
     }
 
     // chunk steps, given chunk
@@ -277,18 +308,11 @@ impl DefaultTeeState {
 /// https://streams.spec.whatwg.org/#abstract-opdef-readablebytestreamtee
 #[derive(Trace)]
 pub(crate) struct ByteTeeState {
-    stream: Ref<ReadableStream>,
+    common: CommonTeeState,
     reader: RecordedCell<ReadableStreamReader>,
     reading: Cell<bool>,
     read_again_for_branch1: Cell<bool>,
     read_again_for_branch2: Cell<bool>,
-    canceled1: Cell<bool>,
-    canceled2: Cell<bool>,
-    reason1: RecordedCell<StoredValue>,
-    reason2: RecordedCell<StoredValue>,
-    branch1: RecordedCell<Option<Ref<ReadableStream>>>,
-    branch2: RecordedCell<Option<Ref<ReadableStream>>>,
-    cancel_promise: StoredPromise,
 }
 
 static BYTE_TEE_STATE_CLASS: EmbedderClass<ByteTeeState> = EmbedderClass::new("ReadableByteStreamTee");
@@ -297,20 +321,15 @@ impl EmbedderValue for ByteTeeState {
     const CLASS: &'static EmbedderClass<Self> = &BYTE_TEE_STATE_CLASS;
 }
 
+impl Deref for ByteTeeState {
+    type Target = CommonTeeState;
+
+    fn deref(&self) -> &CommonTeeState {
+        &self.common
+    }
+}
+
 impl ByteTeeState {
-    /// Runs the steps with a context of the realm of cancelPromise, which the read requests run in.
-    fn with_context<R>(&self, vm: &Vm, steps: impl for<'w> FnOnce(&BrandedCallContext<'w>) -> R) -> R {
-        with_call_context(vm, self.cancel_promise.realm(), steps)
-    }
-
-    fn branch1(&self) -> Ref<ReadableStream> {
-        self.branch1.get().expect("the tee has created its branches")
-    }
-
-    fn branch2(&self) -> Ref<ReadableStream> {
-        self.branch2.get().expect("the tee has created its branches")
-    }
-
     /// branch1.[[controller]] and branch2.[[controller]].
     fn controllers(&self) -> (Ref<ReadableByteStreamController>, Ref<ReadableByteStreamController>) {
         (byte_controller_of(self.branch1()), byte_controller_of(self.branch2()))
@@ -491,62 +510,6 @@ impl ByteTeeState {
 
         // 6. Return a promise resolved with undefined.
         StoredPromise::create_resolved(cx.vm(), cx.realm(), world::Value::UNDEFINED)
-    }
-
-    /// The cancel1Algorithm of the tee.
-    pub(crate) fn cancel1_algorithm(
-        this: Gc<EmbedderCell<Self>>,
-        cx: &BrandedCallContext<'_>,
-        reason: Value,
-    ) -> StoredPromise {
-        // 1. Set canceled1 to true.
-        this.canceled1.set(true);
-
-        // 2. Set reason1 to reason.
-        this.reason1.set(reason.into());
-
-        // 3. If canceled2 is true,
-        if this.canceled2.get() {
-            // 1. Let compositeReason be ! CreateArrayFromList(« reason1, reason2 »).
-            let composite_reason = create_array_from_list(cx, &[this.reason1.get().raw(), this.reason2.get().raw()]);
-
-            // 2. Let cancelResult be ! ReadableStreamCancel(stream, compositeReason).
-            let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
-
-            // 3. Resolve cancelPromise with cancelResult.
-            this.cancel_promise.resolve(cx.vm(), cancel_result);
-        }
-
-        // 4. Return cancelPromise.
-        this.cancel_promise
-    }
-
-    /// The cancel2Algorithm of the tee.
-    pub(crate) fn cancel2_algorithm(
-        this: Gc<EmbedderCell<Self>>,
-        cx: &BrandedCallContext<'_>,
-        reason: Value,
-    ) -> StoredPromise {
-        // 1. Set canceled2 to true.
-        this.canceled2.set(true);
-
-        // 2. Set reason2 to reason.
-        this.reason2.set(reason.into());
-
-        // 3. If canceled1 is true,
-        if this.canceled1.get() {
-            // 1. Let compositeReason be ! CreateArrayFromList(« reason1, reason2 »).
-            let composite_reason = create_array_from_list(cx, &[this.reason1.get().raw(), this.reason2.get().raw()]);
-
-            // 2. Let cancelResult be ! ReadableStreamCancel(stream, compositeReason).
-            let cancel_result = readable_stream_cancel(cx, this.stream, composite_reason);
-
-            // 3. Resolve cancelPromise with cancelResult.
-            this.cancel_promise.resolve(cx.vm(), cancel_result);
-        }
-
-        // 4. Return cancelPromise.
-        this.cancel_promise
     }
 
     // chunk steps, given chunk, of the read request of pullWithDefaultReader
@@ -953,19 +916,12 @@ pub(crate) fn readable_stream_default_tee(
     // 10. Let branch1 be undefined.
     // 11. Let branch2 be undefined.
     // 12. Let cancelPromise be a new promise.
-    let cancel_promise = StoredPromise::create(vm, cx.realm());
+    let common = CommonTeeState::new(cx, stream);
     let state = DEFAULT_TEE_STATE_CLASS.allocate(vm, |_| DefaultTeeState {
-        stream,
+        common,
         reader,
         reading: Cell::new(false),
         read_again: Cell::new(false),
-        canceled1: Cell::new(false),
-        canceled2: Cell::new(false),
-        reason1: RecordedCell::new(StoredValue::UNDEFINED),
-        reason2: RecordedCell::new(StoredValue::UNDEFINED),
-        branch1: RecordedCell::new(None),
-        branch2: RecordedCell::new(None),
-        cancel_promise,
         clone_for_branch2,
     });
 
@@ -1057,20 +1013,13 @@ pub(crate) fn readable_byte_stream_tee(
     // 11. Let branch1 be undefined.
     // 12. Let branch2 be undefined.
     // 13. Let cancelPromise be a new promise.
-    let cancel_promise = StoredPromise::create(vm, cx.realm());
+    let common = CommonTeeState::new(cx, stream);
     let state = BYTE_TEE_STATE_CLASS.allocate(vm, |_| ByteTeeState {
-        stream,
+        common,
         reader: RecordedCell::new(ReadableStreamReader::ReadableStreamDefaultReader(reader)),
         reading: Cell::new(false),
         read_again_for_branch1: Cell::new(false),
         read_again_for_branch2: Cell::new(false),
-        canceled1: Cell::new(false),
-        canceled2: Cell::new(false),
-        reason1: RecordedCell::new(StoredValue::UNDEFINED),
-        reason2: RecordedCell::new(StoredValue::UNDEFINED),
-        branch1: RecordedCell::new(None),
-        branch2: RecordedCell::new(None),
-        cancel_promise,
     });
 
     // 14. Let forwardReaderError be the following steps, taking a thisReader argument:
