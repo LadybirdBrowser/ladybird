@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 3 tests
+
+1 Pass
+2 Fail
+Fail	Setting the range to start on slotted content and end in shadow tree, should follow DOM tree order.
+Pass	Setting the range to start and end on slotted content, should follow DOM tree order.
+Fail	Setting the range to start on unslotted content and end in shadow tree, should follow DOM tree order.
