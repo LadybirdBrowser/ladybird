@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/svg-textPath-path-and-side-ref.html" />
+<style>
+    text { font: 20px "SerenitySans"; }
+</style>
+<svg width="400" height="600">
+    <defs>
+        <path id="other" d="M 10 550 H 390"/>
+        <path id="a" d="M 10 100 H 390"/>
+        <path id="b" d="M 10 240 H 390" pathLength="10"/>
+        <path id="c" d="M 10 290 H 390" pathLength="0"/>
+        <path id="d" d="M 10 340 H 390" pathLength="10"/>
+        <path id="e" d="M 10 400 H 390"/>
+    </defs>
+    <text><textPath href="#other" path="M 10 40 Q 100 0 200 40 T 390 40">Text on a path</textPath></text>
+    <text><textPath href="#a" path="">Text on a path</textPath></text>
+    <text><textPath path="M 10 140 H 300 L">Text on a path</textPath></text>
+    <text><textPath path="M 10 200 H 130 M 330 200 C 350 190 370 190 390 200" side="right">Text on a path</textPath></text>
+    <text><textPath href="#b" startOffset="5">Text on a path</textPath></text>
+    <text><textPath href="#c" startOffset="1">Text on a path</textPath></text>
+    <text><textPath href="#d" side="right" startOffset="50%">Text on a path</textPath></text>
+    <text><textPath id="href" href="#other">Text on a path</textPath></text>
+    <text><textPath id="path" path="M 10 550 H 390">Text on a path</textPath></text>
+    <text><textPath id="side" path="M 10 500 H 390">Text on a path</textPath></text>
+</svg>
+<script>
+    document.documentElement.getBoundingClientRect();
+    document.getElementById("href").setAttribute("href", "#e");
+    document.getElementById("path").setAttribute("path", "M 10 450 H 390");
+    document.getElementById("side").setAttribute("side", "right");
+</script>

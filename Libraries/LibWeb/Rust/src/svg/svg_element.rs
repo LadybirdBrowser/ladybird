@@ -440,7 +440,9 @@ fn layout_reads_attribute(class: NodeClassId, name: usize) -> bool {
         | ak::fly_string_raw!("textLength")
         | ak::fly_string_raw!("lengthAdjust")
         | ak::fly_string_raw!("href")
-        | ak::fly_string_raw!("startOffset") => true,
+        | ak::fly_string_raw!("startOffset")
+        | ak::fly_string_raw!("path")
+        | ak::fly_string_raw!("side") => true,
         ak::fly_string_raw!("x") | ak::fly_string_raw!("y") => {
             class.is_a(NodeClassId::SVGTextPositioningElement) || class == NodeClassId::SVGMaskElement
         }

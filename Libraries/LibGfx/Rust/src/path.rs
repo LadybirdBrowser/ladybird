@@ -618,18 +618,57 @@ impl Path {
         Self::from_geometry(geometry)
     }
 
-    /// The outlines of the given glyphs, laid along the first subpath of this path that has length, as SVG lays out
-    /// text on a path: Each glyph is centered on the point at the distance of the middle of its advance (its x position
+    /// The path drawn backwards: Its last subpath comes first, and each subpath starts at its end.
+    pub fn reversed(&self) -> Path {
+        let mut subpaths = Vec::new();
+        for element in self.geometry.elements() {
+            match element.drawn_segment() {
+                Some(segment) => {
+                    if subpaths.is_empty() {
+                        subpaths.push(Vec::new());
+                    }
+                    subpaths.last_mut().expect("a segment is in a subpath").push(segment);
+                }
+                None => subpaths.push(Vec::new()),
+            }
+        }
+        let mut reversed = Self::new();
+        for subpath in subpaths.iter().rev() {
+            let Some(last) = subpath.last() else {
+                continue;
+            };
+            reversed.move_to(last.end());
+            for segment in subpath.iter().rev() {
+                match *segment {
+                    Segment::Line([start, _]) => reversed.line_to(start),
+                    Segment::Quad([start, control, _]) => reversed.quadratic_bezier_curve_to(control, start),
+                    Segment::Conic([start, control, _], weight) => reversed.conic_to(control, start, weight),
+                    Segment::Cubic([start, c1, c2, _]) => reversed.cubic_bezier_curve_to(c2, c1, start),
+                }
+            }
+        }
+        reversed
+    }
+
+    /// The outlines of the given glyphs, laid along this path, as SVG lays out text on a path: Each glyph is centered on the point at the distance of the middle of its advance (its x position
     /// plus the offset, plus half its advance), turned to the direction of the path there, and moved off the path, at
     /// a right angle to it, by as much as its baseline is shifted. A glyph whose middle is off either end isn't drawn.
     /// The x positions and the glyphs are scaled along the path by `x_scale` first.
     /// https://svgwg.org/svg2-draft/text.html#TextLayoutPath
     pub fn place_glyph_runs_along(&self, runs: &[GlyphRun], offset: f32, x_scale: f32) -> Path {
         let mut geometry = PathGeometry::new();
-        let Some(contour) = measure::ContourMeasure::contours_of(&self.geometry).next() else {
+        // The contours, each with the distance along the path that it starts at.
+        let mut path_length = 0.0;
+        let contours: Vec<_> = measure::ContourMeasure::contours_of(&self.geometry)
+            .map(|contour| {
+                let start = path_length;
+                path_length += contour.length();
+                (start, contour)
+            })
+            .collect();
+        if contours.is_empty() {
             return Self::from_geometry(geometry);
-        };
-        let path_length = contour.length();
+        }
         for run in runs {
             if run.font.is_invisible() {
                 continue;
@@ -646,7 +685,11 @@ impl Path {
                 }
                 // AD-HOC: The spec turns each glyph to the line through the start and the end of its advance on the
                 //         path. Like other engines, this turns it to the direction of the path at its midpoint.
-                let (midpoint, tangent) = contour.position_and_tangent(midpoint_distance);
+                let (contour_start, contour) = contours
+                    .iter()
+                    .find(|(start, contour)| midpoint_distance <= start + contour.length())
+                    .unwrap_or(&contours[contours.len() - 1]);
+                let (midpoint, tangent) = contour.position_and_tangent(midpoint_distance - contour_start);
                 // A glyph's y is the top of its em box, an ascent above its baseline.
                 let baseline_shift = placed.y + ascent;
                 let normal = (-tangent.y, tangent.x);
@@ -732,6 +775,27 @@ mod tests {
         ] {
             assert_approximately(actual, expected, 0.000_000_5);
         }
+    }
+
+    #[test]
+    fn a_reversed_path_starts_with_the_end_of_its_last_subpath() {
+        let mut path = Path::new();
+        path.move_to(point(0.0, 0.0));
+        path.cubic_bezier_curve_to(point(1.0, 0.0), point(2.0, 1.0), point(2.0, 2.0));
+        path.move_to(point(10.0, 0.0));
+        path.line_to(point(20.0, 0.0));
+        path.line_to(point(20.0, 5.0));
+        path.close();
+
+        let mut expected = Path::new();
+        expected.move_to(point(10.0, 0.0));
+        expected.line_to(point(20.0, 5.0));
+        expected.line_to(point(20.0, 0.0));
+        expected.line_to(point(10.0, 0.0));
+        expected.move_to(point(2.0, 2.0));
+        expected.cubic_bezier_curve_to(point(2.0, 1.0), point(1.0, 0.0), point(0.0, 0.0));
+        assert_eq!(path.reversed(), expected);
+        assert!(Path::new().reversed().is_empty());
     }
 
     #[test]
