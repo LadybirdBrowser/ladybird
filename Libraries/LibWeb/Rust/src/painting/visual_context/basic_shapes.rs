@@ -379,27 +379,10 @@ fn circle_to_path(
     position: &RetainedStyleValueData,
     reference_box: CssPixelRect,
 ) -> Path {
-    let translated_reference_box = CssPixelRect::new(
-        CssPixels::from_raw(0),
-        CssPixels::from_raw(0),
-        reference_box.width,
-        reference_box.height,
-    );
-    let position_value = position
-        .optional_data()
-        .filter(|value| matches!(value, StyleValueData::Position { .. }));
-    let center = position_resolved(position_value, translated_reference_box);
-    let radius_px = resolve_circle_radius(radius.data(), center, translated_reference_box).to_float();
-    Path::ellipse(
-        FloatPoint {
-            x: center.x.to_float(),
-            y: center.y.to_float(),
-        },
-        FloatSize {
-            width: radius_px,
-            height: radius_px,
-        },
-    )
+    ellipse_at_position(position, reference_box, |center, reference_box| {
+        let radius = resolve_circle_radius(radius.data(), center, reference_box);
+        CssPixelSize::new(radius, radius)
+    })
 }
 
 fn ellipse_to_path(
@@ -407,17 +390,26 @@ fn ellipse_to_path(
     position: &RetainedStyleValueData,
     reference_box: CssPixelRect,
 ) -> Path {
+    ellipse_at_position(position, reference_box, |center, reference_box| {
+        resolve_ellipse_radii(radius.data(), center, reference_box)
+    })
+}
+
+/// The ellipse with its center at `position` in `reference_box`, whose origin the path is relative to, and the radii
+/// that `resolve_radii` gives for that center.
+fn ellipse_at_position(
+    position: &RetainedStyleValueData,
+    reference_box: CssPixelRect,
+    resolve_radii: impl FnOnce(CssPixelPoint, CssPixelRect) -> CssPixelSize,
+) -> Path {
     let translated_reference_box = CssPixelRect::new(
         CssPixels::from_raw(0),
         CssPixels::from_raw(0),
         reference_box.width,
         reference_box.height,
     );
-    let position_value = position
-        .optional_data()
-        .filter(|value| matches!(value, StyleValueData::Position { .. }));
-    let center = position_resolved(position_value, translated_reference_box);
-    let size = resolve_ellipse_radii(radius.data(), center, translated_reference_box);
+    let center = position_resolved(position.optional_data(), translated_reference_box);
+    let size = resolve_radii(center, translated_reference_box);
     Path::ellipse(
         FloatPoint {
             x: center.x.to_float(),
