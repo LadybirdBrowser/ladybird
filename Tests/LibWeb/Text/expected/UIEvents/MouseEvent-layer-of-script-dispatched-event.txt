@@ -1,0 +1,13 @@
+Before dispatch: 100, 120
+Positioned target: 60, 60
+After dispatch: 60, 60
+Dispatched again to a target in a stacking context: -100, 60
+Target in a positioned element: 60, 60
+Target in no layer but the page: 100, 120
+Target in a scrolled container: 20, 40
+Target without a box: 100, 120
+Window as the target: 100, 120
+initMouseEvent() before dispatch: 100, 120
+initMouseEvent() in a listener: 60, 60
+Click of the user in a scrolled page: 60, 55
+Positioned target in a scrolled page: 60, 55

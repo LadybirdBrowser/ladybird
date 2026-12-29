@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    .target { width: 50px; height: 50px; }
+    #static { position: static; margin: 10px 0 0 20px; }
+    #positioned { position: absolute; left: 40px; top: 60px; border: 5px solid; padding: 7px; }
+    #stackingContext { margin-left: 200px; width: 100px; opacity: 0.5; }
+    #scroller { position: absolute; left: 40px; top: 260px; width: 100px; height: 100px; overflow: hidden; }
+    #scrolled { height: 500px; }
+    #none { display: none; }
+    #spacer { height: 3000px; }
+</style>
+<div class="target" id="static"></div>
+<div id="positioned"><div class="target" id="inPositioned"></div></div>
+<div id="stackingContext"><div class="target" id="inStackingContext"></div></div>
+<div id="scroller"><div id="scrolled"></div></div>
+<div id="none"></div>
+<div id="spacer"></div>
+<script src="../include.js"></script>
+<script>
+    function createEvent(clientX = 100, clientY = 120) {
+        return new MouseEvent("mousemove", { clientX, clientY, bubbles: true });
+    }
+
+    function printLayer(description, event) {
+        println(`${description}: ${event.layerX}, ${event.layerY}`);
+    }
+
+    function dispatch(description, target, event) {
+        target.addEventListener(event.type, event => printLayer(description, event), { once: true });
+        target.dispatchEvent(event);
+    }
+
+    test(() => {
+        const event = createEvent();
+        printLayer("Before dispatch", event);
+        dispatch("Positioned target", positioned, event);
+        printLayer("After dispatch", event);
+        dispatch("Dispatched again to a target in a stacking context", inStackingContext, event);
+        dispatch("Target in a positioned element", inPositioned, createEvent());
+        dispatch("Target in no layer but the page", static, createEvent());
+
+        scroller.scrollTop = 50;
+        dispatch("Target in a scrolled container", scrolled, createEvent(60, 300));
+
+        dispatch("Target without a box", none, createEvent());
+        dispatch("Window as the target", window, createEvent());
+
+        const initializedEvent = document.createEvent("MouseEvent");
+        initializedEvent.initMouseEvent("mousemove", true, true, window, 0, 1, 2, 100, 120);
+        printLayer("initMouseEvent() before dispatch", initializedEvent);
+        dispatch("initMouseEvent() in a listener", positioned, initializedEvent);
+
+        scrollTo(0, 30);
+        positioned.addEventListener("click", event => printLayer("Click of the user in a scrolled page", event), { once: true });
+        internals.click(100, 85);
+        dispatch("Positioned target in a scrolled page", positioned, createEvent(100, 85));
+        scrollTo(0, 0);
+    });
+</script>
