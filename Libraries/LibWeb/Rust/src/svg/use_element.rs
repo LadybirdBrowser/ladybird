@@ -576,6 +576,12 @@ fn node_containing_reference(use_element: NodeRef) -> NodeRef {
     corresponding_element(use_element).unwrap_or(use_element)
 }
 
+fn parse_href(use_element: NodeRef, href: &ak::Utf16String) -> Option<Url> {
+    node_containing_reference(use_element)
+        .document_object()
+        .encoding_parse_url(href.as_units())
+}
+
 // https://www.w3.org/TR/SVG2/linking.html#processingURL
 fn process_the_url(main_thread: &mut MainThread<'_>, use_element: NodeRef, href: Option<ak::Utf16String>) {
     // NB: A request for a document that is no longer referenced must neither update the shadow tree nor delay the load
@@ -587,9 +593,7 @@ fn process_the_url(main_thread: &mut MainThread<'_>, use_element: NodeRef, href:
     // it with the document base URL. If all parts other than the target fragment are equal, this is
     // a same-document URL reference, and processing the URL must continue as indicated in Identifying
     // the target element with the current document as the referenced document.
-    let href = node_containing_reference(use_element)
-        .document_object()
-        .encoding_parse_url(href.unwrap_or_default().as_units());
+    let href = parse_href(use_element, &href.unwrap_or_default());
     let is_same_document = href
         .as_ref()
         .is_some_and(|href| is_referenced_element_same_document(use_element, href));
@@ -690,19 +694,27 @@ pub(crate) fn decode_fragment_identifier(fragment: &str) -> Vec<u16> {
 
 // https://svgwg.org/svg2-draft/linking.html#processingURL-target
 fn referenced_element(use_element: NodeRef) -> Option<NodeRef> {
-    let state = use_state(use_element);
-    let id = {
-        let href = state.href.borrow();
-        let href = href.as_ref()?;
-        let id = decode_fragment_identifier(href.fragment()?);
-        if !is_referenced_element_same_document(use_element, href) {
-            let resource_document = state.resource_document.get()?;
-            // SAFETY: The member keeps the resource document alive.
-            let document: Option<NodeRef> = unsafe { web_svg_resource_document_document(resource_document) }.into();
-            return get_an_element_by_id(document?, Utf16StringUnits::Utf16(&id));
-        }
-        id
-    };
+    let href = use_state(use_element).href.borrow();
+    element_referenced_by(use_element, href.as_ref()?)
+}
+
+/// The element `use_element` references, or will reference once its insertion steps have processed its URL.
+fn referenced_element_after_insertion(main_thread: &mut MainThread<'_>, use_element: NodeRef) -> Option<NodeRef> {
+    if use_state(use_element).href.borrow().is_some() {
+        return referenced_element(use_element);
+    }
+    let href = href_or_xlink_href_value(as_element(main_thread, use_element))?.to_utf16_string();
+    element_referenced_by(use_element, &parse_href(use_element, &href)?)
+}
+
+fn element_referenced_by(use_element: NodeRef, href: &Url) -> Option<NodeRef> {
+    let id = decode_fragment_identifier(href.fragment()?);
+    if !is_referenced_element_same_document(use_element, href) {
+        let resource_document = use_state(use_element).resource_document.get()?;
+        // SAFETY: The member keeps the resource document alive.
+        let document: Option<NodeRef> = unsafe { web_svg_resource_document_document(resource_document) }.into();
+        return get_an_element_by_id(document?, Utf16StringUnits::Utf16(&id));
+    }
 
     // NB: A same-document reference resolves in the node tree that contains the use element, so a use element in a
     //     shadow tree references elements in that shadow tree. An element instance resolves its reference in the tree
@@ -805,7 +817,7 @@ fn clone_element_tree_as_our_shadow_tree(
     let Some(to_clone) = to_clone else {
         return;
     };
-    if !is_valid_reference_element(use_element, to_clone) {
+    if !is_valid_reference_element(main_thread, use_element, to_clone) {
         return;
     }
     // The ‘use’ element references another element, a copy of which is rendered in place of the ‘use’ in the document.
@@ -917,7 +929,11 @@ fn clone_as_element_instance(
     instance
 }
 
-fn is_valid_reference_element(use_element: NodeRef, reference_element: NodeRef) -> bool {
+fn is_valid_reference_element(
+    main_thread: &mut MainThread<'_>,
+    use_element: NodeRef,
+    reference_element: NodeRef,
+) -> bool {
     // If the referenced element that results from resolving the URL is not an SVG element, then the reference is
     // invalid and the ‘use’ element is in error.
     // AD-HOC: So is a reference to a foreignObject element, whose content is not copied.
@@ -931,10 +947,19 @@ fn is_valid_reference_element(use_element: NodeRef, reference_element: NodeRef) 
     // indirectly reference a element to create a circular dependency is an invalid circular reference. The ‘use’
     // element or element instance whose shadow tree would create the circular reference is in error and must not be
     // rendered by the user agent.
-    !would_create_circular_reference(use_element, reference_element)
+    // AD-HOC: So is one whose shadow tree would have too many instances of other ‘use’ elements in it. References that
+    //         each lead to several others make their number grow exponentially.
+    !would_create_circular_reference_or_too_many_instances(main_thread, use_element, reference_element)
 }
 
-fn would_create_circular_reference(use_element: NodeRef, target: NodeRef) -> bool {
+/// How many instances of other use elements the shadow tree of a use element can have in it, nested ones included.
+const MAXIMUM_NESTED_INSTANCES: usize = 10_000;
+
+fn would_create_circular_reference_or_too_many_instances(
+    main_thread: &mut MainThread<'_>,
+    use_element: NodeRef,
+    target: NodeRef,
+) -> bool {
     let mut visited = HashSet::new();
     let mut shadow_root = Some(use_element.root()).filter(|root| root.is_shadow_root());
     while let Some(root) = shadow_root
@@ -948,22 +973,43 @@ fn would_create_circular_reference(use_element: NodeRef, target: NodeRef) -> boo
         }
         shadow_root = Some(host.root()).filter(|root| root.is_shadow_root());
     }
-    would_create_circular_reference_from(target, &mut visited)
+    let mut remaining_instances = MAXIMUM_NESTED_INSTANCES;
+    would_create_circular_reference_or_too_many_instances_from(
+        main_thread,
+        target,
+        &mut visited,
+        &mut remaining_instances,
+    )
 }
 
-fn would_create_circular_reference_from(target: NodeRef, visited: &mut HashSet<NodePointer>) -> bool {
+fn would_create_circular_reference_or_too_many_instances_from(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    visited: &mut HashSet<NodePointer>,
+    remaining_instances: &mut usize,
+) -> bool {
     if !visited.insert(target.pointer()) {
         return true;
     }
-    let found_circular_reference = target
+    let found = target
         .inclusive_descendants()
         .filter(|node| is_use_element(*node))
         .any(|nested| {
-            referenced_element(nested)
-                .is_some_and(|referenced| would_create_circular_reference_from(referenced, visited))
+            if *remaining_instances == 0 {
+                return true;
+            }
+            *remaining_instances -= 1;
+            referenced_element_after_insertion(main_thread, nested).is_some_and(|referenced| {
+                would_create_circular_reference_or_too_many_instances_from(
+                    main_thread,
+                    referenced,
+                    visited,
+                    remaining_instances,
+                )
+            })
         });
     visited.remove(&target.pointer());
-    found_circular_reference
+    found
 }
 
 /// Runs the steps of `use_element` for its preparation for its style computation, which clone its shadow tree anew
