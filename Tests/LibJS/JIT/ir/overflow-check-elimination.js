@@ -156,3 +156,19 @@ if (incrementByte(bytes) !== 256 || clzPlusOne(0) !== 33 || multiplyWords(words)
     throw new Error("Wrong arithmetic on bounded integers");
 bytes[0] = 0;
 if (!Object.is(negateByte(bytes), -0)) throw new Error("Lost negative zero");
+
+// Neither a positive factor nor squaring a signed value can produce -0.
+function signedProducts(x, y) {
+    const z = y >> 16;
+    return (x >> 16) * 7 + z * z;
+}
+jit.prepare(signedProducts);
+for (let i = 0; i < 10; ++i) signedProducts(i << 16, -i << 16);
+jit.compile(signedProducts);
+
+// CHECK-FUNCTION: signedProducts
+// CHECK-PASS: bounds check elimination
+// CHECK-COUNT-2: Int32WrappingMul
+
+if (signedProducts(-2147483648, -2147483648) !== 1073512448 || !Object.is(signedProducts(0, 0), 0))
+    throw new Error("Wrong signed product");

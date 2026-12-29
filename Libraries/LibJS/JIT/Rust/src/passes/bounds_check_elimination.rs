@@ -710,9 +710,11 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
         let is_exact = operands.is_some_and(|(lhs, rhs)| match op {
             BinaryOp::Add => lhs.sum(rhs).is_some(),
             BinaryOp::Sub => lhs.difference(rhs).is_some(),
-            // NB: A zero product is -0 where an operand is negative.
             BinaryOp::Mul => {
-                lhs.product(rhs).is_some() && ((lhs.min >= 0 && rhs.min >= 0) || (!lhs.contains(0) && !rhs.contains(0)))
+                // Only zero times a negative number produces -0. This rules out squares, too.
+                let can_be_negative_zero = node_data.inputs[0] != node_data.inputs[1]
+                    && ((lhs.min < 0 && rhs.contains(0)) || (rhs.min < 0 && lhs.contains(0)));
+                !can_be_negative_zero && lhs.product(rhs).is_some()
             }
             _ => unreachable!("only additions, subtractions and multiplications are collected"),
         });
