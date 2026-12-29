@@ -446,7 +446,7 @@ void StyleEngineFFI::web_css_finish_subtree_arrivals(GC::Ref<DOM::Node> const* r
         auto const* parent = roots[i]->parent();
         if (parent && (parent->is_html_style_element() || parent->is_svg_style_element()) && !parent->may_have_layout_box())
             continue;
-        roots[i]->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
+        roots[i]->set_needs_layout_tree_update(DOM::RustFFI::LayoutTreeUpdateReason::NodeInsertBefore);
     }
 }
 

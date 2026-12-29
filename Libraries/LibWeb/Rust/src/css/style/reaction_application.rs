@@ -187,7 +187,7 @@ pub enum DisplayListInvalidation {
     PaintCommandsAndHitTestList,
 }
 
-fn request_document_repaint(_: &mut MainThread<'_>, document: NodeRef, invalidate: DisplayListInvalidation) {
+pub(crate) fn request_document_repaint(_: &mut MainThread<'_>, document: NodeRef, invalidate: DisplayListInvalidation) {
     // SAFETY: The document is live.
     unsafe { web_css_request_document_repaint(document, invalidate) };
 }

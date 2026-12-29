@@ -131,7 +131,7 @@ void web_html_object_element_representation_changed(Node* object)
     CSS::record_element_replaced_content_input(as<Element>(*object));
     // NB: The parent is a shadow root for an object at the top of a shadow tree, so it's not always an element.
     if (auto parent = object->parent())
-        parent->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::HTMLObjectElementUpdateLayoutAndChildObjects);
+        parent->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::HTMLObjectElementUpdateLayoutAndChildObjects);
 }
 
 }

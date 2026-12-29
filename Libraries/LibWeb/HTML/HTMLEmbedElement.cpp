@@ -114,7 +114,7 @@ void web_html_embed_element_representation_changed(Node* embed)
     CSS::record_element_replaced_content_input(as<Element>(*embed));
     // NB: The parent is a shadow root for an embed at the top of a shadow tree, so it's not always an element.
     if (auto parent = embed->parent())
-        parent->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::HTMLEmbedElementRepresentationChanged);
+        parent->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::HTMLEmbedElementRepresentationChanged);
 }
 
 }

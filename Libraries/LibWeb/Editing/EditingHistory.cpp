@@ -125,7 +125,7 @@ void RustEditingHooks::scroll_selection_focus_into_view(DOM::Node* document)
 void RustEditingHooks::writing_suggestion_changed(DOM::Node* text)
 {
     if (text->parent())
-        text->parent()->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::WritingSuggestionChange);
+        text->parent()->set_needs_layout_tree_update(DOM::RustFFI::LayoutTreeUpdateReason::WritingSuggestionChange);
 }
 
 // Whether layout draws a suggestion in the text. Text that a ::first-letter may split gets none, so a suggestion there

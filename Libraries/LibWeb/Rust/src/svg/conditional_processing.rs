@@ -7,6 +7,7 @@
 //! The conditional processing attributes, which decide whether an SVG graphics element and its children are rendered.
 //! https://svgwg.org/svg2-draft/struct.html#ConditionalProcessing
 
+use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use core::ffi::c_void;
 
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
@@ -18,7 +19,6 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::stage::MainThread;
-use crate::svg::referrers::{LayoutTreeRebuild, web_svg_request_layout_tree_rebuild};
 
 unsafe extern "C" {
     /// The preferred languages of the user, each as the bytes that LibWeb lends for the call.
@@ -138,6 +138,5 @@ pub(crate) fn graphics_element_attribute_changed(
     }
     // NB: Whether the conditional processing attributes evaluate to true decides whether the element has a box.
     record_element_facts(main_thread, element, ELEMENT_FACTS_BOX_KIND);
-    // SAFETY: The element is live.
-    unsafe { web_svg_request_layout_tree_rebuild(element, LayoutTreeRebuild::ConditionalProcessingAttributeChange) };
+    set_needs_layout_tree_update(main_thread, element, LayoutTreeUpdateReason::StyleChange);
 }

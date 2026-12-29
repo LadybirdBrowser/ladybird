@@ -22,13 +22,11 @@
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/PresentationalHint.h>
-#include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/CharacterData.h>
@@ -504,132 +502,27 @@ bool Node::is_editable_or_editing_host() const
     return RustFFI::rust_dom_is_editable_or_editing_host(this);
 }
 
-// A document that has made no layout arena has made no layout tree update mark either.
-static Layout::RustFFI::DocumentHost* layout_tree_update_marks_of(Document const& document)
-{
-    auto* arena = document.layout_node_arena_if_created();
-    return arena ? arena->host() : nullptr;
-}
-
 bool Node::needs_layout_tree_update() const
 {
+    // A document that has made no layout arena has made no layout tree update mark either.
     auto identity = style_node_id();
-    auto* marks = layout_tree_update_marks_of(document());
-    return identity != 0 && marks && Layout::RustFFI::render_state_needs_layout_tree_update(marks, identity.value());
+    auto* arena = document().layout_node_arena_if_created();
+    return identity != 0 && arena && Layout::RustFFI::render_state_needs_layout_tree_update(arena->host(), identity.value());
 }
 
-// Whether the reason describes a mutation that only affects the node's children and can never
-// change the node's own box kind, so a rebuild on a partial relayout boundary stays confined
-// to its subtree. Reasons not classified here forfeit partial relayout for their mutations.
-static bool is_structural_boundary_self_rebuild_reason(SetNeedsLayoutTreeUpdateReason reason)
+void Node::set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason reason)
 {
-    switch (reason) {
-    case SetNeedsLayoutTreeUpdateReason::NodeInsertBefore:
-    case SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange:
-    case SetNeedsLayoutTreeUpdateReason::CharacterDataReplaceData:
-    case SetNeedsLayoutTreeUpdateReason::SlotAssignmentChange:
-    // The box of an element that entered the top layer leaves the parent's subtree,
-    // which is a child-list change.
-    case SetNeedsLayoutTreeUpdateReason::TopLayerMembershipChange:
-        return true;
-    default:
-        return false;
-    }
+    RustFFI::rust_dom_set_needs_layout_tree_update(this, reason);
 }
 
-void Node::set_needs_layout_tree_update(bool value, SetNeedsLayoutTreeUpdateReason reason)
+void Node::set_needs_layout_update(RustFFI::LayoutUpdateReason reason)
 {
-    // A layout tree update mark names a node by its identity in the style mirror, so a node the mirror has not named
-    // has nowhere to hold one. That is every node a build can produce nothing for, whose mutation has already dirtied
-    // its parent, and of the rest only a node in a document whose tree the style engine does not track, or one whose
-    // subtree is still arriving, which the arrival that names it marks.
-    auto identity = style_node_id();
-    if (identity == 0)
-        return;
-
-    u8 reuse_reason = value ? layout_tree_update_reuse_reason(reason) : 0;
-    // NB: Every pending reason must permit reuse. Once a full rebuild is requested, later
-    //     incremental changes cannot narrow it again. The arena folds both, and answers whether
-    //     this mark was a transition, which is what the widenings below hang off.
-    auto* marks = value ? document().layout_node_arena().host() : layout_tree_update_marks_of(document());
-    if (!marks)
-        return;
-    if (!Layout::RustFFI::render_state_merge_layout_tree_update_mark(marks, identity.value(), value, reuse_reason))
-        return;
-
-    if constexpr (UPDATE_LAYOUT_DEBUG) {
-        if (value) {
-            // NOTE: We check some conditions here to avoid debug spam in documents that don't do layout.
-            auto navigable = this->navigable();
-            bool any_ancestor_needs_layout_tree_update = false;
-            for (auto* ancestor = flat_tree_parent(); ancestor; ancestor = ancestor->flat_tree_parent()) {
-                if (ancestor->needs_layout_tree_update()) {
-                    any_ancestor_needs_layout_tree_update = true;
-                    break;
-                }
-            }
-            if (!any_ancestor_needs_layout_tree_update && navigable && navigable->active_document().ptr() == &document()) {
-                dbgln("Need tree update ({}): {}", to_string(reason), debug_description());
-            }
-        }
-    }
-
-    // NOTE: If this is a shadow root, we need to propagate the layout tree update to the host.
-    if (is_shadow_root()) {
-        if (auto* host = host_of(static_cast<ShadowRoot&>(*this)))
-            host->set_needs_layout_tree_update(value, reason);
-    }
-
-    if (value) {
-        document().set_needs_repaint(Badge<Node> {}, InvalidateDisplayList::No);
-
-        // A <mask>, <clipPath>, or <pattern> is laid out as a resource box under each element that references it,
-        // not at its own DOM position. So a layout tree change inside one must rebuild those referencing subtrees.
-        if (auto* node = is_svg_element() ? this : parent(); node && node->is_svg_element())
-            RustFFI::rust_svg_rebuild_resource_boxes(node);
-
-        // If this is an element with display: contents, we need to propagate the layout tree update to the parent.
-        if (auto* element = as_if<Element>(*this)) {
-            if (element->has_style() && CSS::display_from_ffi_display(element->style_group<CSS::ComputedValues::BoxValues>()->display).is_contents()) {
-                if (auto parent_element = element->parent_or_shadow_host_element()) {
-                    // NB: The texts of the element render in the parent's box, which is built again for them.
-                    parent_element->set_needs_layout_tree_update(true, reason == SetNeedsLayoutTreeUpdateReason::StyleRebuild ? SetNeedsLayoutTreeUpdateReason::StyleChange : reason);
-                }
-            }
-        }
-
-        // The render state finds the node's box as it applies the mark: it marks the element whose box lays out a box
-        // built again, notes what a style change does to the counters and list items after the box, and decides
-        // whether the box relays out alone, defers to the insertion, or dirties its ancestors. The document is named
-        // by 0.
-        if (auto box_owner = NodeIdentity::of(*this)) {
-            Layout::RustFFI::render_state_apply_layout_tree_update_mark(marks, box_owner.style_node().value(),
-                {
-                    .reuse_reason = reuse_reason,
-                    .is_child_list_insertion = reason == SetNeedsLayoutTreeUpdateReason::NodeInsertBefore
-                        || reason == SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange
-                        || reason == SetNeedsLayoutTreeUpdateReason::NodeRemove,
-                    .is_structural_boundary_self_rebuild = is_structural_boundary_self_rebuild_reason(reason),
-                });
-        }
-        // NB: A dirty node with no layout node has no box to classify: the list a box of it goes in is planned again
-        //     from the mark of the element whose box lays it out, which apply_layout_tree_update_mark() made, or the
-        //     DOM made with this one.
-    }
+    RustFFI::rust_dom_set_needs_layout_update(this, reason);
 }
 
-u8 Node::layout_tree_update_reuse_reason(SetNeedsLayoutTreeUpdateReason reason)
+void Node::mark_box(Layout::RustFFI::FfiBoxMarks marks)
 {
-    // A white space text that gains or loses its box changes its parent's child list as an insertion does.
-    if (reason == SetNeedsLayoutTreeUpdateReason::NodeInsertBefore || reason == SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange)
-        return ChildListInsertion;
-    if (reason == SetNeedsLayoutTreeUpdateReason::NodeRemove)
-        return ChildListRemoval;
-    if (reason == SetNeedsLayoutTreeUpdateReason::PseudoElementChange)
-        return PseudoElementChange;
-    if (reason == SetNeedsLayoutTreeUpdateReason::StyleRebuild)
-        return Restyle;
-    return 0;
+    RustFFI::rust_dom_mark_box(this, marks);
 }
 
 ParentNode* Node::parent_or_shadow_host()
@@ -1026,20 +919,6 @@ void Node::set_needs_repaint(InvalidateDisplayList should_invalidate_display_lis
     mark_box(Painting::repaint_marks(should_invalidate_display_list));
 }
 
-void Node::mark_box(Layout::RustFFI::FfiBoxMarks marks)
-{
-    auto& document = this->document();
-    // A node the style mirror has not named, or one of a document with no boxes, has no box to mark.
-    auto identity = NodeIdentity::of(*this);
-    auto* arena = document.layout_node_arena_if_created();
-    if (!identity || !arena)
-        return;
-    // The node is marked whether or not the host knows of a box for it: a frame in flight may have built one.
-    Layout::RustFFI::render_state_mark_node_box(arena->host(), identity.style_node().value(), marks);
-    // The frame asked for now applies the marks, and records again what a box the host knows of paints.
-    document.set_needs_repaint(Badge<Node> {}, has_layout_box() ? Painting::display_list_invalidation_of(marks) : InvalidateDisplayList::No);
-}
-
 // The facts are published under the node's identity in the style mirror, for the rows the build has yet to stamp,
 // and journalled for the box the node already has. Neither half needs the node to have a box: the build reads the
 // published answer for a node that gains one.
@@ -1067,129 +946,9 @@ void Node::publish_dom_paint_facts()
     mark_box(marks);
 }
 
-void RustFFI::web_dom_set_needs_layout_update(Node* node, LayoutUpdateReason reason)
-{
-    node->set_needs_layout_update([&] {
-        switch (reason) {
-        case LayoutUpdateReason::CanvasWidthOrHeightChange:
-            return SetNeedsLayoutReason::HTMLCanvasElementWidthOrHeightChange;
-        case LayoutUpdateReason::DefaultPreferredSizeAttributeChange:
-            return SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange;
-        case LayoutUpdateReason::HTMLVideoElementNaturalDimensionsChange:
-            return SetNeedsLayoutReason::HTMLVideoElementNaturalDimensionsChanged;
-        case LayoutUpdateReason::ImplicitAnchorChange:
-            return SetNeedsLayoutReason::ImplicitAnchorChange;
-        case LayoutUpdateReason::KeyframeEffect:
-            return SetNeedsLayoutReason::KeyframeEffect;
-        case LayoutUpdateReason::MathMLAttributeChange:
-            return SetNeedsLayoutReason::MathMLAttributeChange;
-        case LayoutUpdateReason::SVGResourceElementAttributeChange:
-            return SetNeedsLayoutReason::SVGResourceElementAttributeChange;
-        case LayoutUpdateReason::SVGNaturalSizeChange:
-            return SetNeedsLayoutReason::SVGNaturalSizeChange;
-        case LayoutUpdateReason::SVGViewBoxChange:
-            return SetNeedsLayoutReason::SVGViewBoxChange;
-        }
-        VERIFY_NOT_REACHED();
-    }());
-}
-
-void RustFFI::web_dom_set_needs_layout_tree_update(Node* node, LayoutTreeUpdateReason reason)
-{
-    node->set_needs_layout_tree_update(true, [&] {
-        switch (reason) {
-        case LayoutTreeUpdateReason::CharacterDataReplaceData:
-            return SetNeedsLayoutTreeUpdateReason::CharacterDataReplaceData;
-        case LayoutTreeUpdateReason::KeyframeEffect:
-            return SetNeedsLayoutTreeUpdateReason::KeyframeEffect;
-        case LayoutTreeUpdateReason::NodeInsertBefore:
-            return SetNeedsLayoutTreeUpdateReason::NodeInsertBefore;
-        case LayoutTreeUpdateReason::NodeInsertBeforeWithDisplayContents:
-            return SetNeedsLayoutTreeUpdateReason::NodeInsertBeforeWithDisplayContents;
-        case LayoutTreeUpdateReason::NodeRemove:
-            return SetNeedsLayoutTreeUpdateReason::NodeRemove;
-        case LayoutTreeUpdateReason::PseudoElementChange:
-            return SetNeedsLayoutTreeUpdateReason::PseudoElementChange;
-        case LayoutTreeUpdateReason::SVGResourceReferenceChange:
-            return SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange;
-        case LayoutTreeUpdateReason::StyleChange:
-            return SetNeedsLayoutTreeUpdateReason::StyleChange;
-        case LayoutTreeUpdateReason::StyleRebuild:
-            return SetNeedsLayoutTreeUpdateReason::StyleRebuild;
-        case LayoutTreeUpdateReason::TableCellSpanAttribute:
-            return SetNeedsLayoutTreeUpdateReason::TableCellSpanAttribute;
-        case LayoutTreeUpdateReason::WhitespaceTextBoxChange:
-            return SetNeedsLayoutTreeUpdateReason::WhitespaceTextBoxChange;
-        }
-        VERIFY_NOT_REACHED();
-    }());
-}
-
 void RustFFI::web_dom_run_content_scripts_whose_time_came(Node* document)
 {
     WebExtensions::run_content_scripts_whose_time_came(as<Document>(*document));
-}
-
-void RustFFI::web_dom_mark_box_of_changed_text(Node* text)
-{
-    Layout::RustFFI::FfiBoxMarks marks {};
-    marks.text_data_changed = true;
-    text->mark_box(marks);
-}
-
-void RustFFI::web_dom_mark_box_editing_facts(Node* node, bool is_editing_host, bool produces_line_box_fragment_when_empty)
-{
-    Layout::RustFFI::FfiBoxMarks marks {};
-    marks.has_editing_facts = true;
-    marks.is_editing_host = is_editing_host;
-    marks.produces_line_box_fragment_when_empty = produces_line_box_fragment_when_empty;
-    node->mark_box(marks);
-}
-
-void RustFFI::web_dom_set_needs_repaint(Node* node)
-{
-    node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
-}
-
-void RustFFI::web_dom_set_needs_repaint_and_hit_test(Node* node)
-{
-    node->set_needs_repaint(InvalidateDisplayList::PaintCommandsAndHitTestList);
-}
-
-void RustFFI::web_dom_set_subtree_needs_repaint(Node* node, RepaintBackdrop backdrop)
-{
-    Layout::RustFFI::FfiBoxMarks marks {};
-    marks.repaint_subtree = true;
-    marks.repaint_backdrop = backdrop == RepaintBackdrop::Yes;
-    node->mark_box(marks);
-}
-
-void RustFFI::web_svg_request_layout_tree_rebuild(Node* element, LayoutTreeRebuild reason)
-{
-    switch (reason) {
-    case LayoutTreeRebuild::UseElementShadowTree:
-        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGUseElementShadowTreeRebuild);
-    case LayoutTreeRebuild::ResourceContentChange:
-        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceContentChange);
-    case LayoutTreeRebuild::ConditionalProcessingAttributeChange:
-        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::StyleChange);
-    case LayoutTreeRebuild::ResourceElementRemoved:
-        return element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SVGResourceElementRemoved);
-    }
-    VERIFY_NOT_REACHED();
-}
-
-void RustFFI::web_svg_request_layout_update(Node* element)
-{
-    element->set_needs_layout_update(SetNeedsLayoutReason::StyleChange);
-}
-
-void Node::set_needs_layout_update(SetNeedsLayoutReason reason)
-{
-    dbgln_if(UPDATE_LAYOUT_DEBUG, "NEED LAYOUT {}", to_string(reason));
-    Layout::RustFFI::FfiBoxMarks marks {};
-    marks.layout_update = true;
-    mark_box(marks);
 }
 
 GC::Ptr<ShadowRoot> Node::containing_shadow_root()
@@ -1248,17 +1007,6 @@ public:
     {
         if (auto& page = node->document().page(); page.accessibility_interested())
             page.client().page_did_change_accessibility_tree();
-    }
-
-    static void slot_assignment_changed(Node* slot)
-    {
-        auto& slot_element = static_cast<HTML::HTMLSlotElement&>(*slot);
-        slot_element.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SlotAssignmentChange);
-        CSS::StyleEngineFFI::style_engine_record_element_input_changed(&slot_element, CSS::StyleEngineFFI::ElementInputChange::SlotAssignment);
-
-        // AD-HOC: The accessibility tree follows the flat tree, which a slot change can change with no DOM mutation (a
-        //         manual assignment, e.g.). So ask the client to rebuild the tree, as mutation_side_effects() does.
-        accessibility_tree_changed(slot);
     }
 
     static void ensure_rare_data(Node* node)
@@ -1785,24 +1533,6 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void details_step(Node* details, RustFFI::DetailsStep step)
-    {
-        auto& element = as<HTML::HTMLElement>(*details);
-        auto& document = element.document();
-        switch (step) {
-        case RustFFI::DetailsStep::DefaultSummaryMayBeNeeded:
-            // NB: An element that has not arrived in the style engine yet is prepared for style computation as it
-            //     arrives, see StyleComputer::prepare_elements_for_style_computation().
-            if (element.is_connected() && element.style_node_id() != 0)
-                document.style_computer().style_engine().note_element_awaiting_preparation_for_style_computation(element);
-            return;
-        case RustFFI::DetailsStep::ShadowTreeStyleChanged:
-            element.shadow_root()->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::DetailsElementOpenedOrClosed);
-            return;
-        }
-        VERIFY_NOT_REACHED();
-    }
-
     static u64 queue_toggle_event_task(Node* node, RustFFI::ToggleTaskTracker tracker, bool old_state_is_open, bool new_state_is_open, Node* source)
     {
         auto& element = as<HTML::HTMLElement>(*node);
@@ -1848,9 +1578,6 @@ public:
             element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLSelectElement& self) {
                 RustFFI::rust_html_select_update_picker(&self);
             }));
-            return false;
-        case RustFFI::SelectStep::RebuildBox:
-            element.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange);
             return false;
         case RustFFI::SelectStep::ForgetTypeAhead:
             if (type_ahead_search().select == element.unique_id())
@@ -2100,7 +1827,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
     .slots = {
         .signal_a_slot_change = web_mutation_observer_signal_a_slot_change,
-        .slot_assignment_changed = RustDOMHooks::slot_assignment_changed,
     },
     .selected_range_changed = RustRangeHooks::selected_range_changed,
     .update_primary_selection = [](Node* document) { as<Document>(*document).page().update_primary_selection(); },
@@ -2164,7 +1890,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .dialog_step = RustDOMHooks::dialog_step,
         .inertness_step = HTML::run_inertness_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
-        .details_step = RustDOMHooks::details_step,
         .marquee_step = RustDOMHooks::marquee_step,
         .queue_toggle_event_task = RustDOMHooks::queue_toggle_event_task,
         .remove_task = RustDOMHooks::remove_task,

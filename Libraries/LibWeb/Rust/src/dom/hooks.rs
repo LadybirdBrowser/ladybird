@@ -135,7 +135,6 @@ fn drop_hook_exception(exception: &mut HookException) {
 #[repr(C)]
 pub struct SlotHooks {
     pub signal_a_slot_change: extern "C" fn(slot: RawNodeRef),
-    pub slot_assignment_changed: extern "C" fn(slot: RawNodeRef),
 }
 
 /// The callbacks, as DOM/Node.cpp registers them. A callback is a safe function where the types of its parameters carry
@@ -414,7 +413,6 @@ pub struct ElementStepHooks {
     pub dialog_step: extern "C" fn(dialog: RawNodeRef, step: DialogStep),
     pub inertness_step: extern "C" fn(node: RawNodeRef, step: InertnessStep),
     pub top_layer_step: extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
-    pub details_step: extern "C" fn(details: RawNodeRef, step: DetailsStep),
     pub marquee_step: extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, generation: u64),
     pub queue_toggle_event_task: extern "C" fn(
         element: RawNodeRef,
@@ -1474,26 +1472,6 @@ pub(crate) fn run_remaining_exit_fullscreen_steps(main_thread: &mut MainThread<'
     (hooks(main_thread).element_steps.run_remaining_exit_fullscreen_steps)(document, resize);
 }
 
-/// A step that C++ takes for a details element, see [`details_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DetailsStep {
-    /// Has the element prepared for style computation, which gives it its default summary if it still needs one then,
-    /// as it has no summary element child and no default summary.
-    DefaultSummaryMayBeNeeded,
-    /// Has the layout tree of the internal shadow tree of the element updated, as the style attribute of the slot that
-    /// takes the other children changed.
-    ShadowTreeStyleChanged,
-}
-
-/// Runs `step` for `details`, a details element.
-///
-/// Runs no script.
-#[inline]
-pub(crate) fn details_step(main_thread: &mut MainThread<'_>, details: NodeRef, step: DetailsStep) {
-    (hooks(main_thread).element_steps.details_step)(details, step);
-}
-
 /// A step that C++ takes for a marquee element, whose animation frames the rendering updates of its document run, see
 /// [`marquee_step`].
 #[repr(u8)]
@@ -1686,9 +1664,6 @@ pub enum SelectStep {
     /// Answers whether the origin of the relevant settings object of the element, which may be an input element, is
     /// same origin with its top-level origin.
     IsSameOriginWithTopLevelOrigin,
-    /// Has the box of the element built again, as it switched between rendering as a drop-down box and as a list box,
-    /// which its construction facts record.
-    RebuildBox,
 }
 
 /// Runs `step` for `select`, a select element, or an input element for the steps that say so.
@@ -1927,8 +1902,7 @@ pub enum ImageRequestStep {
     PruneImageResourceCaches,
     /// Tells style that the replaced content of the img element changed, as its current request did.
     RecordReplacedContentInput,
-    /// Tells the layout and the rendering of the img element that its image data changed.
-    ImageDataChanged,
+    PushPaintFacts,
     /// Restarts the animation of the decoded image data.
     /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
     RestartTheAnimation,
@@ -2801,15 +2775,6 @@ pub(crate) fn throw_not_supported_error(
 #[inline]
 pub(crate) fn signal_a_slot_change(main_thread: &mut MainThread<'_>, slot: NodeRef) {
     (hooks(main_thread).slots.signal_a_slot_change)(slot);
-}
-
-/// Invalidates the layout tree and the style that the changed assignment of `slot` changes, and tells whoever reads the
-/// accessibility tree that it changed.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn slot_assignment_changed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
-    (hooks(main_thread).slots.slot_assignment_changed)(slot);
 }
 
 #[inline]

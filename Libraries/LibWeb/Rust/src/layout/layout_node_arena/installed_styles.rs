@@ -18,7 +18,7 @@ use crate::css::style::pipeline::main_effects::InstalledElementEffects;
 use crate::css::style::tree::StyleNodeID;
 use crate::layout::node_data::NodeFlag;
 use crate::layout::tree_mutation::HostCalls;
-use crate::layout::tree_update_marks::{FfiLayoutTreeUpdateMark, layout_tree_update_reuse_reason};
+use crate::layout::tree_update_marks::{LayoutTreeUpdateMark, layout_tree_update_reuse_reason};
 use smallvec::SmallVec;
 use std::cell::Cell;
 
@@ -432,7 +432,7 @@ impl LayoutNodeArena {
             } else {
                 reuse_reason
             };
-            self.mark_layout_tree_update(Some(element), FfiLayoutTreeUpdateMark::style_change(reuse_reason));
+            self.mark_layout_tree_update(Some(element), LayoutTreeUpdateMark::style_change(reuse_reason));
         }
         true
     }

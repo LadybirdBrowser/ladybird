@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
 use core::ffi::c_void;
 
 use libgfx_rust::WindingRule;
@@ -20,7 +21,6 @@ use crate::dom::svg_graphics_element::ctm;
 use crate::layout::StyleValues;
 use crate::layout::svg_formatting_context::{FfiSvgGeometryElementShape, SvgAttributeFacts};
 use crate::stage::{MainThread, OnMainThread};
-use crate::svg::referrers::web_svg_request_layout_update;
 use crate::svg::stroke_style::{percentage_basis, svg_stroke_style_for_percentage_basis};
 
 unsafe extern "C" {
@@ -157,7 +157,7 @@ pub fn svg_geometry_element_point_at_length(
 }
 
 pub(crate) fn attribute_change_steps(
-    _: &mut MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -178,7 +178,6 @@ pub(crate) fn attribute_change_steps(
     ]
     .contains(&local_name)
     {
-        // SAFETY: The element is live.
-        unsafe { web_svg_request_layout_update(element) };
+        set_needs_layout_update(main_thread, element, LayoutUpdateReason::StyleChange);
     }
 }

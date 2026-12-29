@@ -1016,16 +1016,12 @@ pub(super) fn record_waiting_element_state_changed(element: NodeRef, fact: u8) {
 }
 
 /// What changed of an element that the style engine publishes facts from.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum ElementInputChange {
+pub(crate) enum ElementInputChange {
     /// The lang or xml:lang attribute of the element.
     Language,
     /// The dir attribute of the element.
     DirAttribute,
-    /// Something that the element's own directionality resolves from, other than its dir attribute.
-    Directionality,
     /// The text under the element, which an element with auto directionality above it resolves from.
     TextUnder,
     /// The nodes assigned to the element, a slot.
@@ -1037,12 +1033,6 @@ pub enum ElementInputChange {
 }
 
 /// Republishes the facts that `change` to `element` moves.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_element_input_changed(element: EntryNode<'_>, change: ElementInputChange) {
-    let (mut main_thread, element) = element.enter();
-    record_element_input_changed(&mut main_thread, element, change);
-}
-
 pub(crate) fn record_element_input_changed(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
@@ -1054,9 +1044,6 @@ pub(crate) fn record_element_input_changed(
             if element.is_connected() && has_auto_directionality(main_thread, element) {
                 element.document_core().set_has_element_with_auto_directionality();
             }
-            language_inputs::invalidate_style_after_directionality_change(main_thread, element);
-        }
-        ElementInputChange::Directionality => {
             language_inputs::invalidate_style_after_directionality_change(main_thread, element);
         }
         ElementInputChange::TextUnder => {

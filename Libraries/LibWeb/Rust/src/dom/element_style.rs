@@ -396,8 +396,8 @@ fn may_name_svg_resource(record: Option<&Arc<Record>>) -> bool {
     record.is_some_and(|record| style_references::may_name_svg_resource(record.computed_values().mask()))
 }
 
-fn host_with_layout_arena<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Option<&'a DocumentHost> {
-    host_of(main_thread, element).filter(|host| host.host_tables().has_layout_arena())
+pub(super) fn host_with_layout_arena<'a>(main_thread: &'a MainThread<'_>, node: NodeRef) -> Option<&'a DocumentHost> {
+    host_of(main_thread, node).filter(|host| host.host_tables().has_layout_arena())
 }
 
 fn has_layout_node(main_thread: &MainThread<'_>, element: NodeRef, read: &BegunRead) -> bool {

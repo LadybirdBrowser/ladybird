@@ -9,9 +9,10 @@
 
 use crate::dom::element::as_element;
 use crate::dom::hooks::IsSubtreeRoot;
+use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal};
@@ -24,23 +25,6 @@ use ak::{Utf16FlyString, Utf16StringUnits};
 use core::cell::{Cell, RefCell};
 use smallvec::SmallVec;
 use std::collections::{HashMap, HashSet};
-
-/// The reason C++ gives the layout tree update that web_svg_request_layout_tree_rebuild() requests.
-#[repr(u8)]
-pub(crate) enum LayoutTreeRebuild {
-    UseElementShadowTree = 0,
-    ResourceContentChange = 1,
-    ConditionalProcessingAttributeChange = 2,
-    ResourceElementRemoved = 3,
-}
-
-unsafe extern "C" {
-    /// Has the layout tree of `element` rebuilt for `reason`.
-    pub(crate) fn web_svg_request_layout_tree_rebuild(element: RawNodeRef, reason: LayoutTreeRebuild);
-
-    /// Has `element` laid out again.
-    pub(crate) fn web_svg_request_layout_update(element: RawNodeRef);
-}
 
 /// The IDs of the resources that the style of an element names: its markers, and the masks and the clip path of its CSS
 /// box.
@@ -313,7 +297,6 @@ pub(crate) fn resource_id_changed(main_thread: &mut MainThread<'_>, document: No
         })
         .unwrap_or_default();
     for referrer in referrers {
-        // SAFETY: The referrer is live.
-        unsafe { web_svg_request_layout_tree_rebuild(referrer, LayoutTreeRebuild::ResourceContentChange) };
+        set_needs_layout_tree_update(main_thread, referrer, LayoutTreeUpdateReason::SVGResourceContentChange);
     }
 }

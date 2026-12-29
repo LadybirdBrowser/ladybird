@@ -17,6 +17,8 @@
 
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
 use crate::dom::entry_node::EntryNode;
+use crate::dom::layout_invalidation::mark_box;
+use crate::layout::tree_update_marks::FfiBoxMarks;
 use crate::stage::OnMainThread;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -504,7 +506,14 @@ impl Image<'_> {
         self.step(main_thread, ImageRequestStep::RecordReplacedContentInput);
         update_alt_text_shadow_tree(main_thread, self.img);
         update_image_document_zoom_if_needed(main_thread, self.img);
-        self.step(main_thread, ImageRequestStep::ImageDataChanged);
+        self.step(main_thread, ImageRequestStep::PushPaintFacts);
+        // What the new data changes of the image's box, the render state finds as it applies the mark: the data may arrive
+        // in a task beside a frame in flight, which holds the boxes.
+        let marks = FfiBoxMarks {
+            image_data_changed: true,
+            ..Default::default()
+        };
+        mark_box(main_thread, self.img, marks);
     }
 
     // NB: A decode() call on a deferred lazy image waits for its lazy load resumption steps. If those resume the fetch,

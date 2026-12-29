@@ -10,16 +10,17 @@
 use crate::css::css_enums::keyword;
 use crate::css::parser::value_parser::parse_attribute_as_css_value;
 use crate::css::property_metadata::property_id;
+use crate::css::style::arrival_walk::note_awaiting_preparation_for_style_computation;
 use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::{remove_an_attribute_by_name, set_an_attribute_value};
 use crate::dom::clone::{Cloning, clone_a_node};
-use crate::dom::cssom_view::host_of;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::{HookException, IsSubtreeRoot};
 use crate::dom::id_map::get_an_element_by_id;
+use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DocumentReadyState, NodeMember, NodePointer};
 use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
@@ -38,10 +39,7 @@ use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, in_quirks_mode};
 use crate::html::style_element::StyleCore;
 use crate::stage::MainThread;
-use crate::svg::referrers::{
-    DocumentReferrers, LayoutTreeRebuild, ReferencingStyle, ResourceIds, set_referenced_resource_ids,
-    web_svg_request_layout_tree_rebuild,
-};
+use crate::svg::referrers::{DocumentReferrers, ReferencingStyle, ResourceIds, set_referenced_resource_ids};
 use crate::svg::svg_image_element::ImageElementState;
 use crate::svg::svg_svg_element::ActiveSvgView;
 use ak::Utf16StringUnits;
@@ -653,15 +651,12 @@ fn request_reclone(main_thread: &mut MainThread<'_>, use_element: NodeRef) {
     if !use_element.is_connected() {
         return;
     }
-    if let Some(host) = host_of(main_thread, use_element)
-        && let Some(style_node) = use_element.style_node_id()
-    {
-        host.engine_memo()
-            .initial_features
-            .note_awaiting_preparation(style_node);
-    }
-    // SAFETY: The use element is live.
-    unsafe { web_svg_request_layout_tree_rebuild(use_element, LayoutTreeRebuild::UseElementShadowTree) };
+    note_awaiting_preparation_for_style_computation(main_thread, use_element);
+    set_needs_layout_tree_update(
+        main_thread,
+        use_element,
+        LayoutTreeUpdateReason::SVGUseElementShadowTreeRebuild,
+    );
 }
 
 /// Whether `use_element` waits for its shadow tree to be cloned anew as it is prepared for its style computation.

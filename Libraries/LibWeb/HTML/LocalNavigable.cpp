@@ -991,7 +991,7 @@ void LocalNavigable::set_root_container_state(ReplicatedContainerState state)
     bool scroll_mode_changed = m_root_container_state.element.suppresses_viewport_scrolling != state.element.suppresses_viewport_scrolling;
     m_root_container_state = move(state);
     if (scroll_mode_changed && active_document())
-        active_document()->set_needs_layout_update(DOM::SetNeedsLayoutReason::FrameScrollingAttributeChange);
+        active_document()->set_needs_layout_update(DOM::RustFFI::LayoutUpdateReason::FrameScrollingAttributeChange);
 
     // The container's used color scheme decides whether the canvas is opaque.
     if (used_color_scheme_changed && active_document()) {
@@ -1817,7 +1817,7 @@ void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, Use
 
                 // AD-HOC: Trigger a relayout in the container document for size negotiation with SVG documents.
                 if (auto container = navigable->container())
-                    container->set_needs_layout_update(DOM::SetNeedsLayoutReason::FinalizeACrossDocumentNavigation);
+                    container->set_needs_layout_update(DOM::RustFFI::LayoutUpdateReason::FinalizeACrossDocumentNavigation);
             }),
         });
 }
@@ -2176,7 +2176,7 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList 
         if (previous_viewport_size != size)
             document->invalidate_style_for_viewport_change(previous_viewport_size);
         document->set_needs_media_query_evaluation_for_viewport_change();
-        document->set_needs_layout_update(DOM::SetNeedsLayoutReason::NavigableSetViewportSize);
+        document->set_needs_layout_update(DOM::RustFFI::LayoutUpdateReason::NavigableSetViewportSize);
     }
 
     if (auto document = active_document()) {
