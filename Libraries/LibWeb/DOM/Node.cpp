@@ -1560,15 +1560,6 @@ void web_clipboard_write_selected_contents(Node* document, size_t html, size_t t
 // Defined in Bindings/Rust/src/html/speculative_html_parser.rs.
 extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::SpeculativeFetch const*);
 
-// NB: What the Rust bindings do for the scrolls of libweb_rust, which it calls through its DOM hooks. Defined in
-//     Libraries/LibWeb/Bindings/Rust/src.
-extern "C" {
-void web_dom_element_perform_a_scroll(Node*, CSSPixelPoint const* position, u8 behavior, CSSPixelPoint const* relative_displacement, void* promise);
-void web_html_window_scroll(EventTarget*, double x, double y, CSSPixelPoint const* relative_displacement, void* promise);
-void web_webidl_resolve_promise_with_undefined(void* promise);
-void web_webidl_reject_promises(void* const* promises, size_t count, size_t name, size_t message);
-}
-
 // Defined in Bindings/Rust/src/html/browsing_context.rs.
 extern "C" Node* web_html_create_the_browsing_context_and_document_of_a_container(Node* embedder);
 
@@ -1704,11 +1695,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .stays_at_scroll_origin = Element::rust_stays_at_scroll_origin,
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
         .clear_adopted_style_sheets = web_dom_clear_adopted_style_sheets,
-        .scroll_into_view = web_dom_scroll_into_view,
-        .perform_a_scroll = web_dom_element_perform_a_scroll,
-        .scroll_window = web_html_window_scroll,
-        .resolve_promise = web_webidl_resolve_promise_with_undefined,
-        .reject_promises = web_webidl_reject_promises,
         .create_a_new_browsing_context_and_document = web_html_create_the_browsing_context_and_document_of_a_container,
         .inform_the_navigation_api_about_aborting_navigation = web_html_inform_the_navigation_api_about_aborting_navigation,
         .perform_url_and_history_update_steps_of_creation = web_html_perform_url_and_history_update_steps_of_creation,

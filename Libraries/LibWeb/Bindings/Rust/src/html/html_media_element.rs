@@ -1092,10 +1092,7 @@ fn play_with_promise(vm: &Vm, this: &NodeCell, promise: StoredPromise) {
     }
 
     // 3. Let promise be a new promise and append promise to the list of pending play promises.
-    // SAFETY: The promise is live.
-    unsafe {
-        dom_bindings::append_media_pending_play_promise(on_main_thread, this, promise.raw().as_non_null().cast());
-    }
+    dom_bindings::append_media_pending_play_promise(on_main_thread, this, promise.into());
 
     // 4. Run the internal play steps for the media element.
     dom_bindings::media_steps(on_main_thread, this, MediaSteps::InternalPlaySteps, 0.0);

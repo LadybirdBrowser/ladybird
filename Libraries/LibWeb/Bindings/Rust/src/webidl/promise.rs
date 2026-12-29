@@ -15,18 +15,18 @@ use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, Object, PromiseState, Realm, Trace, Value, Vm,
 };
 
+use libweb_rust::dom::promise::{PromiseHooks, PromiseRef, register_promise_hooks};
+
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::InterfaceCell;
-use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{
     ReactionSteps, WebIdlPromise, create_promise, create_resolved_promise, mark_promise_as_handled, promise_from_abi,
     promise_object, promise_realm, react_to_promise, reject_promise, resolve_promise,
 };
-use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::with_call_context;
+use crate::bindings::world::{BrandedCallContext, StoredPromise, with_call_context};
 use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::webidl::dom_exception::{AnyDOMException, web_dom_exception_create};
 
@@ -151,23 +151,27 @@ pub extern "C" fn web_webidl_reject_promise_with_dom_exception(
     reject_promise(vm, promise, Value::from_object(wrapper));
 }
 
-/// Rejects each of the promises with one DOMException, for libweb_rust: https://webidl.spec.whatwg.org/#reject
-///
-/// # Safety
-///
-/// `promises` must be the start of `count` live promises.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_webidl_reject_promises(
-    promises: *const *mut c_void,
-    count: usize,
-    name: LentUtf16String<'_>,
-    message: LentUtf16String<'_>,
-) {
-    let exception = web_dom_exception_create(name.to_utf16_string(), message.to_utf16_string());
-    // SAFETY: Guaranteed by the caller.
-    for &promise in unsafe { ak::slice_from_raw_parts(promises, count) } {
+/// Registers how libweb_rust settles promises, which each agent does as it starts.
+pub(crate) fn register() {
+    register_promise_hooks(PromiseHooks {
+        resolve: |promise| {
+            resolve_promise(
+                Vm::of_this_thread(),
+                StoredPromise::from(promise).raw(),
+                Value::UNDEFINED,
+            );
+        },
+        reject: reject_promises,
+    });
+}
+
+/// Rejects each of the promises with one DOMException: https://webidl.spec.whatwg.org/#reject
+fn reject_promises(promises: &[PromiseRef], name: &str, message: &str) {
+    let exception = web_dom_exception_create(Utf16String::from_utf8(name), Utf16String::from_utf8(message));
+    for promise in promises {
         // SAFETY: The exception is live, as the stack holds it.
-        web_webidl_reject_promise_with_dom_exception(None, promise, unsafe { InterfaceCell::from_raw(exception) });
+        let exception = unsafe { InterfaceCell::from_raw(exception) };
+        web_webidl_reject_promise_with_dom_exception(None, promise.cell().as_ptr(), exception);
     }
 }
 

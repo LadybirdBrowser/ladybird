@@ -46,6 +46,7 @@ use crate::dom::node_ref::RawNodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::rooted_nodes::with_rooted_nodes;
+use crate::dom::scroll_hooks;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::html::html_element::set_attribute_value;
@@ -434,7 +435,7 @@ pub extern "C" fn rust_html_image_toggle_image_document_zoom(img: EntryNode<'_>,
     } else {
         (0.0, 0.0)
     };
-    hooks::scroll_window(main_thread, window, x, y, None, core::ptr::null_mut());
+    (scroll_hooks::hooks().scroll_window)(window.cell(), x, y, None, None);
 }
 
 fn update_image_document_zoom(main_thread: &mut MainThread<'_>, img: NodeRef) {

@@ -42,8 +42,10 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::promise::{self, PromiseRef};
 use crate::dom::range::{RangeCell, range_boundary_points, range_contains_node};
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
+use crate::dom::scroll_hooks::{self, ScrollBehavior};
 use crate::html::input_shadow_tree;
 pub use crate::html::key_input::KeyScroll;
 use crate::html::navigable_container::node_navigable;
@@ -725,25 +727,24 @@ pub fn normalize_non_finite_values(value: f64) -> f64 {
     if value.is_finite() { value } else { 0.0 }
 }
 
-/// Resolves `promise`, a WebIDL::Promise, or null.
-fn resolve_promise(main_thread: &mut MainThread<'_>, _: NodeRef, promise: *mut core::ffi::c_void) {
-    if !promise.is_null() {
-        hooks::resolve_promise(main_thread, promise);
+/// Resolves the promise with undefined, if there is one.
+fn resolve_promise(promise: Option<PromiseRef>) {
+    if let Some(promise) = promise {
+        (promise::hooks().resolve)(promise);
     }
 }
 
 /// Invokes scroll() on the window of the document of `element` with `x` and `y` as arguments, and resolves `promise`
 /// with the promise that returns.
 fn scroll_window(
-    main_thread: &mut MainThread<'_>,
     element: NodeRef,
     x: f64,
     y: f64,
     relative_displacement: Option<CssPixelPoint>,
-    promise: *mut core::ffi::c_void,
+    promise: Option<PromiseRef>,
 ) {
     let window = element.document().window().expect("a scrolled document has a window");
-    hooks::scroll_window(main_thread, window, x, y, relative_displacement, promise);
+    (scroll_hooks::hooks().scroll_window)(window.cell(), x, y, relative_displacement, promise);
 }
 
 /// The element whose box scrolls for the scrolling members of `element`.
@@ -830,20 +831,20 @@ pub(crate) fn set_scroll_position(
     }
 
     // NB: The other coordinate that scroll() on window is invoked with is scrollX or scrollY on window.
-    let scroll_window_to = |main_thread: &mut MainThread<'_>| {
+    let scroll_window_to = || {
         let viewport = viewport_rect(document);
         let (x, y) = if is_top {
             (viewport.x.to_double(), value)
         } else {
             (value, viewport.y.to_double())
         };
-        scroll_window(main_thread, element, x, y, None, core::ptr::null_mut());
+        scroll_window(element, x, y, None, None);
     };
 
     // 8. If the element is the root element invoke scroll() on window with scrollX on window as first argument and y
     //    as second argument, and terminate these steps.
     if is_root {
-        scroll_window_to(main_thread);
+        scroll_window_to();
         return;
     }
 
@@ -863,7 +864,7 @@ pub(crate) fn set_scroll_position(
         // NB: Finding out whether the element is potentially scrollable can update layout, which can scroll the
         //     viewport, so the scroll position of the window is read after it.
         if !is_potentially_scrollable(main_thread, element) {
-            scroll_window_to(main_thread);
+            scroll_window_to();
             return;
         }
     }
@@ -883,18 +884,8 @@ pub(crate) fn set_scroll_position(
     } else {
         scroll_offset.x = scaled;
     }
-    hooks::perform_a_scroll(
-        main_thread,
-        element,
-        scroll_offset,
-        SCROLL_BEHAVIOR_AUTO,
-        None,
-        core::ptr::null_mut(),
-    );
+    (scroll_hooks::hooks().perform_a_scroll)(element.cell(), scroll_offset, ScrollBehavior::Auto, None, None);
 }
-
-/// The Bindings::ScrollBehavior "auto".
-const SCROLL_BEHAVIOR_AUTO: u8 = 0;
 
 /// The members of ScrollToOptions that scroll() and scrollBy() read.
 /// https://drafts.csswg.org/cssom-view/#dictdef-scrolltooptions
@@ -902,8 +893,7 @@ const SCROLL_BEHAVIOR_AUTO: u8 = 0;
 pub struct ScrollToOptions {
     pub left: Option<f64>,
     pub top: Option<f64>,
-    /// The Bindings::ScrollBehavior of the behavior member.
-    pub behavior: u8,
+    pub behavior: ScrollBehavior,
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scroll
@@ -911,7 +901,7 @@ fn scroll(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     options: ScrollToOptions,
-    promise: *mut core::ffi::c_void,
+    promise: Option<PromiseRef>,
     relative_displacement: Option<CssPixelPoint>,
 ) {
     let element = element_for_scrolling(main_thread, element);
@@ -936,7 +926,7 @@ fn scroll(
 
     // 4. If document is not the active document, return a resolved Promise and abort the remaining steps.
     if !is_active(document) {
-        resolve_promise(main_thread, element, promise);
+        resolve_promise(promise);
         return;
     }
 
@@ -945,7 +935,7 @@ fn scroll(
     //        WindowProxy object.
     // 6. If window is null, return a resolved Promise and abort the remaining steps.
     if document.window().is_none() {
-        resolve_promise(main_thread, element, promise);
+        resolve_promise(promise);
         return;
     }
 
@@ -954,7 +944,7 @@ fn scroll(
     let (is_root, is_body) = root_and_body(element);
     let in_quirks_mode = document.read(main_thread).document_core().in_quirks_mode();
     if is_root && in_quirks_mode {
-        resolve_promise(main_thread, element, promise);
+        resolve_promise(promise);
         return;
     }
 
@@ -967,7 +957,7 @@ fn scroll(
         && element_scroll_offset(element).is_zero()
         && hooks::stays_at_scroll_origin(main_thread, element)
     {
-        resolve_promise(main_thread, element, promise);
+        resolve_promise(promise);
         return;
     }
 
@@ -981,7 +971,7 @@ fn scroll(
     //    scrollable, return the Promise returned by scroll() on window after the method is invoked with options as the
     //    only argument, and abort the remaining steps.
     if is_root || (is_body && in_quirks_mode && !is_potentially_scrollable(main_thread, element)) {
-        scroll_window(main_thread, element, x, y, relative_displacement, promise);
+        scroll_window(element, x, y, relative_displacement, promise);
         return;
     }
 
@@ -989,7 +979,7 @@ fn scroll(
     //     has no overflow, return a resolved Promise and abort the remaining steps.
     // FIXME: or the element has no overflow
     let Some((_, _, zoom, _)) = scroll_container_of(main_thread, element) else {
-        resolve_promise(main_thread, element, promise);
+        resolve_promise(promise);
         return;
     };
 
@@ -1009,9 +999,8 @@ fn scroll(
         CssPixels::nearest_value_for(x * zoom),
         CssPixels::nearest_value_for(y * zoom),
     );
-    hooks::perform_a_scroll(
-        main_thread,
-        element,
+    (scroll_hooks::hooks().perform_a_scroll)(
+        element.cell(),
         position,
         options.behavior,
         relative_displacement,
@@ -1024,7 +1013,7 @@ fn scroll_by(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     options: ScrollToOptions,
-    promise: *mut core::ffi::c_void,
+    promise: Option<PromiseRef>,
 ) {
     let element = element_for_scrolling(main_thread, element);
     // 1. If invoked with one argument, follow these substeps:
@@ -1057,20 +1046,15 @@ pub enum ElementScroll {
     ScrollBy,
 }
 
-/// Runs scroll() or scrollBy() on `element` with `options`, and resolves `promise`, a WebIDL::Promise, or null, as the
-/// method's promise.
+/// Runs scroll() or scrollBy() on `element` with `options`, and resolves `promise` as the method's promise.
 /// https://drafts.csswg.org/cssom-view/#dom-element-scroll
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollby
-///
-/// # Safety
-///
-/// The promise must be live or null.
-pub unsafe fn element_scroll(
+pub fn element_scroll(
     cx: impl OnMainThread,
     element: &NodeCell,
     method: ElementScroll,
     options: ScrollToOptions,
-    promise: *mut core::ffi::c_void,
+    promise: Option<PromiseRef>,
 ) {
     let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     match method {
@@ -2784,11 +2768,10 @@ pub fn record_relative_scroll(
     );
 }
 
-/// Whether a scroll with `behavior`, a Bindings::ScrollBehavior, of the box of `element`, if any, is smooth.
+/// Whether a scroll with `behavior` of the box of `element`, if any, is smooth.
 /// https://drafts.csswg.org/cssom-view/#scrolling-box
-pub fn scrolls_smoothly(cx: impl OnMainThread, behavior: u8, element: Option<&NodeCell>) -> bool {
-    const SMOOTH: u8 = 2;
-    if behavior == SCROLL_BEHAVIOR_AUTO
+pub fn scrolls_smoothly(cx: impl OnMainThread, behavior: ScrollBehavior, element: Option<&NodeCell>) -> bool {
+    if behavior == ScrollBehavior::Auto
         && let Some(element) = element
     {
         let (main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
@@ -2801,7 +2784,7 @@ pub fn scrolls_smoothly(cx: impl OnMainThread, behavior: u8, element: Option<&No
                 == crate::css::css_enums::scroll_behavior::SMOOTH;
         }
     }
-    behavior == SMOOTH
+    behavior == ScrollBehavior::Smooth
 }
 
 pub use crate::layout::script_entries::FfiAutoScrollStep as AutoScrollStep;

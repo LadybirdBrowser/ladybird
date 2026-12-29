@@ -13,17 +13,14 @@ use libcompositing_rust::css_pixels::FfiCssPixelPoint;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::scrolling::ScrollRequest;
 use libipc_rust::wire::{Decoder, Encoder};
-use libjs_rust::api::{EmbedderCell, Value, Vm};
+use libjs_rust::api::EmbedderCell;
 use libweb_rust::compositor::connection::{AsyncScrollUpdateFreshness, CompositorConnection};
-use libweb_rust::dom::cssom_view;
 
 use super::{
-    CompositorScrollRequest, NavigableScrolling, NodeCell, NodeSlotId, ScrollBehavior, ScrollBox, ScrollRequestState,
-    ScrollTrigger, ScrollingWork, SnapPositionSelection, StableId, create, on_main_thread, scrolling_of_document,
+    CompositorScrollRequest, NavigableScrolling, NodeCell, NodeSlotId, ScrollBox, ScrollRequestState, ScrollTrigger,
+    ScrollingWork, SnapPositionSelection, StableId, create, on_main_thread,
 };
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
-use crate::bindings::promise::promise_from_abi;
-use crate::bindings::world::StoredPromise;
 
 type Scrolling = EmbedderCell<NavigableScrolling>;
 
@@ -333,42 +330,6 @@ pub unsafe extern "C" fn web_navigable_scrolling_give_back_unsent_scroll_request
     }
     if gave_back_any && let Some(document) = scrolling.active_document() {
         scrolling.request_frame(Some(&document));
-    }
-}
-
-/// Performs a scroll of `element` to `position` with `behavior`, where its document has a navigable, as for the
-/// displacement of a scrollBy() call where `relative_displacement` says so, and resolves `promise`, a promise or null,
-/// with the promise that returns, or else resolves it.
-///
-/// # Safety
-///
-/// The element and the promise must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_element_perform_a_scroll(
-    element: &NodeCell,
-    position: &FfiCssPixelPoint,
-    behavior: ScrollBehavior,
-    relative_displacement: Option<&FfiCssPixelPoint>,
-    promise: *mut c_void,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let promise = (!promise.is_null()).then(|| StoredPromise::from(unsafe { promise_from_abi(promise) }));
-    let document = cssom_view::node_document(on_main_thread(), element);
-    // SAFETY: The node document of a live element is live.
-    let Some(scrolling) = scrolling_of_document(unsafe { document.as_ref() }) else {
-        if let Some(promise) = promise {
-            promise.resolve(vm, Value::UNDEFINED);
-        }
-        return;
-    };
-    // SAFETY: The element is live.
-    let cell = unsafe { CppCell::from_raw((&raw const *element).cast_mut().cast()) };
-    let element = Some((cell, cssom_view::unique_id_of(on_main_thread(), element)));
-    let relative_displacement = relative_displacement.map(|displacement| (*displacement).into());
-    let scroll_promise = scrolling.perform_a_scroll(element, (*position).into(), behavior, relative_displacement);
-    if let Some(promise) = promise {
-        promise.resolve(vm, scroll_promise);
     }
 }
 

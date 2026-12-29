@@ -8,14 +8,13 @@
 
 use core::ffi::c_void;
 
-use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels, FfiCssPixelPoint};
+use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libjs_rust::api::{Value, Vm};
 use libweb_rust::dom::cssom_view::{ScrollBox, ScrollLayoutUpdate, normalize_non_finite_values};
 
 use super::{ScrollBehavior, on_main_thread, scrolling_of_document};
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::with_temporary_execution_context;
-use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::StoredPromise;
 
 // NB: The clamps of scroll() narrow to single precision where the first argument of min() or max() has it, as these
@@ -197,31 +196,5 @@ pub(crate) fn scroll_by(
         behavior,
         promise,
         Some(relative_displacement),
-    );
-}
-
-/// Invokes scroll() on `window` with `x` and `y` as arguments, as for the displacement of a scrollBy() call where
-/// `relative_displacement` says so, and resolves `promise`, a promise or null, with the promise that returns.
-///
-/// # Safety
-///
-/// The window and the promise must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_window_scroll(
-    window: *mut c_void,
-    x: f64,
-    y: f64,
-    relative_displacement: Option<&FfiCssPixelPoint>,
-    promise: *mut c_void,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let promise = (!promise.is_null()).then(|| StoredPromise::from(unsafe { promise_from_abi(promise) }));
-    scroll(
-        window,
-        Some(x),
-        Some(y),
-        ScrollBehavior::Auto,
-        promise,
-        relative_displacement.map(|displacement| (*displacement).into()),
     );
 }

@@ -44,13 +44,14 @@ use libjs_rust::api::{
     create_iterator_result_object,
 };
 use libweb_rust::dom::bindings::OnMainThreadByContract;
+use libweb_rust::dom::promise::PromiseRef;
 
 use crate::bindings::conversions::{ByteString, CppInterface, ToJs, UsvString};
 use crate::bindings::dom_node::{DomNode, wrap_node};
 use crate::bindings::interface::{Interface, Ref, wrap};
 use crate::bindings::promise::{
-    self as raw_promise, WebIdlPromise, create_promise, mark_promise_as_handled, promise_object, promise_realm,
-    react_to_promise, reject_promise, reject_promise_with_exception, resolve_promise,
+    self as raw_promise, WebIdlPromise, create_promise, mark_promise_as_handled, promise_from_abi, promise_object,
+    promise_realm, react_to_promise, reject_promise, reject_promise_with_exception, resolve_promise,
 };
 use crate::bindings::realm_data::is_of_another_world;
 use crate::bindings::world_value::{
@@ -529,6 +530,20 @@ impl StoredPromise {
 impl From<WebIdlPromise> for StoredPromise {
     fn from(promise: WebIdlPromise) -> Self {
         Self(promise)
+    }
+}
+
+impl From<PromiseRef> for StoredPromise {
+    fn from(promise: PromiseRef) -> Self {
+        // SAFETY: A PromiseRef is a live promise of the bindings.
+        Self(unsafe { promise_from_abi(promise.cell().as_ptr()) })
+    }
+}
+
+impl From<StoredPromise> for PromiseRef {
+    fn from(promise: StoredPromise) -> Self {
+        // SAFETY: The caller holds the promise on the stack, which keeps it alive.
+        unsafe { Self::from_cell(promise.0.as_non_null().cast()) }
     }
 }
 

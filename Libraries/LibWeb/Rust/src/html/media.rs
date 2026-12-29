@@ -20,7 +20,6 @@ use std::rc::Rc;
 
 use ak::Utf16StringUnits;
 use ak::time::{Duration, MonotonicTime};
-use libgc_api::ForeignCellRoot;
 use libgc_api::Trace;
 use libgc_api::Visitor;
 use libgc_api::WeakImpl;
@@ -52,6 +51,7 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
+use crate::dom::promise::{self, PromiseMember, PromiseRef, PromiseRoots};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
@@ -245,10 +245,10 @@ pub(crate) struct MediaElementState {
     /// https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
     delaying_the_load_event: RefCell<Option<DocumentLoadEventDelayer>>,
     /// https://html.spec.whatwg.org/multipage/media.html#list-of-pending-play-promises
-    pending_play_promises: RefCell<Vec<WrappableMember>>,
+    pending_play_promises: RefCell<Vec<PromiseMember>>,
     // NB: Play promises that a kept task took, until it runs. The element holds them rather than the task, so that a
     //     promise reaction that refers to the element can't keep it alive through a task that never runs.
-    play_promises_held_for_kept_tasks: RefCell<HashMap<u64, Vec<WrappableMember>>>,
+    play_promises_held_for_kept_tasks: RefCell<HashMap<u64, Vec<PromiseMember>>>,
     next_held_play_promises_id: Cell<u64>,
     pub(super) remote_fetch_data: RefCell<Option<Rc<RemoteFetchData>>>,
     pub(super) current_fetch_generation: Cell<u32>,
@@ -1156,35 +1156,24 @@ fn has_ended_playback(
     current_position == earliest_possible_position && !media_core(&element).direction_of_playback_is_forwards()
 }
 
-pub(super) fn roots_of(promises: Vec<WrappableMember>) -> Vec<ForeignCellRoot> {
-    promises
-        .iter()
-        .filter_map(WrappableMember::get)
-        // SAFETY: The element kept the promise alive until here, and the call is made on the main thread.
-        .map(|promise| unsafe { ForeignCellRoot::new(promise) })
-        .collect()
-}
-
-pub(crate) fn append_pending_play_promise(element: NodeRef, promise: NonNull<c_void>) {
-    let member = WrappableMember::null();
-    member.set(promise);
+pub(crate) fn append_pending_play_promise(element: NodeRef, promise: PromiseRef) {
     media_core(&element)
         .state
         .ensure()
         .pending_play_promises
         .borrow_mut()
-        .push(member);
+        .push(promise.into());
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#take-pending-play-promises
-pub(crate) fn take_pending_play_promises(element: NodeRef) -> Vec<ForeignCellRoot> {
+pub(crate) fn take_pending_play_promises(element: NodeRef) -> PromiseRoots {
     // 1. Let promises be an empty list of promises.
     // 2. Copy element's list of pending play promises to promises.
     // 3. Clear element's list of pending play promises.
     let promises = media_core(&element).state.ensure().pending_play_promises.take();
 
     // 4. Return promises.
-    roots_of(promises)
+    PromiseRoots::new(&promises)
 }
 
 fn hold_pending_play_promises_for_kept_task(element: NodeRef) -> u64 {
@@ -1199,24 +1188,24 @@ fn hold_pending_play_promises_for_kept_task(element: NodeRef) -> u64 {
     id
 }
 
-fn take_play_promises_held_for_kept_task(element: NodeRef, id: u64) -> Vec<ForeignCellRoot> {
+fn take_play_promises_held_for_kept_task(element: NodeRef, id: u64) -> PromiseRoots {
     let promises = media_core(&element)
         .state
         .ensure()
         .play_promises_held_for_kept_tasks
         .borrow_mut()
         .remove(&id);
-    roots_of(promises.unwrap_or_default())
+    PromiseRoots::new(&promises.unwrap_or_default())
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#resolve-pending-play-promises
-fn resolve_pending_play_promises(main_thread: &mut MainThread<'_>, element: NodeRef, promises: &[ForeignCellRoot]) {
+fn resolve_pending_play_promises(main_thread: &mut MainThread<'_>, element: NodeRef, promises: &PromiseRoots) {
     // AD-HOC: An execution context is required for Promise resolving hooks.
-    with_temporary_execution_context(main_thread, element, |main_thread| {
+    with_temporary_execution_context(main_thread, element, |_| {
         // To resolve pending play promises for a media element given promises (a list of promises), the user agent must
         // resolve each promise in promises with undefined.
-        for promise in promises {
-            hooks::resolve_promise(main_thread, promise.cell().as_ptr());
+        for promise in promises.promises() {
+            (promise::hooks().resolve)(promise);
         }
     });
 }
@@ -1225,16 +1214,15 @@ fn resolve_pending_play_promises(main_thread: &mut MainThread<'_>, element: Node
 pub(crate) fn reject_pending_play_promises(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    promises: &[ForeignCellRoot],
+    promises: &PromiseRoots,
     error: &str,
     message: &str,
 ) {
     // AD-HOC: An execution context is required for Promise rejection hooks.
-    with_temporary_execution_context(main_thread, element, |main_thread| {
+    with_temporary_execution_context(main_thread, element, |_| {
         // To reject pending play promises for a media element given promises (a list of promises) and error (an
         // exception name), the user agent must reject each promise in promises with error.
-        let promises: Vec<_> = promises.iter().map(|promise| promise.cell().as_ptr()).collect();
-        hooks::reject_promises(main_thread, &promises, error, message);
+        (promise::hooks().reject)(&promises.promises(), error, message);
     });
 }
 

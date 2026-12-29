@@ -956,7 +956,6 @@ fn choose_list_box_row(main_thread: &mut MainThread<'_>, select: NodeRef, index:
         core.list_box_focus_index.set(list_box_index(Some(index)));
         let chosen = core.list_box_options.get(index);
         scroll_element_into_view(
-            main_thread,
             chosen,
             ScrollIntoViewAlignment::Nearest,
             ScrollIntoViewAlignment::Nearest,

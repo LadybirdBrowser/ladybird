@@ -34,7 +34,6 @@ use crate::bindings::dom_node::{
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, allocate, cell_from_abi, interface_cell, realm_of_node_document};
-use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
     web_bindings_relevant_settings_object_of_node_document,
@@ -910,15 +909,14 @@ fn scroll_with_options(
     cx: &BrandedCallContext<'_>,
     kind: ElementScroll,
     options: &ScrollToOptions,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
 ) {
     let options = libweb_rust::dom::cssom_view::ScrollToOptions {
         left: options.left,
         top: options.top,
-        behavior: options.parent.behavior as u8,
+        behavior: options.parent.behavior.into(),
     };
-    // SAFETY: The promise is live.
-    unsafe { element_scroll(cx, this.cell(), kind, options, promise.as_ptr().cast()) };
+    element_scroll(cx, this.cell(), kind, options, Some(promise.into()));
 }
 
 fn scroll_with_coordinates(
@@ -927,7 +925,7 @@ fn scroll_with_coordinates(
     kind: ElementScroll,
     x: f64,
     y: f64,
-    promise: WebIdlPromise,
+    promise: StoredPromise,
 ) {
     // 2. If invoked with two arguments, follow these substeps:
     //     1. Let options be null converted to a ScrollToOptions dictionary. [WEBIDL]
@@ -939,10 +937,9 @@ fn scroll_with_coordinates(
     let options = libweb_rust::dom::cssom_view::ScrollToOptions {
         left: Some(x),
         top: Some(y),
-        behavior: ScrollBehavior::Auto as u8,
+        behavior: ScrollBehavior::Auto.into(),
     };
-    // SAFETY: The promise is live.
-    unsafe { element_scroll(cx, this.cell(), kind, options, promise.as_ptr().cast()) };
+    element_scroll(cx, this.cell(), kind, options, Some(promise.into()));
 }
 
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollintoview
@@ -1019,7 +1016,6 @@ pub(crate) fn scroll(
     promise: StoredPromise,
     options: ScrollToOptions,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
     scroll_with_options(this, cx, ElementScroll::Scroll, &options, promise);
     Ok(())
 }
@@ -1032,7 +1028,6 @@ pub(crate) fn scroll_coordinates(
     x: f64,
     y: f64,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
     scroll_with_coordinates(this, cx, ElementScroll::Scroll, x, y, promise);
     Ok(())
 }
@@ -1044,7 +1039,6 @@ pub(crate) fn scroll_by(
     promise: StoredPromise,
     options: ScrollToOptions,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
     scroll_with_options(this, cx, ElementScroll::ScrollBy, &options, promise);
     Ok(())
 }
@@ -1057,7 +1051,6 @@ pub(crate) fn scroll_by_coordinates(
     x: f64,
     y: f64,
 ) -> WebIdlResult<()> {
-    let promise = promise.raw();
     scroll_with_coordinates(this, cx, ElementScroll::ScrollBy, x, y, promise);
     Ok(())
 }

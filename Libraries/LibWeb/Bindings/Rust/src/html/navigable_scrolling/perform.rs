@@ -87,7 +87,7 @@ pub(super) struct PerformedScroll {
 fn scrolls_smoothly(behavior: ScrollBehavior, associated_element: Option<&CppCell>) -> bool {
     // SAFETY: The element is live, if there is one.
     let element = associated_element.map(|element| unsafe { &*element.as_ptr().cast::<super::NodeCell>() });
-    cssom_view::scrolls_smoothly(on_main_thread(), behavior as u8, element)
+    cssom_view::scrolls_smoothly(on_main_thread(), behavior, element)
 }
 
 fn zero_axes_the_box_does_not_scroll(mut delta: CssPixelPoint, facts: &ScrollBoxFacts) -> CssPixelPoint {
