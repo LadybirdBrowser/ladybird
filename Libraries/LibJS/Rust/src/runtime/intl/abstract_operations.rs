@@ -190,6 +190,29 @@ fn contains_duplicate_variant(variants: &[Utf16String]) -> bool {
     lowercase_variants.windows(2).any(|pair| pair[0] == pair[1])
 }
 
+/// The array that the formatToParts() functions of all formats return: one object for each part, with the properties
+/// that `create_properties` passes on to the function it is given, which cannot fail for a new ordinary object.
+pub fn create_array_of_parts<Part>(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    parts: Vec<Part>,
+    create_properties: impl Fn(Part, &dyn Fn(&PropertyKey, Utf16String)),
+) -> Gc<Array> {
+    let result = Array::create(vm, realm, 0, None).must();
+    for (n, part) in parts.into_iter().enumerate() {
+        let object = Object::create(vm, realm, Some(realm.object_prototype()));
+        create_properties(part, &|property, value| {
+            object
+                .create_data_property_or_throw(vm, property, Value::from_string(PrimitiveString::create(vm, value)))
+                .must();
+        });
+        result
+            .create_data_property_or_throw(vm, &PropertyKey::from_number(n as u64), Value::from_object(object))
+            .must();
+    }
+    result
+}
+
 // 6.2.1 IsWellFormedLanguageTag ( locale ), https://tc39.es/ecma402/#sec-iswellformedlanguagetag
 pub fn is_well_formed_language_tag(locale: Utf16View<'_>) -> bool {
     // 1. Let lowerLocale be the ASCII-lowercase of locale.

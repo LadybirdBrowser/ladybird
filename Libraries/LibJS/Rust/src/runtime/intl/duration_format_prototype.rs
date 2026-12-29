@@ -11,9 +11,9 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::intl::abstract_operations::create_array_of_parts;
 use crate::runtime::intl::duration_format::{
     DurationFormat, DurationUnitOptions, ValueStyle, partition_duration_format_pattern,
 };
@@ -239,7 +239,6 @@ impl DurationFormatPrototype {
     // 15.10.2 Intl.DurationFormat.prototype.formatToParts ( durationLike ), https://tc39.es/proposal-temporal/#sec-Intl.DurationFormat.prototype.formatToParts
     fn format_to_parts(vm: &Vm) -> ThrowCompletionOr<Value> {
         let realm = vm.current_realm().expect("a built-in function runs in a realm");
-        let names = &NAMES;
 
         // 1. Let df be this value.
         // 2. Perform ? RequireInternalSlot(df, [[InitializedDurationFormat]]).
@@ -252,50 +251,24 @@ impl DurationFormatPrototype {
         let parts = partition_duration_format_pattern(vm, duration_format, duration)?;
 
         // 5. Let result be ! ArrayCreate(0).
-        let result = Array::create(vm, realm, 0, None).must();
-
         // 6. Let n be 0.
         // 7. For each Record { [[Type]], [[Value]], [[Unit]] } part in parts, do
-        for (n, part) in parts.into_iter().enumerate() {
+        let result = create_array_of_parts(vm, realm, parts, |part, create| {
             // a. Let obj be OrdinaryObjectCreate(%Object.prototype%).
-            let object = Object::create(vm, realm, Some(realm.object_prototype()));
-
             // b. Perform ! CreateDataPropertyOrThrow(obj, "type", part.[[Type]]).
-            object
-                .create_data_property_or_throw(
-                    vm,
-                    &names.type_,
-                    Value::from_string(PrimitiveString::create(vm, part.type_)),
-                )
-                .must();
+            create(&NAMES.type_, part.type_);
 
             // c. Perform ! CreateDataPropertyOrThrow(obj, "value", part.[[Value]]).
-            object
-                .create_data_property_or_throw(
-                    vm,
-                    &names.value,
-                    Value::from_string(PrimitiveString::create(vm, part.value)),
-                )
-                .must();
+            create(&NAMES.value, part.value);
 
             // d. If part.[[Unit]] is not empty, perform ! CreateDataPropertyOrThrow(obj, "unit", part.[[Unit]]).
             if !part.unit.is_empty() {
-                object
-                    .create_data_property_or_throw(
-                        vm,
-                        &names.unit,
-                        Value::from_string(PrimitiveString::create(vm, part.unit)),
-                    )
-                    .must();
+                create(&NAMES.unit, part.unit);
             }
 
             // e. Perform ! CreateDataPropertyOrThrow(result, ! ToString(n), obj).
-            result
-                .create_data_property_or_throw(vm, &PropertyKey::from_number(n as u64), Value::from_object(object))
-                .must();
-
             // f. Set n to n + 1.
-        }
+        });
 
         // 8. Return result.
         Ok(Value::from_object(result))
