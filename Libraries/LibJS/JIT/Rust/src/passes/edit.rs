@@ -90,13 +90,18 @@ pub fn remove_refinements(graph: &mut Graph, work: &Zone) {
     let mut addresses = ZoneVec::new_in(work);
     let mut object_inputs = ZoneBitSet::new_in(graph.nodes.len(), graph.zone);
     for block in &graph.blocks {
+        let mut last_object = None;
         for node in block.body.iter().chain(&block.control) {
             let data = graph.node(*node);
-            // Remember which inputs are known objects before dropping the refinements.
-            if let Some(&first) = data.inputs.first()
-                && graph.is_refined_to_object(first)
-            {
-                object_inputs.insert(node.index());
+            // Independent checks like a.length and a[i] may both use a itself.
+            // Remember the last object checked here as well as direct refinements.
+            if let Some(&first) = data.inputs.first() {
+                if last_object == Some(first) || graph.is_refined_to_object(first) {
+                    object_inputs.insert(node.index());
+                }
+                if data.op.checks_object() {
+                    last_object = Some(graph.unrefined(first));
+                }
             }
             if data.op == Op::CellAddress
                 && let Some(bits) = graph.constant_value(data.inputs[0])
