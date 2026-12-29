@@ -6,16 +6,16 @@
 
 use super::*;
 use crate::color::color_metadata::ColorMetadata;
-use crate::gfx::IntSize;
 use crate::media_clock::MediaClock;
 use crate::monotonic_media_clock::MonotonicMediaClock;
-use crate::producers::remote_video_producer::{Delegates, RemoteVideoProducer};
+use crate::producers::remote_video_producer::RemoteVideoProducer;
+use crate::producers::remote_video_producer::tests::{create_received_frame, make_consumer_delegates};
 use crate::subsampling::Subsampling;
 use crate::test_support::{
     ScriptedVideoProducer, create_test_frame, create_test_frame_pixels, create_test_frame_with_release_callback,
+    milliseconds,
 };
-use crate::video_frame_metadata::VideoFrameMetadata;
-use crate::video_frame_pool::{VideoFrameReleaseCallback, VideoFrameStorage, create_received_video_frame};
+use crate::video_frame_pool::VideoFrameStorage;
 use libcore_rust::test_support::ManuallyPumpedEventLoop;
 use std::sync::atomic::AtomicUsize;
 
@@ -113,60 +113,32 @@ fn as_input(producer: &Arc<ScriptedVideoProducer>) -> Arc<dyn VideoProducer> {
     producer.clone()
 }
 
-// A frame as the consumer receives it, which counts its release.
-fn create_received_frame(timestamp: Duration, on_release: Option<VideoFrameReleaseCallback>) -> Arc<VideoFrame> {
-    let metadata = VideoFrameMetadata {
-        timestamp,
-        duration: Duration::from_milliseconds(100),
-        size: IntSize::new(2, 2),
-        bit_depth: 8,
-        subsampling: Subsampling::yuv420(),
-        color_metadata: ColorMetadata::default(),
-        alpha_type: None,
-        attached_alpha_bit_depth: None,
-    };
-    create_received_video_frame(&metadata, create_test_frame_pixels(), None, 1, on_release).unwrap()
-}
-
-fn make_consumer_delegates(upstream_seeks: &Arc<AtomicUsize>) -> Delegates {
-    let upstream_seeks = upstream_seeks.clone();
-    Delegates {
-        request_start: Box::new(|| {}),
-        request_suspend: Box::new(|| {}),
-        request_seek: Box::new(move |_, _, _| {
-            upstream_seeks.fetch_add(1, Ordering::SeqCst);
-        }),
-    }
+fn create_ticking_sink(clock: &Arc<MonotonicMediaClock>) -> (Arc<DisplayingVideoSink>, Arc<ScriptedVideoProducer>) {
+    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let producer = ScriptedVideoProducer::create();
+    sink.connect_input(&as_input(&producer)).unwrap();
+    sink.set_ticking(true);
+    (sink, producer)
 }
 
 #[test]
 fn seek_resolving_frame_is_presented_even_when_stale() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
 
     // The producer resolves the seek with a frame that covers the target, but whose presentation
     // interval has already passed relative to the clock.
-    sink.seek(Duration::from_milliseconds(900), InvalidateHeldData::No);
-    producer.append_output(
-        Some(create_test_frame(
-            Duration::from_milliseconds(900),
-            Duration::from_milliseconds(33),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
+    sink.seek(milliseconds(900), InvalidateHeldData::No);
+    producer.append_frame(create_test_frame(milliseconds(900), milliseconds(33)));
 
     let result = sink.update(MonotonicTime::now());
     assert!(result.new_frame_available);
 
     let current_frame = sink.current_frame();
     assert!(current_frame.is_some());
-    assert_eq!(current_frame.unwrap().timestamp(), Duration::from_milliseconds(900));
+    assert_eq!(current_frame.unwrap().timestamp(), milliseconds(900));
 }
 
 #[test]
@@ -183,30 +155,13 @@ fn suspension_wake_releases_the_prefetched_frame() {
         )
     };
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
 
     // Present the frame covering the current time, leaving the following frame prefetched.
-    producer.append_output(
-        Some(create_counted_frame(
-            Duration::from_milliseconds(1000),
-            Duration::from_milliseconds(33),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
-    producer.append_output(
-        Some(create_counted_frame(
-            Duration::from_milliseconds(1033),
-            Duration::from_milliseconds(33),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
+    producer.append_frame(create_counted_frame(milliseconds(1000), milliseconds(33)));
+    producer.append_frame(create_counted_frame(milliseconds(1033), milliseconds(33)));
     let result = sink.update(MonotonicTime::now());
     assert!(result.new_frame_available);
     assert_eq!(freed_slots.load(Ordering::SeqCst), 0);
@@ -217,37 +172,27 @@ fn suspension_wake_releases_the_prefetched_frame() {
     assert_eq!(freed_slots.load(Ordering::SeqCst), 1);
 
     // Ticking past the prefetched frame's timestamp must not present it after the suspension.
-    clock.seek(Duration::from_milliseconds(1040));
+    clock.seek(milliseconds(1040));
     let result = sink.update(MonotonicTime::now());
     assert!(!result.new_frame_available);
     let current_frame = sink.current_frame();
     assert!(current_frame.is_some());
-    assert_eq!(current_frame.unwrap().timestamp(), Duration::from_milliseconds(1000));
+    assert_eq!(current_frame.unwrap().timestamp(), milliseconds(1000));
 }
 
 #[test]
 fn updates_are_required_until_the_clock_stops_and_frames_are_presented() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
 
     // A seek in flight keeps updates required while the clock is stopped.
-    sink.seek(Duration::from_milliseconds(1000), InvalidateHeldData::No);
+    sink.seek(milliseconds(1000), InvalidateHeldData::No);
     assert!(sink.update(MonotonicTime::now()).may_require_updates);
 
     // Resolving the seek with a presentable frame leaves nothing due at the stopped clock.
-    producer.append_output(
-        Some(create_test_frame(
-            Duration::from_milliseconds(1000),
-            Duration::from_milliseconds(33),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(33)));
     let result = sink.update(MonotonicTime::now());
     assert!(result.new_frame_available);
     assert!(!result.may_require_updates);
@@ -264,22 +209,12 @@ fn updates_are_required_until_the_clock_stops_and_frames_are_presented() {
 fn paused_sink_before_its_first_frame_stays_suspended() {
     let clock = MonotonicMediaClock::try_create().unwrap();
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
 
     // The first frame starts after the paused time, so the seek resolves with nothing to present yet.
     sink.seek(Duration::zero(), InvalidateHeldData::No);
-    producer.append_output(
-        Some(create_test_frame(
-            Duration::from_milliseconds(40),
-            Duration::from_milliseconds(40),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
+    producer.append_frame(create_test_frame(milliseconds(40), milliseconds(40)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     owner.pump();
     assert!(!owner.update(MonotonicTime::now()).new_frame_available);
@@ -305,22 +240,12 @@ fn paused_sink_before_its_first_frame_stays_suspended() {
 #[test]
 fn seek_within_the_displayed_frame_resumes_a_suspended_input() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
 
-    producer.append_output(
-        Some(create_test_frame(
-            Duration::from_milliseconds(1000),
-            Duration::from_milliseconds(33),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(33)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     owner.pump();
 
@@ -330,7 +255,7 @@ fn seek_within_the_displayed_frame_resumes_a_suspended_input() {
 
     let seek_count_before_seek = producer.seek_count();
     owner.clear_dispatched_statuses();
-    sink.seek(Duration::from_milliseconds(1010), InvalidateHeldData::No);
+    sink.seek(milliseconds(1010), InvalidateHeldData::No);
     owner.pump();
     assert_eq!(producer.seek_count(), seek_count_before_seek + 1);
     assert!(owner.dispatched_statuses().is_empty());
@@ -339,130 +264,71 @@ fn seek_within_the_displayed_frame_resumes_a_suspended_input() {
 #[test]
 fn held_late_frame_waiting_on_input_reports_pending() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
 
-    producer.append_output(
-        Some(create_test_frame(
-            Duration::from_milliseconds(1000),
-            Duration::from_milliseconds(33),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
-    producer.append_output(
-        Some(create_test_frame(
-            Duration::from_milliseconds(1033),
-            Duration::from_milliseconds(33),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(33)));
+    producer.append_frame(create_test_frame(milliseconds(1033), milliseconds(33)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     owner.pump();
     assert_eq!(owner.dispatched_statuses(), [PipelineStatus::HaveData]);
 
     // The clock passes the held frame while the input has nothing after it, so the sink is waiting for data.
-    clock.seek(Duration::from_milliseconds(1100));
+    clock.seek(milliseconds(1100));
     owner.clear_dispatched_statuses();
     assert!(!owner.update(MonotonicTime::now()).new_frame_available);
     owner.pump();
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1000)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1000));
     assert_eq!(owner.dispatched_statuses(), [PipelineStatus::Pending]);
 }
 
 #[test]
 fn seek_past_the_cached_frames_waits_for_the_frame_at_the_target() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
 
-    producer.append_output(
-        Some(create_test_frame(
-            Duration::from_milliseconds(1000),
-            Duration::from_milliseconds(33),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
-    producer.append_output(
-        Some(create_test_frame(
-            Duration::from_milliseconds(1033),
-            Duration::from_milliseconds(33),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(33)));
+    producer.append_frame(create_test_frame(milliseconds(1033), milliseconds(33)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     owner.pump();
 
     // The target lies after the cached frames end, but before the later one's conservative end.
-    clock.seek(Duration::from_milliseconds(1080));
+    clock.seek(milliseconds(1080));
     owner.clear_dispatched_statuses();
-    sink.seek(Duration::from_milliseconds(1080), InvalidateHeldData::No);
+    sink.seek(milliseconds(1080), InvalidateHeldData::No);
     owner.pump();
     assert!(owner.dispatched_statuses().is_empty());
 
-    producer.append_output(
-        Some(create_test_frame(
-            Duration::from_milliseconds(1066),
-            Duration::from_milliseconds(33),
-        )),
-        PipelineStatus::HaveData,
-        0,
-    );
+    producer.append_frame(create_test_frame(milliseconds(1066), milliseconds(33)));
     producer.wake();
     owner.pump();
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1066)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1066));
     assert_eq!(owner.dispatched_statuses(), [PipelineStatus::HaveData]);
 }
 
 #[test]
 fn frames_passed_while_waiting_on_a_late_frame_are_counted_as_dropped() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
     assert_eq!(sink.take_frame_counts().presented, 1);
 
     // Both frames are late, and the second waits for a frame after it to replace it.
-    clock.seek(Duration::from_milliseconds(1200));
+    clock.seek(milliseconds(1200));
     for timestamp in [1040, 1080] {
-        producer.append_frame(create_test_frame(
-            Duration::from_milliseconds(timestamp),
-            Duration::from_milliseconds(40),
-        ));
+        producer.append_frame(create_test_frame(milliseconds(timestamp), milliseconds(40)));
     }
     assert!(!sink.update(MonotonicTime::now()).new_frame_available);
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1000)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1000));
     let frame_counts = sink.take_frame_counts();
     assert_eq!(frame_counts.presented, 0);
     assert_eq!(frame_counts.dropped, 1);
@@ -472,36 +338,21 @@ fn frames_passed_while_waiting_on_a_late_frame_are_counted_as_dropped() {
 #[test]
 fn frame_past_its_duration_is_presented_until_the_next_frame_is_due() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
     assert_eq!(sink.take_frame_counts().presented, 1);
 
     // With reordered frames, a container can give a frame a duration of a single tick, although the frame after it
     // isn't due for another 40ms.
-    clock.seek(Duration::from_milliseconds(1060));
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1040),
-        Duration::from_milliseconds(1),
-    ));
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1080),
-        Duration::from_milliseconds(40),
-    ));
+    clock.seek(milliseconds(1060));
+    producer.append_frame(create_test_frame(milliseconds(1040), milliseconds(1)));
+    producer.append_frame(create_test_frame(milliseconds(1080), milliseconds(40)));
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1040)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1040));
     let frame_counts = sink.take_frame_counts();
     assert_eq!(frame_counts.presented, 1);
     assert_eq!(frame_counts.dropped, 0);
@@ -510,33 +361,21 @@ fn frame_past_its_duration_is_presented_until_the_next_frame_is_due() {
 #[test]
 fn frames_passed_by_an_update_landing_on_time_are_counted_as_presented() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(4),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(4)));
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
     assert_eq!(sink.take_frame_counts().presented, 1);
 
     // Updates spaced further apart than the frames make the oldest ones late, but the frame landed on is on time.
-    clock.seek(Duration::from_milliseconds(1016));
+    clock.seek(milliseconds(1016));
     for timestamp in [1004, 1008, 1012, 1016] {
-        producer.append_frame(create_test_frame(
-            Duration::from_milliseconds(timestamp),
-            Duration::from_milliseconds(4),
-        ));
+        producer.append_frame(create_test_frame(milliseconds(timestamp), milliseconds(4)));
     }
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1016)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1016));
     let frame_counts = sink.take_frame_counts();
     assert_eq!(frame_counts.presented, 4);
     assert_eq!(frame_counts.dropped, 0);
@@ -545,39 +384,24 @@ fn frames_passed_by_an_update_landing_on_time_are_counted_as_presented() {
 #[test]
 fn frames_passed_by_a_seek_within_the_cached_frames_are_not_counted() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
 
     // A long frame followed by a short one, so that a seek within the long one's conservative end lands after the
     // short one's.
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(100),
-    ));
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1100),
-        Duration::from_milliseconds(10),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(100)));
+    producer.append_frame(create_test_frame(milliseconds(1100), milliseconds(10)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     owner.pump();
     assert_eq!(sink.take_frame_counts().presented, 1);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1110),
-        Duration::from_milliseconds(40),
-    ));
-    clock.seek(Duration::from_milliseconds(1120));
-    sink.seek(Duration::from_milliseconds(1120), InvalidateHeldData::No);
+    producer.append_frame(create_test_frame(milliseconds(1110), milliseconds(40)));
+    clock.seek(milliseconds(1120));
+    sink.seek(milliseconds(1120), InvalidateHeldData::No);
     owner.pump();
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1110)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1110));
     let frame_counts = sink.take_frame_counts();
     assert_eq!(frame_counts.presented, 1);
     assert_eq!(frame_counts.dropped, 0);
@@ -586,22 +410,13 @@ fn frames_passed_by_a_seek_within_the_cached_frames_are_not_counted() {
 #[test]
 fn resuming_ticking_seeks_past_frames_held_behind_the_clock() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
     let seeks_before_resuming = producer.seek_count();
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1040),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
+    producer.append_frame(create_test_frame(milliseconds(1040), milliseconds(40)));
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
     assert_eq!(sink.take_frame_counts().presented, 1);
 
@@ -611,19 +426,13 @@ fn resuming_ticking_seeks_past_frames_held_behind_the_clock() {
     assert_eq!(producer.seek_count(), seeks_before_resuming);
 
     sink.set_ticking(false);
-    clock.seek(Duration::from_milliseconds(1200));
+    clock.seek(milliseconds(1200));
     sink.set_ticking(true);
     assert_eq!(producer.seek_count(), seeks_before_resuming + 1);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1200),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1200), milliseconds(40)));
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1200)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1200));
     let frame_counts = sink.take_frame_counts();
     assert_eq!(frame_counts.presented, 1);
     assert_eq!(frame_counts.dropped, 0);
@@ -634,11 +443,8 @@ fn resuming_ticking_seeks_past_frames_held_behind_the_clock() {
 #[test]
 fn a_suspension_is_not_followed_by_the_status_it_replaced() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
     sink.set_ticking(false);
 
     producer.append_output(None, PipelineStatus::Blocked, 0);
@@ -660,34 +466,22 @@ fn a_suspension_is_not_followed_by_the_status_it_replaced() {
 #[test]
 fn wakes_before_a_status_is_dispatched_leave_frames_held_behind_the_clock() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     assert_eq!(sink.take_frame_counts().presented, 1);
 
     sink.set_ticking(false);
-    clock.seek(Duration::from_milliseconds(1200));
+    clock.seek(milliseconds(1200));
     for timestamp in [1040, 1080, 1120, 1160] {
-        producer.append_frame(create_test_frame(
-            Duration::from_milliseconds(timestamp),
-            Duration::from_milliseconds(40),
-        ));
+        producer.append_frame(create_test_frame(milliseconds(timestamp), milliseconds(40)));
     }
     producer.wake();
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1000)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1000));
     assert!(sink.take_frame_counts().is_zero());
     owner.pump();
 }
@@ -695,36 +489,24 @@ fn wakes_before_a_status_is_dispatched_leave_frames_held_behind_the_clock() {
 #[test]
 fn wakes_while_not_ticking_leave_frames_held_behind_the_clock() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     owner.pump();
     assert_eq!(sink.take_frame_counts().presented, 1);
 
     sink.set_ticking(false);
-    clock.seek(Duration::from_milliseconds(1200));
+    clock.seek(milliseconds(1200));
     for timestamp in [1040, 1080, 1120, 1160] {
-        producer.append_frame(create_test_frame(
-            Duration::from_milliseconds(timestamp),
-            Duration::from_milliseconds(40),
-        ));
+        producer.append_frame(create_test_frame(milliseconds(timestamp), milliseconds(40)));
     }
     producer.wake();
     owner.pump();
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1000)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1000));
     assert!(sink.take_frame_counts().is_zero());
 
     let seeks_before_resuming = producer.seek_count();
@@ -735,63 +517,42 @@ fn wakes_while_not_ticking_leave_frames_held_behind_the_clock() {
 #[test]
 fn seek_while_not_ticking_resolves_once_a_frame_covers_the_target() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     owner.pump();
 
     sink.set_ticking(false);
-    clock.seek(Duration::from_milliseconds(1200));
+    clock.seek(milliseconds(1200));
     owner.clear_dispatched_statuses();
-    sink.seek(Duration::from_milliseconds(1200), InvalidateHeldData::No);
+    sink.seek(milliseconds(1200), InvalidateHeldData::No);
 
     // The first frame back falls short of the target, so the seek stays pending.
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1120),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1120), milliseconds(40)));
     producer.wake();
     owner.pump();
     assert!(owner.dispatched_statuses().is_empty());
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1160),
-        Duration::from_milliseconds(80),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1160), milliseconds(80)));
     producer.wake();
     owner.pump();
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1160)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1160));
     assert_eq!(owner.dispatched_statuses(), [PipelineStatus::HaveData]);
 }
 
 #[test]
 fn frames_passed_catching_up_after_resuming_from_suspension_are_not_counted() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     owner.pump();
     assert_eq!(sink.take_frame_counts().presented, 1);
@@ -800,7 +561,7 @@ fn frames_passed_catching_up_after_resuming_from_suspension_are_not_counted() {
     producer.wake();
 
     // A running clock makes the update resume the input with a seek.
-    clock.seek(Duration::from_milliseconds(2000));
+    clock.seek(milliseconds(2000));
     clock.resume();
     let seeks_before_resuming = producer.seek_count();
     owner.update(MonotonicTime::now());
@@ -808,66 +569,42 @@ fn frames_passed_catching_up_after_resuming_from_suspension_are_not_counted() {
     producer.consume();
 
     // The clock passes the frame at the target before it arrives, and the following frames trail behind it.
-    clock.seek(Duration::from_milliseconds(2100));
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(2000),
-        Duration::from_milliseconds(40),
-    ));
+    clock.seek(milliseconds(2100));
+    producer.append_frame(create_test_frame(milliseconds(2000), milliseconds(40)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     owner.pump();
 
-    clock.seek(Duration::from_milliseconds(2200));
+    clock.seek(milliseconds(2200));
     for timestamp in [2040, 2080] {
-        producer.append_frame(create_test_frame(
-            Duration::from_milliseconds(timestamp),
-            Duration::from_milliseconds(40),
-        ));
+        producer.append_frame(create_test_frame(milliseconds(timestamp), milliseconds(40)));
     }
     owner.update(MonotonicTime::now());
     owner.pump();
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(2200),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(2200), milliseconds(40)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(2200)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(2200));
     assert_eq!(sink.take_frame_counts().dropped, 0);
 }
 
 #[test]
 fn frames_replaced_within_an_update_are_presented_when_the_last_one_is_on_time() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
     assert_eq!(sink.take_frame_counts().presented, 1);
 
     // Both frames are due and neither is late, so the update passes over the first.
-    clock.seek(Duration::from_milliseconds(1090));
+    clock.seek(milliseconds(1090));
     for timestamp in [1040, 1080] {
-        producer.append_frame(create_test_frame(
-            Duration::from_milliseconds(timestamp),
-            Duration::from_milliseconds(40),
-        ));
+        producer.append_frame(create_test_frame(milliseconds(timestamp), milliseconds(40)));
     }
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1080)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1080));
     let frame_counts = sink.take_frame_counts();
     assert_eq!(frame_counts.presented, 2);
     assert_eq!(frame_counts.dropped, 0);
@@ -876,37 +613,22 @@ fn frames_replaced_within_an_update_are_presented_when_the_last_one_is_on_time()
 #[test]
 fn frames_passed_for_a_late_frame_ending_the_stream_are_counted_as_presented() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
     assert_eq!(sink.take_frame_counts().presented, 1);
 
     // A long frame that is still on time is replaced by a short one that is already late, but is presented because
     // the stream ends after it.
-    clock.seek(Duration::from_milliseconds(1150));
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1040),
-        Duration::from_milliseconds(100),
-    ));
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1100),
-        Duration::from_milliseconds(10),
-    ));
+    clock.seek(milliseconds(1150));
+    producer.append_frame(create_test_frame(milliseconds(1040), milliseconds(100)));
+    producer.append_frame(create_test_frame(milliseconds(1100), milliseconds(10)));
     producer.append_output(None, PipelineStatus::EndOfStream, 0);
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1100)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1100));
     let frame_counts = sink.take_frame_counts();
     assert_eq!(frame_counts.presented, 2);
     assert_eq!(frame_counts.dropped, 0);
@@ -915,33 +637,21 @@ fn frames_passed_for_a_late_frame_ending_the_stream_are_counted_as_presented() {
 #[test]
 fn frames_out_of_order_with_a_passed_frame_are_not_counted() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
     assert_eq!(sink.take_frame_counts().presented, 1);
 
     // The frame at 1020 follows the current frame, but precedes the late frame skipped before it.
-    clock.seek(Duration::from_milliseconds(1200));
+    clock.seek(milliseconds(1200));
     for timestamp in [1040, 1020, 1180] {
-        producer.append_frame(create_test_frame(
-            Duration::from_milliseconds(timestamp),
-            Duration::from_milliseconds(40),
-        ));
+        producer.append_frame(create_test_frame(milliseconds(timestamp), milliseconds(40)));
     }
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1180)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1180));
     let frame_counts = sink.take_frame_counts();
     assert_eq!(frame_counts.presented, 2);
     assert_eq!(frame_counts.dropped, 0);
@@ -952,25 +662,19 @@ fn frames_out_of_order_with_a_passed_frame_are_not_counted() {
 #[test]
 fn updates_are_required_until_the_last_frame_finishes_presenting() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
 
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
 
-    sink.seek(Duration::from_milliseconds(1000), InvalidateHeldData::No);
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(100),
-    ));
+    sink.seek(milliseconds(1000), InvalidateHeldData::No);
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(100)));
     producer.append_output(None, PipelineStatus::EndOfStream, 0);
     assert!(sink.update(MonotonicTime::now()).new_frame_available);
 
     clock.resume();
     assert!(sink.update(MonotonicTime::now()).may_require_updates);
 
-    clock.seek(Duration::from_milliseconds(1200));
+    clock.seek(milliseconds(1200));
     assert!(!sink.update(MonotonicTime::now()).may_require_updates);
 }
 
@@ -984,8 +688,8 @@ fn undecided_sink_leaves_its_input_unstarted() {
     let producer = ScriptedVideoProducer::create();
     sink.connect_input(&as_input(&producer)).unwrap();
 
-    clock.seek(Duration::from_milliseconds(500));
-    sink.seek(Duration::from_milliseconds(500), InvalidateHeldData::No);
+    clock.seek(milliseconds(500));
+    sink.seek(milliseconds(500), InvalidateHeldData::No);
     let _ = owner.update(MonotonicTime::now());
     owner.pump();
     assert!(!sink.is_ticking());
@@ -1052,17 +756,11 @@ fn sink_decided_before_connecting_starts_its_input_on_connect() {
 #[test]
 fn unticked_sink_resolves_a_seek_without_waking_its_suspended_input() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    clock.seek(milliseconds(1000));
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
 
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     assert!(owner.update(MonotonicTime::now()).new_frame_available);
     producer.append_output(None, PipelineStatus::Suspended, 0);
     sink.set_ticking(false);
@@ -1077,10 +775,7 @@ fn unticked_sink_resolves_a_seek_without_waking_its_suspended_input() {
     assert_eq!(producer.seek_count(), seeks_before);
     assert_eq!(owner.dispatched_statuses(), [PipelineStatus::Suspended]);
     // The frame from before the seek stays until the sink catches up.
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1000)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1000));
 
     sink.set_ticking(true);
     assert_eq!(producer.seek_count(), seeks_before + 1);
@@ -1092,12 +787,9 @@ fn unticked_sink_resolves_a_seek_without_waking_its_suspended_input() {
 #[test]
 fn unticked_sink_passes_on_a_seek_that_invalidates_held_data() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
-    producer.append_frame(create_test_frame(Duration::zero(), Duration::from_milliseconds(40)));
+    producer.append_frame(create_test_frame(Duration::zero(), milliseconds(40)));
     let _ = owner.update(MonotonicTime::now());
     producer.append_output(None, PipelineStatus::Suspended, 0);
     sink.set_ticking(false);
@@ -1112,7 +804,7 @@ fn unticked_sink_passes_on_a_seek_that_invalidates_held_data() {
 #[test]
 fn frame_is_up_to_date_once_a_ticking_sink_has_caught_up() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
     let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
     let producer = ScriptedVideoProducer::create();
     sink.connect_input(&as_input(&producer)).unwrap();
@@ -1123,21 +815,15 @@ fn frame_is_up_to_date_once_a_ticking_sink_has_caught_up() {
     assert!(!sink.frame_is_up_to_date());
     let _ = sink.update(MonotonicTime::now());
     assert!(!sink.frame_is_up_to_date());
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     let _ = sink.update(MonotonicTime::now());
     assert!(sink.frame_is_up_to_date());
 
     // A seek from upstream leaves the frame from before it, which is up to date until the seek resolves.
-    sink.seek(Duration::from_milliseconds(3000), InvalidateHeldData::No);
+    sink.seek(milliseconds(3000), InvalidateHeldData::No);
     assert!(sink.frame_is_up_to_date());
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(3000),
-        Duration::from_milliseconds(40),
-    ));
-    clock.seek(Duration::from_milliseconds(3000));
+    producer.append_frame(create_test_frame(milliseconds(3000), milliseconds(40)));
+    clock.seek(milliseconds(3000));
     let _ = sink.update(MonotonicTime::now());
     assert!(sink.frame_is_up_to_date());
 
@@ -1145,20 +831,14 @@ fn frame_is_up_to_date_once_a_ticking_sink_has_caught_up() {
     assert!(!sink.frame_is_up_to_date());
 
     // Catching up to a clock that moved while the sink wasn't ticking takes a seek of the sink's own.
-    clock.seek(Duration::from_milliseconds(5000));
+    clock.seek(milliseconds(5000));
     sink.set_ticking(true);
     let _ = sink.update(MonotonicTime::now());
     assert!(!sink.frame_is_up_to_date());
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(5000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(5000), milliseconds(40)));
     let _ = sink.update(MonotonicTime::now());
     assert!(sink.frame_is_up_to_date());
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(5000)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(5000));
 
     // A clock that stays within the frame needs no catching up.
     sink.set_ticking(false);
@@ -1181,7 +861,7 @@ fn unticked_sink_catches_up_to_its_clock_on_request() {
     owner.pump();
 
     // Paused at a time the sink has no frame for, nothing but a request makes it seek.
-    clock.seek(Duration::from_milliseconds(2000));
+    clock.seek(milliseconds(2000));
     let _ = owner.update(MonotonicTime::now());
     assert_eq!(producer.seek_count(), 0);
 
@@ -1190,17 +870,11 @@ fn unticked_sink_catches_up_to_its_clock_on_request() {
     assert!(sink.is_catching_up());
 
     producer.consume();
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(2000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(2000), milliseconds(40)));
     producer.wake();
     owner.pump();
     assert!(!sink.is_catching_up());
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(2000)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(2000));
     assert!(!sink.frame_is_up_to_date());
 
     // A frame that already shows the clock's time needs no seek.
@@ -1222,14 +896,11 @@ fn sink_reports_changes_to_its_freshness() {
     assert_eq!(owner.freshness_change_count(), 0);
 
     // Ticking starts a catch-up, and the frame is up to date once that is done.
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
     sink.set_ticking(true);
     assert_eq!(owner.freshness_change_count(), 1);
     assert!(sink.is_catching_up());
-    producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     producer.wake();
     owner.pump();
     assert!(sink.frame_is_up_to_date());
@@ -1254,7 +925,7 @@ fn sink_reports_its_freshness_when_its_input_suspends_during_a_blocked_catch_up(
     producer.wake();
     owner.pump();
 
-    clock.seek(Duration::from_milliseconds(2000));
+    clock.seek(milliseconds(2000));
     sink.catch_up_to_clock();
     producer.consume();
     producer.append_output(None, PipelineStatus::Blocked, 0);
@@ -1274,7 +945,7 @@ fn sink_reports_its_freshness_when_its_input_suspends_during_a_blocked_catch_up(
 #[test]
 fn sink_reconnected_to_a_new_input_takes_its_frames() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
     let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
     let first_producer = ScriptedVideoProducer::create();
     let first_input = as_input(&first_producer);
@@ -1282,19 +953,10 @@ fn sink_reconnected_to_a_new_input_takes_its_frames() {
     sink.set_ticking(true);
 
     // The frame after the current one waits in the sink until the clock reaches it.
-    first_producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
-    first_producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1040),
-        Duration::from_milliseconds(40),
-    ));
+    first_producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
+    first_producer.append_frame(create_test_frame(milliseconds(1040), milliseconds(40)));
     let _ = sink.update(MonotonicTime::now());
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1000)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1000));
     assert!(sink.frame_is_up_to_date());
     sink.disconnect_input(&first_input);
 
@@ -1304,7 +966,7 @@ fn sink_reconnected_to_a_new_input_takes_its_frames() {
     sink.connect_input(&as_input(&second_producer)).unwrap();
     assert!(!sink.frame_is_up_to_date());
     assert_eq!(owner.freshness_change_count(), 1);
-    let frame = create_test_frame(Duration::from_milliseconds(1000), Duration::from_milliseconds(40));
+    let frame = create_test_frame(milliseconds(1000), milliseconds(40));
     second_producer.append_frame(frame.clone());
     let _ = owner.update(MonotonicTime::now());
     assert!(!sink.is_catching_up());
@@ -1316,7 +978,7 @@ fn sink_reconnected_to_a_new_input_takes_its_frames() {
 #[test]
 fn sink_reconnected_after_a_blocked_catch_up_catches_up_its_new_input() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
+    clock.seek(milliseconds(1000));
     let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
     let owner = SinkOwner::new(&sink);
     let first_producer = ScriptedVideoProducer::create();
@@ -1333,10 +995,7 @@ fn sink_reconnected_after_a_blocked_catch_up_catches_up_its_new_input() {
     assert!(sink.is_catching_up());
     assert!(!sink.frame_is_up_to_date());
 
-    second_producer.append_frame(create_test_frame(
-        Duration::from_milliseconds(1000),
-        Duration::from_milliseconds(40),
-    ));
+    second_producer.append_frame(create_test_frame(milliseconds(1000), milliseconds(40)));
     let _ = owner.update(MonotonicTime::now());
     assert!(!sink.is_catching_up());
     assert!(sink.frame_is_up_to_date());
@@ -1347,17 +1006,14 @@ fn sink_reconnected_after_a_blocked_catch_up_catches_up_its_new_input() {
 #[test]
 fn catch_up_that_waits_for_data_leaves_the_frame_up_to_date() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
-    producer.append_frame(create_test_frame(Duration::zero(), Duration::from_milliseconds(40)));
+    producer.append_frame(create_test_frame(Duration::zero(), milliseconds(40)));
     let _ = owner.update(MonotonicTime::now());
     assert!(sink.frame_is_up_to_date());
 
     sink.set_ticking(false);
-    clock.seek(Duration::from_milliseconds(3000));
+    clock.seek(milliseconds(3000));
     sink.set_ticking(true);
     assert!(sink.is_catching_up());
     assert!(!sink.frame_is_up_to_date());
@@ -1375,11 +1031,8 @@ fn catch_up_that_waits_for_data_leaves_the_frame_up_to_date() {
 #[test]
 fn deferred_status_does_not_report_an_older_checkpoint() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let (sink, producer) = create_ticking_sink(&clock);
     let owner = SinkOwner::new(&sink);
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
     owner.pump();
     owner.clear_dispatched_checkpoints();
 
@@ -1426,12 +1079,9 @@ fn sink_resumes_a_suspended_consumer_when_the_clock_resumes() {
 #[test]
 fn the_owner_may_call_the_sink_from_every_effect() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    let (sink, producer) = create_ticking_sink(&clock);
     producer.append_output(
-        Some(create_test_frame(Duration::zero(), Duration::from_milliseconds(40))),
+        Some(create_test_frame(Duration::zero(), milliseconds(40))),
         PipelineStatus::HaveData,
         0,
     );
@@ -1467,7 +1117,7 @@ fn create_test_frame_of_size(timestamp: Duration, size: Size<u32>) -> Arc<VideoF
     let storage = Arc::new(VideoFrameStorage::new(create_test_frame_pixels(), 0, None));
     Arc::new(VideoFrame::new(
         timestamp,
-        Duration::from_milliseconds(40),
+        milliseconds(40),
         size,
         8,
         Subsampling::yuv420(),
@@ -1481,16 +1131,10 @@ fn create_test_frame_of_size(timestamp: Duration, size: Size<u32>) -> Arc<VideoF
 #[test]
 fn a_late_frame_that_is_passed_over_does_not_resize() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1000));
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    clock.seek(milliseconds(1000));
+    let (sink, producer) = create_ticking_sink(&clock);
 
-    producer.append_frame(create_test_frame_of_size(
-        Duration::from_milliseconds(1000),
-        Size::new(2, 2),
-    ));
+    producer.append_frame(create_test_frame_of_size(milliseconds(1000), Size::new(2, 2)));
     let result = sink.update(MonotonicTime::now());
     assert!(
         result
@@ -1498,21 +1142,12 @@ fn a_late_frame_that_is_passed_over_does_not_resize() {
             .contains(&DisplayingVideoSinkEffect::Resize(Size::new(2, 2)))
     );
 
-    clock.seek(Duration::from_milliseconds(1200));
-    producer.append_frame(create_test_frame_of_size(
-        Duration::from_milliseconds(1040),
-        Size::new(4, 4),
-    ));
-    producer.append_frame(create_test_frame_of_size(
-        Duration::from_milliseconds(1180),
-        Size::new(2, 2),
-    ));
+    clock.seek(milliseconds(1200));
+    producer.append_frame(create_test_frame_of_size(milliseconds(1040), Size::new(4, 4)));
+    producer.append_frame(create_test_frame_of_size(milliseconds(1180), Size::new(2, 2)));
     let result = sink.update(MonotonicTime::now());
     assert!(result.new_frame_available);
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1180)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1180));
     assert!(
         !result
             .effects
@@ -1526,25 +1161,13 @@ fn a_late_frame_that_is_passed_over_does_not_resize() {
 #[test]
 fn a_frame_replaced_within_one_update_does_not_resize() {
     let clock = MonotonicMediaClock::try_create().unwrap();
-    clock.seek(Duration::from_milliseconds(1045));
-    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
-    let producer = ScriptedVideoProducer::create();
-    sink.connect_input(&as_input(&producer)).unwrap();
-    sink.set_ticking(true);
+    clock.seek(milliseconds(1045));
+    let (sink, producer) = create_ticking_sink(&clock);
 
-    producer.append_frame(create_test_frame_of_size(
-        Duration::from_milliseconds(1000),
-        Size::new(2, 2),
-    ));
-    producer.append_frame(create_test_frame_of_size(
-        Duration::from_milliseconds(1040),
-        Size::new(4, 4),
-    ));
+    producer.append_frame(create_test_frame_of_size(milliseconds(1000), Size::new(2, 2)));
+    producer.append_frame(create_test_frame_of_size(milliseconds(1040), Size::new(4, 4)));
     let result = sink.update(MonotonicTime::now());
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(1040)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(1040));
     let resizes: Vec<_> = result
         .effects
         .iter()
@@ -1582,7 +1205,7 @@ fn a_wake_from_within_a_call_into_the_input_is_handled_after_the_call() {
         fn seek(&self, timestamp: Duration, invalidate_held_data: InvalidateHeldData) {
             self.inner.seek(timestamp, invalidate_held_data);
             self.inner.append_output(
-                Some(create_test_frame(timestamp, Duration::from_milliseconds(40))),
+                Some(create_test_frame(timestamp, milliseconds(40))),
                 PipelineStatus::HaveData,
                 0,
             );
@@ -1601,12 +1224,9 @@ fn a_wake_from_within_a_call_into_the_input_is_handled_after_the_call() {
     assert_eq!(scripted_producer.seek_count(), 1);
     assert!(sink.current_frame().is_some());
 
-    clock.seek(Duration::from_milliseconds(500));
-    sink.seek(Duration::from_milliseconds(500), InvalidateHeldData::Yes);
+    clock.seek(milliseconds(500));
+    sink.seek(milliseconds(500), InvalidateHeldData::Yes);
     assert_eq!(scripted_producer.seek_count(), 2);
-    assert_eq!(
-        sink.current_frame().unwrap().timestamp(),
-        Duration::from_milliseconds(500)
-    );
+    assert_eq!(sink.current_frame().unwrap().timestamp(), milliseconds(500));
     sink.disconnect_input(&producer);
 }
