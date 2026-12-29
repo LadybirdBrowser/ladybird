@@ -307,13 +307,20 @@ fn polar_to_rectangular(color: Color) -> Color {
     ]
 }
 
+/// Brings a hue from 0 to 720 degrees below 360 degrees.
+// NB: Components are stored in single precision, where a hue just below 360 degrees becomes 360 degrees.
+fn wrap_hue(hue: f64) -> f64 {
+    let hue = if hue >= 360.0 { hue - 360.0 } else { hue };
+    if hue as f32 >= 360.0 { 0.0 } else { hue }
+}
+
 fn rectangular_to_polar(color: Color) -> Color {
     let chroma = math::hypot(color[1], color[2]);
     let mut hue = math::atan2(color[2], color[1]).to_degrees();
     if hue < 0.0 {
         hue += 360.0;
     }
-    [color[0], chroma, hue, color[3]]
+    [color[0], chroma, wrap_hue(hue), color[3]]
 }
 
 // Algorithm from https://drafts.csswg.org/css-color-3/#hsl-color
@@ -381,9 +388,7 @@ fn srgb_to_hsl(color: Color) -> Color {
             hue += 180.0;
             saturation = saturation.abs();
         }
-        if hue >= 360.0 {
-            hue -= 360.0;
-        }
+        hue = wrap_hue(hue);
         if saturation <= epsilon {
             hue = f64::NAN;
             saturation = 0.0;
@@ -407,10 +412,7 @@ fn srgb_to_hwb(color: Color) -> Color {
         } else {
             hue = (red - green) / chroma + 4.0;
         }
-        hue *= 60.0;
-        if hue >= 360.0 {
-            hue -= 360.0;
-        }
+        hue = wrap_hue(hue * 60.0);
     }
     [hue, minimum, 1.0 - maximum, alpha]
 }

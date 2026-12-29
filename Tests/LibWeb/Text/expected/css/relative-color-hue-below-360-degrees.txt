@@ -1,0 +1,7 @@
+hsl(from color(srgb-linear 1 0 0) calc(h / 2) s l): color(srgb 1 0 0)
+hsl(from color(srgb-linear 0.5 0 0) calc(h / 2) s l): color(srgb 0.74 0 0)
+hsl(from color(srgb-linear 0.15 0.05 0.05) calc(h / 2) s l): color(srgb 0.42 0.25 0.25)
+hwb(from color(srgb-linear 1 0 0) calc(h / 2) w b): color(srgb 1 0 0)
+hwb(from color(srgb-linear 0.15 0.05 0.05) calc(h / 2) w b): color(srgb 0.42 0.25 0.25)
+lch(from lab(50 40 -0.0000001) l c calc(h / 2)): lch(50 40 0)
+oklch(from oklab(0.5 0.2 -0.000000001) l c calc(h / 2)): oklch(0.50 0.20 0)
