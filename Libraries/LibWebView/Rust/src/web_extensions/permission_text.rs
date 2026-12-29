@@ -163,6 +163,7 @@ const FEATURES: &[(&str, Rank, &str)] = &[
     ),
     ("alarms", Rank::Other, "Schedule tasks"),
     ("bookmarks", Rank::Sensitive, "Read and change your bookmarks"),
+    ("browserSettings", Rank::Sensitive, "See your browser settings"),
     ("browsingData", Rank::Sensitive, "Clear your browsing data"),
     ("clipboardRead", Rank::Sensitive, "Read your clipboard"),
     ("clipboardWrite", Rank::Other, "Write to your clipboard"),
@@ -202,14 +203,30 @@ const FEATURES: &[(&str, Rank, &str)] = &[
     ("scripting", Rank::Sensitive, "Run scripts on websites"),
     ("search", Rank::Other, "Run web searches"),
     ("sessions", Rank::Sensitive, "See and reopen recently closed tabs"),
+    ("sidePanel", Rank::Other, "Show a side panel"),
     ("storage", Rank::Other, "Save its own data"),
     ("tabs", Rank::Sensitive, "See your open tabs"),
     ("topSites", Rank::Sensitive, "See your most visited sites"),
     ("unlimitedStorage", Rank::Other, "Save unlimited data"),
+    (
+        "userScripts",
+        Rank::Sensitive,
+        "Run scripts that aren’t part of it on websites",
+    ),
     ("webNavigation", Rank::Sensitive, "See the pages you visit"),
     ("webRequest", Rank::Sensitive, "See what websites load"),
     (
+        "webRequestAuthProvider",
+        Rank::Sensitive,
+        "Answer the sign-in prompts of websites",
+    ),
+    (
         "webRequestBlocking",
+        Rank::Sensitive,
+        "See, block, and change what websites load",
+    ),
+    (
+        "webRequestFilterResponse",
         Rank::Sensitive,
         "See, block, and change what websites load",
     ),
@@ -255,7 +272,11 @@ pub(crate) fn is_data_collection_permission(kind: &str, is_optional: bool) -> bo
 
 // The permissions that the browser knows of, which let an extension do nothing that needs telling the user of.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/permissions
-const SILENT_PERMISSIONS: &[&str] = &["publicSuffix"];
+const SILENT_PERMISSIONS: &[&str] = &["contextualIdentities", "publicSuffix", "tabGroups", "tabHide"];
+
+pub fn is_silent(permission: &str) -> bool {
+    SILENT_PERMISSIONS.contains(&permission)
+}
 
 const ALL_WEBSITES_LINE: &str = "Read and change every website you visit, including what you type";
 
@@ -409,8 +430,7 @@ pub fn describe_grants(grants: &Grants) -> Vec<PermissionGroup> {
     // NB: Each permission that the browser has no words for is shown in full, so that none is hidden.
     let mut unknown = Lines::default();
     for permission in &grants.permissions {
-        if !FEATURES.iter().any(|(name, _, _)| name == permission) && !SILENT_PERMISSIONS.contains(&permission.as_str())
-        {
+        if !FEATURES.iter().any(|(name, _, _)| name == permission) && !is_silent(permission) {
             unknown.add(escape_ui_text(permission));
         }
     }
@@ -573,8 +593,49 @@ mod tests {
             "declarativeNetRequestWithHostAccess",
             "declarativeNetRequestFeedback",
             "dns",
+            "browserSettings",
+            "sidePanel",
+            "userScripts",
+            "webRequestAuthProvider",
+            "webRequestFilterResponse",
         ] {
             assert!(FEATURES.iter().any(|(known, _, _)| *known == name), "{name}");
+        }
+    }
+
+    #[test]
+    fn every_permission_that_the_code_checks_is_known() {
+        let libraries = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut names = HashSet::new();
+        for directory in [
+            "LibWebView/Rust/src/web_extensions",
+            "LibWebView",
+            "LibWeb/WebExtensions",
+        ] {
+            for entry in std::fs::read_dir(libraries.join(directory)).unwrap() {
+                let path = entry.unwrap().path();
+                if !path
+                    .extension()
+                    .is_some_and(|extension| extension == "rs" || extension == "cpp" || extension == "js")
+                {
+                    continue;
+                }
+                let source = std::fs::read_to_string(&path).unwrap();
+                for check in ["ermissions.has(\"", "has_api_permission(\"", "hasPermission(\""] {
+                    for rest in source.split(check).skip(1) {
+                        names.insert(rest.split('"').next().unwrap().to_owned());
+                    }
+                }
+            }
+        }
+        for name in ["cookies", "idle", "tabGroups", "userScripts"] {
+            assert!(names.contains(name), "{name}");
+        }
+        for name in names {
+            assert!(
+                is_silent(&name) || FEATURES.iter().any(|(known, _, _)| *known == name),
+                "{name}"
+            );
         }
     }
 
@@ -675,7 +736,9 @@ mod tests {
 
     #[test]
     fn a_permission_that_grants_nothing_to_tell_has_no_line() {
-        let groups = describe_permissions(&manifest(&with_permissions(r#""publicSuffix", "dns""#)));
+        let groups = describe_permissions(&manifest(&with_permissions(
+            r#""publicSuffix", "tabGroups", "contextualIdentities", "dns""#,
+        )));
         assert_eq!(
             groups,
             [PermissionGroup {
