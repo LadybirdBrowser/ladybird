@@ -103,7 +103,7 @@ pub fn context_menu_target(
     if let Some(position) = position
         && image.is_none()
         && !has_own_context_menu(&main_thread, node)
-        && selected_range_at(cx, document, Some(position.in_layout_viewport)).is_none()
+        && !has_selection_at(cx, document, Some(position))
     {
         image = image_beneath_overlays(&mut main_thread, document, position.in_visual_viewport);
     }
@@ -137,6 +137,25 @@ pub fn selected_range(
     viewport_position: Option<CssPixelPoint>,
 ) -> Option<NonNull<RangeCell>> {
     selected_range_at(cx, main_thread_and_node(cx, document).1, viewport_position)
+}
+
+/// Whether something is selected in `document`, and `position` is in it where one is given.
+pub fn has_selection(cx: impl OnMainThread, document: &NodeCell, position: Option<ContextMenuPosition>) -> bool {
+    has_selection_at(cx, main_thread_and_node(cx, document).1, position)
+}
+
+fn has_selection_at(cx: impl OnMainThread, document: NodeRef, position: Option<ContextMenuPosition>) -> bool {
+    let mut main_thread = MainThread::of(cx);
+    if get_selection(document).is_none_or(|selection| selection.is_composed_collapsed(&main_thread)) {
+        return false;
+    }
+    let Some(position) = position else {
+        return true;
+    };
+    // NB: A selection across shadow roots has no range to take the rects of.
+    selected_range_at(cx, document, Some(position.in_layout_viewport)).is_some()
+        || MouseSelector::new(&mut main_thread, &MouseSelection::idle(), document)
+            .has_selected_text_at(position.in_visual_viewport, position.in_layout_viewport)
 }
 
 fn selected_range_at(

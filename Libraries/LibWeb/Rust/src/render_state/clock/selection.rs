@@ -18,18 +18,18 @@
 //! and the highlight waits where it was. A word or paragraph selection, and a selection in a text control or an editing
 //! host, are the host's altogether.
 
-use core::cmp::Ordering;
-
 use super::{Lane, RenderState, hover};
 use crate::css::css_enums::user_select;
 use crate::css::css_pixels::{CssPixelPoint, CssPixels};
 use crate::css::style::StyleEngine;
 use crate::css::style::drag_selection::SelectionStyles;
 use crate::css::style::tree::StyleNodeID;
-use crate::dom::flat_tree::{BoundaryPlace, FlatRange, FlatTree};
+use crate::dom::flat_tree::{BoundaryPlace, FlatRange};
+use crate::dom::user_select::used_value_of_box;
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::svg_formatting_context::FfiFloatRect;
+use crate::painting::hit_test::HitTestItemKind;
 use crate::painting::hit_test::caret::caret_position_from_point;
 use crate::painting::hit_test::resolve::row_dom_style_node;
 use crate::painting::hit_test::walk::{PointQuery, topmost_hit};
@@ -37,6 +37,8 @@ use crate::painting::host::{FfiCaretBoundaryKind, FfiHitTestQueryCallbacks, FfiR
 use crate::painting::paint_read::GeometryRead;
 use crate::painting::paintable_data::{FfiSelectionEntry, SELECTION_STATE_NONE};
 use crate::painting::selection::sync_selection_style;
+use crate::painting::style_queries::position;
+use crate::selection::user_selection::{contain_element_between, is_unselectable_overlay, unselectable_node_around};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -245,19 +247,15 @@ fn focus_after_user_select(
     anchor: Boundary,
 ) -> Result<Boundary, LeftToHost> {
     let (container, anchor_container) = (focus.container(), anchor.container());
-    if engine.drag_root(container) != engine.drag_root(anchor_container) {
+    if !focus.place(engine).is_in_tree_of(&anchor.place(engine)) {
         return Err(LeftToHost("a focus in another tree"));
     }
-    let common = std::iter::successors(Some(anchor_container), |&node| engine.drag_parent(node))
-        .find(|&node| engine.drag_is_inclusive_ancestor(node, container));
-    for start in [anchor_container, container] {
-        let contained = std::iter::successors(Some(start), |&node| engine.drag_parent(node))
-            .take_while(|&node| Some(node) != common)
-            .filter(|node| node.element_index().is_some())
-            .any(|element| engine.drag_contains_selection(element));
-        if contained {
-            return Err(LeftToHost("a user-select: contain between the anchor and the focus"));
-        }
+    if contain_element_between(engine, anchor_container, container, |node| {
+        engine.drag_contains_selection(node)
+    })
+    .is_some()
+    {
+        return Err(LeftToHost("a user-select: contain between the anchor and the focus"));
     }
     // NB: The host asks the node of the boundary point, which for an atomic box is its parent, and the box where that
     //     node has no box of its own.
@@ -274,18 +272,13 @@ fn focus_after_user_select(
             Err(LeftToHost("a focus user-select: none keeps at the anchor"))
         }
         user_select::NONE => {
-            let is_none = |node: &StyleNodeID| {
-                node.element_index().is_some() && engine.drag_used_user_select(*node) == user_select::NONE
-            };
-            let outermost = std::iter::successors(engine.drag_parent(container), |&node| engine.drag_parent(node))
-                .take_while(is_none)
-                .last()
-                .unwrap_or(container);
-            let start_of = |node| BoundaryPlace::in_flat_tree(engine, node, 0, engine.first_dom_child(node));
-            let order = start_of(outermost).compare(engine, &start_of(anchor_container));
-            match order == Some(Ordering::Less) {
-                true => Boundary::after(engine, outermost),
-                false => Boundary::before(engine, outermost),
+            let (none_element, goes_after) =
+                unselectable_node_around(engine, container, &anchor.place(engine), |element| {
+                    engine.drag_used_user_select(element) == user_select::NONE
+                });
+            match goes_after {
+                true => Boundary::after(engine, none_element),
+                false => Boundary::before(engine, none_element),
             }
             .ok_or(LeftToHost("a focus user-select: none moves out of the tree"))
         }
@@ -408,7 +401,7 @@ impl Lane {
         pointer: hover::PendingPointer,
         frame_time_nanoseconds: i64,
     ) -> Result<bool, LeftToHost> {
-        let position = pointer.position.ok_or(LeftToHost("the pointer left the document"))?;
+        let pointer_position = pointer.position.ok_or(LeftToHost("the pointer left the document"))?;
         // A scroll of the compositor's since the frame moved what is under the pointer, which only a tick that said where
         // it scrolled to tells, and the scrollport the plan sealed along with it.
         if pointer.scrolled_since_frame && (self.scroll_offsets.is_empty() || drag.scrollport.is_some()) {
@@ -435,13 +428,27 @@ impl Lane {
             paint_overlay: hover::FRAMES_PAINT_OVERLAYS,
             point: CssPixelPoint::new(CssPixels::nearest_value_for_f32(x), CssPixels::nearest_value_for_f32(y)),
         };
-        let (x, y) = (position.x / pixel_ratio, position.y / pixel_ratio);
-        // The host hands a move over the content of another navigable to it, and the selection here stays as it is.
-        let over_a_frame = topmost_hit(arena, query_at(x, y))
-            .and_then(|topmost| arena.node_kind_if_live(topmost.item.paintable))
-            == Some(NodeKind::NavigableContainerViewport);
-        if over_a_frame {
-            return Err(LeftToHost("the content of another navigable"));
+        let (x, y) = (pointer_position.x / pixel_ratio, pointer_position.y / pixel_ratio);
+        if let Some(topmost) = topmost_hit(arena, query_at(x, y)) {
+            // The host hands a move over the content of another navigable to it, and the selection here stays as it is.
+            if arena.node_kind_if_live(topmost.item.paintable) == Some(NodeKind::NavigableContainerViewport) {
+                return Err(LeftToHost("the content of another navigable"));
+            }
+            let row = topmost.item.hit_node;
+            let is_text_fragment = topmost.item.kind == HitTestItemKind::TextFragment;
+            let used_user_select = || {
+                used_value_of_box(
+                    row,
+                    |row| arena.node(row),
+                    |row| {
+                        StyleNodeID::from_raw(row_dom_style_node(arena, row))
+                            .map(|element| engine.drag_used_user_select(element))
+                    },
+                )
+            };
+            if is_unselectable_overlay(is_text_fragment, position(arena, row), used_user_select) {
+                return Err(LeftToHost("an unselectable overlay"));
+            }
         }
         let (x, y) = drag.constrained(x, y);
         let caret = caret_position_from_point(arena, query_at(x, y), NodeSlotId::INVALID)

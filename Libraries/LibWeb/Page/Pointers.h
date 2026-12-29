@@ -171,6 +171,8 @@ struct ContextMenuText {
     // The raw misspelled word at the mouse, whose reference this holds, or 0 for none.
     FlatPtr misspelled_word { 0 };
     GC::Ptr<DOM::Range> selected_range;
+    // Whether something is selected where the menu opens, which has no range where it spans shadow roots.
+    bool has_selection { false };
 };
 
 // What a clock lane reads of a drag selecting the page's text by characters, which it shows beside a task.

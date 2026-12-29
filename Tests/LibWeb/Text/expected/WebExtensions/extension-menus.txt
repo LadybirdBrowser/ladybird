@@ -92,6 +92,8 @@ text of a link with z-index 1: PASS
 text of a slotted link: PASS
 text of a link in a shadow tree: PASS
 text beside the shadow tree of a link: PASS
+text of a link in a shadow tree that the selection ends in: PASS
+text after a selection that ends in a shadow tree: PASS
 without host access: Everywhere
 link of a frame of another site: Open %s, In a frame
 click Open %s: ""

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="host"><template shadowrootmode="open"><slot></slot><img width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></template><span>slotted</span></div>
+<div id="editor" contenteditable><template shadowrootmode="open"><slot name="image"></slot><slot name="text"></slot></template><span slot="text">text</span><span slot="image"><img id="image" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></span></div>
+<script>
+    test(() => {
+        const drag = (startX, startY, endX, endY) => {
+            internals.mouseDown(startX, startY);
+            internals.mouseMove(endX, endY);
+            internals.mouseUp(endX, endY);
+        };
+
+        let from = host.firstElementChild.getBoundingClientRect();
+        let to = host.shadowRoot.querySelector("img").getBoundingClientRect();
+        drag(from.left + 1, from.top + 5, to.right - 5, to.top + 5);
+        const [range] = getSelection().getComposedRanges({ shadowRoots: [host.shadowRoot] });
+        println(`The focus is after the image: ${range.startContainer === host.shadowRoot && range.startOffset === 2}`);
+
+        from = editor.children[0].getBoundingClientRect();
+        to = image.getBoundingClientRect();
+        drag(from.left + from.width / 2, from.top + 5, to.left + 10, to.top + 10);
+        println(`Image selected in an editor: ${getSelection().containsNode(image)}`);
+    });
+</script>

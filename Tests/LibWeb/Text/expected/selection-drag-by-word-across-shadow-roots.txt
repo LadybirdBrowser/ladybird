@@ -1,0 +1,6 @@
+Slotted to shadow text: slotted shadow
+Within a word: longmiddleword
+Forward onto a word: slotted shadow | longword
+Backward onto a word: longword | longmiddleword
+In an editor, a to b: aabb
+In an editor, b to a: aabb

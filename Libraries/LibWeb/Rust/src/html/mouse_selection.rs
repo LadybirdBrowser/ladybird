@@ -9,12 +9,13 @@
 //! text for a context menu or place the caret for a paste.
 
 use core::cell::Cell;
+use core::cmp::Ordering;
 use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
 use libgc_api::{Trace, Visitor};
 
-use crate::css::css_enums::{positioning, user_select};
+use crate::css::css_enums::user_select;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelRect};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::tree::StyleNodeID;
@@ -28,15 +29,14 @@ use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_ev
 use crate::dom::document::{self, UpdateLayoutReason, update_layout_that_sizes_viewport_of};
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::element_steps::element_box_kind;
+use crate::dom::flat_tree::{BoundaryPlace, Document, FlatRange};
 use crate::dom::hooks::{self, ImageStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeMember};
 use crate::dom::node_ref::NodeRef;
-use crate::dom::queries::{is_before, is_shadow_including_inclusive_descendant_of};
-use crate::dom::range::{
-    RangeCell, RangeException, RangeMember, is_point_in_range, range_boundary_points, range_contains_node,
-};
+use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
+use crate::dom::range::{RangeCell, RangeMember, range_boundary_points};
 use crate::dom::user_select::box_user_select_used_value;
 use crate::editing::spelling::spelling_marker_containing;
 use crate::html::focus::{
@@ -66,8 +66,7 @@ use crate::render_state::DocumentHost;
 use crate::selection::caret_navigation::mouse_paragraph_bounds;
 use crate::selection::core::get_selection;
 use crate::selection::user_selection::{
-    MouseSelectionGranularity, extend_by_granularity, focus_takes_secondary_boundary, line_bounds_in_text,
-    set_user_selection,
+    MouseSelectionGranularity, extend_by_granularity, is_unselectable_overlay, line_bounds_in_text, set_user_selection,
 };
 use crate::stage::MainThread;
 
@@ -159,7 +158,7 @@ impl MouseSelection {
             return None;
         }
         let (main_thread, document) = main_thread_and_node(cx, document);
-        let (anchor, anchor_offset) = get_selection(document)?.anchor_point(&main_thread)?;
+        let (anchor, anchor_offset) = get_selection(document)?.composed_anchor_point(&main_thread)?;
         let style_node_of = |node: NodeRef| {
             (node.is_element() || node.class_id().is_a(NodeClassId::Text))
                 .then(|| node.read(&main_thread).core().style_node_id())
@@ -167,6 +166,10 @@ impl MouseSelection {
                 .map(StyleNodeID::raw)
         };
         if !anchor.is_connected() {
+            return None;
+        }
+        // A lane does not know that a selection in an editing host is in the order of the DOM.
+        if Document::ordering_selection_between(&main_thread, anchor, anchor) == Document::Dom {
             return None;
         }
         // A lane does not know of comments, so it would take the end of a node that only has comments for its start.
@@ -975,6 +978,12 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             && caret.boundary.offset <= selection_end
     }
 
+    /// What the user selected in the document, if anything.
+    fn selected_range(&self) -> Option<FlatRange> {
+        let (start, end) = get_selection(self.document)?.composed_points(self.main_thread)?;
+        FlatRange::between(self.main_thread, start, end)
+    }
+
     fn selection_contains_position(&mut self, caret: &Caret) -> bool {
         let Some(boundary_node) = self.resolve(caret.boundary.node) else {
             return false;
@@ -986,38 +995,37 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             return true;
         }
 
-        let Some(selection) = get_selection(self.document) else {
-            return false;
-        };
-        if selection.is_collapsed_steps(self.main_thread) {
-            return false;
-        }
-        let Some(range) = selection.range() else {
-            return false;
-        };
-        // SAFETY: The selection keeps its range alive.
-        let range = unsafe { range.as_ref() };
-        let contains_position = is_point_in_range(
-            self.main_thread,
-            range.core(),
-            boundary_node.read(self.main_thread),
-            caret.boundary.offset,
-        );
-        contains_position.exception == RangeException::None && contains_position.value != 0
+        self.selected_range()
+            .is_some_and(|range| range.contains((boundary_node, caret.boundary.offset)))
     }
 
-    /// Whether the selection holds the whole of a shadow host whose shadow tree `caret` is in.
+    /// Whether there is selected text at `point`, which is `viewport_point` in the layout viewport.
+    pub(crate) fn has_selected_text_at(&mut self, point: CssPixelPoint, viewport_point: CssPixelPoint) -> bool {
+        let Some(caret) = self.caret_position_from_point(point, None) else {
+            return false;
+        };
+        let text = self
+            .resolve(caret.boundary.node)
+            .filter(|node| node.class_id().is_a(NodeClassId::Text));
+        let (Some(text), Some(selected)) = (text, self.selected_range()) else {
+            return false;
+        };
+        if !selected.contains((text, caret.boundary.offset)) || self.user_select_at(&caret) == user_select::NONE {
+            return false;
+        }
+        let offset_in_text = |place: &BoundaryPlace| (place.container == text).then_some(place.offset);
+        let start = offset_in_text(&selected.start).unwrap_or(0);
+        let end = offset_in_text(&selected.end).unwrap_or_else(|| text.read(self.main_thread).length() as u32);
+        let range = self.create_range((text, start), (text, end));
+        self.range_contains_point(range, viewport_point)
+    }
+
+    /// Whether the selection holds a shadow host whose shadow tree `caret` is in.
     fn selection_contains_shadow_host_of(&mut self, caret: &Caret) -> bool {
-        let Some(node) = self.resolve(caret.boundary.node) else {
+        let (Some(node), Some(range)) = (self.resolve(caret.boundary.node), self.selected_range()) else {
             return false;
         };
-        let Some(range) = get_selection(self.document).and_then(|selection| selection.range()) else {
-            return false;
-        };
-        // SAFETY: The selection keeps its range alive.
-        let range = unsafe { range.as_ref() };
-        core::iter::successors(node.root().host(), |host| host.root().host())
-            .any(|host| range_contains_node(self.main_thread, range, host.read(self.main_thread)))
+        core::iter::successors(node.root().host(), |host| host.root().host()).any(|host| range.contains_start_of(host))
     }
 
     fn initiate_character_selection(&mut self, caret: &Caret, user_select: u8, shift_held: bool) -> bool {
@@ -1038,7 +1046,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             self.state.set_target(None);
 
             if let Some(selection) = get_selection(self.document) {
-                match selection.anchor_point(self.main_thread) {
+                match selection.composed_anchor_point(self.main_thread) {
                     Some(anchor) if shift_held => self.set_user_selection(anchor, (hit_node, index), user_select),
                     _ => self.set_user_selection((hit_node, index), (hit_node, index), user_select),
                 }
@@ -1050,9 +1058,10 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
     }
 
     /// The word at `offset` in `text`, whose row is `text_row`. A word runs on through inline elements into the text of
-    /// other text nodes, as in super<span>cali</span>fragilistic.
+    /// other text nodes, as in super<span>cali</span>fragilistic, if those are in `tree` in the same order.
     fn word_boundaries_at(
         &mut self,
+        tree: Document,
         text: NodeRef,
         text_row: NodeSlotId,
         offset: u32,
@@ -1069,12 +1078,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
                     .filter(|node| node.class_id().is_a(NodeClassId::Text))
             };
             if let (Some(start), Some(end)) = (text_node(range.start_text_node), text_node(range.end_text_node))
-                && start.root() == end.root()
                 && start.is_connected()
                 && end.is_connected()
                 && range.start_offset <= start.read(self.main_thread).length()
                 && range.end_offset <= end.read(self.main_thread).length()
-                && is_before(start, end)
+                && tree.compare((start, 0), (end, 0)) == Some(Ordering::Less)
             {
                 return ((start, range.start_offset as u32), (end, range.end_offset as u32));
             }
@@ -1097,7 +1105,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             return false;
         };
 
-        let (start, end) = self.word_boundaries_at(hit_node, hit_text_row, hit_index);
+        let (start, end) = self.word_boundaries_at(Document::Dom, hit_node, hit_text_row, hit_index);
 
         let origin = self.create_range(start, end);
         self.state.origin.set(Some(origin));
@@ -1444,12 +1452,9 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         ) else {
             return caret.boundary;
         };
-        let main_thread = &*self.main_thread;
-        if focus_takes_secondary_boundary(
-            (anchor.0.read(main_thread), anchor.1),
-            (primary.0.read(main_thread), primary.1),
-            (secondary.0.read(main_thread), secondary.1),
-        ) {
+        let tree = Document::ordering_selection_between(self.main_thread, anchor.0, primary.0);
+        let place_of = |point| BoundaryPlace::of_boundary_point(tree, point);
+        if place_of(anchor).focus_takes_secondary(tree, &place_of(primary), &place_of(secondary)) {
             return secondary_boundary;
         }
         caret.boundary
@@ -1466,26 +1471,18 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         let target = self.state.target();
         let constraint_scope = target.and_then(|target| target.mouse_selection_scope(self.main_thread));
 
-        // AD-HOC: The spec ends a selection that a user drags into a user-select: none element at that element's boundary.
-        //         But over the empty part of an absolutely positioned user-select: none box, the selection stays as it is:
-        //         Such a box can cover text that it comes after in the tree, as an overlay, and its boundary would then
-        //         take the selection over all of that text.
-        //         A selection scoped to a text control or editing host keeps tracking the mouse over such a box.
-        //         https://drafts.csswg.org/css-ui/#valdef-user-select-none
+        // NB: A selection scoped to a text control or editing host keeps tracking the mouse over such an overlay.
         if constraint_scope.is_none()
             && let Some(hit) = self.hit_test(point)
-            && !hit.is_text_fragment
             && let Some(row) = hit.row
             && let Some(host) = self.host()
-            && matches!(
-                host.read_rows(forced_read(), false, |rows| crate::painting::style_queries::position(
-                    rows, row
-                )),
-                positioning::ABSOLUTE | positioning::FIXED
-            )
-            && self.user_select_of_row(row) == user_select::NONE
         {
-            return;
+            let position = host.read_rows(forced_read(), false, |rows| {
+                crate::painting::style_queries::position(rows, row)
+            });
+            if is_unselectable_overlay(hit.is_text_fragment, position, || self.user_select_of_row(row)) {
+                return;
+            }
         }
 
         let Some(caret) = self.caret_position_from_point(point, constraint_scope) else {
@@ -1496,7 +1493,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         let mut anchor = None;
 
         if let Some(selection_anchor) =
-            get_selection(self.document).and_then(|selection| selection.anchor_point(self.main_thread))
+            get_selection(self.document).and_then(|selection| selection.composed_anchor_point(self.main_thread))
         {
             focus_boundary = self.caret_boundary_for_selection_focus(&caret, selection_anchor);
         }
@@ -1521,7 +1518,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
                 }) else {
                     return;
                 };
-                let word = self.word_boundaries_at(focus_node, text_row, focus_index);
+                let tree = match target {
+                    Some(_) => Document::Dom,
+                    None => Document::Selectable,
+                };
+                let word = self.word_boundaries_at(tree, focus_node, text_row, focus_index);
                 // SAFETY: The state keeps the range alive.
                 extend_by_granularity(
                     self.main_thread,
@@ -1567,12 +1568,10 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
                 && caret.affinity_is_upstream;
             target.set_selection_focus(self.main_thread, focus_node, focus_index, focus_affinity_is_upstream);
         } else if let Some(selection) = get_selection(self.document) {
-            match anchor.or_else(|| selection.anchor_point(self.main_thread)) {
+            match anchor.or_else(|| selection.composed_anchor_point(self.main_thread)) {
                 Some(selection_anchor) => {
-                    if selection_anchor.0.root() == focus_node.root() {
-                        let user_select = self.user_select_at(&caret);
-                        self.set_user_selection(selection_anchor, (focus_node, focus_index), user_select);
-                    }
+                    let user_select = self.user_select_at(&caret);
+                    self.set_user_selection(selection_anchor, (focus_node, focus_index), user_select);
                 }
                 None => {
                     let user_select = self.user_select_at(&caret);
@@ -1615,7 +1614,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
         let row = self.boundary_text_row(&caret)?;
         for index in (offset.saturating_sub(1)..=offset).rev() {
-            let (start, end) = self.word_boundaries_at(text, row, index);
+            let (start, end) = self.word_boundaries_at(Document::Dom, text, row, index);
             let range = self.create_range(start, end);
             if self.range_contains_point(range, point) {
                 return Some(range);

@@ -33,6 +33,7 @@
     document.write(`<div id="listening-ancestor"><div class="stack" id="ancestor-listener"><img src="${image}"><div></div></div></div>`);
     document.write(`<div class="stack" id="selected-caption"><img src="${image}"><div>selected caption</div></div>`);
     document.write(`<div class="stack" id="selected-input-caption"><img src="${image}"><div>selected <input size="1"></div></div>`);
+    document.write(`<div class="stack" id="selected-shadow-caption"><img src="${image}"><div>selected <span></span></div></div>`);
     document.write(`<div class="stack" id="window-listener"><img src="${image}"><div></div></div>`);
 </script>
 <script>
@@ -73,6 +74,18 @@
         getSelection().selectAllChildren(inputCaption.lastChild);
         rightClickAt(inputCaption);
         println(`right-click over selected-input-caption: ${describe()}`);
+
+        const shadowCaption = document.getElementById('selected-shadow-caption');
+        const shadowRoot = shadowCaption.querySelector('span').attachShadow({ mode: 'open' });
+        shadowRoot.textContent = 'caption';
+        getSelection().setBaseAndExtent(shadowCaption.lastChild.firstChild, 0, shadowRoot.firstChild, 7);
+        rightClickAt(shadowCaption);
+        println(`right-click over selected-shadow-caption: ${describe()}`);
+
+        shadowCaption.lastChild.style.userSelect = 'none';
+        shadowRoot.host.style.userSelect = 'text';
+        rightClickAt(shadowCaption);
+        println(`right-click over unselectable text of selected-shadow-caption: ${describe()}`);
         getSelection().removeAllRanges();
 
         window.addEventListener('contextmenu', noop);

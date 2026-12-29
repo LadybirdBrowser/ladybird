@@ -17,8 +17,9 @@ use crate::css::css_enums::user_select;
 use crate::editing::exec_command::is_mutable;
 use crate::html::focus::is_inert;
 use crate::html::offset_parent::flat_tree_parent_element;
-use crate::layout::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE, NodeFlag, NodeSlotId};
+use crate::layout::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE, NodeSlotId};
 use crate::layout::row_reads::RowSnapshot;
+use crate::painting::paint_read::PaintRow;
 
 use crate::stage::MainThread;
 
@@ -118,78 +119,42 @@ fn own_used_value_of_element(main_thread: &MainThread<'_>, element: NodeRef) -> 
     )
 }
 
-/// What the used value of `user-select` of a box reads: the rows of the document's layout, and the document's nodes.
-struct BoxReads<'a, 'm> {
-    main_thread: &'a mut MainThread<'m>,
-    document: NodeRef,
-    rows: &'a RowSnapshot,
-}
-
-impl BoxReads<'_, '_> {
-    fn flags(&self, row: NodeSlotId) -> u32 {
-        self.rows.node(row).map_or(0, |node| node.flags)
-    }
-
-    fn parent(&self, row: NodeSlotId) -> Option<NodeSlotId> {
-        self.rows
-            .node(row)
-            .map(|node| node.parent)
+/// The used value of `user-select` of the box of `row`, where `dom_used_value` is that of the DOM node a row stands for,
+/// if any.
+/// https://drafts.csswg.org/css-ui/#propdef-user-select
+pub(crate) fn used_value_of_box<'a, Row: PaintRow<'a>>(
+    row: NodeSlotId,
+    node: impl Fn(NodeSlotId) -> Option<Row>,
+    mut dom_used_value: impl FnMut(NodeSlotId) -> Option<u8>,
+) -> u8 {
+    let parent = |row| {
+        node(row)
+            .map(|node| node.parent())
             .filter(|parent| !parent.is_invalid())
+    };
+    let computed_value = |row| Some(node(row)?.style()?.misc_interaction().user_select);
+    if !std::iter::successors(Some(row), |&row| parent(row)).any(|row| computed_value(row).is_some()) {
+        return user_select::NONE;
     }
 
-    fn has_style(&self, row: NodeSlotId) -> bool {
-        self.flags(row) & NodeFlag::HasStyle as u32 != 0
-    }
-
-    fn has_style_or_parent_with_style(&self, row: NodeSlotId) -> bool {
-        std::iter::successors(Some(row), |&row| self.parent(row)).any(|row| self.has_style(row))
-    }
-
-    /// The computed `user-select` of the row, which carries a style.
-    fn user_select(&self, row: NodeSlotId) -> u8 {
-        self.rows
-            .node(row)
-            .and_then(|node| node.style)
-            .map_or(user_select::AUTO, |style| {
-                // SAFETY: The rows keep the style of each row alive.
-                unsafe { style.view() }.misc_interaction().user_select
-            })
-    }
-
-    /// The used value of `user-select` of the box of the row.
-    /// https://drafts.csswg.org/css-ui/#propdef-user-select
-    fn used_value(&mut self, row: NodeSlotId) -> u8 {
-        if !self.has_style_or_parent_with_style(row) {
-            return user_select::NONE;
-        }
-
-        let generated_for = self.rows.node(row).map_or(0, |node| node.generated_for);
+    for row in std::iter::successors(Some(row), |&row| parent(row)) {
+        let generated_for = node(row).map_or(0, |node| node.generated_for());
         if generated_for == 0
-            && let Some(node) = dom_node_of_row(self.main_thread, self.document, self.rows, row)
+            && let Some(value) = dom_used_value(row)
         {
-            return user_select_used_value(self.main_thread, node);
+            return value;
         }
 
-        let style_source = if self.has_style(row) {
-            Some(row)
-        } else {
-            self.parent(row)
-        };
-        let computed_value = style_source.map_or(user_select::AUTO, |row| self.user_select(row));
-        if computed_value != user_select::AUTO {
-            return computed_value;
+        let value = computed_value(row).or_else(|| computed_value(parent(row)?));
+        if let Some(value) = value.filter(|&value| value != user_select::AUTO) {
+            return value;
         }
 
         if generated_for == GENERATED_FOR_BEFORE || generated_for == GENERATED_FOR_AFTER {
             return user_select::NONE;
         }
-
-        if let Some(parent) = self.parent(row) {
-            return self.used_value(parent);
-        }
-
-        user_select::TEXT
     }
+    user_select::TEXT
 }
 
 /// The used value of `user-select` of the box of the row `id` of `rows`, the layout of `document`, as CSS::UserSelect
@@ -200,10 +165,9 @@ pub(crate) fn box_user_select_used_value(
     rows: &RowSnapshot,
     id: NodeSlotId,
 ) -> u8 {
-    BoxReads {
-        main_thread,
-        document,
-        rows,
-    }
-    .used_value(id)
+    used_value_of_box(
+        id,
+        |row| rows.node(row),
+        |row| dom_node_of_row(main_thread, document, rows, row).map(|node| user_select_used_value(main_thread, node)),
+    )
 }

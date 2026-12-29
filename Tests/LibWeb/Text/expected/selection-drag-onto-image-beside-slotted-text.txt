@@ -1,0 +1,2 @@
+The focus is after the image: true
+Image selected in an editor: true

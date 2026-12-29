@@ -1,0 +1,28 @@
+Slot in containHost
+prefix to two: prefix 
+  from #text 0 to #document-fragment 2
+suffix to one:  suffix
+  from #document-fragment 3 to #text 6
+Slot in noneHost
+prefix to two: prefix 
+  from #text 0 to #document-fragment 2
+suffix to one:  suffix
+  from #document-fragment 3 to #text 6
+Slot in an unselectable part of a component
+page to label: page 
+  for script: page 
+Slot with all
+prefix to one: prefix one two
+suffix to two: one two suffix
+one to two: one two
+two to one: one two
+Shadow host with all
+before to one: before prefix one two
+after to two: one two suffix after
+Closed shadow roots
+DIV, DIV: on the host
+Copied: on the host
+#text, #text: in the shadow tree
+Copied: in the shadow tree
+Slot that is not shown
+Copied: shown

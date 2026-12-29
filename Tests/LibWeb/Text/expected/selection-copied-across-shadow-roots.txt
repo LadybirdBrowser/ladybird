@@ -1,7 +1,7 @@
 named, all children: BA
 named, click on A: A
 manual, all children: BA
-manual, click on A: A
+manual, click on A: BA
 table cells: "B\tA"
 from A to B in an editing host: AB
 first 3 in an editing host that shows bac: ABC

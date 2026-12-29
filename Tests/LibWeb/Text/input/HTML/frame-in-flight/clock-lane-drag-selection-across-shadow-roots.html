@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    div { width: max-content; }
+    #selectable-overlay::before { content: ""; user-select: text; position: absolute; left: 600px; width: 40px; height: 20px; }
+</style>
+<div id="before">text before</div>
+<div id="host"><template shadowrootmode="open"><b id="text">shadow text</b> <i id="none" style="user-select: none">not <u id="none-inside">selectable</u></i> <img id="image" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="> <img id="none-image" style="user-select: none" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="> <slot></slot></template><span id="slotted">slotted text</span></div>
+<div id="none-host" style="user-select: none"><template shadowrootmode="open"><b id="text">not selectable either</b></template></div>
+<div id="commented-host"><template shadowrootmode="open">prefix <slot></slot> suffix</template><!-- comment --><i id="none-after-comment" style="user-select: none">not selectable</i><img id="image-before-comment" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><!-- comment --><span>slotted text</span></div>
+<div id="overlay-host"><template shadowrootmode="open"><div>under an overlay <img id="overlay" style="user-select: none; position: absolute; left: 500px; top: 0" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></div></template></div>
+<div id="after">text after</div>
+<div id="selectable-overlay">under a selectable overlay</div>
+<div><template shadowrootmode="open"><slot name="image"></slot> <slot name="text"></slot></template><span id="reordered-text" slot="text">reordered text</span><img id="reordered-image" slot="image" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="></div>
+<div><template shadowrootmode="open"><slot style="user-select: none"></slot></template><span>first in none slot</span><span id="last-in-none-slot">last in none slot</span></div>
+<div id="contain-host"><template shadowrootmode="open"><b id="text">text before contain</b> <span style="user-select: contain"><slot></slot></span></template><span id="in-contain-slot">text in contain slot</span></div>
+<script>
+    const inHost = id => document.getElementById("host").shadowRoot.getElementById(id);
+    const inNoneHost = id => document.getElementById("none-host").shadowRoot.getElementById(id);
+    const inOverlayHost = id => document.getElementById("overlay-host").shadowRoot.getElementById(id);
+    const targets = {
+        "before": document.getElementById("before"),
+        "shadow text": inHost("text"),
+        "none in shadow tree": inHost("none-inside"),
+        "image in shadow tree": inHost("image"),
+        "none image in shadow tree": inHost("none-image"),
+        "slotted": document.getElementById("slotted"),
+        "shadow text of none host": inNoneHost("text"),
+        "none after comment": document.getElementById("none-after-comment"),
+        "image before comment": document.getElementById("image-before-comment"),
+        "overlay in shadow tree": inOverlayHost("overlay"),
+        "after": document.getElementById("after"),
+        "selectable overlay": document.getElementById("selectable-overlay"),
+    };
+    const place = name => {
+        const rect = targets[name].getBoundingClientRect();
+        if (name === "selectable overlay")
+            return [620, Math.round(rect.top + 10)];
+        return [Math.round(rect.left + rect.width / 2), Math.round(rect.top + rect.height / 2)];
+    };
+
+    asyncTest(async done => {
+        const results = [];
+        const drag = async (from, to) => {
+            getSelection().removeAllRanges();
+            const [x, y] = place(from);
+            internals.mouseDown(x, y);
+            internals.mouseMove(x + 10, y, 0, 1);
+            await twoFramesLanded();
+            let shownBefore;
+            const shown = await whileLaneHovers(frameTime => {
+                shownBefore = internals.presentedSelection();
+                internals.injectHoverPointer(...place(to), frameTime + 16, 0, 1);
+                return internals.presentedSelection();
+            });
+            internals.mouseMove(...place(to), 0, 1);
+            await twoFramesLanded();
+            const painted = internals.paintedSelection();
+            internals.mouseUp(...place(to));
+            await twoFramesLanded();
+            let outcome = shown === painted ? "same" : `DIFFERENT, shown ${JSON.stringify(shown)}`;
+            if (shown !== painted && shown === shownBefore)
+                outcome = "left to the host";
+            results.push(`${from} to ${to}: ${outcome}: ${JSON.stringify(painted)}`);
+        };
+
+        const names = Object.keys(targets);
+        targets["reordered text"] = document.getElementById("reordered-text");
+        targets["reordered image"] = document.getElementById("reordered-image");
+        for (const from of ["before", "shadow text", "after"]) {
+            for (const to of names.filter(name => name !== from))
+                await drag(from, to);
+        }
+        await drag("reordered text", "reordered image");
+        targets["last in none slot"] = document.getElementById("last-in-none-slot");
+        await drag("after", "last in none slot");
+        targets["text before contain"] = document.getElementById("contain-host").shadowRoot.getElementById("text");
+        targets["in contain slot"] = document.getElementById("in-contain-slot");
+        await drag("text before contain", "in contain slot");
+        await drag("in contain slot", "text before contain");
+        results.forEach(result => println(result));
+        done();
+    });
+</script>
