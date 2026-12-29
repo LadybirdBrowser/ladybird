@@ -1021,6 +1021,23 @@ void Extension::retain_documents(ReadonlySpan<Web::HTML::CrossProcessId> documen
     FFI::web_extensions_extension_retain_documents(m_extension, document_ids.data(), documents.size());
 }
 
+static i64 window_id_of(ExtensionWebRequest const& request)
+{
+    auto tab = request.tab_id.has_value() ? ViewImplementation::find_view_by_id(*request.tab_id) : Optional<ViewImplementation&> {};
+    auto window_id = tab.has_value() ? ExtensionTabs::window_id_of(*tab) : Optional<u64> {};
+    return window_id.has_value() ? static_cast<i64>(*window_id) : -1;
+}
+
+bool Extension::has_web_request_recipients(StringView event_name, ExtensionWebRequest const& request) const
+{
+    if (!has_web_request_listeners(event_name))
+        return false;
+    auto url = request.url.serialize().to_byte_string();
+    auto document_url = request.document_url.has_value() ? request.document_url->serialize().to_byte_string() : ByteString {};
+    auto tab_id = request.tab_id.has_value() ? static_cast<i64>(*request.tab_id) : -1;
+    return FFI::web_extensions_extension_has_web_request_recipients(m_extension, bytes_of(event_name), bytes_of(url), bytes_of(request.resource_type), bytes_of(document_url), tab_id, window_id_of(request), request.is_private);
+}
+
 bool Extension::for_each_web_request_recipient(StringView event_name, ExtensionWebRequest const& request, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, bool blocking, String arguments_json)> const& callback)
 {
     // NB: An extension that is unloaded has no listeners.
@@ -1054,8 +1071,6 @@ bool Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
     }
     auto const* request_body_bytes = request.request_body.has_value() && request.request_body->bytes.has_value() ? &*request.request_body->bytes : nullptr;
     auto request_body_error = request.request_body.has_value() ? request.request_body->error.value_or({}) : ByteString {};
-    auto tab = request.tab_id.has_value() ? ViewImplementation::find_view_by_id(*request.tab_id) : Optional<ViewImplementation&> {};
-    auto window_id = tab.has_value() ? ExtensionTabs::window_id_of(*tab) : Optional<u64> {};
     FFI::FfiWebRequest ffi_request {
         .web_request_id = request.id,
         .url = bytes_of(url),
@@ -1075,7 +1090,7 @@ bool Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .challenge_header_count = challenge_headers.size(),
         .from_cache = request.from_cache,
         .tab_id = request.tab_id.has_value() ? static_cast<i64>(*request.tab_id) : -1,
-        .window_id = window_id.has_value() ? static_cast<i64>(*window_id) : -1,
+        .window_id = window_id_of(request),
         .redirect_url = bytes_of(redirect_url),
         .error = bytes_of(request.error),
         .frame_id = static_cast<i64>(request.frame_id),
