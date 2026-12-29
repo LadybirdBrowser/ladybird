@@ -201,6 +201,9 @@ void GeolocationProviderPortal::did_create_session(u64 session_generation, DBusM
     if (auto const* sender = dbus_message_get_sender(&reply))
         m_portal_unique_name = sender;
 
+    if (m_session_is_retry && put_off_retry_that_may_ask_user())
+        return;
+
     // The portal names the request by the sender and the handle token, and its Response can come before the reply to
     // Start, so the name is worked out before Start is called.
     auto request_token = ByteString::formatted("ladybird{}", m_next_token++);
@@ -288,7 +291,7 @@ void GeolocationProviderPortal::did_receive_signal(DBusMessage& message)
         if (m_session_state == SessionState::Starting && m_start_request_handle == path)
             did_respond_to_start(message);
         else if (m_start_requests_being_closed.remove(path))
-            report_system_prompt();
+            did_respond_to_closing_start(message);
         return;
     }
     if (dbus_message_is_signal(&message, session_interface, "Closed")) {
@@ -330,8 +333,23 @@ void GeolocationProviderPortal::restart_session_for_watchers()
 {
     if (m_session_state != SessionState::Closed || m_watchers.is_empty())
         return;
+    if (put_off_retry_that_may_ask_user())
+        return;
+    m_session_is_retry = true;
     if (!connect() || !start_session())
         fail(position_unavailable("The location portal couldn't be reached"sv));
+}
+
+bool GeolocationProviderPortal::put_off_retry_that_may_ask_user()
+{
+    if (m_has_answer_of_user || !may_ask_user_unprompted || may_ask_user_unprompted())
+        return false;
+    close_session();
+    if (m_retry_timer)
+        m_retry_timer->stop();
+    m_retry_delay = m_first_retry_delay;
+    retry_later_for_watchers();
+    return true;
 }
 
 void GeolocationProviderPortal::retry_later_for_watchers()
@@ -347,6 +365,20 @@ void GeolocationProviderPortal::retry_later_for_watchers()
     m_retry_timer->start();
 }
 
+void GeolocationProviderPortal::remember_answer_of_user(u32 response)
+{
+    if (response == response_success || response == response_cancelled_by_user)
+        m_has_answer_of_user = true;
+}
+
+void GeolocationProviderPortal::did_respond_to_closing_start(DBusMessage& message)
+{
+    u32 response = 0;
+    if (dbus_message_get_args(&message, nullptr, DBUS_TYPE_UINT32, &response, DBUS_TYPE_INVALID))
+        remember_answer_of_user(response);
+    report_system_prompt();
+}
+
 void GeolocationProviderPortal::did_respond_to_start(DBusMessage& message)
 {
     u32 response = 0;
@@ -356,8 +388,7 @@ void GeolocationProviderPortal::did_respond_to_start(DBusMessage& message)
     }
 
     m_start_request_handle = {};
-    if (response == response_success || response == response_cancelled_by_user)
-        m_has_answer_of_user = true;
+    remember_answer_of_user(response);
     set_may_be_asking_user(false);
     if (response == response_success) {
         m_session_state = SessionState::Started;
@@ -471,6 +502,7 @@ ErrorOr<Core::GeolocationProvider::RequestId, Core::GeolocationError> Geolocatio
 
     auto request_id = m_next_request_id++;
     m_current_position_requests.set(request_id, adopt_ref(*new PositionRequest(move(on_success), move(on_error))));
+    m_session_is_retry = false;
 
     if (m_session_state == SessionState::Closed) {
         if (!start_session()) {
@@ -505,6 +537,7 @@ ErrorOr<Core::GeolocationProvider::WatchId, Core::GeolocationError> GeolocationP
     auto watch_id = m_next_watch_id++;
     auto watcher = adopt_ref(*new PositionRequest(move(on_success), move(on_error)));
     m_watchers.set(watch_id, watcher);
+    m_session_is_retry = false;
 
     if (m_session_state == SessionState::Closed) {
         if (!connect() || !start_session()) {
