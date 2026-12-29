@@ -335,6 +335,28 @@ fn perform_promise_common(
     }
 }
 
+/// The end of PerformPromiseAll and PerformPromiseAllSettled, once every element has a value.
+fn resolve_with_values(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    result_capability: Gc<PromiseCapability>,
+    values: Gc<PromiseValueList>,
+) -> ThrowCompletionOr<Value> {
+    // 1. Let valuesArray be CreateArrayFromList(values).
+    let values_array = values.create_array(vm, realm);
+
+    // 2. Perform ? Call(resultCapability.[[Resolve]], undefined, « valuesArray »).
+    call_function_object(
+        vm,
+        result_capability.resolve(),
+        Value::UNDEFINED,
+        &[Value::from_object(values_array)],
+    )?;
+
+    // iv. Return resultCapability.[[Promise]].
+    Ok(Value::from_object(result_capability.promise()))
+}
+
 // 27.2.4.1.2 PerformPromiseAll ( iteratorRecord, constructor, resultCapability, promiseResolve ), https://tc39.es/ecma262/#sec-performpromiseall
 fn perform_promise_all(
     vm: &Vm,
@@ -353,21 +375,7 @@ fn perform_promise_all(
         constructor,
         result_capability,
         promise_resolve,
-        |values| {
-            // 1. Let valuesArray be CreateArrayFromList(values).
-            let values_array = values.create_array(vm, realm);
-
-            // 2. Perform ? Call(resultCapability.[[Resolve]], undefined, « valuesArray »).
-            call_function_object(
-                vm,
-                result_capability.resolve(),
-                Value::UNDEFINED,
-                &[Value::from_object(values_array)],
-            )?;
-
-            // iv. Return resultCapability.[[Promise]].
-            Ok(Value::from_object(result_capability.promise()))
-        },
+        |values| resolve_with_values(vm, realm, result_capability, values),
         |values, remaining_elements_count, next_promise, index| {
             invoke_promise_all_then(
                 vm,
@@ -401,18 +409,7 @@ fn perform_promise_all_settled(
         constructor,
         result_capability,
         promise_resolve,
-        |values| {
-            let values_array = values.create_array(vm, realm);
-
-            call_function_object(
-                vm,
-                result_capability.resolve(),
-                Value::UNDEFINED,
-                &[Value::from_object(values_array)],
-            )?;
-
-            Ok(Value::from_object(result_capability.promise()))
-        },
+        |values| resolve_with_values(vm, realm, result_capability, values),
         |values, remaining_elements_count, next_promise, index| {
             // j. Let stepsFulfilled be the algorithm steps defined in Promise.allSettled Resolve Element Functions.
             // k. Let lengthFulfilled be the number of non-optional parameters of the function definition in Promise.allSettled Resolve Element Functions.
