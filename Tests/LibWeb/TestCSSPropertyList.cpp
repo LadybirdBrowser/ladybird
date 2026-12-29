@@ -18,6 +18,7 @@ TEST_CASE(property_list_matches_property_ids)
     for (size_t i = 0; i < property_list.size(); ++i) {
         auto property_id = static_cast<Web::CSS::PropertyID>(first + i);
         EXPECT_EQ(Web::CSS::string_from_property_id(property_id).to_utf16_string().to_utf8(), property_list[i].name);
-        EXPECT_EQ(Web::CSS::is_inherited_property(property_id), property_list[i].is_inherited);
+        auto is_inherited = property_id >= Web::CSS::first_inherited_property_id && property_id <= Web::CSS::last_inherited_property_id;
+        EXPECT_EQ(is_inherited, property_list[i].is_inherited);
     }
 }

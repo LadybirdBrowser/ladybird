@@ -51,7 +51,6 @@ if (NOT WIN32)
         # These call Rust FFI symbols directly, which the lagom-web DLL does not export.
         TestCSSSyntaxParser.cpp
         TestCSSPixelsParity.cpp
-        TestStylePropertyMetadataParity.cpp
         TestStructuredSerializeCorpus.cpp
         TestStructuredSerializeDurability.cpp
         TestStructuredSerializeFormat.cpp

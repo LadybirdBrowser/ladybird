@@ -10,8 +10,11 @@
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/Layout/RenderDocument.h>
+
+#if !defined(AK_OS_WINDOWS)
+#    include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
+#endif
 
 // The first style engine of a process interns the names in the user agent style sheets, which the process keeps.
 static void intern_the_names_of_the_user_agent_style_sheets()
@@ -69,6 +72,8 @@ TEST_CASE(flush_does_not_recycle_atoms_before_the_bridge_can_forget_them)
         EXPECT_EQ(engine.intern_atom(names[index]), atoms[index]);
 }
 
+#if !defined(AK_OS_WINDOWS)
+// NB: Making a keyword value calls Rust functions, which the lagom-web DLL does not export.
 TEST_CASE(inline_custom_declaration_names_survive_without_computed_environments)
 {
     Web::CSS::StyleEngine engine;
@@ -78,7 +83,7 @@ TEST_CASE(inline_custom_declaration_names_survive_without_computed_environments)
     auto atom = engine.intern_atom(name);
     {
         OrderedHashMap<Utf16FlyString, Web::CSS::StyleProperty> custom_properties;
-        custom_properties.set(name, { Web::CSS::Important::No, Web::CSS::PropertyID::Custom, Web::CSS::property_initial_value(Web::CSS::PropertyID::Width) });
+        custom_properties.set(name, { Web::CSS::Important::No, Web::CSS::PropertyID::Custom, Web::CSS::KeywordStyleValue::create(Web::CSS::Keyword::Auto) });
         Web::CSS::RustDeclarationBlock declarations { {}, move(custom_properties) };
         engine.set_element_inline_style_properties(root, declarations.handle());
     }
@@ -93,3 +98,4 @@ TEST_CASE(inline_custom_declaration_names_survive_without_computed_environments)
     engine.intern_atom(Utf16FlyString::from_utf8_without_validation("--replacement-property"sv));
     EXPECT_EQ(engine.intern_atom(name), atom);
 }
+#endif
