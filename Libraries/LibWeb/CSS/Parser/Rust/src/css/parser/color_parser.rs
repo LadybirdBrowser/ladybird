@@ -427,54 +427,19 @@ fn parse_numeric(
     allow_none: bool,
 ) -> Option<ParsedNumeric> {
     stream.discard_whitespace();
-    let value = stream.next_token();
-    if let Some(identifier) = value.ident() {
-        if allow_none && equals_ascii_case_insensitive(identifier, b"none") {
-            let keyword = keyword_from_ascii_case_insensitive(identifier)?;
-            stream.discard_a_token();
-            return Some(ParsedNumeric {
-                value: StyleValueData::Keyword { keyword },
-                kind: NumericKind::Number,
-            });
-        }
-        if let Some(keyword) = keyword_from_ascii_case_insensitive(identifier)
-            && let Some(channel) = keyword_to_channel_keyword(keyword)
-            && allowed_color_channels & (1 << channel) != 0
-        {
-            stream.discard_a_token();
-            return Some(ParsedNumeric {
-                value: StyleValueData::Keyword { keyword },
-                kind: NumericKind::Number,
-            });
-        }
-    }
-    if accepted.contains(&NumericKind::Number)
-        && let Some(value) = super::value_parser::parse_tree_counting_value(context, value, 0)
-    {
-        stream.discard_a_token();
-        return Some(ParsedNumeric {
-            value,
-            kind: NumericKind::Number,
-        });
-    }
-    let parsed = match &value.kind {
+    let token = stream.next_token();
+    let clamp = |value: &f64| value.clamp(f32::MIN as f64, f32::MAX as f64);
+    let (value, kind) = match &token.kind {
         ComponentKind::Token(ParserTokenKind::Number { value, .. }) if accepted.contains(&NumericKind::Number) => {
-            Some(ParsedNumeric {
-                value: StyleValueData::Number {
-                    value: value.clamp(f32::MIN as f64, f32::MAX as f64),
-                },
-                kind: NumericKind::Number,
-            })
+            (StyleValueData::Number { value: clamp(value) }, NumericKind::Number)
         }
         ComponentKind::Token(ParserTokenKind::Percentage { value, .. })
             if accepted.contains(&NumericKind::Percentage) =>
         {
-            Some(ParsedNumeric {
-                value: StyleValueData::Percentage {
-                    value: value.clamp(f32::MIN as f64, f32::MAX as f64),
-                },
-                kind: NumericKind::Percentage,
-            })
+            (
+                StyleValueData::Percentage { value: clamp(value) },
+                NumericKind::Percentage,
+            )
         }
         ComponentKind::Token(ParserTokenKind::Dimension { value, unit, .. })
             if accepted.contains(&NumericKind::Angle) =>
@@ -482,26 +447,42 @@ fn parse_numeric(
             let unit = ["deg", "grad", "rad", "turn"]
                 .iter()
                 .position(|name| equals_ascii_case_insensitive(unit, name.as_bytes()))?;
-            Some(ParsedNumeric {
-                value: StyleValueData::Angle {
-                    value: value.clamp(f32::MIN as f64, f32::MAX as f64),
-                    unit: u8::try_from(unit).ok()?,
-                },
-                kind: NumericKind::Angle,
-            })
+            let value = StyleValueData::Angle {
+                value: clamp(value),
+                unit: u8::try_from(unit).ok()?,
+            };
+            (value, NumericKind::Angle)
         }
-        ComponentKind::Function { .. } => parse_calculated_numeric(
-            context,
-            property,
-            value,
-            allowed_color_channels,
-            accepted,
-            (f32::MIN as f64, f32::MAX as f64),
-        ),
-        _ => None,
-    }?;
+        ComponentKind::Function { .. } => {
+            if accepted.contains(&NumericKind::Number)
+                && let Some(value) = super::value_parser::parse_tree_counting_value(context, token, 0)
+            {
+                (value, NumericKind::Number)
+            } else {
+                let parsed = parse_calculated_numeric(
+                    context,
+                    property,
+                    token,
+                    allowed_color_channels,
+                    accepted,
+                    (f32::MIN as f64, f32::MAX as f64),
+                )?;
+                (parsed.value, parsed.kind)
+            }
+        }
+        _ => {
+            let keyword = keyword_from_ascii_case_insensitive(token.ident()?)?;
+            let is_allowed = (allow_none && keyword == keyword::NONE)
+                || keyword_to_channel_keyword(keyword)
+                    .is_some_and(|channel| allowed_color_channels & (1 << channel) != 0);
+            if !is_allowed {
+                return None;
+            }
+            (StyleValueData::Keyword { keyword }, NumericKind::Number)
+        }
+    };
     stream.discard_a_token();
-    Some(parsed)
+    Some(ParsedNumeric { value, kind })
 }
 
 fn parse_number_percentage_none(
@@ -520,20 +501,37 @@ fn parse_number_percentage_none(
     )
 }
 
-fn parse_hue_none(
+/// Parses a channel of a color in modern syntax, where a hue is an angle or a number.
+#[inline(always)]
+fn parse_channel(
     context: &ParseContext,
     property: u16,
     stream: &mut TokenStream<'_>,
+    channel: u8,
     allowed_color_channels: u64,
+) -> Option<StyleValueData> {
+    let accepted = if channel == channel_keyword::H {
+        &[NumericKind::Angle, NumericKind::Number]
+    } else {
+        &[NumericKind::Number, NumericKind::Percentage]
+    };
+    Some(parse_numeric(context, property, stream, allowed_color_channels, accepted, true)?.value)
+}
+
+/// Parses a comma, and the channel or alpha value of a color in legacy syntax that follows it.
+#[inline(always)]
+fn parse_legacy_channel(
+    context: &ParseContext,
+    property: u16,
+    stream: &mut TokenStream<'_>,
+    accepted: &[NumericKind],
 ) -> Option<ParsedNumeric> {
-    parse_numeric(
-        context,
-        property,
-        stream,
-        allowed_color_channels,
-        &[NumericKind::Angle, NumericKind::Number],
-        true,
-    )
+    stream.discard_whitespace();
+    if !stream.next_token().is_comma() {
+        return None;
+    }
+    stream.discard_a_token();
+    parse_numeric(context, property, stream, 0, accepted, false)
 }
 
 fn parse_alpha(
@@ -577,6 +575,7 @@ fn parse_rgb_or_hsl(
     name: &[u16],
     values: &[ComponentValue],
 ) -> Option<StyleValueData> {
+    use channel_keyword::{B, G, H, L, R, S};
     let is_rgb = equals_ascii_case_insensitive(name, b"rgb") || equals_ascii_case_insensitive(name, b"rgba");
     let is_hsl = equals_ascii_case_insensitive(name, b"hsl") || equals_ascii_case_insensitive(name, b"hsla");
     if !is_rgb && !is_hsl {
@@ -584,105 +583,76 @@ fn parse_rgb_or_hsl(
     }
     let mut stream = TokenStream::new(values);
     let origin_color = parse_relative_origin(context, property, &mut stream, false).ok()?;
-    let channels = if is_rgb {
-        [channel_keyword::R, channel_keyword::G, channel_keyword::B]
+    let (color_type, channels) = if is_rgb {
+        (color_conversion::RGB, [R, G, B])
     } else {
-        [channel_keyword::H, channel_keyword::S, channel_keyword::L]
+        (color_conversion::HSL, [H, S, L])
     };
-    let allowed = origin_color.as_ref().map_or(0, |_| allowed_channels(&channels));
-    let first = if is_rgb {
-        parse_number_percentage_none(context, property, &mut stream, allowed)?
+    // NB: Only the legacy syntax has commas, and it has no origin color.
+    if origin_color.is_some() || !values.iter().any(ComponentValue::is_comma) {
+        return parse_modern_color(context, property, &mut stream, color_type, channels, origin_color);
+    }
+
+    let number_or_percentage: &[_] = &[NumericKind::Number, NumericKind::Percentage];
+    let (accepted_first, accepted): (&[_], &[_]) = if is_rgb {
+        (number_or_percentage, number_or_percentage)
     } else {
-        parse_hue_none(context, property, &mut stream, allowed)?
+        (&[NumericKind::Angle, NumericKind::Number], &[NumericKind::Percentage])
     };
+    let first = parse_numeric(context, property, &mut stream, 0, accepted_first, false)?;
+    let second = parse_legacy_channel(context, property, &mut stream, accepted)?;
+    let third = parse_legacy_channel(context, property, &mut stream, accepted)?;
+    if is_rgb && (first.kind != second.kind || first.kind != third.kind) {
+        return None;
+    }
     stream.discard_whitespace();
-    let legacy = origin_color.is_none() && stream.next_token().is_comma();
-    let (second, third, alpha) = if legacy {
-        if matches!(first.value, StyleValueData::Keyword { .. }) {
-            return None;
-        }
-        stream.discard_a_token();
-        let second = parse_numeric(
-            context,
-            property,
-            &mut stream,
-            0,
-            if is_rgb {
-                &[NumericKind::Number, NumericKind::Percentage]
-            } else {
-                &[NumericKind::Percentage]
-            },
-            false,
-        )?;
-        stream.discard_whitespace();
-        if !stream.next_token().is_comma() {
-            return None;
-        }
-        stream.discard_a_token();
-        let third = parse_numeric(
-            context,
-            property,
-            &mut stream,
-            0,
-            if is_rgb {
-                &[NumericKind::Number, NumericKind::Percentage]
-            } else {
-                &[NumericKind::Percentage]
-            },
-            false,
-        )?;
-        if is_rgb && (first.kind != second.kind || first.kind != third.kind) {
-            return None;
-        }
-        stream.discard_whitespace();
-        let alpha = if stream.has_next_token() {
-            if !stream.next_token().is_comma() {
-                return None;
-            }
-            stream.discard_a_token();
-            Some(
-                parse_numeric(
-                    context,
-                    property,
-                    &mut stream,
-                    0,
-                    &[NumericKind::Number, NumericKind::Percentage],
-                    false,
-                )?
-                .value,
-            )
-        } else {
-            None
-        };
-        (second.value, third.value, alpha)
+    let alpha = if stream.has_next_token() {
+        Some(parse_legacy_channel(context, property, &mut stream, number_or_percentage)?.value)
     } else {
-        let second = parse_number_percentage_none(context, property, &mut stream, allowed)?.value;
-        let third = parse_number_percentage_none(context, property, &mut stream, allowed)?.value;
-        stream.discard_whitespace();
-        let alpha = if stream.has_next_token() {
-            Some(parse_alpha(context, property, &mut stream, allowed)?)
-        } else {
-            None
-        };
-        (second, third, alpha)
+        None
     };
     stream.discard_whitespace();
     if stream.has_next_token() {
         return None;
     }
     Some(make_color_function(
-        if is_rgb {
-            color_conversion::RGB
-        } else {
-            color_conversion::HSL
-        },
-        [first.value, second, third],
+        color_type,
+        [first.value, second.value, third.value],
         alpha,
-        if legacy {
-            COLOR_SYNTAX_LEGACY
-        } else {
-            COLOR_SYNTAX_MODERN
-        },
+        COLOR_SYNTAX_LEGACY,
+        None,
+        None,
+    ))
+}
+
+/// Parses the channels and the alpha value of a color in modern syntax, up to the end.
+fn parse_modern_color(
+    context: &ParseContext,
+    property: u16,
+    stream: &mut TokenStream<'_>,
+    color_type: u8,
+    channels: [u8; 3],
+    origin_color: Option<StyleValueData>,
+) -> Option<StyleValueData> {
+    let allowed = origin_color.as_ref().map_or(0, |_| allowed_channels(&channels));
+    let channel_0 = parse_channel(context, property, stream, channels[0], allowed)?;
+    let channel_1 = parse_channel(context, property, stream, channels[1], allowed)?;
+    let channel_2 = parse_channel(context, property, stream, channels[2], allowed)?;
+    stream.discard_whitespace();
+    let alpha = if stream.has_next_token() {
+        Some(parse_alpha(context, property, stream, allowed)?)
+    } else {
+        None
+    };
+    stream.discard_whitespace();
+    if stream.has_next_token() {
+        return None;
+    }
+    Some(make_color_function(
+        color_type,
+        [channel_0, channel_1, channel_2],
+        alpha,
+        COLOR_SYNTAX_MODERN,
         None,
         origin_color,
     ))
@@ -695,71 +665,23 @@ fn parse_modern_function(
     values: &[ComponentValue],
     allow_quirky_color: bool,
 ) -> Option<StyleValueData> {
-    let (color_type, hue_channel, channels) = if equals_ascii_case_insensitive(name, b"hwb") {
-        (
-            color_conversion::HWB,
-            true,
-            [channel_keyword::H, channel_keyword::W, channel_keyword::B],
-        )
+    use channel_keyword::{A, B, C, H, L, W};
+    let (color_type, channels) = if equals_ascii_case_insensitive(name, b"hwb") {
+        (color_conversion::HWB, [H, W, B])
     } else if equals_ascii_case_insensitive(name, b"lab") {
-        (
-            color_conversion::LAB,
-            false,
-            [channel_keyword::L, channel_keyword::A, channel_keyword::B],
-        )
+        (color_conversion::LAB, [L, A, B])
     } else if equals_ascii_case_insensitive(name, b"oklab") {
-        (
-            color_conversion::OKLAB,
-            false,
-            [channel_keyword::L, channel_keyword::A, channel_keyword::B],
-        )
+        (color_conversion::OKLAB, [L, A, B])
     } else if equals_ascii_case_insensitive(name, b"lch") {
-        (
-            color_conversion::LCH,
-            true,
-            [channel_keyword::L, channel_keyword::C, channel_keyword::H],
-        )
+        (color_conversion::LCH, [L, C, H])
     } else if equals_ascii_case_insensitive(name, b"oklch") {
-        (
-            color_conversion::OKLCH,
-            true,
-            [channel_keyword::L, channel_keyword::C, channel_keyword::H],
-        )
+        (color_conversion::OKLCH, [L, C, H])
     } else {
         return None;
     };
     let mut stream = TokenStream::new(values);
     let origin_color = parse_relative_origin(context, property, &mut stream, allow_quirky_color).ok()?;
-    let allowed = origin_color.as_ref().map_or(0, |_| allowed_channels(&channels));
-    let first = if hue_channel && color_type == color_conversion::HWB {
-        parse_hue_none(context, property, &mut stream, allowed)?.value
-    } else {
-        parse_number_percentage_none(context, property, &mut stream, allowed)?.value
-    };
-    let second = parse_number_percentage_none(context, property, &mut stream, allowed)?.value;
-    let third = if hue_channel && color_type != color_conversion::HWB {
-        parse_hue_none(context, property, &mut stream, allowed)?.value
-    } else {
-        parse_number_percentage_none(context, property, &mut stream, allowed)?.value
-    };
-    stream.discard_whitespace();
-    let alpha = if stream.has_next_token() {
-        Some(parse_alpha(context, property, &mut stream, allowed)?)
-    } else {
-        None
-    };
-    stream.discard_whitespace();
-    if stream.has_next_token() {
-        return None;
-    }
-    Some(make_color_function(
-        color_type,
-        [first, second, third],
-        alpha,
-        COLOR_SYNTAX_MODERN,
-        None,
-        origin_color,
-    ))
+    parse_modern_color(context, property, &mut stream, color_type, channels, origin_color)
 }
 
 fn color_function_type(name: &[u16]) -> Option<(u8, [u8; 3])> {
@@ -795,28 +717,7 @@ fn parse_color_function(context: &ParseContext, property: u16, values: &[Compone
     let space_name = stream.next_token().ident()?;
     let (color_type, channels) = color_function_type(space_name)?;
     stream.discard_a_token();
-    let allowed = origin_color.as_ref().map_or(0, |_| allowed_channels(&channels));
-    let channel_0 = parse_number_percentage_none(context, property, &mut stream, allowed)?.value;
-    let channel_1 = parse_number_percentage_none(context, property, &mut stream, allowed)?.value;
-    let channel_2 = parse_number_percentage_none(context, property, &mut stream, allowed)?.value;
-    stream.discard_whitespace();
-    let alpha = if stream.has_next_token() {
-        Some(parse_alpha(context, property, &mut stream, allowed)?)
-    } else {
-        None
-    };
-    stream.discard_whitespace();
-    if stream.has_next_token() {
-        return None;
-    }
-    Some(make_color_function(
-        color_type,
-        [channel_0, channel_1, channel_2],
-        alpha,
-        COLOR_SYNTAX_MODERN,
-        None,
-        origin_color,
-    ))
+    parse_modern_color(context, property, &mut stream, color_type, channels, origin_color)
 }
 
 // https://drafts.csswg.org/css-color-5/#relative-alpha
