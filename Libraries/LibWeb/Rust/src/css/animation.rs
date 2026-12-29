@@ -31,9 +31,9 @@ use crate::css::style::effect_descriptions::PublishedEffect;
 pub(crate) use crate::css::style_compute::FontMetricReads;
 use crate::css::style_value::{
     BasicShapeData, ColorBase, CssString, CssStringList, FILTER_KIND_BLUR, FILTER_KIND_COLOR, FILTER_KIND_DROP_SHADOW,
-    FILTER_KIND_HUE_ROTATE, GridTrackEntryKind, OwnedBasicShapeData, RetainedGridTrackEntry,
-    RetainedGridTrackEntryList, RetainedNumericRangeList, RetainedShapePoint, RetainedShapePointList,
-    RetainedStyleValueData, RetainedStyleValueDataList, StyleValueData,
+    FILTER_KIND_HUE_ROTATE, GridTrackEntryKind, RetainedGridTrackEntry, RetainedGridTrackEntryList,
+    RetainedNumericRangeList, RetainedShapePoint, RetainedShapePointList, RetainedStyleValueData,
+    RetainedStyleValueDataList, StyleValueData,
 };
 use crate::css::value_codes::*;
 
@@ -2708,7 +2708,7 @@ fn interpolate_basic_shape(
         BASIC_SHAPE_INSET => {
             // If both shapes are of type inset(), interpolate between each value in the shape functions.
             Some(StyleValueData::BasicShape {
-                shape: OwnedBasicShapeData::new(BasicShapeData {
+                shape: StyleValueBox::new(BasicShapeData {
                     kind: *from_kind,
                     v0: interpolate_basic_shape_component(property_id, from_v0, to_v0, delta),
                     v1: interpolate_basic_shape_component(property_id, from_v1, to_v1, delta),
@@ -2749,7 +2749,7 @@ fn interpolate_basic_shape(
                 }
             };
             Some(StyleValueData::BasicShape {
-                shape: OwnedBasicShapeData::new(BasicShapeData {
+                shape: StyleValueBox::new(BasicShapeData {
                     kind: *from_kind,
                     v0: radius,
                     v1: position,
@@ -2793,7 +2793,7 @@ fn interpolate_basic_shape(
                 ))
             };
             Some(StyleValueData::BasicShape {
-                shape: OwnedBasicShapeData::new(BasicShapeData {
+                shape: StyleValueBox::new(BasicShapeData {
                     kind: *from_kind,
                     v0: radius,
                     v1: empty(),
@@ -2822,7 +2822,7 @@ fn interpolate_basic_shape(
                 .unwrap_or(from_path)
                 .interpolate(to_absolute.as_ref().unwrap_or(to_path), delta as f32)?;
             Some(StyleValueData::BasicShape {
-                shape: OwnedBasicShapeData::new(BasicShapeData {
+                shape: StyleValueBox::new(BasicShapeData {
                     kind: *from_kind,
                     v0: empty(),
                     v1: empty(),
@@ -2910,7 +2910,7 @@ fn interpolate_shape_commands(
         ));
     }
     Some(StyleValueData::BasicShape {
-        shape: OwnedBasicShapeData::new(BasicShapeData {
+        shape: StyleValueBox::new(BasicShapeData {
             kind: BASIC_SHAPE_SHAPE,
             v0: empty(),
             v1: empty(),
@@ -3025,7 +3025,7 @@ fn composite_basic_shape(
     let empty = empty_retained_style_value;
     match *underlying_kind {
         BASIC_SHAPE_INSET => Some(StyleValueData::BasicShape {
-            shape: OwnedBasicShapeData::new(BasicShapeData {
+            shape: StyleValueBox::new(BasicShapeData {
                 kind: *underlying_kind,
                 v0: composite_retained_value(underlying_v0, animated_v0, operation)?,
                 v1: composite_retained_value(underlying_v1, animated_v1, operation)?,
@@ -3060,7 +3060,7 @@ fn composite_basic_shape(
                 }
             };
             Some(StyleValueData::BasicShape {
-                shape: OwnedBasicShapeData::new(BasicShapeData {
+                shape: StyleValueBox::new(BasicShapeData {
                     kind: *underlying_kind,
                     v0: composite_retained_value(underlying_v0, animated_v0, operation)?,
                     v1: position,
@@ -3103,7 +3103,7 @@ fn composite_basic_shape(
                 )?)
             };
             Some(StyleValueData::BasicShape {
-                shape: OwnedBasicShapeData::new(BasicShapeData {
+                shape: StyleValueBox::new(BasicShapeData {
                     kind: *underlying_kind,
                     v0: radius,
                     v1: empty(),

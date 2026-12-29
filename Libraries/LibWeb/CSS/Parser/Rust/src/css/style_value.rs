@@ -1878,51 +1878,6 @@ impl<T> Drop for StyleValueBox<T> {
     }
 }
 
-/// A Rust-owned shape allocation with an explicit pointer layout for C++ bindings.
-#[repr(C)]
-pub struct OwnedBasicShapeData {
-    pointer: *mut BasicShapeData,
-}
-
-// SAFETY: This handle owns its box and exposes only immutable access to its fields.
-unsafe impl Send for OwnedBasicShapeData where BasicShapeData: Send {}
-unsafe impl Sync for OwnedBasicShapeData where BasicShapeData: Sync {}
-
-impl OwnedBasicShapeData {
-    pub fn new(shape: BasicShapeData) -> Self {
-        Self {
-            pointer: Box::into_raw(Box::new(shape)),
-        }
-    }
-}
-
-impl AsRef<BasicShapeData> for OwnedBasicShapeData {
-    #[inline]
-    fn as_ref(&self) -> &BasicShapeData {
-        // SAFETY: Every handle owns a live box for the duration of this borrow.
-        unsafe { &*self.pointer }
-    }
-}
-
-impl Clone for OwnedBasicShapeData {
-    fn clone(&self) -> Self {
-        Self::new(self.as_ref().clone())
-    }
-}
-
-impl PartialEq for OwnedBasicShapeData {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_ref() == other.as_ref()
-    }
-}
-
-impl Drop for OwnedBasicShapeData {
-    fn drop(&mut self) {
-        // SAFETY: The handle owns exactly one box and transfers it back on drop.
-        drop(unsafe { Box::from_raw(self.pointer) });
-    }
-}
-
 /// The `function` of `StyleValueData::Counter`.
 pub const COUNTER_FUNCTION_COUNTER: u8 = 0;
 pub(crate) const COUNTER_FUNCTION_COUNTERS: u8 = 1;
@@ -1959,7 +1914,7 @@ pub enum StyleValueData {
     /// A basic shape. Kinds: inset (0), xywh (1) and rect (2) use five retained value slots;
     /// circle (3) and ellipse (4) use two; polygon (5) uses the fill rule and points; path (6)
     /// uses the fill rule and the retained serialized path data string.
-    BasicShape { shape: OwnedBasicShapeData },
+    BasicShape { shape: StyleValueBox<BasicShapeData> },
     /// A calc() or other math function: the retained calculation node tree root, its resolved
     /// numeric type, and the parse-time calculation context.
     Calculated(StyleValueBox<CalculatedPayload>),
@@ -3197,7 +3152,7 @@ impl StyleValueData {
             Self::Content(content) => values(&[&content.content, &content.alt_text]),
             Self::RadialSize(size) => values(&[&size.value_0, &size.value_1]),
             Self::BasicShape { shape } => {
-                let shape = shape.as_ref();
+                let shape = &**shape;
                 values(&[&shape.v0, &shape.v1, &shape.v2, &shape.v3, &shape.v4]);
                 for point in shape.points.as_slice() {
                     values(&point.values());
@@ -3359,7 +3314,7 @@ const _: () = assert!(size_of::<StyleValueData>() <= 16);
 impl StyleValueData {
     pub fn basic_shape(&self) -> Option<&BasicShapeData> {
         match self {
-            Self::BasicShape { shape } => Some(shape.as_ref()),
+            Self::BasicShape { shape } => Some(&**shape),
             _ => None,
         }
     }
@@ -3421,7 +3376,6 @@ impl StyleValueData {
             }
             Self::Percentage { value } => write_f64(hasher, *value),
             Self::BasicShape { shape } => {
-                let shape = shape.as_ref();
                 hasher.write_u8(shape.kind);
                 shape.v0.hash(hasher);
                 shape.v1.hash(hasher);

@@ -236,7 +236,7 @@ use crate::css::media_features::FfiViewportSize;
 use crate::css::serialize::color_function_has_missing_component;
 use crate::css::style_compute::{FfiLengthResolutionContext, absolutize_length, keyword_is_color};
 use crate::css::style_value::{
-    BasicShapeData, ColorBase, CssString, OwnedBasicShapeData, RetainedGridTrackEntryList, RetainedStyleValueData,
+    BasicShapeData, ColorBase, CssString, RetainedGridTrackEntryList, RetainedStyleValueData,
     RetainedStyleValueDataList, StyleValueData, is_none_keyword, value_depends_on_current_color,
 };
 use crate::css::value_codes::*;
@@ -1207,7 +1207,7 @@ fn absolutize_basic_shape(
                 return Some(Absolutized::Unchanged);
             }
             Some(Absolutized::Changed(retain_new(StyleValueData::BasicShape {
-                shape: OwnedBasicShapeData::new(BasicShapeData {
+                shape: StyleValueBox::new(BasicShapeData {
                     kind: 0,
                     v0: top,
                     v1: right,
@@ -1254,7 +1254,7 @@ fn absolutize_basic_shape(
             let border_radius = resolve(v4, &mut radius_changed)?;
             let _ = changed;
             Some(Absolutized::Changed(retain_new(StyleValueData::BasicShape {
-                shape: OwnedBasicShapeData::new(BasicShapeData {
+                shape: StyleValueBox::new(BasicShapeData {
                     kind: 0,
                     v0: top,
                     v1: right,
@@ -1276,7 +1276,7 @@ fn absolutize_basic_shape(
                 return Some(Absolutized::Unchanged);
             }
             Some(Absolutized::Changed(retain_new(StyleValueData::BasicShape {
-                shape: OwnedBasicShapeData::new(BasicShapeData {
+                shape: StyleValueBox::new(BasicShapeData {
                     kind: *kind,
                     v0: radius,
                     v1: position,
@@ -1341,7 +1341,7 @@ fn absolutize_basic_shape(
                 return Some(Absolutized::Unchanged);
             }
             Some(Absolutized::Changed(retain_new(StyleValueData::BasicShape {
-                shape: OwnedBasicShapeData::new(BasicShapeData {
+                shape: StyleValueBox::new(BasicShapeData {
                     kind: *kind,
                     v0: radius,
                     v1: v1.clone_retained(),

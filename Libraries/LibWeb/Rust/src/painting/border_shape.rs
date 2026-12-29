@@ -237,7 +237,7 @@ impl BorderShape {
         };
         for item in items {
             match item {
-                StyleValueData::BasicShape { shape } => shapes.push((shape.as_ref(), None)),
+                StyleValueData::BasicShape { shape } => shapes.push((&**shape, None)),
                 StyleValueData::Keyword { keyword } => shapes.last_mut()?.1 = Some(*keyword),
                 _ => return None,
             }
