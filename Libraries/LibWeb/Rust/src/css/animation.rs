@@ -7086,10 +7086,8 @@ fn interpolate_shadow(
     })))
 }
 
-fn shadow_list_entries(value: &StyleValueData) -> Option<(Vec<RetainedStyleValueData>, u8, bool)> {
-    // https://drafts.csswg.org/web-animations-1/#animating-shadow-lists
-    // Each shadow in the list (treating none as a 0-length list) is interpolated component-wise as with by computed
-    // value behavior.
+/// The entries, the separator and whether it is collapsible of a list, where none is a list without entries.
+fn none_or_list_entries(value: &StyleValueData) -> Option<(Vec<RetainedStyleValueData>, u8, bool)> {
     match value {
         StyleValueData::Keyword { keyword } if *keyword == crate::css::style_compute::none_keyword() => {
             Some((Vec::new(), 0, false))
@@ -7205,7 +7203,7 @@ fn composite_shadow_list(
     let (
         Some((mut underlying_shadows, underlying_separator, underlying_collapsible)),
         Some((mut animated_shadows, animated_separator, animated_collapsible)),
-    ) = (shadow_list_entries(underlying), shadow_list_entries(animated))
+    ) = (none_or_list_entries(underlying), none_or_list_entries(animated))
     else {
         return None;
     };
@@ -7261,8 +7259,12 @@ fn interpolate_shadow_list(
     // Animation type: by computed value, treating none as a zero-item list and appending blank shadows
     //                 (transparent 0 0 0 0) with a corresponding inset keyword as needed to match the longer list if
     //                 the shorter list is otherwise compatible with the longer one
-    let (mut from_shadows, from_separator, from_collapsible) = shadow_list_entries(from)?;
-    let (mut to_shadows, to_separator, to_collapsible) = shadow_list_entries(to)?;
+
+    // https://drafts.csswg.org/web-animations-1/#animating-shadow-lists
+    // Each shadow in the list (treating none as a 0-length list) is interpolated component-wise as with by computed
+    // value behavior.
+    let (mut from_shadows, from_separator, from_collapsible) = none_or_list_entries(from)?;
+    let (mut to_shadows, to_separator, to_collapsible) = none_or_list_entries(to)?;
     let from_was_empty = from_shadows.is_empty();
 
     if !pad_shadow_lists(&mut from_shadows, &mut to_shadows) {
@@ -7587,29 +7589,8 @@ fn composite_filter_list(
     if matches!(operation, FfiCompositeOperation::Replace) {
         return None;
     }
-    let list = |value: &StyleValueData| -> Option<(Vec<RetainedStyleValueData>, u8, bool)> {
-        match value {
-            StyleValueData::Keyword { keyword } if *keyword == crate::css::style_compute::none_keyword() => {
-                Some((Vec::new(), 0, false))
-            }
-            StyleValueData::ValueList {
-                values,
-                separator,
-                collapsible,
-            } => Some((
-                values
-                    .as_slice()
-                    .iter()
-                    .map(RetainedStyleValueData::clone_retained)
-                    .collect(),
-                *separator,
-                *collapsible,
-            )),
-            _ => None,
-        }
-    };
-    let (mut underlying_filters, underlying_separator, underlying_collapsible) = list(underlying)?;
-    let (mut animated_filters, animated_separator, animated_collapsible) = list(animated)?;
+    let (mut underlying_filters, underlying_separator, underlying_collapsible) = none_or_list_entries(underlying)?;
+    let (mut animated_filters, animated_separator, animated_collapsible) = none_or_list_entries(animated)?;
     let underlying_was_empty = underlying_filters.is_empty();
 
     // https://drafts.fxtf.org/filter-effects/#addition
@@ -7688,35 +7669,15 @@ fn interpolate_filter_list(
     to: &StyleValueData,
     delta: f64,
 ) -> Option<RetainedStyleValueData> {
-    let list = |value: &StyleValueData| -> Option<(Vec<RetainedStyleValueData>, u8, bool)> {
-        match value {
-            StyleValueData::Keyword { keyword } if *keyword == crate::css::style_compute::none_keyword() => {
-                Some((Vec::new(), 0, false))
-            }
-            StyleValueData::ValueList {
-                values,
-                separator,
-                collapsible,
-            } if values
-                .as_slice()
+    let filters = |value| {
+        none_or_list_entries(value).filter(|(filters, ..)| {
+            filters
                 .iter()
-                .all(|value| matches!(value.data(), StyleValueData::Filter { .. })) =>
-            {
-                Some((
-                    values
-                        .as_slice()
-                        .iter()
-                        .map(RetainedStyleValueData::clone_retained)
-                        .collect(),
-                    *separator,
-                    *collapsible,
-                ))
-            }
-            _ => None,
-        }
+                .all(|filter| matches!(filter.data(), StyleValueData::Filter { .. }))
+        })
     };
-    let (mut from_filters, from_separator, from_collapsible) = list(from)?;
-    let (mut to_filters, to_separator, to_collapsible) = list(to)?;
+    let (mut from_filters, from_separator, from_collapsible) = filters(from)?;
+    let (mut to_filters, to_separator, to_collapsible) = filters(to)?;
     if from_filters.is_empty() && to_filters.is_empty() {
         return None;
     }
