@@ -64,9 +64,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         for input in 0..2 {
             let value = self.input(node, input);
-            self.branch_on_tag(Condition::Equal, value, value::OBJECT_TAG, scratch, target);
+            self.masm.extract_high16_for_compare(scratch, value);
+            self.masm
+                .branch_extracted_high16(Condition::Equal, scratch, value::OBJECT_TAG, target);
             self.branch_on_nullish(Condition::Equal, value, target);
-            self.branch_on_tag(Condition::Equal, value, value::SYMBOL_TAG, scratch, target);
+            self.masm
+                .branch_extracted_high16(Condition::Equal, scratch, value::SYMBOL_TAG, target);
             self.branch_on_tag(Condition::Equal, value, value::BOOLEAN_TAG, scratch, target);
         }
     }

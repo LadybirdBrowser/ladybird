@@ -63,9 +63,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             value::CANONICAL_NAN as i64,
             low_bits,
         );
+        self.masm.extract_high16_for_compare(scratch, value);
         if self.htmldda_objects_may_exist() {
             let not_object = self.masm.new_label();
-            self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, not_object);
+            self.masm
+                .branch_extracted_high16(Condition::NotEqual, scratch, value::OBJECT_TAG, not_object);
             self.emit_unbox_cell(scratch, value);
             self.branch_on_object_flags(
                 Condition::Zero,
@@ -76,9 +78,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.jump(if_false);
             self.masm.bind(not_object);
         } else {
-            self.branch_on_tag(Condition::Equal, value, value::OBJECT_TAG, scratch, if_true);
+            self.masm
+                .branch_extracted_high16(Condition::Equal, scratch, value::OBJECT_TAG, if_true);
         }
-        self.branch_on_tag(Condition::NotEqual, value, value::STRING_TAG, scratch, not_string);
+        self.masm
+            .branch_extracted_high16(Condition::NotEqual, scratch, value::STRING_TAG, not_string);
         self.emit_unbox_cell(scratch, value);
         self.masm.load32(
             scratch,

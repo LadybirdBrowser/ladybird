@@ -979,13 +979,16 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         });
     }
 
-    fn branch_high16(&mut self, condition: Condition, value: Gpr, imm: u16, temp: Gpr, target: Label) {
+    fn extract_high16_for_compare(&mut self, dst: Gpr, value: Gpr) {
+        // Only the low word matters, so a rotate saves the copy before a shift.
+        self.assembler.rorx(W64, dst, value, 48);
+    }
+
+    fn branch_extracted_high16(&mut self, condition: Condition, extracted: Gpr, imm: u16, target: Label) {
         assert!(matches!(condition, Condition::Equal | Condition::NotEqual));
-        // NB: Comparing the low word takes no care of what is above it. An immediate of a word would be slow to decode.
         let imm = i8::try_from(imm.cast_signed()).expect("the immediate fits in a byte");
-        self.assembler.rorx(W64, temp, value, 48);
         self.branch_group(|m| {
-            m.assembler.cmp16_ri8(temp, imm);
+            m.assembler.cmp16_ri8(extracted, imm);
             m.assembler.jcc(condition_code(condition), target);
         });
     }

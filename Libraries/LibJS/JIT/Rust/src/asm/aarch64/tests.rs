@@ -909,6 +909,13 @@ mod macro_assembler {
         assert_encodings!(MacroAssembler, disassembler::aarch64, {
             "cbz w0, 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch32_imm(Condition::Equal, X0, 0, l));
             "mov w17, #0xfffa; cmp x17, x0, lsr #0x30; b.ne 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_high16(Condition::NotEqual, X0, 0xfffa, X0, l));
+            "asr x1, x0, #0x30; cmn w1, #0x7; b.eq 0x0; cmn w1, #0x6; b.ne 0x0" => |m| {
+                backward!(m, |m: &mut MacroAssembler, l| {
+                    m.extract_high16_for_compare(X1, X0);
+                    m.branch_extracted_high16(Condition::Equal, X1, 0xfff9, l);
+                    m.branch_extracted_high16(Condition::NotEqual, X1, 0xfffa, l);
+                })
+            };
             "mov w17, #0x7ffa0000; cmp x17, x0, lsr #0x20; b.eq 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_high32(Condition::Equal, X0, 0x7ffa_0000, X0, l));
             "cmn x0, #0x1; b.lt 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch64_imm(Condition::LessThan, X0, -1, l));
             "eor x17, x0, #0x10000000000; cbz x17, 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch64_imm(Condition::Equal, X0, 1 << 40, l));
