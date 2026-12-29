@@ -776,30 +776,30 @@ address field → page.
 
 ### Shortcuts
 
-| Action | macOS | Windows and Linux |
-|---|---|---|
-| New tab | ⌘T | Ctrl+T |
-| Close tab | ⌘W | Ctrl+W, Ctrl+F4 |
-| Close window | ⇧⌘W | Ctrl+Shift+W |
-| Reopen closed tab | ⇧⌘T | Ctrl+Shift+T |
-| New window | ⌘N | Ctrl+N |
-| New private window | ⇧⌘N | Ctrl+Shift+N |
-| Next / previous tab | ⌃Tab, ⌥⌘→ / ⌃⇧Tab, ⌥⌘← | Ctrl+Tab / Ctrl+Shift+Tab |
-| Go to tab 1–8 / last tab | ⌘1–8 / ⌘9 | Ctrl+1–8 / Ctrl+9, and Alt+1–8 / Alt+9 on Linux |
-| Search all tabs | ⇧⌘A | Ctrl+Shift+A |
-| Focus address field | ⌘L | Ctrl+L, Alt+D |
-| Back / forward | ⌘[ / ⌘] | Alt+← / Alt+→ |
-| Reload / hard reload | ⌘R / ⇧⌘R | Ctrl+R, F5 / Ctrl+Shift+R |
-| Find / next match | ⌘F / ⌘G | Ctrl+F / F3 |
-| Zoom in / out / reset | ⌘+ / ⌘− / ⌘0 | Ctrl++ / Ctrl+− / Ctrl+0 |
-| Bookmark page | ⌘D | Ctrl+D |
-| Bookmarks | ⌥⌘B | Ctrl+Shift+O |
-| Show bookmarks bar | ⇧⌘B | Ctrl+Shift+B |
-| History | ⌘Y | Ctrl+H |
-| Downloads | ⌥⌘L | Ctrl+J |
-| Show or hide sidebar | ⌥⌘S | Ctrl+Shift+S |
-| Settings | ⌘, | Ctrl+, |
-| Move between chrome and page | F6 | F6 |
+| Action | macOS | Windows | Linux |
+|---|---|---|---|
+| New tab | ⌘T | Ctrl+T | Ctrl+T |
+| Close tab | ⌘W | Ctrl+W, Ctrl+F4 | Ctrl+W, Ctrl+F4 |
+| Close window | ⇧⌘W | Ctrl+Shift+W | Ctrl+Shift+W |
+| Reopen closed tab | ⇧⌘T | Ctrl+Shift+T | Ctrl+Shift+T |
+| New window | ⌘N | Ctrl+N | Ctrl+N |
+| New private window | ⇧⌘N | Ctrl+Shift+N | Ctrl+Shift+N |
+| Next / previous tab | ⌃Tab, ⌥⌘→ / ⌃⇧Tab, ⌥⌘← | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| Go to tab 1–8 / last tab | ⌘1–8 / ⌘9 | Ctrl+1–8 / Ctrl+9 | Ctrl+1–8 / Ctrl+9, Alt+1–8 / Alt+9 |
+| Search all tabs | ⇧⌘A | Ctrl+Shift+A | Ctrl+Shift+A |
+| Focus address field | ⌘L | Ctrl+L, Alt+D | Ctrl+L, Alt+D |
+| Back / forward | ⌘[ / ⌘] | Alt+← / Alt+→ | Alt+← / Alt+→ |
+| Reload / hard reload | ⌘R / ⇧⌘R | Ctrl+R, F5 / Ctrl+Shift+R | Ctrl+R, F5 / Ctrl+Shift+R |
+| Find / next match | ⌘F / ⌘G | Ctrl+F / F3 | Ctrl+F / F3 |
+| Zoom in / out / reset | ⌘+ / ⌘− / ⌘0 | Ctrl++ / Ctrl+− / Ctrl+0 | Ctrl++ / Ctrl+− / Ctrl+0 |
+| Bookmark page | ⌘D | Ctrl+D | Ctrl+D |
+| Bookmarks | ⌥⌘B | Ctrl+Shift+O | Ctrl+Shift+O |
+| Show bookmarks bar | ⇧⌘B | Ctrl+Shift+B | Ctrl+Shift+B |
+| History | ⌘Y | Ctrl+H | Ctrl+H |
+| Downloads | ⌥⌘L | Ctrl+J | Ctrl+J |
+| Show or hide sidebar | ⌥⌘S | Ctrl+Shift+S | Ctrl+Shift+S |
+| Settings | ⌘, | Ctrl+, | Ctrl+, |
+| Move between chrome and page | F6 | F6 | F6 |
 
 Don't print shortcuts inside panels or footers. They belong in menus and tooltips.
 
