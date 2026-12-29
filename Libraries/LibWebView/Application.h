@@ -61,6 +61,7 @@
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/BrowserProcess.h>
 #include <LibWebView/BrowsingSession.h>
+#include <LibWebView/CompositorContextNesting.h>
 #include <LibWebView/DownloadStore.h>
 #include <LibWebView/ExtensionButton.h>
 #include <LibWebView/ExternalURLHandler.h>
@@ -464,6 +465,9 @@ public:
     void update_compositor_display_metadata(Web::CompositorContextId, Optional<u64> display_id, double refresh_rate, Optional<float> high_dynamic_range_headroom);
     void notify_compositor_display_refreshed(u64 display_id, MonotonicTime refresh_time, AK::Duration refresh_interval);
     void update_compositor_context_visibility(Web::CompositorContextId, Web::HTML::VisibilityState);
+    void nest_compositor_context(Web::CompositorContextId, Optional<Web::CompositorContextId> parent_context_id);
+    ErrorOr<Optional<Web::CompositorContextId>> parent_of_compositor_context_for_testing(Web::CompositorContextId);
+    CompositorContextNesting& compositor_context_nesting() { return m_compositor_context_nesting; }
     void update_compositor_context_presents_from_cpu_memory(Web::CompositorContextId, bool);
     void update_compositor_context_scales_frames_to_fit(Web::CompositorContextId, bool);
 
@@ -970,6 +974,7 @@ private:
     OwnPtr<RequestServerManager> m_request_server_manager;
     OwnPtr<ImageDecoderManager> m_image_decoder_manager;
     RefPtr<CompositorClient> m_compositor_client;
+    CompositorContextNesting m_compositor_context_nesting;
     struct PendingWorkerConnection {
         WeakPtr<WebWorkerClient> worker;
         IPC::ChannelEnd<CompositorWebContentServerEndpoint> client;

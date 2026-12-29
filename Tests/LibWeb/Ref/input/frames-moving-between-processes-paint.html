@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/frames-moving-between-processes-paint-ref.html">
+<script src="wpt-import/common/reftest-wait.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    iframe {
+        float: left;
+        width: 40px;
+        height: 40px;
+        margin: 2px;
+        border: 0;
+    }
+</style>
+<body>
+<iframe></iframe><iframe></iframe><iframe></iframe>
+<!-- A sandboxed frame has an opaque origin, so another process hosts it; without the sandbox, this one does. Each
+     frame moves between the two while its document animates, and ends up in either. -->
+<script>
+    const colors = ["green", "blue", "olive"];
+    const animating = `<style>@keyframes pulse { to { background: orange } }</style>
+        <body style="margin: 0; background: red; animation: pulse 50ms 4 alternate">`;
+
+    function load(frame, sandboxed, srcdoc) {
+        return new Promise(resolve => {
+            frame.onload = resolve;
+            if (sandboxed)
+                frame.setAttribute("sandbox", "");
+            else
+                frame.removeAttribute("sandbox");
+            frame.srcdoc = srcdoc;
+        });
+    }
+
+    (async () => {
+        const frames = [...document.querySelectorAll("iframe")];
+        for (let round = 0; round < 2; ++round)
+            await Promise.all(frames.map((frame, i) => load(frame, (i + round) % 2 === 0, animating)));
+        await Promise.all(frames.map((frame, i) => load(frame, i % 3 !== 0, `<body style="margin: 0; background: ${colors[i]}">`)));
+        takeScreenshot();
+    })();
+</script>
+</body>
+</html>

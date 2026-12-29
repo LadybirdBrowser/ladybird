@@ -780,6 +780,7 @@ void CanonicalTraversable::remove_child_navigables_of(CanonicalNavigable& naviga
 
 void CanonicalTraversable::remove_from_index(CanonicalNavigable& navigable)
 {
+    CompositorContextNesting::frames_will_be_removed(navigable);
     navigable.for_each_in_inclusive_subtree([&](CanonicalNavigable& child) {
         m_navigable_index.remove(child.id());
         return IterationDecision::Continue;

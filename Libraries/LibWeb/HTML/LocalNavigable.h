@@ -120,7 +120,6 @@ public:
     static GC::Ref<LocalNavigable> create_stand_in(Badge<Page>, RemoteNavigable&, SessionHistoryEntryDescriptor const& current_history_entry);
     bool container_suppresses_viewport_scrolling() const;
     void set_root_container_state(ReplicatedContainerState);
-    void set_parent_compositor_context(Optional<Web::CompositorContextId>);
 
     bool is_closing() const { return m_local_core.is_closing; }
     void set_closing(bool value);
@@ -443,7 +442,6 @@ private:
     virtual void continue_navigation_in_active_document_agent(PreparedNavigation) override;
     void reset_cursor_blink_cycle();
 
-    void clear_parent_compositor_context();
     void destroy_compositor_context();
 
     NavigationObserver::NavigationObserversList m_navigation_observers;

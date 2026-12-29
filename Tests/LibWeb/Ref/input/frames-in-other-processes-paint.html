@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/frames-in-other-processes-paint-ref.html">
+<style>
+    body {
+        margin: 0;
+    }
+    iframe {
+        float: left;
+        width: 40px;
+        height: 40px;
+        margin: 2px;
+        border: 0;
+    }
+</style>
+<body>
+<!-- A sandboxed frame has an opaque origin, so another process hosts it. -->
+<script>
+    for (let i = 0; i < 24; ++i) {
+        const frame = document.createElement("iframe");
+        frame.sandbox = "";
+        frame.srcdoc = `<body style="margin: 0; background: hsl(${i * 15} 80% 40%)">`;
+        document.body.append(frame);
+    }
+</script>
+</body>

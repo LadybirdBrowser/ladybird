@@ -1831,6 +1831,7 @@ void CanonicalNavigable::give_sticky_activation_to_window_of(CanonicalDocument c
 
 void CanonicalNavigable::send_replicated_state() const
 {
+    CompositorContextNesting::frame_may_have_moved(*this);
     auto state = replicated_state();
     if (!state.has_value())
         return;

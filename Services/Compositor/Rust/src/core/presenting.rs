@@ -8,7 +8,7 @@
 
 use super::CompositorCore;
 use crate::backing_stores::{StorePublication, StoreResizeOutcome};
-use crate::context_state::ContextState;
+use crate::context_state::{ContextState, ParentLinkMaker};
 use crate::host::{ContextTimer, PendingFrame, PresentScheduling, PresentationId, WebContentClientId};
 use crate::layer_plan::StackPreparationTask;
 use crate::presenting::pacing::PacedTickRequest;
@@ -1177,6 +1177,7 @@ impl CompositorCore {
         &self,
         context_id: CompositorContextId,
         mut parent_context_id: Option<CompositorContextId>,
+        maker: ParentLinkMaker,
         now: MonotonicTime,
     ) {
         let Some(context) = self.context_if_present(context_id) else {
@@ -1204,12 +1205,19 @@ impl CompositorCore {
                 Some(_) => {}
             }
         }
-        let current_parent_context_id = context.borrow().parent_context_id();
+        let (current_parent_context_id, current_maker) = {
+            let context = context.borrow();
+            (context.parent_context_id(), context.parent_link_maker())
+        };
+        if !may_set_parent(current_parent_context_id, current_maker, parent_context_id, maker) {
+            return;
+        }
         if current_parent_context_id == parent_context_id {
+            context.borrow_mut().set_parent_context(parent_context_id, maker);
             return;
         }
         self.clear_parent_context(context_id, now);
-        context.borrow_mut().set_parent_context(parent_context_id);
+        context.borrow_mut().set_parent_context(parent_context_id, maker);
         self.update_scroll_capabilities(now);
         // The context can be shown now, or on another display.
         self.update_still_images_drawn_in_tree_of(context_id);
@@ -1233,7 +1241,9 @@ impl CompositorCore {
         let Some(parent_context_id) = context.borrow().parent_context_id() else {
             return;
         };
-        context.borrow_mut().set_parent_context(None);
+        context
+            .borrow_mut()
+            .set_parent_context(None, ParentLinkMaker::ContextOwner);
         self.present_current_frame(parent_context_id, now);
     }
 
@@ -1553,5 +1563,39 @@ impl CompositorCore {
             .values()
             .map(|context| context.borrow().display_refresh_rate)
             .fold(60.0, f64::max)
+    }
+}
+
+// The browser and the process owning a context reach the compositor on connections of their own, either of which can be
+// behind the other. So only whoever nested a context clears its parent, and a late clear from the other does nothing.
+fn may_set_parent(
+    current_parent_context_id: Option<CompositorContextId>,
+    current_maker: ParentLinkMaker,
+    parent_context_id: Option<CompositorContextId>,
+    maker: ParentLinkMaker,
+) -> bool {
+    parent_context_id.is_some() || current_parent_context_id.is_none() || maker == current_maker
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_whoever_nested_a_context_takes_its_parent_away() {
+        let parent = Some(CompositorContextId(1));
+        let other_parent = Some(CompositorContextId(2));
+        for maker in [ParentLinkMaker::ContextOwner, ParentLinkMaker::Browser] {
+            let other = if maker == ParentLinkMaker::Browser {
+                ParentLinkMaker::ContextOwner
+            } else {
+                ParentLinkMaker::Browser
+            };
+            assert!(may_set_parent(parent, maker, None, maker));
+            assert!(!may_set_parent(parent, maker, None, other));
+            assert!(may_set_parent(parent, maker, other_parent, other));
+            assert!(may_set_parent(None, maker, None, other));
+            assert!(may_set_parent(None, maker, parent, other));
+        }
     }
 }

@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<style>
+    body {
+        margin: 0;
+    }
+    div {
+        float: left;
+        width: 40px;
+        height: 40px;
+        margin: 2px;
+    }
+</style>
+<body>
+<script>
+    for (let i = 0; i < 24; ++i) {
+        const box = document.createElement("div");
+        box.style.background = `hsl(${i * 15} 80% 40%)`;
+        document.body.append(box);
+    }
+</script>
+</body>
