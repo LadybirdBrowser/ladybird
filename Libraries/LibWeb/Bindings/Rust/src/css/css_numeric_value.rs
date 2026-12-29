@@ -25,6 +25,7 @@ use super::css_math_negate::CSSMathNegate;
 use super::css_math_product::CSSMathProduct;
 use super::css_math_sum::CSSMathSum;
 use super::css_math_value::CSSMathValue;
+use super::css_numeric_array::CSSNumericArray;
 use super::css_style_value::{AnyCSSStyleValue, CSSStyleValue, PerformTypeCheck};
 use super::css_unit_value::CSSUnitValue;
 use super::typed_om;
@@ -330,7 +331,7 @@ impl AnyCSSNumericValue {
     fn with_rectified_values<'vm>(
         &self,
         vm: &'vm Vm,
-        own_values: Option<&[Self]>,
+        own_values: Option<Ref<CSSNumericArray>>,
         initial_values: &MarkedVec<'_, CSSNumberish>,
     ) -> MarkedVec<'vm, Self> {
         // 1. Replace each item of values with the result of rectifying a numberish value for the item.
@@ -339,7 +340,7 @@ impl AnyCSSNumericValue {
         // NB: We reorder the steps a little to avoid the awkward prepending.
         let values = MarkedVec::new(vm);
         match own_values {
-            Some(own_values) => values.extend_from_slice(own_values),
+            Some(own_values) => values.extend_from_slice(own_values.values()),
             None => values.push(*self),
         }
         for value in initial_values.values().iter() {
@@ -353,7 +354,6 @@ impl AnyCSSNumericValue {
             Self::CSSMathSum(math_sum) => Some(math_sum.numeric_array()),
             _ => None,
         };
-        let own_values = own_values.as_ref().map(|array| array.values());
         let values = self.with_rectified_values(vm, own_values, initial_values);
 
         // 3. If all of the items in values are CSSUnitValues and have the same unit, return a new CSSUnitValue whose
@@ -375,7 +375,6 @@ impl AnyCSSNumericValue {
             Self::CSSMathProduct(math_product) => Some(math_product.numeric_array()),
             _ => None,
         };
-        let own_values = own_values.as_ref().map(|array| array.values());
         let values = self.with_rectified_values(vm, own_values, initial_values);
 
         // 3. If all of the items in values are CSSUnitValues with unit internal slot set to "number", return a new
@@ -573,7 +572,6 @@ impl CSSNumericValue {
             AnyCSSNumericValue::CSSMathMin(math_min) => Some(math_min.numeric_array()),
             _ => None,
         };
-        let own_values = own_values.as_ref().map(|array| array.values());
         let values = this.with_rectified_values(vm, own_values, &initial_values);
 
         // 3. If all of the items in values are CSSUnitValues and have the same unit, return a new CSSUnitValue whose
@@ -602,7 +600,6 @@ impl CSSNumericValue {
             AnyCSSNumericValue::CSSMathMax(math_max) => Some(math_max.numeric_array()),
             _ => None,
         };
-        let own_values = own_values.as_ref().map(|array| array.values());
         let values = this.with_rectified_values(vm, own_values, &initial_values);
 
         // 3. If all of the items in values are CSSUnitValues and have the same unit, return a new CSSUnitValue whose
