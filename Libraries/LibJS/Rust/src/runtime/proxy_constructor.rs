@@ -5,9 +5,7 @@
  */
 
 use ak::Utf16FlyString;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -17,7 +15,7 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
@@ -56,32 +54,9 @@ pub(crate) fn proxy_create(vm: &Vm, target: Value, handler: Value) -> ThrowCompl
     Ok(ProxyObject::create(vm, realm, target.as_object(), handler.as_object()))
 }
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct ProxyConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    ProxyConstructor,
-    initialize: ProxyConstructor::initialize,
-    call: ProxyConstructor::call,
-    construct: ProxyConstructor::construct
-);
+define_constructor!(ProxyConstructor, Proxy);
 
 impl ProxyConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ProxyConstructor> {
-        realm.create_object(vm, |_| ProxyConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Proxy.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         object.define_native_functions(
             vm,

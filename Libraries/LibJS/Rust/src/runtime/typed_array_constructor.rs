@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -19,7 +16,7 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::object::ShouldThrowExceptions;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -27,33 +24,10 @@ use crate::runtime::typed_array::{
     iterable_to_list, set_elements_to_numbers_if_unobservable, typed_array_create, typed_array_set_element,
 };
 
-/// %TypedArray%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct TypedArrayConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    TypedArrayConstructor,
-    initialize: TypedArrayConstructor::initialize,
-    call: TypedArrayConstructor::call,
-    construct: TypedArrayConstructor::construct
-);
+// %TypedArray%
+define_constructor!(TypedArrayConstructor, TypedArray);
 
 impl TypedArrayConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<TypedArrayConstructor> {
-        realm.create_object(vm, |_| TypedArrayConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.TypedArray.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

@@ -659,6 +659,11 @@ impl CapturingNativeFunction {
 macro_rules! define_native_function_class {
     ($type:ident, initialize: $initialize:expr, call: $call:expr, construct: $construct:expr) => {
         const _: () = {
+            use $crate::gc::class::define_cell;
+            use $crate::layout::object::Object;
+            use $crate::runtime::function_object::FunctionObject;
+            use $crate::runtime::native_function::NativeFunction;
+
             static VIRTUAL_METHODS: $crate::runtime::native_function::NativeFunctionMethods =
                 $crate::runtime::native_function::NativeFunctionMethods {
                     call: $call,
@@ -682,6 +687,45 @@ macro_rules! define_native_function_class {
 }
 
 pub(crate) use define_native_function_class;
+
+/// Defines the type, the class and create() of a constructor with the name `NAMES.$name`, whose prototype is
+/// %Function.prototype%. The type has initialize(), which defines the properties of the constructor, call() and
+/// construct().
+macro_rules! define_constructor {
+    ($type:ident, $name:ident) => {
+        #[repr(C)]
+        #[derive(libgc_api::Trace)]
+        pub struct $type {
+            base: $crate::runtime::native_function::NativeFunction,
+        }
+
+        $crate::runtime::native_function::define_native_function_class!(
+            $type,
+            initialize: $type::initialize,
+            call: $type::call,
+            construct: $type::construct
+        );
+
+        impl $type {
+            pub fn create(
+                vm: &$crate::interpreter::vm::Vm,
+                realm: $crate::layout::cell::Gc<$crate::runtime::realm::Realm>,
+            ) -> $crate::layout::cell::Gc<$type> {
+                realm.create_object(vm, |_| $type {
+                    base: $crate::runtime::native_function::NativeFunction::new_with_prototype(
+                        vm,
+                        <$type as $crate::gc::class::GcCell>::CLASS,
+                        realm,
+                        realm.function_prototype(),
+                        Some($crate::runtime::common_property_names::NAMES.$name.as_string().clone()),
+                    ),
+                })
+            }
+        }
+    };
+}
+
+pub(crate) use define_constructor;
 
 impl RawNativeFunctionResult {
     pub fn from_completion(completion: ThrowCompletionOr<Value>) -> Self {

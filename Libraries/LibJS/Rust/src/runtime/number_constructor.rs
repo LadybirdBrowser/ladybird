@@ -4,9 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
+use crate::gc::class::GcCell;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -17,7 +15,7 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::number_object::NumberObject;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -36,18 +34,7 @@ const EPSILON_VALUE: f64 = f64::EPSILON;
 const MAX_SAFE_INTEGER_VALUE: f64 = libjs_abi::number::MAX_SAFE_INTEGER;
 const MIN_SAFE_INTEGER_VALUE: f64 = -9_007_199_254_740_991.0;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct NumberConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    NumberConstructor,
-    initialize: NumberConstructor::initialize,
-    call: NumberConstructor::call,
-    construct: NumberConstructor::construct
-);
+define_constructor!(NumberConstructor, Number);
 
 // Most of 21.1.1.1 Number ( value ) factored into a separate function for sharing between call() and construct().
 fn get_value_from_constructor_argument(vm: &Vm) -> ThrowCompletionOr<Value> {
@@ -73,18 +60,6 @@ fn get_value_from_constructor_argument(vm: &Vm) -> ThrowCompletionOr<Value> {
 }
 
 impl NumberConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<NumberConstructor> {
-        realm.create_object(vm, |_| NumberConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Number.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

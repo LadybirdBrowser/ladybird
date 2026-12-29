@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -20,35 +17,12 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class};
+use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct DisposableStackConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    DisposableStackConstructor,
-    initialize: DisposableStackConstructor::initialize,
-    call: DisposableStackConstructor::call,
-    construct: DisposableStackConstructor::construct
-);
+define_constructor!(DisposableStackConstructor, DisposableStack);
 
 impl DisposableStackConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DisposableStackConstructor> {
-        realm.create_object(vm, |_| DisposableStackConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.DisposableStack.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 27.3.2.1 DisposableStack.prototype, https://tc39.es/ecma262/#sec-disposablestack.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().disposable_stack_prototype(vm));

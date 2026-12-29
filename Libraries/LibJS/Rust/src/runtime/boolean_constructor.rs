@@ -4,48 +4,22 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
+use crate::gc::class::GcCell;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::get_prototype_from_constructor;
 use crate::runtime::boolean_object::BooleanObject;
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class};
+use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct BooleanConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    BooleanConstructor,
-    initialize: BooleanConstructor::initialize,
-    call: BooleanConstructor::call,
-    construct: BooleanConstructor::construct
-);
+define_constructor!(BooleanConstructor, Boolean);
 
 impl BooleanConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<BooleanConstructor> {
-        realm.create_object(vm, |_| BooleanConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Boolean.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 20.3.2.1 Boolean.prototype, https://tc39.es/ecma262/#sec-boolean.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().boolean_prototype(vm));

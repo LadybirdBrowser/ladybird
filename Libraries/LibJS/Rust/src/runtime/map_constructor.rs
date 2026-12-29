@@ -6,9 +6,6 @@
 
 use std::collections::HashMap;
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -28,7 +25,7 @@ use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::map_prototype;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
@@ -36,18 +33,7 @@ use crate::runtime::value::same_value;
 use crate::runtime::value_traits::value_traits_hash;
 use crate::utf16::utf16_formatted;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct MapConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    MapConstructor,
-    initialize: MapConstructor::initialize,
-    call: MapConstructor::call,
-    construct: MapConstructor::construct
-);
+define_constructor!(MapConstructor, Map);
 
 /// The groups of GroupBy with the zero key coercion.
 pub struct ValueKeyedGroups<'vm> {
@@ -121,18 +107,6 @@ impl<'vm> KeyedGroups<'vm> for ValueKeyedGroups<'vm> {
 }
 
 impl MapConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<MapConstructor> {
-        realm.create_object(vm, |_| MapConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Map.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

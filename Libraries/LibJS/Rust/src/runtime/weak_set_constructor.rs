@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -19,36 +16,13 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::get_iterator_values;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class};
+use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 use crate::runtime::weak_set::WeakSet;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct WeakSetConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    WeakSetConstructor,
-    initialize: WeakSetConstructor::initialize,
-    call: WeakSetConstructor::call,
-    construct: WeakSetConstructor::construct
-);
+define_constructor!(WeakSetConstructor, WeakSet);
 
 impl WeakSetConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<WeakSetConstructor> {
-        realm.create_object(vm, |_| WeakSetConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.WeakSet.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 24.4.2.1 WeakSet.prototype, https://tc39.es/ecma262/#sec-weakset.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().weak_set_prototype(vm));

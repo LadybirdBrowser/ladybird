@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -22,38 +19,15 @@ use crate::runtime::intl::abstract_operations::{
 };
 use crate::runtime::intl::segmenter::Segmenter;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
 use crate::unicode::intl as unicode;
 use crate::utf16::Utf16View;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct SegmenterConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    SegmenterConstructor,
-    initialize: SegmenterConstructor::initialize,
-    call: SegmenterConstructor::call,
-    construct: SegmenterConstructor::construct
-);
+define_constructor!(SegmenterConstructor, Segmenter);
 
 impl SegmenterConstructor {
     // 19.1 The Intl.Segmenter Constructor, https://tc39.es/ecma402/#sec-intl-segmenter-constructor
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<SegmenterConstructor> {
-        realm.create_object(vm, |_| SegmenterConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Segmenter.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 19.2.1 Intl.Segmenter.prototype, https://tc39.es/ecma402/#sec-intl.segmenter.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().intl_segmenter_prototype(vm));

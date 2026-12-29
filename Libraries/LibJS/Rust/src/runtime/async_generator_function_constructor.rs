@@ -6,7 +6,7 @@
 
 use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
+use crate::gc::class::GcCell;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;

@@ -6,9 +6,6 @@
 
 use core::cell::Cell;
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::gc::heap_function::create_heap_function;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
@@ -27,7 +24,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::iterator::{IteratorHint, IteratorRecord, get_iterator, iterator_close, iterator_step_value};
 use crate::runtime::job_callback::JobCallback;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability, try_or_reject};
 use crate::runtime::promise_jobs::PromiseJob;
@@ -612,32 +609,9 @@ fn promise_combinator(vm: &Vm, perform: PerformPromiseCombinator) -> ThrowComple
     result
 }
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct PromiseConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    PromiseConstructor,
-    initialize: PromiseConstructor::initialize,
-    call: PromiseConstructor::call,
-    construct: PromiseConstructor::construct
-);
+define_constructor!(PromiseConstructor, Promise);
 
 impl PromiseConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<PromiseConstructor> {
-        realm.create_object(vm, |_| PromiseConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Promise.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

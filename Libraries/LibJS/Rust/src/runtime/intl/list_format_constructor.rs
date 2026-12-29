@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -22,38 +19,15 @@ use crate::runtime::intl::abstract_operations::{
 };
 use crate::runtime::intl::list_format::ListFormat;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
 use crate::unicode::intl as unicode;
 use crate::utf16::Utf16View;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct ListFormatConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    ListFormatConstructor,
-    initialize: ListFormatConstructor::initialize,
-    call: ListFormatConstructor::call,
-    construct: ListFormatConstructor::construct
-);
+define_constructor!(ListFormatConstructor, ListFormat);
 
 impl ListFormatConstructor {
     // 14.1 The Intl.ListFormat Constructor, https://tc39.es/ecma402/#sec-intl-listformat-constructor
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ListFormatConstructor> {
-        realm.create_object(vm, |_| ListFormatConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.ListFormat.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 14.2.1 Intl.ListFormat.prototype, https://tc39.es/ecma402/#sec-Intl.ListFormat.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().intl_list_format_prototype(vm));

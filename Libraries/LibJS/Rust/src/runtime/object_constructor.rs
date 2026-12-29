@@ -4,11 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
 use core::ops::ControlFlow;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -27,7 +24,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::get_iterator_values;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::object::{
     CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, NewElements, PropertyKind, ShouldThrowExceptions,
 };
@@ -39,18 +36,7 @@ use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
 use crate::utf16::utf16_formatted;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct ObjectConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    ObjectConstructor,
-    initialize: ObjectConstructor::initialize,
-    call: ObjectConstructor::call,
-    construct: ObjectConstructor::construct
-);
+define_constructor!(ObjectConstructor, Object);
 
 pub(crate) static IS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is);
 pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::keys);
@@ -73,18 +59,6 @@ pub(crate) static GET_OWN_PROPERTY_DESCRIPTOR_FUNCTION: RawNativeFunctionPointer
     raw_native!(ObjectConstructor::get_own_property_descriptor);
 
 impl ObjectConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ObjectConstructor> {
-        realm.create_object(vm, |_| ObjectConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Object.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

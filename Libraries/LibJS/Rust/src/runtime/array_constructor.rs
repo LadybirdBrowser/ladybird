@@ -4,10 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -32,7 +29,7 @@ use crate::runtime::iterator::{
 };
 use crate::runtime::map::Map;
 use crate::runtime::map_iterator::map_iteration_is_unobservable;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::object::ShouldThrowExceptions;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -93,32 +90,9 @@ fn array_from_array_set_or_map(
     None
 }
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct ArrayConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    ArrayConstructor,
-    initialize: ArrayConstructor::initialize,
-    call: ArrayConstructor::call,
-    construct: ArrayConstructor::construct
-);
+define_constructor!(ArrayConstructor, Array);
 
 impl ArrayConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ArrayConstructor> {
-        realm.create_object(vm, |_| ArrayConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Array.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 
