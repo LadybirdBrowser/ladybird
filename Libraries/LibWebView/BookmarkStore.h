@@ -108,8 +108,8 @@ public:
     Optional<String> try_insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index, size_t maximum_serialized_bytes);
     bool can_replace_item(BookmarkItem const&, size_t maximum_serialized_bytes) const;
 
-    void edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback = false);
-    void edit_folder(StringView id, Optional<String> title);
+    void edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback = false, Optional<UnixDateTime> last_modified = {});
+    void edit_folder(StringView id, Optional<String> title, Optional<UnixDateTime> last_modified = {});
 
     // Moved items stay in the order they are given in. The index is one into the target folder as it was before the move.
     void move_item(String const& id, Optional<String const&> target_folder_id, size_t index);

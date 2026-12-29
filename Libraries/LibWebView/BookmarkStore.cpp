@@ -452,7 +452,7 @@ void BookmarkStore::import_items(JsonArray const& items_array)
     notify_observers();
 }
 
-void BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback)
+void BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback, Optional<UnixDateTime> last_modified)
 {
     auto item = find_mutable_item_by_id(id);
     if (!item.has_value() || !item->is_bookmark())
@@ -470,7 +470,7 @@ void BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> 
 
     bookmark.url = move(url);
     bookmark.title = move(title);
-    item->last_modified = UnixDateTime::now();
+    item->last_modified = last_modified.value_or(UnixDateTime::now());
 
     persist_bookmarks();
     if (title_changed || url_changed)
@@ -478,7 +478,7 @@ void BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> 
     notify_observers();
 }
 
-void BookmarkStore::edit_folder(StringView id, Optional<String> title)
+void BookmarkStore::edit_folder(StringView id, Optional<String> title, Optional<UnixDateTime> last_modified)
 {
     auto item = find_mutable_item_by_id(id);
     if (!item.has_value() || !item->is_folder())
@@ -486,7 +486,7 @@ void BookmarkStore::edit_folder(StringView id, Optional<String> title)
 
     auto title_changed = item->folder().title != title;
     item->folder().title = move(title);
-    item->last_modified = UnixDateTime::now();
+    item->last_modified = last_modified.value_or(UnixDateTime::now());
 
     persist_bookmarks();
     if (title_changed)
