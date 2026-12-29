@@ -9,3 +9,7 @@ auto: loadedmetadata, readyState HAVE_METADATA, networkState NETWORK_LOADING
 auto: loadeddata
 auto: canplay, readyState HAVE_FUTURE_DATA, networkState NETWORK_LOADING
 auto: fetching true, readyState HAVE_FUTURE_DATA
+paused autoplay: loadedmetadata, readyState HAVE_METADATA, networkState NETWORK_LOADING
+paused autoplay: loadeddata
+paused autoplay: canplay, readyState HAVE_FUTURE_DATA, networkState NETWORK_LOADING
+paused autoplay: fetching true, readyState HAVE_FUTURE_DATA
