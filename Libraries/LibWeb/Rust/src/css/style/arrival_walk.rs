@@ -122,7 +122,7 @@ pub(crate) struct InitialFeatures {
     awaiting_preparation_slots: RefCell<FastMap<StyleNodeID, usize>>,
     /// Preparation also holds changes to elements with installed styles. Reads of
     /// those styles must wait for them even if the host's selector state did not move.
-    pub(super) pending_placeholder_styles: Cell<bool>,
+    pub(super) pending_input_styles: Cell<bool>,
     /// Whether the rows of a list box wait to be built again, which can move layout.
     pending_list_box_updates: Cell<bool>,
     /// The language tag last interned, its atom and the atom generation it was interned in.
@@ -766,17 +766,17 @@ pub(crate) fn record_hover(host: &DocumentHost, document: NodeRef, target: Optio
     request_frame_for_first_recorded_input(host, document);
 }
 
-/// Script may change the control's value several times before anything needs to
+/// Script may change the control's state several times before anything needs to
 /// display it. Keep the host in the existing preparation queue once, and let the
-/// next style update read the final value.
-pub(crate) fn defer_placeholder_style(input: NodeRef) -> bool {
+/// next style update read the final state.
+pub(crate) fn defer_input_style(input: NodeRef) -> bool {
     let Some(host) = identified_host(&input) else {
         return false;
     };
     let memo = host.engine_memo();
-    if !memo.initial_features.pending_placeholder_styles.get() {
+    if !memo.initial_features.pending_input_styles.get() {
         request_frame_for_first_recorded_input(host, input.document());
-        memo.initial_features.pending_placeholder_styles.set(true);
+        memo.initial_features.pending_input_styles.set(true);
     }
     memo.initial_features
         .note_awaiting_preparation(input.style_node_id().expect("the element has an identity"));
@@ -1294,7 +1294,7 @@ pub(super) fn prepare_elements_for_style_computation(main_thread: &mut MayRunScr
     let memo = host.engine_memo();
     without_script(main_thread, |main_thread| {
         loop {
-            memo.initial_features.pending_placeholder_styles.set(false);
+            memo.initial_features.pending_input_styles.set(false);
             memo.initial_features.pending_list_box_updates.set(false);
             let awaiting = memo.initial_features.take_awaiting_preparation();
             if awaiting.is_empty() {
@@ -1306,7 +1306,7 @@ pub(super) fn prepare_elements_for_style_computation(main_thread: &mut MayRunScr
                 };
                 match element.class_id() {
                     NodeClassId::HTMLInputElement => {
-                        input_shadow_tree::prepare_placeholder_for_style(main_thread, element);
+                        input_shadow_tree::prepare_for_style_computation(main_thread, element);
                     }
                     NodeClassId::HTMLSelectElement => select_rendering::update_list_box_if_needed(main_thread, element),
                     NodeClassId::HTMLDetailsElement => details::create_default_summary_if_needed(main_thread, element),

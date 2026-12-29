@@ -450,14 +450,14 @@ pub(crate) fn stage_element_declaration_delta(host: &DocumentHost, delta: &FfiEl
     unpublished.declarations.push(*delta);
 }
 
-/// Whether the host has arrivals, changes to placeholder visibility, unpublished writes, deferred validity states or
+/// Whether the host has arrivals, deferred input styles, unpublished writes, deferred validity states or
 /// changes to style sheets.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_has_recorded_input(host: &DocumentHost) -> bool {
     let memo = host.engine_memo();
     memo.arrivals.has_pending()
         || memo.has_unpublished_element_writes()
-        || memo.initial_features.pending_placeholder_styles.get()
+        || memo.initial_features.pending_input_styles.get()
         || !memo.nodes_with_deferred_validity_states.borrow().is_empty()
         || memo.has_sheet_input.get()
 }

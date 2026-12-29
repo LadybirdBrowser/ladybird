@@ -505,7 +505,7 @@ fn update_text_decorations(main_thread: &mut MayRunScript<'_>, input: NodeRef, p
     // reflects the new value, selection and :placeholder-shown state.
     if placeholder_update == PlaceholderUpdate::BeforeStyle
         && can_defer_placeholder(input, placeholder)
-        && crate::css::style::arrival_walk::defer_placeholder_style(input)
+        && crate::css::style::arrival_walk::defer_input_style(input)
     {
         return;
     }
@@ -531,8 +531,10 @@ pub(crate) fn placeholder_element(input: NodeRef) -> Option<NodeRef> {
     (Some(placeholder.root()) == input.shadow_root()).then_some(placeholder)
 }
 
-pub(crate) fn prepare_placeholder_for_style(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
-    if let Some(placeholder) = placeholder_element(input) {
+pub(crate) fn prepare_for_style_computation(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
+    if type_state(input) == INPUT_TYPE_STATE_RANGE {
+        update_slider_colors(main_thread, input);
+    } else if let Some(placeholder) = placeholder_element(input) {
         update_placeholder_style(main_thread, input, placeholder);
     }
 }

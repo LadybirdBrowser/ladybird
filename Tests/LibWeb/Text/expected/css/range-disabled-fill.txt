@@ -1,0 +1,6 @@
+Disabling the input sets the fill to GrayText: true
+Re-enabling the input restores the fill: true
+Disabling the fieldset sets the fill to GrayText: true
+Re-enabling the fieldset restores the fill: true
+Moving into a disabled fieldset sets the fill to GrayText: true
+Moving out of a disabled fieldset restores the fill: true
