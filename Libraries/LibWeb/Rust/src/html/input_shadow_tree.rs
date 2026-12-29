@@ -1037,8 +1037,15 @@ fn update_slider_colors(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
 
     let is_native = !computed_appearance_is(main_thread, input, css_enums::appearance::NONE);
 
+    // https://drafts.csswg.org/css-ui-4/#widget-accent
+    // The UA should use the specified accent-color to draw whichever parts of the element’s control(s) would have
+    // otherwise been styled with an accent color.
+    // NB: On an enabled native slider, these are the thumb and fill.
     let color = if is_disabled_form_control(main_thread, input) {
         ak::Utf16String::from_ascii(b"GrayText")
+    } else if is_native && let Some(style) = as_element(main_thread, input).installed_style() {
+        let accent_color = style.computed_values().used_accent_color();
+        ak::Utf16String::from_utf8(&format!("#{:06x}", accent_color.0 & 0xff_ffff))
     } else {
         ak::Utf16String::from_ascii(b"AccentColor")
     };
