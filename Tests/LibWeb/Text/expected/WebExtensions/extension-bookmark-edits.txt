@@ -74,6 +74,7 @@ optional removeTree callback: undefined
 extra remove argument: rejected
 remove folder date: true
 move folder dates: true
+same title kept timestamp: true
 updated old timestamp: true
 created folder "Last" at 0, matching event: true, stored: true
 created folder "Move candidate" at 1, matching event: true, stored: true
