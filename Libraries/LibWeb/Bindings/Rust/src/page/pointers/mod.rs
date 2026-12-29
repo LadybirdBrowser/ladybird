@@ -450,6 +450,15 @@ fn pointers_of_page(vm: &Vm, document: DomNode) -> MarkedVec<'_, PointersRef> {
     pointers
 }
 
+/// Whether the mouse was over a node of the page of `document` that was removed, and has not hovered what is there now,
+/// which it does once a frame shows that.
+pub(crate) fn mouse_has_yet_to_hover_after_removal(vm: &Vm, document: DomNode) -> bool {
+    pointers_of_page(vm, document)
+        .values()
+        .iter()
+        .any(|pointers| pointers.legacy_mouse.removed_pointer_target_ancestor.get().is_some())
+}
+
 fn add(a: CssPixelPoint, b: CssPixelPoint) -> CssPixelPoint {
     CssPixelPoint::new(a.x + b.x, a.y + b.y)
 }
