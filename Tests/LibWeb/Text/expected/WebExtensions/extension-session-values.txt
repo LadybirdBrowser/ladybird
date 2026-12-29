@@ -2,6 +2,8 @@ missing: undefined
 set: undefined
 undefined value: true
 tab: {"list":[1,false]}
+get with optional slot: {"list":[1,false]}
+window with optional slot: window
 window: window
 other extension: undefined
 overwritten: null
