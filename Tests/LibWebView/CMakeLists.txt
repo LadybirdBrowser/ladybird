@@ -219,6 +219,7 @@ if (NOT WIN32)
         TestFormValidationMessage.cpp
         TestFreshTabNavigatesRemoteFrame.cpp
         TestFullPageScreenshot.cpp
+        TestGCGraphDump.cpp
         TestGamepadExposure.cpp
         TestHTTPAuthentication.cpp
         TestHeadlessTestEnvironment.cpp
