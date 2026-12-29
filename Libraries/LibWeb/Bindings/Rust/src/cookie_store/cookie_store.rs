@@ -1137,11 +1137,7 @@ impl CookieStore {
                     // 5. Set event’s changed attribute to changedList.
                     // 6. Set event’s deleted attribute to deletedList.
                     let event_init = CookieChangeEventInit {
-                        parent: EventInit {
-                            bubbles: false,
-                            cancelable: false,
-                            composed: false,
-                        },
+                        parent: EventInit::default(),
                         changed: Some(changed_list),
                         deleted: Some(deleted_list),
                     };

@@ -81,11 +81,7 @@ impl TrackEvent {
 }
 
 pub(crate) fn create_track_event(vm: &Vm, r#type: &str, track: VideoTrackOrAudioTrackOrTextTrack) -> Ref<TrackEvent> {
-    let event_init = EventInit {
-        bubbles: false,
-        cancelable: false,
-        composed: false,
-    };
+    let event_init = EventInit::default();
     TrackEvent::create(vm, &Utf16String::from_utf8(r#type), &event_init, Some(track))
 }
 
@@ -93,11 +89,7 @@ pub(crate) fn create_track_event(vm: &Vm, r#type: &str, track: VideoTrackOrAudio
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_track_event_create(r#type: LentUtf16FlyString<'_>, track: &InterfaceCell) -> *mut c_void {
     let vm = Vm::of_this_thread();
-    let event_init = EventInit {
-        bubbles: false,
-        cancelable: false,
-        composed: false,
-    };
+    let event_init = EventInit::default();
     let r#type: Utf16String = r#type.to_utf16_fly_string().into();
     let track = if let Some(track) = track.object_if::<VideoTrack>() {
         VideoTrackOrAudioTrackOrTextTrack::VideoTrack(track)

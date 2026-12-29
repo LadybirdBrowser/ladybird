@@ -222,11 +222,7 @@ fn dispatch_message_event(
     // 6.2.2. Let origin be incumbentSettings's origin.
     // 6.2.3. Let destination be the ServiceWorkerGlobalScope object associated with serviceWorker.
     let event_init = ExtendableEventInit {
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
     };
 
     // 6.2.4. Let deserializeRecord be StructuredDeserializeWithTransfer(serializeWithTransferResult, destination's

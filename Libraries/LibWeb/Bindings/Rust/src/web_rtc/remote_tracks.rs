@@ -185,11 +185,7 @@ impl<'vm> RemoteTrackChanges<'vm> {
             let event = RTCTrackEvent::create(
                 self.vm,
                 &Utf16String::from_ascii(b"track"),
-                &EventInit {
-                    bubbles: false,
-                    cancelable: false,
-                    composed: false,
-                },
+                &EventInit::default(),
                 init.receiver,
                 init.track,
                 &init.streams,

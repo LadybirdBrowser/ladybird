@@ -33,11 +33,7 @@ impl KeyFrameRequestEvent {
         r#type: Utf16String,
         _rid: Option<Utf16String>,
     ) -> WebIdlResult<Ref<KeyFrameRequestEvent>> {
-        let event_init: &EventInit = &EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        };
+        let event_init: &EventInit = &EventInit::default();
         let event = Event::new::<KeyFrameRequestEvent>(&r#type, event_init);
         let object = allocate(cx.vm(), |_| KeyFrameRequestEvent { event });
         Ok(object)

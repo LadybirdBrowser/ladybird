@@ -42,12 +42,6 @@ use crate::bindings::world::{StoredPromise, Value};
 use crate::dom::event::EventInit;
 use crate::media_capture::media_stream_track::MediaStreamTrackKind;
 
-const PLAIN_EVENT_INIT: EventInit = EventInit {
-    bubbles: false,
-    cancelable: false,
-    composed: false,
-};
-
 /// An event about ICE that has to wait until the local description it follows from is set.
 pub(super) enum HeldIceEvent {
     GatheringState(RTCIceGatheringState),
@@ -261,7 +255,7 @@ impl RTCPeerConnection {
                 vm,
                 &Utf16String::from_ascii(b"icecandidate"),
                 RTCPeerConnectionIceEventInit {
-                    parent: PLAIN_EVENT_INIT,
+                    parent: EventInit::default(),
                     candidate,
                     url: None,
                 },
@@ -533,7 +527,7 @@ impl RTCPeerConnection {
                 vm,
                 &Utf16String::from_ascii(b"datachannel"),
                 RTCDataChannelEventInit {
-                    parent: PLAIN_EVENT_INIT,
+                    parent: EventInit::default(),
                     channel,
                 },
             ));

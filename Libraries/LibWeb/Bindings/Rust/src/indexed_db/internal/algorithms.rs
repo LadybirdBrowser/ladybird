@@ -160,11 +160,7 @@ pub(crate) fn fire_a_version_change_event(
 ) -> bool {
     let event_init = IDBVersionChangeEventInit {
         // 3. Set event’s bubbles and cancelable attributes to false.
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
         // 4. Set event’s oldVersion attribute to oldVersion.
         old_version,
         // 5. Set event’s newVersion attribute to newVersion.

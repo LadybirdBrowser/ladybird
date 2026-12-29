@@ -621,11 +621,7 @@ impl FontFaceSet {
                 fontfaces.push(*font_face);
             }
         }
-        let event_init = EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        };
+        let event_init = EventInit::default();
         let event = FontFaceSetLoadEvent::create(vm, &Utf16String::from_utf8(name), event_init, &fontfaces);
         self.event_target.dispatch_event(event);
     }
