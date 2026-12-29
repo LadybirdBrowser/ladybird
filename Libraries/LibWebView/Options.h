@@ -12,6 +12,7 @@
 #include <AK/String.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
+#include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Proxy.h>
 #include <LibURL/URL.h>
 #include <LibWebView/ProcessType.h>
@@ -121,6 +122,7 @@ struct BrowserOptions {
     AllowPopups allow_popups { AllowPopups::No };
     DisableScripting disable_scripting { DisableScripting::No };
     DisableSQLDatabase disable_sql_database { DisableSQLDatabase::No };
+    HTTP::Cookie::LaxAllowingUnsafe lax_allowing_unsafe_cookies { HTTP::Cookie::LaxAllowingUnsafe::Yes };
     Vector<ProcessType> debug_helper_processes {};
     Optional<ProcessType> profile_helper_process {};
     ProfileTool profile_tool { ProfileTool::Callgrind };

@@ -106,6 +106,10 @@ void Application::create_platform_options(WebView::BrowserOptions& browser_optio
     browser_options.headless_mode = WebView::HeadlessMode::Test;
     browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
 
+    // Never send a cookie without a SameSite attribute on a cross-site POST. Otherwise, it's sent while it's recent, so a
+    // test's result depends on how long the test runs.
+    browser_options.lax_allowing_unsafe_cookies = HTTP::Cookie::LaxAllowingUnsafe::No;
+
     request_server_options.http_disk_cache_mode = WebView::HTTPDiskCacheMode::Testing;
 
     // Every test is served from a site of its own, so a site's RequestServer is never used again once its test is done.

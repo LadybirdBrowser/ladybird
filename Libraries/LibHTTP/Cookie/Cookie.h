@@ -34,6 +34,13 @@ enum class SameSiteStatus : u8 {
     SameSite,
 };
 
+// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.6.7.2
+// Whether a recently created cookie without a SameSite attribute is sent on a cross-site navigation with an unsafe method.
+enum class LaxAllowingUnsafe : u8 {
+    No,
+    Yes,
+};
+
 struct SameSiteContext {
     SameSiteStatus status { SameSiteStatus::CrossSite };
     bool is_top_level_navigation { false };
@@ -88,7 +95,7 @@ bool path_matches(StringView request_path, StringView cookie_path);
 bool denotes_secure_connection(URL::URL const&);
 String default_path(URL::URL const&);
 
-bool cookie_matches_url(Cookie const&, URL::URL const&, String const& retrieval_host_canonical, Source, SameSiteContext);
+bool cookie_matches_url(Cookie const&, URL::URL const&, String const& retrieval_host_canonical, Source, SameSiteContext, LaxAllowingUnsafe);
 SameSiteContext non_http_same_site_context(PartitionContext const&);
 
 }

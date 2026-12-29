@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 66 tests
 
-49 Pass
-17 Fail
+58 Pass
+8 Fail
 Pass	Setup service workers
 Pass	same-origin, window.open with no service worker
 Pass	same-origin, window.open with fallback
@@ -53,20 +53,20 @@ Pass	same-site, form post with no service worker
 Pass	same-site, form post with fallback
 Pass	same-site, form post with passthrough
 Pass	same-site, form post with change-request
-Fail	cross-site, form post with no service worker
-Fail	cross-site, form post with fallback
-Fail	cross-site, form post with passthrough
+Pass	cross-site, form post with no service worker
+Pass	cross-site, form post with fallback
+Pass	cross-site, form post with passthrough
 Pass	cross-site, form post with change-request
 Pass	same-origin, form post with no service worker and same-site redirect
 Pass	same-origin, form post with fallback and same-site redirect
 Pass	same-origin, form post with passthrough and same-site redirect
 Pass	same-origin, form post with change-request and same-site redirect
-Fail	same-origin, form post with no service worker and cross-site redirect
-Fail	same-origin, form post with fallback and cross-site redirect
-Fail	same-origin, form post with passthrough and cross-site redirect
+Pass	same-origin, form post with no service worker and cross-site redirect
+Pass	same-origin, form post with fallback and cross-site redirect
+Pass	same-origin, form post with passthrough and cross-site redirect
 Pass	same-origin, form post with change-request and cross-site redirect
-Fail	same-origin, form post with no service worker, cross-site redirect, and same-origin redirect
-Fail	same-origin, form post with fallback, cross-site redirect, and same-origin redirect
-Fail	same-origin, form post with passthrough, cross-site redirect, and same-origin redirect
+Pass	same-origin, form post with no service worker, cross-site redirect, and same-origin redirect
+Pass	same-origin, form post with fallback, cross-site redirect, and same-origin redirect
+Pass	same-origin, form post with passthrough, cross-site redirect, and same-origin redirect
 Pass	same-origin, form post with change-request, cross-site redirect, and same-origin redirect
 Pass	Cleanup service workers

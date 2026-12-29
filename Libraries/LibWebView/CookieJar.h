@@ -89,6 +89,8 @@ public:
     void expire_cookies_accessed_since(UnixDateTime since);
     Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
+    void set_lax_allowing_unsafe(HTTP::Cookie::LaxAllowingUnsafe lax_allowing_unsafe) { m_lax_allowing_unsafe = lax_allowing_unsafe; }
+
     // Calls the function with each cookie that the jar takes or removes.
     void set_on_cookie_change(OnCookieChange on_change) { m_transient_storage.set_on_cookie_change(move(on_change)); }
 
@@ -172,6 +174,7 @@ private:
 
     Optional<PersistedStorage> m_persisted_storage;
     TransientStorage m_transient_storage;
+    HTTP::Cookie::LaxAllowingUnsafe m_lax_allowing_unsafe { HTTP::Cookie::LaxAllowingUnsafe::Yes };
 };
 
 }
