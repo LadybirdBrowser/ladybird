@@ -1,0 +1,56 @@
+<!doctype html>
+<style>
+    #scroller {
+        overflow: hidden;
+        height: 200px;
+    }
+    summary {
+        height: 50px;
+    }
+    #subject {
+        display: flow-root;
+        height: 100px;
+    }
+    #inside {
+        height: 100px;
+        overflow: hidden;
+    }
+</style>
+<div id="scroller">
+    <details>
+        <summary>Title</summary>
+        <div id="subject">
+            <div id="inside"><div id="child" style="height: 300px"></div></div>
+        </div>
+    </details>
+    <div style="height: 600px"></div>
+</div>
+<script src="../include.js"></script>
+<script>
+    const time = view => view.currentTime?.value.toFixed(1) ?? "null";
+    promiseTest(async () => {
+        const view = new ViewTimeline({ subject });
+        const inner = new ViewTimeline({ subject: child });
+        await animationFrame();
+        await animationFrame();
+        internals.beginLayoutTrace?.();
+        const initial = time(view);
+        const animation = scroller.animate({ opacity: [0, 1] }, { timeline: view, fill: "both" });
+        await animationFrame();
+        await animationFrame();
+        const trace = internals.takeLayoutTrace?.();
+        println(`Closed details: ${initial}, scroller inside: ${time(inner)}`);
+        println(`Outside: ${Number(getComputedStyle(scroller).opacity).toFixed(2)}`);
+        if (trace !== undefined) println(`Subject laid out: ${trace.includes("#subject/")}`);
+        internals.beginLayoutTrace?.();
+        const height = subject.offsetHeight;
+        const readTrace = internals.takeLayoutTrace?.();
+        if (readTrace !== undefined) println(`Geometry read laid out subject: ${readTrace.includes("#subject/")}`);
+        println(`Height: ${height}, same task: ${time(view)}, new timeline: ${time(new ViewTimeline({ subject }))}`);
+        println(`Scroller inside after read: ${time(new ViewTimeline({ subject: child }))}`);
+        await animationFrame();
+        await animationFrame();
+        println(`Later: ${time(view)}`);
+        animation.cancel();
+    });
+</script>

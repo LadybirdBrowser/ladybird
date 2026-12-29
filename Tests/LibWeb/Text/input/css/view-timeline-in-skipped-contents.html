@@ -1,0 +1,100 @@
+<!doctype html>
+<style>
+    body {
+        timeline-scope: --progress;
+    }
+    #scroller {
+        overflow: hidden;
+        width: 300px;
+        height: 200px;
+    }
+    #before {
+        height: 50px;
+        width: 500px;
+    }
+    #after {
+        height: 600px;
+        width: 1200px;
+    }
+    #box {
+        content-visibility: hidden;
+        box-sizing: border-box;
+        padding: 30px 15px;
+        width: 300px;
+        height: 200px;
+    }
+    #subject {
+        width: 100px;
+        height: 100px;
+        view-timeline-name: --progress;
+    }
+    @keyframes fade {
+        from {
+            opacity: 0;
+        }
+        to {
+            opacity: 1;
+        }
+    }
+    #outside {
+        animation: fade linear both;
+        animation-timeline: --progress;
+    }
+</style>
+<div id="scroller">
+    <div id="before"></div>
+    <div id="box">
+        <div><div id="subject"></div></div>
+    </div>
+    <div id="after"></div>
+</div>
+<div id="outside"></div>
+<script src="../include.js"></script>
+<script>
+    const settle = async () => {
+        await animationFrame();
+        await animationFrame();
+    };
+    const time = timeline => timeline.currentTime?.value.toFixed(1) ?? "null";
+    const opacity = () => Number(getComputedStyle(outside).opacity).toFixed(2);
+
+    promiseTest(async () => {
+        const view = new ViewTimeline({ subject });
+        const inset = new ViewTimeline({ subject, inset: "10px 50px" });
+        const selfView = new ViewTimeline({ subject: box });
+        await settle();
+        println(`Hidden: ${time(view)}, inset: ${time(inset)}, skipping box: ${time(selfView)}`);
+        println(`Named timeline outside: ${opacity()}`);
+        scroller.scrollTop = 20;
+        await settle();
+        println(`Scrolled: ${time(view)}, outside: ${opacity()}`);
+        scroller.scrollTop = 0;
+
+        box.style.cssText =
+            "border: 7px solid; margin-top: 11px; position: relative; top: 13px; transform: translateY(33px)";
+        await settle();
+        println(`Border, margin, relative position and transform: ${time(view)}`);
+        box.style.cssText = "position: sticky; top: 0";
+        await settle();
+        println(`Sticky: ${time(view)}`);
+
+        box.style.cssText = "content-visibility: visible";
+        await settle();
+        println(`Shown: ${time(view)}`);
+        box.style.cssText = "";
+        await settle();
+        println(`Skipped again: ${time(view)}`);
+
+        const inline = new ViewTimeline({ subject, axis: "inline" });
+        scroller.style.display = "flex";
+        for (const child of scroller.children) child.style.flex = "none";
+        await settle();
+        println(`Inline: ${time(inline)}`);
+        scroller.style.cssText = "writing-mode: vertical-rl";
+        await settle();
+        println(`Vertical-rl: ${time(view)}`);
+        subject.style.display = "none";
+        await settle();
+        println(`No box: ${time(view)}`);
+    });
+</script>

@@ -1,0 +1,10 @@
+Hidden: 75.0, inset: 71.4, skipping box: 37.5
+Named timeline outside: 0.75
+Scrolled: 85.0, outside: 0.85
+Border, margin, relative position and transform: 63.0
+Sticky: 18.8
+Shown: 40.0
+Skipped again: 75.0
+Inline: -66.7
+Vertical-rl: -166.7
+No box: null
