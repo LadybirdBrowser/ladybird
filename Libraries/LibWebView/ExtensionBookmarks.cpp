@@ -78,6 +78,19 @@ static ErrorOr<JsonObject, String> edited_item(BookmarkStore const& store, Strin
     return bookmark_json(*item, position, true);
 }
 
+static Optional<size_t> folder_depth(ReadonlySpan<BookmarkItem> items, StringView id, size_t depth = 1)
+{
+    for (auto const& item : items) {
+        if (item.id == id)
+            return item.is_folder() ? Optional<size_t> { depth } : Optional<size_t> {};
+        if (item.is_folder()) {
+            if (auto found = folder_depth(item.folder().children, id, depth + 1); found.has_value())
+                return found;
+        }
+    }
+    return {};
+}
+
 static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject const& edit)
 {
     if (edit.get_string("operation"sv) != "create"sv)
@@ -87,9 +100,12 @@ static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject c
     if (parent.has_value() && parent->is_empty())
         parent.clear();
     if (parent.has_value()) {
-        auto folder = store.find_item_by_id(*parent);
-        if (!folder.has_value() || !folder->is_folder())
+        auto depth = folder_depth(store.root_items(), *parent);
+        if (!depth.has_value())
             return "Bookmark folder not found"_string;
+        // The Hub's JSON reader cannot parse a tree with more than 63 nested items.
+        if (*depth >= 63)
+            return "Bookmark nesting limit exceeded"_string;
     }
     auto title = edit.get_string("title"sv).copy();
     auto index = edit.get_integer<size_t>("index"sv);
