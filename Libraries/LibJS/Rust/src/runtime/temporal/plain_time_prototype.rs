@@ -87,12 +87,7 @@ impl PlainTimePrototype {
         let names = &NAMES;
 
         // 4.3.2 Temporal.PlainTime.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.plaintime.prototype-%symbol.tostringtag%
-        object.define_direct_property(
-            vm,
-            &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            Value::from_string(PrimitiveString::create_from_utf8(vm, "Temporal.PlainTime")),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_to_string_tag(vm, "Temporal.PlainTime");
 
         let define_getter = |name: &PropertyKey, getter| {
             object.define_native_accessor(

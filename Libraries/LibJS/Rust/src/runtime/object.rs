@@ -4176,6 +4176,39 @@ impl Object {
         );
     }
 
+    /// Defines the prototype property of the constructor that this is, which nothing can change.
+    pub fn define_constructor_prototype(&self, vm: &Vm, prototype: Gc<Object>) {
+        self.define_direct_property(
+            vm,
+            &NAMES.prototype,
+            Value::from_object(prototype),
+            PropertyAttributes::new(0),
+        );
+    }
+
+    /// Defines the length property of the function that this is.
+    pub fn define_function_length(&self, vm: &Vm, length: i32) {
+        self.define_direct_property(
+            vm,
+            &NAMES.length,
+            Value::from_i32(length),
+            PropertyAttributes::new(Attribute::CONFIGURABLE),
+        );
+    }
+
+    /// Defines the @@toStringTag property, which says what Object.prototype.toString() calls this object.
+    pub fn define_to_string_tag(&self, vm: &Vm, tag: &str) {
+        self.define_direct_property(
+            vm,
+            &PropertyKey::from(vm.well_known_symbols().to_string_tag),
+            Value::from_string(PrimitiveString::create_from_fly_string(
+                vm,
+                &Utf16FlyString::from_utf8(tag),
+            )),
+            PropertyAttributes::new(Attribute::CONFIGURABLE),
+        );
+    }
+
     /// The accessor in the named property at `offset`, which holds one. A shared accessor there (see NativeAccessor)
     /// is replaced by one of the property's own first, whose functions can be made and changed.
     pub fn own_accessor(&self, vm: &Vm, offset: u32) -> Gc<Accessor> {

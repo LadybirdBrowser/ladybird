@@ -22,7 +22,6 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 
 #[repr(C)]
@@ -53,19 +52,9 @@ impl DataViewConstructor {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 25.3.3.1 DataView.prototype, https://tc39.es/ecma262/#sec-dataview.prototype
-        object.define_direct_property(
-            vm,
-            &NAMES.prototype,
-            Value::from_object(realm.intrinsics().data_view_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().data_view_prototype(vm));
 
-        object.define_direct_property(
-            vm,
-            &NAMES.length,
-            Value::from_i32(1),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 1);
     }
 
     // 25.3.2.1 DataView ( buffer [ , byteOffset [ , byteLength ] ] ), https://tc39.es/ecma262/#sec-dataview-buffer-byteoffset-bytelength

@@ -73,12 +73,7 @@ impl DateTimeFormatConstructor {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 11.2.1 Intl.DateTimeFormat.prototype, https://tc39.es/ecma402/#sec-intl.datetimeformat.prototype
-        object.define_direct_property(
-            vm,
-            &NAMES.prototype,
-            Value::from_object(realm.intrinsics().intl_date_time_format_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().intl_date_time_format_prototype(vm));
 
         object.define_native_function(
             vm,
@@ -90,12 +85,7 @@ impl DateTimeFormatConstructor {
             None,
         );
 
-        object.define_direct_property(
-            vm,
-            &NAMES.length,
-            Value::from_i32(0),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 0);
     }
 
     // 11.1.1 Intl.DateTimeFormat ( [ locales [ , options ] ] ), https://tc39.es/ecma402/#sec-intl.datetimeformat

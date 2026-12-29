@@ -25,7 +25,6 @@ use crate::runtime::intl::abstract_operations::{
 use crate::runtime::intl::locale::{Locale, as_locale, get_locale_variants, weekday_to_u_value};
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl::{self as unicode, Keyword, LocaleID};
@@ -372,18 +371,8 @@ impl LocaleConstructor {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 14.2.1 Intl.Locale.prototype, https://tc39.es/ecma402/#sec-Intl.Locale.prototype
-        object.define_direct_property(
-            vm,
-            &NAMES.prototype,
-            Value::from_object(realm.intrinsics().intl_locale_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
-        object.define_direct_property(
-            vm,
-            &NAMES.length,
-            Value::from_i32(1),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().intl_locale_prototype(vm));
+        object.define_function_length(vm, 1);
     }
 
     // 15.1.1 Intl.Locale ( tag [ , options ] ), https://tc39.es/ecma402/#sec-Intl.Locale

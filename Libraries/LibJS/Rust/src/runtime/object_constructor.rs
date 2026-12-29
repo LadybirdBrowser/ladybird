@@ -89,12 +89,7 @@ impl ObjectConstructor {
         let names = &NAMES;
 
         // 20.1.2.21 Object.prototype, https://tc39.es/ecma262/#sec-object.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.object_prototype()),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.object_prototype());
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define_native_function = |property_key: &PropertyKey, function, length| {
@@ -140,12 +135,7 @@ impl ObjectConstructor {
         define_native_function(&names.hasOwn, HAS_OWN_FUNCTION, 2);
         define_native_function(&names.assign, ASSIGN_FUNCTION, 2);
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(1),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 1);
     }
 
     // 20.1.1.1 Object ( [ value ] ), https://tc39.es/ecma262/#sec-object-value

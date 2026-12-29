@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::Utf16FlyString;
 use libgc_api::Trace;
 use libjs_abi::Builtin;
 
@@ -18,9 +17,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
 use crate::runtime::string_iterator::StringIterator;
@@ -62,15 +59,7 @@ impl StringIteratorPrototype {
         );
 
         // 22.1.5.1.2 %StringIteratorPrototype% [ @@toStringTag ], https://tc39.es/ecma262/#sec-%stringiteratorprototype%-@@tostringtag
-        object.define_direct_property(
-            vm,
-            &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            Value::from_string(PrimitiveString::create_from_fly_string(
-                vm,
-                &Utf16FlyString::from_utf8("String Iterator"),
-            )),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_to_string_tag(vm, "String Iterator");
     }
 
     // 22.1.5.1.1 %StringIteratorPrototype%.next ( ), https://tc39.es/ecma262/#sec-%stringiteratorprototype%.next

@@ -58,12 +58,7 @@ impl InstantConstructor {
         let names = &NAMES;
 
         // 8.2.1 Temporal.Instant.prototype, https://tc39.es/proposal-temporal/#sec-temporal.instant.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.intrinsics().temporal_instant_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().temporal_instant_prototype(vm));
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define_native_function = |name, function, length| {
@@ -82,12 +77,7 @@ impl InstantConstructor {
         );
         define_native_function(&names.compare, raw_native!(InstantConstructor::compare), 2);
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(1),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 1);
     }
 
     // 8.1.1 Temporal.Instant ( epochNanoseconds ), https://tc39.es/proposal-temporal/#sec-temporal.instant

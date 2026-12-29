@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::Utf16FlyString;
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -88,15 +87,7 @@ impl SymbolPrototype {
         );
 
         // 20.4.3.6 Symbol.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-symbol.prototype-@@tostringtag
-        object.define_direct_property(
-            vm,
-            &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            Value::from_string(PrimitiveString::create_from_fly_string(
-                vm,
-                &Utf16FlyString::from_utf8("Symbol"),
-            )),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_to_string_tag(vm, "Symbol");
     }
 
     // 20.4.3.2 get Symbol.prototype.description, https://tc39.es/ecma262/#sec-symbol.prototype.description

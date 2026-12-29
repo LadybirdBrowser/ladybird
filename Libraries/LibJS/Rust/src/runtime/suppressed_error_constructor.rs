@@ -18,7 +18,6 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 use crate::runtime::suppressed_error::SuppressedError;
 
@@ -50,19 +49,9 @@ impl SuppressedErrorConstructor {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 20.5.8.2.1 SuppressedError.prototype, https://tc39.es/ecma262/#sec-suppressederror.prototype
-        object.define_direct_property(
-            vm,
-            &NAMES.prototype,
-            Value::from_object(realm.intrinsics().suppressed_error_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().suppressed_error_prototype(vm));
 
-        object.define_direct_property(
-            vm,
-            &NAMES.length,
-            Value::from_i32(3),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 3);
     }
 
     // 20.5.8.1.1 SuppressedError ( error, suppressed, message ), https://tc39.es/ecma262/#sec-suppressederror

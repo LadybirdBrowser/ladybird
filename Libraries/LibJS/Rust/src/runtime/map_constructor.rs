@@ -138,12 +138,7 @@ impl MapConstructor {
         let names = &NAMES;
 
         // 24.1.2.2 Map.prototype, https://tc39.es/ecma262/#sec-map.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.intrinsics().map_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().map_prototype(vm));
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         object.define_native_function(
@@ -165,12 +160,7 @@ impl MapConstructor {
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(0),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 0);
     }
 
     // 24.1.1.1 Map ( [ iterable ] ), https://tc39.es/ecma262/#sec-map-iterable

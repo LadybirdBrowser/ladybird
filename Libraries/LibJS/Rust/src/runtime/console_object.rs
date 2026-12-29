@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::Utf16FlyString;
-
 use crate::console::Console;
 use crate::gc::class::{GcCell, cast_ref, define_cell};
 use crate::interpreter::vm::Vm;
@@ -18,7 +16,6 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::console_object_prototype::ConsoleObjectPrototype;
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -99,15 +96,7 @@ impl ConsoleObject {
         define(&names.profileEnd, raw_native!(ConsoleObject::do_nothing));
         define(&names.timeStamp, raw_native!(ConsoleObject::do_nothing));
 
-        object.define_direct_property(
-            vm,
-            &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            Value::from_string(PrimitiveString::create_from_fly_string(
-                vm,
-                &Utf16FlyString::from_utf8("console"),
-            )),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_to_string_tag(vm, "console");
     }
 
     // 1.1.1. assert(condition, ...data), https://console.spec.whatwg.org/#assert
