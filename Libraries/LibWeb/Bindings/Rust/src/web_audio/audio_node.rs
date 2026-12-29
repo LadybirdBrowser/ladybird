@@ -13,11 +13,12 @@ use std::ptr::NonNull;
 use std::sync::Arc;
 
 use libjs_rust::api::DeferGc;
-use libjs_rust::api::{GcRefCell, RecordedCell, ThrowCompletionOr, Trace, Value};
+use libjs_rust::api::{GcRefCell, RecordedCell, ThrowCompletionOr, Trace, TypedArrayBase, Value};
 use libweb_webaudio::control_message::{AddNode, ControlMessage, RemoveNode, ReplaceConnections, SetChannelConfig};
 use libweb_webaudio::rendering::render_node::{NodeHandle, OutgoingNodeConnection, OutgoingParamConnection};
 
 use super::analyser_node::AnalyserNode;
+use super::audio_array::{copy_float32_array, float32_array_length, overwrite_float32_array};
 use super::audio_buffer_source_node::AudioBufferSourceNode;
 use super::audio_destination_node::AudioDestinationNode;
 use super::audio_param::AudioParam;
@@ -44,7 +45,7 @@ use super::wave_shaper_node::WaveShaperNode;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Inherits, Ref, Wrappable};
-use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::{BrandedCallContext, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
 
 pub(crate) use libweb_webaudio::rendering::render_node::{ChannelCountMode, ChannelInterpretation};
@@ -595,6 +596,45 @@ impl AudioNode {
     // https://webaudio.github.io/web-audio-api/#dom-audionode-channelinterpretation
     pub(crate) fn channel_interpretation(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<ChannelInterpretation> {
         Ok(self.channel_interpretation.get())
+    }
+
+    /// Fills the arrays that getFrequencyResponse() is given with the magnitude and the phase that `response_at`
+    /// returns for each frequency.
+    pub(crate) fn fill_frequency_response(
+        &self,
+        cx: &BrandedCallContext<'_>,
+        frequency_hz: &TypedArrayBase,
+        mag_response: &TypedArrayBase,
+        phase_response: &TypedArrayBase,
+        response_at: impl Fn(f32) -> (f32, f32),
+    ) -> WebIdlResult<()> {
+        // Given the current filter parameter settings, synchronously calculates the frequency response for the specified
+        // frequencies. The three parameters MUST be Float32Arrays of the same length, or an InvalidAccessError MUST be
+        // thrown.
+        let length = float32_array_length(frequency_hz);
+        if float32_array_length(mag_response) != length || float32_array_length(phase_response) != length {
+            return Err(Exception::Thrown(with_call_context(
+                cx.vm(),
+                self.context.realm(),
+                |cx| Exception::dom("InvalidAccessError", "Arrays must have the same length").throw(cx),
+            )));
+        }
+
+        let nyquist_frequency = self.context.nyquist_frequency();
+        let frequencies = copy_float32_array(frequency_hz);
+        let mut magnitudes = vec![f32::NAN; length];
+        let mut phases = vec![f32::NAN; length];
+        for ((&frequency, magnitude), phase) in frequencies.iter().zip(&mut magnitudes).zip(&mut phases) {
+            // If a value in the frequencyHz parameter is not within [0, sampleRate/2], where sampleRate is the value of
+            // the sampleRate property of the AudioContext, the corresponding value at the same index of the magResponse
+            // and phaseResponse arrays MUST be NaN.
+            if (0.0..=nyquist_frequency).contains(&frequency) {
+                (*magnitude, *phase) = response_at(frequency);
+            }
+        }
+        overwrite_float32_array(mag_response, &magnitudes);
+        overwrite_float32_array(phase_response, &phases);
+        Ok(())
     }
 }
 

@@ -17,17 +17,15 @@ use libweb_webaudio::rendering::biquad_coefficients::{biquad_frequency_response,
 use libweb_webaudio::rendering::node_message::{NodeMessage, SetBiquadFilterType};
 use libweb_webaudio::rendering::render_nodes::create_biquad_filter_render_node;
 
-use super::audio_array::{copy_float32_array, float32_array_length, overwrite_float32_array};
 use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
 };
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::with_call_context;
-use crate::bindings::{Exception, WebIdlResult};
 
 pub(crate) use libweb_webaudio::rendering::biquad_coefficients::BiquadFilterType;
 
@@ -222,20 +220,6 @@ impl BiquadFilterNode {
         mag_response: Gc<TypedArrayBase>,
         phase_response: Gc<TypedArrayBase>,
     ) -> WebIdlResult<()> {
-        let length = float32_array_length(&frequency_hz);
-
-        // If these arrays do not have the same length, an InvalidAccessError MUST be thrown.
-        if float32_array_length(&mag_response) != length || float32_array_length(&phase_response) != length {
-            return Err(Exception::Thrown(with_call_context(
-                cx.vm(),
-                self.node.context_value().realm(),
-                |cx| Exception::dom("InvalidAccessError", "Arrays must have the same length").throw(cx),
-            )));
-        }
-        let frequencies = copy_float32_array(&frequency_hz);
-        let mut magnitudes = vec![0.; length];
-        let mut phases = vec![0.; length];
-
         // The filter response is evaluated with the current parameter values at the context's current time.
         let current_time = self.node.context_value().current_time_value();
         let nyquist_frequency = self.node.context_value().nyquist_frequency();
@@ -250,20 +234,9 @@ impl BiquadFilterNode {
             f64::from(self.q.intrinsic_value_at_time(current_time)),
             f64::from(self.gain.intrinsic_value_at_time(current_time)),
         );
-        for index in 0..length {
-            let response_frequency = frequencies[index];
-
-            // Frequencies outside the nominal range produce NaN in both output arrays.
-            if response_frequency.is_nan() || response_frequency < 0. || response_frequency > nyquist_frequency {
-                magnitudes[index] = f32::NAN;
-                phases[index] = f32::NAN;
-                continue;
-            }
-            (magnitudes[index], phases[index]) =
-                biquad_frequency_response(&coefficients, f64::from(response_frequency / nyquist_frequency));
-        }
-        overwrite_float32_array(&mag_response, &magnitudes);
-        overwrite_float32_array(&phase_response, &phases);
-        Ok(())
+        self.node
+            .fill_frequency_response(cx, &frequency_hz, &mag_response, &phase_response, |frequency| {
+                biquad_frequency_response(&coefficients, f64::from(frequency / nyquist_frequency))
+            })
     }
 }
