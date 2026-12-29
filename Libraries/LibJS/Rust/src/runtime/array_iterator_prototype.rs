@@ -4,10 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
 use libjs_abi::Builtin;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -17,36 +15,14 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
 
-/// %ArrayIteratorPrototype%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct ArrayIteratorPrototype {
-    base: Object,
-}
-
-define_object_class!(ArrayIteratorPrototype, extends: [Object], methods: {
-    initialize: ArrayIteratorPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(ArrayIteratorPrototype, prototype: |vm, realm| realm.intrinsics().iterator_prototype(vm));
 
 impl ArrayIteratorPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ArrayIteratorPrototype> {
-        realm.create_prototype_object(vm, |_| ArrayIteratorPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.intrinsics().iterator_prototype(vm)),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         object.define_native_function(
             vm,

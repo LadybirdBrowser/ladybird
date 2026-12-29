@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::{HandledByHost, Vm};
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -20,21 +17,12 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct ArrayBufferPrototype {
-    base: Object,
-}
-
-define_object_class!(ArrayBufferPrototype, extends: [Object], methods: {
-    initialize: ArrayBufferPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(ArrayBufferPrototype);
 
 fn this_array_buffer(vm: &Vm) -> ThrowCompletionOr<Gc<ArrayBuffer>> {
     typed_this_value::<ArrayBuffer>(vm, "ArrayBuffer")
@@ -59,18 +47,6 @@ pub(crate) fn array_buffer_byte_length_value(array_buffer_object: &ArrayBuffer) 
 }
 
 impl ArrayBufferPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ArrayBufferPrototype> {
-        realm.create_prototype_object(vm, |_| ArrayBufferPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         object.define_native_getters(

@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -18,40 +15,18 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
 
-/// %FinalizationRegistry.prototype%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct FinalizationRegistryPrototype {
-    base: Object,
-}
-
-define_object_class!(FinalizationRegistryPrototype, extends: [Object], methods: {
-    initialize: FinalizationRegistryPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(FinalizationRegistryPrototype);
 
 fn typed_this_finalization_registry(vm: &Vm) -> ThrowCompletionOr<Gc<FinalizationRegistry>> {
     typed_this_object::<FinalizationRegistry>(vm, "FinalizationRegistry")
 }
 
 impl FinalizationRegistryPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<FinalizationRegistryPrototype> {
-        realm.create_prototype_object(vm, |_| FinalizationRegistryPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -18,7 +15,7 @@ use crate::runtime::intl::duration_format::{
     DurationFormat, DurationUnitOptions, ValueStyle, partition_duration_format_pattern,
 };
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
@@ -26,35 +23,14 @@ use crate::runtime::realm::Realm;
 use crate::runtime::temporal::duration::to_temporal_duration;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
-/// 13.3 Properties of the Intl.DurationFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-durationformat-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct DurationFormatPrototype {
-    base: Object,
-}
-
-define_object_class!(DurationFormatPrototype, extends: [Object], methods: {
-    initialize: DurationFormatPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+// 13.3 Properties of the Intl.DurationFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-durationformat-prototype-object
+define_prototype!(DurationFormatPrototype);
 
 fn typed_this_duration_format(vm: &Vm) -> ThrowCompletionOr<Gc<DurationFormat>> {
     typed_this_object::<DurationFormat>(vm, "Intl.DurationFormat")
 }
 
 impl DurationFormatPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DurationFormatPrototype> {
-        realm.create_prototype_object(vm, |_| DurationFormatPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

@@ -7,9 +7,7 @@
 //! %Temporal.PlainDateTime.prototype%.
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -26,7 +24,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_time};
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -65,16 +63,7 @@ pub(crate) static MICROSECOND_GETTER: RawNativeFunctionPointer =
 pub(crate) static NANOSECOND_GETTER: RawNativeFunctionPointer = raw_native!(PlainDateTimePrototype::nanosecond_getter);
 
 // 5.3 Properties of the Temporal.PlainDateTime Prototype Object, https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-plaindatetime-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct PlainDateTimePrototype {
-    base: Object,
-}
-
-define_object_class!(PlainDateTimePrototype, extends: [Object], methods: {
-    initialize: PlainDateTimePrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(PlainDateTimePrototype);
 
 fn typed_this_plain_date_time(vm: &Vm) -> ThrowCompletionOr<Gc<PlainDateTime>> {
     typed_this_object::<PlainDateTime>(vm, "Temporal.PlainDateTime")
@@ -94,18 +83,6 @@ fn calendar_date_of(plain_date_time: &PlainDateTime) -> CalendarDate {
 }
 
 impl PlainDateTimePrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<PlainDateTimePrototype> {
-        realm.create_prototype_object(vm, |_| PlainDateTimePrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

@@ -32,7 +32,7 @@ use crate::runtime::iterator::{
 };
 use crate::runtime::iterator_helper::{IteratorHelper, IteratorHelperClosure};
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -43,17 +43,7 @@ use crate::runtime::value::same_value_zero;
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
-/// %Iterator.prototype%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct IteratorPrototype {
-    base: Object,
-}
-
-define_object_class!(IteratorPrototype, extends: [Object], methods: {
-    initialize: IteratorPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(IteratorPrototype);
 
 fn current_realm(vm: &Vm) -> Gc<Realm> {
     vm.current_realm()
@@ -128,18 +118,6 @@ impl IteratorPrototype {
     }
 
     // 27.1.3.3 Properties of the Iterator Prototype Object, https://tc39.es/ecma262/#sec-%iteratorprototype%-object
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<IteratorPrototype> {
-        realm.create_prototype_object(vm, |_| IteratorPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);

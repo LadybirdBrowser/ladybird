@@ -7,9 +7,7 @@
 //! %Temporal.ZonedDateTime.prototype%.
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -27,7 +25,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_time};
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -76,16 +74,7 @@ pub(crate) static EPOCH_MILLISECONDS_GETTER: RawNativeFunctionPointer =
     raw_native!(ZonedDateTimePrototype::epoch_milliseconds_getter);
 
 // 6.3 Properties of the Temporal.ZonedDateTime Prototype Object, https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-zoneddatetime-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct ZonedDateTimePrototype {
-    base: Object,
-}
-
-define_object_class!(ZonedDateTimePrototype, extends: [Object], methods: {
-    initialize: ZonedDateTimePrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(ZonedDateTimePrototype);
 
 fn typed_this_zoned_date_time(vm: &Vm) -> ThrowCompletionOr<Gc<ZonedDateTime>> {
     typed_this_object::<ZonedDateTime>(vm, "Temporal.ZonedDateTime")
@@ -111,18 +100,6 @@ fn calendar_date_of(zoned_date_time: &ZonedDateTime, iso_date_time: &ISODateTime
 }
 
 impl ZonedDateTimePrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ZonedDateTimePrototype> {
-        realm.create_prototype_object(vm, |_| ZonedDateTimePrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

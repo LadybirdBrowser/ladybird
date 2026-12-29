@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -18,21 +15,11 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::promise_capability::{IntrinsicPromiseCapability, try_or_reject};
 use crate::runtime::realm::Realm;
 
-/// %AsyncGeneratorPrototype%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct AsyncGeneratorPrototype {
-    base: Object,
-}
-
-define_object_class!(AsyncGeneratorPrototype, extends: [Object], methods: {
-    initialize: AsyncGeneratorPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(AsyncGeneratorPrototype, prototype: |_, realm| realm.intrinsics().async_iterator_prototype());
 
 // 27.6.3.3 AsyncGeneratorValidate ( generator, generatorBrand ), https://tc39.es/ecma262/#sec-asyncgeneratorvalidate
 fn async_generator_validate(
@@ -69,18 +56,6 @@ fn async_generator_validate(
 
 impl AsyncGeneratorPrototype {
     // 27.6.1 Properties of the AsyncGenerator Prototype Object, https://tc39.es/ecma262/#sec-properties-of-asyncgenerator-prototype
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<AsyncGeneratorPrototype> {
-        realm.create_prototype_object(vm, |_| AsyncGeneratorPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.intrinsics().async_iterator_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         object.define_native_functions(
             vm,

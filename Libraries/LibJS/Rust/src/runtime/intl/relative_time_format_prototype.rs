@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -17,41 +14,20 @@ use crate::runtime::intl::relative_time_format::{
     RelativeTimeFormat, format_relative_time, format_relative_time_to_parts,
 };
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::utf16::Utf16View;
 
-/// 18.3 Properties of the Intl.RelativeTimeFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-relativetimeformat-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct RelativeTimeFormatPrototype {
-    base: Object,
-}
-
-define_object_class!(RelativeTimeFormatPrototype, extends: [Object], methods: {
-    initialize: RelativeTimeFormatPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+// 18.3 Properties of the Intl.RelativeTimeFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-relativetimeformat-prototype-object
+define_prototype!(RelativeTimeFormatPrototype);
 
 fn typed_this_relative_time_format(vm: &Vm) -> ThrowCompletionOr<Gc<RelativeTimeFormat>> {
     typed_this_object::<RelativeTimeFormat>(vm, "Intl.RelativeTimeFormat")
 }
 
 impl RelativeTimeFormatPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<RelativeTimeFormatPrototype> {
-        realm.create_prototype_object(vm, |_| RelativeTimeFormatPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

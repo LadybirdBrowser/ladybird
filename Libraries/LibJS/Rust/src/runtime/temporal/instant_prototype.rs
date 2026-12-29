@@ -7,9 +7,7 @@
 //! %Temporal.Instant.prototype%.
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -27,7 +25,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_time};
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -52,16 +50,7 @@ pub(crate) static EPOCH_MILLISECONDS_GETTER: RawNativeFunctionPointer =
     raw_native!(InstantPrototype::epoch_milliseconds_getter);
 
 // 8.3 Properties of the Temporal.Instant Prototype Object, https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-instant-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct InstantPrototype {
-    base: Object,
-}
-
-define_object_class!(InstantPrototype, extends: [Object], methods: {
-    initialize: InstantPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(InstantPrototype);
 
 fn typed_this_instant(vm: &Vm) -> ThrowCompletionOr<Gc<Instant>> {
     typed_this_object::<Instant>(vm, "Temporal.Instant")
@@ -72,18 +61,6 @@ fn string_value(vm: &Vm, string: &str) -> Value {
 }
 
 impl InstantPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<InstantPrototype> {
-        realm.create_prototype_object(vm, |_| InstantPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

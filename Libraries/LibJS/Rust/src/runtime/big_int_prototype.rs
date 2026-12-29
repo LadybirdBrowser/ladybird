@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -22,21 +19,11 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::mathematical_value::MathematicalValue;
 use crate::runtime::intl::number_format::{NumberFormat, format_numeric};
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 
-/// %BigInt.prototype%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct BigIntPrototype {
-    base: Object,
-}
-
-define_object_class!(BigIntPrototype, extends: [Object], methods: {
-    initialize: BigIntPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(BigIntPrototype);
 
 // thisBigIntValue ( value ), https://tc39.es/ecma262/#thisbigintvalue
 fn this_bigint_value(vm: &Vm, value: Value) -> ThrowCompletionOr<Gc<BigInt>> {
@@ -59,18 +46,6 @@ fn this_bigint_value(vm: &Vm, value: Value) -> ThrowCompletionOr<Gc<BigInt>> {
 }
 
 impl BigIntPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<BigIntPrototype> {
-        realm.create_prototype_object(vm, |_| BigIntPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         object.define_native_functions(

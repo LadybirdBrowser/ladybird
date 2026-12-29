@@ -12,11 +12,9 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
-use libgc_api::Trace;
 use libjs_abi::Builtin;
 
 use crate::bytecode::executable::StaticPropertyLookupCacheSite as CacheSite;
-use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -37,7 +35,7 @@ use crate::runtime::ecmascript_regex::{EcmaScriptRegex, MatchPair, MatchResult};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -185,17 +183,7 @@ define_regexp_flag_getters! {
     STICKY, sticky, sticky, STICKY_GETTER, RegExpPrototypeFlagsSticky;
 }
 
-/// %RegExp.prototype%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct RegExpPrototype {
-    base: Object,
-}
-
-define_object_class!(RegExpPrototype, extends: [Object], methods: {
-    initialize: RegExpPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(RegExpPrototype);
 
 // Non-standard abstraction around steps used by multiple prototypes.
 fn increment_last_index(
@@ -1012,18 +1000,6 @@ fn has_intrinsic_getter(
 }
 
 impl RegExpPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<RegExpPrototype> {
-        realm.create_prototype_object(vm, |_| RegExpPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         let symbols = vm.well_known_symbols();

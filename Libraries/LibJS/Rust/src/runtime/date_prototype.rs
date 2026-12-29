@@ -5,9 +5,7 @@
  */
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -25,7 +23,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_time};
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -87,17 +85,8 @@ pub(crate) static GET_UTC_MONTH_FUNCTION: RawNativeFunctionPointer = raw_native!
 /// %Date.prototype.getUTCSeconds%, which JIT code computes without calling it.
 pub(crate) static GET_UTC_SECONDS_FUNCTION: RawNativeFunctionPointer = raw_native!(DatePrototype::get_utc_seconds);
 
-/// %Date.prototype%, which is an ordinary object.
-#[repr(C)]
-#[derive(Trace)]
-pub struct DatePrototype {
-    base: Object,
-}
-
-define_object_class!(DatePrototype, extends: [Object], methods: {
-    initialize: DatePrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+// %Date.prototype%, which is an ordinary object.
+define_prototype!(DatePrototype);
 
 const SHORT_DAY_NAMES: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const SHORT_MONTH_NAMES: [&str; 12] = [
@@ -362,18 +351,6 @@ pub fn get_utc_seconds_of_time_value(time: f64) -> f64 {
 }
 
 impl DatePrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DatePrototype> {
-        realm.create_prototype_object(vm, |_| DatePrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);

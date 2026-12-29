@@ -5,9 +5,7 @@
  */
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -21,7 +19,7 @@ use crate::runtime::intl::locale::{
     numbering_systems_of_locale, text_direction_of_locale, time_zones_of_locale, week_info_of_locale,
 };
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -30,17 +28,8 @@ use crate::runtime::realm::Realm;
 use crate::unicode::intl as unicode;
 use crate::utf16::Utf16View;
 
-/// 15.3 Properties of the Intl.Locale Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-locale-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct LocalePrototype {
-    base: Object,
-}
-
-define_object_class!(LocalePrototype, extends: [Object], methods: {
-    initialize: LocalePrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+// 15.3 Properties of the Intl.Locale Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-locale-prototype-object
+define_prototype!(LocalePrototype);
 
 fn typed_this_locale(vm: &Vm) -> ThrowCompletionOr<Gc<Locale>> {
     typed_this_object::<Locale>(vm, "Intl.Locale")
@@ -55,18 +44,6 @@ fn optional_string_value(vm: &Vm, string: Option<Utf16String>) -> Value {
 }
 
 impl LocalePrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<LocalePrototype> {
-        realm.create_prototype_object(vm, |_| LocalePrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

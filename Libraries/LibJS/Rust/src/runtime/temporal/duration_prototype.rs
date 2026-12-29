@@ -7,9 +7,7 @@
 //! %Temporal.Duration.prototype%.
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -25,7 +23,7 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::duration_format::{DurationFormat, partition_duration_format_pattern};
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -69,16 +67,7 @@ pub(crate) static MICROSECONDS_GETTER: RawNativeFunctionPointer = raw_native!(Du
 pub(crate) static NANOSECONDS_GETTER: RawNativeFunctionPointer = raw_native!(DurationPrototype::nanoseconds_getter);
 
 // 7.3 Properties of the Temporal.Duration Prototype Object, https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-duration-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct DurationPrototype {
-    base: Object,
-}
-
-define_object_class!(DurationPrototype, extends: [Object], methods: {
-    initialize: DurationPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(DurationPrototype);
 
 fn typed_this_duration(vm: &Vm) -> ThrowCompletionOr<Gc<Duration>> {
     typed_this_object::<Duration>(vm, "Temporal.Duration")
@@ -89,18 +78,6 @@ fn string_value(vm: &Vm, string: &str) -> Value {
 }
 
 impl DurationPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DurationPrototype> {
-        realm.create_prototype_object(vm, |_| DurationPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 
