@@ -481,6 +481,39 @@ fn loops_leave_the_values_they_only_carry_through_in_their_stack_slots() {
 }
 
 #[test]
+fn checked_additions_can_overwrite_inputs_the_exit_does_not_need() {
+    let double = |arith_feedback, dst, value| Instruction::Add {
+        arith_feedback,
+        dst,
+        lhs: value,
+        rhs: value,
+    };
+    let program = assemble(|_| {
+        vec![
+            Instruction::Enter,
+            double(0, r(5), a(0)),
+            double(1, r(6), r(5)),
+            Instruction::Return { value: r(6) },
+        ]
+    });
+    let mut snapshot = crate::builder::tests::snapshot_for(&program, test_layout());
+    snapshot.executables[0].feedback.arith = snapshot.add(&[crate::snapshot::arith_feedback::INT32; 2]);
+    let graph = crate::builder::tests::optimized_graph(&snapshot);
+    let allocation = allocate_and_verify(&graph);
+    let additions = graph
+        .blocks
+        .iter()
+        .flat_map(|block| &block.body)
+        .filter(|&&id| matches!(graph.node(id).op, Op::Int32Binary { .. }))
+        .map(|&id| allocation.node(id))
+        .collect::<Vec<_>>();
+    // The first exit finds the argument in the frame. The second needs the sum in its register.
+    assert_eq!(additions.len(), 2);
+    assert_eq!(additions[0].output, Some(additions[0].inputs[0]));
+    assert_ne!(additions[1].output, Some(additions[1].inputs[0]));
+}
+
+#[test]
 fn int32_operations_write_over_their_first_input_where_it_dies() {
     // The first XOR's value dies at the second, whose output then takes its
     // register: two-address instructions need no copy of it.

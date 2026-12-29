@@ -32,6 +32,8 @@ use crate::tables::Run;
 const DEAD_OUTPUT: u8 = 1 << 0;
 /// A value that must have a stack slot that holds it from its definition on.
 const NEEDS_SPILL: u8 = 1 << 1;
+/// Two bits, one per input the output may overwrite (see `InPlace`).
+const REUSE_INPUT: u8 = 1 << 2;
 
 /// In place of the frame state uses of a frame state: they are not listed yet.
 const NOT_LISTED: Run = Run::NOT_WRITTEN;
@@ -50,7 +52,7 @@ pub(super) struct ValueLiveness<'w> {
     /// For each node, the values whose last use (on this path) it is, as a part of `dying`.
     deaths: ZoneVec<'w, Run>,
     dying: ZoneVec<'w, NodeId>,
-    /// For each value, `DEAD_OUTPUT` and `NEEDS_SPILL`.
+    /// For each value, `DEAD_OUTPUT`, `NEEDS_SPILL` and the `REUSE_INPUT` bits.
     flags: ZoneVec<'w, u8>,
     /// The position of each node in linear order.
     pub positions: ZoneVec<'w, u32>,
@@ -182,6 +184,11 @@ impl<'w> ValueLiveness<'w> {
     /// The values whose last use (on this path) `node` is.
     pub fn dies_at(&self, node: NodeId) -> &[NodeId] {
         &self.dying[self.deaths[node.index()].range()]
+    }
+
+    /// Whether the output of `node` may take the register of input `index`.
+    pub fn can_overwrite_input(&self, node: NodeId, index: usize) -> bool {
+        self.flags[node.index()] & (REUSE_INPUT << index) != 0
     }
 
     /// Whether nobody uses `value`.
@@ -406,7 +413,7 @@ impl<'w> ValueLiveness<'w> {
                 self.live[node_id.index()] = 0;
                 let mut use_value = |value: NodeId| {
                     if self.live[value.index()] == mark {
-                        return;
+                        return false;
                     }
                     self.live[value.index()] = mark;
                     live_counts[class_of(value)] += u32::from(value != *node_id);
@@ -414,18 +421,26 @@ impl<'w> ValueLiveness<'w> {
                         self.dying.push(value);
                         self.live_since[value.index()] = calls;
                     }
+                    true
                 };
-                for &input in &node.inputs {
-                    if is_allocated_value(graph, input) {
-                        use_value(input);
-                    }
-                }
+                // Mark the frame first. An input that becomes live afterwards is needed neither by an exit
+                // nor after the node, so the node can write its result over it.
                 if let Some(frame) = node.frame_state {
                     for &value in &self.frame_uses[self.frame_runs[frame.index()].range()] {
                         if value != *node_id && is_call {
                             self.flags[value.index()] |= NEEDS_SPILL;
                         }
                         use_value(value);
+                    }
+                }
+                let mut reusable = 0;
+                for (index, &input) in node.inputs.iter().enumerate() {
+                    if !is_allocated_value(graph, input) {
+                        continue;
+                    }
+                    let dies_here = use_value(input);
+                    if dies_here && index < info.in_place.input_count() {
+                        reusable |= REUSE_INPUT << index;
                     }
                 }
                 self.deaths[node_id.index()] = Run::new(deaths, self.dying.len());
@@ -445,13 +460,9 @@ impl<'w> ValueLiveness<'w> {
                     }
                 }
                 // The output takes one too, unless it is computed in that of an input that dies.
-                let is_in_place = node.frame_state.is_none()
-                    && node
-                        .inputs
-                        .iter()
-                        .take(info.in_place.input_count())
-                        .any(|input| self.dying[deaths..].contains(input));
-                if is_allocated_value(graph, *node_id) && !is_in_place {
+                if reusable != 0 {
+                    self.flags[node_id.index()] |= reusable;
+                } else if is_allocated_value(graph, *node_id) {
                     needed[class_of(*node_id)] += 1;
                 }
                 for (most, needed) in pressure.iter_mut().zip(needed) {
