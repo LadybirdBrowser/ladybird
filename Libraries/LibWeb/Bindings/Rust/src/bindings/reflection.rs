@@ -714,9 +714,10 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
             ReflectedType::Long { .. } => {
                 let given_value = to_long(vm, value)?;
                 if const { matches!(REFLECTED_ATTRIBUTES[NUMBER].limit, NumberLimit::NonNegative) } && given_value < 0 {
-                    return Err(Exception::index_size_error(Utf16String::from_ascii(
-                        b"The attribute is limited to only non-negative numbers",
-                    ))
+                    return Err(Exception::dom(
+                        "IndexSizeError",
+                        "The attribute is limited to only non-negative numbers",
+                    )
                     .throw_in_current_realm(vm));
                 }
                 integer_string(i64::from(given_value))
@@ -736,10 +737,10 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
                 let limit = const { REFLECTED_ATTRIBUTES[NUMBER].limit };
                 let given_value = to_unsigned_long(vm, value)?;
                 if limit == NumberLimit::Positive && given_value == 0 {
-                    return Err(Exception::index_size_error(Utf16String::from_ascii(
-                        b"The attribute is limited to only positive numbers",
-                    ))
-                    .throw_in_current_realm(vm));
+                    return Err(
+                        Exception::dom("IndexSizeError", "The attribute is limited to only positive numbers")
+                            .throw_in_current_realm(vm),
+                    );
                 }
                 let minimum = u32::from(limit != NumberLimit::None);
                 let new_value = if (minimum..=MAXIMUM_UNSIGNED_LONG).contains(&given_value) {

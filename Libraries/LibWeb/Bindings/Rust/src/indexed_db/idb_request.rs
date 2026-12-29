@@ -15,7 +15,6 @@ use core::ffi::c_void;
 use core::ops::Deref;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, GcRefCell, GcWeak, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::conversions::ToJs;
@@ -187,10 +186,7 @@ impl IDBRequest {
     pub(crate) fn result<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // 1. If this's done flag is false, then throw an "InvalidStateError" DOMException.
         if !self.done() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_utf8("The request is not done"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "The request is not done"));
         }
 
         // 2. Return this's result, or undefined if the request resulted in an error.
@@ -208,10 +204,7 @@ impl IDBRequest {
     pub(crate) fn error(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<AnyDOMException>> {
         // 1. If this's done flag is false, then throw an "InvalidStateError" DOMException.
         if !self.done.get() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_utf8("The request is not done"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "The request is not done"));
         }
 
         // 2. Return this's error, or null if no error occurred.

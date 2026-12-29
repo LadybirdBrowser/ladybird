@@ -9,8 +9,9 @@
 
 use libweb_rust::svg_animation;
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::node::node_of;
 
@@ -22,7 +23,7 @@ pub(crate) fn target_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> Web
 // https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__getStartTime
 pub(crate) fn get_start_time(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
     svg_animation::start_time(cx, this.cell())
-        .ok_or_else(|| dom_exception("InvalidStateError", "The animation element has no current interval"))
+        .ok_or_else(|| Exception::dom("InvalidStateError", "The animation element has no current interval"))
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__getCurrentTime
@@ -33,7 +34,7 @@ pub(crate) fn get_current_time(this: &DomNode, cx: &BrandedCallContext<'_>) -> W
 // https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__getSimpleDuration
 pub(crate) fn get_simple_duration(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
     svg_animation::simple_duration_in_seconds(cx, this.cell())
-        .ok_or_else(|| dom_exception("NotSupportedError", "The simple duration is indefinite"))
+        .ok_or_else(|| Exception::dom("NotSupportedError", "The simple duration is indefinite"))
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__beginElement

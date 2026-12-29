@@ -132,9 +132,7 @@ pub(crate) fn document_relevant_realm(document: *mut c_void) -> Gc<Realm> {
 
 /// A "NotSupportedError" DOMException with the message, created in the realm.
 fn not_supported_error(vm: &Vm, realm: Gc<Realm>, message: &str) -> Throw {
-    with_call_context(vm, realm, |cx| {
-        Exception::Dom("NotSupportedError", ak::Utf16String::from_utf8(message)).throw(cx)
-    })
+    with_call_context(vm, realm, |cx| Exception::dom("NotSupportedError", message).throw(cx))
 }
 
 /// The result of constructing the constructor of a custom element definition with no arguments, as script of the

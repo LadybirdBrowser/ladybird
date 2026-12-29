@@ -54,7 +54,7 @@ impl TextDecoder {
         // 2. If encoding is failure or replacement, then throw a RangeError.
         let encoding = encoding_for_label(label.as_units())
             .filter(|&encoding| encoding != encoding_rs::REPLACEMENT)
-            .ok_or_else(|| Exception::RangeError(Utf16String::from_ascii(b"Invalid encoding")))?;
+            .ok_or_else(|| Exception::range_error("Invalid encoding"))?;
 
         // 3. Set this's encoding to encoding.
         // 4. If options["fatal"] is true, then set this's error mode to "fatal".
@@ -115,8 +115,7 @@ impl TextDecoder {
             Some(input) => unsafe { input.with_bytes(|bytes| decoder.decode(bytes, options.stream)) },
             None => decoder.decode(&[], options.stream),
         };
-        let decoded =
-            decoded.map_err(|DecodingFailed| Exception::TypeError(Utf16String::from_ascii(b"Decoding failed")))?;
+        let decoded = decoded.map_err(|DecodingFailed| Exception::type_error("Decoding failed"))?;
         Ok(UsvString::from_utf16_replacing_lone_surrogates(&decoded))
     }
 }

@@ -15,7 +15,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, FormDataError};
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::{CppInterface, UsvString};
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, interface_cell};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -134,11 +134,11 @@ impl FormData {
             Err(FormDataError::NotASubmitButton) => {
                 Err(Exception::type_error("Submitter is not a valid submit button."))
             }
-            Err(FormDataError::NotOwnedByForm) => Err(dom_exception(
+            Err(FormDataError::NotOwnedByForm) => Err(Exception::dom(
                 "NotFoundError",
                 "Submitter does not belong to the provided form.",
             )),
-            Err(FormDataError::ConstructingEntryList) => Err(dom_exception(
+            Err(FormDataError::ConstructingEntryList) => Err(Exception::dom(
                 "InvalidStateError",
                 "Form element does not contain any entries.",
             )),

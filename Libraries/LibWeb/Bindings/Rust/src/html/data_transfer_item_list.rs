@@ -127,9 +127,9 @@ impl DataTransferItemList {
             .store()
             .filter(|store| store.mode() == Mode::ReadWrite)
         else {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"DataTransferItemList is not in read/write mode"),
+                "DataTransferItemList is not in read/write mode",
             ));
         };
 

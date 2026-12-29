@@ -17,6 +17,7 @@ use libjs_rust::api::{RecordedCell, Trace, Value, Vm};
 use libweb_rust::html::session_history_entry::{ScrollRestorationMode, SessionHistoryEntry};
 use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -26,7 +27,6 @@ use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_i
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::dom::document::CppDocument;
 use crate::html::navigable::{SameDocumentNavigationKind, perform_url_and_history_update_steps};
-use crate::html::navigate_event::dom_exception;
 use crate::html::navigation::{
     UserNavigationInvolvement, can_have_its_url_rewritten, navigation_of_window,
     structured_serialize_session_history_state,
@@ -134,7 +134,7 @@ impl History {
     pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
         // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
         if !self.document.is_fully_active() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "SecurityError",
                 "Cannot perform length on a document that isn't fully active.",
             ));
@@ -148,7 +148,7 @@ impl History {
     pub(crate) fn state<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
         if !self.document.is_fully_active() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "SecurityError",
                 "Cannot perform state on a document that isn't fully active.",
             ));
@@ -166,7 +166,7 @@ impl History {
 
         // 2. If document is not fully active, then throw a "SecurityError" DOMException.
         if !document.is_fully_active() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "SecurityError",
                 "Cannot perform go on a document that isn't fully active.",
             ));
@@ -253,7 +253,7 @@ impl History {
 
         // 2. If document is not fully active, then throw a "SecurityError" DOMException.
         if !document.is_fully_active() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "SecurityError",
                 "Cannot perform pushState or replaceState on a document that isn't fully active.",
             ));
@@ -278,7 +278,7 @@ impl History {
 
             // 2. If newURL is failure, then throw a "SecurityError" DOMException.
             let Some(parsed_url) = parsed_url else {
-                return Err(dom_exception(
+                return Err(Exception::dom(
                     "SecurityError",
                     "Cannot pushState or replaceState to incompatible URL",
                 ));
@@ -287,7 +287,7 @@ impl History {
 
             // AD-HOC: See is_url_too_long_to_navigate_to().
             if is_url_too_long_to_navigate_to(&new_url) {
-                return Err(dom_exception(
+                return Err(Exception::dom(
                     "SecurityError",
                     "Cannot pushState or replaceState to a URL that is too long",
                 ));
@@ -295,7 +295,7 @@ impl History {
 
             // 3. If document cannot have its URL rewritten to newURL, then throw a "SecurityError" DOMException.
             if !can_have_its_url_rewritten(document, &new_url) {
-                return Err(dom_exception(
+                return Err(Exception::dom(
                     "SecurityError",
                     "Cannot pushState or replaceState to incompatible URL",
                 ));
@@ -361,7 +361,7 @@ impl History {
     pub(crate) fn scroll_restoration(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<ScrollRestoration> {
         // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
         if !self.document.is_fully_active() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "SecurityError",
                 "Cannot obtain scroll restoration mode for a document that isn't fully active.",
             ));
@@ -382,7 +382,7 @@ impl History {
     ) -> WebIdlResult<()> {
         // 1. If this's relevant global object's associated Document is not fully active, then throw a "SecurityError" DOMException.
         if !self.document.is_fully_active() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "SecurityError",
                 "Cannot set scroll restoration mode for a document that isn't fully active.",
             ));

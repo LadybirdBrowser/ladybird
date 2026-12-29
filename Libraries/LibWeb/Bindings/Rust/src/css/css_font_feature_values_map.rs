@@ -94,9 +94,9 @@ impl CSSFontFeatureValuesMap {
 
         // The method throws an exception if an invalid number of values is passed in.
         if values.is_empty() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_utf8("CSSFontFeatureValuesMap.set requires at least one value."),
+                "CSSFontFeatureValuesMap.set requires at least one value.",
             ));
         }
 
@@ -105,12 +105,12 @@ impl CSSFontFeatureValuesMap {
         // See the description of multi-valued feature value definitions for details on the maximum number of values
         // allowed for a given type of feature value block.
         if values.len() > self.max_value_count() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_utf8(&format!(
+                &format!(
                     "CSSFontFeatureValuesMap.set only allows a maximum of {} values for the associated feature",
                     self.max_value_count()
-                )),
+                ),
             ));
         }
 

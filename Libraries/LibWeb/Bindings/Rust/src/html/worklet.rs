@@ -90,10 +90,10 @@ impl Worklet {
         let module_url = module_url.as_utf16_string();
         let Some(module_url_record) = outside_settings.encoding_parse_url(module_url) else {
             // 3. If moduleURLRecord is failure, then return a promise rejected with a "SyntaxError" DOMException.
-            return Err(Exception::syntax_error(utf16_formatted(
-                "addModule: '{}' is not a valid URL",
-                &[module_url],
-            )));
+            return Err(Exception::Dom(
+                "SyntaxError",
+                utf16_formatted("addModule: '{}' is not a valid URL", &[module_url]),
+            ));
         };
 
         // 4. Let promise be a new promise.
@@ -167,10 +167,7 @@ impl AddModule {
                 //         2. Reject promise with an "AbortError" DOMException.
                 promise.reject_with_exception(
                     vm,
-                    Exception::Dom(
-                        "AbortError",
-                        ak::Utf16String::from_ascii(b"Failed to fetch worklet module script"),
-                    ),
+                    Exception::dom("AbortError", "Failed to fetch worklet module script"),
                 );
 
                 // 2. Abort these steps.

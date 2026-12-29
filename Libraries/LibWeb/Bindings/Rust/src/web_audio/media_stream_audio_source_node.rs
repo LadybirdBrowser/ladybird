@@ -10,7 +10,6 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::{Trace, Utf16View};
 use libweb_webaudio::control_message::{ControlMessage, FfiSharedCppObject};
 use libweb_webaudio::rendering::audio_frame_ring::AudioFrameRingCallbacks;
@@ -97,10 +96,7 @@ impl MediaStreamAudioSourceNode {
         let input_stream = options.media_stream;
         let audio_tracks = input_stream.tracks_of_kind(cx.vm(), Some(MediaStreamTrackKind::Audio));
         if audio_tracks.is_empty() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"MediaStream has no audio tracks"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "MediaStream has no audio tracks"));
         }
 
         // 2. Let tracks be the list of all MediaStreamTracks of inputStream that have a kind of "audio".

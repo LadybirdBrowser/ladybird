@@ -25,7 +25,6 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashMap;
 
-use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::OnMainThread;
@@ -189,7 +188,7 @@ impl LockRequestError {
             Self::InvalidState => ("InvalidStateError", "The pointer is locked by another document"),
             Self::LockRequestFailed => ("NotSupportedError", "The pointer could not be locked"),
         };
-        Exception::Dom(name, Utf16String::from_utf8(message))
+        Exception::dom(name, message)
     }
 
     fn from_u32(value: u32) -> Self {

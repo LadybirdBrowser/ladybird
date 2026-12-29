@@ -59,7 +59,7 @@ use crate::html::history::HistoryHandlingBehavior;
 use crate::html::navigable::{
     SameDocumentNavigationKind, navigation_must_be_a_replace, perform_url_and_history_update_steps,
 };
-use crate::html::navigate_event::{InterceptionState, NavigateEvent, NavigateEventFields, dom_exception};
+use crate::html::navigate_event::{InterceptionState, NavigateEvent, NavigateEventFields};
 use crate::html::navigation_activation::NavigationActivation;
 use crate::html::navigation_current_entry_change_event::NavigationCurrentEntryChangeEvent;
 use crate::html::navigation_destination::NavigationDestination;
@@ -433,7 +433,7 @@ impl Navigation {
         // 1. Let current be the current entry of self.
         // 2. If current is null, then throw an "InvalidStateError" DOMException.
         let Some(current) = self.current_entry_of() else {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidStateError",
                 "Cannot update current NavigationHistoryEntry when there is no current entry",
             ));
@@ -544,14 +544,14 @@ impl Navigation {
 
         // 2. If urlRecord is failure, then return an early error result for a "SyntaxError" DOMException.
         let Some(url_record) = url_record else {
-            return Ok(self.early_error_result(vm, dom_exception("SyntaxError", "Cannot navigate to Invalid URL")));
+            return Ok(self.early_error_result(vm, Exception::dom("SyntaxError", "Cannot navigate to Invalid URL")));
         };
 
         // 3. If urlRecord's scheme is "javascript", then return an early error result for a "NotSupportedError" DOMException.
         if url_record.scheme() == "javascript" {
             return Ok(self.early_error_result(
                 vm,
-                dom_exception("NotSupportedError", "Cannot navigate to a javascript: URL"),
+                Exception::dom("NotSupportedError", "Cannot navigate to a javascript: URL"),
             ));
         }
 
@@ -564,7 +564,7 @@ impl Navigation {
         if options.history == NavigationHistoryBehavior::Push && navigation_must_be_a_replace(&url_record, &document) {
             return Ok(self.early_error_result(
                 vm,
-                dom_exception(
+                Exception::dom(
                     "NotSupportedError",
                     "Navigation must be a replace, but push was requested",
                 ),
@@ -585,20 +585,20 @@ impl Navigation {
 
         // 8. If document is not fully active, then return an early error result for an "InvalidStateError" DOMException.
         if !document.is_fully_active() {
-            return Ok(self.early_error_result(vm, dom_exception("InvalidStateError", "Document is not fully active")));
+            return Ok(self.early_error_result(vm, Exception::dom("InvalidStateError", "Document is not fully active")));
         }
 
         // 9. If document's unload counter is greater than 0, then return an early error result for an "InvalidStateError" DOMException.
         if dom_bindings::document_unload_counter(cx, document.cell()) > 0 {
-            return Ok(self.early_error_result(vm, dom_exception("InvalidStateError", "Document already unloaded")));
+            return Ok(self.early_error_result(vm, Exception::dom("InvalidStateError", "Document already unloaded")));
         }
 
         // AD-HOC: navigate() ignores these navigations, which would leave the promises unsettled.
         if is_url_too_long_to_navigate_to(&url_record) {
-            return Ok(self.early_error_result(vm, dom_exception("AbortError", "URL is too long")));
+            return Ok(self.early_error_result(vm, Exception::dom("AbortError", "URL is too long")));
         }
         if is_document_too_deeply_nested_to_load(cx, document.cell(), &url_record) {
-            return Ok(self.early_error_result(vm, dom_exception("AbortError", "Frame is nested too deeply")));
+            return Ok(self.early_error_result(vm, Exception::dom("AbortError", "Frame is nested too deeply")));
         }
 
         // 10. Let info be options["info"], if it exists; otherwise, undefined.
@@ -675,12 +675,12 @@ impl Navigation {
 
         // 5. If document is not fully active, then return an early error result for an "InvalidStateError" DOMException.
         if !document.is_fully_active() {
-            return Ok(self.early_error_result(vm, dom_exception("InvalidStateError", "Document is not fully active")));
+            return Ok(self.early_error_result(vm, Exception::dom("InvalidStateError", "Document is not fully active")));
         }
 
         // 6. If document's unload counter is greater than 0, then return an early error result for an "InvalidStateError" DOMException.
         if dom_bindings::document_unload_counter(cx, document.cell()) > 0 {
-            return Ok(self.early_error_result(vm, dom_exception("InvalidStateError", "Document already unloaded")));
+            return Ok(self.early_error_result(vm, Exception::dom("InvalidStateError", "Document already unloaded")));
         }
 
         // 7. Let info be options["info"], if it exists; otherwise, undefined.
@@ -720,7 +720,7 @@ impl Navigation {
         if self.current_entry_index.get() == -1 {
             return Ok(self.early_error_result(
                 cx.vm(),
-                dom_exception(
+                Exception::dom(
                     "InvalidStateError",
                     "Cannot traverseTo: no current session history entry",
                 ),
@@ -737,7 +737,7 @@ impl Navigation {
         if !contains_key {
             return Ok(self.early_error_result(
                 cx.vm(),
-                dom_exception(
+                Exception::dom(
                     "InvalidStateError",
                     "Cannot traverseTo: key not found in session history list",
                 ),
@@ -761,7 +761,7 @@ impl Navigation {
         if current_entry_index == -1 || current_entry_index == 0 {
             return Ok(self.early_error_result(
                 cx.vm(),
-                dom_exception(
+                Exception::dom(
                     "InvalidStateError",
                     "Cannot navigate back: no previous session history entry",
                 ),
@@ -792,7 +792,7 @@ impl Navigation {
         if current_entry_index == -1 || current_entry_index == self.entry_list_size() - 1 {
             return Ok(self.early_error_result(
                 cx.vm(),
-                dom_exception(
+                Exception::dom(
                     "InvalidStateError",
                     "Cannot navigate forward: no next session history entry",
                 ),
@@ -882,7 +882,7 @@ impl Navigation {
 
         // 1. If apiMethodTracker is pending, then return an early error result for an "AbortError" DOMException.
         if api_method_tracker.pending.get() {
-            return self.early_error_result(vm, dom_exception("AbortError", "Navigation aborted"));
+            return self.early_error_result(vm, Exception::dom("AbortError", "Navigation aborted"));
         }
 
         // 2. Return a NavigationResult dictionary instance given by «[ "committed" → apiMethodTracker's committed
@@ -1004,12 +1004,12 @@ impl Navigation {
 
         // 2. If document is not fully active, then return an early error result for an "InvalidStateError" DOMException.
         if !document.is_fully_active() {
-            return self.early_error_result(vm, dom_exception("InvalidStateError", "Document is not fully active"));
+            return self.early_error_result(vm, Exception::dom("InvalidStateError", "Document is not fully active"));
         }
 
         // 3. If document's unload counter is greater than 0, then return an early error result for an "InvalidStateError" DOMException.
         if dom_bindings::document_unload_counter(cx, document.cell()) > 0 {
-            return self.early_error_result(vm, dom_exception("InvalidStateError", "Document already unloaded"));
+            return self.early_error_result(vm, Exception::dom("InvalidStateError", "Document already unloaded"));
         }
 
         // 4. Let current be the current entry of navigation.
@@ -1091,7 +1091,7 @@ impl Navigation {
 
         // 5. If error was not given, then let error be a new "AbortError" DOMException created in navigation's relevant realm.
         let error = error
-            .unwrap_or_else(|| exception_value(vm, self.realm(), dom_exception("AbortError", "Navigation aborted")));
+            .unwrap_or_else(|| exception_value(vm, self.realm(), Exception::dom("AbortError", "Navigation aborted")));
 
         // 6. If event's dispatch flag is set, then set event's canceled flag to true.
         // AD-HOC: Only when event's cancelable attribute value is true. See https://github.com/whatwg/html/pull/13321
@@ -2334,7 +2334,7 @@ pub extern "C" fn web_rust_navigation_traversal_rejected(navigation: &InterfaceC
                 let error = exception_value(
                     vm,
                     realm,
-                    dom_exception("InvalidStateError", "Cannot traverse with stale session history entry"),
+                    Exception::dom("InvalidStateError", "Cannot traverse with stale session history entry"),
                 );
                 navigation.reject_the_finished_promise(vm, api_method_tracker, error);
             });
@@ -2378,7 +2378,7 @@ pub extern "C" fn web_rust_navigation_traversal_completed(
                     let error = exception_value(
                         vm,
                         realm,
-                        dom_exception("AbortError", "Navigation cancelled by beforeunload"),
+                        Exception::dom("AbortError", "Navigation cancelled by beforeunload"),
                     );
                     navigation.reject_the_finished_promise(vm, api_method_tracker, error);
                 });
@@ -2401,7 +2401,7 @@ pub extern "C" fn web_rust_navigation_traversal_completed(
                     let error = exception_value(
                         vm,
                         realm,
-                        dom_exception("SecurityError", "Navigation disallowed from this origin"),
+                        Exception::dom("SecurityError", "Navigation disallowed from this origin"),
                     );
                     navigation.reject_the_finished_promise(vm, api_method_tracker, error);
                 });

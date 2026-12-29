@@ -9,7 +9,6 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libweb_webaudio::rendering::render_nodes::create_delay_render_node;
 
@@ -64,9 +63,9 @@ impl DelayNode {
             || options.max_delay_time >= MAXIMUM_DELAY_TIME_SECONDS
             || options.max_delay_time.is_nan()
         {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"Max delay time must be between 0 and 180 seconds exclusive"),
+                "Max delay time must be between 0 and 180 seconds exclusive",
             ));
         }
         Ok(())

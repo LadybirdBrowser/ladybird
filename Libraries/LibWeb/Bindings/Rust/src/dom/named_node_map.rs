@@ -22,7 +22,7 @@ use libweb_rust::dom::node_ref::NodeRef;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::dom_node::{dom_exception, hook_exception, wrap_node};
+use crate::bindings::dom_node::{hook_exception, wrap_node};
 use crate::bindings::interface::{Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -117,7 +117,7 @@ impl NamedNodeMap {
         let mut exception = HookException::new();
         match dom_bindings::set_attribute_node(cx, self.element(), attr.cell(), &mut exception) {
             Ok(old_attr) => Ok(old_attr.map(|attr| attr_to_js(cx, attr))),
-            Err(SetAnAttributeResult::InUseAttribute) => Err(dom_exception(
+            Err(SetAnAttributeResult::InUseAttribute) => Err(Exception::dom(
                 "InUseAttributeError",
                 "Attribute must not already be in use",
             )),

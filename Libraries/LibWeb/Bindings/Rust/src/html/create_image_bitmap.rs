@@ -10,7 +10,6 @@ use core::cell::OnceCell;
 use core::ffi::c_void;
 use std::rc::Rc;
 
-use ak::Utf16String;
 use libcompositing_rust::display_list::canvas_2d_recorder::ColorSpace;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libimagedecoderclient_rust::client::share_encoded_data;
@@ -73,10 +72,6 @@ unsafe extern "C" {
 /// The four integers sx, sy, sw and sh, if they are given.
 type SourceRectangle = Option<(i32, i32, i32, i32)>;
 
-fn invalid_state_error(message: &str) -> Exception {
-    Exception::Dom("InvalidStateError", Utf16String::from_utf8(message))
-}
-
 /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-createimagebitmap
 pub(crate) fn create_image_bitmap(
     _: &DomEventTarget,
@@ -137,16 +132,19 @@ fn create_image_bitmap_steps(
         && (sw == 0 || sh == 0)
     {
         let (value, name) = if sw == 0 { (sw, "sw") } else { (sh, "sh") };
-        reject(Exception::RangeError(Utf16String::from_utf8(&format!(
+        reject(Exception::range_error(&format!(
             "{value} is an invalid value for {name}"
-        ))));
+        )));
         return;
     }
 
     // 2. If either options's resizeWidth or options's resizeHeight is present and is 0, then return a promise rejected
     //    with an "InvalidStateError" DOMException.
     if options.resize_width == Some(0) || options.resize_height == Some(0) {
-        reject(invalid_state_error("resizeWidth/resizeHeight must not be 0"));
+        reject(Exception::dom(
+            "InvalidStateError",
+            "resizeWidth/resizeHeight must not be 0",
+        ));
         return;
     }
 
@@ -156,7 +154,7 @@ fn create_image_bitmap_steps(
     if let Some(canvas_image_source) = image.canvas_image_source()
         && !matches!(canvas_image_source.check_usability(), Ok(true))
     {
-        reject(invalid_state_error("image argument is not usable"));
+        reject(Exception::dom("InvalidStateError", "image argument is not usable"));
         return;
     }
 
@@ -192,7 +190,7 @@ fn create_image_bitmap_steps(
             //    rejected with an "InvalidStateError" DOMException.
             let natural_size = kind.natural_size(element);
             if natural_size.is_none() && (options.resize_width.is_none() || options.resize_height.is_none()) {
-                reject(invalid_state_error("Image data is detached"));
+                reject(Exception::dom("InvalidStateError", "Image data is detached"));
                 return;
             }
             image_element_bitmap(vm, p, element, kind, natural_size, source_rectangle, options);
@@ -209,7 +207,7 @@ fn create_image_bitmap_steps(
                 dom_bindings::media_network_state(node.on_main_thread(), node.cell())
             };
             if network_state == NETWORK_EMPTY {
-                reject(invalid_state_error("Video has no media resource"));
+                reject(Exception::dom("InvalidStateError", "Video has no media resource"));
                 return;
             }
 
@@ -220,7 +218,7 @@ fn create_image_bitmap_steps(
             // NB: The colors of a video can be outside the gamut of sRGB, so the frame is read back in the widest color
             //     space of a canvas.
             let Some(frame) = read_back_current_video_frame(video, ColorSpace::DisplayP3) else {
-                reject(invalid_state_error("Video has no frame"));
+                reject(Exception::dom("InvalidStateError", "Video has no frame"));
                 return;
             };
             let bitmap_data = crop(PixelView::of_frame(&frame), source_rectangle, &options, false);
@@ -248,7 +246,7 @@ fn create_image_bitmap_steps(
             // AD-HOC: Reject promise with an "InvalidStateError" DOMException on allocation failure
             //         Spec issue: https://github.com/whatwg/html/issues/3323
             let Some(frame) = frame else {
-                reject(invalid_state_error("Image size is invalid"));
+                reject(Exception::dom("InvalidStateError", "Image size is invalid"));
                 return;
             };
             let bitmap_data = crop(PixelView::of_frame(&frame), source_rectangle, &options, false);
@@ -262,7 +260,7 @@ fn create_image_bitmap_steps(
             // AD-HOC: An ImageBitmap that is not detached has no bitmap data if the bitmap it was created from had
             //         none, as that of an OffscreenCanvas that has no size.
             let Some(frame) = source_image_bitmap.frame() else {
-                reject(invalid_state_error("Image size is invalid"));
+                reject(Exception::dom("InvalidStateError", "Image size is invalid"));
                 return;
             };
 
@@ -325,11 +323,14 @@ fn create_image_bitmap_steps(
             // 2. If IsDetachedBuffer(buffer) is true, then return a promise rejected with an "InvalidStateError"
             //    DOMException.
             if image_data.is_detached() {
-                reject(invalid_state_error("Image data is detached"));
+                reject(Exception::dom("InvalidStateError", "Image data is detached"));
                 return;
             }
             let Some(pixels) = image_data.pixels() else {
-                reject(invalid_state_error("Image data is detached or out-of-bounds"));
+                reject(Exception::dom(
+                    "InvalidStateError",
+                    "Image data is detached or out-of-bounds",
+                ));
                 return;
             };
 
@@ -340,7 +341,7 @@ fn create_image_bitmap_steps(
             let fits_in_a_bitmap =
                 width <= 0xffff && height <= 0xffff && u64::from(width) * u64::from(height) * 4 <= i32::MAX as u64;
             if !fits_in_a_bitmap {
-                reject(invalid_state_error("Image size is too large"));
+                reject(Exception::dom("InvalidStateError", "Image size is too large"));
                 return;
             }
             let (width, height) = (width as i32, height as i32);
@@ -404,7 +405,7 @@ fn image_element_bitmap(
         }
     };
     let Some(frame) = frame else {
-        p.reject_with_exception(vm, invalid_state_error("Image could not be rendered"));
+        p.reject_with_exception(vm, Exception::dom("InvalidStateError", "Image could not be rendered"));
         return;
     };
     let bitmap_data = crop_to_the_source_rectangle_with_formatting(
@@ -429,7 +430,7 @@ fn resolve_with_new_image_bitmap(vm: &Vm, p: StoredPromise, bitmap_data: Option<
     // AD-HOC: Reject promise with an "InvalidStateError" DOMException on allocation failure
     //         Spec issue: https://github.com/whatwg/html/issues/3323
     let Some(bitmap_data) = bitmap_data else {
-        p.reject_with_exception(vm, invalid_state_error("Image size is invalid"));
+        p.reject_with_exception(vm, Exception::dom("InvalidStateError", "Image size is invalid"));
         return;
     };
     let image_bitmap = ImageBitmap::create(vm, Some(bitmap_data));
@@ -466,7 +467,7 @@ fn queue_rejection(vm: &Vm, p: StoredPromise, message: &'static str) {
             with_temporary_execution_context_and_callbacks(rejection.p.realm(), || {
                 rejection
                     .p
-                    .reject_with_exception(vm, invalid_state_error(rejection.message));
+                    .reject_with_exception(vm, Exception::dom("InvalidStateError", rejection.message));
             });
         },
     );

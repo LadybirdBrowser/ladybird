@@ -167,10 +167,7 @@ impl Clients {
             return Ok(StoredPromise::create_rejected_with_exception(
                 vm,
                 self.realm,
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_utf8("The service worker is not an active worker"),
-                ),
+                Exception::dom("InvalidStateError", "The service worker is not an active worker"),
             )
             .load(cx));
         }
@@ -231,10 +228,7 @@ pub(crate) fn service_worker_claim_finished(vm: &Vm, request: PendingRequestRef,
                 } else {
                     answer.promise.reject_with_exception(
                         vm,
-                        Exception::Dom(
-                            "InvalidStateError",
-                            Utf16String::from_utf8("The service worker is not an active worker"),
-                        ),
+                        Exception::dom("InvalidStateError", "The service worker is not an active worker"),
                     );
                 }
             });

@@ -11,7 +11,6 @@ use std::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libjs_rust::api::{CellRoot, EmbedderCell, GcRefCell, Trace, Vm};
 use libweb_webaudio::rendering::realtime_audio_renderer::{RealtimeAudioRenderer, RealtimeAudioRendererClient};
@@ -137,10 +136,7 @@ impl AudioContext {
             fn web_audio_context_responsible_document_is_fully_active(global: *mut c_void) -> bool;
         }
         if !unsafe { web_audio_context_responsible_document_is_fully_active(global.as_ptr()) } {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"Document is not fully active"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Document is not fully active"));
         }
 
         // AD-HOC: The spec doesn't currently require the sample rate to be validated here,
@@ -297,10 +293,7 @@ impl AudioContext {
     pub(crate) fn resume(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"Document is not fully active"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Document is not fully active"));
         }
 
         // 2. Let promise be a new Promise.
@@ -310,10 +303,7 @@ impl AudioContext {
         if self.context.control_state() == AudioContextState::Closed {
             promise.reject_with_exception(
                 cx.vm(),
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_ascii(b"Audio context is already closed."),
-                ),
+                Exception::dom("InvalidStateError", "Audio context is already closed."),
             );
             return Ok(());
         }
@@ -428,10 +418,7 @@ impl AudioContext {
     pub(crate) fn suspend(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"Document is not fully active"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Document is not fully active"));
         }
 
         // 2. Let promise be a new Promise.
@@ -441,10 +428,7 @@ impl AudioContext {
         if self.context.control_state() == AudioContextState::Closed {
             promise.reject_with_exception(
                 cx.vm(),
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_ascii(b"Audio context is already closed."),
-                ),
+                Exception::dom("InvalidStateError", "Audio context is already closed."),
             );
             return Ok(());
         }
@@ -511,10 +495,7 @@ impl AudioContext {
     pub(crate) fn close(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"Document is not fully active"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Document is not fully active"));
         }
 
         // 2. Let promise be a new Promise.
@@ -524,10 +505,7 @@ impl AudioContext {
         if self.context.control_state() == AudioContextState::Closed {
             promise.reject_with_exception(
                 cx.vm(),
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_ascii(b"Audio context is already closed."),
-                ),
+                Exception::dom("InvalidStateError", "Audio context is already closed."),
             );
             return Ok(());
         }
@@ -566,10 +544,7 @@ impl AudioContext {
                     context.settle_pending_resume_promises(vm, |promise| {
                         promise.reject_with_exception(
                             vm,
-                            Exception::Dom(
-                                "InvalidStateError",
-                                Utf16String::from_ascii(b"Audio context closed before it could resume."),
-                            ),
+                            Exception::dom("InvalidStateError", "Audio context closed before it could resume."),
                         );
                     });
 

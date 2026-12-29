@@ -14,6 +14,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, RecordedCell, Trace, Vm};
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -23,7 +24,7 @@ use crate::html::dom_string_list::DOMStringList;
 use crate::indexed_db::cpp::{devtools_client_is_active, notify_devtools_of_committed_changes};
 use crate::indexed_db::idb_database::{IDBDatabase, IDBTransactionDurability};
 use crate::indexed_db::idb_index::IDBIndex;
-use crate::indexed_db::idb_object_store::{IDBObjectStore, invalid_state_error, not_found_error};
+use crate::indexed_db::idb_object_store::IDBObjectStore;
 use crate::indexed_db::idb_request::AnyIDBRequest;
 use crate::indexed_db::internal::algorithms::{abort_a_transaction, commit_a_transaction, create_a_sorted_name_list};
 use crate::indexed_db::internal::mutation_log::{MutationLog, MutationLogRef, TransactionChanges};
@@ -439,7 +440,7 @@ impl IDBTransaction {
     pub(crate) fn abort(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. If this's state is committing or finished, then throw an "InvalidStateError" DOMException.
         if this.state.get() == TransactionState::Committing || this.state.get() == TransactionState::Finished {
-            return Err(invalid_state_error("Transaction is ending"));
+            return Err(Exception::dom("InvalidStateError", "Transaction is ending"));
         }
 
         // 2. Run abort a transaction with this and null.
@@ -451,7 +452,10 @@ impl IDBTransaction {
     pub(crate) fn commit(this: &Ref<Self>, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. If this's state is not active, then throw an "InvalidStateError" DOMException.
         if this.state.get() != TransactionState::Active {
-            return Err(invalid_state_error("Transaction is not active while committing"));
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "Transaction is not active while committing",
+            ));
         }
 
         // 2. Run commit a transaction with this.
@@ -468,12 +472,15 @@ impl IDBTransaction {
     ) -> WebIdlResult<Ref<IDBObjectStore>> {
         // 1. If this's state is finished, then throw an "InvalidStateError" DOMException.
         if this.state.get() == TransactionState::Finished {
-            return Err(invalid_state_error("Transaction is finished"));
+            return Err(Exception::dom("InvalidStateError", "Transaction is finished"));
         }
 
         // 2. Let store be the object store named name in this's scope, or throw a "NotFoundError" DOMException if none.
         let Some(store) = this.object_store_named(&name) else {
-            return Err(not_found_error("Object store not found in transactions scope"));
+            return Err(Exception::dom(
+                "NotFoundError",
+                "Object store not found in transactions scope",
+            ));
         };
 
         // 3. Return an object store handle associated with store and this.

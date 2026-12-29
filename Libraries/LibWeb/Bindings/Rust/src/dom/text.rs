@@ -12,8 +12,9 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::SplitTextError;
 
 pub(crate) use super::document_or_shadow_root::assigned_slot;
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::{DomNode, current_global_object_associated_document, dom_exception};
+use crate::bindings::dom_node::{DomNode, current_global_object_associated_document};
 use crate::bindings::world::BrandedCallContext;
 
 /// https://dom.spec.whatwg.org/#dom-text-text
@@ -32,10 +33,10 @@ pub(crate) fn split_text(this: &DomNode, cx: &BrandedCallContext<'_>, offset: u3
     match dom_bindings::split_text(cx, this.cell(), offset as usize) {
         Ok(new_node) => Ok(DomNode::from(new_node)),
         Err(SplitTextError::OffsetIsGreaterThanLength) => {
-            Err(dom_exception("IndexSizeError", "Split offset is greater than length"))
+            Err(Exception::dom("IndexSizeError", "Split offset is greater than length"))
         }
         Err(SplitTextError::ReplacementOffsetOutOfRange) => {
-            Err(dom_exception("IndexSizeError", "Replacement offset out of range."))
+            Err(Exception::dom("IndexSizeError", "Replacement offset out of range."))
         }
     }
 }

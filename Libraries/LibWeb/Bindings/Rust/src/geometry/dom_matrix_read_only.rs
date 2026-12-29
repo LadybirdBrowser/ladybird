@@ -127,9 +127,7 @@ impl DOMMatrixReadOnly {
             Some(DOMStringOrUnrestrictedDoubleSequence::DOMString(init)) => {
                 // 1. If current global object is not a Window object, then throw a TypeError exception.
                 if !realm_is_window(cx.realm()) {
-                    return Err(Exception::TypeError(Utf16String::from_ascii(
-                        b"This can only be used in a Window context",
-                    )));
+                    return Err(Exception::type_error("This can only be used in a Window context"));
                 }
 
                 // 2. Parse init into an abstract matrix, and let matrix and 2dTransform be the result. If the result
@@ -270,11 +268,8 @@ impl DOMMatrixReadOnly {
         //    with a sequence of numbers taking the values from array32 in the provided order.
         // -> Otherwise
         //    Throw a TypeError exception.
-        Self::from_sequence(&typed_array_elements(array)).ok_or_else(|| {
-            Exception::TypeError(Utf16String::from_ascii(
-                b"Sequence must contain exactly 6 or 16 elements",
-            ))
-        })
+        Self::from_sequence(&typed_array_elements(array))
+            .ok_or_else(|| Exception::type_error("Sequence must contain exactly 6 or 16 elements"))
     }
 
     pub(crate) fn matrix(&self) -> Matrix4 {
@@ -710,12 +705,8 @@ impl DOMMatrixReadOnly {
 
     /// https://drafts.fxtf.org/geometry/#dommatrixreadonly-stringification-behavior
     pub(crate) fn to_string(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        self.stringify().ok_or_else(|| {
-            Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"Cannot stringify non-finite matrix values"),
-            )
-        })
+        self.stringify()
+            .ok_or_else(|| Exception::dom("InvalidStateError", "Cannot stringify non-finite matrix values"))
     }
 
     /// The stringification behavior, which has no string for a matrix with a non-finite element.
@@ -1020,9 +1011,7 @@ pub(crate) fn parse_transform_list(transform_list: &Utf16String) -> WebIdlResult
         web_dom_matrix_parse_transform_list(transform_list.raw_identity(), &mut elements, &mut is_2d_transform)
     };
     if !parsed {
-        return Err(Exception::syntax_error(Utf16String::from_ascii(
-            b"Failed to parse CSS transform string.",
-        )));
+        return Err(Exception::dom("SyntaxError", "Failed to parse CSS transform string."));
     }
     Ok((Matrix4::from_column_major(elements), is_2d_transform))
 }

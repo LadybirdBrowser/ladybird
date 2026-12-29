@@ -730,9 +730,9 @@ impl XMLHttpRequest {
         // 1. If this’s response type is not the empty string or "text", then throw an "InvalidStateError" DOMException.
         let response_type = self.response_type.get();
         if response_type != XMLHttpRequestResponseType::Empty && response_type != XMLHttpRequestResponseType::Text {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"XHR responseText can only be used for responseType \"\" or \"text\""),
+                "XHR responseText can only be used for responseType \"\" or \"text\"",
             ));
         }
 
@@ -750,9 +750,9 @@ impl XMLHttpRequest {
         // 1. If this’s response type is not the empty string or "document", then throw an "InvalidStateError" DOMException.
         let response_type = self.response_type.get();
         if response_type != XMLHttpRequestResponseType::Empty && response_type != XMLHttpRequestResponseType::Document {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"XHR responseXML can only be used for responseXML \"\" or \"document\""),
+                "XHR responseXML can only be used for responseXML \"\" or \"document\"",
             ));
         }
 
@@ -913,17 +913,17 @@ impl XMLHttpRequest {
 
         // 2. If this’s state is loading or done, then throw an "InvalidStateError" DOMException.
         if self.state.get() == State::Loading || self.state.get() == State::Done {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Can't readyState when XHR is loading or done"),
+                "Can't readyState when XHR is loading or done",
             ));
         }
 
         // 3. If the current global object is a Window object and this’s synchronous flag is set, then throw an "InvalidAccessError" DOMException.
         if current_global_object_is_window && self.synchronous.get() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_ascii(b"Can't set readyState on synchronous XHR in Window environment"),
+                "Can't set readyState on synchronous XHR in Window environment",
             ));
         }
 
@@ -1095,18 +1095,12 @@ impl XMLHttpRequest {
     ) -> WebIdlResult<()> {
         // 1. If this’s state is not opened, then throw an "InvalidStateError" DOMException.
         if self.state.get() != State::Opened {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"XHR readyState is not OPENED"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "XHR readyState is not OPENED"));
         }
 
         // 2. If this’s send() flag is set, then throw an "InvalidStateError" DOMException.
         if self.send.get() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"XHR send() flag is already set"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "XHR send() flag is already set"));
         }
 
         let name = name.into_bytes();
@@ -1116,15 +1110,15 @@ impl XMLHttpRequest {
 
         // 4. If name is not a header name or value is not a header value, then throw a "SyntaxError" DOMException.
         if !is_header_name(&name) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "SyntaxError",
-                Utf16String::from_ascii(b"Header name contains invalid characters."),
+                "Header name contains invalid characters.",
             ));
         }
         if !is_header_value(&value) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "SyntaxError",
-                Utf16String::from_ascii(b"Header value contains invalid characters."),
+                "Header value contains invalid characters.",
             ));
         }
 
@@ -1158,25 +1152,25 @@ impl XMLHttpRequest {
         if let Some(window) = window_from_global_object(self.relevant_global_object())
             && !window.associated_document().is_fully_active()
         {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Invalid state: Window's associated document is not fully active."),
+                "Invalid state: Window's associated document is not fully active.",
             ));
         }
 
         // 2. If method is not a method, then throw a "SyntaxError" DOMException.
         if !is_method(method.as_bytes()) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "SyntaxError",
-                Utf16String::from_ascii(b"An invalid or illegal string was specified."),
+                "An invalid or illegal string was specified.",
             ));
         }
 
         // 3. If method is a forbidden method, then throw a "SecurityError" DOMException.
         if is_forbidden_method(method.as_bytes()) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "SecurityError",
-                Utf16String::from_ascii(b"Forbidden method, must not be 'CONNECT', 'TRACE', or 'TRACK'"),
+                "Forbidden method, must not be 'CONNECT', 'TRACE', or 'TRACK'",
             ));
         }
 
@@ -1189,7 +1183,7 @@ impl XMLHttpRequest {
 
         // 6. If parsedURL is failure, then throw a "SyntaxError" DOMException.
         let Some(mut parsed_url) = parsed_url else {
-            return Err(Exception::Dom("SyntaxError", Utf16String::from_ascii(b"Invalid URL")));
+            return Err(Exception::dom("SyntaxError", "Invalid URL"));
         };
 
         // 7. If the async argument is omitted, set async to true, and set username and password to null.
@@ -1213,11 +1207,9 @@ impl XMLHttpRequest {
             && current_global_object_is_window(cx.vm())
             && (self.timeout.get() != 0 || self.response_type.get() != XMLHttpRequestResponseType::Empty)
         {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_ascii(
-                    b"Synchronous XMLHttpRequests in a Window context do not support timeout or a non-empty responseType",
-                ),
+                "Synchronous XMLHttpRequests in a Window context do not support timeout or a non-empty responseType",
             ));
         }
 
@@ -1275,18 +1267,12 @@ impl XMLHttpRequest {
 
         // 1. If this’s state is not opened, then throw an "InvalidStateError" DOMException.
         if this.state.get() != State::Opened {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"XHR readyState is not OPENED"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "XHR readyState is not OPENED"));
         }
 
         // 2. If this’s send() flag is set, then throw an "InvalidStateError" DOMException.
         if this.send.get() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"XHR send() flag is already set"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "XHR send() flag is already set"));
         }
 
         // 3. If this’s request method is `GET` or `HEAD`, then set body to null.
@@ -1901,9 +1887,9 @@ impl XMLHttpRequest {
     pub(crate) fn override_mime_type(&self, _: &BrandedCallContext<'_>, mime: Utf16String) -> WebIdlResult<()> {
         // 1. If this’s state is loading or done, then throw an "InvalidStateError" DOMException.
         if self.state.get() == State::Loading || self.state.get() == State::Done {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Cannot override MIME type when state is Loading or Done."),
+                "Cannot override MIME type when state is Loading or Done.",
             ));
         }
 
@@ -1927,11 +1913,9 @@ impl XMLHttpRequest {
         // 1. If the current global object is a Window object and this’s synchronous flag is set,
         //    then throw an "InvalidAccessError" DOMException.
         if current_global_object_is_window(cx.vm()) && this.synchronous.get() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_ascii(
-                    b"Use of XMLHttpRequest's timeout attribute is not supported in the synchronous mode in window context.",
-                ),
+                "Use of XMLHttpRequest's timeout attribute is not supported in the synchronous mode in window context.",
             ));
         }
 
@@ -1956,18 +1940,15 @@ impl XMLHttpRequest {
     pub(crate) fn set_with_credentials(&self, _: &BrandedCallContext<'_>, with_credentials: bool) -> WebIdlResult<()> {
         // 1. If this’s state is not unsent or opened, then throw an "InvalidStateError" DOMException.
         if self.state.get() != State::Unsent && self.state.get() != State::Opened {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"XHR readyState is not UNSENT or OPENED"),
+                "XHR readyState is not UNSENT or OPENED",
             ));
         }
 
         // 2. If this’s send() flag is set, then throw an "InvalidStateError" DOMException.
         if self.send.get() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"XHR send() flag is already set"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "XHR send() flag is already set"));
         }
 
         // 3. Set this’s cross-origin credentials to the given value.

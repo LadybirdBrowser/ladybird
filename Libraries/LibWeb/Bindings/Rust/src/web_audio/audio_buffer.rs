@@ -16,7 +16,6 @@ use std::cell::RefCell;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferOrder, ArrayBufferShared, DataBlock, EmbedderCell, ErrorKind, ErrorType,
     ExternalPrimitiveStorage, ForeignCellSlot, Gc, GcWeak, Trace, TypedArrayBase, TypedArrayKind, Vm,
@@ -311,9 +310,7 @@ impl AudioBuffer {
     pub(crate) fn channel_data(&self, channel: u32) -> WebIdlResult<(*mut u8, usize)> {
         let channels = self.channels.borrow();
         if channel as usize >= channels.len() {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"Channel index is out of range",
-            )));
+            return Err(Exception::dom("IndexSizeError", "Channel index is out of range"));
         }
         let data = &channels[channel as usize].data;
         Ok((data.data(), data.size()))
@@ -326,9 +323,7 @@ impl AudioBuffer {
         channel: u32,
     ) -> WebIdlResult<Gc<TypedArrayBase>> {
         if channel as usize >= this.channels.borrow().len() {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"Channel index is out of range",
-            )));
+            return Err(Exception::dom("IndexSizeError", "Channel index is out of range"));
         }
 
         // This is where the deferred final step of acquiring the content runs: script is reaching for the channel data
@@ -406,9 +401,7 @@ impl AudioBuffer {
         }
         let channels = self.channels.borrow();
         if channel_number as usize >= channels.len() {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"Channel index is out of range",
-            )));
+            return Err(Exception::dom("IndexSizeError", "Channel index is out of range"));
         }
         let channel = &channels[channel_number as usize];
         let channel_length = self.length as usize;
@@ -464,9 +457,7 @@ impl AudioBuffer {
             return Ok(());
         }
         if channel_number as usize >= this.channels.borrow().len() {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"Channel index is out of range",
-            )));
+            return Err(Exception::dom("IndexSizeError", "Channel index is out of range"));
         }
         Self::attach_acquired_channels(*this);
         let channels = this.channels.borrow();

@@ -477,9 +477,9 @@ impl ServiceWorkerContainer {
         // 6. If clientURL's origin is not same origin with client's origin, then return a promise rejected with a
         //    "SecurityError" DOMException.
         if !client_url.origin().is_same_origin(&client.origin) {
-            return reject(Exception::Dom(
+            return reject(Exception::dom(
                 "SecurityError",
-                Utf16String::from_utf8("clientURL is not the same origin as the client's origin"),
+                "clientURL is not the same origin as the client's origin",
             ));
         }
 
@@ -666,9 +666,9 @@ pub(crate) fn schedule_job(
     {
         promise.reject_with_exception(
             vm,
-            Exception::Dom(
+            Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_utf8("The service worker client's document is not fully active"),
+                "The service worker client's document is not fully active",
             ),
         );
         return;
@@ -728,10 +728,7 @@ pub(crate) fn service_worker_job_settled(vm: &Vm, request: PendingRequestRef, re
                 .reject_with_exception(vm, Exception::type_error("Service worker registration failed")),
             ServiceWorkerJobResult::SecurityError => settlement.promise.reject_with_exception(
                 vm,
-                Exception::Dom(
-                    "SecurityError",
-                    Utf16String::from_utf8("Service worker registration is not allowed"),
-                ),
+                Exception::dom("SecurityError", "Service worker registration is not allowed"),
             ),
         });
     });

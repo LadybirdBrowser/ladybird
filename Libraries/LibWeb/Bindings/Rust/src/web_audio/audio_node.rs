@@ -12,7 +12,6 @@ use std::ops::Deref;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::DeferGc;
 use libjs_rust::api::{GcRefCell, RecordedCell, ThrowCompletionOr, Trace, Value};
 use libweb_webaudio::control_message::{AddNode, ControlMessage, RemoveNode, ReplaceConnections, SetChannelConfig};
@@ -253,27 +252,27 @@ impl AudioNode {
 
         // If the destination parameter is an AudioNode that has been created using another AudioContext, an InvalidAccessError MUST be thrown.
         if self.context != destination_node.context_value() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_ascii(b"Cannot connect to an AudioNode in a different AudioContext"),
+                "Cannot connect to an AudioNode in a different AudioContext",
             ));
         }
 
         // The output parameter is an index describing which output of the AudioNode from which to connect.
         // If this parameter is out-of-bounds, an IndexSizeError exception MUST be thrown.
         if output >= self.number_of_outputs_value() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_utf8(&format!("Output index {output} exceeds number of outputs")),
+                &format!("Output index {output} exceeds number of outputs"),
             ));
         }
 
         // The input parameter is an index describing which input of the destination AudioNode to connect to.
         // If this parameter is out-of-bounds, an IndexSizeError exception MUST be thrown.
         if input >= destination_node.number_of_inputs_value() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_utf8(&format!("Input index '{input}' exceeds number of inputs")),
+                &format!("Input index '{input}' exceeds number of inputs"),
             ));
         }
 
@@ -308,18 +307,18 @@ impl AudioNode {
         // If destinationParam belongs to an AudioNode that belongs to a BaseAudioContext that is different from the BaseAudioContext
         // that has created the AudioNode on which this method was called, an InvalidAccessError MUST be thrown.
         if self.context != destination_param.context_value() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_ascii(b"Cannot connect to an AudioParam in a different AudioContext"),
+                "Cannot connect to an AudioParam in a different AudioContext",
             ));
         }
 
         // The output parameter is an index describing which output of the AudioNode from which to connect.
         // If the parameter is out-of-bounds, an IndexSizeError exception MUST be thrown.
         if output >= self.number_of_outputs_value() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_utf8(&format!("Output index {output} exceeds number of outputs")),
+                &format!("Output index {output} exceeds number of outputs"),
             ));
         }
 
@@ -346,9 +345,9 @@ impl AudioNode {
         // It disconnects all outgoing connections from the given output.
         // If this parameter is out-of-bounds, an IndexSizeError exception MUST be thrown.
         if output >= self.number_of_outputs_value() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_utf8(&format!("Output index {output} exceeds number of outputs")),
+                &format!("Output index {output} exceeds number of outputs"),
             ));
         }
 
@@ -380,10 +379,7 @@ impl AudioNode {
 
         // If there is no connection to the destinationNode, an InvalidAccessError exception MUST be thrown.
         if self.output_connections.borrow().len() == before {
-            return Err(Exception::Dom(
-                "InvalidAccessError",
-                Utf16String::from_ascii(b"No connection to given AudioNode"),
-            ));
+            return Err(Exception::dom("InvalidAccessError", "No connection to given AudioNode"));
         }
 
         self.queue_connection_update();
@@ -401,9 +397,9 @@ impl AudioNode {
         // The output parameter is an index describing which output of the AudioNode from which to disconnect.
         // If this parameter is out-of-bounds, an IndexSizeError exception MUST be thrown.
         if output >= self.number_of_outputs_value() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_utf8(&format!("Output index {output} exceeds number of outputs")),
+                &format!("Output index {output} exceeds number of outputs"),
             ));
         }
 
@@ -415,9 +411,9 @@ impl AudioNode {
 
         //  If there is no connection to the destinationNode from the given output, an InvalidAccessError exception MUST be thrown.
         if self.output_connections.borrow().len() == before {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_utf8(&format!("No connection from output {output} to given AudioNode")),
+                &format!("No connection from output {output} to given AudioNode"),
             ));
         }
 
@@ -437,18 +433,18 @@ impl AudioNode {
         // The output parameter is an index describing which output of the AudioNode from which to disconnect.
         // If this parameter is out-of-bounds, an IndexSizeError exception MUST be thrown.
         if output >= self.number_of_outputs_value() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_utf8(&format!("Output index {output} exceeds number of outputs")),
+                &format!("Output index {output} exceeds number of outputs"),
             ));
         }
 
         // The input parameter is an index describing which input of the destination AudioNode to disconnect.
         // If this parameter is out-of-bounds, an IndexSizeError exception MUST be thrown.
         if input >= destination_node.number_of_inputs_value() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_utf8(&format!("Input index '{input}' exceeds number of inputs")),
+                &format!("Input index '{input}' exceeds number of inputs"),
             ));
         }
 
@@ -462,11 +458,9 @@ impl AudioNode {
 
         // If there is no connection to the destinationNode from the given output to the given input, an InvalidAccessError exception MUST be thrown.
         if self.output_connections.borrow().len() == before {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_utf8(&format!(
-                    "No connection from output {output} to input {input} of given AudioNode"
-                )),
+                &format!("No connection from output {output} to input {input} of given AudioNode"),
             ));
         }
 
@@ -489,9 +483,9 @@ impl AudioNode {
 
         // If there is no connection to the destinationParam, an InvalidAccessError exception MUST be thrown.
         if self.param_connections.borrow().len() == before {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_ascii(b"No connection to given AudioParam"),
+                "No connection to given AudioParam",
             ));
         }
 
@@ -510,9 +504,9 @@ impl AudioNode {
         // The output parameter is an index describing which output of the AudioNode from which to disconnect.
         // If this parameter is out-of-bounds, an IndexSizeError exception MUST be thrown.
         if output >= self.number_of_outputs_value() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_utf8(&format!("Output index {output} exceeds number of outputs")),
+                &format!("Output index {output} exceeds number of outputs"),
             ));
         }
 
@@ -524,9 +518,9 @@ impl AudioNode {
 
         // If there is no connection to the destinationParam, an InvalidAccessError exception MUST be thrown.
         if self.param_connections.borrow().len() == before {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_utf8(&format!("No connection from output {output} to given AudioParam")),
+                &format!("No connection from output {output} to given AudioParam"),
             ));
         }
 
@@ -592,10 +586,7 @@ impl AudioNode {
         // If this value is set to zero or to a value greater than the implementation’s maximum number
         // of channels the implementation MUST throw a NotSupportedError exception.
         if value == 0 || value > BaseAudioContext::MAX_NUMBER_OF_CHANNELS {
-            return Err(Exception::Dom(
-                "NotSupportedError",
-                Utf16String::from_ascii(b"Invalid channel count"),
-            ));
+            return Err(Exception::dom("NotSupportedError", "Invalid channel count"));
         }
         self.channel_count.set(value);
         self.queue_channel_config_update();

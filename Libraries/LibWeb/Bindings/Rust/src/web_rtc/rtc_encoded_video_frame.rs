@@ -85,9 +85,7 @@ impl RTCEncodedFrameMetadata {
 pub(crate) fn clone_frame_data(cx: &BrandedCallContext<'_>, data: Gc<ArrayBuffer>) -> WebIdlResult<Gc<ArrayBuffer>> {
     // AD-HOC: CloneArrayBuffer is given a buffer that isn't detached, which script can do to a frame's data.
     if data.is_detached() {
-        return Err(Exception::TypeError(Utf16String::from_ascii(
-            b"The frame's data is detached",
-        )));
+        return Err(Exception::type_error("The frame's data is detached"));
     }
     Ok(clone_array_buffer(cx.vm(), data, 0, data.byte_length())?)
 }

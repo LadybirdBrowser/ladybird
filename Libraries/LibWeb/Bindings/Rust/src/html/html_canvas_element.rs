@@ -576,9 +576,9 @@ fn set_dimension(
     // placeholder, the user agent must throw an "InvalidStateError" DOMException and leave the attribute's value
     // unchanged.
     if context_of(this).0 == CanvasContextMode::Placeholder {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "InvalidStateError",
-            Utf16String::from_ascii(b"Cannot resize a placeholder canvas"),
+            "Cannot resize a placeholder canvas",
         ));
     }
 
@@ -618,10 +618,7 @@ pub(crate) fn capture_stream(
 ) -> WebIdlResult<Ref<MediaStream>> {
     // This method throws a NotSupportedError if frameRequestRate is negative.
     if frame_request_rate.is_some_and(|rate| rate < 0.0 || rate.is_nan()) {
-        return Err(Exception::Dom(
-            "NotSupportedError",
-            Utf16String::from_ascii(b"The frame rate can't be negative"),
-        ));
+        return Err(Exception::dom("NotSupportedError", "The frame rate can't be negative"));
     }
 
     // This method throws a SecurityError exception if the canvas is not origin-clean.
@@ -634,10 +631,7 @@ pub(crate) fn capture_stream(
         )
     };
     if stream.is_null() {
-        return Err(Exception::Dom(
-            "SecurityError",
-            Utf16String::from_ascii(b"Canvas is not origin-clean"),
-        ));
+        return Err(Exception::dom("SecurityError", "Canvas is not origin-clean"));
     }
 
     // SAFETY: LibWeb returns the live cell of a MediaStream.
@@ -690,9 +684,9 @@ pub(crate) fn get_context(
     // NB: See the spec for the full table.
     let (mode, bound_context) = context_of(this);
     if mode == CanvasContextMode::Placeholder {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "InvalidStateError",
-            Utf16String::from_ascii(b"Canvas has transferred control to an OffscreenCanvas"),
+            "Canvas has transferred control to an OffscreenCanvas",
         ));
     }
     if requested_mode == CanvasContextMode::None {
@@ -765,9 +759,9 @@ pub(crate) fn transfer_control_to_offscreen(
 ) -> WebIdlResult<Ref<OffscreenCanvas>> {
     // 1. If this canvas element's context mode is not set to none, throw an "InvalidStateError" DOMException.
     if context_of(this).0 != CanvasContextMode::None {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "InvalidStateError",
-            Utf16String::from_ascii(b"Canvas already has a rendering context"),
+            "Canvas already has a rendering context",
         ));
     }
 
@@ -822,7 +816,7 @@ fn quality_if_number(quality: Option<world::Value<'_>>) -> Option<f64> {
 /// A copy of the bitmap of the canvas element for a serialization of it as a file of the type, or None if it has no
 /// pixels. Throws a "SecurityError" DOMException if the bitmap is not origin-clean.
 fn copy_of_bitmap(this: &DomNode, r#type: &Utf16String) -> WebIdlResult<Option<ImageFrameHandle>> {
-    let security_error = || Exception::Dom("SecurityError", Utf16String::from_ascii(b"Canvas is not origin-clean"));
+    let security_error = || Exception::dom("SecurityError", "Canvas is not origin-clean");
     if !is_origin_clean(this) {
         return Err(security_error());
     }

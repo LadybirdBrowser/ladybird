@@ -7,7 +7,6 @@
 //! The members of HTMLTableElement that are implemented in Rust,
 //! https://html.spec.whatwg.org/multipage/tables.html#htmltableelement
 
-use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, CollectionFilter, RowsOf, TableChild, TableException};
 use libweb_rust::dom::node_ref::NodeRef;
 
@@ -21,10 +20,8 @@ use crate::dom::node::node_of;
 /// The exception that a member of a table, table section or tr element throws.
 pub(crate) fn table_exception(exception: TableException) -> Exception {
     match exception {
-        TableException::IndexSizeError(message) => Exception::index_size_error(Utf16String::from_utf8(message)),
-        TableException::HierarchyRequestError(message) => {
-            Exception::Dom("HierarchyRequestError", Utf16String::from_utf8(message))
-        }
+        TableException::IndexSizeError(message) => Exception::dom("IndexSizeError", message),
+        TableException::HierarchyRequestError(message) => Exception::dom("HierarchyRequestError", message),
         TableException::PreInsert(validity) => validity_exception(validity),
     }
 }

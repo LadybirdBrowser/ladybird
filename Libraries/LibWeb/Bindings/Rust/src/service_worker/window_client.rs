@@ -9,7 +9,6 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
 use liburl_rust::url::{ExcludeFragment, Url};
 
@@ -136,7 +135,7 @@ impl WindowClient {
             return Ok(StoredPromise::create_rejected_with_exception(
                 vm,
                 realm,
-                Exception::TypeError(Utf16String::from_utf8("The URL is not valid")),
+                Exception::type_error("The URL is not valid"),
             )
             .load(cx));
         };
@@ -146,9 +145,7 @@ impl WindowClient {
             return Ok(StoredPromise::create_rejected_with_exception(
                 vm,
                 realm,
-                Exception::TypeError(Utf16String::from_utf8(
-                    "A window client cannot be navigated to about:blank",
-                )),
+                Exception::type_error("A window client cannot be navigated to about:blank"),
             )
             .load(cx));
         }
@@ -225,11 +222,11 @@ pub(crate) fn service_worker_client_navigated(vm: &Vm, request: PendingRequestRe
                 ClientNavigationOutcome::Rejected(error) => {
                     let exception = match error {
                         ClientNavigationError::TypeError => {
-                            Exception::TypeError(Utf16String::from_utf8("The window client could not be navigated"))
+                            Exception::type_error("The window client could not be navigated")
                         }
-                        ClientNavigationError::SecurityError => Exception::Dom(
+                        ClientNavigationError::SecurityError => Exception::dom(
                             "SecurityError",
-                            Utf16String::from_utf8("The window client is not allowed to navigate to the URL"),
+                            "The window client is not allowed to navigate to the URL",
                         ),
                     };
                     result.promise.reject_with_exception(vm, exception);

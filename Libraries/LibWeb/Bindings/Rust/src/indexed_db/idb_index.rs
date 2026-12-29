@@ -12,13 +12,12 @@ use core::cell::RefCell;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, Realm, Trace, Value, Vm};
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue, ToWorldValue};
 use crate::indexed_db::idb_cursor::{CursorSourceHandle, IDBCursorDirection};
-use crate::indexed_db::idb_object_store::{
-    IDBGetAllOptions, IDBObjectStore, constraint_error, invalid_state_error, request_of, transaction_inactive_error,
-};
+use crate::indexed_db::idb_object_store::{IDBGetAllOptions, IDBObjectStore, request_of};
 use crate::indexed_db::idb_request::IDBRequest;
 use crate::indexed_db::idb_transaction::IDBTransaction;
 use crate::indexed_db::internal::algorithms::{
@@ -100,19 +99,26 @@ impl IDBIndex {
 
         // 4. If transaction is not an upgrade transaction, throw an "InvalidStateError" DOMException.
         if !transaction.is_upgrade_transaction() {
-            return Err(invalid_state_error("Transaction is not an upgrade transaction"));
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "Transaction is not an upgrade transaction",
+            ));
         }
 
         // 5. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
         if !transaction.is_active() {
-            return Err(transaction_inactive_error(
+            return Err(Exception::dom(
+                "TransactionInactiveError",
                 "Transaction is not active while updating index name",
             ));
         }
 
         // 6. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
         if index.is_deleted() || index.object_store().is_deleted() {
-            return Err(invalid_state_error("Index or its object store has been deleted"));
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "Index or its object store has been deleted",
+            ));
         }
 
         // 7. If index’s name is equal to name, terminate these steps.
@@ -122,7 +128,10 @@ impl IDBIndex {
 
         // 8. If an index named name already exists in index’s object store, throw a "ConstraintError" DOMException.
         if index.object_store().index_set_get(name).is_some() {
-            return Err(constraint_error("An index with the given name already exists"));
+            return Err(Exception::dom(
+                "ConstraintError",
+                "An index with the given name already exists",
+            ));
         }
 
         // AD-HOC: Log the rename for potential revert on abort.

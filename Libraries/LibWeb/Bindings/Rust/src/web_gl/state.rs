@@ -12,7 +12,6 @@ use core::marker::PhantomData;
 use core::ops::Deref;
 use std::collections::HashMap;
 
-use ak::Utf16String;
 use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, Realm, RecordedCell, Trace, Visitor, Vm};
 
@@ -1096,9 +1095,9 @@ impl ContextState {
 // https://registry.khronos.org/webgl/specs/latest/1.0/#ORIGIN_RESTRICTIONS
 fn reject_texture_image_source_that_is_not_origin_clean(source: &TexImageSource) -> WebIdlResult<()> {
     if tex_image_source_is_not_origin_clean(source) {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "SecurityError",
-            Utf16String::from_ascii(b"Cannot upload a texture source that is not origin-clean"),
+            "Cannot upload a texture source that is not origin-clean",
         ));
     }
     Ok(())

@@ -148,10 +148,6 @@ const BITMAP_FORMATS: [(i32, &[u8]); 4] = [(1, b"BGRx8888"), (2, b"BGRA8888"), (
 
 const ALPHA_TYPES: [(i32, &[u8]); 2] = [(0, b"premultiplied"), (1, b"unpremultiplied")];
 
-fn data_clone_error(message: &[u8]) -> Exception {
-    Exception::Dom("DataCloneError", Utf16String::from_ascii(message))
-}
-
 /// Writes a value of Gfx as a record holds one: by its identifier in a storage record, and by its underlying value in
 /// one for IPC.
 fn serialize_enumeration(serialized: &mut SerializationWriter, values: &[(i32, &[u8])], value: i32, for_storage: bool) {
@@ -171,13 +167,13 @@ fn serialize_enumeration(serialized: &mut SerializationWriter, values: &[(i32, &
 fn deserialize_enumeration(
     serialized: &mut SerializationReader,
     values: &[(i32, &[u8])],
-    invalid_message: &[u8],
-    unknown_message: &[u8],
+    invalid_message: &str,
+    unknown_message: &str,
 ) -> WebIdlResult<i32> {
     if !serialized.is_for_storage() {
         let value = serialized.read_i32()?;
         if !values.iter().any(|(underlying_value, _)| *underlying_value == value) {
-            return Err(data_clone_error(invalid_message));
+            return Err(Exception::dom("DataCloneError", invalid_message));
         }
         return Ok(value);
     }
@@ -186,7 +182,7 @@ fn deserialize_enumeration(
         .iter()
         .find(|(_, value_identifier)| identifier == Utf16String::from_ascii(value_identifier))
         .map(|(value, _)| *value)
-        .ok_or_else(|| data_clone_error(unknown_message))
+        .ok_or_else(|| Exception::dom("DataCloneError", unknown_message))
 }
 
 /// The color space of the frame, with bytes that borrow from it.
@@ -333,7 +329,7 @@ fn read_transferred_color_space(
             color_space.icc_profile = icc_profile.as_ptr();
             color_space.icc_profile_size = icc_profile.len();
         }
-        _ => return Err(data_clone_error(b"Invalid ImageBitmap color space")),
+        _ => return Err(Exception::dom("DataCloneError", "Invalid ImageBitmap color space")),
     }
     Ok(())
 }
@@ -379,7 +375,7 @@ fn read_transferred_bitmap_data(data_holder: &mut TransferDataReader) -> WebIdlR
             return Ok(None);
         }
         if kind != BITMAP_KIND_SRGB && kind != BITMAP_KIND_WITH_COLOR_SPACE {
-            return Err(data_clone_error(b"Invalid ImageBitmap bitmap data"));
+            return Err(Exception::dom("DataCloneError", "Invalid ImageBitmap bitmap data"));
         }
         pixels.width = data_holder.read()?;
         pixels.height = data_holder.read()?;
@@ -411,7 +407,7 @@ fn deserialize_bitmap_data(
         return Ok(None);
     }
     if kind != BITMAP_KIND_SRGB && kind != BITMAP_KIND_WITH_COLOR_SPACE {
-        return Err(data_clone_error(b"Invalid ImageBitmap bitmap data"));
+        return Err(Exception::dom("DataCloneError", "Invalid ImageBitmap bitmap data"));
     }
     let width = serialized.read_i32()?;
     let height = serialized.read_i32()?;
@@ -419,14 +415,14 @@ fn deserialize_bitmap_data(
     let format = deserialize_enumeration(
         serialized,
         &BITMAP_FORMATS,
-        b"Invalid structured serialize bitmap format",
-        b"Unknown structured serialize bitmap format",
+        "Invalid structured serialize bitmap format",
+        "Unknown structured serialize bitmap format",
     )?;
     let alpha_type = deserialize_enumeration(
         serialized,
         &ALPHA_TYPES,
-        b"Invalid structured serialize alpha type",
-        b"Unknown structured serialize alpha type",
+        "Invalid structured serialize alpha type",
+        "Unknown structured serialize alpha type",
     )?;
     let data = serialized.read_borrowed_bytes()?;
 
@@ -449,7 +445,7 @@ fn deserialize_bitmap_data(
                 color_space.icc_profile = icc_profile.as_ptr();
                 color_space.icc_profile_size = icc_profile.len();
             }
-            _ => return Err(data_clone_error(b"Invalid ImageBitmap color space")),
+            _ => return Err(Exception::dom("DataCloneError", "Invalid ImageBitmap color space")),
         }
     }
 
@@ -823,9 +819,9 @@ impl Serializable for ImageBitmap {
     ) -> WebIdlResult<()> {
         // 1. If value's origin-clean flag is not set, then throw a "DataCloneError" DOMException.
         if !self.origin_clean.get() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "DataCloneError",
-                Utf16String::from_ascii(b"Cannot serialize an ImageBitmap that is not origin-clean"),
+                "Cannot serialize an ImageBitmap that is not origin-clean",
             ));
         }
 
@@ -855,9 +851,9 @@ impl Transferable for ImageBitmap {
     ) -> WebIdlResult<()> {
         // 1. If value's origin-clean flag is not set, then throw a "DataCloneError" DOMException.
         if !this.origin_clean.get() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "DataCloneError",
-                Utf16String::from_ascii(b"Cannot transfer an ImageBitmap that is not origin-clean"),
+                "Cannot transfer an ImageBitmap that is not origin-clean",
             ));
         }
 

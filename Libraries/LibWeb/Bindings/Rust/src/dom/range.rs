@@ -96,7 +96,7 @@ pub(crate) fn range_exception(exception: RangeException, argument: u32) -> Excep
         RangeException::PreInsertValidity => unreachable!("a range method that inserts answers a RangeOutcome"),
         RangeException::CloneThrew => unreachable!("the slot of the clone holds the exception"),
     };
-    Exception::Dom(name, Utf16String::from_utf8(&message))
+    Exception::dom(name, &message)
 }
 
 /// The DOMException that libweb_rust's answer `outcome` to a range method that changes the tree says to throw, which is

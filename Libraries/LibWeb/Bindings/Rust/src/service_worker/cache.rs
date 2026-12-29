@@ -1082,10 +1082,7 @@ pub extern "C" fn web_rust_service_worker_cache_process_response(
         // 1. If response’s aborted flag is set, reject responsePromise with an "AbortError" DOMException and abort
         //    these steps.
         if record.aborted {
-            response_promise.reject_with_exception(
-                vm,
-                Exception::Dom("AbortError", Utf16String::from_utf8("Fetch request was aborted")),
-            );
+            response_promise.reject_with_exception(vm, Exception::dom("AbortError", "Fetch request was aborted"));
             return;
         }
 
@@ -1112,14 +1109,11 @@ pub unsafe extern "C" fn web_rust_service_worker_cache_operation_failed(callback
 
     let exception = match error {
         0 => Exception::type_error("The cache operation failed"),
-        1 => Exception::Dom(
+        1 => Exception::dom(
             "InvalidStateError",
-            Utf16String::from_utf8("The cache operation adds a request that an earlier operation added"),
+            "The cache operation adds a request that an earlier operation added",
         ),
-        2 => Exception::Dom(
-            "SecurityError",
-            Utf16String::from_utf8("Cache storage is not available to this context"),
-        ),
+        2 => Exception::dom("SecurityError", "Cache storage is not available to this context"),
         _ => Exception::Thrown(Throw::new(Value::from_object(quota_exceeded_error::create(
             request.promise.realm(),
             Utf16String::from_utf8("The cache could not be stored"),

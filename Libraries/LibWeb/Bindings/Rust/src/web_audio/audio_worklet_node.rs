@@ -170,9 +170,9 @@ impl AudioWorkletNode {
         // https://webaudio.github.io/web-audio-api/#configuring-channels-with-audioworkletnodeoptions
         // If both numberOfInputs and numberOfOutputs are zero, throw a NotSupportedError.
         if options.number_of_inputs == 0 && options.number_of_outputs == 0 {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"AudioWorkletNode must have at least one input or output"),
+                "AudioWorkletNode must have at least one input or output",
             ));
         }
 
@@ -180,16 +180,16 @@ impl AudioWorkletNode {
         // throw a NotSupportedError if any entry is zero or greater than the supported maximum.
         if let Some(output_channel_count) = &options.output_channel_count {
             if output_channel_count.len() != options.number_of_outputs as usize {
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "IndexSizeError",
-                    Utf16String::from_ascii(b"outputChannelCount length must equal numberOfOutputs"),
+                    "outputChannelCount length must equal numberOfOutputs",
                 ));
             }
             for channel_count in output_channel_count {
                 if *channel_count == 0 || *channel_count > BaseAudioContext::MAX_NUMBER_OF_CHANNELS {
-                    return Err(Exception::Dom(
+                    return Err(Exception::dom(
                         "NotSupportedError",
-                        Utf16String::from_ascii(b"outputChannelCount entries must be between 1 and 32"),
+                        "outputChannelCount entries must be between 1 and 32",
                     ));
                 }
             }

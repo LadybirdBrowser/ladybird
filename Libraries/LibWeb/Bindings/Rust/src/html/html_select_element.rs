@@ -15,7 +15,7 @@ use libweb_rust::dom::node_class::NodeClassId;
 
 use super::html_options_collection::HTMLElementOrLong;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, dom_exception, kept_collection, validity_exception};
+use crate::bindings::dom_node::{DomNode, kept_collection, validity_exception};
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -69,8 +69,8 @@ pub(crate) fn set_value(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf1
 /// The exception that a member of HTMLOptionsCollection or HTMLSelectElement throws.
 pub(crate) fn options_exception(exception: OptionsException) -> Exception {
     match exception {
-        OptionsException::HierarchyRequestError(message) => dom_exception("HierarchyRequestError", message),
-        OptionsException::NotFoundError(message) => dom_exception("NotFoundError", message),
+        OptionsException::HierarchyRequestError(message) => Exception::dom("HierarchyRequestError", message),
+        OptionsException::NotFoundError(message) => Exception::dom("NotFoundError", message),
         OptionsException::PreInsert(validity) => validity_exception(validity),
     }
 }
@@ -117,7 +117,7 @@ pub(crate) fn set_length(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32
 /// https://html.spec.whatwg.org/multipage/input.html#dom-select-showpicker
 pub(crate) fn show_picker(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     dom_bindings::select_show_picker(cx, this.cell())
-        .map_err(|exception| dom_exception(exception.name, exception.message))
+        .map_err(|exception| Exception::dom(exception.name, exception.message))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item

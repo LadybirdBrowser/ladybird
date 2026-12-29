@@ -166,17 +166,21 @@ impl IDBObjectStore {
 
         // 4. If store has been deleted, throw an "InvalidStateError" DOMException.
         if store.is_deleted() {
-            return Err(invalid_state_error("Object store has been deleted"));
+            return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
         }
 
         // 5. If transaction is not an upgrade transaction, throw an "InvalidStateError" DOMException.
         if !transaction.is_upgrade_transaction() {
-            return Err(invalid_state_error("Attempted to set name outside of version change"));
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "Attempted to set name outside of version change",
+            ));
         }
 
         // 6. If transaction’s state is not active, throw a "TransactionInactiveError" DOMException.
         if !transaction.is_active() {
-            return Err(transaction_inactive_error(
+            return Err(Exception::dom(
+                "TransactionInactiveError",
                 "Transaction is not active while updating object store name",
             ));
         }
@@ -188,7 +192,10 @@ impl IDBObjectStore {
 
         // 8. If an object store named name already exists in store’s database, throw a "ConstraintError" DOMException.
         if store.database().object_store_with_name(name).is_some() {
-            return Err(constraint_error("Object store with the given name already exists"));
+            return Err(Exception::dom(
+                "ConstraintError",
+                "Object store with the given name already exists",
+            ));
         }
 
         // AD-HOC: Log the rename for potential revert on abort.
@@ -294,32 +301,36 @@ impl IDBObjectStore {
 
         // 3. If transaction is not an upgrade transaction, throw an "InvalidStateError" DOMException.
         if !transaction.is_upgrade_transaction() {
-            return Err(invalid_state_error("Transaction is not an upgrade transaction"));
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "Transaction is not an upgrade transaction",
+            ));
         }
 
         // 4. If store has been deleted, throw an "InvalidStateError" DOMException.
         if store.is_deleted() {
-            return Err(invalid_state_error("Object store has been deleted"));
+            return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
         }
 
         // 5. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
         if !transaction.is_active() {
-            return Err(transaction_inactive_error(
+            return Err(Exception::dom(
+                "TransactionInactiveError",
                 "Transaction is not active while creating index",
             ));
         }
 
         // 6. If an index named name already exists in store, throw a "ConstraintError" DOMException.
         if store.index_set_get(&name).is_some() {
-            return Err(constraint_error("An index with the given name already exists"));
+            return Err(Exception::dom(
+                "ConstraintError",
+                "An index with the given name already exists",
+            ));
         }
 
         // 7. If keyPath is not a valid key path, throw a "SyntaxError" DOMException.
         if !is_valid_key_path(&key_path) {
-            return Err(Exception::Dom(
-                "SyntaxError",
-                Utf16String::from_utf8("Key path is not valid"),
-            ));
+            return Err(Exception::dom("SyntaxError", "Key path is not valid"));
         }
 
         // 8. Let unique be options’s unique member.
@@ -330,9 +341,9 @@ impl IDBObjectStore {
 
         // 10. If keyPath is a sequence and multiEntry is true, throw an "InvalidAccessError" DOMException.
         if matches!(key_path, KeyPath::Sequence(_)) && multi_entry {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_utf8("Key path is a sequence and multiEntry is true"),
+                "Key path is a sequence and multiEntry is true",
             ));
         }
 
@@ -390,17 +401,17 @@ impl IDBObjectStore {
 
         // 3. If store has been deleted, throw an "InvalidStateError" DOMException.
         if store.is_deleted() {
-            return Err(invalid_state_error("Object store has been deleted"));
+            return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
         }
 
         // 4. If transaction’s state is finished, then throw an "InvalidStateError" DOMException.
         if transaction.state() == TransactionState::Finished {
-            return Err(invalid_state_error("Transaction is finished"));
+            return Err(Exception::dom("InvalidStateError", "Transaction is finished"));
         }
 
         // 5. Let index be the index named name in this’s index set if one exists, or throw a "NotFoundError" DOMException otherwise.
         let Some(index) = this.index_set_get(&name) else {
-            return Err(not_found_error("Index not found in object store"));
+            return Err(Exception::dom("NotFoundError", "Index not found in object store"));
         };
 
         // 6. Return an index handle associated with index and this.
@@ -421,24 +432,31 @@ impl IDBObjectStore {
 
         // 3. If transaction is not an upgrade transaction, throw an "InvalidStateError" DOMException.
         if !transaction.is_upgrade_transaction() {
-            return Err(invalid_state_error("Transaction is not an upgrade transaction"));
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "Transaction is not an upgrade transaction",
+            ));
         }
 
         // 4. If store has been deleted, throw an "InvalidStateError" DOMException.
         if store.is_deleted() {
-            return Err(invalid_state_error("Object store has been deleted"));
+            return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
         }
 
         // 5. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
         if !transaction.is_active() {
-            return Err(transaction_inactive_error(
+            return Err(Exception::dom(
+                "TransactionInactiveError",
                 "Transaction is not active while deleting index",
             ));
         }
 
         // 6. Let index be the index named name in store if one exists, or throw a "NotFoundError" DOMException otherwise.
         let Some(index) = store.index_set_get(&name) else {
-            return Err(not_found_error("Index not found while trying to delete it"));
+            return Err(Exception::dom(
+                "NotFoundError",
+                "Index not found while trying to delete it",
+            ));
         };
 
         // 7. Remove index from this’s index set.
@@ -492,34 +510,33 @@ impl IDBObjectStore {
 
             // 3. If store has been deleted, throw an "InvalidStateError" DOMException.
             if store.is_deleted() {
-                return Err(invalid_state_error("Object store has been deleted"));
+                return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
             }
 
             // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
             if !transaction.is_active() {
-                return Err(transaction_inactive_error(
+                return Err(Exception::dom(
+                    "TransactionInactiveError",
                     "Transaction is not active while running add/put",
                 ));
             }
 
             // 5. If transaction is a read-only transaction, throw a "ReadOnlyError" DOMException.
             if transaction.is_readonly() {
-                return Err(Exception::Dom(
-                    "ReadOnlyError",
-                    Utf16String::from_utf8("Transaction is read-only"),
-                ));
+                return Err(Exception::dom("ReadOnlyError", "Transaction is read-only"));
             }
 
             let key_was_given = key.is_some_and(|key| !key.is_undefined());
 
             // 6. If store uses in-line keys and key was given, throw a "DataError" DOMException.
             if store.uses_inline_keys() && key_was_given {
-                return Err(data_error("Store uses in-line keys and key was given"));
+                return Err(Exception::dom("DataError", "Store uses in-line keys and key was given"));
             }
 
             // 7. If store uses out-of-line keys and has no key generator and key was not given, throw a "DataError" DOMException.
             if store.uses_out_of_line_keys() && !store.uses_a_key_generator() && !key_was_given {
-                return Err(data_error(
+                return Err(Exception::dom(
+                    "DataError",
                     "Store uses out-of-line keys and has no key generator and key was not given",
                 ));
             }
@@ -532,7 +549,7 @@ impl IDBObjectStore {
 
                 // 2. If r is "invalid value" or "invalid type", throw a "DataError" DOMException.
                 if r.is_invalid() {
-                    return Err(data_error("Key is invalid"));
+                    return Err(Exception::dom("DataError", "Key is invalid"));
                 }
 
                 // 3. Let key be r.
@@ -565,12 +582,12 @@ impl IDBObjectStore {
                 else {
                     // 1. If store does not have a key generator, throw a "DataError" DOMException.
                     if !store.uses_a_key_generator() {
-                        return Err(data_error("Store does not have a key generator"));
+                        return Err(Exception::dom("DataError", "Store does not have a key generator"));
                     }
 
                     // 2. If check that a key could be injected into a value with clone and store’s key path return false, throw a "DataError" DOMException.
                     if !check_that_a_key_could_be_injected_into_a_value(realm_cx, clone, store_key_path) {
-                        return Err(data_error("Key could not be injected into value"));
+                        return Err(Exception::dom("DataError", "Key could not be injected into value"));
                     }
                 }
             }
@@ -680,21 +697,22 @@ impl IDBObjectStore {
 
             // 3. If store has been deleted, throw an "InvalidStateError" DOMException.
             if store.is_deleted() {
-                return Err(invalid_state_error("Object store has been deleted"));
+                return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
             }
 
             // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
             if !transaction.is_active() {
-                return Err(transaction_inactive_error(
+                return Err(Exception::dom(
+                    "TransactionInactiveError",
                     "Transaction is not active while deleting object store",
                 ));
             }
 
             // 5. If transaction is a read-only transaction, throw a "ReadOnlyError" DOMException.
             if transaction.is_readonly() {
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "ReadOnlyError",
-                    Utf16String::from_utf8("Transaction is read-only while deleting object store"),
+                    "Transaction is read-only while deleting object store",
                 ));
             }
 
@@ -731,21 +749,22 @@ impl IDBObjectStore {
 
         // 3. If store has been deleted, throw an "InvalidStateError" DOMException.
         if store.is_deleted() {
-            return Err(invalid_state_error("Object store has been deleted"));
+            return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
         }
 
         // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
         if !transaction.is_active() {
-            return Err(transaction_inactive_error(
+            return Err(Exception::dom(
+                "TransactionInactiveError",
                 "Transaction is not active while clearing object store",
             ));
         }
 
         // 5. If transaction is a read-only transaction, throw a "ReadOnlyError" DOMException.
         if transaction.is_readonly() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "ReadOnlyError",
-                Utf16String::from_utf8("Transaction is read-only while clearing object store"),
+                "Transaction is read-only while clearing object store",
             ));
         }
 
@@ -854,24 +873,4 @@ pub(crate) fn idb_cursor_result(cx: &BrandedCallContext<'_>, cursor: Option<AnyI
         None => Value::NULL,
         Some(cursor) => cursor.to_js(cx).must(),
     }
-}
-
-pub(crate) fn invalid_state_error(message: &str) -> Exception {
-    Exception::Dom("InvalidStateError", Utf16String::from_utf8(message))
-}
-
-pub(crate) fn transaction_inactive_error(message: &str) -> Exception {
-    Exception::Dom("TransactionInactiveError", Utf16String::from_utf8(message))
-}
-
-pub(crate) fn constraint_error(message: &str) -> Exception {
-    Exception::Dom("ConstraintError", Utf16String::from_utf8(message))
-}
-
-pub(crate) fn not_found_error(message: &str) -> Exception {
-    Exception::Dom("NotFoundError", Utf16String::from_utf8(message))
-}
-
-pub(crate) fn data_error(message: &str) -> Exception {
-    Exception::Dom("DataError", Utf16String::from_utf8(message))
 }

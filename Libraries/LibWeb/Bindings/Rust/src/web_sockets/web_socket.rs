@@ -164,10 +164,6 @@ pub(crate) fn forget_web_sockets_of_agent() {
     });
 }
 
-fn syntax_error(message: &str) -> Exception {
-    Exception::Dom("SyntaxError", Utf16String::from_utf8(message))
-}
-
 impl WebSocket {
     // https://websockets.spec.whatwg.org/#dom-websocket-websocket
     pub(crate) fn construct(
@@ -208,7 +204,7 @@ impl WebSocket {
 
         // 3. If urlRecord is failure, then throw a "SyntaxError" DOMException.
         let Some(mut url_record) = url_record else {
-            return Err(syntax_error("Invalid URL"));
+            return Err(Exception::dom("SyntaxError", "Invalid URL"));
         };
 
         // 4. If urlRecord’s scheme is "http", then set urlRecord’s scheme to "ws".
@@ -222,12 +218,12 @@ impl WebSocket {
 
         // 6. If urlRecord’s scheme is not "ws" or "wss", then throw a "SyntaxError" DOMException.
         if !matches!(url_record.scheme(), "ws" | "wss") {
-            return Err(syntax_error("Invalid protocol"));
+            return Err(Exception::dom("SyntaxError", "Invalid protocol"));
         }
 
         // 7. If urlRecord’s fragment is non-null, then throw a "SyntaxError" DOMException.
         if url_record.fragment().is_some() {
-            return Err(syntax_error("Presence of URL fragment is invalid"));
+            return Err(Exception::dom("SyntaxError", "Presence of URL fragment is invalid"));
         }
 
         // 8. If protocols is a string, set protocols to a sequence consisting of just that string.
@@ -250,13 +246,19 @@ impl WebSocket {
             // The elements that comprise this value MUST be non-empty strings with characters in the range U+0021 to
             // U+007E not including separator characters as defined in [RFC2616] and MUST all be unique strings.
             if protocol.is_empty() {
-                return Err(syntax_error("Found empty protocol name"));
+                return Err(Exception::dom("SyntaxError", "Found empty protocol name"));
             }
             if sorted_protocols.get(i + 1) == Some(protocol) {
-                return Err(syntax_error("Found a duplicate protocol name in the specified list"));
+                return Err(Exception::dom(
+                    "SyntaxError",
+                    "Found a duplicate protocol name in the specified list",
+                ));
             }
             if protocol.iter().any(|&code_unit| !(0x21..=0x7E).contains(&code_unit)) {
-                return Err(syntax_error("Found invalid character in subprotocol name"));
+                return Err(Exception::dom(
+                    "SyntaxError",
+                    "Found invalid character in subprotocol name",
+                ));
             }
         }
 
@@ -383,10 +385,7 @@ impl WebSocket {
             && code != 1000
             && !(3000..=4999).contains(&code)
         {
-            return Err(Exception::Dom(
-                "InvalidAccessError",
-                Utf16String::from_utf8("The close error code is invalid"),
-            ));
+            return Err(Exception::dom("InvalidAccessError", "The close error code is invalid"));
         }
 
         // 2. If reason is present, then run these substeps:
@@ -397,7 +396,10 @@ impl WebSocket {
 
             // 2. If reasonBytes is longer than 123 bytes, then throw a "SyntaxError" DOMException.
             if encoded_reason.len() > 123 {
-                return Err(syntax_error("The close reason is longer than 123 bytes"));
+                return Err(Exception::dom(
+                    "SyntaxError",
+                    "The close reason is longer than 123 bytes",
+                ));
             }
         }
 
@@ -431,10 +433,7 @@ impl WebSocket {
         // 1. If this's ready state is CONNECTING, then throw an "InvalidStateError" DOMException.
         let state = self.ready_state.get();
         if state == ReadyState::Connecting {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_utf8("Websocket is still CONNECTING"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Websocket is still CONNECTING"));
         }
 
         // 2. Run the appropriate set of steps from the following list:

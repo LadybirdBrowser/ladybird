@@ -9,7 +9,6 @@ use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::node_message::{NodeMessage, SetPannerParameters};
@@ -277,9 +276,9 @@ impl PannerNode {
         // https://webaudio.github.io/web-audio-api/#dom-pannernode-coneoutergain
         // It is a linear value (not dB) in the range [0, 1]. An InvalidStateError MUST be thrown if the parameter is outside this range.
         if options.cone_outer_gain < 0. || options.cone_outer_gain > 1. {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"coneOuterGain must be in the range of [0, 1]"),
+                "coneOuterGain must be in the range of [0, 1]",
             ));
         }
         Ok(())
@@ -414,9 +413,9 @@ impl PannerNode {
     pub(crate) fn set_cone_outer_gain(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // It is a linear value (not dB) in the range [0, 1]. An InvalidStateError MUST be thrown if the parameter is outside this range.
         if value < 0. || value > 1. {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"coneOuterGain must be in the range of [0, 1]"),
+                "coneOuterGain must be in the range of [0, 1]",
             ));
         }
         self.cone_outer_gain.set(value);
@@ -455,9 +454,9 @@ impl PannerNode {
         channel_count: u32,
     ) -> WebIdlResult<()> {
         if channel_count > 2 {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"PannerNode does not support channel count greater than 2"),
+                "PannerNode does not support channel count greater than 2",
             ));
         }
 
@@ -471,9 +470,9 @@ impl PannerNode {
         mode: ChannelCountMode,
     ) -> WebIdlResult<()> {
         if mode == ChannelCountMode::Max {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"PannerNode does not support 'max' as channelCountMode."),
+                "PannerNode does not support 'max' as channelCountMode.",
             ));
         }
 

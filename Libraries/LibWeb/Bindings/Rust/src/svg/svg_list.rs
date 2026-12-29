@@ -115,16 +115,16 @@ pub(crate) trait SVGListInterface: Interface {
 
 pub(crate) fn ensure_not_read_only<L: SVGListInterface>(this: &Ref<L>) -> WebIdlResult<()> {
     if this.list().read_only {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "NoModificationAllowedError",
-            Utf16String::from_ascii(b"Cannot modify a read-only list"),
+            "Cannot modify a read-only list",
         ));
     }
     Ok(())
 }
 
 fn index_size_error() -> Exception {
-    Exception::index_size_error(Utf16String::from_ascii(b"List index out of bounds"))
+    Exception::dom("IndexSizeError", "List index out of bounds")
 }
 
 /// https://svgwg.org/svg2-draft/types.html#TermReserialize

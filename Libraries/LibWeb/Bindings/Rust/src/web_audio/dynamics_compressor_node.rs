@@ -8,7 +8,6 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libweb_webaudio::rendering::render_nodes::create_passthrough_render_node;
 
@@ -201,9 +200,9 @@ impl DynamicsCompressorNode {
         channel_count: u32,
     ) -> WebIdlResult<()> {
         if channel_count > 2 {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"DynamicsCompressorNode does not support channel count greater than 2"),
+                "DynamicsCompressorNode does not support channel count greater than 2",
             ));
         }
 
@@ -218,9 +217,9 @@ impl DynamicsCompressorNode {
     ) -> WebIdlResult<()> {
         if mode == ChannelCountMode::Max {
             // Return a NotSupportedError if 'max' is used
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"DynamicsCompressorNode does not support 'max' as channelCountMode."),
+                "DynamicsCompressorNode does not support 'max' as channelCountMode.",
             ));
         }
 

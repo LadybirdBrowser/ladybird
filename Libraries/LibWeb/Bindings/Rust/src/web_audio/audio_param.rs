@@ -159,10 +159,7 @@ impl AudioParam {
         automation_rate: AutomationRate,
     ) -> WebIdlResult<()> {
         if automation_rate != self.automation_rate.get() && self.fixed_automation_rate == FixedAutomationRate::Yes {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"Automation rate cannot be changed"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Automation rate cannot be changed"));
         }
         self.automation_rate.set(automation_rate);
         self.render_param.set_automation_rate(automation_rate);

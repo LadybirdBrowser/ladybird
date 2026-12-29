@@ -134,9 +134,9 @@ impl ExtendableEvent {
 pub(crate) fn add_lifetime_promise(vm: &Vm, event: Ref<ExtendableEvent>, promise: StoredPromise) -> WebIdlResult<()> {
     // 1. If event's isTrusted attribute is false, throw an "InvalidStateError" DOMException.
     if !event.event.core().is_trusted() {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "InvalidStateError",
-            Utf16String::from_utf8("waitUntil() was called on an event that the user agent did not dispatch"),
+            "waitUntil() was called on an event that the user agent did not dispatch",
         ));
     }
 
@@ -144,9 +144,9 @@ pub(crate) fn add_lifetime_promise(vm: &Vm, event: Ref<ExtendableEvent>, promise
     // NOTE: If no lifetime extension promise has been added in the task that called the event handlers, calling
     //       waitUntil() in subsequent asynchronous tasks will throw.
     if !event.is_active() {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "InvalidStateError",
-            Utf16String::from_utf8("waitUntil() was called on an event that is no longer active"),
+            "waitUntil() was called on an event that is no longer active",
         ));
     }
 

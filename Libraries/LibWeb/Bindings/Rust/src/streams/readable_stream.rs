@@ -578,9 +578,9 @@ impl Transferable for ReadableStream {
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
             // 1. If ! IsReadableStreamLocked(value) is true, throw a "DataCloneError" DOMException.
             if is_readable_stream_locked(this) {
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "DataCloneError",
-                    ak::Utf16String::from_ascii(b"Cannot transfer locked ReadableStream"),
+                    "Cannot transfer locked ReadableStream",
                 ));
             }
 

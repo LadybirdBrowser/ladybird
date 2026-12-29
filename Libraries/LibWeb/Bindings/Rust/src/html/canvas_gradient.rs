@@ -181,9 +181,10 @@ impl CanvasGradient {
     ) -> WebIdlResult<()> {
         // 1. If the offset is less than 0 or greater than 1, then throw an "IndexSizeError" DOMException.
         if !(0.0..=1.0).contains(&offset) {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"CanvasGradient color stop offset out of bounds",
-            )));
+            return Err(Exception::dom(
+                "IndexSizeError",
+                "CanvasGradient color stop offset out of bounds",
+            ));
         }
 
         // 2. Let parsed color be the result of parsing color.
@@ -193,9 +194,10 @@ impl CanvasGradient {
 
         // 3. If parsed color is failure, throw a "SyntaxError" DOMException.
         let Some(parsed_color) = parsed_color else {
-            return Err(Exception::syntax_error(Utf16String::from_ascii(
-                b"Could not parse color for CanvasGradient",
-            )));
+            return Err(Exception::dom(
+                "SyntaxError",
+                "Could not parse color for CanvasGradient",
+            ));
         };
 
         // 4. Place a new stop on the gradient, at offset offset relative to the whole gradient, and with the color

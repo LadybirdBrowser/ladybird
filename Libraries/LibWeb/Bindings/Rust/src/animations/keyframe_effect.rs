@@ -164,7 +164,7 @@ impl Clone for ProcessedKeyframe {
 }
 
 fn type_error(message: String) -> Exception {
-    Exception::TypeError(Utf16String::from_utf8(&message))
+    Exception::type_error(&message)
 }
 
 fn display(string: &Utf16String) -> String {
@@ -953,10 +953,10 @@ pub(super) fn pseudo_element_parsing(value: Option<&Utf16String>) -> WebIdlResul
     };
     match parse_pseudo_element_selector(value) {
         Some(pseudo_element) => Ok(Some(pseudo_element)),
-        None => Err(Exception::syntax_error(Utf16String::from_utf8(&format!(
-            "Invalid pseudo-element selector: \"{}\"",
-            display(value)
-        )))),
+        None => Err(Exception::dom(
+            "SyntaxError",
+            &format!("Invalid pseudo-element selector: \"{}\"", display(value)),
+        )),
     }
 }
 

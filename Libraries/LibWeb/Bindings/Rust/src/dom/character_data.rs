@@ -13,8 +13,9 @@ pub(crate) use super::node::{
     after, after_html, after_html_unsafe, before, before_html, before_html_unsafe, next_element_sibling,
     previous_element_sibling, remove, replace_with, replace_with_html, replace_with_html_unsafe,
 };
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
 
 /// https://dom.spec.whatwg.org/#dom-characterdata-data
@@ -47,7 +48,7 @@ fn replace_data_of(
     data: &Utf16String,
 ) -> WebIdlResult<()> {
     if !dom_bindings::replace_data(cx, this.cell(), offset, count, data, false) {
-        return Err(dom_exception("IndexSizeError", "Replacement offset out of range."));
+        return Err(Exception::dom("IndexSizeError", "Replacement offset out of range."));
     }
     Ok(())
 }
@@ -63,7 +64,7 @@ pub(crate) fn substring_data(
     // The substringData(offset, count) method steps are to return the result of running substring data with node
     // this, offset offset, and count count.
     dom_bindings::substring_data(cx, this.cell(), offset as usize, count as usize)
-        .ok_or_else(|| dom_exception("IndexSizeError", "Substring offset out of range."))
+        .ok_or_else(|| Exception::dom("IndexSizeError", "Substring offset out of range."))
 }
 
 /// https://dom.spec.whatwg.org/#dom-characterdata-appenddata

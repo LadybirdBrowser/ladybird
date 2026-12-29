@@ -54,10 +54,10 @@ impl CSSImageValue {
         if perform_type_check == PerformTypeCheck::Yes
             && !typed_om::property_accepts_type(property_id, TypedOmValueType::Image)
         {
-            return Err(Exception::TypeError(Utf16String::from_utf8(&format!(
+            return Err(Exception::type_error(&format!(
                 "Property '{}' does not accept <image>",
                 typed_om::to_rust_string(property_name)
-            ))));
+            )));
         }
 
         //     FIXME: If any component of property’s CSS grammar has a limited numeric range, and the corresponding part

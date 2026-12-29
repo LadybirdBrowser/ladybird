@@ -119,12 +119,12 @@ struct GetTypeInParallel {
 }
 
 fn not_found_error(r#type: &Utf16String) -> Exception {
-    Exception::Dom(
+    Exception::dom(
         "NotFoundError",
-        Utf16String::from_utf8(&format!(
+        &format!(
             "No data found for MIME type: {}",
             String::from_utf16_lossy(&r#type.to_utf16())
-        )),
+        ),
     )
 }
 
@@ -201,10 +201,10 @@ impl ClipboardItem {
             // 5. Let mimeType be the result of parsing a MIME type given key.
             // 6. If mimeType is failure, then throw a TypeError.
             let Some(mime_type) = MimeType::parse(&key_without_prefix) else {
-                return Err(Exception::TypeError(Utf16String::from_utf8(&format!(
+                return Err(Exception::type_error(&format!(
                     "Invalid MIME type: {}",
                     String::from_utf16_lossy(&key.to_utf16())
-                ))));
+                )));
             };
 
             let mime_type_serialized = Utf16String::from_utf8(&mime_type.serialize());
@@ -217,10 +217,10 @@ impl ClipboardItem {
                 .iter()
                 .any(|item| item.mime_type == mime_type_serialized && item.is_custom == is_custom);
             if exists {
-                return Err(Exception::TypeError(Utf16String::from_utf8(&format!(
+                return Err(Exception::type_error(&format!(
                     "Duplicate MIME type: {}",
                     String::from_utf16_lossy(&key.to_utf16())
-                ))));
+                )));
             }
 
             // 11. Let mimeTypeString be the result of serializing a MIME type with mimeType.
@@ -311,10 +311,10 @@ impl ClipboardItem {
         // 4. Let mimeType be the result of parsing a MIME type given type.
         // 5. If mimeType is failure, then throw a TypeError.
         let Some(mime_type) = MimeType::parse(&type_without_prefix) else {
-            return Err(Exception::TypeError(Utf16String::from_utf8(&format!(
+            return Err(Exception::type_error(&format!(
                 "Invalid MIME type: {}",
                 String::from_utf16_lossy(&r#type.to_utf16())
-            ))));
+            )));
         };
 
         let mime_type_serialized = Utf16String::from_utf8(&mime_type.serialize());
@@ -468,11 +468,9 @@ fn get_type_in_parallel(vm: &Vm, steps: GetTypeInParallel) {
                 with_temporary_execution_context(promise.realm(), || {
                     promise.reject_with_exception(
                         vm,
-                        Exception::Dom(
+                        Exception::dom(
                             "InvalidStateError",
-                            Utf16String::from_utf8(
-                                "This clipboard item is missing an originating system clipboard entry",
-                            ),
+                            "This clipboard item is missing an originating system clipboard entry",
                         ),
                     );
                 });

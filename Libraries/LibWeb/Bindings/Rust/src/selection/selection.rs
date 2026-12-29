@@ -72,7 +72,7 @@ fn into_exception(error: SelectionError) -> Exception {
             ),
         },
     };
-    Exception::Dom(name, Utf16String::from_utf8(message))
+    Exception::dom(name, message)
 }
 
 fn into_webidl(result: SelectionResult) -> WebIdlResult<()> {
@@ -182,9 +182,9 @@ impl Selection {
         let range = match self.range_cell() {
             Some(range) if index == 0 && anchor_and_focus_are_in_document_tree => range,
             _ => {
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "IndexSizeError",
-                    Utf16String::from_utf8("Selection.getRangeAt() on empty Selection or with invalid argument"),
+                    "Selection.getRangeAt() on empty Selection or with invalid argument",
                 ));
             }
         };
@@ -204,9 +204,9 @@ impl Selection {
         if selection_core::remove_range(cx, &this.core, cell_of_range(&range)) {
             return Ok(());
         }
-        Err(Exception::Dom(
+        Err(Exception::dom(
             "NotFoundError",
-            Utf16String::from_utf8("Selection.removeRange() with invalid argument"),
+            "Selection.removeRange() with invalid argument",
         ))
     }
 

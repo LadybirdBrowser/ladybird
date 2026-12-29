@@ -62,7 +62,7 @@ mod evaluation {
     ) -> WebIdlResult<Expression> {
         Expression::compile(source.as_units(), |prefix| resolve_prefix(vm, resolver, prefix)).map_err(|error| {
             match error {
-                CompileError::Syntax(message) => Exception::Dom("SyntaxError", Utf16String::from_utf8(message)),
+                CompileError::Syntax(message) => Exception::dom("SyntaxError", message),
                 CompileError::Prefix(prefix, ()) => Exception::Dom(
                     "NamespaceError",
                     utf16_formatted("The prefix '{}' in the XPath expression has no namespace", &[&prefix]),

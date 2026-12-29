@@ -39,9 +39,10 @@ use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 use libwebcommon_rust::html::serialization_records::storage_serialization_record_for_undefined;
 use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{cell_from_abi, with_temporary_execution_context};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
@@ -386,7 +387,7 @@ impl CppNavigable {
             params,
         )
         .map_err(|_| {
-            dom_exception(
+            Exception::dom(
                 "SecurityError",
                 "Source document's node navigable is not allowed to navigate",
             )

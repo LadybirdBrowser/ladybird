@@ -72,10 +72,7 @@ impl IDBFactory {
         // 3. Let storageKey be the result of running obtain a storage key given environment.
         //    If failure is returned, then throw a "SecurityError" DOMException and abort these steps.
         let Some(storage_key) = obtain_a_storage_key(&relevant_settings_object(realm.global_object())) else {
-            return Err(Exception::Dom(
-                "SecurityError",
-                Utf16String::from_utf8("Failed to obtain a storage key"),
-            ));
+            return Err(Exception::dom("SecurityError", "Failed to obtain a storage key"));
         };
 
         // 4. Let request be a new open request.
@@ -157,10 +154,7 @@ impl IDBFactory {
 
             // 2. If a is "invalid value" or "invalid type", throw a "DataError" DOMException.
             if a.is_invalid() {
-                return Err(Exception::Dom(
-                    "DataError",
-                    Utf16String::from_utf8("Failed to convert a value to a key"),
-                ));
+                return Err(Exception::dom("DataError", "Failed to convert a value to a key"));
             }
 
             // 3. Let b be the result of converting a value to a key with second. Rethrow any exceptions.
@@ -168,10 +162,7 @@ impl IDBFactory {
 
             // 4. If b is "invalid value" or "invalid type", throw a "DataError" DOMException.
             if b.is_invalid() {
-                return Err(Exception::Dom(
-                    "DataError",
-                    Utf16String::from_utf8("Failed to convert a value to a key"),
-                ));
+                return Err(Exception::dom("DataError", "Failed to convert a value to a key"));
             }
 
             // 5. Return the results of comparing two keys with a and b.
@@ -192,10 +183,7 @@ impl IDBFactory {
         // 2. Let storageKey be the result of running obtain a storage key given environment.
         //    If failure is returned, then throw a "SecurityError" DOMException and abort these steps.
         let Some(storage_key) = obtain_a_storage_key(&relevant_settings_object(realm.global_object())) else {
-            return Err(Exception::Dom(
-                "SecurityError",
-                Utf16String::from_utf8("Failed to obtain a storage key"),
-            ));
+            return Err(Exception::dom("SecurityError", "Failed to obtain a storage key"));
         };
 
         // 3. Let request be a new open request.
@@ -261,13 +249,7 @@ impl IDBFactory {
         // 2. Let storageKey be the result of running obtain a storage key given environment.
         //    If failure is returned, then return a promise rejected with a "SecurityError" DOMException
         let Some(storage_key) = obtain_a_storage_key(&relevant_settings_object(realm.global_object())) else {
-            promise.reject_with_exception(
-                vm,
-                Exception::Dom(
-                    "SecurityError",
-                    Utf16String::from_utf8("Failed to obtain a storage key"),
-                ),
-            );
+            promise.reject_with_exception(vm, Exception::dom("SecurityError", "Failed to obtain a storage key"));
             return Ok(promise.load(cx));
         };
 
@@ -277,10 +259,7 @@ impl IDBFactory {
         // 4. Run these steps in parallel:
         let _ = storage_key;
         let Some(client_id) = remote::client_for(vm, realm) else {
-            promise.reject_with_exception(
-                vm,
-                Exception::Dom("UnknownError", Utf16String::from_utf8("The databases can't be reached")),
-            );
+            promise.reject_with_exception(vm, Exception::dom("UnknownError", "The databases can't be reached"));
             return Ok(promise.load(cx));
         };
         // NB: The backend determines the database set in step 4.1 and filters version 0 in step 4.3.1.

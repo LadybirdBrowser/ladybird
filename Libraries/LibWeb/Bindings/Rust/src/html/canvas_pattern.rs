@@ -135,9 +135,7 @@ impl CanvasPattern {
             parse_repetition(repetition)
         };
         let Some(repetition) = repetition else {
-            return Err(Exception::syntax_error(Utf16String::from_ascii(
-                b"Repetition value is not valid",
-            )));
+            return Err(Exception::dom("SyntaxError", "Repetition value is not valid"));
         };
 
         // 6. Let pattern be a new CanvasPattern object with the image image and the repetition behavior given by

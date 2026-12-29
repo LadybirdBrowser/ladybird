@@ -6,8 +6,6 @@
 
 //! Origin, https://html.spec.whatwg.org/multipage/browsers.html#the-origin-interface
 
-use ak::Utf16String;
-
 use libjs_rust::api::{Trace, Value, is_host_instance_of, wrappable_of};
 use liburl_rust::origin::{OpaqueOriginKind, Origin as OriginValue};
 use liburl_rust::{BasicParseOptions, basic_parse};
@@ -70,9 +68,7 @@ impl Origin {
         }
 
         // 3. Throw a TypeError.
-        Err(Exception::TypeError(Utf16String::from_utf8(
-            "Value is not a valid Origin",
-        )))
+        Err(Exception::type_error("Value is not a valid Origin"))
     }
 
     // https://html.spec.whatwg.org/multipage/browsers.html#dom-origin-opaque

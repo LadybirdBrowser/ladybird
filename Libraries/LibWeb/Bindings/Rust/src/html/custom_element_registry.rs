@@ -328,9 +328,9 @@ impl CustomElementRegistry {
         //         their callbacks, and whose script gets their constructors. Script of another world cannot define one,
         //         which would hand the main world a constructor of that world.
         if !wrapper_world_of(vm, cx.realm()).is_main_world() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_utf8("Cannot define a custom element in a world other than the main one"),
+                "Cannot define a custom element in a world other than the main one",
             ));
         }
 
@@ -364,9 +364,9 @@ impl CustomElementRegistry {
         // 4. If this's custom element definition set contains an item with constructor constructor, then throw a
         //    "NotSupportedError" DOMException.
         if this.definition_with_constructor(constructor_object).is_some() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_utf8("The given constructor is already in use by another custom element"),
+                "The given constructor is already in use by another custom element",
             ));
         }
 
@@ -379,9 +379,9 @@ impl CustomElementRegistry {
             let extends = Utf16FlyString::from_utf16_string(&extends);
             // 1. If this's is scoped is true, then throw a "NotSupportedError" DOMException.
             if this.is_scoped {
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "NotSupportedError",
-                    Utf16String::from_utf8("Cannot define a custom element that extends another in a scoped registry"),
+                    "Cannot define a custom element that extends another in a scoped registry",
                 ));
             }
 
@@ -414,9 +414,9 @@ impl CustomElementRegistry {
 
         // 8. If this's element definition is running is true, then throw a "NotSupportedError" DOMException.
         if this.element_definition_is_running.get() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_utf8("Cannot recursively define custom elements"),
+                "Cannot recursively define custom elements",
             ));
         }
 
@@ -630,11 +630,9 @@ impl CustomElementRegistry {
             )
         };
         if initialized.is_err() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_utf8(
-                    "CustomElementRegistry must either be scoped or the document's custom element registry.",
-                ),
+                "CustomElementRegistry must either be scoped or the document's custom element registry.",
             ));
         }
         Ok(())

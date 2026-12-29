@@ -134,7 +134,7 @@ impl NavigationPreloadManager {
             return Ok(StoredPromise::create_rejected_with_exception(
                 cx.vm(),
                 self.realm,
-                Exception::TypeError(Utf16String::from_utf8("The value is not a header value")),
+                Exception::type_error("The value is not a header value"),
             )
             .load(cx));
         }
@@ -199,9 +199,9 @@ pub(crate) fn navigation_preload_settled(vm: &Vm, request: PendingRequestRef, st
                 let Some((enabled, header_value)) = answer.state.clone() else {
                     answer.promise.reject_with_exception(
                         vm,
-                        Exception::Dom(
+                        Exception::dom(
                             "InvalidStateError",
-                            Utf16String::from_utf8("The registration has no active worker or was unregistered"),
+                            "The registration has no active worker or was unregistered",
                         ),
                     );
                     return;

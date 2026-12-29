@@ -105,9 +105,10 @@ impl VTTRegion {
     pub(crate) fn set_width(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
-            return Err(Exception::index_size_error(Utf16String::from_utf8(
+            return Err(Exception::dom(
+                "IndexSizeError",
                 "Value is negative or greater than 100",
-            )));
+            ));
         }
 
         // Otherwise, the WebVTT region width must be set to the new value.
@@ -135,9 +136,10 @@ impl VTTRegion {
     pub(crate) fn set_region_anchor_x(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
-            return Err(Exception::index_size_error(Utf16String::from_utf8(
+            return Err(Exception::dom(
+                "IndexSizeError",
                 "Value is negative or greater than 100",
-            )));
+            ));
         }
 
         // Otherwise, the WebVTT region anchor X distance must be set to the new value.
@@ -154,9 +156,10 @@ impl VTTRegion {
     pub(crate) fn set_region_anchor_y(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
-            return Err(Exception::index_size_error(Utf16String::from_utf8(
+            return Err(Exception::dom(
+                "IndexSizeError",
                 "Value is negative or greater than 100",
-            )));
+            ));
         }
 
         // Otherwise, the WebVTT region anchor Y distance must be set to the new value.
@@ -173,9 +176,10 @@ impl VTTRegion {
     pub(crate) fn set_viewport_anchor_x(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
-            return Err(Exception::index_size_error(Utf16String::from_utf8(
+            return Err(Exception::dom(
+                "IndexSizeError",
                 "Value is negative or greater than 100",
-            )));
+            ));
         }
 
         // Otherwise, the WebVTT region viewport anchor X distance must be set to the new value.
@@ -192,9 +196,10 @@ impl VTTRegion {
     pub(crate) fn set_viewport_anchor_y(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
-            return Err(Exception::index_size_error(Utf16String::from_utf8(
+            return Err(Exception::dom(
+                "IndexSizeError",
                 "Value is negative or greater than 100",
-            )));
+            ));
         }
 
         // Otherwise, the WebVTT region viewport anchor Y distance must be set to the new value.

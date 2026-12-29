@@ -11,7 +11,6 @@ use std::collections::VecDeque;
 
 use core::cell::Cell;
 
-use ak::Utf16String;
 use libjs_rust::api::{DeferGc, Gc, GcRefCell, MarkedVec, Realm, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::conversions::FromJs;
@@ -328,9 +327,9 @@ impl Transferable for WritableStream {
         with_temporary_execution_context_and_callbacks(cx.realm(), || {
             // 1. If ! IsWritableStreamLocked(value) is true, throw a "DataCloneError" DOMException.
             if is_writable_stream_locked(this) {
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "DataCloneError",
-                    Utf16String::from_ascii(b"Cannot transfer locked WritableStream"),
+                    "Cannot transfer locked WritableStream",
                 ));
             }
 

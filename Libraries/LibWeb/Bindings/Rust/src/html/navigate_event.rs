@@ -440,12 +440,12 @@ impl NavigateEvent {
 
         // 2. If this's canIntercept attribute was initialized to false, then throw a "SecurityError" DOMException.
         if !self.can_intercept {
-            return Err(dom_exception("SecurityError", "NavigateEvent cannot be intercepted"));
+            return Err(Exception::dom("SecurityError", "NavigateEvent cannot be intercepted"));
         }
 
         // 3. If this's dispatch flag is unset, then throw an "InvalidStateError" DOMException.
         if !self.event.core().dispatch() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidStateError",
                 "NavigationEvent is not dispatched yet",
             ));
@@ -454,14 +454,14 @@ impl NavigateEvent {
         // AD-HOC: Throw an "InvalidStateError" DOMException if this's abort controller's signal is aborted.
         //         See https://github.com/whatwg/html/pull/13321
         if self.abort_controller_signal_is_aborted() {
-            return Err(dom_exception("InvalidStateError", "NavigateEvent has been aborted"));
+            return Err(Exception::dom("InvalidStateError", "NavigateEvent has been aborted"));
         }
 
         // 4. If options["precommitHandler"] exists:
         if let Some(precommit_handler) = options.precommit_handler {
             // 1. If this's cancelable attribute is initialized to false, then throw an "InvalidStateError" DOMException.
             if !self.event.core().cancelable() {
-                return Err(dom_exception(
+                return Err(Exception::dom(
                     "InvalidStateError",
                     "Cannot use a precommit handler with a NavigateEvent that is not cancelable",
                 ));
@@ -542,7 +542,7 @@ impl NavigateEvent {
 
         // 2. If this's interception state is not "committed", then throw an "InvalidStateError" DOMException.
         if self.interception_state.get() != InterceptionState::Committed {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidStateError",
                 "Cannot scroll NavigationEvent that is not committed",
             ));
@@ -561,17 +561,17 @@ impl NavigateEvent {
         // 1. If event's relevant global object's associated Document is not fully active,
         //    then throw an "InvalidStateError" DOMException.
         if !self.window.associated_document().is_fully_active() {
-            return Err(dom_exception("InvalidStateError", "Document is not fully active"));
+            return Err(Exception::dom("InvalidStateError", "Document is not fully active"));
         }
 
         // 2. If event's isTrusted attribute was initialized to false, then throw a "SecurityError" DOMException.
         if !self.event.core().is_trusted() {
-            return Err(dom_exception("SecurityError", "NavigateEvent is not trusted"));
+            return Err(Exception::dom("SecurityError", "NavigateEvent is not trusted"));
         }
 
         // 3. If event's canceled flag is set, then throw an "InvalidStateError" DOMException.
         if self.event.core().canceled() {
-            return Err(dom_exception("InvalidStateError", "NavigateEvent already cancelled"));
+            return Err(Exception::dom("InvalidStateError", "NavigateEvent already cancelled"));
         }
 
         Ok(())
@@ -680,10 +680,6 @@ impl NavigateEvent {
         // 5. Set event's interception state to "finished".
         self.interception_state.set(InterceptionState::Finished);
     }
-}
-
-pub(crate) fn dom_exception(name: &'static str, message: &str) -> Exception {
-    Exception::Dom(name, Utf16String::from_utf8(message))
 }
 
 // NB: Each console writes its warnings to the same debug output.

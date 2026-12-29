@@ -156,14 +156,10 @@ impl<K: CanvasKind> RenderingContext2D<K> {
     ) -> WebIdlResult<Ref<CanvasGradient>> {
         // If either of r0 or r1 are negative, then an "IndexSizeError" DOMException must be thrown.
         if r0 < 0.0 {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"The r0 passed is less than 0",
-            )));
+            return Err(Exception::dom("IndexSizeError", "The r0 passed is less than 0"));
         }
         if r1 < 0.0 {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"The r1 passed is less than 0",
-            )));
+            return Err(Exception::dom("IndexSizeError", "The r1 passed is less than 0"));
         }
         Ok(CanvasGradient::create_radial(cx.vm(), x0, y0, r0, x1, y1, r1))
     }

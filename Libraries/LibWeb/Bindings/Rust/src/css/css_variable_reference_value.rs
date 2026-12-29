@@ -30,10 +30,10 @@ pub(crate) struct CSSVariableReferenceValue {
 impl Wrappable for CSSVariableReferenceValue {}
 
 fn not_a_custom_property_name(variable: &Utf16String) -> Exception {
-    Exception::TypeError(Utf16String::from_utf8(&format!(
+    Exception::type_error(&format!(
         "'{}' is not a valid CSS custom property name",
         typed_om::to_rust_string(variable)
-    )))
+    ))
 }
 
 impl CSSVariableReferenceValue {

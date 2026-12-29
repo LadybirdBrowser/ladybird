@@ -8,7 +8,6 @@
 
 use core::cell::{Cell, Ref as CellRef, RefCell};
 
-use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace};
 
 use crate::bindings::conversions::BufferSource;
@@ -28,10 +27,7 @@ const MAXIMUM_FILE_OFFSET: u64 = i64::MAX as u64;
 /// The exception that write() and truncate() throw when changing the binary data fails.
 fn exception_for_modification(cx: &BrandedCallContext<'_>, error: FileSystemError) -> Exception {
     match error {
-        FileSystemError::Failed => Exception::Dom(
-            "InvalidStateError",
-            Utf16String::from_utf8("The file could not be changed"),
-        ),
+        FileSystemError::Failed => Exception::dom("InvalidStateError", "The file could not be changed"),
         error => exception_for(cx, error),
     }
 }
@@ -93,9 +89,9 @@ impl FileSystemSyncAccessHandle {
     /// Throws if the handle only reads its [[file]], which what writes it calls.
     fn ensure_writable(&self) -> WebIdlResult<()> {
         if self.mode == FileSystemSyncAccessHandleMode::ReadOnly {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NoModificationAllowedError",
-                Utf16String::from_utf8("The access handle is read-only"),
+                "The access handle is read-only",
             ));
         }
         Ok(())
@@ -103,12 +99,8 @@ impl FileSystemSyncAccessHandle {
 
     /// The [[file]] of the handle, unless its [[state]] is "closed", which throws.
     fn open_file(&self) -> WebIdlResult<CellRef<'_, LockedFile>> {
-        CellRef::filter_map(self.file.borrow(), Option::as_ref).map_err(|_| {
-            Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_utf8("The access handle is closed"),
-            )
-        })
+        CellRef::filter_map(self.file.borrow(), Option::as_ref)
+            .map_err(|_| Exception::dom("InvalidStateError", "The access handle is closed"))
     }
 
     // https://fs.spec.whatwg.org/#dom-filesystemsyncaccesshandle-read
@@ -139,9 +131,9 @@ impl FileSystemSyncAccessHandle {
         // 6. If the underlying file system does not support reading from a file offset of readStart, throw a
         //    TypeError.
         if read_start > MAXIMUM_FILE_OFFSET {
-            return Err(Exception::TypeError(Utf16String::from_utf8(
+            return Err(Exception::type_error(
                 "The file offset is not one that the file system supports",
-            )));
+            ));
         }
 
         // 7. If readStart is larger than fileSize:
@@ -214,9 +206,9 @@ impl FileSystemSyncAccessHandle {
         // 3. If the underlying file system does not support writing to a file offset of writePosition, throw a
         //    TypeError.
         if write_position > MAXIMUM_FILE_OFFSET {
-            return Err(Exception::TypeError(Utf16String::from_utf8(
+            return Err(Exception::type_error(
                 "The file offset is not one that the file system supports",
-            )));
+            ));
         }
 
         // 4. Let fileContents be a copy of this's [[file]]'s binary data.
@@ -286,9 +278,9 @@ impl FileSystemSyncAccessHandle {
         //     2. If the operations modifying the this's [[file]]'s binary data in the previous steps failed, throw an
         //        "InvalidStateError" DOMException.
         if new_size > MAXIMUM_FILE_OFFSET {
-            return Err(Exception::TypeError(Utf16String::from_utf8(
+            return Err(Exception::type_error(
                 "The size is not one that the file system supports",
-            )));
+            ));
         }
         let environment = relevant_settings_object(relevant_global_object(self));
         file.truncate(&environment, new_size)

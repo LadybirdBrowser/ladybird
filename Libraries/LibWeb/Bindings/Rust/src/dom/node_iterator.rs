@@ -15,7 +15,6 @@
 use core::cell::Cell;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, Trace};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -103,10 +102,7 @@ pub(super) fn traverse_with_filter(
             // SAFETY: The wrapper is a wrapper of a Node.
             unsafe { CppInterface::from_wrapper(wrap_node(cx, node)) }
         })),
-        Err(TraversalError::AlreadyActive) => Err(Exception::Dom(
-            "InvalidStateError",
-            Utf16String::from_utf8(active_error_message),
-        )),
+        Err(TraversalError::AlreadyActive) => Err(Exception::dom("InvalidStateError", active_error_message)),
         Err(TraversalError::CallbackException) => Err(thrown
             .take()
             .expect("a traversal stops for a callback exception only once the filter threw")),

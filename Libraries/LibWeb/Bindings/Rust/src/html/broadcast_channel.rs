@@ -221,9 +221,9 @@ impl BroadcastChannel {
 
         // 2. If this's closed flag is true, then throw an "InvalidStateError" DOMException.
         if this.closed_flag.get() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"BroadcastChannel.postMessage() on a closed channel"),
+                "BroadcastChannel.postMessage() on a closed channel",
             ));
         }
 

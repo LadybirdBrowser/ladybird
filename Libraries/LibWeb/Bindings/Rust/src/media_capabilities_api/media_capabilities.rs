@@ -598,9 +598,7 @@ impl MediaCapabilities {
         if !is_valid_media_decoding_configuration(&configuration) {
             promise.reject_with_exception(
                 vm,
-                Exception::TypeError(Utf16String::from_ascii(
-                    b"The given configuration is not a valid MediaDecodingConfiguration",
-                )),
+                Exception::type_error("The given configuration is not a valid MediaDecodingConfiguration"),
             );
             return Ok(());
         }

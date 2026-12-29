@@ -339,7 +339,7 @@ impl FileSystemHandle {
         serialized: &mut SerializationReader,
         kind: Option<FileSystemHandleKind>,
     ) -> WebIdlResult<Self> {
-        let data_clone_error = |message: &str| Exception::Dom("DataCloneError", Utf16String::from_utf8(message));
+        let data_clone_error = |message: &str| Exception::dom("DataCloneError", message);
         let read_string = |serialized: &mut SerializationReader| -> WebIdlResult<String> {
             Ok(String::from_utf16_lossy(&serialized.read_utf16_string()?.to_utf16()))
         };

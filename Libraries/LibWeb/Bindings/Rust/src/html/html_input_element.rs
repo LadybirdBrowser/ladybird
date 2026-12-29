@@ -23,7 +23,7 @@ use super::text_control::{
     set_selection_direction_or_null, set_selection_end_or_null, set_selection_start_or_null,
 };
 pub(crate) use super::text_control::{select, set_range_text, set_range_text_in_range, set_selection_range};
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, interface_cell, interface_object_ref};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -196,7 +196,7 @@ pub(crate) fn set_width(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32)
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-showpicker
 pub(crate) fn show_picker(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     dom_bindings::input_show_picker(cx, this.cell())
-        .map_err(|exception| dom_exception(exception.name, exception.message))
+        .map_err(|exception| Exception::dom(exception.name, exception.message))
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels

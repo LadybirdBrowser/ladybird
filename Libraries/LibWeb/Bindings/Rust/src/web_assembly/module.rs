@@ -363,9 +363,9 @@ impl Serializable for Module {
     ) -> WebIdlResult<()> {
         // 1. If forStorage is true, throw a "DataCloneError" DOMException.
         if for_storage {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "DataCloneError",
-                Utf16String::from_utf8("WebAssembly Module instances may not be serialized for storage"),
+                "WebAssembly Module instances may not be serialized for storage",
             ));
         }
 
@@ -403,9 +403,9 @@ impl Serializable for Module {
         // 3. If targetRealm’s corresponding agent cluster is not serialized.[[AgentCluster]], then throw a "DataCloneError" DOMException.
         let agent_cluster = serialized.read_optional_u64()?;
         if agent_cluster.is_none() || agent_cluster != agent_cluster_of_realm(cx.realm()) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "DataCloneError",
-                Utf16String::from_utf8("Cannot deserialize WebAssembly Module outside its agent cluster"),
+                "Cannot deserialize WebAssembly Module outside its agent cluster",
             ));
         }
 

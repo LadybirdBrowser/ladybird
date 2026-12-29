@@ -37,9 +37,7 @@ use crate::html::structured_serialize::{structured_deserialize_for_storage, stru
 use crate::indexed_db::idb_cursor::{CursorSourceHandle, IDBCursorDirection};
 use crate::indexed_db::idb_database::{ConnectionState, IDBDatabase, IDBTransactionDurability};
 use crate::indexed_db::idb_key_range::{IDBKeyRange, key_range_from_value};
-use crate::indexed_db::idb_object_store::{
-    IDBGetAllOptions, IDBObjectStore, invalid_state_error, transaction_inactive_error,
-};
+use crate::indexed_db::idb_object_store::{IDBGetAllOptions, IDBObjectStore};
 use crate::indexed_db::idb_record::StorageSerializationRecord;
 use crate::indexed_db::idb_request::{AnyIDBRequest, IDBRequest, IDBRequestSource};
 use crate::indexed_db::idb_transaction::{IDBTransaction, IDBTransactionMode, TransactionState};
@@ -965,7 +963,10 @@ pub(crate) fn clone_in_realm(
     // 1. Assert: transaction’s state is active.
     // AD-HOC: Converting the key of the record before this can run script, which can abort the transaction.
     if !transaction.is_active() {
-        return Err(transaction_inactive_error("Transaction is no longer active"));
+        return Err(Exception::dom(
+            "TransactionInactiveError",
+            "Transaction is no longer active",
+        ));
     }
 
     // 2. Set transaction’s state to inactive.
@@ -1375,10 +1376,16 @@ pub(crate) fn asynchronously_execute_a_remote_request(
     //         can abort the transaction. It can also delete the source, and the backend finds sources by their names,
     //         so the request could go to a new source of the same name.
     if !transaction.is_active() {
-        return Err(transaction_inactive_error("Transaction is no longer active"));
+        return Err(Exception::dom(
+            "TransactionInactiveError",
+            "Transaction is no longer active",
+        ));
     }
     if source_is_deleted {
-        return Err(invalid_state_error("Source or its object store has been deleted"));
+        return Err(Exception::dom(
+            "InvalidStateError",
+            "Source or its object store has been deleted",
+        ));
     }
 
     // 3. If request was not given, let request be a new request with source as source.
@@ -1579,12 +1586,8 @@ pub(crate) fn deserialize_a_stored_record(
     cx: &BrandedCallContext<'_>,
     serialized: &StorageSerializationRecord,
 ) -> WebIdlResult<Value> {
-    structured_deserialize_for_storage(cx, serialized).map_err(|_| {
-        Exception::Dom(
-            "NotReadableError",
-            Utf16String::from_utf8("Stored value could not be read"),
-        )
-    })
+    structured_deserialize_for_storage(cx, serialized)
+        .map_err(|_| Exception::dom("NotReadableError", "Stored value could not be read"))
 }
 
 // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-createindex
@@ -1740,10 +1743,7 @@ pub(crate) fn convert_a_value_to_a_key_range(
     // 2. If value is undefined or is null, then throw a "DataError" DOMException if null disallowed flag is true, or return an unbounded key range otherwise.
     let Some(value) = value.filter(|value| !value.is_nullish()) else {
         if null_disallowed {
-            return Err(Exception::Dom(
-                "DataError",
-                Utf16String::from_utf8("Value is undefined or null"),
-            ));
+            return Err(Exception::dom("DataError", "Value is undefined or null"));
         }
 
         return Ok(IDBKeyRange::create(cx.vm(), None, None, false, false));
@@ -1754,7 +1754,7 @@ pub(crate) fn convert_a_value_to_a_key_range(
 
     // 4. If key is "invalid value" or "invalid type", throw a "DataError" DOMException.
     if key.is_invalid() {
-        return Err(Exception::Dom("DataError", Utf16String::from_utf8("Value is invalid")));
+        return Err(Exception::dom("DataError", "Value is invalid"));
     }
 
     // 5. Return a key range containing only key.

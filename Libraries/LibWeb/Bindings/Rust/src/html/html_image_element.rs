@@ -130,7 +130,7 @@ impl DecodeError {
             Self::CurrentRequestBroken => "Current request state is broken",
             Self::CurrentRequestChanged => "Current request changed or was mutated",
         };
-        Exception::Dom("EncodingError", Utf16String::from_utf8(message))
+        Exception::dom("EncodingError", message)
     }
 
     fn from_u8(value: u8) -> Self {

@@ -365,9 +365,9 @@ pub(crate) fn btoa(
         Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => Cow::Borrowed(bytes),
         Utf16StringUnits::Utf16(units) => {
             if units.iter().any(|&unit| unit > 0xff) {
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "InvalidCharacterError",
-                    Utf16String::from_ascii(b"Data contains characters outside the range U+0000 and U+00FF"),
+                    "Data contains characters outside the range U+0000 and U+00FF",
                 ));
             }
             Cow::Owned(units.iter().map(|&unit| unit as u8).collect())
@@ -390,9 +390,9 @@ pub(crate) fn atob(
 
     // 2. If decodedData is failure, then throw an "InvalidCharacterError" DOMException.
     if decoded_data.error.is_some() {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "InvalidCharacterError",
-            Utf16String::from_ascii(b"Input string is not valid base64 data"),
+            "Input string is not valid base64 data",
         ));
     }
 

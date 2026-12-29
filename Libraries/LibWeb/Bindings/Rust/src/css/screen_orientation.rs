@@ -10,7 +10,6 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -76,9 +75,9 @@ impl ScreenOrientation {
         _: &mut BrandedCallContext<'w>,
         _: OrientationLockType,
     ) -> WebIdlResult<world::Promise<'w>> {
-        Err(Exception::Dom(
+        Err(Exception::dom(
             "NotSupportedError",
-            Utf16String::from_utf8("FIXME: ScreenOrientation::lock() is not implemented"),
+            "FIXME: ScreenOrientation::lock() is not implemented",
         ))
     }
 

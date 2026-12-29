@@ -17,7 +17,7 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, check_validity, dom_exception, hook_exception_in_realm};
+use crate::bindings::dom_node::{DomNode, check_validity, hook_exception_in_realm};
 use crate::bindings::interface::Ref;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::relevant_global_object_of_node_document;
@@ -157,7 +157,7 @@ pub(crate) fn parent_for_html_insertion(node: &DomNode, cx: impl OnMainThread) -
 
     // 3. If parent is a template element, then throw a "HierarchyRequestError" DOMException.
     if is_template_element(&parent, cx) {
-        return Err(dom_exception(
+        return Err(Exception::dom(
             "HierarchyRequestError",
             "Cannot insert HTML into the children of a template element",
         ));
@@ -172,7 +172,7 @@ pub(crate) fn parent_for_html_insertion(node: &DomNode, cx: impl OnMainThread) -
     }
 
     // 5. Throw a "HierarchyRequestError" DOMException.
-    Err(dom_exception(
+    Err(Exception::dom(
         "HierarchyRequestError",
         "Cannot insert HTML into this parent",
     ))
@@ -220,7 +220,7 @@ pub(crate) fn filter_and_pre_insert_html(
 ) -> WebIdlResult<()> {
     // 1. If parent is an html element, then throw a "HierarchyRequestError" DOMException.
     if is_html_html_element(parent, cx) {
-        return Err(dom_exception(
+        return Err(Exception::dom(
             "HierarchyRequestError",
             "Cannot insert HTML into an html element",
         ));
@@ -253,7 +253,7 @@ pub(crate) fn filter_and_replace_with_html(
 ) -> WebIdlResult<()> {
     // 1. If parent is an html element, then throw a "HierarchyRequestError" DOMException.
     if is_html_html_element(parent, cx) {
-        return Err(dom_exception(
+        return Err(Exception::dom(
             "HierarchyRequestError",
             "Cannot insert HTML into an html element",
         ));
@@ -594,7 +594,7 @@ fn xml_serialization_exception(exception: XmlSerializationException) -> Exceptio
             "CDATA section data contains a CDATA section end delimiter"
         }
     };
-    dom_exception("InvalidStateError", message)
+    Exception::dom("InvalidStateError", message)
 }
 
 /// The result of the HTML fragment serialization algorithm with node, serializableShadowRoots, and shadowRoots, which

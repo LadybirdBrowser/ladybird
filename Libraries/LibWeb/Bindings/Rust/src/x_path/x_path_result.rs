@@ -20,7 +20,7 @@ use libweb_rust::dom::xpath::{
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::{DomNode, dom_exception, wrap_node};
+use crate::bindings::dom_node::{DomNode, wrap_node};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -117,7 +117,7 @@ pub(crate) struct XPathResult {
 impl Wrappable for XPathResult {}
 
 fn wrong_type() -> Exception {
-    Exception::TypeError(Utf16String::from_utf8("The XPathResult is not of the type this needs"))
+    Exception::type_error("The XPathResult is not of the type this needs")
 }
 
 impl XPathResult {
@@ -250,7 +250,7 @@ impl XPathResult {
             return Err(wrong_type());
         }
         if state.invalid_iterator_state() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidStateError",
                 "The tree has changed since the XPath expression was evaluated",
             ));

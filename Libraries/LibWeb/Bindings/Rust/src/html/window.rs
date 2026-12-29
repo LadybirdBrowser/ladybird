@@ -43,7 +43,7 @@ use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::conversions::{window_proxy_in_realm, window_proxy_object};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{current_settings_object, settings_object_of_realm};
 use crate::bindings::event_target::current_high_resolution_time;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
@@ -399,7 +399,7 @@ impl Window {
             obtain_a_local_storage_bottle_map(&settings_object_of_realm(vm, realm), StorageEndpointType::LocalStorage);
 
         // 3. If map is failure, then throw a "SecurityError" DOMException.
-        let map = map.ok_or_else(|| dom_exception("SecurityError", "localStorage is not available"))?;
+        let map = map.ok_or_else(|| Exception::dom("SecurityError", "localStorage is not available"))?;
 
         // 4. Let storage be a new Storage object whose map is map.
         let storage = Storage::create(vm, realm, StorageType::Local, map);
@@ -429,7 +429,7 @@ impl Window {
         );
 
         // 3. If map is failure, then throw a "SecurityError" DOMException.
-        let map = map.ok_or_else(|| dom_exception("SecurityError", "sessionStorage is not available"))?;
+        let map = map.ok_or_else(|| Exception::dom("SecurityError", "sessionStorage is not available"))?;
 
         // 4. Let storage be a new Storage object whose map is map.
         let storage = Storage::create(vm, realm, StorageType::Session, map);
@@ -1030,12 +1030,12 @@ pub(crate) fn window_post_message_steps(
 
         // 2. If parsedURL is failure, then throw a "SyntaxError" DOMException.
         let Some(parsed_url) = parsed_url else {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "SyntaxError",
-                Utf16String::from_utf8(&format!(
+                &format!(
                     "Invalid URL for targetOrigin: '{}'",
                     String::from_utf16_lossy(&target_origin_units)
-                )),
+                ),
             ));
         };
 
@@ -1666,7 +1666,7 @@ pub(crate) fn window_open_steps(
 
         // 2. If urlRecord is failure, then throw a "SyntaxError" DOMException.
         if url_record.is_none() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "SyntaxError",
                 &format!("Invalid URL '{}'", String::from_utf16_lossy(&url.to_utf16())),
             ));

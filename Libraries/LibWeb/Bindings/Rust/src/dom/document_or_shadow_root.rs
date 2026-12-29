@@ -17,7 +17,7 @@ use libweb_rust::dom::bindings::{
 };
 
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::{DomNode, dom_exception, kept_object};
+use crate::bindings::dom_node::{DomNode, kept_object};
 use crate::bindings::interface::{Interface, Ref, allocate, cell_from_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
@@ -176,13 +176,13 @@ pub(crate) fn move_before(
         MoveValidity::ChildIsNotAChildOfNewParent => ("NotFoundError", "Child does not belong to the new parent"),
         MoveValidity::InvalidNodeType => ("HierarchyRequestError", "Invalid node type for insertion"),
     };
-    Err(dom_exception(name, message))
+    Err(Exception::dom(name, message))
 }
 
 /// The exception for a selectors string that does not parse.
 #[cold]
 pub(crate) fn invalid_selectors(_: InvalidSelectors) -> Exception {
-    dom_exception("SyntaxError", "Failed to parse selector")
+    Exception::dom("SyntaxError", "Failed to parse selector")
 }
 
 /// The nodes that querySelectorAll() with the parent node as this returns, or none if it throws.

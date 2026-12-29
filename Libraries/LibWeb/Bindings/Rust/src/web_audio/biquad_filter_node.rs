@@ -10,7 +10,6 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::TypedArrayBase;
 use libjs_rust::api::{Gc, Trace};
 use libweb_webaudio::control_message::ControlMessage;
@@ -230,13 +229,7 @@ impl BiquadFilterNode {
             return Err(Exception::Thrown(with_call_context(
                 cx.vm(),
                 self.node.context_value().realm(),
-                |cx| {
-                    Exception::Dom(
-                        "InvalidAccessError",
-                        Utf16String::from_ascii(b"Arrays must have the same length"),
-                    )
-                    .throw(cx)
-                },
+                |cx| Exception::dom("InvalidAccessError", "Arrays must have the same length").throw(cx),
             )));
         }
         let frequencies = copy_float32_array(&frequency_hz);

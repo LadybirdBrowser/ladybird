@@ -159,17 +159,17 @@ impl IntersectionObserver {
 
         // 3. Attempt to parse a margin from options.rootMargin. If a list is returned, set this’s internal [[rootMargin]] slot to that. Otherwise, throw a SyntaxError exception.
         let Some(root_margin) = parse_an_intersection_observer_margin(&options.root_margin) else {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "SyntaxError",
-                Utf16String::from_utf8("IntersectionObserver: Cannot parse root margin as a margin."),
+                "IntersectionObserver: Cannot parse root margin as a margin.",
             ));
         };
 
         // 4. Attempt to parse a margin from options.scrollMargin. If a list is returned, set this’s internal [[scrollMargin]] slot to that. Otherwise, throw a SyntaxError exception.
         let Some(scroll_margin) = parse_an_intersection_observer_margin(&options.scroll_margin) else {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "SyntaxError",
-                Utf16String::from_utf8("IntersectionObserver: Cannot parse scroll margin as a margin."),
+                "IntersectionObserver: Cannot parse scroll margin as a margin.",
             ));
         };
 

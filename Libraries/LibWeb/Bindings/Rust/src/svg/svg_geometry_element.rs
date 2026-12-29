@@ -13,8 +13,9 @@ use libweb_rust::dom::svg_geometry_element::{
     svg_geometry_element_total_length,
 };
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::geometry::dictionaries::DOMPointInit;
@@ -44,7 +45,7 @@ pub(crate) fn is_point_in_fill(this: &DomNode, cx: &BrandedCallContext<'_>, poin
     // If current element is a non-rendered element, and the UA is not able to compute the geometry of the element,
     // then throw an InvalidStateError.
     svg_geometry_element_fill_contains(cx, this.cell(), point.x as f32, point.y as f32)
-        .ok_or_else(|| dom_exception("InvalidStateError", "The element's geometry cannot be computed"))
+        .ok_or_else(|| Exception::dom("InvalidStateError", "The element's geometry cannot be computed"))
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGeometryElement__isPointInStroke
@@ -68,7 +69,7 @@ pub(crate) fn is_point_in_stroke(
     // If current element is a non-rendered element, and the UA is not able to compute the geometry of the element,
     // then throw an InvalidStateError.
     svg_geometry_element_stroke_contains(cx, this.cell(), point.x as f32, point.y as f32)
-        .ok_or_else(|| dom_exception("InvalidStateError", "The element's geometry cannot be computed"))
+        .ok_or_else(|| Exception::dom("InvalidStateError", "The element's geometry cannot be computed"))
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGGeometryElement__getTotalLength
@@ -97,7 +98,7 @@ pub(crate) fn get_point_at_length(
     // 4. Let (x, y) be the point on the path at distance distance.
     // NB: svg_geometry_element_point_at_length() clamps the distance to the ends of the path.
     let Some((x, y)) = svg_geometry_element_point_at_length(cx, this.cell(), distance) else {
-        return Err(dom_exception("InvalidStateError", "The element's path is empty"));
+        return Err(Exception::dom("InvalidStateError", "The element's path is empty"));
     };
 
     // 5. Return a newly created, detached DOMPoint object representing the point (x, y).

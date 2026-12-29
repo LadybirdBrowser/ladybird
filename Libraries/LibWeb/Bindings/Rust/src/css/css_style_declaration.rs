@@ -290,10 +290,6 @@ fn flush_deferred_style_change_events_for_rule(rule: AnyCSSRule) {
     }
 }
 
-fn no_modification_allowed(message: &str) -> Exception {
-    Exception::Dom("NoModificationAllowedError", Utf16String::from_utf8(message))
-}
-
 impl CSSStyleDeclaration {
     /// The computed style of the element, or no declarations at all if there are none for it.
     pub(crate) fn computed(element: CppCell, declarations: Option<ComputedStyleDeclarations>) -> Self {
@@ -436,7 +432,7 @@ impl CSSStyleDeclaration {
     ) -> WebIdlResult<()> {
         // 1. If the computed flag is set, then throw a NoModificationAllowedError exception.
         let Some(declared) = self.declared() else {
-            return Err(no_modification_allowed(COMPUTED_STYLE_MESSAGE));
+            return Err(Exception::dom("NoModificationAllowedError", COMPUTED_STYLE_MESSAGE));
         };
         // NB: Step 2 has nothing to do for a property that the caller names by its ID.
         let name = Self::alias_name(name);
@@ -449,7 +445,7 @@ impl CSSStyleDeclaration {
         match self {
             Self::Descriptors(rule, at_rule) => Self::set_descriptor(*rule, *at_rule, property, value, priority),
             // 1. If the computed flag is set, then throw a NoModificationAllowedError exception.
-            Self::Computed(_) => return Err(no_modification_allowed(COMPUTED_STYLE_MESSAGE)),
+            Self::Computed(_) => return Err(Exception::dom("NoModificationAllowedError", COMPUTED_STYLE_MESSAGE)),
             Self::Declared(declared) => declared.set_property(&property, value, &priority),
         }
         Ok(())
@@ -486,7 +482,8 @@ impl CSSStyleDeclaration {
         }
         // 1. If the readonly flag is set, then throw a NoModificationAllowedError exception.
         let Some(declared) = self.declared() else {
-            return Err(no_modification_allowed(
+            return Err(Exception::dom(
+                "NoModificationAllowedError",
                 "Cannot modify properties: CSSStyleProperties is read-only.",
             ));
         };
@@ -583,7 +580,8 @@ impl CSSStyleDeclaration {
         match self {
             Self::Descriptors(rule, at_rule) => Ok(Self::remove_descriptor(*rule, *at_rule, property)),
             // 1. If the readonly flag is set, then throw a NoModificationAllowedError exception.
-            Self::Computed(_) => Err(no_modification_allowed(
+            Self::Computed(_) => Err(Exception::dom(
+                "NoModificationAllowedError",
                 "Cannot remove property: CSSStyleProperties is read-only.",
             )),
             // 2. If property is not a custom property, let property be property converted to ASCII lowercase.

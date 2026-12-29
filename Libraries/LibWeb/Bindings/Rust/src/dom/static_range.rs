@@ -16,10 +16,11 @@ use libweb_rust::dom::bindings::{self as dom_bindings, OnMainThread, OnMainThrea
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::range::{RangeCore, new_static_range_core};
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::abstract_range::AbstractRange;
@@ -93,13 +94,13 @@ impl StaticRange {
         // 1. If init["startContainer"] or init["endContainer"] is a DocumentType or Attr node, then throw an
         //    "InvalidNodeTypeError" DOMException.
         if is_document_type_or_attr(&start_container, cx) {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidNodeTypeError",
                 "startContainer cannot be a DocumentType or Attribute node.",
             ));
         }
         if is_document_type_or_attr(&end_container, cx) {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidNodeTypeError",
                 "endContainer cannot be a DocumentType or Attribute node.",
             ));

@@ -327,10 +327,6 @@ fn call_stack_size_exceeded(vm: &Vm) -> Exception {
     }
 }
 
-fn data_clone_error(message: &str) -> Exception {
-    Exception::Dom("DataCloneError", Utf16String::from_utf8(message))
-}
-
 /// AllowSharedArrayBuffers of StructuredSerialize.h.
 // AD-HOC: Serializing a SharedArrayBuffer is normally gated on the current settings object's
 //         cross-origin isolated capability (a Spectre mitigation for data that may reach another
@@ -377,7 +373,8 @@ fn serialize_agent_cluster(
     }
 
     let Some(agent_cluster) = current_settings_object_agent_cluster() else {
-        return Err(data_clone_error(
+        return Err(Exception::dom(
+            "DataCloneError",
             "Cannot serialize SharedArrayBuffer outside an agent cluster",
         ));
     };
@@ -392,7 +389,8 @@ fn throw_unless_shared_memory_can_be_serialized(
     if allow_shared_array_buffers == AllowSharedArrayBuffers::CrossOriginIsolatedOnly
         && !current_settings_object_cross_origin_isolated_capability()
     {
-        return Err(data_clone_error(
+        return Err(Exception::dom(
+            "DataCloneError",
             "Cannot serialize SharedArrayBuffer when not cross-origin isolated",
         ));
     }
@@ -475,14 +473,20 @@ fn serialize_array_buffer(
         // NB: A SharedArrayBuffer is the only value whose record is restricted to the same agent cluster, so step 29
         //     throws here, once its record is set.
         if for_storage {
-            return Err(data_clone_error("Cannot serialize SharedArrayBuffer for storage"));
+            return Err(Exception::dom(
+                "DataCloneError",
+                "Cannot serialize SharedArrayBuffer for storage",
+            ));
         }
     }
     // 2. Otherwise:
     else {
         // 1. If IsDetachedBuffer(value) is true, then throw a "DataCloneError" DOMException.
         if array_buffer.is_detached() {
-            return Err(data_clone_error("Cannot serialize detached ArrayBuffer"));
+            return Err(Exception::dom(
+                "DataCloneError",
+                "Cannot serialize detached ArrayBuffer",
+            ));
         }
 
         // 2. Let size be value.[[ArrayBufferByteLength]].
@@ -635,7 +639,7 @@ impl<'memory> Serializer<'_, '_, 'memory> {
     fn uncloneable(&self, value: Value, message: &str) -> Exception {
         match self.serialized.uncloneable {
             Some(error) => error(value),
-            None => data_clone_error(message),
+            None => Exception::dom("DataCloneError", message),
         }
     }
 
@@ -891,7 +895,10 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                 // NB: The platform objects that have a [[Detached]] internal slot are the transferable objects.
                 if TransferablePlatformObject::from_object(object).is_some_and(TransferablePlatformObject::is_detached)
                 {
-                    return Err(data_clone_error("Cannot serialize a detached platform object"));
+                    return Err(Exception::dom(
+                        "DataCloneError",
+                        "Cannot serialize a detached platform object",
+                    ));
                 }
 
                 // 2. Let typeString be the identifier of the primary interface of value.
@@ -1047,7 +1054,10 @@ pub(crate) fn encode_serializable_object_header(
     if serialized.serialization_type() == SerializationType::Storage
         && serializable_interface_storage_identifier(interface_name).is_none()
     {
-        return Err(data_clone_error("This interface cannot be serialized for storage"));
+        return Err(Exception::dom(
+            "DataCloneError",
+            "This interface cannot be serialized for storage",
+        ));
     }
     serialized.encode_u8(ValueTag::SerializableObject as u8);
     serialized.encode_interface_name(interface_name);
@@ -1064,12 +1074,15 @@ pub(crate) fn decode_serializable_object_header(
     let tag = serialized.decode_u8()?;
     let name = serialized.decode_interface_name()?;
     if tag != ValueTag::SerializableObject as u8 || name != interface_name {
-        return Err(data_clone_error("Unexpected serializable object"));
+        return Err(Exception::dom("DataCloneError", "Unexpected serializable object"));
     }
     if serialized.serialization_type() == SerializationType::Storage
         && serialized.decode_u64()? != SERIALIZABLE_PAYLOAD_VERSION
     {
-        return Err(data_clone_error("Unsupported serializable payload version"));
+        return Err(Exception::dom(
+            "DataCloneError",
+            "Unsupported serializable payload version",
+        ));
     }
     Ok(())
 }
@@ -1122,7 +1135,8 @@ impl Deserializer<'_, '_, '_> {
         let agent_cluster = self.serialized.decode_u64()?;
         let target_agent_cluster = realm_agent_cluster(self.cx.realm());
         if target_agent_cluster != Some(agent_cluster) {
-            return Err(data_clone_error(
+            return Err(Exception::dom(
+                "DataCloneError",
                 "Cannot deserialize SharedArrayBuffer outside its agent cluster",
             ));
         }
@@ -1157,7 +1171,7 @@ impl Deserializer<'_, '_, '_> {
             let index = self.serialized.decode_u32()?;
             let value = local
                 .get(index as usize)
-                .ok_or_else(|| data_clone_error("Invalid local object index"))?;
+                .ok_or_else(|| Exception::dom("DataCloneError", "Invalid local object index"))?;
             self.memory.append(value);
             return Ok(value);
         }
@@ -1579,7 +1593,7 @@ impl Deserializer<'_, '_, '_> {
 
                 // 2. If the interface identified by interfaceName is not exposed in targetRealm, then throw a "DataCloneError" DOMException.
                 if !is_exposed(interface_name, realm) {
-                    return Err(data_clone_error("Unsupported type"));
+                    return Err(Exception::dom("DataCloneError", "Unsupported type"));
                 }
 
                 if version.is_some_and(|version| version != SERIALIZABLE_PAYLOAD_VERSION) {
@@ -1724,19 +1738,19 @@ pub(crate) fn structured_serialize_with_transfer(
         // 1. If transferable has neither an [[ArrayBufferData]] internal slot nor a [[Detached]] internal slot, then throw a "DataCloneError" DOMException.
         // NB: The platform objects that have a [[Detached]] internal slot are the transferable objects.
         if as_array_buffer.is_none() && TransferablePlatformObject::from_object(transferable).is_none() {
-            return Err(data_clone_error("Cannot transfer type"));
+            return Err(Exception::dom("DataCloneError", "Cannot transfer type"));
         }
 
         // 2. If transferable has an [[ArrayBufferData]] internal slot and IsSharedArrayBuffer(transferable) is true, then throw a "DataCloneError" DOMException.
         if as_array_buffer.is_some_and(|array_buffer| array_buffer.is_shared_array_buffer()) {
-            return Err(data_clone_error("Cannot transfer shared array buffer"));
+            return Err(Exception::dom("DataCloneError", "Cannot transfer shared array buffer"));
         }
 
         let transferable_value = Value::from_object(transferable);
 
         // 3. If memory[transferable] exists, then throw a "DataCloneError" DOMException.
         if memory.contains(transferable_value) {
-            return Err(data_clone_error("Cannot transfer value twice"));
+            return Err(Exception::dom("DataCloneError", "Cannot transfer value twice"));
         }
 
         // 4. Set memory[transferable] to { [[Type]]: an uninitialized value, [[AgentCluster]]: null }.
@@ -1780,12 +1794,12 @@ pub(crate) fn structured_serialize_with_transfer(
 
         // 1. If transferable has an [[ArrayBufferData]] internal slot and IsDetachedBuffer(transferable) is true, then throw a "DataCloneError" DOMException.
         if is_detached {
-            return Err(data_clone_error("Cannot transfer detached buffer"));
+            return Err(Exception::dom("DataCloneError", "Cannot transfer detached buffer"));
         }
 
         // 2. If transferable has a [[Detached]] internal slot and transferable.[[Detached]] is true, then throw a "DataCloneError" DOMException.
         if platform_object.is_some_and(TransferablePlatformObject::is_detached) {
-            return Err(data_clone_error("Value already transferred"));
+            return Err(Exception::dom("DataCloneError", "Value already transferred"));
         }
 
         // 3. Let dataHolder be memory[transferable].
@@ -1901,7 +1915,7 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
     let serialized = serialize_with_transfer_result.serialized.borrow();
     let serialized = serialized
         .as_ref()
-        .ok_or_else(|| data_clone_error("Empty transfer record"))?;
+        .ok_or_else(|| Exception::dom("DataCloneError", "Empty transfer record"))?;
     let shared_pixels = SharedPixelBuffers::new(&serialized.shared_memory);
 
     // 5. For each transferDataHolder of serializeWithTransferResult.[[TransferDataHolders]]:
@@ -1909,7 +1923,7 @@ pub(crate) fn structured_deserialize_with_transfer<'vm>(
     for mut transfer_data_holder in transfer_data_holders {
         // NB: The transfer writes no empty data holder.
         if transfer_data_holder.bytes.is_empty() {
-            return Err(data_clone_error("Empty transfer data holder"));
+            return Err(Exception::dom("DataCloneError", "Empty transfer data holder"));
         }
         let mut data_holder =
             TransferDataReader::with_shared_pixels(&mut transfer_data_holder, target_realm, &shared_pixels);
@@ -1947,7 +1961,7 @@ pub(crate) fn structured_deserialize_with_transfer_internal(
     let target_realm = cx.realm();
 
     let Some(transfer_type) = TransferType::from_u8(data_holder.read()?) else {
-        return Err(data_clone_error("Unknown type transferred"));
+        return Err(Exception::dom("DataCloneError", "Unknown type transferred"));
     };
 
     // 1. Let value be an uninitialized value.
@@ -1976,7 +1990,10 @@ pub(crate) fn structured_deserialize_with_transfer_internal(
 
         // NB: Creating a resizable buffer throws a RangeError if its byte length is greater than its max byte length.
         if max_byte_length < bytes.len() {
-            return Err(data_clone_error("ArrayBuffer byte length exceeds its max byte length"));
+            return Err(Exception::dom(
+                "DataCloneError",
+                "ArrayBuffer byte length exceeds its max byte length",
+            ));
         }
 
         let data = array_buffer_from_bytes(vm, target_realm, bytes, ArrayBufferShared::No)?;
@@ -1991,7 +2008,7 @@ pub(crate) fn structured_deserialize_with_transfer_internal(
         //     transfer-receiving steps run. The check runs here, per data holder, instead.
         let interface_name = transferable_interface_name(transfer_type).expect("the type names an interface");
         if !is_exposed(interface_name, target_realm) {
-            return Err(data_clone_error("Unknown type transferred"));
+            return Err(Exception::dom("DataCloneError", "Unknown type transferred"));
         }
 
         // 2. Set value to a new instance of the interface identified by interfaceName, created in targetRealm.
@@ -2123,7 +2140,8 @@ pub(crate) fn clone_with_local_objects(
         for_storage: true,
         allow_shared_array_buffers: AllowSharedArrayBuffers::CrossOriginIsolatedOnly,
         local: Some(&|value| {
-            let index = u32::try_from(objects.len()).map_err(|_| data_clone_error("Too many local objects"))?;
+            let index =
+                u32::try_from(objects.len()).map_err(|_| Exception::dom("DataCloneError", "Too many local objects"))?;
             objects.push(wrap(value)?);
             Ok(index)
         }),

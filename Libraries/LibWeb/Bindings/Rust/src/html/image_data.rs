@@ -77,9 +77,10 @@ impl ImageData {
     ) -> WebIdlResult<Self> {
         // 1. If one or both of sw and sh are zero, then throw an "IndexSizeError" DOMException.
         if sw == 0 || sh == 0 {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"The source width and height must be greater than zero.",
-            )));
+            return Err(Exception::dom(
+                "IndexSizeError",
+                "The source width and height must be greater than zero.",
+            ));
         }
 
         // 2. Initialize this given sw, sh, and settings set to settings.
@@ -97,7 +98,10 @@ impl ImageData {
     ) -> WebIdlResult<Self> {
         let data_record = make_typed_array_with_buffer_witness_record(&data, ArrayBufferOrder::SeqCst);
         if is_typed_array_out_of_bounds(&data_record) {
-            return Err(invalid_state_error(b"Source data must not be out-of-bounds."));
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "Source data must not be out-of-bounds.",
+            ));
         }
 
         // 1. Let length be the number of bytes in data.
@@ -105,8 +109,9 @@ impl ImageData {
 
         // 2. If length is not a nonzero integral multiple of four, then throw an "InvalidStateError" DOMException.
         if length == 0 || !length.is_multiple_of(BYTES_PER_PIXEL as usize) {
-            return Err(invalid_state_error(
-                b"Source data must have a non-zero length that is a multiple of four.",
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "Source data must have a non-zero length that is a multiple of four.",
             ));
         }
 
@@ -117,9 +122,10 @@ impl ImageData {
         // NOTE: At this step, the length is guaranteed to be greater than zero (otherwise the second step above would
         //       have aborted the steps), so if sw is zero, this step will throw the exception and return.
         if sw == 0 || !length.is_multiple_of(sw as usize) {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"Source width must be a multiple of source data's length.",
-            )));
+            return Err(Exception::dom(
+                "IndexSizeError",
+                "Source width must be a multiple of source data's length.",
+            ));
         }
 
         // 5. Let height be length divided by sw.
@@ -127,17 +133,19 @@ impl ImageData {
 
         // 6. If sh was given and its value is not equal to height, then throw an "IndexSizeError" DOMException.
         if sh.is_some_and(|sh| sh as usize != height) {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"Source height must be equal to the calculated height of the data.",
-            )));
+            return Err(Exception::dom(
+                "IndexSizeError",
+                "Source height must be equal to the calculated height of the data.",
+            ));
         }
 
         // 7. Initialize this given sw, sh, settings set to settings, and source set to data.
         // FIXME: This seems to be a spec issue, sh is an optional but height always have a value.
         let Ok(height) = u32::try_from(height) else {
-            return Err(Exception::index_size_error(Utf16String::from_ascii(
-                b"The specified image size could not be created",
-            )));
+            return Err(Exception::dom(
+                "IndexSizeError",
+                "The specified image size could not be created",
+            ));
         };
         Self::initialize(cx, height, sw, Some(&settings), Some(data), None)
     }
@@ -172,9 +180,10 @@ impl ImageData {
                     .checked_mul(pixels_per_row)
                     .and_then(|pixels| pixels.checked_mul(BYTES_PER_PIXEL))
                 else {
-                    return Err(Exception::index_size_error(Utf16String::from_ascii(
-                        b"The specified image size could not be created",
-                    )));
+                    return Err(Exception::dom(
+                        "IndexSizeError",
+                        "The specified image size could not be created",
+                    ));
                 };
 
                 // 2. Otherwise (source was not given), initialize the data attribute of imageData to a new
@@ -197,8 +206,9 @@ impl ImageData {
 
         // AD-HOC: Validate that the data has room for the pixels.
         if !can_hold_pixels(&data, pixels_per_row, rows) {
-            return Err(invalid_state_error(
-                b"Source data must not be detached or out-of-bounds.",
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "Source data must not be detached or out-of-bounds.",
             ));
         }
 
@@ -293,10 +303,6 @@ impl ImageData {
     }
 }
 
-fn invalid_state_error(message: &[u8]) -> Exception {
-    Exception::Dom("InvalidStateError", Utf16String::from_ascii(message))
-}
-
 /// The identifier by which a storage record holds a color space.
 fn color_space_storage_identifier(color_space: PredefinedColorSpace) -> &'static [u8] {
     match color_space {
@@ -332,12 +338,7 @@ fn deserialize_color_space(serialized: &mut SerializationReader) -> WebIdlResult
     } else {
         PredefinedColorSpace::from_u8(serialized.read_u8()?)
     };
-    color_space.ok_or_else(|| {
-        Exception::Dom(
-            "DataCloneError",
-            Utf16String::from_ascii(b"Unknown structured serialize color space"),
-        )
-    })
+    color_space.ok_or_else(|| Exception::dom("DataCloneError", "Unknown structured serialize color space"))
 }
 
 impl Serializable for ImageData {
@@ -374,12 +375,7 @@ impl Serializable for ImageData {
             .then(|| data_value.as_object().downcast::<TypedArrayBase>())
             .flatten()
             .filter(|data| data.kind() == TypedArrayKind::Uint8ClampedArray)
-            .ok_or_else(|| {
-                Exception::Dom(
-                    "DataCloneError",
-                    Utf16String::from_ascii(b"ImageData data must be a Uint8ClampedArray"),
-                )
-            })?;
+            .ok_or_else(|| Exception::dom("DataCloneError", "ImageData data must be a Uint8ClampedArray"))?;
 
         // 2. Initialize value's width attribute to serialized.[[Width]].
         let width = serialized.read_u32()?;
@@ -394,8 +390,9 @@ impl Serializable for ImageData {
 
         // AD-HOC: Validate that the data has room for the pixels.
         if !can_hold_pixels(&data, width, height) {
-            return Err(invalid_state_error(
-                b"Image data must not be detached or out-of-bounds.",
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "Image data must not be detached or out-of-bounds.",
             ));
         }
 

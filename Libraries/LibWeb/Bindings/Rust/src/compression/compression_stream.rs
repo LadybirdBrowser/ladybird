@@ -9,7 +9,6 @@
 use core::cell::RefCell;
 use std::io;
 
-use ak::Utf16String;
 use libcompress_rust::{Compressor, Format};
 use libjs_rust::api::{EmbedderClass, EmbedderValue, Trace, Value};
 
@@ -104,7 +103,7 @@ impl CompressionContext {
 }
 
 fn compression_failed(step: &str, error: &io::Error) -> Exception {
-    Exception::TypeError(Utf16String::from_utf8(&format!("Unable to compress {step}: {error}")))
+    Exception::type_error(&format!("Unable to compress {step}: {error}"))
 }
 
 impl TransformSteps for CompressionContext {

@@ -8,7 +8,6 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libweb_webaudio::rendering::render_nodes::create_channel_merger_render_node;
 
@@ -56,10 +55,7 @@ impl ChannelMergerNode {
         // An IndexSizeError exception MUST be thrown if numberOfInputs is less than 1 or is greater
         // than the number of supported channels.
         if options.number_of_inputs < 1 || options.number_of_inputs > BaseAudioContext::MAX_NUMBER_OF_CHANNELS {
-            return Err(Exception::Dom(
-                "IndexSizeError",
-                Utf16String::from_ascii(b"Invalid number of inputs"),
-            ));
+            return Err(Exception::dom("IndexSizeError", "Invalid number of inputs"));
         }
         Ok(())
     }
@@ -121,10 +117,7 @@ impl ChannelMergerNode {
         // The channel count cannot be changed, and an InvalidStateError exception MUST be thrown for
         // any attempt to change the value.
         if channel_count != 1 {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"Channel count cannot be changed"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Channel count cannot be changed"));
         }
 
         self.node.set_channel_count_impl(channel_count)
@@ -138,9 +131,9 @@ impl ChannelMergerNode {
         // The channel count mode cannot be changed from "explicit" and an InvalidStateError exception
         // MUST be thrown for any attempt to change the value.
         if channel_count_mode != ChannelCountMode::Explicit {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Channel count mode cannot be changed"),
+                "Channel count mode cannot be changed",
             ));
         }
 

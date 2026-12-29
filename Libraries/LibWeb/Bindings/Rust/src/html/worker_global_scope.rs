@@ -306,7 +306,7 @@ impl WorkerGlobalScope {
 
             // 2. If urlRecord is failure, then throw a "SyntaxError" DOMException.
             let Some(url_record) = url_record else {
-                return Err(Exception::Dom("SyntaxError", Utf16String::from_utf8("Invalid URL")));
+                return Err(Exception::dom("SyntaxError", "Invalid URL"));
             };
 
             // 3. Append urlRecord to urlRecords.
@@ -318,7 +318,7 @@ impl WorkerGlobalScope {
             // 1. Fetch a classic worker-imported script given urlRecord and settings object, passing along performFetch if provided.
             //    If this succeeds, let script be the result. Otherwise, rethrow the exception.
             let script = fetch_a_classic_worker_imported_script(vm, url_record, &settings_object, perform_fetch)
-                .ok_or_else(|| Exception::Dom("NetworkError", Utf16String::from_utf8("Network error")))?;
+                .ok_or_else(|| Exception::dom("NetworkError", "Network error"))?;
 
             // 2. Run the classic script script, with rethrow errors set to true.
             // NOTE: script will run until it either returns, fails to parse, fails to catch an exception,

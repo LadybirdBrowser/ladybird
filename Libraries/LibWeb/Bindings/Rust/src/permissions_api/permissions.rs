@@ -210,10 +210,7 @@ impl Permissions {
                 let error = exception_value(
                     vm,
                     current_realm,
-                    Exception::Dom(
-                        "InvalidStateError",
-                        Utf16String::from_ascii(b"The document is not fully active."),
-                    ),
+                    Exception::dom("InvalidStateError", "The document is not fully active."),
                 );
                 promise.reject(vm, error);
                 return Ok(());

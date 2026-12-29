@@ -77,10 +77,13 @@ pub(crate) fn run_the_performance_mark_constructor(
 
     // 1. If the current global object is a Window object and markName uses the same name as a read only attribute in the PerformanceTiming interface, throw a SyntaxError.
     if window_from_global_object(current_global_object).is_some() && is_performance_timing_attribute(&mark_name) {
-        return Err(Exception::syntax_error(utf16_formatted(
-            "'{}' markName cannot be used in a Window context because it is part of the PerformanceTiming interface",
-            &[&mark_name],
-        )));
+        return Err(Exception::Dom(
+            "SyntaxError",
+            utf16_formatted(
+                "'{}' markName cannot be used in a Window context because it is part of the PerformanceTiming interface",
+                &[&mark_name],
+            ),
+        ));
     }
 
     // NOTE: Step 2 (creating the entry) is done after determining values, as we set the values once during creation and never change them after.

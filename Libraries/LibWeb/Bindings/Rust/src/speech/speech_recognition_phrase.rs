@@ -30,9 +30,9 @@ impl SpeechRecognitionPhrase {
     pub(crate) fn construct(_: &BrandedCallContext<'_>, phrase: Utf16String, boost: f32) -> WebIdlResult<Self> {
         // 1. If boost is smaller than 0.0 or greater than 10.0, throw a SyntaxError and abort these steps.
         if !(0.0..=10.0).contains(&boost) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "SyntaxError",
-                Utf16String::from_ascii(b"SpeechRecognitionPhrase boost must be between 0 and 10"),
+                "SpeechRecognitionPhrase boost must be between 0 and 10",
             ));
         }
 

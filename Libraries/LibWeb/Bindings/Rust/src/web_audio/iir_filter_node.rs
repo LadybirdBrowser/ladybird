@@ -7,7 +7,6 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::TypedArrayBase;
 use libjs_rust::api::{Gc, Trace};
 use libweb_webaudio::rendering::render_nodes::create_iir_filter_render_node;
@@ -77,27 +76,27 @@ impl IIRFilterNode {
         let feedforward = &options.feedforward;
         let feedback = &options.feedback;
         if feedforward.is_empty() || feedforward.len() > MAX_COEFFICIENT_COUNT {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"The number of feedforward coefficients must be between 1 and 20"),
+                "The number of feedforward coefficients must be between 1 and 20",
             ));
         }
         if feedback.is_empty() || feedback.len() > MAX_COEFFICIENT_COUNT {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"The number of feedback coefficients must be between 1 and 20"),
+                "The number of feedback coefficients must be between 1 and 20",
             ));
         }
         if feedforward.iter().all(|coefficient| *coefficient == 0.) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"At least one feedforward coefficient must not be zero"),
+                "At least one feedforward coefficient must not be zero",
             ));
         }
         if feedback[0] == 0. {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"The first feedback coefficient must not be zero"),
+                "The first feedback coefficient must not be zero",
             ));
         }
 
@@ -167,13 +166,7 @@ impl IIRFilterNode {
             return Err(Exception::Thrown(with_call_context(
                 cx.vm(),
                 self.node.context_value().realm(),
-                |cx| {
-                    Exception::Dom(
-                        "InvalidAccessError",
-                        Utf16String::from_ascii(b"Arrays must have the same length"),
-                    )
-                    .throw(cx)
-                },
+                |cx| Exception::dom("InvalidAccessError", "Arrays must have the same length").throw(cx),
             )));
         }
         let frequencies = copy_float32_array(&frequency_hz);

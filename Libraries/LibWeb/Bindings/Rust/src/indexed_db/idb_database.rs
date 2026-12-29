@@ -21,9 +21,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::dom_string_list::DOMStringList;
 use crate::indexed_db::cpp::current_event_loop;
-use crate::indexed_db::idb_object_store::{
-    IDBObjectStore, constraint_error, invalid_state_error, not_found_error, transaction_inactive_error,
-};
+use crate::indexed_db::idb_object_store::IDBObjectStore;
 use crate::indexed_db::idb_transaction::{IDBTransaction, IDBTransactionMode};
 use crate::indexed_db::internal::algorithms::{
     KeyPath, close_a_database_connection, create_a_sorted_name_list, is_valid_key_path, queue_a_database_task,
@@ -252,12 +250,13 @@ impl IDBDatabase {
 
         // 2. Let transaction be database’s upgrade transaction if it is not null, or throw an "InvalidStateError" DOMException otherwise.
         let Some(transaction) = database.upgrade_transaction() else {
-            return Err(invalid_state_error("Upgrade transaction is null"));
+            return Err(Exception::dom("InvalidStateError", "Upgrade transaction is null"));
         };
 
         // 3. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
         if !transaction.is_active() {
-            return Err(transaction_inactive_error(
+            return Err(Exception::dom(
+                "TransactionInactiveError",
                 "Transaction is not active while creating object store",
             ));
         }
@@ -272,15 +271,12 @@ impl IDBDatabase {
         if let Some(key_path) = &key_path
             && !is_valid_key_path(key_path)
         {
-            return Err(Exception::Dom(
-                "SyntaxError",
-                Utf16String::from_utf8("Invalid key path"),
-            ));
+            return Err(Exception::dom("SyntaxError", "Invalid key path"));
         }
 
         // 6. If an object store named name already exists in database throw a "ConstraintError" DOMException.
         if database.object_store_with_name(&name).is_some() {
-            return Err(constraint_error("Object store already exists"));
+            return Err(Exception::dom("ConstraintError", "Object store already exists"));
         }
 
         // 7. Let autoIncrement be options’s autoIncrement member.
@@ -294,9 +290,9 @@ impl IDBDatabase {
 
         // 8. If autoIncrement is true and keyPath is an empty string or any sequence (empty or otherwise), throw an "InvalidAccessError" DOMException.
         if auto_increment && is_empty_key_path_or_sequence {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidAccessError",
-                Utf16String::from_utf8("Auto increment is true and key path is empty or sequence"),
+                "Auto increment is true and key path is empty or sequence",
             ));
         }
 
@@ -354,19 +350,23 @@ impl IDBDatabase {
 
         // 2. Let transaction be database’s upgrade transaction if it is not null, or throw an "InvalidStateError" DOMException otherwise.
         let Some(transaction) = database.upgrade_transaction() else {
-            return Err(invalid_state_error("Upgrade transaction is null"));
+            return Err(Exception::dom("InvalidStateError", "Upgrade transaction is null"));
         };
 
         // 3. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
         if !transaction.is_active() {
-            return Err(transaction_inactive_error(
+            return Err(Exception::dom(
+                "TransactionInactiveError",
                 "Transaction is not active while deleting object store",
             ));
         }
 
         // 4. Let store be the object store named name in database, or throw a "NotFoundError" DOMException if none.
         let Some(store) = database.object_store_with_name(&name) else {
-            return Err(not_found_error("Object store not found while trying to delete"));
+            return Err(Exception::dom(
+                "NotFoundError",
+                "Object store not found while trying to delete",
+            ));
         };
 
         // 5. Remove store from this's object store set.
@@ -420,12 +420,12 @@ impl IDBDatabase {
         // 1. If a live upgrade transaction is associated with the connection, throw an "InvalidStateError" DOMException.
         let database = this.associated_database;
         if database.upgrade_transaction().is_some() {
-            return Err(invalid_state_error("Upgrade transaction is live"));
+            return Err(Exception::dom("InvalidStateError", "Upgrade transaction is live"));
         }
 
         // 2. If this's close pending flag is true, then throw an "InvalidStateError" DOMException.
         if this.close_pending() {
-            return Err(invalid_state_error("Close pending"));
+            return Err(Exception::dom("InvalidStateError", "Close pending"));
         }
 
         // 3. Let scope be the set of unique strings in storeNames if it is a sequence, or a set containing one string equal to storeNames otherwise.
@@ -446,7 +446,8 @@ impl IDBDatabase {
         // 4. If any string in scope is not the name of an object store in the connected database, throw a "NotFoundError" DOMException.
         for store_name in &scope {
             if database.object_store_with_name(store_name).is_none() {
-                return Err(not_found_error(
+                return Err(Exception::dom(
+                    "NotFoundError",
                     "Provided object store names does not exist in database",
                 ));
             }
@@ -454,10 +455,7 @@ impl IDBDatabase {
 
         // 5. If scope is empty, throw an "InvalidAccessError" DOMException.
         if scope.is_empty() {
-            return Err(Exception::Dom(
-                "InvalidAccessError",
-                Utf16String::from_utf8("Scope is empty"),
-            ));
+            return Err(Exception::dom("InvalidAccessError", "Scope is empty"));
         }
 
         // 6. If mode is not "readonly" or "readwrite", throw a TypeError.

@@ -306,10 +306,7 @@ impl GamepadHapticActuator {
         if Self::current_document_is_hidden_or_inactive(vm) {
             promise.reject_with_exception(
                 vm,
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_utf8("Haptics are not allowed in a hidden document"),
-                ),
+                Exception::dom("InvalidStateError", "Haptics are not allowed in a hidden document"),
             );
             return Ok(());
         }
@@ -319,10 +316,7 @@ impl GamepadHapticActuator {
         if !this.can_play_effect_with_type(r#type) {
             promise.reject_with_exception(
                 vm,
-                Exception::Dom(
-                    "NotSupportedError",
-                    Utf16String::from_utf8("Gamepad does not support this effect"),
-                ),
+                Exception::dom("NotSupportedError", "Gamepad does not support this effect"),
             );
             return Ok(());
         }
@@ -345,10 +339,7 @@ impl GamepadHapticActuator {
         if Self::current_document_is_hidden_or_inactive(vm) {
             promise.reject_with_exception(
                 vm,
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_utf8("Haptics are not allowed in a hidden document"),
-                ),
+                Exception::dom("InvalidStateError", "Haptics are not allowed in a hidden document"),
             );
             return Ok(());
         }

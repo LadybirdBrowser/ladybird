@@ -222,30 +222,22 @@ impl ScriptProcessorNode {
         // It is invalid for both numberOfInputChannels and numberOfOutputChannels to be zero. In this case an
         // IndexSizeError MUST be thrown.
         if number_of_input_channels == 0 && number_of_output_channels == 0 {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_ascii(
-                    b"Number of input and output channels cannot both be zero in a ScriptProcessorNode",
-                ),
+                "Number of input and output channels cannot both be zero in a ScriptProcessorNode",
             ));
         }
 
         // This parameter determines the number of channels for this node’s input. The default value is 2. Values of up to
         // 32 must be supported. A NotSupportedError must be thrown if the number of channels is not supported.
         if number_of_input_channels > BaseAudioContext::MAX_NUMBER_OF_CHANNELS {
-            return Err(Exception::Dom(
-                "NotSupportedError",
-                Utf16String::from_ascii(b"Invalid number of input channels"),
-            ));
+            return Err(Exception::dom("NotSupportedError", "Invalid number of input channels"));
         }
 
         // This parameter determines the number of channels for this node’s output. The default value is 2. Values of up to
         // 32 must be supported. A NotSupportedError must be thrown if the number of channels is not supported.
         if number_of_output_channels > BaseAudioContext::MAX_NUMBER_OF_CHANNELS {
-            return Err(Exception::Dom(
-                "NotSupportedError",
-                Utf16String::from_ascii(b"Invalid number of output channels"),
-            ));
+            return Err(Exception::dom("NotSupportedError", "Invalid number of output channels"));
         }
 
         // The size of the buffer (in sample-frames) which needs to be processed each time audioprocess is fired. Legal
@@ -255,9 +247,9 @@ impl ScriptProcessorNode {
         // If the value of this parameter is not one of the allowed power-of-2 values listed above, an IndexSizeError MUST
         // be thrown.
         if !matches!(buffer_size, 256 | 512 | 1024 | 2048 | 4096 | 8192 | 16384) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_ascii(b"Unsupported buffer size for a ScriptProcessorNode"),
+                "Unsupported buffer size for a ScriptProcessorNode",
             ));
         }
         Ok(())
@@ -279,9 +271,9 @@ impl ScriptProcessorNode {
     pub(crate) fn set_channel_count_override(&self, _: &BrandedCallContext<'_>, _: u32) -> WebIdlResult<()> {
         // ScriptProcessorNode: The channel count cannot be changed, and an NotSupportedError exception MUST be thrown for
         // any attempt to change the value.
-        Err(Exception::Dom(
+        Err(Exception::dom(
             "InvalidStateError",
-            Utf16String::from_ascii(b"Cannot modify channel count in a ScriptProcessorNode"),
+            "Cannot modify channel count in a ScriptProcessorNode",
         ))
     }
 
@@ -294,9 +286,9 @@ impl ScriptProcessorNode {
         // ScriptProcessorNode: The channel count mode cannot be changed from "explicit" and an NotSupportedError exception
         // MUST be thrown for any attempt to change the value.
         if channel_count_mode != ChannelCountMode::Explicit {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Channel count mode must be 'explicit'"),
+                "Channel count mode must be 'explicit'",
             ));
         }
 

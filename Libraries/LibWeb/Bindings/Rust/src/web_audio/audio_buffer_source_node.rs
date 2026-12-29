@@ -10,7 +10,6 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::{RecordedCell, Trace};
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::audio_data::AudioBufferContents;
@@ -94,10 +93,7 @@ impl AudioBufferSourceNode {
 
         // 2. If new buffer is not null and [[buffer set]] is true, throw an InvalidStateError and abort these steps.
         if new_buffer.is_some() && self.buffer_set.get() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"Buffer has already been set"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Buffer has already been set"));
         }
 
         // 3. If new buffer is not null, set [[buffer set]] to true.
@@ -181,9 +177,9 @@ impl AudioBufferSourceNode {
     ) -> WebIdlResult<()> {
         // 1. If this AudioBufferSourceNode internal slot [[source started]] is true, an InvalidStateError exception MUST be thrown.
         if self.node.source_started() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"AudioBufferSourceNode has already been started"),
+                "AudioBufferSourceNode has already been started",
             ));
         }
 
