@@ -3132,6 +3132,11 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
         return;
     }
 
+    // Keep window values before a closing report can remove its last live tab from the Hub.
+    RefPtr<SavedSessionValues> window_values;
+    if (m_session_window_id.has_value() && m_is_private == WebView::IsPrivate::No)
+        window_values = keep_session_values(hub_window_key(), true);
+
     // NB: The Hub hears that the window closes before its tabs do, so that it tells extensions why they closed.
     m_closing_for_hub = true;
     report_window_to_hub();
@@ -3166,7 +3171,7 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
             .window_id = *m_session_window_id,
             .active_tab_index = active_tab_index,
             .closed_at = UnixDateTime::now(),
-            .extension_values = keep_session_values(hub_window_key(), true),
+            .extension_values = AK::move(window_values),
         };
         for (int i = 0; i < m_tabs_container->count(); ++i) {
             auto* tab = m_tabs_container->tab(i);
