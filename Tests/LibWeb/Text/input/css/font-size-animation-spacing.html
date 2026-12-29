@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: "Ahem"; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    #target { width: max-content; font: 16px/1 "Ahem"; }
+</style>
+<div id="target">XX XX</div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("16px Ahem");
+        for (const style of ["letter-spacing: 100%", "word-spacing: 100%", "letter-spacing: calc(50% + 2px)", "letter-spacing: 1em"]) {
+            target.style = style;
+            const animation = target.animate({ fontSize: ["0px", "40px"] }, 40);
+            animation.pause();
+            for (const time of [10, 20]) {
+                animation.currentTime = time;
+                println(`${style} at ${time}ms: ${target.getBoundingClientRect().width}`);
+            }
+            animation.cancel();
+            println(`${style} without the animation: ${target.getBoundingClientRect().width}`);
+        }
+        target.remove();
+        done();
+    });
+</script>
