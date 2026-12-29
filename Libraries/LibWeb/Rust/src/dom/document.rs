@@ -437,7 +437,7 @@ pub(crate) fn import_node(
     //    fallbackRegistry set to registry.
     let mut cloning = Cloning {
         exception,
-        fallback_registry: registry.into(),
+        fallback_registry: registry,
         document: this,
     };
     clone_a_node(

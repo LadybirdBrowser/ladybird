@@ -20,19 +20,21 @@ use libweb_rust::dom::bindings::{self as dom_bindings, AutonomousCustomElementEr
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::node_ref::NodeRef;
-use libweb_rust::html::custom_element_registry::{self as engine, RawCustomElementRegistry};
+use libweb_rust::html::custom_element_registry::{self as engine};
 
 use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::{DomNode, wrap_wrappable};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::report_an_exception_to_global_object;
+use crate::bindings::interface::{Ref, report_an_exception_to_global_object};
 use crate::bindings::promise::exception_value;
 use crate::bindings::world;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::world::with_call_context;
-use crate::html::custom_element_registry::{DefinitionRef, definition_of, handle_of_definition};
+use crate::html::custom_element_registry::{
+    CustomElementRegistry, DefinitionRef, definition_of, handle_of_definition, registry_of,
+};
 
 unsafe extern "C" {
     /// The relevant settings object of the document.
@@ -46,7 +48,7 @@ unsafe extern "C" {
 #[derive(Trace)]
 struct ActiveCustomElementConstructor {
     constructor: CallbackFunction,
-    registry: Option<CppCell>,
+    registry: Ref<CustomElementRegistry>,
 }
 
 thread_local! {
@@ -74,23 +76,24 @@ fn with_active_custom_element_constructor_map<R>(
 /// restore_active_custom_element_constructor().
 fn set_active_custom_element_constructor(
     constructor: &CallbackFunction,
-    registry: RawCustomElementRegistry,
-) -> Option<CppCell> {
-    // SAFETY: The caller passes a live registry or null.
-    let registry = NonNull::new(registry.as_ptr()).map(|registry| unsafe { CppCell::from_raw(registry.as_ptr()) });
-    replace_active_custom_element_constructor(constructor, registry)
+    registry: Option<engine::CustomElementRegistry>,
+) -> Option<Ref<CustomElementRegistry>> {
+    replace_active_custom_element_constructor(constructor, registry.map(registry_of))
 }
 
 /// Sets the active custom element constructor map of the surrounding agent for the constructor back to the registry it
 /// had before set_active_custom_element_constructor() changed it, or removes the constructor from it where it had none.
-fn restore_active_custom_element_constructor(constructor: &CallbackFunction, previous_registry: Option<CppCell>) {
+fn restore_active_custom_element_constructor(
+    constructor: &CallbackFunction,
+    previous_registry: Option<Ref<CustomElementRegistry>>,
+) {
     replace_active_custom_element_constructor(constructor, previous_registry);
 }
 
 fn replace_active_custom_element_constructor(
     constructor: &CallbackFunction,
-    registry: Option<CppCell>,
-) -> Option<CppCell> {
+    registry: Option<Ref<CustomElementRegistry>>,
+) -> Option<Ref<CustomElementRegistry>> {
     let vm = Vm::of_this_thread();
     with_active_custom_element_constructor_map(vm, |map| {
         let mut map = map.borrow_mut(vm);
@@ -99,12 +102,12 @@ fn replace_active_custom_element_constructor(
             .iter()
             .position(|entry| entry.constructor.callback_object() == object);
         match (index, registry) {
-            (Some(index), Some(registry)) => map[index].registry.replace(registry),
-            (Some(index), None) => map.remove(index).registry,
+            (Some(index), Some(registry)) => Some(core::mem::replace(&mut map[index].registry, registry)),
+            (Some(index), None) => Some(map.remove(index).registry),
             (None, Some(registry)) => {
                 map.push(ActiveCustomElementConstructor {
                     constructor: constructor.clone(),
-                    registry: Some(registry),
+                    registry,
                 });
                 None
             }
@@ -115,13 +118,13 @@ fn replace_active_custom_element_constructor(
 
 /// Step 3 of the HTMLConstructor steps, https://html.spec.whatwg.org/multipage/dom.html#htmlconstructor: the registry
 /// that the active custom element constructor map of the surrounding agent has for NewTarget, a function object, if any.
-pub(crate) fn active_custom_element_constructor_registry(new_target: Gc<Object>) -> Option<CppCell> {
+pub(crate) fn active_custom_element_constructor_registry(new_target: Gc<Object>) -> Option<Ref<CustomElementRegistry>> {
     let vm = Vm::of_this_thread();
     with_active_custom_element_constructor_map(vm, |map| {
         map.borrow()
             .iter()
             .find(|entry| entry.constructor.callback_object() == new_target)
-            .and_then(|entry| entry.registry.clone())
+            .map(|entry| entry.registry)
     })
 }
 
@@ -174,7 +177,7 @@ fn upgrade_an_element(vm: &Vm, element: DomNode, definition: DefinitionRef) -> T
     //    constructor map[C].
     // 10. Otherwise, set the surrounding agent's active custom element constructor map[C] to element's custom element
     //     registry.
-    let registry = dom_bindings::custom_element_registry_of_element(cx, element.cell());
+    let registry = dom_bindings::look_up_a_custom_element_registry(cx, element.cell());
     let previous_registry = set_active_custom_element_constructor(constructor, registry);
 
     // 11. Run the following steps while catching any exceptions:
@@ -278,8 +281,7 @@ pub(crate) fn construct_autonomous_custom_element_and_report(
 
     // 2. Let previousRegistry be the surrounding agent’s active custom element constructor map[C] with default null.
     // 3. Set the surrounding agent’s active custom element constructor map[C] to registry.
-    let previous_registry =
-        set_active_custom_element_constructor(constructor, RawCustomElementRegistry::from(registry));
+    let previous_registry = set_active_custom_element_constructor(constructor, registry);
 
     // 4. Run these steps while catching any exceptions:
     let result = (|| -> ThrowCompletionOr<NodeRef> {

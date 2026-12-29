@@ -44,7 +44,6 @@ use libweb_rust::dom::node_core::{
 use libweb_rust::dom::node_ref::NodeRef;
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::html::browsing_context::BrowsingContextRef;
-use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::html::environments::CrossOriginIsolationMode;
 use libweb_rust::html::navigable::{SourceSnapshotParams, snapshot_source_snapshot_params};
 use libweb_rust::web_animations::TimelineRecordRef;
@@ -75,7 +74,7 @@ use crate::bindings::dom_node::{
 };
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
-use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::StoredPromise;
@@ -91,7 +90,7 @@ use crate::dom::range::Range;
 use crate::fetch::infrastructure::fetch_timing_info::CppFetchTimingInfo;
 use crate::file_api::file::File;
 use crate::html::before_unload_event::create_before_unload_event_for_create_event;
-use crate::html::custom_element_registry::CustomElementRegistry;
+use crate::html::custom_element_registry::{CustomElementRegistry, handle_of_registry};
 use crate::html::dom_string_list::DOMStringList;
 use crate::html::drag_event::DragEvent;
 use crate::html::environments::create_a_new_javascript_realm;
@@ -519,14 +518,9 @@ impl CppDocument {
 
     /// https://dom.spec.whatwg.org/#document-custom-element-registry
     pub(crate) fn set_custom_element_registry(&self, registry: Ref<CustomElementRegistry>) {
-        // SAFETY: The registry is live, and a Document is only used on the main thread.
-        unsafe {
-            dom_bindings::set_custom_element_registry_of_document(
-                OnMainThreadByContract::new(),
-                self.cell(),
-                RawCustomElementRegistry::from_raw(cell_into_abi(registry)),
-            );
-        }
+        // SAFETY: A Document is only used on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        dom_bindings::set_custom_element_registry_of_document(cx, self.cell(), handle_of_registry(registry));
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#ancestor-origins-list-creation-steps
@@ -1305,10 +1299,6 @@ fn run_document_steps(this: &DomNode, steps: impl FnOnce(*mut HookException) -> 
     Err(hook_exception(vm, &mut exception))
 }
 
-pub(super) fn registry_pointer(registry: Option<Ref<CustomElementRegistry>>) -> *mut c_void {
-    registry.map_or(core::ptr::null_mut(), cell_into_abi)
-}
-
 /// https://dom.spec.whatwg.org/#dom-document-implementation
 pub(crate) fn implementation(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMImplementation>> {
     Ok(kept_object(this, cx, KeptObject::Implementation, |vm| {
@@ -1555,7 +1545,7 @@ fn element_creation_options(options: &DOMStringOrElementCreationOptions) -> dom_
         DOMStringOrElementCreationOptions::ElementCreationOptions(options) => dom_bindings::ElementCreationOptions {
             custom_element_registry: options
                 .custom_element_registry
-                .map(|registry| RawCustomElementRegistry::from_raw(registry_pointer(registry))),
+                .map(|registry| registry.map(handle_of_registry)),
             is: options.is.as_ref(),
         },
     }
@@ -1563,12 +1553,8 @@ fn element_creation_options(options: &DOMStringOrElementCreationOptions) -> dom_
 
 /// The element that createElement() or createElementNS() created, or the exception it throws.
 #[inline(always)]
-fn created_element(result: Result<NonNull<NodeCell>, CreateElementError>) -> WebIdlResult<DomNode> {
-    match result {
-        // SAFETY: The element that the steps created is live.
-        Ok(element) => Ok(unsafe { DomNode::from_ptr(element.as_ptr().cast()) }.expect("the element is not null")),
-        Err(error) => Err(create_element_exception(error)),
-    }
+fn created_element(result: Result<NodeRef, CreateElementError>) -> WebIdlResult<DomNode> {
+    result.map(node_of).map_err(create_element_exception)
 }
 
 #[cold]
@@ -1598,8 +1584,7 @@ pub(crate) fn create_element(
     options: DOMStringOrElementCreationOptions,
 ) -> WebIdlResult<DomNode> {
     let options = element_creation_options(&options);
-    // SAFETY: The registry is null or live, and the element is wrapped before anything calls into C++.
-    created_element(unsafe { dom_bindings::create_element(cx, this.cell(), &local_name, &options) })
+    created_element(dom_bindings::create_element(cx, this.cell(), &local_name, &options))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createelementns
@@ -1611,10 +1596,13 @@ pub(crate) fn create_element_ns(
     options: DOMStringOrElementCreationOptions,
 ) -> WebIdlResult<DomNode> {
     let options = element_creation_options(&options);
-    // SAFETY: The registry is null or live, and the element is wrapped before anything calls into C++.
-    created_element(unsafe {
-        dom_bindings::create_element_ns(cx, this.cell(), namespace.as_ref(), &qualified_name, &options)
-    })
+    created_element(dom_bindings::create_element_ns(
+        cx,
+        this.cell(),
+        namespace.as_ref(),
+        &qualified_name,
+        &options,
+    ))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-importnode
@@ -1628,9 +1616,9 @@ pub(crate) fn import_node(
         BooleanOrImportNodeOptions::Boolean(subtree) => (!subtree, None),
         BooleanOrImportNodeOptions::ImportNodeOptions(options) => (options.self_only, options.custom_element_registry),
     };
-    let registry = RawCustomElementRegistry::from_raw(registry_pointer(registry));
+    let registry = registry.map(handle_of_registry);
     let mut exception = HookException::new();
-    // SAFETY: The registry is null or live, the slot holds no exception, and the node is wrapped before anything calls
+    // SAFETY: The slot holds no exception, and the node is wrapped before anything calls
     //         into C++.
     match unsafe { dom_bindings::import_node(cx, this.cell(), node.cell(), registry, self_only, &mut exception) } {
         Ok(copy) => Ok(node_of(copy)),

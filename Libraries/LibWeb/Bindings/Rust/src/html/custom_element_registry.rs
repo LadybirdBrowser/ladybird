@@ -41,7 +41,7 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::strings::BorrowedString;
-use libweb_rust::html::custom_element_registry::{self as engine, LifecycleCallback, RawCustomElementRegistry};
+use libweb_rust::html::custom_element_registry::{self as engine, LifecycleCallback};
 
 unsafe extern "C" {
     /// The realm of the relevant global object of the global custom element registry of the Document, or null.
@@ -457,21 +457,18 @@ impl CustomElementRegistry {
         // 16. Append definition to this's custom element definition set.
         this.custom_element_definitions.borrow_mut(vm).push(definition);
 
-        let registry = RawCustomElementRegistry::from_raw(cell_into_abi(*this));
+        let registry = handle_of_registry(*this);
         let upgrade_particular_elements = |document: &CppDocument, name: Option<&Utf16FlyString>| {
-            // SAFETY: The registry, the document and the definition are live.
-            unsafe {
-                dom_bindings::upgrade_particular_elements_within_a_document(
-                    cx,
-                    registry,
-                    DomNode::from_ptr(document.as_ptr())
-                        .expect("a document is a node")
-                        .cell(),
-                    handle_of_definition(definition),
-                    &local_name,
-                    name,
-                );
-            }
+            // SAFETY: The document is live.
+            let document = unsafe { DomNode::from_ptr(document.as_ptr()) }.expect("a document is a node");
+            dom_bindings::upgrade_particular_elements_within_a_document(
+                cx,
+                registry,
+                document.cell(),
+                handle_of_definition(definition),
+                &local_name,
+                name,
+            );
         };
 
         // 17. If this's is scoped is true, then for each document of this's scoped document set: upgrade particular
@@ -608,14 +605,7 @@ impl CustomElementRegistry {
     // https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-upgrade
     pub(crate) fn upgrade(this: &Ref<Self>, cx: &BrandedCallContext<'_>, root: CppInterface) -> WebIdlResult<()> {
         // 1. For each shadow-including inclusive descendant candidate of root, in shadow-including tree order:
-        // SAFETY: The registry is live.
-        unsafe {
-            dom_bindings::custom_element_registry_upgrade(
-                cx,
-                RawCustomElementRegistry::from_raw(cell_into_abi(*this)),
-                node(&root).cell(),
-            );
-        }
+        dom_bindings::custom_element_registry_upgrade(cx, handle_of_registry(*this), node(&root).cell());
         Ok(())
     }
 
@@ -623,14 +613,8 @@ impl CustomElementRegistry {
     pub(crate) fn initialize(this: &Ref<Self>, cx: &BrandedCallContext<'_>, root: CppInterface) -> WebIdlResult<()> {
         // 1. If this's is scoped is false and either root is a Document node or root's node document's custom element
         //    registry is not this, then throw a "NotSupportedError" DOMException.
-        // SAFETY: The registry is live.
-        let initialized = unsafe {
-            dom_bindings::custom_element_registry_initialize(
-                cx,
-                RawCustomElementRegistry::from_raw(cell_into_abi(*this)),
-                node(&root).cell(),
-            )
-        };
+        let initialized =
+            dom_bindings::custom_element_registry_initialize(cx, handle_of_registry(*this), node(&root).cell());
         if initialized.is_err() {
             return Err(Exception::dom(
                 "NotSupportedError",
@@ -776,8 +760,14 @@ pub(crate) fn handle_of_definition(definition: DefinitionRef) -> engine::CustomE
     unsafe { engine::CustomElementDefinition::from_cell(definition.as_non_null().cast()) }
 }
 
+/// The registry, as libweb_rust holds it.
+pub(crate) fn handle_of_registry(registry: Ref<CustomElementRegistry>) -> engine::CustomElementRegistry {
+    // SAFETY: The registry is live.
+    unsafe { engine::CustomElementRegistry::from_cell(registry.as_non_null().cast()) }
+}
+
 /// The registry that libweb_rust holds.
-fn registry_of(registry: engine::CustomElementRegistry) -> Ref<CustomElementRegistry> {
+pub(crate) fn registry_of(registry: engine::CustomElementRegistry) -> Ref<CustomElementRegistry> {
     // SAFETY: The handle is that of a live registry.
     unsafe { cell_from_abi(registry.cell().as_ptr()) }
 }

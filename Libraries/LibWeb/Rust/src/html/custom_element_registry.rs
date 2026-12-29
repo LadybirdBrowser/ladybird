@@ -118,6 +118,13 @@ pub fn register_custom_element_hooks(hooks: CustomElementHooks) {
 pub struct CustomElementRegistry(NonNull<c_void>);
 
 impl CustomElementRegistry {
+    /// # Safety
+    ///
+    /// `cell` must be the start of the cell of a live HTML::CustomElementRegistry.
+    pub unsafe fn from_cell(cell: NonNull<c_void>) -> Self {
+        Self(cell)
+    }
+
     /// The start of the cell of the registry.
     pub fn cell(self) -> NonNull<c_void> {
         self.0
@@ -172,22 +179,6 @@ impl CustomElementRegistryMember {
 pub struct RawCustomElementRegistry(*mut c_void);
 
 impl RawCustomElementRegistry {
-    #[inline(always)]
-    pub const fn null() -> Self {
-        Self(core::ptr::null_mut())
-    }
-
-    #[inline(always)]
-    pub fn is_null(self) -> bool {
-        self.0.is_null()
-    }
-
-    /// The start of the cell of the registry, or null.
-    #[inline(always)]
-    pub fn as_ptr(self) -> *mut c_void {
-        self.0
-    }
-
     /// The registry, if it is not null.
     ///
     /// # Safety
@@ -195,14 +186,6 @@ impl RawCustomElementRegistry {
     /// The registry must be null or live, and live for as long as what this returns is used.
     pub(crate) unsafe fn get(self) -> Option<CustomElementRegistry> {
         NonNull::new(self.0).map(CustomElementRegistry)
-    }
-}
-
-impl RawCustomElementRegistry {
-    /// The custom element registry at `registry`, or null.
-    #[inline(always)]
-    pub const fn from_raw(registry: *mut c_void) -> Self {
-        Self(registry)
     }
 }
 
