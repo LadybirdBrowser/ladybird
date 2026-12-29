@@ -26,7 +26,9 @@ use crate::layout::cell::Gc;
 use crate::layout::function_object::NativeFunction;
 use crate::layout::object::{Object, TypedArrayBase};
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{can_be_held_weakly, preserve_identity_of_value_held_weakly};
+use crate::runtime::abstract_operations::{
+    can_be_held_weakly, clamp_relative_index, preserve_identity_of_value_held_weakly,
+};
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::Order;
 use crate::runtime::array_buffer::{ArrayBuffer, ElementType, Shared, construct_array_buffer_of_length};
@@ -101,7 +103,7 @@ use crate::runtime::typed_array::{
     typed_array_length_fits,
 };
 use crate::runtime::typed_array_prototype::{
-    clamped_relative_index, fill_typed_array, set_typed_array_without_running_code, subarray_without_running_code,
+    fill_typed_array, set_typed_array_without_running_code, subarray_without_running_code,
     typed_array_byte_length_value, typed_array_byte_offset_value, typed_array_to_string_tag_value,
 };
 use crate::runtime::value_conversions::{NumericOperationError, to_integer_or_infinity};
@@ -2552,8 +2554,8 @@ extern "C" fn typed_array_fill(vm: &Vm, typed_array_value: u64, value: u64, star
     } else {
         length as f64
     };
-    let k = clamped_relative_index(f64::from(start), length);
-    let final_ = clamped_relative_index(relative_end, length);
+    let k = clamp_relative_index(f64::from(start), length as f64) as usize;
+    let final_ = clamp_relative_index(relative_end, length as f64) as usize;
     if !fill_typed_array(vm, &typed_array, value, k, final_) {
         return ValueResult(declined(vm));
     }

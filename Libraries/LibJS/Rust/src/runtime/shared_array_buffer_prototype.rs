@@ -11,7 +11,7 @@ use crate::interpreter::vm::{HandledByHost, Vm};
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{construct, species_constructor};
+use crate::runtime::abstract_operations::{clamp_relative_index, construct, species_constructor};
 use crate::runtime::array_buffer::{ArrayBuffer, ZeroFillNewBytes};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
@@ -273,17 +273,9 @@ impl SharedArrayBufferPrototype {
         let relative_start = start.to_integer_or_infinity(vm)?;
 
         // 6. If relativeStart is -∞, let first be 0.
-        let first = if relative_start == f64::NEG_INFINITY {
-            0.0
-        }
         // 7. Else if relativeStart < 0, let first be max(len + relativeStart, 0).
-        else if relative_start < 0.0 {
-            (length + relative_start).max(0.0)
-        }
         // 8. Else, let first be min(relativeStart, len).
-        else {
-            relative_start.min(length)
-        };
+        let first = clamp_relative_index(relative_start, length);
 
         // 9. If end is undefined, let relativeEnd be len; else let relativeEnd be ? ToIntegerOrInfinity(end).
         let relative_end = if end.is_undefined() {
@@ -293,17 +285,9 @@ impl SharedArrayBufferPrototype {
         };
 
         // 10. If relativeEnd is -∞, let final be 0.
-        let final_ = if relative_end == f64::NEG_INFINITY {
-            0.0
-        }
         // 11. Else if relativeEnd < 0, let final be max(len + relativeEnd, 0).
-        else if relative_end < 0.0 {
-            (length + relative_end).max(0.0)
-        }
         // 12. Else, let final be min(relativeEnd, len).
-        else {
-            relative_end.min(length)
-        };
+        let final_ = clamp_relative_index(relative_end, length);
 
         // 13. Let newLen be max(final - first, 0).
         let new_length = (final_ - first).max(0.0);
