@@ -233,7 +233,8 @@ static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject c
             return "Bookmark not found"_string;
         if (operation == "remove"sv && item->is_folder() && !item->folder().children.is_empty())
             return "Cannot remove a non-empty bookmark folder"_string;
-        store.remove_item(id);
+        if (!store.remove_item(id, FFI::MAX_TREE_JSON_LENGTH))
+            return "Bookmark tree is too large"_string;
         return JsonObject {};
     }
     return "Unknown bookmark operation"_string;

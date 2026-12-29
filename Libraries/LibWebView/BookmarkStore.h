@@ -114,8 +114,8 @@ public:
     // Moved items stay in the order they are given in. The index is one into the target folder as it was before the move.
     bool move_item(String const& id, Optional<String const&> target_folder_id, size_t index, Optional<size_t> maximum_serialized_bytes = {});
     bool move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index, Optional<size_t> maximum_serialized_bytes = {});
-    void remove_item(String const& id);
-    void remove_items(ReadonlySpan<String> ids);
+    bool remove_item(String const& id, Optional<size_t> maximum_serialized_bytes = {});
+    bool remove_items(ReadonlySpan<String> ids, Optional<size_t> maximum_serialized_bytes = {});
 
     void update_favicon(URL::URL const& page_url, String const& favicon_hash, Optional<URL::URL const&> icon_url, ReadonlySpan<URL::URL> redirect_sources);
     Optional<ByteBuffer> favicon_png(String const& favicon_hash) const;

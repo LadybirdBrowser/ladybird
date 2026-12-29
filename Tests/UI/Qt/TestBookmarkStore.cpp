@@ -325,6 +325,10 @@ TEST_CASE(removing_several_items_notifies_once)
     auto bookmarks = create_store_with_nested_folders(directory, *favicons);
     ChangeCounter changes { bookmarks };
 
+    EXPECT(!bookmarks.remove_item("b"_string, 0));
+    EXPECT_EQ(describe(bookmarks.root_items()), "a outer(b inner(d) c) e f"sv);
+    EXPECT_EQ(changes.count, 0u);
+
     bookmarks.remove_items(Array { "a"_string, "inner"_string, "d"_string, "f"_string });
     EXPECT_EQ(describe(bookmarks.root_items()), "outer(b c) e"sv);
     EXPECT_EQ(changes.count, 1u);
