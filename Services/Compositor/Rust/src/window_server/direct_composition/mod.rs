@@ -183,7 +183,7 @@ impl DirectCompositionWindowServer {
         };
         let mut device = None;
         let mut device_showing_composition_textures = None;
-        if device::make_d3d11_device_for_composition_textures(&gpu.adapter) {
+        if device::make_d3d11_device_for_composition_textures(&gpu.adapter).is_some() {
             // SAFETY: A device without a rendering device of its own is asked for.
             let created = unsafe { DCompositionCreateDevice3::<_, IDCompositionDesktopDevice>(None::<&IUnknown>) }
                 .and_then(|created| Ok((created.cast::<IDCompositionDevice4>()?, created)));
@@ -269,16 +269,16 @@ impl WindowServer for DirectCompositionWindowServer {
     }
 }
 
-/// Whether the window server can show the surfaces shared with it as they are, which are then textures shared between
-/// the Skia context on the adapter and the window server.
+/// The `ID3D11Device` to make the textures on that the window server shows as they are, which are then shared with the
+/// Skia context on the adapter, or null where it cannot show any. The device lives for as long as the thread does.
 ///
 /// # Safety
 ///
 /// `adapter` must be a live `IDXGIAdapter1`.
-pub unsafe fn can_show_surfaces_shared_with_it(adapter: *mut c_void) -> bool {
+pub unsafe fn d3d11_device(adapter: *mut c_void) -> *mut c_void {
     // SAFETY: The caller passes a live adapter.
     let Some(adapter) = (unsafe { IDXGIAdapter1::from_raw_borrowed(&adapter) }) else {
-        return false;
+        return std::ptr::null_mut();
     };
-    device::make_d3d11_device_for_composition_textures(adapter)
+    device::make_d3d11_device_for_composition_textures(adapter).map_or(std::ptr::null_mut(), |device| device.as_raw())
 }

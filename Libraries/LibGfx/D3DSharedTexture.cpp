@@ -9,18 +9,18 @@
 
 #ifdef USE_DIRECTX
 
+#    include <AK/ScopeGuard.h>
 #    include <AK/Windows.h>
+#    include <d3d11.h>
 #    include <d3d12.h>
-
-#    include <wrl/client.h>
+#    include <dxgi1_2.h>
 
 namespace Gfx {
 
 using Microsoft::WRL::ComPtr;
 
-D3DSharedTexture::D3DSharedTexture(ID3D12Resource* resource, Core::Handle shared_handle, IntSize size)
+D3DSharedTexture::D3DSharedTexture(ID3D12Resource* resource, IntSize size)
     : m_resource(resource)
-    , m_shared_handle(move(shared_handle))
     , m_size(size)
 {
 }
@@ -30,37 +30,45 @@ D3DSharedTexture::~D3DSharedTexture()
     m_resource->Release();
 }
 
-ErrorOr<NonnullRefPtr<D3DSharedTexture>> D3DSharedTexture::create(Direct3DContext& context, IntSize size)
+ErrorOr<ComPtr<ID3D11Texture2D>> D3DSharedTexture::create_d3d11_texture(ID3D11Device& device, IntSize size)
 {
     VERIFY(!size.is_empty());
 
-    D3D12_HEAP_PROPERTIES heap_properties {};
-    heap_properties.Type = D3D12_HEAP_TYPE_DEFAULT;
+    D3D11_TEXTURE2D_DESC description {};
+    description.Width = size.width();
+    description.Height = size.height();
+    description.MipLevels = 1;
+    description.ArraySize = 1;
+    description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    description.SampleDesc.Count = 1;
+    description.Usage = D3D11_USAGE_DEFAULT;
+    description.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    description.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
 
-    D3D12_RESOURCE_DESC resource_description {};
-    resource_description.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-    resource_description.Width = size.width();
-    resource_description.Height = size.height();
-    resource_description.DepthOrArraySize = 1;
-    resource_description.MipLevels = 1;
-    resource_description.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    resource_description.SampleDesc.Count = 1;
-    resource_description.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
-    // ALLOW_SIMULTANEOUS_ACCESS is required for the UI process to open this resource on a D3D11 device.
-    resource_description.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+    ComPtr<ID3D11Texture2D> texture;
+    if (auto result = device.CreateTexture2D(&description, nullptr, &texture); FAILED(result))
+        return Error::from_windows_error(result);
+    return texture;
+}
 
-    ComPtr<ID3D12Resource> resource;
-    auto hr = context.device()->CreateCommittedResource(&heap_properties, D3D12_HEAP_FLAG_SHARED, &resource_description,
-        D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&resource));
-    if (FAILED(hr))
-        return Error::from_windows_error(hr);
+ErrorOr<NonnullRefPtr<D3DSharedTexture>> D3DSharedTexture::open(Direct3DContext& context, ID3D11Texture2D& texture)
+{
+    ComPtr<IDXGIResource1> shareable_texture;
+    if (auto result = texture.QueryInterface(IID_PPV_ARGS(&shareable_texture)); FAILED(result))
+        return Error::from_windows_error(result);
 
     HANDLE shared_handle = nullptr;
-    hr = context.device()->CreateSharedHandle(resource.Get(), nullptr, GENERIC_ALL, nullptr, &shared_handle);
-    if (FAILED(hr))
-        return Error::from_windows_error(hr);
+    if (auto result = shareable_texture->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &shared_handle); FAILED(result))
+        return Error::from_windows_error(result);
+    ScopeGuard close_shared_handle = [&] { CloseHandle(shared_handle); };
 
-    return adopt_ref(*new D3DSharedTexture(resource.Detach(), Core::Handle::adopt(shared_handle), size));
+    ComPtr<ID3D12Resource> resource;
+    if (auto result = context.device()->OpenSharedHandle(shared_handle, IID_PPV_ARGS(&resource)); FAILED(result))
+        return Error::from_windows_error(result);
+
+    D3D11_TEXTURE2D_DESC description {};
+    texture.GetDesc(&description);
+    return adopt_ref(*new D3DSharedTexture(resource.Detach(), { static_cast<int>(description.Width), static_cast<int>(description.Height) }));
 }
 
 }

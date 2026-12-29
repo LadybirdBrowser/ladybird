@@ -667,22 +667,21 @@ bool OpenGLContext::allocate_d3d_color_buffer(ColorBuffer& color_buffer, Gfx::In
         return false;
     }
 
-    auto texture = Gfx::D3DSharedTexture::create(m_skia_backend_context->direct3d_context(), size);
+    // ANGLE draws into the texture from its own Direct3D 11 device, and Skia composites it from its Direct3D 12 device,
+    // which opens it. The EGL image keeps a reference to the texture of ANGLE's device.
+    auto d3d11_texture = Gfx::D3DSharedTexture::create_d3d11_texture(*d3d11_device.Get(), size);
+    if (d3d11_texture.is_error()) {
+        dbgln("Compositor: Failed to allocate a shared Direct3D texture for WebGL: {}", d3d11_texture.error());
+        return false;
+    }
+
+    auto texture = Gfx::D3DSharedTexture::open(m_skia_backend_context->direct3d_context(), *d3d11_texture.value().Get());
     if (texture.is_error()) {
-        dbgln("Compositor: Failed to allocate a shared Direct3D texture for WebGL: {}", texture.error());
+        dbgln("Compositor: Skia's device failed to open a shared Direct3D texture: {}", texture.error());
         return false;
     }
 
-    // Skia composites the texture from its Direct3D 12 device, and ANGLE draws into it from its own Direct3D 11
-    // device, which opens it through its shared handle. The EGL image keeps a reference to what ANGLE opened.
-    Microsoft::WRL::ComPtr<ID3D11Texture2D> d3d11_texture;
-    auto result = d3d11_device->OpenSharedResource1(texture.value()->shared_handle(), IID_PPV_ARGS(&d3d11_texture));
-    if (FAILED(result)) {
-        dbgln("Compositor: ANGLE failed to open a shared Direct3D texture: {}", Error::from_windows_error(result));
-        return false;
-    }
-
-    color_buffer.egl_image = eglCreateImage(m_impl->display, EGL_NO_CONTEXT, EGL_D3D11_TEXTURE_ANGLE, static_cast<EGLClientBuffer>(d3d11_texture.Get()), nullptr);
+    color_buffer.egl_image = eglCreateImage(m_impl->display, EGL_NO_CONTEXT, EGL_D3D11_TEXTURE_ANGLE, static_cast<EGLClientBuffer>(d3d11_texture.value().Get()), nullptr);
     if (color_buffer.egl_image == EGL_NO_IMAGE) {
         dbgln("Compositor: eglCreateImage for a shared Direct3D texture failed: {:#x}", eglGetError());
         return false;
