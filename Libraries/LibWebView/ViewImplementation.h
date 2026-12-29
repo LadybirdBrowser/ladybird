@@ -732,6 +732,7 @@ public:
     DiscardBlockers discard_blockers_of_activity(MonotonicTime now) const;
     // Whether the tab was asked to close since it was last shown.
     bool was_asked_to_close() const { return m_was_asked_to_close; }
+    void end_extension_discard();
 
     bool tab_indicator_visible(TabIndicator indicator) const { return m_tab_indicators.is_visible(indicator); }
     Vector<TabIndicator> visible_tab_indicators() const { return m_tab_indicators.visible_indicators(); }
@@ -1047,6 +1048,7 @@ protected:
     bool shows_background_activity() const;
     void save_history_for_discard();
     void did_save_history_for_discard();
+    void run_after_queued_history_steps_of_discard(Function<void()>);
     void finish_discard_request();
     void end_discard_request();
     Optional<u64> commit_discard();

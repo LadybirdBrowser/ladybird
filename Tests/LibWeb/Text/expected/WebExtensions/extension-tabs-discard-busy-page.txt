@@ -1,0 +1,6 @@
+discarded: true,true,true
+after reload: 2,true
+discarded while going back: false
+after going back: null
+followed a link: ?next
+closed: true
