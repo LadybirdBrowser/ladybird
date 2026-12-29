@@ -6218,9 +6218,9 @@ pub enum MediaObject {
     AttachedMediaSource,
 }
 
-/// The live cell of the object `object` of `this`, a media element, if it has one.
+/// The object `object` of `this`, a media element, if it has one.
 #[inline(always)]
-pub fn media_object(cx: impl OnMainThread, this: &NodeCell, object: MediaObject) -> Option<NonNull<c_void>> {
+pub fn media_object(cx: impl OnMainThread, this: &NodeCell, object: MediaObject) -> Option<InterfaceObjectRef> {
     let core = media_core_of(cx, this);
     match object {
         MediaObject::Error => core.error.get(),
@@ -6231,22 +6231,22 @@ pub fn media_object(cx: impl OnMainThread, this: &NodeCell, object: MediaObject)
     }
 }
 
-/// The live cell of the video track that the playback of `this`, a media element, shows, if any.
-pub fn media_selected_video_track(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c_void>> {
+/// The video track that the playback of `this`, a media element, shows, if any.
+pub fn media_selected_video_track(cx: impl OnMainThread, this: &NodeCell) -> Option<InterfaceObjectRef> {
     media_core_of(cx, this).state.get()?.selected_video_track.get()
 }
 
 pub fn set_media_selected_video_track(cx: impl OnMainThread, this: &NodeCell, video_track: Option<InterfaceObjectRef>) {
     let selected_video_track = &media_core_of(cx, this).state.ensure().selected_video_track;
     match video_track {
-        Some(video_track) => selected_video_track.set(video_track.cell()),
+        Some(video_track) => selected_video_track.set(video_track),
         None => selected_video_track.clear(),
     }
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
 #[inline(always)]
-pub fn media_src_object(cx: impl OnMainThread, this: &NodeCell) -> Option<(MediaProviderKind, NonNull<c_void>)> {
+pub fn media_src_object(cx: impl OnMainThread, this: &NodeCell) -> Option<(MediaProviderKind, InterfaceObjectRef)> {
     // The srcObject IDL attribute, on getting, must return the element's assigned media provider object, if any, or
     // null otherwise.
     let core = media_core_of(cx, this);

@@ -41,7 +41,7 @@ use super::range::{
     range_boundary_points, range_text, set_the_start_or_end,
 };
 use super::strings::{units_equal, units_slice};
-use super::trace::{InterfaceObjectRef, WrappableMember};
+use super::trace::{InterfaceObjectMember, InterfaceObjectRef};
 use super::tree_version::{character_data_version, dom_tree_version};
 use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_node_box};
 use crate::painting::paint_changes::{
@@ -128,7 +128,7 @@ struct CustomHighlightVersions {
 pub(crate) struct DocumentHighlights {
     /// The document's HighlightRegistry, which the Rust bindings make once script asks for it.
     /// https://drafts.csswg.org/css-highlight-api-1/#highlight-registry
-    registry: WrappableMember,
+    registry: InterfaceObjectMember,
     find_in_page: RefCell<FindInPage>,
     /// The versions of the document's tree and of its character data that the highlighted matches were last held against
     /// their texts at.
@@ -140,13 +140,6 @@ pub(crate) struct DocumentHighlights {
     selection_user_select_generation: Cell<u64>,
     /// The version of the character data of the document that the elements custom highlights affect were found at.
     pub(super) custom_highlight_observers_character_data_version: Cell<u64>,
-}
-
-impl DocumentHighlights {
-    fn registry(&self) -> Option<InterfaceObjectRef> {
-        // SAFETY: The document traces the field, which only set_highlight_registry() sets.
-        unsafe { self.registry.interface_object() }
-    }
 }
 
 /// The field of a document's core that owns its DocumentHighlights, allocated the first time it is needed.
@@ -278,14 +271,14 @@ pub(crate) fn spelling_markers_changed(main_thread: &mut MainThread<'_>, documen
 /// The HighlightRegistry of the document `document`, or none where script did not ask for it yet.
 pub fn highlight_registry(cx: impl OnMainThread, document: &NodeCell) -> Option<InterfaceObjectRef> {
     let (_, document) = super::bindings::main_thread_and_node(cx, document);
-    highlights_of(&document)?.registry()
+    highlights_of(&document)?.registry.get()
 }
 
 /// Makes `registry`, a HighlightRegistry, that of the document `document`, which keeps it alive.
 pub fn set_highlight_registry(cx: impl OnMainThread, document: &NodeCell, registry: InterfaceObjectRef) {
     let (_, document) = super::bindings::main_thread_and_node(cx, document);
     let highlights = document.document_core().highlights().ensure();
-    highlights.registry.set(registry.cell());
+    highlights.registry.set(registry);
 }
 
 /// Handles a change to the custom highlights registered for `document`, which now are some where `has_highlights`
@@ -332,7 +325,7 @@ pub(super) fn highlighted_range_changed(
     if !has_flag(document, DOCUMENT_HIGHLIGHT_HAS_CUSTOM_RANGES) {
         return;
     }
-    let Some(registry) = highlights_of(&document).and_then(DocumentHighlights::registry) else {
+    let Some(registry) = highlights_of(&document).and_then(|highlights| highlights.registry.get()) else {
         return;
     };
     if (registry_ops().contains_range)(registry, range) {
@@ -343,7 +336,7 @@ pub(super) fn highlighted_range_changed(
 /// Calls `callback` with each custom highlight registered for `document`, from the bottom of the stacking order to the
 /// top. The callback must not change the highlights or their ranges.
 pub(super) fn for_each_custom_highlight(document: NodeRef, mut callback: impl FnMut(CustomHighlight<'_>)) {
-    let Some(registry) = highlights_of(&document).and_then(DocumentHighlights::registry) else {
+    let Some(registry) = highlights_of(&document).and_then(|highlights| highlights.registry.get()) else {
         return;
     };
     (registry_ops().for_each_highlight_in_stacking_order)(registry, &mut callback);

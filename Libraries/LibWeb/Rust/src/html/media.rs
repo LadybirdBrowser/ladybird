@@ -56,9 +56,8 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
-use crate::dom::trace::InterfaceObjectRef;
-use crate::dom::trace::WrappableMember;
 use crate::dom::trace::fields_without_cells;
+use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef, WrappableMember};
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::TaskSource;
 use crate::html::event_loop::task::queue_a_media_element_task;
@@ -89,12 +88,12 @@ use crate::stage::OnMainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 // NB: C++ sees these as GC::Members of the object they hold, see build.rs.
-type MediaErrorMember = WrappableMember;
-type AudioTrackListMember = WrappableMember;
-type VideoTrackListMember = WrappableMember;
-type TextTrackListMember = WrappableMember;
-type MediaProviderMember = WrappableMember;
-type MediaSourceMember = WrappableMember;
+type MediaErrorMember = InterfaceObjectMember;
+type AudioTrackListMember = InterfaceObjectMember;
+type VideoTrackListMember = InterfaceObjectMember;
+type TextTrackListMember = InterfaceObjectMember;
+type MediaProviderMember = InterfaceObjectMember;
+type MediaSourceMember = InterfaceObjectMember;
 type DocumentObserverMember = WrappableMember;
 
 fields_without_cells!(PlaybackManagerField, MediaProviderKind, MediaPresentationField);
@@ -201,12 +200,12 @@ impl RustPayload for MediaCore {
             network_state: Cell::new(NETWORK_EMPTY),
             ready_state: Cell::new(HAVE_NOTHING),
             error_code: Cell::new(MEDIA_ERROR_NONE),
-            error: WrappableMember::null(),
-            audio_tracks: WrappableMember::null(),
-            video_tracks: WrappableMember::null(),
-            text_tracks: WrappableMember::null(),
-            assigned_media_provider_object: WrappableMember::null(),
-            attached_media_source: WrappableMember::null(),
+            error: InterfaceObjectMember::null(),
+            audio_tracks: InterfaceObjectMember::null(),
+            video_tracks: InterfaceObjectMember::null(),
+            text_tracks: InterfaceObjectMember::null(),
+            assigned_media_provider_object: InterfaceObjectMember::null(),
+            attached_media_source: InterfaceObjectMember::null(),
             assigned_media_provider_object_kind: Cell::new(MediaProviderKind::None),
             state: MediaElementStateField(Cell::new(core::ptr::null_mut())),
             document_observer: WrappableMember::null(),
@@ -255,7 +254,7 @@ pub(crate) struct MediaElementState {
     pub(super) current_fetch_generation: Cell<u32>,
     /// The steps that a failure of the resource fetch algorithm returns to, until one has.
     pub(super) failure_steps: Cell<Option<FailureSteps>>,
-    pub(crate) selected_video_track: WrappableMember,
+    pub(crate) selected_video_track: InterfaceObjectMember,
     pub(super) media_stream_playback: RefCell<Option<Rc<dyn MediaStreamPlayback>>>,
 }
 
@@ -2308,9 +2307,7 @@ fn select_resource_in_stable_state(main_thread: &mut MainThread<'_>, element: No
                     let core = media_core(&element);
                     core.state.ensure().failure_steps.set(Some(FailureSteps::MediaProvider));
                     let kind = core.assigned_media_provider_object_kind.get();
-                    // SAFETY: The element keeps the object, which is of an interface that the Rust bindings implement.
-                    let object = unsafe { core.assigned_media_provider_object.interface_object() };
-                    let Some(object) = object else {
+                    let Some(object) = core.assigned_media_provider_object.get() else {
                         return;
                     };
                     load_local_resource(main_thread, element, kind, object);
@@ -2454,8 +2451,7 @@ pub(super) fn end_source_selection(element: NodeRef) {
 /// https://w3c.github.io/media-source/#mediasource-detach
 pub(super) fn detach_attached_media_source(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let core = media_core(&element);
-    // SAFETY: The element keeps the MediaSource, which the Rust bindings implement.
-    let Some(media_source) = (unsafe { core.attached_media_source.interface_object() }) else {
+    let Some(media_source) = core.attached_media_source.get() else {
         return;
     };
     (ops().media_source_detach_from_media_element)(media_source);
@@ -3134,7 +3130,7 @@ pub(crate) fn set_src_object(
     // On setting, it must set the element's assigned media provider object to the new value,
     let core = media_core(&element);
     match object {
-        Some(object) => core.assigned_media_provider_object.set(object.cell()),
+        Some(object) => core.assigned_media_provider_object.set(object),
         None => core.assigned_media_provider_object.clear(),
     }
     core.assigned_media_provider_object_kind.set(kind);

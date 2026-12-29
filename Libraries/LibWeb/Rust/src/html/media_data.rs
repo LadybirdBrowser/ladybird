@@ -833,7 +833,7 @@ pub(crate) fn load_local_resource(
                 //        3. Set [[port to main]] null.
 
                 (ops().media_source_set_assigned_to_media_element)(media_provider, element.cell());
-                media_core(&element).attached_media_source.set(media_provider.cell());
+                media_core(&element).attached_media_source.set(media_provider);
                 step(main_thread, element, MediaStep::UpdatePendingActivity);
                 set_up_playback_manager_for_local(main_thread, element);
 

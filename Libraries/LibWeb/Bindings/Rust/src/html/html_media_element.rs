@@ -33,9 +33,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{
-    Ref, cell_from_abi, cell_into_abi, interface_cell, interface_object_ref, realm_of_node_document,
-};
+use crate::bindings::interface::{Ref, cell_into_abi, interface_cell, interface_object_ref, realm_of_node_document};
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -453,13 +451,11 @@ fn playback_manager(this: &DomNode) -> Option<Rc<RemotePlaybackManager>> {
 }
 
 fn audio_track_list(this: &DomNode) -> Ref<AudioTrackList> {
-    // SAFETY: LibWeb returns the live cell of the AudioTrackList of the element, which the element keeps alive.
-    unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Audio)) }
+    interface_cell(&media_element_track_list(this.as_ptr(), TrackListKind::Audio)).object()
 }
 
 fn video_track_list(this: &DomNode) -> Ref<VideoTrackList> {
-    // SAFETY: LibWeb returns the live cell of the VideoTrackList of the element, which the element keeps alive.
-    unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Video)) }
+    interface_cell(&media_element_track_list(this.as_ptr(), TrackListKind::Video)).object()
 }
 
 pub(super) fn has_video_track(element: &NodeCell) -> bool {
@@ -520,8 +516,7 @@ pub(crate) fn remove_video_track(vm: &Vm, this: &DomNode, video_track: Ref<Video
 
 fn selected_video_track(this: &DomNode) -> Option<Ref<VideoTrack>> {
     let video_track = dom_bindings::media_selected_video_track(this.on_main_thread(), this.cell())?;
-    // SAFETY: The object is the live cell of a VideoTrack.
-    Some(unsafe { cell_from_abi(video_track.as_ptr()) })
+    Some(interface_cell(&video_track).object())
 }
 
 pub(crate) fn select_video_track(this: &DomNode, video_track: Option<Ref<VideoTrack>>) {
@@ -608,9 +603,11 @@ fn remove_all_audio_and_video_tracks(element: &NodeCell) {
 }
 
 fn text_track_list(element: &NodeCell) -> Ref<TextTrackList> {
-    let text_tracks = media_element_track_list(DomNode::from(element).as_ptr(), TrackListKind::Text);
-    // SAFETY: LibWeb returns the live cell of the TextTrackList of the element, which the element keeps alive.
-    unsafe { cell_from_abi(text_tracks) }
+    interface_cell(&media_element_track_list(
+        DomNode::from(element).as_ptr(),
+        TrackListKind::Text,
+    ))
+    .object()
 }
 
 fn dispatch_track_event(vm: &Vm, list: &CppEventTarget, name: &'static str, track: VideoTrackOrAudioTrackOrTextTrack) {
@@ -886,8 +883,7 @@ fn media_result(exception: MediaException) -> WebIdlResult<()> {
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
 pub(crate) fn error(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Ref<MediaError>>> {
     let error = dom_bindings::media_object(this.on_main_thread(), this.cell(), MediaObject::Error);
-    // SAFETY: The object is the live cell of a MediaError.
-    Ok(error.map(|error| unsafe { cell_from_abi(error.as_ptr()) }))
+    Ok(error.map(|error| interface_cell(&error).object()))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-srcobject
@@ -897,14 +893,14 @@ pub(crate) fn src_object(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlRe
     let Some((kind, provider)) = dom_bindings::media_src_object(this.on_main_thread(), this.cell()) else {
         return Ok(None);
     };
-    let provider = provider.as_ptr();
-    // SAFETY: The provider is the live cell of an object of its kind.
+    let cell = provider.cell().as_ptr();
+    // SAFETY: The provider is a live object of its kind.
     Ok(unsafe {
         match kind {
             MediaProviderKind::None => None,
-            MediaProviderKind::MediaStream => Some(MediaProvider::MediaStream(cell_from_abi(provider))),
-            MediaProviderKind::MediaSource => Some(MediaProvider::MediaSource(AnyMediaSource::from_abi(provider))),
-            MediaProviderKind::Blob => Some(MediaProvider::Blob(AnyBlob::from_abi(provider))),
+            MediaProviderKind::MediaStream => Some(MediaProvider::MediaStream(interface_cell(&provider).object())),
+            MediaProviderKind::MediaSource => Some(MediaProvider::MediaSource(AnyMediaSource::from_abi(cell))),
+            MediaProviderKind::Blob => Some(MediaProvider::Blob(AnyBlob::from_abi(cell))),
         }
     })
 }
@@ -1088,8 +1084,7 @@ fn play_with_promise(vm: &Vm, this: &NodeCell, promise: StoredPromise) {
     // 2. If the media element's error attribute is not null and its code is MEDIA_ERR_SRC_NOT_SUPPORTED, then return a
     //    promise rejected with a "NotSupportedError" DOMException.
     if let Some(error) = dom_bindings::media_object(on_main_thread, this, MediaObject::Error) {
-        // SAFETY: The object is the live cell of a MediaError.
-        let error: Ref<MediaError> = unsafe { cell_from_abi(error.as_ptr()) };
+        let error = interface_cell(&error).object::<MediaError>();
         if error.code == u16::from(MEDIA_ERR_SRC_NOT_SUPPORTED) {
             promise.reject_with_exception(vm, Exception::Dom("NotSupportedError", error.message.clone()));
             return;
@@ -1151,8 +1146,7 @@ pub(crate) fn video_tracks(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdl
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
 pub(crate) fn text_tracks(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<TextTrackList>> {
-    // SAFETY: LibWeb returns the live cell of the TextTrackList of the element, which the element keeps alive.
-    Ok(unsafe { cell_from_abi(media_element_track_list(this.as_ptr(), TrackListKind::Text)) })
+    Ok(text_track_list(this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-addtexttrack

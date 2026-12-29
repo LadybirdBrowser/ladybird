@@ -41,7 +41,7 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, interface_cell};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, interface_cell};
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -170,8 +170,8 @@ pub(crate) fn attached_media_source(media_element: *mut c_void) -> Option<AnyMed
             MediaObject::AttachedMediaSource,
         )
     };
-    // SAFETY: The object is the live cell of a MediaSource.
-    media_source.map(|media_source| unsafe { AnyMediaSource::from_abi(media_source.as_ptr()) })
+    // SAFETY: The object is a live MediaSource.
+    media_source.map(|media_source| unsafe { AnyMediaSource::from_abi(media_source.cell().as_ptr()) })
 }
 
 pub(crate) fn codecs_parameter_of(mime_type: &MimeType) -> Option<&str> {
@@ -285,7 +285,7 @@ fn set_live_seekable_range_of_media_element(media_element: *mut c_void, range: O
 }
 
 /// The list of tracks of the kind of the media element.
-pub(crate) fn media_element_track_list(media_element: *mut c_void, kind: TrackListKind) -> *mut c_void {
+pub(crate) fn media_element_track_list(media_element: *mut c_void, kind: TrackListKind) -> InterfaceObjectRef {
     let list = match kind {
         TrackListKind::Audio => MediaObject::AudioTracks,
         TrackListKind::Video => MediaObject::VideoTracks,
@@ -294,7 +294,6 @@ pub(crate) fn media_element_track_list(media_element: *mut c_void, kind: TrackLi
     // SAFETY: The media element is live, and the bindings run on the main thread.
     unsafe { media_object(OnMainThreadByContract::new(), &*media_element.cast::<NodeCell>(), list) }
         .expect("a media element has its lists of tracks once it is created")
-        .as_ptr()
 }
 
 // https://w3c.github.io/media-source/#dom-mediasource
@@ -715,20 +714,11 @@ impl MediaSource {
             return;
         }
         let list = media_element_track_list(media_element, kind);
-        // SAFETY: The cell is the live cell of a list of the kind.
+        let list = interface_cell(&list);
         let list_event_target = match kind {
-            TrackListKind::Audio => unsafe { InterfaceCell::from_raw(list) }
-                .implementation::<AudioTrackList>()
-                .event_target()
-                .as_ptr(),
-            TrackListKind::Video => unsafe { InterfaceCell::from_raw(list) }
-                .implementation::<VideoTrackList>()
-                .event_target()
-                .as_ptr(),
-            TrackListKind::Text => unsafe { InterfaceCell::from_raw(list) }
-                .implementation::<TextTrackList>()
-                .event_target()
-                .as_ptr(),
+            TrackListKind::Audio => list.implementation::<AudioTrackList>().event_target().as_ptr(),
+            TrackListKind::Video => list.implementation::<VideoTrackList>().event_target().as_ptr(),
+            TrackListKind::Text => list.implementation::<TextTrackList>().event_target().as_ptr(),
         };
         // SAFETY: The media element and the list are live.
         unsafe { web_html_media_element_queue_track_list_change_event(media_element, list_event_target) };
@@ -873,10 +863,8 @@ impl MediaSource {
         // NB: The media element from step 3.2 is reused.
         //        3. Let HTMLMediaElement textTracks list equal the TextTrackList object returned by the textTracks
         //           attribute on media element.
-        // SAFETY: The media element returns the live cell of its list of text tracks.
         let media_element_text_tracks =
-            unsafe { InterfaceCell::from_raw(media_element_track_list(media_element, TrackListKind::Text)) }
-                .object::<TextTrackList>();
+            interface_cell(&media_element_track_list(media_element, TrackListKind::Text)).object::<TextTrackList>();
 
         //        4. For each text track in the SourceBuffer textTracks list, run the following steps:
         while let Some(text_track) = source_buffer_text_tracks.first_track() {

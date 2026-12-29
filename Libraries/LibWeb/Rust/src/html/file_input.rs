@@ -59,8 +59,7 @@ pub fn register_file_list_ops(ops: FileListOps) {
 
 /// The FileList of the selected files of `input`, if it has one.
 fn selected_file_list(input: NodeRef) -> Option<InterfaceObjectRef> {
-    // SAFETY: The input traces the extras, and only the functions here set the field, to a FileList.
-    unsafe { input_extras(input)?.selected_files.interface_object() }
+    input_extras(input)?.selected_files.get()
 }
 
 /// The Files in `list`, a FileList, which keeps them alive.
@@ -88,7 +87,7 @@ pub(crate) fn empty_selected_files(input: NodeRef) {
     if let Some(extras) = input_extras(input)
         && extras.selected_files.get().is_some()
     {
-        extras.selected_files.set((ops().create)().cell());
+        extras.selected_files.set((ops().create)());
     }
 }
 
@@ -110,7 +109,7 @@ pub(crate) fn files(main_thread: &mut MainThread<'_>, input: NodeRef) -> Option<
 
     Some(selected_file_list(input).unwrap_or_else(|| {
         let list = (ops().create)();
-        ensure_input_extras(main_thread, input).selected_files.set(list.cell());
+        ensure_input_extras(main_thread, input).selected_files.set(list);
         list
     }))
 }
@@ -126,7 +125,7 @@ pub(crate) fn set_files(main_thread: &mut MainThread<'_>, input: NodeRef, files:
     };
 
     // 2. Replace the element's selected files with the given value.
-    ensure_input_extras(main_thread, input).selected_files.set(files.cell());
+    ensure_input_extras(main_thread, input).selected_files.set(files);
     update_file_input_shadow_tree(main_thread, input);
 }
 
@@ -175,7 +174,7 @@ fn update_the_file_selection(
                 (ops().add_file)(list, file);
             }
         }
-        _ => ensure_input_extras(main_thread, input).selected_files.set(files.cell()),
+        _ => ensure_input_extras(main_thread, input).selected_files.set(files),
     }
 
     update_file_input_shadow_tree(main_thread, input);

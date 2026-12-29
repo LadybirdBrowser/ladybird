@@ -18,8 +18,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
-use crate::dom::trace::InterfaceObjectRef;
-use crate::dom::trace::WrappableMember;
+use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef};
 use crate::stage::OnMainThread;
 
 #[derive(Clone, Default)]
@@ -38,31 +37,24 @@ enum FormValueMember {
     #[default]
     Null,
     String(Utf16String),
-    File(WrappableMember),
-    Entries(WrappableMember),
+    File(InterfaceObjectMember),
+    Entries(InterfaceObjectMember),
 }
 
 impl From<FormValue> for FormValueMember {
     fn from(value: FormValue) -> Self {
-        let member = |object: InterfaceObjectRef| {
-            let member = WrappableMember::null();
-            member.set(object.cell());
-            member
-        };
         match value {
             FormValue::Null => Self::Null,
             FormValue::String(string) => Self::String(string),
-            FormValue::File(file) => Self::File(member(file)),
-            FormValue::Entries(form_data) => Self::Entries(member(form_data)),
+            FormValue::File(file) => Self::File(file.into()),
+            FormValue::Entries(form_data) => Self::Entries(form_data.into()),
         }
     }
 }
 
 impl FormValueMember {
     fn get(&self) -> FormValue {
-        // SAFETY: The element traces the member, which From<FormValue> alone sets.
-        let object =
-            |member: &WrappableMember| unsafe { member.interface_object() }.expect("a form value holds its object");
+        let object = |member: &InterfaceObjectMember| member.get().expect("a form value holds its object");
         match self {
             Self::Null => FormValue::Null,
             Self::String(string) => FormValue::String(string.clone()),
