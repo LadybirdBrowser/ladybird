@@ -47,6 +47,7 @@ use core::fmt;
 use crate::CompileFailure;
 use crate::bytecode::FrameLayout;
 use crate::ir::Graph;
+use crate::ir::Op;
 use dominators::Dominators;
 
 /// One transformation of the graph.
@@ -302,11 +303,21 @@ fn run_passes(
     check(graph, layout, verify, work, "instruction fusion");
     // NB: Only the final block order puts the cold code last; passes see
     //     every block after its predecessors (except over back edges).
-    //     On-stack replacement entries run once per entry, so they are cold
-    //     code too, which keeps the blocks they lead to from starting with
-    //     their register state.
+    //     An on-stack replacement entry should not set the register state of
+    //     a merge with a hot path. But if it is the only way into a loop,
+    //     let the header inherit its registers, including loop invariants.
     for index in 0..graph.osr_entries.len() {
         let (_, block) = graph.osr_entries[index];
+        if let Op::Jump { target } = graph.control(block).op
+            && graph.block(target).is_loop_header
+            && graph
+                .block(target)
+                .predecessors
+                .iter()
+                .all(|&pred| pred == block || pred >= target)
+        {
+            continue;
+        }
         graph.blocks[block.index()].is_cold = true;
     }
     work.scope(|work| edit::move_cold_blocks_last(graph, work));
