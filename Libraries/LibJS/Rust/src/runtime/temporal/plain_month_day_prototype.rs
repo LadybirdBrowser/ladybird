@@ -28,8 +28,8 @@ use crate::runtime::temporal::abstract_operations::{
     is_partial_temporal_object, iso_date_to_fields,
 };
 use crate::runtime::temporal::calendar::{
-    CalendarField, CalendarFieldListOrPartial, calendar_date_from_fields, calendar_equals, calendar_iso_to_date,
-    calendar_merge_fields, calendar_month_day_from_fields, prepare_calendar_fields,
+    CalendarField, CalendarFieldListOrPartial, DATE_FIELDS, calendar_date_from_fields, calendar_equals,
+    calendar_iso_to_date, calendar_merge_fields, calendar_month_day_from_fields, prepare_calendar_fields,
 };
 use crate::runtime::temporal::plain_date::{compare_iso_date, create_temporal_date};
 use crate::runtime::temporal::plain_month_day::{
@@ -159,12 +159,7 @@ impl PlainMonthDayPrototype {
             vm,
             calendar,
             &temporal_month_day_like.as_object(),
-            &[
-                CalendarField::Year,
-                CalendarField::Month,
-                CalendarField::MonthCode,
-                CalendarField::Day,
-            ],
+            &DATE_FIELDS,
             &[],
             CalendarFieldListOrPartial::Partial,
         )?;

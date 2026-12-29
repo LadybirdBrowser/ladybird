@@ -29,7 +29,7 @@ use crate::runtime::temporal::abstract_operations::{
     parse_iso_date_time,
 };
 use crate::runtime::temporal::calendar::{
-    CalendarDate, CalendarField, CalendarFieldListOrPartial, ISO8601_CALENDAR, calendar_date_add,
+    CalendarDate, CalendarFieldListOrPartial, DATE_FIELDS, ISO8601_CALENDAR, calendar_date_add,
     calendar_date_from_fields, calendar_date_until, calendar_equals, calendar_iso_to_date, canonicalize_calendar,
     format_calendar_annotation, get_temporal_calendar_identifier_with_iso_default, iso_days_in_month,
     iso8601_calendar_view, prepare_calendar_fields,
@@ -199,12 +199,7 @@ pub fn to_temporal_date(vm: &Vm, item: Value, options: Value) -> ThrowCompletion
             vm,
             Utf16View::of_string(&calendar),
             &object,
-            &[
-                CalendarField::Year,
-                CalendarField::Month,
-                CalendarField::MonthCode,
-                CalendarField::Day,
-            ],
+            &DATE_FIELDS,
             &[],
             CalendarFieldListOrPartial::List(&[]),
         )?;

@@ -26,7 +26,7 @@ use crate::runtime::temporal::abstract_operations::{
     DateType, Overflow, ShowCalendar, ascii_view, get_temporal_overflow_option, iso_date_to_fields, parse_iso_date_time,
 };
 use crate::runtime::temporal::calendar::{
-    CalendarField, CalendarFieldListOrPartial, ISO8601_CALENDAR, calendar_month_day_from_fields, canonicalize_calendar,
+    CalendarFieldListOrPartial, DATE_FIELDS, ISO8601_CALENDAR, calendar_month_day_from_fields, canonicalize_calendar,
     format_calendar_annotation, get_temporal_calendar_identifier_with_iso_default, prepare_calendar_fields,
 };
 use crate::runtime::temporal::iso_records::ISODate;
@@ -106,12 +106,7 @@ pub fn to_temporal_month_day(vm: &Vm, item: Value, options: Value) -> ThrowCompl
             vm,
             Utf16View::of_string(&calendar),
             &object,
-            &[
-                CalendarField::Year,
-                CalendarField::Month,
-                CalendarField::MonthCode,
-                CalendarField::Day,
-            ],
+            &DATE_FIELDS,
             &[],
             CalendarFieldListOrPartial::List(&[]),
         )?;

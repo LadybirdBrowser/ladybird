@@ -36,7 +36,7 @@ use crate::runtime::temporal::abstract_operations::{
     validate_temporal_rounding_increment, validate_temporal_unit_value,
 };
 use crate::runtime::temporal::calendar::{
-    CalendarDate, CalendarField, CalendarFieldListOrPartial, calendar_equals, calendar_iso_to_date,
+    CalendarDate, CalendarFieldListOrPartial, DATE_FIELDS, TIME_FIELDS, calendar_equals, calendar_iso_to_date,
     calendar_merge_fields, prepare_calendar_fields, to_temporal_calendar_identifier,
 };
 use crate::runtime::temporal::plain_date::create_temporal_date;
@@ -506,26 +506,12 @@ impl PlainDateTimePrototype {
         fields.nanosecond = Some(f64::from(iso_date_time.time.nanosecond));
 
         // 12. Let partialDateTime be ? PrepareCalendarFields(calendar, temporalDateTimeLike, « YEAR, MONTH, MONTH-CODE, DAY », « HOUR, MINUTE, SECOND, MILLISECOND, MICROSECOND, NANOSECOND », PARTIAL).
-        const CALENDAR_FIELD_NAMES: [CalendarField; 4] = [
-            CalendarField::Year,
-            CalendarField::Month,
-            CalendarField::MonthCode,
-            CalendarField::Day,
-        ];
-        const NON_CALENDAR_FIELD_NAMES: [CalendarField; 6] = [
-            CalendarField::Hour,
-            CalendarField::Minute,
-            CalendarField::Second,
-            CalendarField::Millisecond,
-            CalendarField::Microsecond,
-            CalendarField::Nanosecond,
-        ];
         let partial_date_time = prepare_calendar_fields(
             vm,
             Utf16View::of_string(&calendar),
             &temporal_date_time_like.as_object(),
-            &CALENDAR_FIELD_NAMES,
-            &NON_CALENDAR_FIELD_NAMES,
+            &DATE_FIELDS,
+            &TIME_FIELDS,
             CalendarFieldListOrPartial::Partial,
         )?;
 
