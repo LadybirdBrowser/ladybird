@@ -13,7 +13,7 @@ use std::sync::LazyLock;
 
 use ak::Utf16String;
 use libcrypto_rust::OkpCurve;
-use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, PrimitiveString, PropertyKey, Realm, Trace, Value, Vm};
+use libjs_rust::api::{ErrorKind, ErrorType, Gc, Object, PropertyKey, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::BufferSource;
 #[cfg(web_idl_bindings)]
@@ -2718,7 +2718,7 @@ fn create_algorithm_dictionary(vm: &Vm, realm: Gc<Realm>, name: &Utf16String) ->
     dictionary.create_data_property(
         vm,
         const { &PropertyKey::from_constant_string("name") },
-        Value::from_string(PrimitiveString::create(vm, name.clone())),
+        Value::from_utf16_string(vm, name.clone()),
         None,
         None,
     )?;
