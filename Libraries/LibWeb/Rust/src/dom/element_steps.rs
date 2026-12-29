@@ -710,7 +710,8 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::HTMLVideoElement,
-        ElementSteps::box_kind(ElementBoxKind::Video)
+        html::VIDEO
+            .with_box_kind(BoxKindStep::Is(ElementBoxKind::Video))
             .with_payload(&html_video_element::PAYLOAD)
             .with_creation_steps(media::creation_steps)
             .with_finalizer(html_video_element::finalize)
@@ -1631,17 +1632,17 @@ pub(crate) fn has_presentational_hint_attribute(main_thread: &MainThread<'_>, el
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_append_presentational_hints(element: EntryNode<'_>, hints: *mut c_void) {
     let (mut main_thread, element) = element.enter();
-    let Some(presentational_hints) = element_steps(element.class_id()).presentational_hints else {
-        return;
-    };
     let mut collected = PresentationalHints::default();
-    presentational_hints(
-        element
-            .read(&main_thread)
-            .as_element()
-            .expect("only an element has presentational hints"),
-        &mut collected,
-    );
+    if let Some(presentational_hints) = element_steps(element.class_id()).presentational_hints {
+        presentational_hints(
+            element
+                .read(&main_thread)
+                .as_element()
+                .expect("only an element has presentational hints"),
+            &mut collected,
+        );
+    }
+    html::append_dimension_attribute_hints(&main_thread, element, &mut collected);
     if collected.0.is_empty() {
         return;
     }

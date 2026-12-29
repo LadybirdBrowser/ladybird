@@ -9,10 +9,12 @@
 
 use ak::Utf16StringUnits;
 
+use super::html_image_element::dimension_attribute_source;
 use super::microsyntaxes::Dimension;
 use super::microsyntaxes::code_units;
 use super::microsyntaxes::integer_digits_value;
 use super::microsyntaxes::is_ascii_digit;
+use super::microsyntaxes::parse_dimension;
 use super::microsyntaxes::parse_dimension_value;
 use super::microsyntaxes::parse_integer;
 use super::microsyntaxes::parse_integer_units;
@@ -48,8 +50,10 @@ use crate::dom::element::Element;
 use crate::dom::element_steps::ElementSteps;
 use crate::dom::element_steps::PresentationalHints;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
+use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 /// The attributes of `element`, each as the raw word of its interned qualified name and its value.
@@ -1245,6 +1249,72 @@ fn embedded_content_hints(element: Element<'_>, hints: &mut PresentationalHints,
     }
 }
 
+fn is_dimension_attribute(name: usize) -> bool {
+    matches!(name, ak::fly_string_raw!("width") | ak::fly_string_raw!("height"))
+}
+
+/// Appends the hints of the width and height attributes of `element`, if it is one that supports dimension attributes.
+// https://html.spec.whatwg.org/multipage/embedded-content-other.html#dimension-attributes
+pub(crate) fn append_dimension_attribute_hints(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    hints: &mut PresentationalHints,
+) {
+    let class = element.class_id();
+    let supports_dimension_attributes = match class {
+        // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attributes
+        // https://html.spec.whatwg.org/multipage/media.html#the-video-element:dimension-attributes
+        NodeClassId::HTMLImageElement | NodeClassId::HTMLVideoElement | NodeClassId::HTMLIFrameElement => true,
+        // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):dimension-attributes
+        NodeClassId::HTMLInputElement => element.read(main_thread).as_element().is_some_and(is_image_button),
+        _ => false,
+    };
+    if !supports_dimension_attributes {
+        return;
+    }
+
+    let source = if class == NodeClassId::HTMLImageElement {
+        dimension_attribute_source(element)
+    } else {
+        element
+    };
+    let source_is_image = source.class_id() == NodeClassId::HTMLImageElement;
+    let source = source
+        .read(main_thread)
+        .as_element()
+        .expect("the source of dimension attributes is an element");
+    // Appends the hint of an attribute, and returns its value if that is a length.
+    let mut append_hint = |name, property| {
+        let parsed = parse_dimension(&code_units(attribute(source, name)?.units()))?;
+        // INTEROP: Chromium and WebKit ignore a relative length like "2*" as a pixel size on img.
+        //          WebKit still uses the numeric part to compute the aspect ratio, as does Firefox.
+        if !parsed.has_asterisk_suffix || !source_is_image {
+            hints.set(property, dimension_value(parsed.dimension));
+        }
+        // NB: The ratio uses the parsed number, rather than the clamped layout dimension. Values beyond the numeric
+        //     representation's range cannot form a finite ratio hint, but keep their ordinary dimension mapping.
+        (matches!(parsed.dimension, Dimension::Length(_)) && parsed.unclamped_value.is_finite())
+            .then_some(parsed.unclamped_value)
+    };
+    let width = append_hint(ak::fly_string_raw!("width"), property_id::WIDTH);
+    let height = append_hint(ak::fly_string_raw!("height"), property_id::HEIGHT);
+
+    // The width and height attributes map to the aspect-ratio property (using dimension rules) on img and video
+    // elements, and input elements with a type attribute in the Image Button state.
+    if class == NodeClassId::HTMLIFrameElement {
+        return;
+    }
+    // https://html.spec.whatwg.org/multipage/rendering.html#map-to-the-aspect-ratio-property-(using-dimension-rules)
+    // if element has both attributes w and h, and parsing those attributes' values using the rules for parsing
+    // dimension values doesn't generate an error or return a percentage for either,
+    let (Some(width), Some(height)) = (width, height) else {
+        return;
+    };
+    // then the user agent is expected to use the parsed dimensions as a presentational hint for the 'aspect-ratio'
+    // property of the form auto w / h.
+    hints.set(property_id::ASPECT_RATIO, aspect_ratio_value(width, height));
+}
+
 const IMAGE_ATTRIBUTES: &[usize] = &[
     ak::fly_string_raw!("align"),
     ak::fly_string_raw!("hspace"),
@@ -1252,22 +1322,12 @@ const IMAGE_ATTRIBUTES: &[usize] = &[
     ak::fly_string_raw!("border"),
 ];
 
-/// NB: The width and height attributes of img elements map to hints that the style computer adds, see
-///     supports_dimension_attributes().
+/// NB: append_dimension_attribute_hints() maps the width and height attributes of img elements.
 pub(crate) const IMAGE: ElementSteps = ElementSteps {
-    is_presentational_hint: Some(|_, name| IMAGE_ATTRIBUTES.contains(&name)),
+    is_presentational_hint: Some(|_, name| IMAGE_ATTRIBUTES.contains(&name) || is_dimension_attribute(name)),
     presentational_hints: Some(|element, hints| embedded_content_hints(element, hints, IMAGE_ATTRIBUTES)),
     ..ElementSteps::NONE
 };
-
-const IMAGE_BUTTON_ATTRIBUTES: &[usize] = &[
-    ak::fly_string_raw!("align"),
-    ak::fly_string_raw!("border"),
-    ak::fly_string_raw!("height"),
-    ak::fly_string_raw!("hspace"),
-    ak::fly_string_raw!("vspace"),
-    ak::fly_string_raw!("width"),
-];
 
 /// Whether `input`, an input element, is in the Image Button state, as its type attribute says.
 /// https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image)
@@ -1276,11 +1336,14 @@ fn is_image_button(input: Element<'_>) -> bool {
         .is_some_and(|value| value.units().eq_ignore_ascii_case("image"))
 }
 
+/// NB: append_dimension_attribute_hints() maps the width and height attributes of input elements.
 pub(crate) const INPUT: ElementSteps = ElementSteps {
-    is_presentational_hint: Some(|element, name| is_image_button(element) && IMAGE_BUTTON_ATTRIBUTES.contains(&name)),
+    is_presentational_hint: Some(|element, name| {
+        is_image_button(element) && (IMAGE_ATTRIBUTES.contains(&name) || is_dimension_attribute(name))
+    }),
     presentational_hints: Some(|element, hints| {
         if is_image_button(element) {
-            embedded_content_hints(element, hints, IMAGE_BUTTON_ATTRIBUTES);
+            embedded_content_hints(element, hints, IMAGE_ATTRIBUTES);
         }
     }),
     ..ElementSteps::NONE
@@ -1315,11 +1378,17 @@ pub(crate) const OBJECT: ElementSteps = ElementSteps {
     ..ElementSteps::NONE
 };
 
-/// NB: The width and height attributes of iframe elements map to hints that the style computer adds, see
-///     supports_dimension_attributes().
+/// NB: append_dimension_attribute_hints() maps the width and height attributes of video elements.
+pub(crate) const VIDEO: ElementSteps = ElementSteps {
+    is_presentational_hint: Some(|_, name| is_dimension_attribute(name)),
+    ..ElementSteps::NONE
+};
+
+/// NB: append_dimension_attribute_hints() maps the width and height attributes of iframe elements.
 pub(crate) const IFRAME: ElementSteps = ElementSteps {
     is_presentational_hint: Some(|_, name| {
         matches!(name, ak::fly_string_raw!("align") | ak::fly_string_raw!("frameborder"))
+            || is_dimension_attribute(name)
     }),
     presentational_hints: Some(iframe_presentational_hints),
     ..ElementSteps::NONE

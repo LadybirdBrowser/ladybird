@@ -160,9 +160,6 @@ public:
     // Tells the hover of the render clock what link this element is, as its href or style node changed.
     void record_style_environment_change();
 
-    // https://html.spec.whatwg.org/multipage/embedded-content-other.html#dimension-attributes
-    virtual bool supports_dimension_attributes() const;
-
     // https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
     // Whether the attribute whose qualified name is `name` is a presentational hint for this element.
     bool attribute_is_presentational_hint(Utf16FlyString const& name) const;

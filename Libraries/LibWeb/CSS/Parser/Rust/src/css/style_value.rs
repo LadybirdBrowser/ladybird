@@ -739,16 +739,6 @@ impl RetainedStyleValueDataList {
     pub fn from_retained_values(values: Vec<RetainedStyleValueData>) -> Self {
         Self::from_iterator(values.into_iter())
     }
-
-    /// Takes ownership of one strong reference to each value.
-    ///
-    /// # Safety
-    /// `values` must point to `length` strong references returned by `rust_style_value_retain`.
-    unsafe fn from_retained_pointers(values: *const *const StyleValueData, length: usize) -> Self {
-        Self::from_iterator(
-            (0..length).map(|i| unsafe { RetainedStyleValueData::from_retained_pointer(*values.add(i)) }),
-        )
-    }
 }
 
 impl PartialEq for RetainedStyleValueDataList {
@@ -3555,25 +3545,6 @@ pub extern "C" fn rust_style_value_create_length(value: f64, unit: u8) -> *const
     StyleValueArc::into_raw(shared_style_value(StyleValueData::Length { value, unit }))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_percentage(value: f64) -> *const StyleValueData {
-    StyleValueArc::into_raw(shared_style_value(StyleValueData::Percentage { value }))
-}
-
-/// Takes ownership of one strong reference to each of the numerator and denominator.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_ratio(
-    numerator: OwnedStyleValue,
-    denominator: OwnedStyleValue,
-) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Ratio(StyleValueBox::new(
-        RatioPayload {
-            numerator: RetainedStyleValueData::from_arc(numerator.into_arc()),
-            denominator: RetainedStyleValueData::from_arc(denominator.into_arc()),
-        },
-    ))))
-}
-
 /// Takes ownership of one strong reference to each track size.
 pub(crate) unsafe fn style_value_create_grid_track_size_list(
     track_sizes: *const *const StyleValueData,
@@ -3613,21 +3584,6 @@ pub(crate) fn style_value_grid_track_size_list_single_size(data: &StyleValueData
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_value_create_guaranteed_invalid() -> *const StyleValueData {
     StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::GuaranteedInvalid))
-}
-
-/// Takes ownership of one strong reference to each of the `length` values.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn rust_style_value_create_value_list(
-    values: *const *const StyleValueData,
-    length: usize,
-    separator: u8,
-    collapsible: bool,
-) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::ValueList {
-        values: unsafe { RetainedStyleValueDataList::from_retained_pointers(values, length) },
-        separator,
-        collapsible,
-    }))
 }
 
 /// An unresolved value of the borrowed token source, which keeps its text as it is written.

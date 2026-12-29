@@ -1235,16 +1235,6 @@ GC::Ptr<Element> Element::referenced_element(CSS::PseudoElement type) const
     return rare_data() ? as_if<Element>(RustFFI::rust_dom_element_referenced_element(this, to_underlying(type))) : nullptr;
 }
 
-bool Element::supports_dimension_attributes() const
-{
-    // https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image):dimension-attributes
-    if (auto const* input = as_if<HTML::HTMLInputElement>(*this))
-        return HTML::input_type_state(*input) == HTML::InputTypeState::ImageButton;
-    // https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element:dimension-attributes
-    // https://html.spec.whatwg.org/multipage/media.html#the-video-element:dimension-attributes
-    return is<HTML::HTMLImageElement>(*this) || is<HTML::HTMLVideoElement>(*this) || is_html_iframe_element();
-}
-
 static u8 pseudo_element_for_rust(Optional<CSS::PseudoElement> pseudo_element)
 {
     return pseudo_element.has_value() ? to_underlying(*pseudo_element) : NumericLimits<u8>::max();

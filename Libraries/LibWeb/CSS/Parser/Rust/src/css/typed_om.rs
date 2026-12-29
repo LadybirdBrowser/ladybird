@@ -45,7 +45,7 @@ use crate::css::style_compute::{
 use crate::css::style_value::style_value_create_grid_track_size_list;
 use crate::css::style_value::{
     CalculatedPayload, RetainedNumericRangeByType, RetainedNumericRangeList, RetainedStyleValueDataList, StyleValueBox,
-    StyleValueData, TransformationPayload, rust_style_value_create_value_list, unresolved_style_value_from_source,
+    StyleValueData, TransformationPayload, unresolved_style_value_from_source,
 };
 pub use crate::css::style_value::{ReifiedUnresolvedSegment, RetainedStyleValueData as RetainedStyleValue};
 use crate::css::style_value_arc::StyleValueArc;
@@ -1007,13 +1007,12 @@ pub fn keyword_style_value(
 
 /// A list of the values, separated by commas or spaces.
 pub fn style_value_list(values: Vec<RetainedStyleValue>, comma: bool) -> RetainedStyleValue {
-    let values: Vec<_> = values.into_iter().map(RetainedStyleValue::into_raw).collect();
-    // NB: These are the C++ enumerators StyleValueList::Separator::Space and Comma.
-    let separator = u8::from(comma);
-    // SAFETY: This hands over one strong reference to each of the values.
-    let list = unsafe { rust_style_value_create_value_list(values.as_ptr().cast(), values.len(), separator, false) };
-    // SAFETY: The call hands over a strong reference to a new value.
-    unsafe { RetainedStyleValue::from_raw(list.cast()) }
+    RetainedStyleValue::from_arc(StyleValueArc::new(StyleValueData::ValueList {
+        values: RetainedStyleValueDataList::from_retained_values(values),
+        // NB: These are the C++ enumerators StyleValueList::Separator::Space and Comma.
+        separator: u8::from(comma),
+        collapsible: false,
+    }))
 }
 
 // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-parse
