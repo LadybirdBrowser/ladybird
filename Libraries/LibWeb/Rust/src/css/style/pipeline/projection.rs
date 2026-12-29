@@ -871,6 +871,7 @@ impl StructuralFlagsColumn {
 /// only the host's [`ProjectionWriter`] writes, with the generations transactions take of them.
 #[derive(Clone, Default)]
 pub(in crate::css::style) struct Projection {
+    pub(in crate::css::style) texts: Option<Arc<super::super::text_selectors::TextSelectors>>,
     /// The rows as the host last published them.
     rows: ColumnSnapshot<Row, ROWS_PER_CHUNK>,
     /// The elements' shadow relations as the host last published them, which are read as published.
@@ -969,6 +970,7 @@ pub(in crate::css::style) enum ElementChange {
     /// The element's id, before and now.
     Id(StyleAtomID, StyleAtomID),
     State(StateFact),
+    Text(StyleAtomID),
 }
 
 impl<T> SharedList<T> {
@@ -990,6 +992,14 @@ impl WrittenRows {
 }
 
 impl Projection {
+    pub(in crate::css::style) fn note_text_change(&mut self, node: StyleNodeID, argument: StyleAtomID) {
+        self.changes.push((node, ElementChange::Text(argument)));
+    }
+
+    pub(in crate::css::style) fn has_pending_text_changes(&self) -> bool {
+        self.texts.as_ref().is_some_and(|texts| !texts.dirty.is_empty())
+    }
+
     /// Counts the rows of every generation the projection holds, each chunk once, and its
     /// catalogs and change sets, with the live elements it holds.
     pub(in crate::css::style) fn report_memory(&self, report: &mut crate::css::style::memory_report::MemoryReport) {
@@ -2838,6 +2848,20 @@ impl<'a> SelectorSubject for ProjectionSubject<'a> {
     }
 
     #[inline]
+    fn text_matches(&self, node: StyleNodeID, argument: StyleAtomID, negated: bool) -> bool {
+        self.projection
+            .texts
+            .as_ref()
+            .is_some_and(|texts| texts.matches(node, argument, self.side, negated))
+    }
+
+    fn text_selector_allowed(&self, node: StyleNodeID, selector: crate::css::selector::Selector<'_>) -> bool {
+        self.projection
+            .texts
+            .as_ref()
+            .is_none_or(|texts| texts.allowed(self.projection, node, selector))
+    }
+
     fn features(&self, row: ProjectionRow<'a>) -> ProjectionRow<'a> {
         row
     }

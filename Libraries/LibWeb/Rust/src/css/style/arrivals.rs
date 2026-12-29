@@ -739,6 +739,9 @@ fn take_in_pending_style_arrivals(
         arrivals.listed.take();
         return;
     }
+    if host.non_author_sheets().has_text_selectors.get() {
+        hidden_child_arrivals = HiddenChildArrivals::TakeIn;
+    }
     // Children that wait in a display:none subtree go on waiting until a node connects, something notes they may have
     // to arrive, or the keys they were looked at against move. Until then, the marks on the path to them lead to nothing
     // that has to arrive.
@@ -886,7 +889,10 @@ pub unsafe extern "C" fn style_engine_pending_arrivals_cannot_affect_chain(
     chain_len: usize,
 ) -> bool {
     let arrivals = &host.engine_memo().arrivals;
-    if !host.engine_memo().initial_features.is_empty() || arrivals.may_have_waiting_children.get() {
+    if host.non_author_sheets().has_text_selectors.get()
+        || !host.engine_memo().initial_features.is_empty()
+        || arrivals.may_have_waiting_children.get()
+    {
         return false;
     }
     // SAFETY: Guaranteed by the caller.
@@ -1147,4 +1153,9 @@ pub(crate) fn record_waiting_children_may_be_revealed(element: NodeRef) {
     if let Some(host) = tracking_host(&element) {
         note_waiting_children_may_arrive(host, element.document());
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_has_text_selectors(host: &DocumentHost) -> bool {
+    host.non_author_sheets().has_text_selectors.get()
 }

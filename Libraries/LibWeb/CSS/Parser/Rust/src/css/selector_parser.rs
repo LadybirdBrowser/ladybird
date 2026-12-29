@@ -74,6 +74,7 @@ fn pseudo_class_selector(pseudo_class: PseudoClassType) -> PseudoClassSelector {
         identifier_identity: StyleAtomID::NONE,
         levels: Box::new([]),
         is_forgiving: false,
+        is_negated: false,
     }
 }
 
@@ -325,6 +326,8 @@ struct CompoundPseudoElement {
 
 struct SelectorParser<'a> {
     is_ua_style_sheet: bool,
+    is_content_blocker: bool,
+    has_text_count: usize,
     declared_namespaces: Option<&'a [TokenizerInput<'a>]>,
     name_cache: Option<&'a std::cell::RefCell<NameCache>>,
     pseudo_class_context: Vec<PseudoClassType>,
@@ -341,6 +344,8 @@ impl<'a> SelectorParser<'a> {
     fn new(declared_namespaces: Option<&'a [TokenizerInput<'a>]>) -> Self {
         Self {
             is_ua_style_sheet: false,
+            is_content_blocker: false,
+            has_text_count: 0,
             declared_namespaces,
             name_cache: None,
             pseudo_class_context: Vec::new(),
@@ -409,13 +414,15 @@ impl<'a> SelectorParser<'a> {
         let mut is_first = true;
         while let Some(selector_values) = rest.split_at_comma(is_first) {
             is_first = false;
+            let has_text_count = self.has_text_count;
             let selector = self.parse_complex_selector::<COMPOUNDS>(selector_values, selector_type);
             if self.nesting_limit_exceeded {
                 return Err(());
             }
             match selector {
                 Ok(selector) => selectors.push(selector),
-                Err(()) if parsing_mode == SelectorParsingMode::Forgiving => {
+                // Dropping an invalid text selector under :not() would make the rule match more, so it drops the rule.
+                Err(()) if parsing_mode == SelectorParsingMode::Forgiving && self.has_text_count == has_text_count => {
                     let source = selector_values.source_text(selector_values.source_range());
                     selectors.push(CompiledSelector::from_compounds::<1>(smallvec::smallvec![
                         CompoundSelector {
@@ -444,6 +451,7 @@ impl<'a> SelectorParser<'a> {
         selector_type: SelectorType,
     ) -> Result<CompiledSelector, ()> {
         let mut stream = values;
+        let initial_text_count = self.has_text_count;
         let mut first_combinator = self.parse_combinator(&mut stream);
         match selector_type {
             SelectorType::Standalone => {
@@ -504,6 +512,14 @@ impl<'a> SelectorParser<'a> {
             return Err(());
         }
 
+        if self.has_text_count != initial_text_count
+            && selector_type == SelectorType::Relative
+            && compounds.len() > 1
+            && compounds[0].combinator == Combinator::Descendant
+            && matches!(compounds[0].simple_selectors.as_slice(), [SimpleSelector::PseudoClass(pc)] if pc.pseudo_class == PseudoClassType::Scope)
+        {
+            compounds.remove(0);
+        }
         Self::compile_complex_selector(compounds)
     }
 
@@ -861,6 +877,20 @@ impl<'a> SelectorParser<'a> {
         if !metadata.is_valid_as_function {
             return Err(());
         }
+        if pseudo_class == PseudoClassType::HasText {
+            if !self.is_content_blocker {
+                return Err(());
+            }
+            self.has_text_count += 1;
+            // A search can run out of steps, and a count of matching siblings has no safe answer for that.
+            if self
+                .pseudo_class_context
+                .iter()
+                .any(|outer| matches!(outer, PseudoClassType::NthChild | PseudoClassType::NthLastChild))
+            {
+                return Err(());
+            }
+        }
         if function_values.is_empty() && metadata.parameter_type != PseudoClassParameterType::ForgivingSelectorList {
             return Err(());
         }
@@ -915,7 +945,8 @@ impl<'a> SelectorParser<'a> {
                     self.parse_selector_list(values, SelectorType::Standalone, SelectorParsingMode::Forgiving)?;
                 selector.is_forgiving = true;
             }
-            PseudoClassParameterType::Ident
+            PseudoClassParameterType::String
+            | PseudoClassParameterType::Ident
             | PseudoClassParameterType::LanguageRanges
             | PseudoClassParameterType::LevelList => {
                 self.parse_pseudo_class_arguments(&mut selector, parameter_type, values)?;
@@ -951,6 +982,22 @@ impl<'a> SelectorParser<'a> {
         values: Values<'_>,
     ) -> Result<(), ()> {
         match parameter_type {
+            PseudoClassParameterType::String => {
+                let mut stream = values;
+                stream.discard_whitespace();
+                let text = stream.next().and_then(|value| value.string()).ok_or(())?;
+                stream.discard_whitespace();
+                if !stream.is_empty() || text.is_empty() {
+                    return Err(());
+                }
+                selector.identifier_identity = self.name(&text);
+                selector.identifier = Some(text.as_slice().into());
+                let negations = self
+                    .pseudo_class_context
+                    .iter()
+                    .filter(|&&outer| outer == PseudoClassType::Not);
+                selector.is_negated = negations.count() % 2 == 1;
+            }
             PseudoClassParameterType::Ident => {
                 let mut stream = values;
                 stream.discard_whitespace();
@@ -1444,6 +1491,7 @@ pub fn parse_selector_list<'a>(
         selector_type,
         parsing_mode,
         false,
+        false,
     )
 }
 
@@ -1454,11 +1502,16 @@ fn parse_selector_list_with_mode(
     selector_type: SelectorType,
     parsing_mode: SelectorParsingMode,
     is_ua_style_sheet: bool,
+    is_content_blocker: bool,
 ) -> Result<ParsedSelectorTree, ()> {
     let mut parser = SelectorParser::new(Some(declared_namespaces));
     parser.is_ua_style_sheet = is_ua_style_sheet;
+    parser.is_content_blocker = is_content_blocker;
     parser.name_cache = name_cache;
     let selectors = parser.parse_selectors(values, selector_type, parsing_mode)?;
+    if parser.has_text_count != 0 && selectors.len() != 1 {
+        return Err(());
+    }
     Ok(ParsedSelectorTree {
         selectors,
         _names: parser.names.into_inner(),
@@ -1489,6 +1542,7 @@ pub(crate) fn parse_selector_list_of_rows(
     declared_namespaces: &[TokenizerInput<'_>],
     selector_type: SelectorType,
     is_ua_style_sheet: bool,
+    is_content_blocker: bool,
 ) -> Result<ParsedSelectorTree, ()> {
     // NB: The whitespace before a rule is not part of its prelude.
     parse_selector_list_with_mode(
@@ -1498,6 +1552,7 @@ pub(crate) fn parse_selector_list_of_rows(
         selector_type,
         SelectorParsingMode::Standard,
         is_ua_style_sheet,
+        is_content_blocker,
     )
 }
 

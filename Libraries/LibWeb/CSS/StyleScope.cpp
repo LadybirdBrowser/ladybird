@@ -209,8 +209,10 @@ void StyleScope::build_user_style_sheet_if_needed() const
     Parser::ParsingParams params(document());
     if (user_style_source.has_value() && !user_style_source->is_empty())
         fields().user_style_sheet = &parse_css_stylesheet(params, user_style_source->utf16_view()).leak_ref();
-    if (!content_blocker_style_source.is_empty())
-        fields().content_blocker_sheet = &parse_css_stylesheet(params, content_blocker_style_source.utf16_view()).leak_ref();
+    if (!content_blocker_style_source.is_empty()) {
+        Parser::ParsingParams blocker_params(document(), Parser::ParsingMode::ContentBlocker);
+        fields().content_blocker_sheet = &parse_css_stylesheet(blocker_params, content_blocker_style_source.utf16_view()).leak_ref();
+    }
 
     Utf16StringBuilder source;
     if (!document().is_decoded_svg()) {

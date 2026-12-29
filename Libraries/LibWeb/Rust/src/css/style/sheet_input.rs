@@ -1507,6 +1507,28 @@ pub unsafe extern "C" fn rust_sheet_record_non_author_sheets(
     let sheets: Vec<&NativeStyleSheet> = sheets.as_slice().iter().map(|&sheet| unsafe { &*sheet }).collect();
     let origins = origins.as_slice();
     let identities: Vec<u64> = sheets.iter().map(|sheet| sheet.identity()).collect();
+    let recorded = host.non_author_sheets();
+    if recorded.content_blocker_sheet() != key.content_blocker_sheet {
+        let mut lists = Vec::new();
+        if let Some(sheet) = sheets
+            .iter()
+            .find(|sheet| sheet.identity() == key.content_blocker_sheet)
+        {
+            let _ = sheet.rules().visit_rules(&mut |rule| {
+                if let Some(list) = rule.selectors()
+                    && list.selectors.iter().any(|selector| {
+                        selector.arena_has_text_selectors() && super::text_selectors::uses_text(selector)
+                    })
+                {
+                    lists.push(list.selectors);
+                }
+                std::ops::ControlFlow::Continue(())
+            });
+        }
+        if recorded.has_text_selectors.replace(!lists.is_empty()) || !lists.is_empty() {
+            host.write_rules(super::rule_writes::RuleWrite::TextSelectors(lists));
+        }
+    }
     // These origins cascade before every author sheet, so each is inserted ahead of the first one rather than appended.
     // Inserting each new sheet before that same successor keeps them in the order they were collected.
     let mut attach = |index: usize, successor: u32| -> u32 {

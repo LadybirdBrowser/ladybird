@@ -1329,6 +1329,7 @@ impl Live {
                     }
                 }
                 // An element arriving is restyled with its descendants.
+                ElementChange::Text(argument) => add_trigger(by_element, node, Trigger::Text(argument)),
                 ElementChange::State(fact) => add_trigger(by_element, node, Trigger::State(fact)),
                 ElementChange::Feature(feature) => {
                     match feature {
@@ -2051,6 +2052,7 @@ impl Live {
             ElementChange::Id(old, new) => [old, new]
                 .into_iter()
                 .all(|id| id.is_none() || untested(Trigger::Id(id))),
+            ElementChange::Text(argument) => untested(Trigger::Text(argument)),
             ElementChange::State(fact) => untested(Trigger::State(fact)),
             ElementChange::Relations { .. } => false,
             ElementChange::Feature(feature) => match feature {
@@ -2845,6 +2847,7 @@ fn trigger_order(trigger: Trigger) -> (u8, u32) {
             (12 + kind * 4 + u8::from(of_type) * 2 + u8::from(from_end), atom)
         }
         Trigger::Relative(query) => (28, query),
+        Trigger::Text(argument) => (29, argument.0),
     }
 }
 

@@ -230,6 +230,14 @@ pub(crate) trait SelectorSubject {
     /// An attribute's value as an atom, or `NONE` where the subject interned none.
     fn attribute_value_atom(&self, attribute: Self::Attribute) -> StyleAtomID;
     fn attribute_value_text(&self, attribute: Self::Attribute) -> Option<TokenizerInput<'_>>;
+    /// Whether the text of the element matches. Where the search ran out of steps, the answer is `negated`, which keeps
+    /// the whole selector from matching by it.
+    fn text_matches(&self, _node: Self::Node, _argument: StyleAtomID, _negated: bool) -> bool {
+        false
+    }
+    fn text_selector_allowed(&self, _node: Self::Node, _selector: crate::css::selector::Selector<'_>) -> bool {
+        true
+    }
     fn has_state(&self, row: Self::Row, fact: StateFact) -> bool;
     /// The element's resolved language tag, empty when it has none.
     fn language_tag(&self, row: Self::Row) -> TokenizerInput<'_>;

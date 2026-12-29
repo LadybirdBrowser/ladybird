@@ -779,7 +779,7 @@ impl ChangeQueue {
         //               the box, and the marks do not read the characters.
         if let ArenaChange::Layout(LayoutChange::MarkBox { target, marks }) = &change {
             let previous = match &mut queued[..] {
-                [.., previous, ArenaChange::Engine(EngineWrite::TextData { .. })] if marks.text_data_changed => {
+                [.., previous, ArenaChange::Engine(EngineWrite::TextData(..))] if marks.text_data_changed => {
                     Some(previous)
                 }
                 changes => changes.last_mut(),
@@ -795,8 +795,8 @@ impl ChangeQueue {
             }
         }
         // Each text write replaces both the characters and the white space facts of the node.
-        if let ArenaChange::Engine(EngineWrite::TextData { node, .. }) = &change
-            && let Some(ArenaChange::Engine(EngineWrite::TextData { node: previous, .. })) = queued.last()
+        if let ArenaChange::Engine(EngineWrite::TextData(node, ..)) = &change
+            && let Some(ArenaChange::Engine(EngineWrite::TextData(previous, ..))) = queued.last()
             && node == previous
         {
             queued.pop();
@@ -1246,10 +1246,11 @@ mod tests {
             })
         };
         let write = |node: StyleNodeID, data: &str| {
-            ArenaChange::Engine(EngineWrite::TextData {
-                node: node.raw(),
-                data: ak::Utf16String::from_ascii(data.as_bytes()),
-            })
+            ArenaChange::Engine(EngineWrite::TextData(
+                node.raw(),
+                ak::Utf16String::from_ascii(data.as_bytes()),
+                false,
+            ))
         };
         for data in ["first", "second", " "] {
             queue.push(mark(text, false), |_| {});
@@ -1265,8 +1266,8 @@ mod tests {
         assert!(
             matches!(&queued[0], ArenaChange::Layout(LayoutChange::MarkBox { marks, .. }) if marks.text_data_changed && marks.repaint)
         );
-        assert!(matches!(&queued[1], ArenaChange::Engine(EngineWrite::TextData { data, .. }) if *data == "third"));
-        assert!(matches!(&queued[2], ArenaChange::Engine(EngineWrite::TextData { node, .. }) if *node == other.raw()));
+        assert!(matches!(&queued[1], ArenaChange::Engine(EngineWrite::TextData(_, data, _)) if *data == "third"));
+        assert!(matches!(&queued[2], ArenaChange::Engine(EngineWrite::TextData(node, ..)) if *node == other.raw()));
         assert!(
             matches!(&queued[3], ArenaChange::Layout(LayoutChange::MarkBox { marks, .. }) if marks.text_data_changed)
         );

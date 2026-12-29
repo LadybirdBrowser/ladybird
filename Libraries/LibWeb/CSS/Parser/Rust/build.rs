@@ -615,6 +615,7 @@ pub fn generate_selector_pseudo_types(manifest_dir: &Path, out_dir: &Path) -> Re
             "<forgiving-selector-list>" => "ForgivingSelectorList",
             "<forgiving-relative-selector-list>" => "ForgivingRelativeSelectorList",
             "<ident>" => "Ident",
+            "<string>" => "String",
             "<language-ranges>" => "LanguageRanges",
             "<level>#" => "LevelList",
             "<relative-selector-list>" => "RelativeSelectorList",

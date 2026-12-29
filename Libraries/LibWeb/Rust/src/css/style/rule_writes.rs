@@ -18,6 +18,7 @@ use super::pipeline::rule_store::{CascadeLayerID, RuleDeclarations, RuleID, Rule
 use super::tree::TreeScopeID;
 use crate::css::container_conditions::ContainerConditionsData;
 use crate::css::declaration_block::SharedDeclarationBlock;
+use crate::css::selector::SelectorListRef;
 use crate::css::selector_parser::RustParsedSelectorList;
 use crate::css::style_sheet::NativeStyleSheet;
 use crate::fast_hash::FastMap;
@@ -207,6 +208,8 @@ impl CompiledRule {
 
 /// A write to a document's style sheets, which the engine applies in the order the host made it.
 pub(crate) enum RuleWrite {
+    /// Replaces all text selectors, dropping the cached answers even when the sheet keeps some of its rules.
+    TextSelectors(Vec<SelectorListRef>),
     /// The engine adds the sheet the host numbered `sheet`, which cascades in `origin`.
     AddSheet { sheet: u32, origin: FfiCascadeOrigin },
     /// The engine adds the sheet the host numbered `sheet`, which stands for the user agent sheet the process published
@@ -253,7 +256,8 @@ impl RuleWrite {
             Self::ReplaceSelectors { selectors, .. } => asks_more(selectors),
             // NB: The selectors of a user agent sheet are summed up where the process published it.
             Self::AddUserAgentSheet { .. } => true,
-            Self::AddSheet { .. }
+            Self::TextSelectors(_)
+            | Self::AddSheet { .. }
             | Self::BeginSheetRulesReplacement(_)
             | Self::RemoveRules(_)
             | Self::RuleDeclarations { .. }
@@ -264,6 +268,10 @@ impl RuleWrite {
 
     pub(crate) fn apply(self, engine: &mut StyleEngine) {
         match self {
+            Self::TextSelectors(lists) => {
+                engine.retained.projection.texts = super::text_selectors::TextSelectors::new(lists);
+                engine.host.element_inputs.restyle_everything();
+            }
             Self::AddSheet { sheet, origin } => {
                 let added = engine.add_sheet(origin.decode());
                 assert_eq!(added.0 + 1, sheet, "the engine numbers a sheet as its host did");
