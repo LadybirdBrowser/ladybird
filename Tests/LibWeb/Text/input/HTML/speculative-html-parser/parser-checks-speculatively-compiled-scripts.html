@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const parserGate = `${crypto.randomUUID()}-parser`;
+        const path = name => `/speculative-html-parser-compiled-${name}`;
+
+        const createScript = (name, body, options = {}) =>
+            server.createEcho("GET", path(`${name}.js`), {
+                status: 200,
+                headers: { "Content-Type": options.contentType ?? "text/javascript", "Cache-Control": "no-store" },
+                body,
+                wait_for_unblock: options.gate,
+            });
+        const reportLength = name => `report("${name}: " + "\u00e9".length);`;
+
+        const parserBlockerURL = await createScript("parser-blocker", "", { gate: parserGate });
+        // What the speculative fetch gets is compiled right away. The parser's fetch still decides how the text is
+        // decoded, whether the script may run, and what its errors tell.
+        const scripts = {
+            documentEncoding: await createScript("document-encoding", reportLength("encoding of the document")),
+            charsetAttribute: await createScript("charset-attribute", reportLength("charset attribute")),
+            contentType: await createScript("content-type", reportLength("charset of the response"), {
+                contentType: "text/javascript; charset=utf-8",
+            }),
+            integrity: await createScript("integrity", `report("script with the wrong integrity ran");`),
+            syntaxError: await createScript("syntax-error", "\n\nlet let = 1;"),
+            crossOriginError: await createScript("cross-origin-error", "\n\nlet let = 1;"),
+            last: await createScript("last", `report("last script ran");`),
+        };
+        const crossOriginURL = new URL(scripts.crossOriginError);
+        crossOriginURL.hostname = new URL(server.baseURL).hostname === "localhost" ? "127.0.0.1" : "localhost";
+
+        const script = (attributes, text = "") => "<scr" + `ipt ${attributes}>${text}</scr` + "ipt>";
+        const pageURL = await server.createEcho("GET", path("page.html"), {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+            body: `<!DOCTYPE html>
+                ${script(
+                    "",
+                    `const reports = [];
+                    const report = text => reports.push(text);
+                    onerror = (message, url, line) =>
+                        report("error in line " + line + " of " + (url ? url.split("-compiled-").pop() : "an unknown script"));`
+                )}
+                ${script(`src="${parserBlockerURL}"`)}
+                ${script(`src="${scripts.documentEncoding}"`)}
+                ${script(`src="${scripts.charsetAttribute}" charset="windows-1252"`)}
+                ${script(`src="${scripts.contentType}" charset="windows-1252"`)}
+                ${script(`src="${scripts.integrity}" integrity="sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="`)}
+                ${script(`src="${scripts.syntaxError}"`)}
+                ${script(`src="${crossOriginURL.href}"`)}
+                ${script(`src="${scripts.last}"`)}
+                <body>text</body>
+                ${script("", `onload = () => parent.postMessage(reports, "*");`)}`,
+        });
+
+        const frame = document.createElement("iframe");
+        // The page is cross-origin to this test, so it reports through a message.
+        const pageLoaded = new Promise(resolve => (window.onmessage = event => resolve(event.data)));
+        frame.src = pageURL;
+        document.body.appendChild(frame);
+
+        for (const url of Object.values(scripts)) await server.waitForRequest(url);
+        println("speculative parser fetched the scripts while the parser was blocked");
+
+        await fetch(`${server.baseURL}/unblock/${parserGate}`);
+        for (const report of await pageLoaded) println(report);
+
+        for (const [name, url] of Object.entries(scripts)) {
+            const count = await (await fetch(server.recordedRequestCountURL(url))).text();
+            println(`requests for ${name}: ${count}`);
+        }
+        frame.remove();
+        done();
+    });
+</script>

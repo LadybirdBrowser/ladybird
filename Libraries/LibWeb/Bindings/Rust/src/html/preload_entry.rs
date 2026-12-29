@@ -23,6 +23,7 @@ use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::requests::{CppRequest, Destination, InfrastructureRequest, describe};
 use crate::fetch::infrastructure::http::responses::CppResponse;
+use crate::html::fetching::SpeculativeCompilation;
 use crate::platform::timer::CppTimer;
 
 unsafe extern "C" {
@@ -112,6 +113,12 @@ pub(crate) struct PreloadEntry {
     /// AD-HOC: Whether this entry offers a speculative fetch's response to the normal parser's fetch.
     is_speculative: bool,
 
+    /// AD-HOC: Whether the parser that a speculative entry was for ended before anything consumed it.
+    discarded: Cell<bool>,
+
+    /// AD-HOC: The compilation of the response of a speculative entry, if that is a classic script.
+    compilation: GcRefCell<Option<Gc<EmbedderCell<SpeculativeCompilation>>>>,
+
     /// AD-HOC: How many times the entry was found there to be consumed as unused entries were looked for.
     times_found_unused: Cell<u32>,
 }
@@ -143,6 +150,8 @@ impl PreloadEntry {
             cancelled: Cell::new(false),
             controller: GcRefCell::default(),
             is_speculative,
+            discarded: Cell::new(false),
+            compilation: GcRefCell::default(),
             times_found_unused: Cell::new(0),
         })
     }
@@ -170,6 +179,20 @@ impl PreloadEntry {
 
     pub(crate) fn cancelled(&self) -> bool {
         self.cancelled.get()
+    }
+
+    /// Whether the parser that the entry was for ended before anything consumed it, so that nothing will.
+    pub(crate) fn discarded(&self) -> bool {
+        self.discarded.get()
+    }
+
+    pub(crate) fn set_compilation(&self, compilation: Option<Gc<EmbedderCell<SpeculativeCompilation>>>) {
+        self.compilation.replace(compilation);
+    }
+
+    /// Sets the entry's compilation to null, and returns what it was.
+    pub(crate) fn take_compilation(&self) -> Option<Gc<EmbedderCell<SpeculativeCompilation>>> {
+        self.compilation.replace(None)
     }
 
     pub(crate) fn cancel(&self) {
@@ -272,6 +295,16 @@ pub(crate) fn has_preloaded_resource(document: &CppDocument, key: &PreloadKey) -
     map_of_preloaded_resources(document).is_some_and(|preloads| preloads.entries.borrow().contains_key(key))
 }
 
+/// The entry of the document's map that offers the response of a speculative fetch for `key`, if there is one.
+pub(crate) fn speculative_preload_entry(document: &CppDocument, key: &PreloadKey) -> Option<PreloadEntryRef> {
+    let entry = map_of_preloaded_resources(document)?
+        .entries
+        .borrow()
+        .get(key)
+        .copied()?;
+    entry.is_speculative.then_some(entry)
+}
+
 pub(crate) fn set_preloaded_resource(vm: &Vm, document: &CppDocument, key: PreloadKey, entry: PreloadEntryRef) {
     // SAFETY: Documents live on the main thread, and the document keeps a live cell of the class as its map.
     let preloads: Gc<EmbedderCell<MapOfPreloadedResources>> = unsafe {
@@ -302,10 +335,14 @@ pub(crate) fn set_preloaded_resource(vm: &Vm, document: &CppDocument, key: Prelo
 #[unsafe(no_mangle)]
 pub extern "C" fn web_html_discard_speculative_preloads(document: &LentCppCell<cpp_class::Document>) {
     if let Some(preloads) = map_of_preloaded_resources(&CppDocument::from_lent(document)) {
-        preloads
-            .entries
-            .borrow_mut(document.vm())
-            .retain(|_, entry| !entry.is_speculative);
+        preloads.entries.borrow_mut(document.vm()).retain(|_, entry| {
+            if !entry.is_speculative {
+                return true;
+            }
+            entry.discarded.set(true);
+            entry.set_compilation(None);
+            false
+        });
     }
 }
 

@@ -135,7 +135,7 @@ fn speculative_fetch(
             hooks::issue_speculative_fetch(main_thread, document, &fetch);
             return;
         }
-        PreloadScannerAction::Fetch | PreloadScannerAction::ModuleScript => {}
+        PreloadScannerAction::Fetch | PreloadScannerAction::ClassicScript | PreloadScannerAction::ModuleScript => {}
         PreloadScannerAction::ModulePreload => {
             if !media_matches_the_environment(main_thread, document, &entry.media.into()) {
                 return;

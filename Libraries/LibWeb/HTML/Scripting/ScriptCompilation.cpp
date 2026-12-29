@@ -19,20 +19,20 @@ bool web_html_compiled_script_cache_contains(FlatPtr partition, FlatPtr url_with
 void web_html_compiled_script_cache_clear();
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/fetching.rs.
-void web_html_script_compiled(GC::Cell& script, ScriptCompilationState*);
+void web_html_script_compiled(GC::Cell& off_thread_compilation, ScriptCompilationState*);
 
 // Called by Libraries/LibWeb/Bindings/Rust/src/html/fetching.rs.
-void web_html_compile_script_on_thread_pool(ScriptCompilationState*, GC::Cell& script);
+void web_html_compile_script_on_thread_pool(ScriptCompilationState*, GC::Cell& off_thread_compilation);
 }
 
-void web_html_compile_script_on_thread_pool(ScriptCompilationState* state, GC::Cell& script)
+void web_html_compile_script_on_thread_pool(ScriptCompilationState* state, GC::Cell& off_thread_compilation)
 {
     auto compile = [compilation = ScriptCompilation { state }]() mutable {
         compilation.compile();
         return move(compilation);
     };
-    auto on_compiled = [script = GC::make_root(script)](ScriptCompilation compilation) {
-        web_html_script_compiled(*script, move(compilation).release_to_rust());
+    auto on_compiled = [off_thread_compilation = GC::make_root(off_thread_compilation)](ScriptCompilation compilation) {
+        web_html_script_compiled(*off_thread_compilation, move(compilation).release_to_rust());
     };
     Platform::run_on_thread_pool<ScriptCompilation>(move(compile), move(on_compiled));
 }
