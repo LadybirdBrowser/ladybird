@@ -881,19 +881,6 @@ pub enum IterationCompositeOperation {
     Accumulate,
 }
 
-fn accepted_range(property_id: u16, value_type: u8, range_overrides: &[NumericRangeOverride]) -> Option<(f64, f64)> {
-    if let Some(range) = range_overrides.iter().find(|range| range.value_type == value_type) {
-        return Some((range.min, range.max));
-    }
-    if property_id == property_id::CUSTOM {
-        return None;
-    }
-    property_numeric_ranges(property_id)
-        .iter()
-        .find(|range| range.value_type == value_type)
-        .map(|range| (range.min, range.max))
-}
-
 fn clamp_to_range(value: f64, range: Option<(f64, f64)>) -> f64 {
     let Some((min, max)) = range else {
         return value;
@@ -3079,36 +3066,135 @@ fn composite_individual_transform(
     None
 }
 
-/// Combines two tuples component by component: an absent or keyword component combines only with
-/// an equal one, which it keeps, and every other pair combines through `combine`. None where the
-/// tuples do not match.
-fn combine_tuples(
-    from: &RetainedStyleValueDataList,
-    to: &RetainedStyleValueDataList,
-    combine: impl Fn(&StyleValueData, &StyleValueData) -> Option<RetainedStyleValueData>,
-) -> Option<StyleValueData> {
-    let (from, to) = (from.as_slice(), to.as_slice());
-    if from.len() != to.len() {
-        return None;
-    }
-    let values = from
-        .iter()
-        .zip(to)
-        .map(
-            |(from_value, to_value)| match (from_value.optional_data(), to_value.optional_data()) {
-                (None, None) => Some(RetainedStyleValueData::none()),
-                (Some(StyleValueData::Keyword { keyword: from }), Some(StyleValueData::Keyword { keyword: to })) => {
-                    (from == to).then(|| from_value.clone())
-                }
-                (Some(StyleValueData::Keyword { .. }), _) | (_, Some(StyleValueData::Keyword { .. })) => None,
-                (Some(from), Some(to)) => combine(from, to),
-                _ => None,
+/// Combines two values of one type component by component, for the types where the result only holds the combined
+/// components. Returns none for other types.
+fn combine_components(
+    first: &StyleValueData,
+    second: &StyleValueData,
+    combine: impl Fn(&RetainedStyleValueData, &RetainedStyleValueData) -> Option<RetainedStyleValueData>,
+) -> Option<RetainedStyleValueData> {
+    // https://drafts.csswg.org/web-animations-1/#animating-properties
+    // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
+    // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
+    let combined = match (first, second) {
+        (StyleValueData::BackgroundSize(first), StyleValueData::BackgroundSize(second)) => {
+            StyleValueData::BackgroundSize(StyleValueBox::new(BackgroundSizePayload {
+                size_x: combine(&first.size_x, &second.size_x)?,
+                size_y: combine(&first.size_y, &second.size_y)?,
+            }))
+        }
+        (StyleValueData::Position(first), StyleValueData::Position(second)) => {
+            // https://www.w3.org/TR/css-values-4/#combine-positions
+            // FIXME: Interpolation of <position> is defined as the independent interpolation of each component (x, y) normalized as an offset from the top left corner as a <length-percentage>.
+            StyleValueData::Position(StyleValueBox::new(PositionPayload {
+                edge_x: combine(&first.edge_x, &second.edge_x)?,
+                edge_y: combine(&first.edge_y, &second.edge_y)?,
+            }))
+        }
+        (StyleValueData::Rect(first), StyleValueData::Rect(second)) => {
+            // NB: An auto offset has no amount to combine, so combining it with another auto keeps it auto.
+            let combine_offsets =
+                |first: &RetainedStyleValueData, second: &RetainedStyleValueData| match (first.data(), second.data()) {
+                    (StyleValueData::Keyword { keyword }, StyleValueData::Keyword { keyword: other })
+                        if keyword == other =>
+                    {
+                        Some(first.clone_retained())
+                    }
+                    _ => combine(first, second),
+                };
+            StyleValueData::Rect(StyleValueBox::new(RectPayload {
+                top: combine_offsets(&first.top, &second.top)?,
+                right: combine_offsets(&first.right, &second.right)?,
+                bottom: combine_offsets(&first.bottom, &second.bottom)?,
+                left: combine_offsets(&first.left, &second.left)?,
+            }))
+        }
+        (StyleValueData::BorderRadius(first), StyleValueData::BorderRadius(second)) => {
+            let horizontal_radius = combine(&first.horizontal_radius, &second.horizontal_radius)?;
+            let vertical_radius = combine(&first.vertical_radius, &second.vertical_radius)?;
+            StyleValueData::BorderRadius(StyleValueBox::new(BorderRadiusPayload {
+                is_elliptical: !radius_components_equal(horizontal_radius.data(), vertical_radius.data()),
+                horizontal_radius,
+                vertical_radius,
+            }))
+        }
+        (StyleValueData::BorderRadiusRect(first), StyleValueData::BorderRadiusRect(second)) => {
+            StyleValueData::BorderRadiusRect(StyleValueBox::new(BorderRadiusRectPayload {
+                top_left: combine(&first.top_left, &second.top_left)?,
+                top_right: combine(&first.top_right, &second.top_right)?,
+                bottom_right: combine(&first.bottom_right, &second.bottom_right)?,
+                bottom_left: combine(&first.bottom_left, &second.bottom_left)?,
+            }))
+        }
+        (StyleValueData::BorderImageSlice(first), StyleValueData::BorderImageSlice(second))
+            if first.fill == second.fill =>
+        {
+            StyleValueData::BorderImageSlice(StyleValueBox::new(BorderImageSlicePayload {
+                top: combine(&first.top, &second.top)?,
+                right: combine(&first.right, &second.right)?,
+                bottom: combine(&first.bottom, &second.bottom)?,
+                left: combine(&first.left, &second.left)?,
+                fill: first.fill,
+            }))
+        }
+        (StyleValueData::OpenTypeTagged(first), StyleValueData::OpenTypeTagged(second))
+            if first.tag_name == second.tag_name =>
+        {
+            StyleValueData::OpenTypeTagged(StyleValueBox::new(OpenTypeTaggedPayload {
+                mode: OPEN_TYPE_MODE_FONT_VARIATION_SETTINGS,
+                tag_name: first.tag_name.clone(),
+                packed_tag: first.packed_tag,
+                value: combine(&first.value, &second.value)?,
+            }))
+        }
+        (StyleValueData::Function(first), StyleValueData::Function(second)) if first.name == second.name => {
+            StyleValueData::Function(StyleValueBox::new(FunctionPayload {
+                name: first.name.clone(),
+                value: combine(&first.value, &second.value)?,
+            }))
+        }
+        (
+            StyleValueData::TextIndent {
+                length_percentage: first,
+                hanging,
+                each_line,
             },
-        )
-        .collect::<Option<Vec<_>>>()?;
-    Some(StyleValueData::Tuple {
-        values: RetainedStyleValueDataList::from_retained_values(values),
-    })
+            StyleValueData::TextIndent {
+                length_percentage: second,
+                hanging: second_hanging,
+                each_line: second_each_line,
+            },
+        ) if hanging == second_hanging && each_line == second_each_line => StyleValueData::TextIndent {
+            length_percentage: combine(first, second)?,
+            hanging: *hanging,
+            each_line: *each_line,
+        },
+        (StyleValueData::Tuple { values: first }, StyleValueData::Tuple { values: second })
+            if first.as_slice().len() == second.as_slice().len() =>
+        {
+            let mut values = Vec::with_capacity(first.as_slice().len());
+            for (first, second) in first.as_slice().iter().zip(second.as_slice()) {
+                values.push(match (first.optional_data(), second.optional_data()) {
+                    (None, None) => RetainedStyleValueData::none(),
+                    (Some(StyleValueData::Keyword { keyword }), Some(StyleValueData::Keyword { keyword: other }))
+                        if keyword == other =>
+                    {
+                        first.clone()
+                    }
+                    (Some(StyleValueData::Keyword { .. }), _) | (_, Some(StyleValueData::Keyword { .. })) => {
+                        return None;
+                    }
+                    (Some(_), Some(_)) => combine(first, second)?,
+                    _ => return None,
+                });
+            }
+            StyleValueData::Tuple {
+                values: RetainedStyleValueDataList::from_retained_values(values),
+            }
+        }
+        _ => return None,
+    };
+    Some(RetainedStyleValueData::from_arc(StyleValueArc::new(combined)))
 }
 
 fn add_paths(base: &StyleValueData, value: &StyleValueData, count: f64) -> Option<StyleValueArc> {
@@ -3450,22 +3536,6 @@ fn composite_scalar_value(
             }));
             StyleValueData::OpacityValue { value: number }
         }
-        (
-            StyleValueData::BackgroundSize(background_size_payload_1),
-            StyleValueData::BackgroundSize(background_size_payload_2),
-        ) => {
-            let BackgroundSizePayload {
-                size_x: underlying_x,
-                size_y: underlying_y,
-            } = &**background_size_payload_1;
-            let BackgroundSizePayload {
-                size_x: animated_x,
-                size_y: animated_y,
-            } = &**background_size_payload_2;
-            let x = composite_scalar_value(underlying_x.data(), animated_x.data(), operation)?;
-            let y = composite_scalar_value(underlying_y.data(), animated_y.data(), operation)?;
-            StyleValueData::BackgroundSize(StyleValueBox::new(BackgroundSizePayload { size_x: x, size_y: y }))
-        }
         (StyleValueData::Edge { offset: underlying, .. }, StyleValueData::Edge { offset: animated, .. }) => {
             let (Some(underlying), Some(animated)) = (underlying.optional_data(), animated.optional_data()) else {
                 return None;
@@ -3477,235 +3547,10 @@ fn composite_scalar_value(
                 offset: result_value,
             }
         }
-        (StyleValueData::Position(position_payload_1), StyleValueData::Position(position_payload_2)) => {
-            let PositionPayload {
-                edge_x: underlying_x,
-                edge_y: underlying_y,
-            } = &**position_payload_1;
-            let PositionPayload {
-                edge_x: animated_x,
-                edge_y: animated_y,
-            } = &**position_payload_2;
-            let x = composite_scalar_value(underlying_x.data(), animated_x.data(), operation)?;
-            let y = composite_scalar_value(underlying_y.data(), animated_y.data(), operation)?;
-            StyleValueData::Position(StyleValueBox::new(PositionPayload { edge_x: x, edge_y: y }))
-        }
-        (StyleValueData::Rect(rect_payload_1), StyleValueData::Rect(rect_payload_2)) => {
-            let RectPayload {
-                top: underlying_top,
-                right: underlying_right,
-                bottom: underlying_bottom,
-                left: underlying_left,
-            } = &**rect_payload_1;
-            let RectPayload {
-                top: animated_top,
-                right: animated_right,
-                bottom: animated_bottom,
-                left: animated_left,
-            } = &**rect_payload_2;
-            let combine = |underlying: &RetainedStyleValueData, animated: &RetainedStyleValueData| {
-                // NB: An auto offset has no amount to add, so combining it with another auto keeps it auto.
-                if let (
-                    StyleValueData::Keyword {
-                        keyword: underlying_keyword,
-                    },
-                    StyleValueData::Keyword {
-                        keyword: animated_keyword,
-                    },
-                ) = (underlying.data(), animated.data())
-                    && underlying_keyword == animated_keyword
-                {
-                    return Some(animated.clone_retained());
-                }
-                composite_scalar_value(underlying.data(), animated.data(), operation)
-            };
-            StyleValueData::Rect(StyleValueBox::new(RectPayload {
-                top: combine(underlying_top, animated_top)?,
-                right: combine(underlying_right, animated_right)?,
-                bottom: combine(underlying_bottom, animated_bottom)?,
-                left: combine(underlying_left, animated_left)?,
-            }))
-        }
-        (
-            StyleValueData::BorderRadius(border_radius_payload_1),
-            StyleValueData::BorderRadius(border_radius_payload_2),
-        ) => {
-            let BorderRadiusPayload {
-                horizontal_radius: underlying_horizontal,
-                vertical_radius: underlying_vertical,
-                ..
-            } = &**border_radius_payload_1;
-            let BorderRadiusPayload {
-                horizontal_radius: animated_horizontal,
-                vertical_radius: animated_vertical,
-                ..
-            } = &**border_radius_payload_2;
-
-            let horizontal =
-                composite_scalar_value(underlying_horizontal.data(), animated_horizontal.data(), operation)?;
-            let vertical = composite_scalar_value(underlying_vertical.data(), animated_vertical.data(), operation)?;
-            StyleValueData::BorderRadius(StyleValueBox::new(BorderRadiusPayload {
-                is_elliptical: !radius_components_equal(horizontal.data(), vertical.data()),
-                horizontal_radius: horizontal,
-                vertical_radius: vertical,
-            }))
-        }
-        (
-            StyleValueData::BorderRadiusRect(border_radius_rect_payload_1),
-            StyleValueData::BorderRadiusRect(border_radius_rect_payload_2),
-        ) => {
-            let BorderRadiusRectPayload {
-                top_left: underlying_top_left,
-                top_right: underlying_top_right,
-                bottom_right: underlying_bottom_right,
-                bottom_left: underlying_bottom_left,
-            } = &**border_radius_rect_payload_1;
-            let BorderRadiusRectPayload {
-                top_left: animated_top_left,
-                top_right: animated_top_right,
-                bottom_right: animated_bottom_right,
-                bottom_left: animated_bottom_left,
-            } = &**border_radius_rect_payload_2;
-            // https://drafts.csswg.org/web-animations-1/#animating-properties
-            // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
-            // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-            let combine = |underlying: &RetainedStyleValueData, animated: &RetainedStyleValueData| {
-                composite_scalar_value(underlying.data(), animated.data(), operation)
-            };
-            StyleValueData::BorderRadiusRect(StyleValueBox::new(BorderRadiusRectPayload {
-                top_left: combine(underlying_top_left, animated_top_left)?,
-                top_right: combine(underlying_top_right, animated_top_right)?,
-                bottom_right: combine(underlying_bottom_right, animated_bottom_right)?,
-                bottom_left: combine(underlying_bottom_left, animated_bottom_left)?,
-            }))
-        }
-        (
-            StyleValueData::BorderImageSlice(border_image_slice_payload_1),
-            StyleValueData::BorderImageSlice(border_image_slice_payload_2),
-        ) => {
-            let BorderImageSlicePayload {
-                top: underlying_top,
-                right: underlying_right,
-                bottom: underlying_bottom,
-                left: underlying_left,
-                fill: underlying_fill,
-            } = &**border_image_slice_payload_1;
-            let BorderImageSlicePayload {
-                top: animated_top,
-                right: animated_right,
-                bottom: animated_bottom,
-                left: animated_left,
-                fill: animated_fill,
-            } = &**border_image_slice_payload_2;
-            // https://drafts.csswg.org/web-animations-1/#animating-properties
-            // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
-            // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-            if underlying_fill != animated_fill {
-                return None;
-            }
-            let combine = |underlying: &RetainedStyleValueData, animated: &RetainedStyleValueData| {
-                composite_scalar_value(underlying.data(), animated.data(), operation)
-            };
-            StyleValueData::BorderImageSlice(StyleValueBox::new(BorderImageSlicePayload {
-                top: combine(underlying_top, animated_top)?,
-                right: combine(underlying_right, animated_right)?,
-                bottom: combine(underlying_bottom, animated_bottom)?,
-                left: combine(underlying_left, animated_left)?,
-                fill: *underlying_fill,
-            }))
-        }
-        (
-            StyleValueData::OpenTypeTagged(open_type_tagged_payload_1),
-            StyleValueData::OpenTypeTagged(open_type_tagged_payload_2),
-        ) => {
-            let OpenTypeTaggedPayload {
-                tag_name: underlying_tag,
-                packed_tag: underlying_packed_tag,
-                value: underlying_value,
-                ..
-            } = &**open_type_tagged_payload_1;
-            let OpenTypeTaggedPayload {
-                tag_name: animated_tag,
-                value: animated_value,
-                ..
-            } = &**open_type_tagged_payload_2;
-
-            // https://drafts.csswg.org/web-animations-1/#animating-properties
-            // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
-            // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-            if underlying_tag != animated_tag {
-                return None;
-            }
-            let retained_value = composite_scalar_value(underlying_value.data(), animated_value.data(), operation)?;
-            StyleValueData::OpenTypeTagged(StyleValueBox::new(OpenTypeTaggedPayload {
-                mode: OPEN_TYPE_MODE_FONT_VARIATION_SETTINGS,
-                tag_name: underlying_tag.clone(),
-                packed_tag: *underlying_packed_tag,
-                value: retained_value,
-            }))
-        }
-        (StyleValueData::Function(function_payload_1), StyleValueData::Function(function_payload_2)) => {
-            let FunctionPayload {
-                name: underlying_name,
-                value: underlying_value,
-            } = &**function_payload_1;
-            let FunctionPayload {
-                name: animated_name,
-                value: animated_value,
-            } = &**function_payload_2;
-            // https://drafts.csswg.org/web-animations-1/#animating-properties
-            // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
-            // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-            if underlying_name != animated_name {
-                return None;
-            }
-            let retained_value = composite_scalar_value(underlying_value.data(), animated_value.data(), operation)?;
-            StyleValueData::Function(StyleValueBox::new(FunctionPayload {
-                name: underlying_name.clone(),
-                value: retained_value,
-            }))
-        }
-        (
-            StyleValueData::TextIndent {
-                length_percentage: underlying,
-                hanging: underlying_hanging,
-                each_line: underlying_each_line,
-            },
-            StyleValueData::TextIndent {
-                length_percentage: animated,
-                hanging: animated_hanging,
-                each_line: animated_each_line,
-            },
-        ) => {
-            if underlying_hanging != animated_hanging || underlying_each_line != animated_each_line {
-                return None;
-            }
-            let result_value = composite_scalar_value(underlying.data(), animated.data(), operation)?;
-            StyleValueData::TextIndent {
-                length_percentage: result_value,
-                hanging: *underlying_hanging,
-                each_line: *underlying_each_line,
-            }
-        }
         (StyleValueData::Ratio { .. }, StyleValueData::Ratio { .. }) => {
             // https://drafts.csswg.org/css-values-4/#combine-ratio
             // Addition of <ratio>s is not possible.
             return None;
-        }
-        (
-            StyleValueData::Tuple {
-                values: underlying_values,
-            },
-            StyleValueData::Tuple {
-                values: animated_values,
-            },
-        ) => {
-            // https://drafts.csswg.org/web-animations-1/#animating-properties
-            // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
-            // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-            combine_tuples(underlying_values, animated_values, |underlying, animated| {
-                composite_scalar_value(underlying, animated, operation)
-            })?
         }
         (
             StyleValueData::ValueList {
@@ -3763,9 +3608,352 @@ fn composite_scalar_value(
         {
             underlying.clone()
         }
-        _ => return None,
+        _ => {
+            return combine_components(underlying, animated, move |underlying, animated| {
+                composite_retained_value(underlying, animated, operation)
+            });
+        }
     };
     Some(RetainedStyleValueData::from_owned(combined))
+}
+
+/// One step of the interpolation of a property: how far it is, and the ranges that its numbers must stay in.
+#[derive(Clone, Copy)]
+struct ScalarInterpolation<'a> {
+    property_id: u16,
+    delta: f64,
+    range_overrides: &'a [NumericRangeOverride],
+}
+
+impl ScalarInterpolation<'_> {
+    fn accepted_range(&self, value_type: u8) -> Option<(f64, f64)> {
+        if let Some(range) = self.range_overrides.iter().find(|range| range.value_type == value_type) {
+            return Some((range.min, range.max));
+        }
+        if self.property_id == property_id::CUSTOM {
+            return None;
+        }
+        property_numeric_ranges(self.property_id)
+            .iter()
+            .find(|range| range.value_type == value_type)
+            .map(|range| (range.min, range.max))
+    }
+
+    fn interpolate_number(&self, from: f64, to: f64, value_type: u8) -> f64 {
+        interpolate_f64(from, to, self.delta, self.accepted_range(value_type))
+    }
+
+    fn interpolate(&self, from: &StyleValueData, to: &StyleValueData) -> Option<RetainedStyleValueData> {
+        if let Some(context) = animation_calculation_context(from).or_else(|| animation_calculation_context(to))
+            && let (Some(from), Some(to)) = (numeric_calculation_node(from), numeric_calculation_node(to))
+            && let Some((calculation, resolved_type)) = crate::css::calc::interpolate_calculations(
+                from,
+                to,
+                self.delta,
+                context.has_percentages_resolve_as,
+                context.resolve_as_is_number,
+                context.resolve_as_base,
+            )
+        {
+            // https://drafts.csswg.org/css-values-4/#combine-math
+            // Interpolation of math functions, with each other or with numeric values and other numeric-valued functions, is defined as Vresult = calc((1 - p) * VA + p * VB).
+            return Some(retained_calculation(calculation, resolved_type, &context));
+        }
+
+        // https://drafts.csswg.org/css-values-4/#combine-mixed
+        // The computed value of a percentage-dimension mix is defined as
+        // a computed percentage if the dimension component is zero
+        let percentage_with_zero_dimension = match (from, to) {
+            (StyleValueData::Length { value: length, .. }, StyleValueData::Percentage { value })
+                if *length * (1.0 - self.delta) == 0.0 =>
+            {
+                Some(*value * self.delta)
+            }
+            (StyleValueData::Percentage { value }, StyleValueData::Length { value: length, .. })
+                if *length * self.delta == 0.0 =>
+            {
+                Some(*value * (1.0 - self.delta))
+            }
+            _ => None,
+        };
+        if let Some(percentage) = percentage_with_zero_dimension {
+            let range = self.accepted_range(VALUE_TYPE_PERCENTAGE);
+            return Some(RetainedStyleValueData::from_owned(StyleValueData::Percentage {
+                value: clamp_to_range(percentage, range),
+            }));
+        }
+
+        if needs_length_percentage_calculation(from, to)
+            && let (Some(from), Some(to)) = (
+                length_percentage_calculation_node(from),
+                length_percentage_calculation_node(to),
+            )
+            && let Some((calculation, resolved_type)) =
+                crate::css::calc::interpolate_length_percentage_calculations(from, to, self.delta)
+        {
+            return Some(retained_length_percentage_calculation(
+                calculation,
+                resolved_type,
+                self.range_overrides,
+            ));
+        }
+
+        let interpolated = match (from, to) {
+            (StyleValueData::ColorFunction { .. }, StyleValueData::ColorFunction { .. }) => {
+                combine_legacy_rgb(from, to, ColorCombination::Interpolate(self.delta as f32))
+                    .or_else(|| combine_modern_color(from, to, ColorCombination::Interpolate(self.delta as f32)))?
+            }
+            (StyleValueData::BasicShape { .. }, StyleValueData::BasicShape { .. }) => {
+                interpolate_basic_shape(self.property_id, from, to, self.delta)?
+            }
+            (StyleValueData::RadialSize(from), StyleValueData::RadialSize(to)) => {
+                let step = Self {
+                    range_overrides: RADIAL_SIZE_RANGES,
+                    ..*self
+                };
+                combine_radial_sizes(from, to, &|from, to| step.interpolate(from.data(), to.data()))?
+            }
+            (from_value @ StyleValueData::Keyword { keyword: from }, StyleValueData::Keyword { keyword: to })
+                if from == to =>
+            {
+                from_value.clone()
+            }
+            (StyleValueData::Number { value: from }, StyleValueData::Number { value: to }) => StyleValueData::Number {
+                value: self.interpolate_number(*from, *to, VALUE_TYPE_NUMBER),
+            },
+            (StyleValueData::Integer { value: from }, StyleValueData::Integer { value: to }) => {
+                StyleValueData::Integer {
+                    value: interpolate_i32(*from, *to, self.delta, self.accepted_range(VALUE_TYPE_INTEGER)),
+                }
+            }
+            (
+                StyleValueData::Angle {
+                    value: from,
+                    unit: from_unit,
+                },
+                StyleValueData::Angle {
+                    value: to,
+                    unit: to_unit,
+                },
+            ) => {
+                let (Some(from), Some(to)) = (angle_to_degrees(*from, *from_unit), angle_to_degrees(*to, *to_unit))
+                else {
+                    return None;
+                };
+                StyleValueData::Angle {
+                    value: self.interpolate_number(from, to, VALUE_TYPE_ANGLE),
+                    unit: 0,
+                }
+            }
+            (
+                StyleValueData::Flex {
+                    value: from,
+                    unit: from_unit,
+                },
+                StyleValueData::Flex {
+                    value: to,
+                    unit: to_unit,
+                },
+            ) if from_unit == to_unit => StyleValueData::Flex {
+                value: self.interpolate_number(*from, *to, VALUE_TYPE_FLEX),
+                unit: *from_unit,
+            },
+            (
+                StyleValueData::Frequency {
+                    value: from,
+                    unit: from_unit,
+                },
+                StyleValueData::Frequency {
+                    value: to,
+                    unit: to_unit,
+                },
+            ) if from_unit == to_unit => StyleValueData::Frequency {
+                value: self.interpolate_number(*from, *to, VALUE_TYPE_FREQUENCY),
+                unit: *from_unit,
+            },
+            (
+                StyleValueData::Length {
+                    value: from,
+                    unit: from_unit,
+                },
+                StyleValueData::Length {
+                    value: to,
+                    unit: to_unit,
+                },
+            ) if from_unit == to_unit => StyleValueData::Length {
+                value: self.interpolate_number(*from, *to, VALUE_TYPE_LENGTH),
+                unit: *from_unit,
+            },
+            (StyleValueData::Percentage { value: from }, StyleValueData::Percentage { value: to }) => {
+                StyleValueData::Percentage {
+                    value: self.interpolate_number(*from, *to, VALUE_TYPE_PERCENTAGE),
+                }
+            }
+            (
+                StyleValueData::Resolution {
+                    value: from,
+                    unit: from_unit,
+                },
+                StyleValueData::Resolution {
+                    value: to,
+                    unit: to_unit,
+                },
+            ) if from_unit == to_unit => StyleValueData::Resolution {
+                value: self.interpolate_number(*from, *to, VALUE_TYPE_RESOLUTION),
+                unit: *from_unit,
+            },
+            (
+                StyleValueData::Time {
+                    value: from,
+                    unit: from_unit,
+                },
+                StyleValueData::Time {
+                    value: to,
+                    unit: to_unit,
+                },
+            ) if from_unit == to_unit => StyleValueData::Time {
+                value: self.interpolate_number(*from, *to, VALUE_TYPE_TIME),
+                unit: *from_unit,
+            },
+            (StyleValueData::OpacityValue { value: from }, StyleValueData::OpacityValue { value: to }) => {
+                let (StyleValueData::Number { value: from }, StyleValueData::Number { value: to }) =
+                    (from.data(), to.data())
+                else {
+                    return None;
+                };
+                let number = RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number {
+                    value: interpolate_f64(*from, *to, self.delta, Some((0.0, 1.0))),
+                }));
+                StyleValueData::OpacityValue { value: number }
+            }
+            (StyleValueData::Superellipse { parameter: from }, StyleValueData::Superellipse { parameter: to }) => {
+                let (StyleValueData::Number { value: from }, StyleValueData::Number { value: to }) =
+                    (from.data(), to.data())
+                else {
+                    return None;
+                };
+
+                // https://drafts.csswg.org/css-borders-4/#corner-shape-interpolation
+                let from_normalized_value = normalized_super_ellipse_half_corner(*from);
+                let to_normalized_value = normalized_super_ellipse_half_corner(*to);
+                let interpolated_value =
+                    interpolate_f64(from_normalized_value, to_normalized_value, self.delta, Some((0.0, 1.0)));
+                let parameter = RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number {
+                    value: interpolation_value_to_super_ellipse_parameter(interpolated_value),
+                }));
+                StyleValueData::Superellipse { parameter }
+            }
+            (StyleValueData::Edge { offset: from, .. }, StyleValueData::Edge { offset: to, .. }) => {
+                let (Some(from), Some(to)) = (from.optional_data(), to.optional_data()) else {
+                    return None;
+                };
+                let step = Self {
+                    range_overrides: &[],
+                    ..*self
+                };
+                let offset = step.interpolate(from, to)?;
+                StyleValueData::Edge {
+                    has_edge: false,
+                    edge: 0,
+                    offset,
+                }
+            }
+            (StyleValueData::Ratio(ratio_payload_1), StyleValueData::Ratio(ratio_payload_2)) => {
+                let RatioPayload {
+                    numerator: from_numerator,
+                    denominator: from_denominator,
+                } = &**ratio_payload_1;
+                let RatioPayload {
+                    numerator: to_numerator,
+                    denominator: to_denominator,
+                } = &**ratio_payload_2;
+                let (
+                    StyleValueData::Number { value: from_numerator },
+                    StyleValueData::Number {
+                        value: from_denominator,
+                    },
+                    StyleValueData::Number { value: to_numerator },
+                    StyleValueData::Number { value: to_denominator },
+                ) = (
+                    from_numerator.data(),
+                    from_denominator.data(),
+                    to_numerator.data(),
+                    to_denominator.data(),
+                )
+                else {
+                    return None;
+                };
+
+                // https://drafts.csswg.org/css-values/#combine-ratio
+                // If either <ratio> is degenerate, the values cannot be interpolated.
+                if !from_numerator.is_finite()
+                    || *from_numerator == 0.0
+                    || !from_denominator.is_finite()
+                    || *from_denominator == 0.0
+                    || !to_numerator.is_finite()
+                    || *to_numerator == 0.0
+                    || !to_denominator.is_finite()
+                    || *to_denominator == 0.0
+                {
+                    return None;
+                }
+
+                // The interpolation of a <ratio> is defined by converting each <ratio> to a number by dividing the first value
+                // by the second (so a ratio of 3 / 2 would become 1.5), taking the logarithm of that result (so the 1.5 would
+                // become approximately 0.176), then interpolating those values. The result during the interpolation is
+                // converted back to a <ratio> by inverting the logarithm, then interpreting the result as a <ratio> with the
+                // result as the first value and 1 as the second value.
+                let from_number = math::log(from_numerator / from_denominator);
+                let to_number = math::log(to_numerator / to_denominator);
+                let value = math::exp(self.interpolate_number(from_number, to_number, VALUE_TYPE_RATIO));
+                StyleValueData::Ratio(StyleValueBox::new(RatioPayload {
+                    numerator: RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number { value })),
+                    denominator: RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number {
+                        value: 1.0,
+                    })),
+                }))
+            }
+            (
+                StyleValueData::ValueList {
+                    values: from_values,
+                    separator,
+                    collapsible,
+                },
+                StyleValueData::ValueList { values: to_values, .. },
+            ) => {
+                // https://www.w3.org/TR/web-animations/#by-computed-value
+                // If the number of components or the types of corresponding components do not match,
+                // or if any component value uses discrete animation and the two corresponding values do not match,
+                // then the property values combine as discrete.
+                if from_values.as_slice().len() != to_values.as_slice().len() {
+                    return None;
+                }
+
+                let mut values = Vec::with_capacity(from_values.as_slice().len());
+                for (from, to) in from_values.as_slice().iter().zip(to_values.as_slice()) {
+                    let result_value = self.interpolate(from.data(), to.data())?;
+                    values.push(result_value);
+                }
+                StyleValueData::ValueList {
+                    values: RetainedStyleValueDataList::from_retained_values(values),
+                    separator: *separator,
+                    collapsible: *collapsible,
+                }
+            }
+            _ => {
+                let step = Self {
+                    range_overrides: if matches!(from, StyleValueData::BorderRadiusRect(_)) {
+                        BORDER_RADIUS_RECT_RANGES
+                    } else {
+                        self.range_overrides
+                    },
+                    ..*self
+                };
+                return combine_components(from, to, |from, to| step.interpolate(from.data(), to.data()));
+            }
+        };
+        Some(RetainedStyleValueData::from_owned(interpolated))
+    }
 }
 
 fn interpolate_scalar_value(
@@ -3775,583 +3963,12 @@ fn interpolate_scalar_value(
     delta: f64,
     range_overrides: &[NumericRangeOverride],
 ) -> Option<RetainedStyleValueData> {
-    if let Some(context) = animation_calculation_context(from).or_else(|| animation_calculation_context(to))
-        && let (Some(from), Some(to)) = (numeric_calculation_node(from), numeric_calculation_node(to))
-        && let Some((calculation, resolved_type)) = crate::css::calc::interpolate_calculations(
-            from,
-            to,
-            delta,
-            context.has_percentages_resolve_as,
-            context.resolve_as_is_number,
-            context.resolve_as_base,
-        )
-    {
-        // https://drafts.csswg.org/css-values-4/#combine-math
-        // Interpolation of math functions, with each other or with numeric values and other numeric-valued functions, is defined as Vresult = calc((1 - p) * VA + p * VB).
-        return Some(retained_calculation(calculation, resolved_type, &context));
+    ScalarInterpolation {
+        property_id,
+        delta,
+        range_overrides,
     }
-
-    // https://drafts.csswg.org/css-values-4/#combine-mixed
-    // The computed value of a percentage-dimension mix is defined as
-    // a computed percentage if the dimension component is zero
-    let percentage_with_zero_dimension = match (from, to) {
-        (StyleValueData::Length { value: length, .. }, StyleValueData::Percentage { value })
-            if *length * (1.0 - delta) == 0.0 =>
-        {
-            Some(*value * delta)
-        }
-        (StyleValueData::Percentage { value }, StyleValueData::Length { value: length, .. })
-            if *length * delta == 0.0 =>
-        {
-            Some(*value * (1.0 - delta))
-        }
-        _ => None,
-    };
-    if let Some(percentage) = percentage_with_zero_dimension {
-        let range = accepted_range(property_id, VALUE_TYPE_PERCENTAGE, range_overrides);
-        return Some(RetainedStyleValueData::from_owned(StyleValueData::Percentage {
-            value: clamp_to_range(percentage, range),
-        }));
-    }
-
-    if needs_length_percentage_calculation(from, to)
-        && let (Some(from), Some(to)) = (
-            length_percentage_calculation_node(from),
-            length_percentage_calculation_node(to),
-        )
-        && let Some((calculation, resolved_type)) =
-            crate::css::calc::interpolate_length_percentage_calculations(from, to, delta)
-    {
-        return Some(retained_length_percentage_calculation(
-            calculation,
-            resolved_type,
-            range_overrides,
-        ));
-    }
-
-    let interpolated = match (from, to) {
-        (StyleValueData::ColorFunction { .. }, StyleValueData::ColorFunction { .. }) => {
-            combine_legacy_rgb(from, to, ColorCombination::Interpolate(delta as f32))
-                .or_else(|| combine_modern_color(from, to, ColorCombination::Interpolate(delta as f32)))?
-        }
-        (StyleValueData::BasicShape { .. }, StyleValueData::BasicShape { .. }) => {
-            interpolate_basic_shape(property_id, from, to, delta)?
-        }
-        (StyleValueData::RadialSize(from), StyleValueData::RadialSize(to)) => {
-            combine_radial_sizes(from, to, &|from, to| {
-                interpolate_scalar_value(property_id, from.data(), to.data(), delta, RADIAL_SIZE_RANGES)
-            })?
-        }
-        (from_value @ StyleValueData::Keyword { keyword: from }, StyleValueData::Keyword { keyword: to })
-            if from == to =>
-        {
-            from_value.clone()
-        }
-        (StyleValueData::Tuple { values: from_values }, StyleValueData::Tuple { values: to_values }) => {
-            // https://drafts.csswg.org/web-animations-1/#animating-properties
-            // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
-            // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-            combine_tuples(from_values, to_values, |from, to| {
-                interpolate_scalar_value(property_id, from, to, delta, range_overrides)
-            })?
-        }
-        (StyleValueData::Number { value: from }, StyleValueData::Number { value: to }) => StyleValueData::Number {
-            value: interpolate_f64(
-                *from,
-                *to,
-                delta,
-                accepted_range(property_id, VALUE_TYPE_NUMBER, range_overrides),
-            ),
-        },
-        (StyleValueData::Integer { value: from }, StyleValueData::Integer { value: to }) => StyleValueData::Integer {
-            value: interpolate_i32(
-                *from,
-                *to,
-                delta,
-                accepted_range(property_id, VALUE_TYPE_INTEGER, range_overrides),
-            ),
-        },
-        (
-            StyleValueData::Angle {
-                value: from,
-                unit: from_unit,
-            },
-            StyleValueData::Angle {
-                value: to,
-                unit: to_unit,
-            },
-        ) => {
-            let (Some(from), Some(to)) = (angle_to_degrees(*from, *from_unit), angle_to_degrees(*to, *to_unit)) else {
-                return None;
-            };
-            StyleValueData::Angle {
-                value: interpolate_f64(
-                    from,
-                    to,
-                    delta,
-                    accepted_range(property_id, VALUE_TYPE_ANGLE, range_overrides),
-                ),
-                unit: 0,
-            }
-        }
-        (
-            StyleValueData::Flex {
-                value: from,
-                unit: from_unit,
-            },
-            StyleValueData::Flex {
-                value: to,
-                unit: to_unit,
-            },
-        ) if from_unit == to_unit => StyleValueData::Flex {
-            value: interpolate_f64(
-                *from,
-                *to,
-                delta,
-                accepted_range(property_id, VALUE_TYPE_FLEX, range_overrides),
-            ),
-            unit: *from_unit,
-        },
-        (
-            StyleValueData::Frequency {
-                value: from,
-                unit: from_unit,
-            },
-            StyleValueData::Frequency {
-                value: to,
-                unit: to_unit,
-            },
-        ) if from_unit == to_unit => StyleValueData::Frequency {
-            value: interpolate_f64(
-                *from,
-                *to,
-                delta,
-                accepted_range(property_id, VALUE_TYPE_FREQUENCY, range_overrides),
-            ),
-            unit: *from_unit,
-        },
-        (
-            StyleValueData::Length {
-                value: from,
-                unit: from_unit,
-            },
-            StyleValueData::Length {
-                value: to,
-                unit: to_unit,
-            },
-        ) if from_unit == to_unit => StyleValueData::Length {
-            value: interpolate_f64(
-                *from,
-                *to,
-                delta,
-                accepted_range(property_id, VALUE_TYPE_LENGTH, range_overrides),
-            ),
-            unit: *from_unit,
-        },
-        (StyleValueData::Percentage { value: from }, StyleValueData::Percentage { value: to }) => {
-            StyleValueData::Percentage {
-                value: interpolate_f64(
-                    *from,
-                    *to,
-                    delta,
-                    accepted_range(property_id, VALUE_TYPE_PERCENTAGE, range_overrides),
-                ),
-            }
-        }
-        (
-            StyleValueData::Resolution {
-                value: from,
-                unit: from_unit,
-            },
-            StyleValueData::Resolution {
-                value: to,
-                unit: to_unit,
-            },
-        ) if from_unit == to_unit => StyleValueData::Resolution {
-            value: interpolate_f64(
-                *from,
-                *to,
-                delta,
-                accepted_range(property_id, VALUE_TYPE_RESOLUTION, range_overrides),
-            ),
-            unit: *from_unit,
-        },
-        (
-            StyleValueData::Time {
-                value: from,
-                unit: from_unit,
-            },
-            StyleValueData::Time {
-                value: to,
-                unit: to_unit,
-            },
-        ) if from_unit == to_unit => StyleValueData::Time {
-            value: interpolate_f64(
-                *from,
-                *to,
-                delta,
-                accepted_range(property_id, VALUE_TYPE_TIME, range_overrides),
-            ),
-            unit: *from_unit,
-        },
-        (StyleValueData::OpacityValue { value: from }, StyleValueData::OpacityValue { value: to }) => {
-            let (StyleValueData::Number { value: from }, StyleValueData::Number { value: to }) =
-                (from.data(), to.data())
-            else {
-                return None;
-            };
-            let number = RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number {
-                value: interpolate_f64(*from, *to, delta, Some((0.0, 1.0))),
-            }));
-            StyleValueData::OpacityValue { value: number }
-        }
-        (StyleValueData::Superellipse { parameter: from }, StyleValueData::Superellipse { parameter: to }) => {
-            let (StyleValueData::Number { value: from }, StyleValueData::Number { value: to }) =
-                (from.data(), to.data())
-            else {
-                return None;
-            };
-
-            // https://drafts.csswg.org/css-borders-4/#corner-shape-interpolation
-            let from_normalized_value = normalized_super_ellipse_half_corner(*from);
-            let to_normalized_value = normalized_super_ellipse_half_corner(*to);
-            let interpolated_value =
-                interpolate_f64(from_normalized_value, to_normalized_value, delta, Some((0.0, 1.0)));
-            let parameter = RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number {
-                value: interpolation_value_to_super_ellipse_parameter(interpolated_value),
-            }));
-            StyleValueData::Superellipse { parameter }
-        }
-        (
-            StyleValueData::BackgroundSize(background_size_payload_1),
-            StyleValueData::BackgroundSize(background_size_payload_2),
-        ) => {
-            let BackgroundSizePayload {
-                size_x: from_x,
-                size_y: from_y,
-            } = &**background_size_payload_1;
-            let BackgroundSizePayload {
-                size_x: to_x,
-                size_y: to_y,
-            } = &**background_size_payload_2;
-            let x = interpolate_scalar_value(property_id, from_x.data(), to_x.data(), delta, range_overrides)?;
-            let y = interpolate_scalar_value(property_id, from_y.data(), to_y.data(), delta, range_overrides)?;
-            StyleValueData::BackgroundSize(StyleValueBox::new(BackgroundSizePayload { size_x: x, size_y: y }))
-        }
-        (StyleValueData::Edge { offset: from, .. }, StyleValueData::Edge { offset: to, .. }) => {
-            let (Some(from), Some(to)) = (from.optional_data(), to.optional_data()) else {
-                return None;
-            };
-            let offset = interpolate_scalar_value(property_id, from, to, delta, &[])?;
-            StyleValueData::Edge {
-                has_edge: false,
-                edge: 0,
-                offset,
-            }
-        }
-        (StyleValueData::Position(position_payload_1), StyleValueData::Position(position_payload_2)) => {
-            let PositionPayload {
-                edge_x: from_x,
-                edge_y: from_y,
-            } = &**position_payload_1;
-            let PositionPayload {
-                edge_x: to_x,
-                edge_y: to_y,
-            } = &**position_payload_2;
-            // https://www.w3.org/TR/css-values-4/#combine-positions
-            // FIXME: Interpolation of <position> is defined as the independent interpolation of each component (x, y) normalized as an offset from the top left corner as a <length-percentage>.
-            let x = interpolate_scalar_value(property_id, from_x.data(), to_x.data(), delta, range_overrides)?;
-            let y = interpolate_scalar_value(property_id, from_y.data(), to_y.data(), delta, range_overrides)?;
-            StyleValueData::Position(StyleValueBox::new(PositionPayload { edge_x: x, edge_y: y }))
-        }
-        (StyleValueData::Rect(rect_payload_1), StyleValueData::Rect(rect_payload_2)) => {
-            let RectPayload {
-                top: from_top,
-                right: from_right,
-                bottom: from_bottom,
-                left: from_left,
-            } = &**rect_payload_1;
-            let RectPayload {
-                top: to_top,
-                right: to_right,
-                bottom: to_bottom,
-                left: to_left,
-            } = &**rect_payload_2;
-            let combine = |from: &RetainedStyleValueData, to: &RetainedStyleValueData| {
-                interpolate_scalar_value(property_id, from.data(), to.data(), delta, range_overrides)
-            };
-            StyleValueData::Rect(StyleValueBox::new(RectPayload {
-                top: combine(from_top, to_top)?,
-                right: combine(from_right, to_right)?,
-                bottom: combine(from_bottom, to_bottom)?,
-                left: combine(from_left, to_left)?,
-            }))
-        }
-        (
-            StyleValueData::BorderRadius(border_radius_payload_1),
-            StyleValueData::BorderRadius(border_radius_payload_2),
-        ) => {
-            let BorderRadiusPayload {
-                horizontal_radius: from_horizontal,
-                vertical_radius: from_vertical,
-                ..
-            } = &**border_radius_payload_1;
-            let BorderRadiusPayload {
-                horizontal_radius: to_horizontal,
-                vertical_radius: to_vertical,
-                ..
-            } = &**border_radius_payload_2;
-
-            let horizontal = interpolate_scalar_value(
-                property_id,
-                from_horizontal.data(),
-                to_horizontal.data(),
-                delta,
-                range_overrides,
-            )?;
-            let vertical = interpolate_scalar_value(
-                property_id,
-                from_vertical.data(),
-                to_vertical.data(),
-                delta,
-                range_overrides,
-            )?;
-            StyleValueData::BorderRadius(StyleValueBox::new(BorderRadiusPayload {
-                is_elliptical: !radius_components_equal(horizontal.data(), vertical.data()),
-                horizontal_radius: horizontal,
-                vertical_radius: vertical,
-            }))
-        }
-        (
-            StyleValueData::BorderRadiusRect(border_radius_rect_payload_1),
-            StyleValueData::BorderRadiusRect(border_radius_rect_payload_2),
-        ) => {
-            let BorderRadiusRectPayload {
-                top_left: from_top_left,
-                top_right: from_top_right,
-                bottom_right: from_bottom_right,
-                bottom_left: from_bottom_left,
-            } = &**border_radius_rect_payload_1;
-            let BorderRadiusRectPayload {
-                top_left: to_top_left,
-                top_right: to_top_right,
-                bottom_right: to_bottom_right,
-                bottom_left: to_bottom_left,
-            } = &**border_radius_rect_payload_2;
-            // https://drafts.csswg.org/web-animations-1/#animating-properties
-            // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
-            // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-            let combine = |from: &RetainedStyleValueData, to: &RetainedStyleValueData| {
-                interpolate_scalar_value(property_id, from.data(), to.data(), delta, BORDER_RADIUS_RECT_RANGES)
-            };
-            StyleValueData::BorderRadiusRect(StyleValueBox::new(BorderRadiusRectPayload {
-                top_left: combine(from_top_left, to_top_left)?,
-                top_right: combine(from_top_right, to_top_right)?,
-                bottom_right: combine(from_bottom_right, to_bottom_right)?,
-                bottom_left: combine(from_bottom_left, to_bottom_left)?,
-            }))
-        }
-        (
-            StyleValueData::BorderImageSlice(border_image_slice_payload_1),
-            StyleValueData::BorderImageSlice(border_image_slice_payload_2),
-        ) => {
-            let BorderImageSlicePayload {
-                top: from_top,
-                right: from_right,
-                bottom: from_bottom,
-                left: from_left,
-                fill: from_fill,
-            } = &**border_image_slice_payload_1;
-            let BorderImageSlicePayload {
-                top: to_top,
-                right: to_right,
-                bottom: to_bottom,
-                left: to_left,
-                fill: to_fill,
-            } = &**border_image_slice_payload_2;
-            // https://drafts.csswg.org/web-animations-1/#animating-properties
-            // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
-            // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-            if from_fill != to_fill {
-                return None;
-            }
-            let combine = |from: &RetainedStyleValueData, to: &RetainedStyleValueData| {
-                interpolate_scalar_value(property_id, from.data(), to.data(), delta, range_overrides)
-            };
-            StyleValueData::BorderImageSlice(StyleValueBox::new(BorderImageSlicePayload {
-                top: combine(from_top, to_top)?,
-                right: combine(from_right, to_right)?,
-                bottom: combine(from_bottom, to_bottom)?,
-                left: combine(from_left, to_left)?,
-                fill: *from_fill,
-            }))
-        }
-        (
-            StyleValueData::OpenTypeTagged(open_type_tagged_payload_1),
-            StyleValueData::OpenTypeTagged(open_type_tagged_payload_2),
-        ) => {
-            let OpenTypeTaggedPayload {
-                tag_name: from_tag,
-                packed_tag: from_packed_tag,
-                value: from_value,
-                ..
-            } = &**open_type_tagged_payload_1;
-            let OpenTypeTaggedPayload {
-                tag_name: to_tag,
-                value: to_value,
-                ..
-            } = &**open_type_tagged_payload_2;
-
-            // https://drafts.csswg.org/web-animations-1/#animating-properties
-            // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
-            // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-            if from_tag != to_tag {
-                return None;
-            }
-            let retained_value =
-                interpolate_scalar_value(property_id, from_value.data(), to_value.data(), delta, range_overrides)?;
-            StyleValueData::OpenTypeTagged(StyleValueBox::new(OpenTypeTaggedPayload {
-                mode: OPEN_TYPE_MODE_FONT_VARIATION_SETTINGS,
-                tag_name: from_tag.clone(),
-                packed_tag: *from_packed_tag,
-                value: retained_value,
-            }))
-        }
-        (StyleValueData::Function(function_payload_1), StyleValueData::Function(function_payload_2)) => {
-            let FunctionPayload {
-                name: from_name,
-                value: from_value,
-            } = &**function_payload_1;
-            let FunctionPayload {
-                name: to_name,
-                value: to_value,
-            } = &**function_payload_2;
-            // https://drafts.csswg.org/web-animations-1/#animating-properties
-            // Corresponding individual components of the computed values are combined (interpolated, added, or accumulated) using the indicated procedure for that value type (see CSS Values 4 § 3 Combining Values: Interpolation, Addition, and Accumulation).
-            // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-            if from_name != to_name {
-                return None;
-            }
-            let retained_value =
-                interpolate_scalar_value(property_id, from_value.data(), to_value.data(), delta, range_overrides)?;
-            StyleValueData::Function(StyleValueBox::new(FunctionPayload {
-                name: from_name.clone(),
-                value: retained_value,
-            }))
-        }
-        (
-            StyleValueData::TextIndent {
-                length_percentage: from,
-                hanging: from_hanging,
-                each_line: from_each_line,
-            },
-            StyleValueData::TextIndent {
-                length_percentage: to,
-                hanging: to_hanging,
-                each_line: to_each_line,
-            },
-        ) => {
-            if from_hanging != to_hanging || from_each_line != to_each_line {
-                return None;
-            }
-            let result_value = interpolate_scalar_value(property_id, from.data(), to.data(), delta, range_overrides)?;
-            StyleValueData::TextIndent {
-                length_percentage: result_value,
-                hanging: *from_hanging,
-                each_line: *from_each_line,
-            }
-        }
-        (StyleValueData::Ratio(ratio_payload_1), StyleValueData::Ratio(ratio_payload_2)) => {
-            let RatioPayload {
-                numerator: from_numerator,
-                denominator: from_denominator,
-            } = &**ratio_payload_1;
-            let RatioPayload {
-                numerator: to_numerator,
-                denominator: to_denominator,
-            } = &**ratio_payload_2;
-            let (
-                StyleValueData::Number { value: from_numerator },
-                StyleValueData::Number {
-                    value: from_denominator,
-                },
-                StyleValueData::Number { value: to_numerator },
-                StyleValueData::Number { value: to_denominator },
-            ) = (
-                from_numerator.data(),
-                from_denominator.data(),
-                to_numerator.data(),
-                to_denominator.data(),
-            )
-            else {
-                return None;
-            };
-
-            // https://drafts.csswg.org/css-values/#combine-ratio
-            // If either <ratio> is degenerate, the values cannot be interpolated.
-            if !from_numerator.is_finite()
-                || *from_numerator == 0.0
-                || !from_denominator.is_finite()
-                || *from_denominator == 0.0
-                || !to_numerator.is_finite()
-                || *to_numerator == 0.0
-                || !to_denominator.is_finite()
-                || *to_denominator == 0.0
-            {
-                return None;
-            }
-
-            // The interpolation of a <ratio> is defined by converting each <ratio> to a number by dividing the first value
-            // by the second (so a ratio of 3 / 2 would become 1.5), taking the logarithm of that result (so the 1.5 would
-            // become approximately 0.176), then interpolating those values. The result during the interpolation is
-            // converted back to a <ratio> by inverting the logarithm, then interpreting the result as a <ratio> with the
-            // result as the first value and 1 as the second value.
-            let from_number = math::log(from_numerator / from_denominator);
-            let to_number = math::log(to_numerator / to_denominator);
-            let value = math::exp(interpolate_f64(
-                from_number,
-                to_number,
-                delta,
-                accepted_range(property_id, VALUE_TYPE_RATIO, range_overrides),
-            ));
-            StyleValueData::Ratio(StyleValueBox::new(RatioPayload {
-                numerator: RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number { value })),
-                denominator: RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number {
-                    value: 1.0,
-                })),
-            }))
-        }
-        (
-            StyleValueData::ValueList {
-                values: from_values,
-                separator,
-                collapsible,
-            },
-            StyleValueData::ValueList { values: to_values, .. },
-        ) => {
-            // https://www.w3.org/TR/web-animations/#by-computed-value
-            // If the number of components or the types of corresponding components do not match,
-            // or if any component value uses discrete animation and the two corresponding values do not match,
-            // then the property values combine as discrete.
-            if from_values.as_slice().len() != to_values.as_slice().len() {
-                return None;
-            }
-
-            let mut values = Vec::with_capacity(from_values.as_slice().len());
-            for (from, to) in from_values.as_slice().iter().zip(to_values.as_slice()) {
-                let result_value =
-                    interpolate_scalar_value(property_id, from.data(), to.data(), delta, range_overrides)?;
-                values.push(result_value);
-            }
-            StyleValueData::ValueList {
-                values: RetainedStyleValueDataList::from_retained_values(values),
-                separator: *separator,
-                collapsible: *collapsible,
-            }
-        }
-        _ => return None,
-    };
-    Some(RetainedStyleValueData::from_owned(interpolated))
+    .interpolate(from, to)
 }
 
 #[cfg(test)]
@@ -7373,6 +6990,11 @@ fn interpolate_gap_decoration_list(
     to: &StyleValueData,
     delta: f64,
 ) -> Option<RetainedStyleValueData> {
+    let interpolation = ScalarInterpolation {
+        property_id,
+        delta,
+        range_overrides: &[],
+    };
     let interpolate = |from: &StyleValueData, to: &StyleValueData| {
         // https://drafts.csswg.org/css-color-4/#interpolation
         // Interpolating to or from currentcolor is possible. The numerical value used for this purpose is the used value.
@@ -7380,9 +7002,9 @@ fn interpolate_gap_decoration_list(
             resolve_root_animation_color(context, from),
             resolve_root_animation_color(context, to),
         ) {
-            return interpolate_scalar_value(property_id, from.data(), to.data(), delta, &[]);
+            return interpolation.interpolate(from.data(), to.data());
         }
-        interpolate_scalar_value(property_id, from, to, delta, &[])
+        interpolation.interpolate(from, to)
     };
     combine_gap_decoration_lists(from, to, &interpolate).map(RetainedStyleValueData::from_owned)
 }
@@ -7521,11 +7143,9 @@ fn interpolate_grid_track_size_list(
 }
 
 fn interpolate_repeatable_list(
-    property_id: u16,
+    interpolation: &ScalarInterpolation<'_>,
     from: &StyleValueData,
     to: &StyleValueData,
-    delta: f64,
-    range_overrides: &[NumericRangeOverride],
 ) -> Option<RetainedStyleValueData> {
     // https://drafts.csswg.org/web-animations-1/#repeatable-list
     // Same as by computed value except that if the two lists have differing numbers of items, they are first repeated to the least common multiple number of items.
@@ -7544,7 +7164,7 @@ fn interpolate_repeatable_list(
                 separator, collapsible, ..
             },
         ) => (*separator, *collapsible),
-        _ => return interpolate_scalar_value(property_id, from, to, delta, range_overrides),
+        _ => return interpolation.interpolate(from, to),
     };
     // NB: A value that is not a list stands for a list with that one item.
     let length = |value: &StyleValueData| match value {
@@ -7560,13 +7180,7 @@ fn interpolate_repeatable_list(
     let list_length = repeated_list_length(length(from), length(to))?;
     let mut values = Vec::with_capacity(list_length);
     for index in 0..list_length {
-        values.push(interpolate_scalar_value(
-            property_id,
-            item(from, index),
-            item(to, index),
-            delta,
-            range_overrides,
-        )?);
+        values.push(interpolation.interpolate(item(from, index), item(to, index))?);
     }
     Some(RetainedStyleValueData::from_owned(StyleValueData::ValueList {
         values: RetainedStyleValueDataList::from_retained_values(values),
@@ -7601,7 +7215,12 @@ fn interpolate_custom_animation_type(
             }
             // Otherwise, repeat both dash patterns of start and end value list until the length of elements in
             // both value lists match. Each item is then combined by computed value.
-            interpolate_repeatable_list(property_id, from, to, delta, STROKE_DASHARRAY_RANGES)
+            let interpolation = ScalarInterpolation {
+                property_id,
+                delta,
+                range_overrides: STROKE_DASHARRAY_RANGES,
+            };
+            interpolate_repeatable_list(&interpolation, from, to)
         }
         property_id::VISIBILITY => interpolate_visibility(from, to, delta),
         property_id::CONTENT_VISIBILITY => interpolate_content_visibility(context, from, to, delta),
@@ -7639,6 +7258,11 @@ fn interpolate_by_animation_type(
     to: &StyleValueData,
     delta: f64,
 ) -> Option<RetainedStyleValueData> {
+    let interpolation = ScalarInterpolation {
+        property_id,
+        delta,
+        range_overrides: &[],
+    };
     if property_id == property_id::CUSTOM {
         // https://drafts.css-houdini.org/css-properties-values-api/#animation-behavior-of-custom-properties
         // When referenced by animations and transitions, custom property values interpolate by computed value, in accordance with the type that they parsed as.
@@ -7649,7 +7273,8 @@ fn interpolate_by_animation_type(
         {
             return Some(RetainedStyleValueData::from_owned(value));
         }
-        return interpolate_scalar_value(property_id, from, to, delta, &[])
+        return interpolation
+            .interpolate(from, to)
             .or_else(|| current_color_interpolation_mix(from, to, delta).map(RetainedStyleValueData::from_owned));
     }
     let animation_type = property_animation_type(property_id);
@@ -7673,8 +7298,7 @@ fn interpolate_by_animation_type(
     ) {
         // https://drafts.csswg.org/css-color-4/#interpolation
         // Interpolating to or from currentcolor is possible. The numerical value used for this purpose is the used value.
-        if let Some(value) = interpolate_scalar_value(property_id, resolved_from.data(), resolved_to.data(), delta, &[])
-        {
+        if let Some(value) = interpolation.interpolate(resolved_from.data(), resolved_to.data()) {
             return Some(value);
         }
     }
@@ -7682,27 +7306,24 @@ fn interpolate_by_animation_type(
         return interpolate_gap_decoration_list(context, property_id, from, to, delta);
     }
     if animation_type == ANIMATION_TYPE_REPEATABLE_LIST {
-        return interpolate_repeatable_list(property_id, from, to, delta, &[]);
+        return interpolate_repeatable_list(&interpolation, from, to);
     }
     if animation_type == ANIMATION_TYPE_CUSTOM {
         return interpolate_custom_animation_type(context, property_id, from, to, delta);
     }
     assert_eq!(animation_type, ANIMATION_TYPE_BY_COMPUTED_VALUE);
     if property_id == property_id::SCROLLBAR_COLOR
-        && let Some(value) = combine_scrollbar_color(context, from, to, |from, to| {
-            interpolate_scalar_value(property_id, from, to, delta, &[])
-        })
+        && let Some(value) = combine_scrollbar_color(context, from, to, |from, to| interpolation.interpolate(from, to))
     {
         return Some(RetainedStyleValueData::from_owned(value));
     }
     // https://drafts.csswg.org/web-animations-1/#by-computed-value
     // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-    let interpolate =
-        |from: &StyleValueData, to: &StyleValueData| interpolate_scalar_value(property_id, from, to, delta, &[]);
     if is_four_sided_property(property_id) {
-        return combine_four_sides(from, to, interpolate).map(RetainedStyleValueData::from_owned);
+        return combine_four_sides(from, to, |from, to| interpolation.interpolate(from, to))
+            .map(RetainedStyleValueData::from_owned);
     }
-    interpolate(from, to)
+    interpolation.interpolate(from, to)
 }
 
 pub(crate) fn interpolate_value(
