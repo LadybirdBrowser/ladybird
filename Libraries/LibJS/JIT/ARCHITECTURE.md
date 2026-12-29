@@ -265,7 +265,7 @@ names every op.
 | **Allocation** | |
 | AllocateObject, AllocateArray | A new plain object or packed array; nothing can see it before it is stored. |
 | AllocateFunction, AllocateEnvironment | A new closure or lexical environment from its template. |
-| InitializeNamed, InitializeElement | Initializing stores into an object or array nothing else has seen. |
+| InitializeNamed, InitializeElement | Initializing stores into an object or array nothing else has seen. The named ones that directly follow the allocation need no write barrier, as their values were live while it ran. |
 | VirtualObject | An object escape analysis removed, as frame states need it; in no block, no code. Names the `AllocateObject` it stands for, which is the same object at every site of the code. |
 | **Frames and environments** | |
 | InitializeFrame, EnsureFrameInitialized | The `Enter` bytecode: publishes the frame, empties the registers and locals, copies the constants (the second only if the frame is not initialized yet). |
