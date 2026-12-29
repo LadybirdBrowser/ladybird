@@ -222,6 +222,17 @@ fn argument(index: u32) -> Operand {
     Operand::from_raw(layout().arguments_base() + index)
 }
 
+/// `r(5) = argument(0)[argument(1)]`
+fn get_element_of_argument(cache: u32) -> Instruction<'static> {
+    Instruction::GetByValue {
+        keyed_feedback: 0,
+        dst: r(5),
+        base: argument(0),
+        property: argument(1),
+        cache,
+    }
+}
+
 /// Gives `snapshot` the runtime of the tests, with slow paths that leave a marker.
 fn set_marker_runtime(snapshot: &mut Snapshot) {
     use OpCode as O;
@@ -941,12 +952,7 @@ fn slow_paths_preserve_registers() {
             lhs: argument(1),
             rhs: 1,
         },
-        Instruction::Add {
-            arith_feedback: 0,
-            dst: r(5),
-            lhs: argument(0),
-            rhs: r(6),
-        },
+        add(r(5), argument(0), r(6)),
         Instruction::NewArray {
             dst: l(0),
             element_count: 3,
@@ -1526,16 +1532,7 @@ fn object_value(object: &[u64]) -> u64 {
 }
 
 fn get_by_value(base: u64, index: u64) -> u64 {
-    run_instruction(
-        Instruction::GetByValue {
-            keyed_feedback: 0,
-            dst: r(5),
-            base: argument(0),
-            property: argument(1),
-            cache: 0,
-        },
-        &[base, index],
-    )
+    run_instruction(get_element_of_argument(0), &[base, index])
 }
 
 fn put_by_value_program() -> Program {
@@ -1606,13 +1603,7 @@ fn get_by_value_on_arrays() {
 fn arrays_without_storage_pass_the_elements_check_but_have_no_capacity() {
     use crate::code::SiteKind;
 
-    let program = assemble_returning_r5(Instruction::GetByValue {
-        keyed_feedback: 0,
-        dst: r(5),
-        base: argument(0),
-        property: argument(1),
-        cache: 0,
-    });
+    let program = assemble_returning_r5(get_element_of_argument(0));
     for kind in [keyed_feedback_bits::PACKED, keyed_feedback_bits::HOLEY] {
         let (snapshot, compiled) = compile_program(&program, |snapshot| {
             snapshot.executables[0].feedback.keyed = snapshot.add(&[KeyedFeedbackSnapshot {
@@ -3382,13 +3373,7 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         cached_item: 40,
         cached_index: 44,
     };
-    let program = assemble_returning_r5(Instruction::GetByValue {
-        keyed_feedback: 0,
-        dst: r(5),
-        base: argument(0),
-        property: argument(1),
-        cache: 0,
-    });
+    let program = assemble_returning_r5(get_element_of_argument(0));
 
     for fallback in [EXITED, MARKER] {
         let (snapshot, compiled) = compile_program(&program, |snapshot| {
@@ -3980,13 +3965,7 @@ fn get_by_value_of_string_characters() {
         0x10_0000 + 64 * character as u64
     })));
     let get = |base: u64, index: u64| {
-        let program = assemble_returning_r5(Instruction::GetByValue {
-            keyed_feedback: 0,
-            dst: r(5),
-            base: argument(0),
-            property: argument(1),
-            cache: 0,
-        });
+        let program = assemble_returning_r5(get_element_of_argument(0));
         let (result, _) = run_program_with_snapshot(
             &program,
             &[base, index],
@@ -4031,13 +4010,7 @@ fn get_by_value_of_string_characters() {
     let table = fake_string_data(&units, false) - 3 * 8;
     let static_string = with_length(fake_string_with_storage(3 << 8 | 0x81, false), units.len() as u32);
     let get_static = |index: u64, table: u64| {
-        let program = assemble_returning_r5(Instruction::GetByValue {
-            keyed_feedback: 0,
-            dst: r(5),
-            base: argument(0),
-            property: argument(1),
-            cache: 0,
-        });
+        let program = assemble_returning_r5(get_element_of_argument(0));
         let (result, _) = run_program_with_snapshot(
             &program,
             &[static_string, index],
@@ -5028,12 +5001,7 @@ fn short_string_concatenations_through_the_fly_string_cache() {
     ];
     let large_numbers_address = large_numbers.as_ptr() as u64;
     let concatenate = |lhs: u64, rhs: u64| {
-        let program = assemble_returning_r5(Instruction::Add {
-            arith_feedback: 0,
-            dst: r(5),
-            lhs: argument(0),
-            rhs: argument(1),
-        });
+        let program = assemble_returning_r5(add(r(5), argument(0), argument(1)));
         let (result, _) = run_program_with_snapshot(
             &program,
             &[lhs, rhs],
@@ -5158,16 +5126,7 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
     let index = keyed_cache_index(shape, NAME);
     let (key, other_key) = (FakeKeyString::new(NAME), FakeKeyString::new(0x6001));
     let get = |fake: &FakeCachedObject, key: u64| {
-        let (result, _) = fake.run(
-            Instruction::GetByValue {
-                keyed_feedback: 0,
-                dst: r(5),
-                base: argument(0),
-                property: argument(1),
-                cache: 1,
-            },
-            &[fake.value(), key],
-        );
+        let (result, _) = fake.run(get_element_of_argument(1), &[fake.value(), key]);
         assert_eq!(result.status, RETURNED);
         result.value
     };
@@ -5293,16 +5252,7 @@ fn get_by_value_through_megamorphic_property_caches() {
         data[3] = 8;
         fake.caches[1] = data.as_ptr() as u64 | 2;
         let get = |fake: &FakeCachedObject, key: u64| {
-            let (result, _) = fake.run(
-                Instruction::GetByValue {
-                    keyed_feedback: 0,
-                    dst: r(5),
-                    base: argument(0),
-                    property: argument(1),
-                    cache: 1,
-                },
-                &[fake.value(), key],
-            );
+            let (result, _) = fake.run(get_element_of_argument(1), &[fake.value(), key]);
             assert_eq!(result.status, RETURNED);
             result.value
         };
@@ -5327,17 +5277,7 @@ fn get_by_value_of_numbers_and_booleans_through_property_caches() {
     prototype.caches[1] = prototype.entry.as_ptr() as u64;
     let address = prototype.object.as_ptr() as u64;
     let get = |base: u64, prototypes: PrimitivePrototypes| {
-        let (result, _) = prototype.run_with_prototypes(
-            Instruction::GetByValue {
-                keyed_feedback: 0,
-                dst: r(5),
-                base: argument(0),
-                property: argument(1),
-                cache: 1,
-            },
-            &[base, key],
-            prototypes,
-        );
+        let (result, _) = prototype.run_with_prototypes(get_element_of_argument(1), &[base, key], prototypes);
         assert_eq!(result.status, RETURNED);
         result.value
     };
@@ -5501,16 +5441,7 @@ fn keyed_accesses_of_missing_and_added_properties_through_property_caches() {
         data[6] = key;
     };
     let get = |fake: &FakeCachedObject, key: u64| {
-        let (result, _) = fake.run(
-            Instruction::GetByValue {
-                keyed_feedback: 0,
-                dst: r(5),
-                base: argument(0),
-                property: argument(1),
-                cache: 1,
-            },
-            &[fake.value(), key],
-        );
+        let (result, _) = fake.run(get_element_of_argument(1), &[fake.value(), key]);
         assert_eq!(result.status, RETURNED);
         result.value
     };
@@ -5647,12 +5578,7 @@ fn rope_strings_come_from_the_runtime_without_a_local_free_cell() {
         } else {
             vec![0, 0, 64]
         };
-        let program = assemble_returning_r5(Instruction::Add {
-            arith_feedback: 0,
-            dst: r(5),
-            lhs: argument(0),
-            rhs: argument(1),
-        });
+        let program = assemble_returning_r5(add(r(5), argument(0), argument(1)));
         let (result, machine) = run_program_with_snapshot(
             &program,
             &[lhs, rhs],
@@ -5729,15 +5655,7 @@ fn concatenations_that_are_keys_take_the_strings_the_vm_remembers() {
         let address = block.cell().as_ptr() as u64;
         let mut free_list = vec![address, address + 64, 64];
         let program = assemble(|_| {
-            let mut instructions = vec![
-                Instruction::Enter,
-                Instruction::Add {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: argument(0),
-                    rhs: argument(1),
-                },
-            ];
+            let mut instructions = vec![Instruction::Enter, add(r(5), argument(0), argument(1))];
             if key {
                 instructions.push(Instruction::GetByValue {
                     keyed_feedback: 0,

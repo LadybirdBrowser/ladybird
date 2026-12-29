@@ -317,12 +317,7 @@ mod tests {
     fn straight_line() {
         let program = assemble_without_labels(vec![
             Instruction::Mov { dst: r(5), src: c(0) },
-            Instruction::Add {
-                arith_feedback: 0,
-                dst: r(6),
-                lhs: r(5),
-                rhs: a(0),
-            },
+            add(r(6), r(5), a(0)),
             Instruction::Mov { dst: r(5), src: c(1) },
             Instruction::Return { value: r(6) },
         ]);
@@ -344,15 +339,16 @@ mod tests {
         let slots = [r(5), r(6), r(7), l(0), l(1)];
         let program = assemble(|_| {
             (0..3 * CHECKPOINT_INTERVAL + 5)
-                .map(|index| Instruction::Add {
-                    arith_feedback: 0,
-                    dst: slots[index % 5],
-                    lhs: slots[(index * 3 + 1) % 5],
-                    rhs: if index % 7 == 0 {
-                        a(0)
-                    } else {
-                        slots[(index * 2 + 3) % 5]
-                    },
+                .map(|index| {
+                    add(
+                        slots[index % 5],
+                        slots[(index * 3 + 1) % 5],
+                        if index % 7 == 0 {
+                            a(0)
+                        } else {
+                            slots[(index * 2 + 3) % 5]
+                        },
+                    )
                 })
                 .chain([Instruction::Return { value: r(5) }])
                 .collect()
@@ -384,12 +380,7 @@ mod tests {
                 Instruction::Mov { dst: l(0), src: r(6) },
                 Instruction::Jump { target: label(4) },
                 Instruction::Mov { dst: l(0), src: r(7) },
-                Instruction::Add {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: l(0),
-                    rhs: l(1),
-                },
+                add(r(5), l(0), l(1)),
                 Instruction::Return { value: r(5) },
             ]
         });
@@ -429,24 +420,10 @@ mod tests {
             vec![
                 Instruction::Mov { dst: r(5), src: c(0) },
                 Instruction::Mov { dst: l(0), src: c(0) },
-                Instruction::JumpLessThan {
-                    arith_feedback: 0,
-                    lhs: r(5),
-                    rhs: a(0),
-                    true_target: label(3),
-                    false_target: label(7),
-                },
-                Instruction::Add {
-                    arith_feedback: 0,
-                    dst: r(6),
-                    lhs: l(0),
-                    rhs: r(5),
-                },
+                jump_less_than(r(5), a(0), label(3), label(7)),
+                add(r(6), l(0), r(5)),
                 Instruction::Mov { dst: l(0), src: r(6) },
-                Instruction::Increment {
-                    arith_feedback: 0,
-                    dst: r(5),
-                },
+                increment(r(5)),
                 Instruction::Jump { target: label(2) },
                 Instruction::Return { value: l(0) },
             ]
@@ -476,12 +453,7 @@ mod tests {
                         value_feedback: 0,
                         dst: r(7),
                     },
-                    Instruction::Add {
-                        arith_feedback: 0,
-                        dst: r(7),
-                        lhs: r(7),
-                        rhs: r(5),
-                    },
+                    add(r(7), r(7), r(5)),
                     Instruction::Return { value: r(7) },
                 ]
             },
@@ -501,13 +473,7 @@ mod tests {
 
     #[test]
     fn inout_operands_are_both_used_and_defined() {
-        let program = assemble_without_labels(vec![
-            Instruction::Increment {
-                arith_feedback: 0,
-                dst: r(5),
-            },
-            Instruction::Return { value: r(5) },
-        ]);
+        let program = assemble_without_labels(vec![increment(r(5)), Instruction::Return { value: r(5) }]);
         let analysis = Analysis::new(&program);
         assert_eq!(analysis.live_in(0), [r(5)]);
         assert_eq!(analysis.live_out(0), [r(5)]);

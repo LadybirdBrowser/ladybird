@@ -194,16 +194,6 @@ fn is_int32(bits: u64) -> bool {
 }
 
 #[cfg(target_arch = "x86_64")]
-fn add(dst: Operand, lhs: Operand, rhs: Operand) -> Instruction<'static> {
-    Instruction::Add {
-        arith_feedback: 0,
-        dst,
-        lhs,
-        rhs,
-    }
-}
-
-#[cfg(target_arch = "x86_64")]
 /// The number the interpreter's fast paths see in a value: int32 values and
 /// doubles other than NaN.
 fn fast_path_number(bits: u64) -> Option<f64> {
@@ -1106,9 +1096,9 @@ fn returned(value: u64) -> JitResult {
 mod execution {
     use super::*;
 
-    /// A generic instruction whose fake slow path adds.
-    fn add(dst: Operand, lhs: Operand, rhs: Operand) -> Instruction<'static> {
-        Instruction::Exp {
+    // NB: The fake slow paths of Exp and ExpRhsInt32 add.
+    fn exp_rhs_int32(dst: Operand, lhs: Operand, rhs: i32) -> Instruction<'static> {
+        Instruction::ExpRhsInt32 {
             arith_feedback: 0,
             dst,
             lhs,
@@ -1116,12 +1106,27 @@ mod execution {
         }
     }
 
+    /// The operands that the interpreter can still read when it resumes at `pc`.
+    fn live_operands(program: &Program, layout: &FrameLayout, pc: u32) -> Vec<Operand> {
+        let instructions = program.instructions();
+        let work = crate::test_work();
+        let cfg = crate::bytecode::cfg::Cfg::new(instructions, &[], layout, &work).unwrap();
+        let liveness = crate::bytecode::liveness::Liveness::compute(instructions, &cfg, layout, false, &work);
+        let index = instructions
+            .iter()
+            .position(|instruction| instruction.pc == pc)
+            .unwrap();
+        let mut live = ak::ZoneBitSet::new_in(0, &work);
+        liveness.live_in(index, &mut live);
+        live.iter().map(|slot| layout.operand_for_tracked_index(slot)).collect()
+    }
+
     #[test]
     fn enter_initializes_the_frame_and_slow_paths_get_values() {
         let program = assemble_without_labels(vec![
             Instruction::Enter,
             Instruction::Mov { dst: r(5), src: c(1) },
-            add(r(6), r(5), a(0)),
+            exp(r(6), r(5), a(0)),
             Instruction::Return { value: r(6) },
         ]);
         let (result, machine) = run(&program, &[value::int32(5)]);
@@ -1152,13 +1157,8 @@ mod execution {
                     true_target: label(4),
                     false_target: label(7),
                 },
-                add(l(0), l(0), r(5)),
-                Instruction::ExpRhsInt32 {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: r(5),
-                    rhs: 1,
-                },
+                exp(l(0), l(0), r(5)),
+                exp_rhs_int32(r(5), r(5), 1),
                 Instruction::Jump { target: label(3) },
                 Instruction::Return { value: l(0) },
             ]
@@ -1184,13 +1184,8 @@ mod execution {
                     true_target: label(4),
                     false_target: label(7),
                 },
-                add(l(0), l(0), r(5)),
-                Instruction::ExpRhsInt32 {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: r(5),
-                    rhs: 1,
-                },
+                exp(l(0), l(0), r(5)),
+                exp_rhs_int32(r(5), r(5), 1),
                 Instruction::JumpLoop { target: label(3) },
                 Instruction::Return { value: l(0) },
             ]
@@ -1201,13 +1196,8 @@ mod execution {
                 Instruction::Enter,
                 Instruction::Mov { dst: l(0), src: c(0) },
                 Instruction::Mov { dst: r(5), src: c(0) },
-                add(l(0), l(0), r(5)),
-                Instruction::ExpRhsInt32 {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: r(5),
-                    rhs: 1,
-                },
+                exp(l(0), l(0), r(5)),
+                exp_rhs_int32(r(5), r(5), 1),
                 Instruction::JumpLessThanLoop {
                     arith_feedback: 0,
                     lhs: r(5),
@@ -1226,13 +1216,8 @@ mod execution {
                 Instruction::Mov { dst: l(0), src: c(0) },
                 Instruction::Mov { dst: r(5), src: c(0) },
                 Instruction::Jump { target: label(6) },
-                add(l(0), l(0), r(5)),
-                Instruction::ExpRhsInt32 {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: r(5),
-                    rhs: 1,
-                },
+                exp(l(0), l(0), r(5)),
+                exp_rhs_int32(r(5), r(5), 1),
                 Instruction::JumpLessThanLoop {
                     arith_feedback: 0,
                     lhs: r(5),
@@ -1285,13 +1270,8 @@ mod execution {
                 Instruction::Mov { dst: l(0), src: c(0) },
                 Instruction::Mov { dst: r(5), src: c(0) },
                 Instruction::Jump { target: label(7) },
-                add(l(0), l(0), r(5)),
-                Instruction::ExpRhsInt32 {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: r(5),
-                    rhs: 1,
-                },
+                exp(l(0), l(0), r(5)),
+                exp_rhs_int32(r(5), r(5), 1),
                 Instruction::JumpLessThanLoop {
                     arith_feedback: 0,
                     lhs: r(5),
@@ -1336,12 +1316,7 @@ mod execution {
                 Instruction::Mov { dst: r(5), src: c(0) },
                 Instruction::Jump { target: label(6) },
                 Instruction::GetLexicalEnvironment { dst: r(6) },
-                Instruction::ExpRhsInt32 {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: r(5),
-                    rhs: 1,
-                },
+                exp_rhs_int32(r(5), r(5), 1),
                 Instruction::JumpLessThanLoop {
                     arith_feedback: 0,
                     lhs: r(5),
@@ -1376,13 +1351,8 @@ mod execution {
                     target: label(10),
                 },
                 Instruction::Mov { dst: r(5), src: c(0) },
-                add(l(0), l(0), r(5)),
-                Instruction::ExpRhsInt32 {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: r(5),
-                    rhs: 1,
-                },
+                exp(l(0), l(0), r(5)),
+                exp_rhs_int32(r(5), r(5), 1),
                 Instruction::JumpLessThanLoop {
                     arith_feedback: 0,
                     lhs: r(5),
@@ -1391,12 +1361,7 @@ mod execution {
                     false_target: label(9),
                 },
                 Instruction::Mov { dst: l(1), src: c(0) },
-                Instruction::ExpRhsInt32 {
-                    arith_feedback: 0,
-                    dst: r(6),
-                    lhs: r(6),
-                    rhs: 1,
-                },
+                exp_rhs_int32(r(6), r(6), 1),
                 Instruction::JumpLessThanLoop {
                     arith_feedback: 0,
                     lhs: r(6),
@@ -1532,7 +1497,7 @@ mod execution {
             },
             // r6 still holds the argument, which lived across the call.
             Instruction::IsCallable { dst: l(1), value: r(6) },
-            add(l(0), r(7), r(6)),
+            exp(l(0), r(7), r(6)),
             Instruction::Return { value: l(0) },
         ]);
         let (result, _) = run(&program, &[value::int32(7)]);
@@ -1566,8 +1531,8 @@ mod execution {
     fn slow_paths_that_do_not_continue_return_to_the_interpreter() {
         let program = assemble_without_labels(vec![
             Instruction::Enter,
-            add(r(5), a(0), a(0)),
-            add(r(6), r(5), r(5)),
+            exp(r(5), a(0), a(0)),
+            exp(r(6), r(5), r(5)),
             Instruction::Return { value: r(6) },
         ]);
         let add_pc = program.offsets[2];
@@ -1597,8 +1562,8 @@ mod execution {
         let program = assemble_without_labels(vec![
             Instruction::Enter,
             Instruction::Mov { dst: l(0), src: a(0) },
-            add(r(5), a(0), a(0)),
-            add(r(6), r(5), l(0)),
+            exp(r(5), a(0), a(0)),
+            exp(r(6), r(5), l(0)),
             Instruction::Return { value: r(6) },
         ]);
         let add_pc = program.offsets[2];
@@ -1630,7 +1595,7 @@ mod execution {
             Instruction::Mov { dst: r(5), src: c(1) },
             Instruction::Mov { dst: r(6), src: a(0) },
             Instruction::Mov { dst: l(0), src: r(6) },
-            add(r(7), r(5), r(6)),
+            exp(r(7), r(5), r(6)),
             Instruction::Return { value: l(0) },
         ]);
         let (result, machine) = run_with(&program, test_layout(), &[value::int32(42)], &[4], |_| {});
@@ -1647,11 +1612,11 @@ mod execution {
         // r6 lives across a call in a spill slot, then the next instruction exits.
         let program = assemble_without_labels(vec![
             Instruction::Enter,
-            add(r(6), a(0), c(1)),
+            exp(r(6), a(0), c(1)),
             Instruction::ConcatString { dst: r(5), src: c(1) },
             Instruction::Mov { dst: l(0), src: r(6) },
             Instruction::Mov { dst: l(1), src: r(5) },
-            add(r(7), l(0), l(1)),
+            exp(r(7), l(0), l(1)),
             Instruction::Return { value: r(7) },
         ]);
         let (result, machine) = run_with(&program, test_layout(), &[value::int32(5)], &[5], |_| {});
@@ -1670,7 +1635,7 @@ mod execution {
             Instruction::ConcatString { dst: r(5), src: c(1) },
             Instruction::Mov { dst: l(0), src: r(6) },
             Instruction::Mov { dst: l(1), src: r(5) },
-            add(r(7), l(0), l(1)),
+            exp(r(7), l(0), l(1)),
             Instruction::Return { value: r(7) },
         ]);
         let (_, compiled) = compile_program(&program, test_layout(), &[5]);
@@ -2033,24 +1998,12 @@ mod execution {
                     assert_eq!(result.status, RESUME, "seed {seed}");
                     assert_eq!(machine.program_counter(), pc, "seed {seed}");
                     // Every slot the interpreter can still read must be right.
-                    let instructions = crate::bytecode::decode_all(&program.bytes, crate::test_zone()).unwrap();
-                    let work = crate::test_work();
-                    let cfg = crate::bytecode::cfg::Cfg::new(&instructions, &[], &layout, &work).unwrap();
-                    let liveness =
-                        crate::bytecode::liveness::Liveness::compute(&instructions, &cfg, &layout, false, &work);
-                    let index = instructions
-                        .iter()
-                        .position(|instruction| instruction.pc == pc)
-                        .unwrap();
-                    let mut live = ak::ZoneBitSet::new_in(0, &work);
-                    liveness.live_in(index, &mut live);
-                    for slot in live.iter() {
-                        let operand = layout.operand_for_tracked_index(slot);
+                    for operand in live_operands(&program, &layout, pc) {
+                        let slot = operand.raw() as usize;
                         assert_eq!(
                             machine.slot(operand),
-                            slots[operand.raw() as usize],
-                            "seed {seed}: slot {} at pc {pc}",
-                            operand.raw()
+                            slots[slot],
+                            "seed {seed}: slot {slot} at pc {pc}"
                         );
                     }
                 }
@@ -2206,19 +2159,8 @@ mod execution {
                         },
                     ) => {
                         assert_eq!(resumed_pc, *pc, "seed {seed}: resumed exit");
-                        let instructions = crate::bytecode::decode_all(&program.bytes, crate::test_zone()).unwrap();
-                        let work = crate::test_work();
-                        let cfg = crate::bytecode::cfg::Cfg::new(&instructions, &[], &layout, &work).unwrap();
-                        let liveness =
-                            crate::bytecode::liveness::Liveness::compute(&instructions, &cfg, &layout, false, &work);
-                        let index = instructions
-                            .iter()
-                            .position(|instruction| instruction.pc == *pc)
-                            .unwrap();
-                        let mut live = ak::ZoneBitSet::new_in(0, &work);
-                        liveness.live_in(index, &mut live);
-                        for slot in live.iter() {
-                            let slot = layout.operand_for_tracked_index(slot).raw() as usize;
+                        for operand in live_operands(&program, &layout, *pc) {
+                            let slot = operand.raw() as usize;
                             assert_eq!(resumed_slots[slot], slots[slot], "seed {seed}: slot {slot} at pc {pc}");
                         }
                     }
@@ -2238,24 +2180,12 @@ mod execution {
                     exits += 1;
                     assert_eq!(result.status, RESUME, "seed {seed}");
                     assert_eq!(machine.program_counter(), pc, "seed {seed}");
-                    let instructions = crate::bytecode::decode_all(&program.bytes, crate::test_zone()).unwrap();
-                    let work = crate::test_work();
-                    let cfg = crate::bytecode::cfg::Cfg::new(&instructions, &[], &layout, &work).unwrap();
-                    let liveness =
-                        crate::bytecode::liveness::Liveness::compute(&instructions, &cfg, &layout, false, &work);
-                    let index = instructions
-                        .iter()
-                        .position(|instruction| instruction.pc == pc)
-                        .unwrap();
-                    let mut live = ak::ZoneBitSet::new_in(0, &work);
-                    liveness.live_in(index, &mut live);
-                    for slot in live.iter() {
-                        let operand = layout.operand_for_tracked_index(slot);
+                    for operand in live_operands(&program, &layout, pc) {
+                        let slot = operand.raw() as usize;
                         assert_eq!(
                             machine.slot(operand),
-                            slots[operand.raw() as usize],
-                            "seed {seed}: slot {} at pc {pc}",
-                            operand.raw()
+                            slots[slot],
+                            "seed {seed}: slot {slot} at pc {pc}"
                         );
                     }
                 }
@@ -2516,12 +2446,7 @@ fn slow_paths_share_initialization_of_large_frames() {
             },
         ];
         for index in 0..64 {
-            instructions.push(Instruction::Add {
-                arith_feedback: 0,
-                dst: r(5),
-                lhs: r(5),
-                rhs: Operand::from_raw(layout.constants_base() + index),
-            });
+            instructions.push(add(r(5), r(5), Operand::from_raw(layout.constants_base() + index)));
         }
         instructions.push(Instruction::Return { value: r(5) });
         instructions
@@ -3193,12 +3118,7 @@ mod inlining {
             Instruction::Enter,
             Instruction::Mov { dst: r(6), src: c(1) },
             call(r(5), a(0), c(0), vec![c(1)]),
-            Instruction::Add {
-                arith_feedback: 0,
-                dst: r(7),
-                lhs: r(5),
-                rhs: r(6),
-            },
+            add(r(7), r(5), r(6)),
             Instruction::Return { value: r(7) },
         ])
     }
@@ -3208,12 +3128,7 @@ mod inlining {
         assemble_without_labels(vec![
             Instruction::Enter,
             Instruction::Mov { dst: l(0), src: a(0) },
-            Instruction::Exp {
-                arith_feedback: 0,
-                dst: r(5),
-                lhs: l(0),
-                rhs: l(0),
-            },
+            exp(r(5), l(0), l(0)),
             Instruction::Return { value: r(5) },
         ])
     }
@@ -3278,18 +3193,8 @@ mod inlining {
         let callee = assemble_without_labels(vec![
             Instruction::Enter,
             Instruction::Mov { dst: l(1), src: a(0) },
-            Instruction::Exp {
-                arith_feedback: 0,
-                dst: r(5),
-                lhs: a(0),
-                rhs: a(0),
-            },
-            Instruction::Add {
-                arith_feedback: 0,
-                dst: r(6),
-                lhs: r(5),
-                rhs: l(1),
-            },
+            exp(r(5), a(0), a(0)),
+            add(r(6), r(5), l(1)),
             Instruction::Return { value: r(6) },
         ]);
         let exp_pc = callee.offsets[2];
@@ -3327,12 +3232,7 @@ mod inlining {
 
     #[test]
     fn slow_paths_of_arithmetic_in_inlined_callees_run_in_published_frames() {
-        let callee = assemble_returning_r5(Instruction::Add {
-            arith_feedback: 0,
-            dst: r(5),
-            lhs: a(0),
-            rhs: c(0),
-        });
+        let callee = assemble_returning_r5(add(r(5), a(0), c(0)));
         // 10 + 5 in the callee, then 10 more in the caller, without pushing a frame.
         let (result, machine, compiled) = run_inlined(
             &caller(),
@@ -4846,12 +4746,7 @@ fn aarch64_inlined_calls_disassemble() {
     use crate::builder::tests::inlining::snapshot_with_callee;
 
     let caller = assemble_returning_r5(call(r(5), a(0), c(0), vec![c(1)]));
-    let callee = assemble_returning_r5(Instruction::Exp {
-        arith_feedback: 0,
-        dst: r(5),
-        lhs: a(0),
-        rhs: a(0),
-    });
+    let callee = assemble_returning_r5(exp(r(5), a(0), a(0)));
     let mut snapshot = snapshot_with_callee(&caller, &callee, function(true, false));
     snapshot.runtime = runtime();
     let compiled =

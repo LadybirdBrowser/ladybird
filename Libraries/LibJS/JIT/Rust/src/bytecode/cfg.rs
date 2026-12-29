@@ -428,17 +428,8 @@ mod tests {
         let program = assemble(|label| {
             vec![
                 Instruction::Mov { dst: r(5), src: c(0) },
-                Instruction::JumpLessThan {
-                    arith_feedback: 0,
-                    lhs: r(5),
-                    rhs: c(1),
-                    true_target: label(2),
-                    false_target: label(5),
-                },
-                Instruction::Increment {
-                    arith_feedback: 0,
-                    dst: r(5),
-                },
+                jump_less_than(r(5), c(1), label(2), label(5)),
+                increment(r(5)),
                 Instruction::Mov { dst: l(0), src: r(5) },
                 Instruction::Jump { target: label(1) },
                 Instruction::Return { value: l(1) },

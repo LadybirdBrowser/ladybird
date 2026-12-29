@@ -62,12 +62,7 @@ fn straight_line_code() {
         Instruction::Enter,
         Instruction::Mov { dst: r(5), src: c(1) },
         Instruction::Mov { dst: r(6), src: a(0) },
-        Instruction::Exp {
-            arith_feedback: 0,
-            dst: r(7),
-            lhs: r(5),
-            rhs: r(6),
-        },
+        exp(r(7), r(5), r(6)),
         Instruction::Return { value: r(7) },
     ]);
     let graph = build(&program);
@@ -247,38 +242,15 @@ fn nested_loops_with_generic_nodes() {
             Instruction::Enter,
             Instruction::Mov { dst: r(5), src: c(0) },
             Instruction::Mov { dst: l(1), src: a(0) },
-            Instruction::JumpLessThan {
-                arith_feedback: 0,
-                lhs: r(5),
-                rhs: l(1),
-                true_target: label(4),
-                false_target: label(11),
-            },
+            jump_less_than(r(5), l(1), label(4), label(11)),
             Instruction::Mov { dst: r(6), src: c(0) },
-            Instruction::JumpLessThan {
-                arith_feedback: 0,
-                lhs: r(6),
-                rhs: l(1),
-                true_target: label(6),
-                false_target: label(9),
-            },
-            Instruction::Increment {
-                arith_feedback: 0,
-                dst: r(6),
-            },
+            jump_less_than(r(6), l(1), label(6), label(9)),
+            increment(r(6)),
             Instruction::Mov { dst: l(0), src: r(6) },
             Instruction::Jump { target: label(5) },
-            Instruction::Increment {
-                arith_feedback: 0,
-                dst: r(5),
-            },
+            increment(r(5)),
             Instruction::Jump { target: label(3) },
-            Instruction::Add {
-                arith_feedback: 0,
-                dst: r(7),
-                lhs: r(5),
-                rhs: l(1),
-            },
+            add(r(7), r(5), l(1)),
             Instruction::Return { value: r(7) },
         ]
     });
@@ -361,49 +333,21 @@ fn loop_phis_share_spill_slots_with_their_inputs() {
         vec![
             Instruction::Enter,
             Instruction::Mov { dst: l(0), src: a(0) },
-            Instruction::Increment {
-                arith_feedback: 0,
-                dst: l(0),
-            },
+            increment(l(0)),
             Instruction::Mov { dst: l(1), src: l(0) },
-            Instruction::Increment {
-                arith_feedback: 0,
-                dst: l(1),
-            },
+            increment(l(1)),
             Instruction::Mov { dst: r(6), src: l(1) },
-            Instruction::Increment {
-                arith_feedback: 0,
-                dst: r(6),
-            },
+            increment(r(6)),
             Instruction::JumpFalse {
                 condition: l(0),
                 target: label(12),
             },
-            Instruction::Increment {
-                arith_feedback: 0,
-                dst: l(0),
-            },
-            Instruction::Increment {
-                arith_feedback: 0,
-                dst: l(1),
-            },
-            Instruction::Increment {
-                arith_feedback: 0,
-                dst: r(6),
-            },
+            increment(l(0)),
+            increment(l(1)),
+            increment(r(6)),
             Instruction::Jump { target: label(7) },
-            Instruction::Add {
-                arith_feedback: 0,
-                dst: r(5),
-                lhs: l(0),
-                rhs: l(1),
-            },
-            Instruction::Add {
-                arith_feedback: 0,
-                dst: r(5),
-                lhs: r(5),
-                rhs: r(6),
-            },
+            add(r(5), l(0), l(1)),
+            add(r(5), r(5), r(6)),
             Instruction::Return { value: r(5) },
         ]
     });
@@ -665,12 +609,7 @@ fn the_verifier_checks_the_representation_of_constants() {
     let exit_value = assemble_without_labels(vec![
         Instruction::Mov { dst: r(5), src: c(1) },
         Instruction::Mov { dst: r(6), src: a(0) },
-        Instruction::Add {
-            arith_feedback: 0,
-            dst: r(7),
-            lhs: r(5),
-            rhs: r(6),
-        },
+        add(r(7), r(5), r(6)),
         Instruction::Return { value: r(7) },
     ]);
     let [_, _, exit_values] =
@@ -815,12 +754,7 @@ fn exits_find_constants_registers_and_spilled_values() {
     let program = assemble_without_labels(vec![
         Instruction::Mov { dst: r(5), src: c(1) },
         Instruction::Mov { dst: r(6), src: a(0) },
-        Instruction::Add {
-            arith_feedback: 0,
-            dst: r(7),
-            lhs: r(5),
-            rhs: r(6),
-        },
+        add(r(7), r(5), r(6)),
         Instruction::Return { value: r(7) },
     ]);
     let graph = build_with_layout(&program, test_layout(), &[2]);
@@ -1107,16 +1041,8 @@ impl ProgramGenerator {
                 dst: self.writable(),
                 src: self.readable(),
             },
-            5 => Instruction::Add {
-                arith_feedback: 0,
-                dst: self.writable(),
-                lhs: self.readable(),
-                rhs: self.readable(),
-            },
-            6 => Instruction::Increment {
-                arith_feedback: 0,
-                dst: self.writable(),
-            },
+            5 => add(self.writable(), self.readable(), self.readable()),
+            6 => increment(self.writable()),
             7 => Instruction::Not {
                 dst: self.writable(),
                 src: self.readable(),
@@ -1232,13 +1158,9 @@ impl ProgramGenerator {
                         true_target: label(if_true),
                         false_target: label(if_false),
                     },
-                    Item::JumpLessThan(lhs, rhs, if_true, if_false) => Instruction::JumpLessThan {
-                        arith_feedback: 0,
-                        lhs,
-                        rhs,
-                        true_target: label(if_true),
-                        false_target: label(if_false),
-                    },
+                    Item::JumpLessThan(lhs, rhs, if_true, if_false) => {
+                        jump_less_than(lhs, rhs, label(if_true), label(if_false))
+                    }
                 })
                 .collect()
         })
@@ -1271,12 +1193,7 @@ fn cold_blocks_cost_the_code_around_them_no_spills() {
             Instruction::Mov { dst: l(0), src: c(0) },
             Instruction::Jump { target: label(5) },
             Instruction::Mov { dst: l(0), src: r(5) },
-            Instruction::Add {
-                arith_feedback: 0,
-                dst: r(6),
-                lhs: l(0),
-                rhs: l(1),
-            },
+            add(r(6), l(0), l(1)),
             Instruction::Return { value: r(6) },
         ]
     });
