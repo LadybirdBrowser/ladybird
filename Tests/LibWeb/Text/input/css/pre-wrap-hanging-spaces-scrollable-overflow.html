@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<style>
+    @font-face { font-family: Ahem; src: url(../wpt-import/fonts/Ahem.ttf); }
+    .t { font: 10px/1 Ahem; width: 40px; overflow: auto; white-space: pre-wrap; }
+    .outer { width: 40px; overflow: hidden; }
+    .outer .t { overflow: visible; }
+</style>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        for (const [name, html, style] of [
+            ["end of block", "XX   "],
+            ["forced break", "XX   \nX"],
+            ["soft wrap", "XX   XX"],
+            ["only spaces", "      "],
+            ["span", "XX<span>   </span>"],
+            ["span with text", "X<span>X   </span>"],
+            ["span with padding", "XX<span style='padding-right: 5px'>   </span>"],
+            ["wide word", "XXXXXX   "],
+            ["wide word in a span", "<span>XXXXXX   </span>"],
+            ["break-spaces", "XX   ", "white-space: break-spaces; overflow-wrap: normal"],
+            ["pre", "XX   ", "white-space: pre"],
+            ["no wrapping", "XX   ", "text-wrap: nowrap"],
+            ["rtl", "XX   ", "direction: rtl"],
+            ["rtl wide word", "XXXXXX   ", "direction: rtl"],
+            ["centered", "XX   ", "text-align: center"],
+            ["spaces after relatively positioned text", "<b style='position: relative; left: 100px'>XX</b>   "],
+            ["relatively positioned text and spaces", "<b style='position: relative; left: 100px'>XX   </b>"],
+            ["relatively positioned spaces", "XX<b style='position: relative; left: 100px'>   </b>"],
+            ["relatively positioned last space", "XX<b>       </b><b style='position: relative; left: 100px'> </b>"],
+            ["relatively positioned space in a span", "XX<i>       <b style='position: relative; left: 100px'> </b></i>"],
+            ["relatively positioned span of spaces", "XX<i style='position: relative; left: 100px'>       <b style='position: relative; left: -100px'> </b></i>"],
+            ["spaces that overlap a wide word", "XXXXXX<b style='margin-left: -50px'>   </b>"],
+            ["margin before the spaces", "XX<b style='margin-left: 50px'>   </b>"],
+            ["wide padding before the spaces", "XX<b style='padding-left: 50px'>   </b>"],
+            ["margin of an atomic inline", "<i style='display: inline-block; width: 30px; height: 5px; margin-right: 30px'></i>   "],
+            ["nested spans", "X<b>X<b> </b>  </b>  "],
+            ["spans of only spaces", "XX<b>       </b><b> </b>"],
+            ["rtl spans of only spaces", "XX<b>       </b><b> </b>", "direction: rtl"],
+            ["vertical spans of only spaces", "XX<b>       </b><b> </b>", "writing-mode: vertical-rl; height: 40px"],
+            ["rtl relatively positioned text", "<b style='position: relative; right: 100px'>XX</b>   ", "direction: rtl"],
+            ["rtl spaces that overlap a wide word", "XXXXXX<b style='margin-right: -50px'>   </b>", "direction: rtl"],
+            ["vertical", "XX   ", "writing-mode: vertical-rl; height: 40px"],
+            ["vertical wide word", "XXXXXX   ", "writing-mode: vertical-rl; height: 40px"],
+        ]) {
+            container.innerHTML = `<div class="t" style="${style ?? ""}">${html}</div><div class="outer"><div class="t" style="${style ?? ""}">${html}</div></div>`;
+            const [scroller, outer] = container.children;
+            println(`${name}: ${scroller.scrollWidth}x${scroller.scrollHeight}, in the container: ${outer.scrollWidth}x${outer.scrollHeight}`);
+        }
+        container.innerHTML = `<div class="t" style="overflow: hidden; text-overflow: ellipsis"><b style="font-size: 50px">X</b>   </div>`;
+        println(`wide glyph before an ellipsis can be scrolled to: ${container.firstChild.scrollWidth >= 50}`);
+        const textarea = document.createElement("textarea");
+        textarea.style = "font: 10px/1 Ahem; width: 40px; height: 30px; padding: 0; border: 0";
+        textarea.value = "XX   ";
+        container.replaceChildren(textarea);
+        println(`textarea: ${textarea.scrollWidth}`);
+        textarea.focus();
+        println(`focused textarea: ${textarea.scrollWidth}`);
+        container.remove();
+    });
+</script>

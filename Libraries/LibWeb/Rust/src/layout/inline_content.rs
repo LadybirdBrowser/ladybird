@@ -253,6 +253,8 @@ pub struct LineRecord {
     pub(crate) horizontal_extent: CssPixels,
     pub(crate) reusable_atomic_prefix: bool,
     pub inline_length: CssPixels,
+    /// The inline size of the preserved spaces that the line ends in, which hang if they don't fit.
+    pub(crate) hanging_preserved_space_inline_size: CssPixels,
     /// The text-indent the line begins with, which its inline length includes.
     pub(crate) indent: CssPixels,
     pub inline_length_before_block_ellipsis: Option<CssPixels>,
@@ -687,6 +689,7 @@ pub struct InlineBoxPieceRecord {
     /// The exact logical ranges when a visual piece's fragments are not consecutive in logical order.
     pub(crate) sparse_fragment_ranges: Option<std::sync::Arc<[std::ops::Range<u32>]>>,
     pub line_index: u32,
+    /// Finished content has `relpos_delta` added to this already.
     pub border_box_rect: used_values::FfiCssPixelRect,
     pub relpos_delta: used_values::FfiCssPixelPoint,
     pub baseline: CssPixels,
@@ -820,7 +823,6 @@ impl InlineContent {
             piece.border_box_rect.x += piece.relpos_delta.x;
             piece.border_box_rect.y += piece.relpos_delta.y;
             piece.baseline += piece.relpos_delta.y;
-            piece.relpos_delta = used_values::FfiCssPixelPoint::default();
         }
         let mut content = Self {
             lines: lines.into_boxed_slice(),

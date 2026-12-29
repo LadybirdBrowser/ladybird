@@ -1,0 +1,36 @@
+end of block: 40x10, in the container: 40x10
+forced break: 40x20, in the container: 40x20
+soft wrap: 40x20, in the container: 40x20
+only spaces: 40x10, in the container: 40x10
+span: 40x10, in the container: 40x10
+span with text: 40x10, in the container: 40x10
+span with padding: 40x10, in the container: 40x10
+wide word: 60x10, in the container: 60x10
+wide word in a span: 60x10, in the container: 60x10
+break-spaces: 40x20, in the container: 40x20
+pre: 50x10, in the container: 50x10
+no wrapping: 50x10, in the container: 50x10
+rtl: 40x10, in the container: 40x10
+rtl wide word: 60x10, in the container: 40x10
+centered: 40x10, in the container: 40x10
+spaces after relatively positioned text: 120x10, in the container: 120x10
+relatively positioned text and spaces: 140x10, in the container: 140x10
+relatively positioned spaces: 140x10, in the container: 140x10
+relatively positioned last space: 40x10, in the container: 40x10
+relatively positioned space in a span: 40x10, in the container: 40x10
+relatively positioned span of spaces: 140x10, in the container: 140x10
+spaces that overlap a wide word: 60x10, in the container: 60x10
+margin before the spaces: 70x10, in the container: 70x10
+wide padding before the spaces: 70x10, in the container: 70x10
+margin of an atomic inline: 60x10, in the container: 60x10
+nested spans: 40x10, in the container: 40x10
+spans of only spaces: 40x10, in the container: 40x10
+rtl spans of only spaces: 40x10, in the container: 40x10
+vertical spans of only spaces: 40x40, in the container: 40x40
+rtl relatively positioned text: 120x10, in the container: 40x10
+rtl spaces that overlap a wide word: 60x10, in the container: 40x10
+vertical: 40x40, in the container: 40x40
+vertical wide word: 40x60, in the container: 40x60
+wide glyph before an ellipsis can be scrolled to: true
+textarea: 40
+focused textarea: 40
