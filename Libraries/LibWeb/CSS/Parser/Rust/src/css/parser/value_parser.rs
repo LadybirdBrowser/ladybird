@@ -3194,7 +3194,7 @@ fn parse_color_scheme_property(_context: &ParseContext, values: &[ComponentValue
     {
         return ParseOutcome::Parsed(shared_style_value(StyleValueData::ColorScheme(StyleValueBox::new(
             ColorSchemePayload {
-                schemes: CssStringList::from_strings(Vec::new()),
+                schemes: CssStringList::from_vec(Vec::new()),
                 scheme_codes: RetainedByteList::from_vec(Vec::new()),
                 only: false,
             },
@@ -3233,7 +3233,7 @@ fn parse_color_scheme_property(_context: &ParseContext, values: &[ComponentValue
     }
     ParseOutcome::Parsed(shared_style_value(StyleValueData::ColorScheme(StyleValueBox::new(
         ColorSchemePayload {
-            schemes: CssStringList::from_strings(schemes),
+            schemes: CssStringList::from_vec(schemes),
             scheme_codes: RetainedByteList::from_vec(scheme_codes),
             only,
         },
@@ -3342,7 +3342,7 @@ fn parse_counter_style(_context: &ParseContext, value: &ComponentValue) -> Optio
             is_symbols: false,
             name: normalized_counter_style_name(identifier),
             symbols_type: symbols_type::SYMBOLIC,
-            symbols: CssStringList::from_strings(Vec::new()),
+            symbols: CssStringList::from_vec(Vec::new()),
         })));
     }
 
@@ -3379,7 +3379,7 @@ fn parse_counter_style(_context: &ParseContext, value: &ComponentValue) -> Optio
         is_symbols: true,
         name: CssString::none(),
         symbols_type: symbol_type,
-        symbols: CssStringList::from_strings(symbols),
+        symbols: CssStringList::from_vec(symbols),
     })))
 }
 
@@ -3425,7 +3425,7 @@ fn parse_counter_function(context: &ParseContext, value: &ComponentValue) -> Opt
             is_symbols: false,
             name: CssString::from_utf16(&"decimal".encode_utf16().collect::<Vec<_>>()),
             symbols_type: symbols_type::SYMBOLIC,
-            symbols: CssStringList::from_strings(Vec::new()),
+            symbols: CssStringList::from_vec(Vec::new()),
         }))
     };
     Some(StyleValueData::Counter(StyleValueBox::new(CounterPayload {

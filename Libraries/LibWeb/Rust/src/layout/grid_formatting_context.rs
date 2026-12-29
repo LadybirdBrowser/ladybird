@@ -252,7 +252,7 @@ impl OwnedUsedGridTrackList {
         StyleValueData::GridTrackSizeList(StyleValueBox::new(GridTrackSizeListPayload {
             is_subgrid: self.is_subgrid,
             preserve_line_name_sets: self.is_subgrid,
-            entries: RetainedGridTrackEntryList::from_retained_entries(entries),
+            entries: RetainedGridTrackEntryList::from_vec(entries),
         }))
     }
 }

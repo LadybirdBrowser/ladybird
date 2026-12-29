@@ -1524,7 +1524,7 @@ fn map_grid_track_entries(
                 repeat_count: map(&entry.repeat_count)?,
                 repeat_is_subgrid: entry.repeat_is_subgrid,
                 repeat_preserve_line_name_sets: entry.repeat_preserve_line_name_sets,
-                repeat_entries: RetainedGridTrackEntryList::from_retained_entries(map_grid_track_entries(
+                repeat_entries: RetainedGridTrackEntryList::from_vec(map_grid_track_entries(
                     entry.repeat_entries(),
                     map,
                 )?),
@@ -1596,10 +1596,7 @@ fn map_grid_values(
             StyleValueData::GridTrackSizeList(StyleValueBox::new(GridTrackSizeListPayload {
                 is_subgrid: *is_subgrid,
                 preserve_line_name_sets: *preserve_line_name_sets,
-                entries: RetainedGridTrackEntryList::from_retained_entries(map_grid_track_entries(
-                    entries.as_slice(),
-                    map,
-                )?),
+                entries: RetainedGridTrackEntryList::from_vec(map_grid_track_entries(entries.as_slice(), map)?),
             }))
         }
         _ => unreachable!(),
