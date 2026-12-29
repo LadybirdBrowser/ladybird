@@ -362,9 +362,6 @@ public:
     bool matches_visited_pseudo_class() const;
     bool matches_local_link_pseudo_class() const;
 
-    bool list_item_renumber_affects_rendered_content() const;
-    bool after_pseudo_element_style_depends_on_list_item_counter() const;
-
     // https://drafts.csswg.org/css-images-4/#element-not-rendered
     bool not_rendered(Layout::BegunRead const& read) const;
 

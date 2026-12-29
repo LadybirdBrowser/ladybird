@@ -944,6 +944,14 @@ impl<'a> ComputedValuesView<'a> {
         is_none(&content.counter_increment) && is_none(&content.counter_reset) && is_none(&content.counter_set)
     }
 
+    pub(crate) fn defines_list_item_counter(self) -> bool {
+        self.content().defines_list_item_counter()
+    }
+
+    pub(crate) fn shows_list_item_counter(self) -> bool {
+        self.content().shows_list_item_counter()
+    }
+
     /// Whether `content` is a bare keyword, which is what `normal` and `none` both spell.
     pub(crate) fn content_is_keyword(self) -> bool {
         matches!(

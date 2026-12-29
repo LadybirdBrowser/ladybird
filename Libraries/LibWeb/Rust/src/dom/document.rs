@@ -49,6 +49,9 @@ use super::element_factory::with_qualified_name;
 use super::element_steps::attribute_is_presentational_hint;
 use super::hooks::HookException;
 use super::layout_invalidation::set_needs_repaint_and_hit_test;
+use super::list_item_renumbering::has_pending_list_item_renumbers;
+use super::list_item_renumbering::pending_tree_build_may_reconcile_stale_list_above;
+use super::list_item_renumbering::process_pending_list_item_renumbers;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
@@ -68,6 +71,7 @@ use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_nodes;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
+use super::top_layer::has_pending_top_layer_changes;
 use super::tree::shadow_including_inclusive_descendants;
 use crate::css::css_enums::scroll_snap_strictness;
 use crate::css::css_pixels::CssPixelPoint;
@@ -142,11 +146,6 @@ unsafe extern "C" {
     fn web_dom_document_pending_work(document: RawNodeRef, work: &mut DocumentPendingWork);
     fn web_dom_document_layout_step(document: RawNodeRef, step: DocumentLayoutStep) -> bool;
     fn web_dom_document_flush_throttled_animation_style_update_for_node(document: RawNodeRef, node: RawNodeRef);
-    fn web_dom_document_pending_tree_build_may_reconcile_stale_list_above(
-        document: RawNodeRef,
-        inherited_from: *const u32,
-        inherited_from_length: usize,
-    ) -> bool;
     fn web_dom_document_node_navigable_changed(
         document: RawNodeRef,
         previous_navigable: RawNullableNavigableRef,
@@ -1564,8 +1563,6 @@ pub struct DocumentLayoutState {
     /// Whether a style update computed off the main thread isn't applied yet.
     pub has_flown_style_update: bool,
     pub has_layout_node_arena: bool,
-    /// Whether an element joins or leaves the top layer, which rebuilds its box.
-    pub has_pending_top_layer_changes: bool,
 }
 
 /// The work that waits for the next style or layout update of a document, and what that work may affect.
@@ -1581,7 +1578,6 @@ pub struct DocumentPendingWork {
     pub needs_animated_style_update: bool,
     pub needs_scroll_container_resnap: bool,
     pub may_have_scroll_snap_areas: bool,
-    pub has_list_items_pending_renumber: bool,
     pub css_transitions_may_observe_style_changes: bool,
 }
 
@@ -1595,7 +1591,6 @@ pub enum DocumentLayoutStep {
     FlushThrottledAnimationStyleUpdate,
     SynchronizeDirtyStyleAttributes,
     UpdateStyle,
-    ProcessPendingListItemRenumbers,
     /// Answers whether the pending style input may move layout.
     PendingStyleMayAffectLayoutGeometry,
     DeferPendingStyleForGeometryRead,
@@ -1653,7 +1648,7 @@ fn layout_is_up_to_date_in(document: NodeRef, state: &DocumentLayoutState) -> bo
     }
     // Style that flew is pending until a read of the document drains it: a read of a document it embeds asks here, and
     // lays the document out to drain it. Without an arena there is no layout root either, so there is a tree to build.
-    if state.has_flown_style_update || !state.has_layout_node_arena || state.has_pending_top_layer_changes {
+    if state.has_flown_style_update || !state.has_layout_node_arena || has_pending_top_layer_changes(document) {
         return false;
     }
     layout_of_host_is_up_to_date(host_of(document))
@@ -1692,7 +1687,7 @@ pub(crate) fn known_layout_staleness(document: NodeRef) -> KnownLayoutStaleness 
     let staleness = known_layout_staleness_of_host(host_of(document));
     // NB: Joining or leaving the top layer rebuilds the element's box. The layout tree gets its marks after
     //     style update, but we already know that the layout will change.
-    if staleness != KnownLayoutStaleness::FrameInFlight && state.has_pending_top_layer_changes {
+    if staleness != KnownLayoutStaleness::FrameInFlight && has_pending_top_layer_changes(document) {
         return KnownLayoutStaleness::TopLayerChangePending;
     }
     staleness
@@ -1896,7 +1891,10 @@ fn pending_work_concerns(document: NodeRef, work: &DocumentPendingWork) -> Geome
         has_size_containers_needing_evaluation_after_layout(host, read),
         Concern::SizeContainerEvaluation,
     );
-    concerns.note(state.has_pending_top_layer_changes, Concern::TopLayerMembershipChange);
+    concerns.note(
+        has_pending_top_layer_changes(document),
+        Concern::TopLayerMembershipChange,
+    );
     // NB: A re-snap is scheduled after every layout change, but only one with snap areas to re-snap can move a scroll
     //     offset.
     concerns.note(
@@ -2069,7 +2067,7 @@ fn layout_for_geometry_read(main_thread: &mut MainThread<'_>, element: NodeRef) 
     // OPTIMIZATION: A text edit can leave only layout pending. If updating style would do nothing,
     //               we can use the concerns we just collected instead of walking the embedding chain again.
     if concerns.are_only(GeometryReadConcern::LayoutWork)
-        && !pending_work(document).has_list_items_pending_renumber
+        && !has_pending_list_item_renumbers(document)
         && layout_step(main_thread, document, Step::CanKeepStyleForGeometryRead)
     {
         return LayoutForGeometryRead::Pending;
@@ -2077,7 +2075,7 @@ fn layout_for_geometry_read(main_thread: &mut MainThread<'_>, element: NodeRef) 
 
     // NB: The pending style may move layout or not. The style update tells which.
     layout_step(main_thread, document, Step::UpdateStyle);
-    layout_step(main_thread, document, Step::ProcessPendingListItemRenumbers);
+    process_pending_list_item_renumbers(main_thread, document, begin_layout_read(document).1);
     let concerns = geometry_read_concerns(main_thread, document);
     // NB: A style update that leaves no layout work can still change what a layout update does after it, such as a
     //     transform that changes the scrollable overflow and so the range of the scroll offset. Only pending layout
@@ -2150,7 +2148,7 @@ fn committed_box_of_element(
             // NB: The layout is not up to date, so this is the box as the committed layout left it. The proof that the
             //     caller asks for checks that it is still the box of the element.
             if let Some(elements) = elements_box_is_laid_out_in(main_thread, element)
-                && !pending_tree_build_may_reconcile_stale_list_above(document, &elements.inherited_from)
+                && !pending_tree_build_may_reconcile_stale_list_above(main_thread, document, &elements.inherited_from)
                 && let Some(host) = layout_node_arena_host(document, false)
                 && let Some(slot) = layout_node(main_thread, host, element)
                 && render_state_has_paintable_row(host, slot)
@@ -2162,19 +2160,6 @@ fn committed_box_of_element(
     }
     update_layout_if_needed_for_node(main_thread, element, reason);
     None
-}
-
-/// Whether a pending layout tree build may mark a list whose item counters are stale, in a way that reaches the boxes of
-/// the elements `inherited_from` names, innermost first.
-fn pending_tree_build_may_reconcile_stale_list_above(document: NodeRef, inherited_from: &[u32]) -> bool {
-    // SAFETY: The document is live, and the style nodes are readable for the call.
-    unsafe {
-        web_dom_document_pending_tree_build_may_reconcile_stale_list_above(
-            document,
-            inherited_from.as_ptr(),
-            inherited_from.len(),
-        )
-    }
 }
 
 /// The slot of the box of `element`, where the committed layout answers a read of its size for `reason`. Otherwise none,

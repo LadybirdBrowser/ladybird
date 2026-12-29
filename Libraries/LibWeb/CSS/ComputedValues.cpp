@@ -8,7 +8,6 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/CountersSet.h>
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleScope.h>
@@ -241,18 +240,6 @@ static bool is_image(StyleValueFFI::StyleValueData const* data)
         StyleValueFFI::StyleValueData::Tag::LinearGradient,
         StyleValueFFI::StyleValueData::Tag::ConicGradient,
         StyleValueFFI::StyleValueData::Tag::RadialGradient);
-}
-
-bool ComputedValues::InheritedListTableValues::has_list_style_image() const
-{
-    return is_image(static_cast<StyleValueFFI::StyleValueData const*>(list_style_image.pointer));
-}
-
-bool ComputedValues::ContentValues::content_is_normal() const
-{
-    auto const* value = static_cast<StyleValueFFI::StyleValueData const*>(content.pointer);
-    VERIFY(value);
-    return value->tag == StyleValueFFI::StyleValueData::Tag::Keyword && static_cast<Keyword>(value->keyword.keyword) == Keyword::Normal;
 }
 
 bool ComputedValues::BackgroundValues::has_background_image() const

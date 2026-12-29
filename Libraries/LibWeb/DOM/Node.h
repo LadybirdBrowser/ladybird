@@ -159,13 +159,6 @@ public:
     bool is_html_link_element() const { return fast_is<HTML::HTMLLinkElement>(); }
     bool is_html_style_element() const { return fast_is<HTML::HTMLStyleElement>(); }
     bool is_html_iframe_element() const { return fast_is<HTML::HTMLIFrameElement>(); }
-    bool is_html_menu_element() const { return fast_is<HTML::HTMLMenuElement>(); }
-    bool is_html_olist_element() const { return fast_is<HTML::HTMLOListElement>(); }
-    bool is_html_ulist_element() const { return fast_is<HTML::HTMLUListElement>(); }
-    ALWAYS_INLINE bool is_html_ol_ul_menu_element() const
-    {
-        return is_html_olist_element() || is_html_ulist_element() || is_html_menu_element();
-    }
     bool is_navigable_container() const { return fast_is<HTML::NavigableContainer>(); }
 
     WebIDL::ExceptionOr<GC::Ref<Node>> pre_insert(GC::Ref<Node>, GC::Ptr<Node>);

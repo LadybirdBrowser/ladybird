@@ -1799,18 +1799,12 @@ pub extern "C" fn rust_style_scope_settle_counter_style_scopes(document: EntryNo
 
 /// Whether the marker text of a list item in `scope` whose `list-style-type` is `list_style_type` differs between
 /// counter values.
-///
-/// # Safety
-///
-/// As for [`rust_style_scope_for_each_sheet`], and `read` a read of the render state of the scope's document.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_list_style_type_depends_on_counter_value(
-    scope: &NodeCell,
+pub(crate) fn list_style_type_depends_on_counter_value(
+    scope: NodeRef,
     read: &BegunRead,
     list_style_type: &crate::css::style_value::StyleValueData,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let chain = counter_style_lookup_chain(unsafe { node(scope) }, read);
+    let chain = counter_style_lookup_chain(scope, read);
     let scopes: smallvec::SmallVec<[&RegisteredCounterStyles; 4]> = chain.iter().map(|styles| &**styles).collect();
     crate::css::counter_representation::list_style_type_depends_on_counter_value(list_style_type, &scopes)
 }

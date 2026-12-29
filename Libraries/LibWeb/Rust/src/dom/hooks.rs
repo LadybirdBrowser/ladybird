@@ -1499,8 +1499,6 @@ pub enum TopLayerStep {
     /// Has the style engine respond to the rendered in the top layer flag of the element, which changed: it records
     /// the facts the layout tree build reads of the element, and restyles what depends on the top layer boundary.
     RenderedInTopLayerChanged,
-    /// Notes that the element joined or left the top layer, for the layout tree update to plan its box again.
-    MembershipChanged,
     /// Answers whether the element is rendered.
     /// https://html.spec.whatwg.org/multipage/rendering.html#being-rendered
     IsRendered,

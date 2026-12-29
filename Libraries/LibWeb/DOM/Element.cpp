@@ -29,7 +29,6 @@
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/CountersSet.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/AttributeInvalidator.h>
@@ -75,11 +74,9 @@
 #include <LibWeb/HTML/HTMLIFrameElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLMenuElement.h>
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLTemplateElement.h>
-#include <LibWeb/HTML/HTMLUListElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/LocalTraversableNavigable.h>
@@ -1251,95 +1248,6 @@ RefPtr<CSS::CustomPropertyData const> Element::custom_property_data(Optional<CSS
 bool Element::custom_property_data_is_animation_overlay(Optional<CSS::PseudoElement> pseudo_element) const
 {
     return RustFFI::rust_dom_element_custom_property_data_is_animation_overlay(this, pseudo_element_for_rust(pseudo_element));
-}
-
-bool Element::after_pseudo_element_style_depends_on_list_item_counter() const
-{
-    auto const* groups = style_record_groups(CSS::PseudoElement::After);
-    if (!groups)
-        return false;
-    auto display = CSS::display_from_ffi_display(CSS::style_record_group<CSS::ComputedValues::BoxValues>(groups).display);
-    if (display.is_list_item())
-        return true;
-    auto facts = CSS::ComputedValuesFFI::rust_content_group_generated_content_facts(&CSS::style_record_group<CSS::ComputedValues::ContentValues>(groups));
-    return (facts & (CSS::ComputedValuesFFI::GENERATED_CONTENT_SHOWS_LIST_ITEM_COUNTER | CSS::ComputedValuesFFI::GENERATED_CONTENT_DEFINES_LIST_ITEM_COUNTER)) != 0;
-}
-
-bool RustFFI::web_dom_element_numbers_list_items_forward_for_themselves(Node* list_owner)
-{
-    auto const& element = as<Element>(*list_owner);
-    return !element.after_pseudo_element_style_depends_on_list_item_counter() && CSS::innermost_list_item_counter_is_own_forward_counter(element);
-}
-
-static bool style_record_groups_content_uses_list_item_counter(CSS::ComputedValuesFFI::StyleRecordGroups const* groups)
-{
-    auto facts = CSS::ComputedValuesFFI::rust_content_group_generated_content_facts(&CSS::style_record_group<CSS::ComputedValues::ContentValues>(groups));
-    return (facts & CSS::ComputedValuesFFI::GENERATED_CONTENT_SHOWS_LIST_ITEM_COUNTER) != 0;
-}
-
-// Visits the element children of `parent` in the flat tree, which layout builds lists from: those of its shadow root for
-// a shadow host, the assigned elements for a slot that has assigned nodes, and its own element children otherwise.
-template<typename Callback>
-static IterationDecision for_each_flat_tree_child_element(Element const& parent, Callback callback)
-{
-    auto visit_children_of = [&](ParentNode const& node) {
-        for (auto* child = node.first_child(); child; child = child->next_sibling()) {
-            if (auto const* element = as_if<Element>(*child); element && callback(*element) == IterationDecision::Break)
-                return IterationDecision::Break;
-        }
-        return IterationDecision::Continue;
-    };
-    if (auto shadow_root = parent.shadow_root())
-        return visit_children_of(*shadow_root);
-    if (auto const* slot = as_if<HTML::HTMLSlotElement>(parent); slot && !HTML::assigned_nodes_internal(*slot).is_empty()) {
-        for (auto const& assigned_node : HTML::assigned_nodes_internal(*slot)) {
-            if (auto const* element = as_if<Element>(*assigned_node); element && callback(*element) == IterationDecision::Break)
-                return IterationDecision::Break;
-        }
-        return IterationDecision::Continue;
-    }
-    return visit_children_of(parent);
-}
-
-static bool subtree_renders_list_item_counters(Element const& ancestor, bool items_renumber_with_walked_owner)
-{
-    auto decision = for_each_flat_tree_child_element(ancestor, [&](Element const& element) {
-        auto const* groups = element.style_record_groups();
-        if (!groups)
-            return IterationDecision::Continue;
-        auto display = CSS::display_from_ffi_display(CSS::style_record_group<CSS::ComputedValues::BoxValues>(groups).display);
-        if (display.is_none())
-            return IterationDecision::Continue;
-        if (style_record_groups_content_uses_list_item_counter(groups))
-            return IterationDecision::Break;
-        CSS::ComputedValuesFFI::StyleRecordGroups const* marker_groups = nullptr;
-        for (auto pseudo_element : { CSS::PseudoElement::Before, CSS::PseudoElement::After }) {
-            if (auto const* pseudo_groups = element.style_record_groups(pseudo_element); pseudo_groups && style_record_groups_content_uses_list_item_counter(pseudo_groups))
-                return IterationDecision::Break;
-        }
-        marker_groups = element.style_record_groups(CSS::PseudoElement::Marker);
-        if (marker_groups && style_record_groups_content_uses_list_item_counter(marker_groups))
-            return IterationDecision::Break;
-        if (items_renumber_with_walked_owner
-            && display.is_list_item()
-            && (!marker_groups || CSS::style_record_group<CSS::ComputedValues::ContentValues>(marker_groups).content_is_normal())) {
-            auto const& list_table = CSS::style_record_group<CSS::ComputedValues::InheritedListTableValues>(groups);
-            if (!list_table.has_list_style_image()
-                && element.style_scope().list_style_type_depends_on_counter_value(static_cast<CSS::StyleValueFFI::StyleValueData const*>(list_table.list_style_type.pointer)))
-                return IterationDecision::Break;
-        }
-        if (subtree_renders_list_item_counters(element, items_renumber_with_walked_owner && !element.is_html_ol_ul_menu_element()))
-            return IterationDecision::Break;
-        return IterationDecision::Continue;
-    });
-    return decision == IterationDecision::Break;
-}
-
-bool Element::list_item_renumber_affects_rendered_content() const
-{
-    if (after_pseudo_element_style_depends_on_list_item_counter())
-        return true;
-    return subtree_renders_list_item_counters(*this, true);
 }
 
 extern "C" {

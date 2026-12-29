@@ -30,7 +30,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/HeapVector.h>
 #include <LibGC/RootHashMap.h>
-#include <LibGC/RootHashTable.h>
 #include <LibGC/RootVector.h>
 #include <LibHTTP/Cookie/Cookie.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
@@ -675,8 +674,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_font_computer);
     visitor.visit(m_lazy_load_intersection_observer);
     visitor.visit(m_video_viewport_intersection_observer);
-    visitor.visit(m_list_owners_pending_item_renumber);
-    visitor.visit(m_list_owners_with_stale_item_counters);
 
     visitor.visit(m_shared_resource_requests);
     visitor.visit(m_svg_resource_documents);
@@ -696,7 +693,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
 
     visitor.visit(m_elements_whose_assigned_slot_changed);
     visitor.visit(m_elements_whose_assigned_slot_change_flew_past);
-    visitor.visit(m_elements_with_pending_top_layer_membership_change);
     visitor.visit(m_devtools_console);
     visitor.visit(m_previously_repainted_cursor_position);
 }
@@ -1374,39 +1370,6 @@ void Document::note_style_read_between_rendering_updates()
         Animations::RustFFI::animations_document_note_style_read(m_animations);
 }
 
-// Whether a pending layout tree build may mark a list whose item counters are stale, in a way that reaches the boxes of
-// the elements `inherited_from` names, innermost first. A build that shows a counter value in such a list has the list
-// built again (see reconcile_stale_list_item_counters_after_tree_build()). No mark tells that ahead of the build, so the
-// proof that layout makes for a read cannot see it.
-bool Document::pending_tree_build_may_reconcile_stale_list_above(ReadonlySpan<u32> inherited_from) const
-{
-    if (m_list_owners_with_stale_item_counters.is_empty() || !m_layout_node_arena
-        || !Layout::RustFFI::render_state_layout_tree_update_marks_need_build(m_layout_node_arena->host()))
-        return false;
-    // NB: A read that the committed layout answers leaves the build pending, so the next read checks the lists again.
-    //     A document with more such lists than this lays out.
-    static constexpr size_t most_stale_lists_a_read_checks = 16;
-    if (m_list_owners_with_stale_item_counters.size() > most_stale_lists_a_read_checks)
-        return true;
-    auto generates_no_box = [](Element const& element) {
-        auto const& installed = element.installed_style();
-        return installed && installed.groups()
-            && CSS::display_from_ffi_display(CSS::style_record_group<CSS::ComputedValues::BoxValues>(installed.groups()).display).is_contents();
-    };
-    for (auto const& list_owner : m_list_owners_with_stale_item_counters) {
-        // The build makes the box of the list again.
-        if (inherited_from.contains_slow(list_owner->style_node_id().value()))
-            return true;
-        // The build plans the child list of the nearest box above the list again.
-        auto const* box_above = list_owner->flat_tree_parent_element();
-        while (box_above && generates_no_box(*box_above))
-            box_above = box_above->flat_tree_parent_element();
-        if (box_above && inherited_from.slice(1).contains_slow(box_above->style_node_id().value()))
-            return true;
-    }
-    return false;
-}
-
 void Document::update_layout(UpdateLayoutReason reason)
 {
     RustFFI::rust_dom_document_update_layout(this, reason);
@@ -1428,7 +1391,6 @@ RustFFI::DocumentPendingWork Document::pending_work()
         .needs_animated_style_update = m_needs_animated_style_update,
         .needs_scroll_container_resnap = m_needs_scroll_container_resnap,
         .may_have_scroll_snap_areas = m_may_have_scroll_snap_areas,
-        .has_list_items_pending_renumber = !m_list_owners_pending_item_renumber.is_empty(),
         .css_transitions_may_observe_style_changes = style_computer && style_computer->style_engine().css_transitions_may_observe_style_changes(),
     };
 }
@@ -1454,9 +1416,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
         return false;
     case RustFFI::DocumentLayoutStep::UpdateStyle:
         update_style();
-        return false;
-    case RustFFI::DocumentLayoutStep::ProcessPendingListItemRenumbers:
-        process_pending_list_item_renumbers();
         return false;
     case RustFFI::DocumentLayoutStep::PendingStyleMayAffectLayoutGeometry:
         return style_computer().style_engine().pending_transaction_may_affect_layout_geometry(begun_read());
@@ -1517,90 +1476,6 @@ void Document::flush_deferred_style_change_event()
     update_style();
 }
 
-void Document::schedule_list_item_renumber(Element& list_owner)
-{
-    m_list_owners_pending_item_renumber.set(list_owner);
-}
-
-void RustFFI::web_dom_document_schedule_list_item_renumber(Node* document, Node* list_owner)
-{
-    as<Document>(*document).schedule_list_item_renumber(as<Element>(*list_owner));
-}
-
-void Document::process_pending_list_item_renumbers()
-{
-    if (m_list_owners_pending_item_renumber.is_empty())
-        return;
-    GC::RootHashTable<GC::Ref<Element>> pending { move(m_list_owners_pending_item_renumber) };
-    for (auto const& list_owner : pending) {
-        if (!list_owner->is_connected()) {
-            m_list_owners_with_stale_item_counters.remove(list_owner);
-            continue;
-        }
-        if (list_owner->list_item_renumber_affects_rendered_content()) {
-            list_owner->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::ListItemCounters);
-            m_list_owners_with_stale_item_counters.remove(list_owner);
-        } else {
-            m_list_owners_with_stale_item_counters.set(list_owner);
-        }
-    }
-}
-
-void Document::did_render_list_item_counter_value(Element& element)
-{
-    if (m_stale_list_item_counter_rendered || m_list_owners_with_stale_item_counters.is_empty())
-        return;
-    // NB: A list item's list is a flat tree ancestor, as layout builds the list from the flat tree.
-    for (GC::Ptr<Element> ancestor = element; ancestor; ancestor = ancestor->flat_tree_parent_element()) {
-        if (m_list_owners_with_stale_item_counters.contains(*ancestor)) {
-            m_stale_list_item_counter_rendered = true;
-            return;
-        }
-    }
-}
-
-// A tree build that kept the boxes of a list whose `list-item` values a change moved left them with the values they
-// had, as none of them showed one. A box built later that shows one inside the list is built from those.
-void Document::did_leave_list_item_counters_stale(Element& list_owner)
-{
-    m_list_owners_with_stale_item_counters.set(list_owner);
-}
-
-bool Document::reconcile_stale_list_item_counters_after_tree_build(ReadonlySpan<Layout::RustFFI::FfiNodeIdentity> rebuilt_roots)
-{
-    if (m_list_owners_with_stale_item_counters.is_empty()) {
-        m_stale_list_item_counter_rendered = false;
-        return false;
-    }
-
-    // A subtree the build made whole, holding no box the tree had, has re-resolved the counters sets of any stale
-    // owner inside it, and an owner that has left the document renders nothing.
-    GC::RootHashTable<GC::Ptr<Node const>> rebuilt_dom_roots;
-    for (auto root : rebuilt_roots) {
-        if (auto dom_node = Painting::node_identity_of(root).resolve(*this))
-            rebuilt_dom_roots.set(dom_node);
-    }
-    m_list_owners_with_stale_item_counters.remove_all_matching([&](GC::Ref<Element> const& list_owner) {
-        if (!list_owner->is_connected())
-            return true;
-        for (Node const* node = list_owner.ptr(); node; node = node->flat_tree_parent()) {
-            if (rebuilt_dom_roots.contains(node))
-                return true;
-        }
-        return false;
-    });
-
-    if (!m_stale_list_item_counter_rendered)
-        return false;
-    m_stale_list_item_counter_rendered = false;
-    if (m_list_owners_with_stale_item_counters.is_empty())
-        return false;
-    for (auto const& list_owner : m_list_owners_with_stale_item_counters)
-        list_owner->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::ListItemCounters);
-    m_list_owners_with_stale_item_counters.clear();
-    return true;
-}
-
 bool Document::needs_style_update_after_layout(Layout::BegunRead const& read)
 {
     return has_size_containers_needing_evaluation_after_layout(read)
@@ -1635,7 +1510,6 @@ RustFFI::DocumentLayoutState Document::layout_state() const
         .reads_layout_as_it_flew = m_reads_layout_as_it_flew,
         .has_flown_style_update = has_flown_style_update(),
         .has_layout_node_arena = m_layout_node_arena != nullptr,
-        .has_pending_top_layer_changes = !m_elements_with_pending_top_layer_membership_change.is_empty(),
     };
 }
 
@@ -4478,24 +4352,6 @@ void Document::settle_elements_whose_assigned_slot_changed(AssignedSlotChanges c
     }
 }
 
-// A membership change builds the element's box again: the layout tree build plans the child list of the viewport, where
-// the boxes of the top layer members are, and the list the element's box was in before. Runs after style update so
-// that the build sees the elements' up-to-date computed display.
-void Document::process_pending_top_layer_layout_changes(Layout::BegunRead const&)
-{
-    if (m_elements_with_pending_top_layer_membership_change.is_empty())
-        return;
-
-    GC::RootVector<GC::Ref<Element>> elements_with_membership_change { move(m_elements_with_pending_top_layer_membership_change) };
-    for (auto const& element : elements_with_membership_change) {
-        if (element->is_connected())
-            element->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::TopLayerMembershipChange);
-    }
-    // NB: The box an element that left the top layer had in the viewport's list may no longer be bound to the element,
-    //     so the viewport's list is planned again whatever the elements' marks find.
-    set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::TopLayerMembershipChange);
-}
-
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
 HTML::HTMLParser::AllowDeclarativeShadowRoots Document::allow_declarative_shadow_roots() const
 {
@@ -5340,11 +5196,6 @@ bool web_dom_document_layout_step(Node* document, DocumentLayoutStep step)
 void web_dom_document_flush_throttled_animation_style_update_for_node(Node* document, Node* node)
 {
     as<Document>(*document).flush_throttled_animation_style_update_for_node(*node);
-}
-
-bool web_dom_document_pending_tree_build_may_reconcile_stale_list_above(Node* document, u32 const* inherited_from, size_t inherited_from_length)
-{
-    return as<Document>(*document).pending_tree_build_may_reconcile_stale_list_above({ inherited_from, inherited_from_length });
 }
 
 void web_dom_document_viewport_and_page_facts(Node* node, ViewportAndPageFacts* facts)

@@ -99,12 +99,6 @@ void StyleScope::invalidate_counter_style_cache() const
     StyleEngineFFI::rust_style_scope_invalidate_counter_style_cache(m_node.ptr());
 }
 
-bool StyleScope::list_style_type_depends_on_counter_value(StyleValueFFI::StyleValueData const* list_style_type) const
-{
-    Layout::ForcedReadScope read { document() };
-    return StyleEngineFFI::rust_style_scope_list_style_type_depends_on_counter_value(m_node.ptr(), read, list_style_type);
-}
-
 void StyleScope::invalidate_user_style_sheet() const
 {
     set_flag(StyleEngineFFI::STYLE_SCOPE_USER_STYLE_SHEET_NEEDS_UPDATE, true);
