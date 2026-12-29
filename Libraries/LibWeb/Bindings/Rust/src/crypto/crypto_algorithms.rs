@@ -1931,6 +1931,39 @@ fn sha_hash_kind(hash_algorithm: &Utf16String) -> Result<ShaHashKind, Utf16Strin
     ))
 }
 
+/// The steps of the import key operations of HKDF, PBKDF2 and Argon2 that follow the check of the format, which are the
+/// same. The numbers are those of PBKDF2.
+fn import_key_to_derive_from(
+    cx: &BrandedCallContext<'_>,
+    algorithm_name: Utf16String,
+    key_data: ImportKeyData,
+    extractable: bool,
+    usages: &[KeyUsage],
+) -> WebIdlResult<Ref<CryptoKey>> {
+    // 2. If usages contains a value that is not "deriveKey" or "deriveBits", then throw a SyntaxError.
+    reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
+
+    // 3. If extractable is not false, then throw a SyntaxError.
+    if extractable {
+        return Err(Exception::dom("SyntaxError", "extractable must be false"));
+    }
+
+    // 4. Let key be a new CryptoKey representing keyData.
+    let data = key_data.into_bytes();
+    let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
+
+    // 5. Set the [[type]] internal slot of key to "secret".
+    key.set_type(KeyType::Secret);
+
+    // 6. Let algorithm be a new KeyAlgorithm object.
+    // 7. Set the name attribute of algorithm to "PBKDF2".
+    // 8. Set the [[algorithm]] internal slot of key to algorithm.
+    key.set_algorithm(InternalAlgorithmData::Key { name: algorithm_name });
+
+    // 9. Return key.
+    Ok(key)
+}
+
 #[derive(Clone, Trace)]
 pub(crate) struct Hkdf;
 
@@ -1956,30 +1989,8 @@ impl AlgorithmMethods for Hkdf {
             return Err(Exception::dom("NotSupportedError", "Only raw format is supported"));
         }
 
-        //        1. If usages contains a value that is not "deriveKey" or "deriveBits", then throw a SyntaxError.
-        reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], key_usages)?;
-
-        //        2. If extractable is not false, then throw a SyntaxError.
-        if extractable {
-            return Err(Exception::dom("SyntaxError", "extractable must be false"));
-        }
-
-        //        3. Let key be a new CryptoKey representing the key data provided in keyData.
-        let data = key_data.into_bytes();
-        let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
-
-        //        4. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        //        5. Let algorithm be a new KeyAlgorithm object.
-        //        6. Set the name attribute of algorithm to "HKDF".
-        //        7. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Key {
-            name: Utf16String::from_ascii(b"HKDF"),
-        });
-
-        //        8. Return key.
-        Ok(key)
+        // 1. - 8.
+        import_key_to_derive_from(cx, Utf16String::from_ascii(b"HKDF"), key_data, extractable, key_usages)
     }
 
     // https://w3c.github.io/webcrypto/#hkdf-operations-get-key-length
@@ -2177,30 +2188,14 @@ impl AlgorithmMethods for Pbkdf2 {
             return Err(Exception::dom("NotSupportedError", "Only raw format is supported"));
         }
 
-        // 2. If usages contains a value that is not "deriveKey" or "deriveBits", then throw a SyntaxError.
-        reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], key_usages)?;
-
-        // 3. If extractable is not false, then throw a SyntaxError.
-        if extractable {
-            return Err(Exception::dom("SyntaxError", "extractable must be false"));
-        }
-
-        // 4. Let key be a new CryptoKey representing keyData.
-        let data = key_data.into_bytes();
-        let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
-
-        // 5. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 6. Let algorithm be a new KeyAlgorithm object.
-        // 7. Set the name attribute of algorithm to "PBKDF2".
-        // 8. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Key {
-            name: Utf16String::from_ascii(b"PBKDF2"),
-        });
-
-        // 9. Return key.
-        Ok(key)
+        // 2. - 9.
+        import_key_to_derive_from(
+            cx,
+            Utf16String::from_ascii(b"PBKDF2"),
+            key_data,
+            extractable,
+            key_usages,
+        )
     }
 }
 
@@ -2224,30 +2219,8 @@ impl AlgorithmMethods for Argon2 {
             return Err(Exception::dom("NotSupportedError", "Invalid key format"));
         }
 
-        // 3. If usages contains a value that is not "deriveKey" or "deriveBits", then throw a SyntaxError.
-        reject_usages_other_than(&[KeyUsage::DeriveKey, KeyUsage::DeriveBits], usages)?;
-
-        // 4. If extractable is not false, then throw a SyntaxError.
-        if extractable {
-            return Err(Exception::dom("SyntaxError", "Key cannot be extractable"));
-        }
-
-        // 5. Let key be a new CryptoKey representing keyData.
-        let data = key_data.into_bytes();
-        let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
-
-        // 6. Set the [[type]] internal slot of key to "secret".
-        key.set_type(KeyType::Secret);
-
-        // 7. Let algorithm be a new KeyAlgorithm object.
-        // 8. Set the name attribute of algorithm to the name member of normalizedAlgorithm.
-        // 9. Set the [[algorithm]] internal slot of key to algorithm.
-        key.set_algorithm(InternalAlgorithmData::Key {
-            name: algorithm.name.clone(),
-        });
-
-        // 10. Return key.
-        Ok(key)
+        // 3. - 10.
+        import_key_to_derive_from(cx, algorithm.name.clone(), key_data, extractable, usages)
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#argon2-operations-get-key-length
