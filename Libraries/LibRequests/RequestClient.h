@@ -132,6 +132,8 @@ private:
     virtual void websocket_ready_state_changed(u64 websocket_id, u32 ready_state) override;
     virtual void websocket_subprotocol(u64 websocket_id, ByteString subprotocol) override;
 
+    NonnullRefPtr<Request> register_request(u64 request_id, Optional<RequestTransferLeaseKey>);
+
     HashMap<u64, RefPtr<Request>> m_requests;
     u64 m_next_request_id { 0 };
     int m_request_server_client_id { -1 };

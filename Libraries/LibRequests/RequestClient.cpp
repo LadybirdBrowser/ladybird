@@ -96,9 +96,7 @@ RefPtr<Request> RequestClient::start_request(ByteString const& method, URL::URL 
         ? Optional<RequestTransferLeaseKey> { { m_request_server_client_id, request_id } }
         : Optional<RequestTransferLeaseKey> {};
     IPCProxy::async_start_request(request_id, method, url, headers, request_body, cache_mode, move(network_isolation_key), include_credentials, transfer_lease_key.has_value(), address_selection_hint, cache_miss_notification == CacheMissNotification::Yes, originating_page_id, same_site_context, web_request_type, move(web_request_document_url), web_request_document_namespace_id, web_request_document_local_id, web_request_chain_id, allows_http_authentication, authentication_entry_id);
-    auto request = Request::create_from_id({}, *this, request_id, move(transfer_lease_key));
-    m_requests.set(request_id, request);
-    return request;
+    return register_request(request_id, move(transfer_lease_key));
 }
 
 RefPtr<Request> RequestClient::adopt_request(int source_client_id, u64 source_request_id, TransferLease transfer_lease, Optional<int> owner_client_id)
@@ -109,8 +107,21 @@ RefPtr<Request> RequestClient::adopt_request(int source_client_id, u64 source_re
         ? Optional<RequestTransferLeaseKey> { { source_client_id, source_request_id } }
         : Optional<RequestTransferLeaseKey> {};
     IPCProxy::async_adopt_request(source_client_id, source_request_id, request_id, transfer_lease_key.has_value(), owner_client_id);
-    auto request = Request::create_from_id({}, *this, request_id, move(transfer_lease_key));
+    return register_request(request_id, move(transfer_lease_key));
+}
+
+NonnullRefPtr<Request> RequestClient::register_request(u64 request_id, Optional<RequestTransferLeaseKey> transfer_lease)
+{
+    auto request = Request::create_from_id({}, *this, request_id, move(transfer_lease));
     m_requests.set(request_id, request);
+
+    // die() has already ended the requests of a client that has lost its RequestServer, so this one has to end by itself.
+    if (!is_open()) {
+        Core::deferred_invoke([self = NonnullRefPtr { *this }, request_id] {
+            if (auto request = self->m_requests.take(request_id); request.has_value())
+                (*request)->did_finish({}, {}, {}, NetworkError::RequestServerDied);
+        });
+    }
     return request;
 }
 
@@ -131,9 +142,7 @@ RefPtr<Request> RequestClient::import_request(ExportedRequest exported, Transfer
         ? Optional<RequestTransferLeaseKey> { { m_request_server_client_id, request_id } }
         : Optional<RequestTransferLeaseKey> {};
     IPCProxy::async_import_request(request_id, move(exported), transfer_lease_key.has_value());
-    auto request = Request::create_from_id({}, *this, request_id, move(transfer_lease_key));
-    m_requests.set(request_id, request);
-    return request;
+    return register_request(request_id, move(transfer_lease_key));
 }
 
 bool RequestClient::stop_request(Badge<Request>, Request& request, StopReason reason)
