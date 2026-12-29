@@ -566,6 +566,31 @@ fn truthiness_values_and_tag_branches() {
 }
 
 #[test]
+fn branch_on_not_only_builds_a_phi_if_the_boolean_stays_live() {
+    let build = |value| {
+        let program = assemble(|label| {
+            vec![
+                Instruction::Not { dst: r(5), src: a(0) },
+                Instruction::JumpTrue {
+                    condition: r(5),
+                    target: label(3),
+                },
+                Instruction::Return { value: c(0) },
+                Instruction::Return { value },
+            ]
+        });
+        let snapshot = snapshot_for(&program, test_layout());
+        let graph = build_graph(&snapshot, crate::test_zone()).unwrap();
+        dump(&graph, &test_layout())
+    };
+    let text = build(c(1));
+    assert_eq!(text.matches("BranchTruthy").count(), 1, "{text}");
+    assert!(!text.contains("Phi"), "{text}");
+    let text = build(r(5));
+    assert!(text.contains("Phi (#false, #true"), "{text}");
+}
+
+#[test]
 fn truthiness_fallback_calls_stay_in_loops() {
     // `do { } while (a0)`, whose truthiness fallback calls the runtime.
     let program = assemble(|label| {

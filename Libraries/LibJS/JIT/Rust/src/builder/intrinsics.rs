@@ -2153,13 +2153,11 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         // 20.3.1.1 Boolean ( value ), https://tc39.es/ecma262/#sec-boolean-constructor-boolean-value
         if constructor == Intrinsic::BooleanConstructor {
-            match arguments.first() {
-                Some(argument) => self.build_truthiness_value(*dst, *argument, false)?,
-                None => {
-                    let falsity = self.constant(crate::ir::value::FALSE);
-                    self.write(*dst, falsity)?;
-                }
+            if let Some(argument) = arguments.first() {
+                return self.build_truthiness_value(*dst, *argument, false).map(Some);
             }
+            let falsity = self.constant(crate::ir::value::FALSE);
+            self.write(*dst, falsity)?;
             return Ok(Some(Flow::Continue));
         }
         if constructor == Intrinsic::ArrayConstructor {
