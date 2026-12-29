@@ -70,6 +70,24 @@ describe("object literals in JIT code", () => {
         }
     });
 
+    test("growing a wide literal before and after the first indexed element", () => {
+        for (const width of [15, 16, 17, 64]) {
+            const names = Array.from({ length: width }, (_, index) => "p" + index);
+            const properties = names.map((name, index) => name + ": value + " + index).join();
+            const make = new Function("value", `return { ${properties} };`);
+            for (let i = 0; i < iterations; ++i) {
+                const object = make(i);
+                if (i % 2) object[0] = i;
+                object.extra = i;
+                object[0] = i + 1;
+                if (i === iterations - 1) gc();
+                expect(object[0]).toBe(i + 1);
+                expect(object.extra).toBe(i);
+                for (let j = 0; j < width; ++j) expect(object[names[j]]).toBe(i + j);
+            }
+        }
+    });
+
     test("calls, collections and exceptions while a literal is initialized", () => {
         function value(i) {
             gc();

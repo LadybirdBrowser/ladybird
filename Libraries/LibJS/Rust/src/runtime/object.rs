@@ -627,18 +627,14 @@ const PLAIN_OBJECT_SIZE_CLASS_CELL_SIZES: [u32; PLAIN_OBJECT_INLINE_CAPACITIES.l
     cell_sizes
 };
 
-/// The size class (an index into PLAIN_OBJECT_INLINE_CAPACITIES) of plain objects created with a shape of that many
-/// properties.
-pub fn plain_object_size_class(property_count: u32) -> usize {
-    let inline_values = if property_count == 0 {
-        u32::from(EMPTY_PLAIN_OBJECT_INLINE_CAPACITY)
-    } else {
-        property_count
-    };
+/// The smallest size class that fits the named values. A larger shape
+/// needs separate storage even at creation, so the smallest object cell
+/// suffices. Reservations for later additions are limited to inline storage.
+fn plain_object_size_class(property_count: u32) -> usize {
     PLAIN_OBJECT_INLINE_CAPACITIES
         .iter()
-        .position(|&inline_capacity| inline_values <= u32::from(inline_capacity))
-        .unwrap_or(PLAIN_OBJECT_INLINE_CAPACITIES.len() - 1)
+        .position(|&capacity| property_count <= u32::from(capacity))
+        .unwrap_or(0)
 }
 
 /// The allocators of the plain object size classes, for JIT code that allocates plain objects itself.
@@ -960,7 +956,7 @@ impl Object {
     ///               not have to move the properties out of the cell.
     pub fn create_with_premade_shape_for_indexed_elements(vm: &Vm, shape: Gc<Shape>) -> Gc<Object> {
         let property_count = shape.property_count();
-        let size_class = plain_object_size_class(property_count + 1);
+        let size_class = plain_object_size_class(property_count.saturating_add(1));
         let object = Self::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No);
         object
             .inline_named_capacity
@@ -978,6 +974,9 @@ impl Object {
 
     /// A plain object of the shape, in the size class for that many properties.
     fn create_in_size_class(vm: &Vm, shape: Gc<Shape>, property_count: u32) -> Gc<Object> {
+        debug_assert!(
+            property_count <= u32::from(MAX_PLAIN_OBJECT_INLINE_CAPACITY) || property_count == shape.property_count()
+        );
         let object = Self::new_with_shape(Self::CLASS, shape, MayInterfereWithIndexedPropertyAccess::No);
         Self::allocate_plain_object(vm, object, plain_object_size_class(property_count))
     }
@@ -4977,12 +4976,26 @@ impl Object {
         // NB: Callers may have given the object a shape with more properties than its storage has room for already, so
         //     nothing may visit it before the new storage is in place, and cached property additions read their cache
         //     entry after this. Storage allocation never collects garbage.
-        let new_storage = value_storage::allocate(self.vm().heap(), new_capacity, Value::UNDEFINED);
+        let heap = self.vm().heap();
+        let old_storage = self.named_properties.get();
+        let large = old_capacity > value_storage::MAX_CELL_CAPACITY;
+        if large {
+            // SAFETY: Named storage above this size is a separate large cell owned exclusively by the object.
+            //         No borrower of its slots can grow the storage.
+            if unsafe { value_storage::try_resize(heap, old_storage, new_capacity, Value::UNDEFINED) } {
+                return;
+            }
+        }
+        let new_storage = value_storage::allocate(heap, new_capacity, Value::UNDEFINED);
         // SAFETY: Both storages hold at least old_capacity values, and they do not overlap.
         unsafe {
-            core::ptr::copy_nonoverlapping(self.named_properties.get(), new_storage, old_capacity as usize);
+            core::ptr::copy_nonoverlapping(old_storage, new_storage, old_capacity as usize);
         }
         value_storage::install(&self.named_properties, new_storage);
+        if large {
+            // SAFETY: The object was the only owner of the previous large storage and has replaced it.
+            unsafe { value_storage::release(heap, old_storage) };
+        }
         if overlapped_indexed_elements {
             self.indexed_elements.set(core::ptr::null_mut());
         }
@@ -5147,7 +5160,7 @@ impl Object {
     fn drop_indexed_storage(&self) {
         let elements = self.indexed_elements.replace(core::ptr::null_mut());
         // SAFETY: Only the object keeps the buffer, and it cannot be replaced while borrowed.
-        unsafe { value_storage::release_indexed(self.vm().heap(), elements) };
+        unsafe { value_storage::release(self.vm().heap(), elements) };
     }
 
     /// Makes room for `capacity` elements in packed or holey indexed storage up front, so that filling them in does not
@@ -5212,7 +5225,7 @@ impl Object {
                 new_capacity
             };
             // SAFETY: Only this object holds the storage, and a borrower cannot resize it.
-            if unsafe { value_storage::try_resize_indexed(heap, old_elements, in_place_capacity) } {
+            if unsafe { value_storage::try_resize(heap, old_elements, in_place_capacity, Value::EMPTY) } {
                 return;
             }
         }
@@ -5226,7 +5239,7 @@ impl Object {
 
         value_storage::install(&self.indexed_elements, new_elements);
         // SAFETY: The object was the only owner of the previous elements. Borrowers cannot grow the storage.
-        unsafe { value_storage::release_indexed(heap, old_elements) };
+        unsafe { value_storage::release(heap, old_elements) };
     }
 
     fn transition_to_dictionary(&self) {
