@@ -11,36 +11,26 @@ use libgfx_rust::path::{Path, elliptical_arc_tangent_angles};
 use libgfx_rust::{FloatPoint, FloatSize};
 use std::fmt::Write;
 
-struct SerializedNumber(f32);
+fn write_number(output: &mut impl Write, value: f32) -> std::fmt::Result {
+    if value == 0.0 {
+        return output.write_str("0");
+    }
+    if value.is_nan() {
+        return output.write_str("nan");
+    }
 
-impl std::fmt::Display for SerializedNumber {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.0 == 0.0 {
-            return formatter.write_str("0");
+    let mut buffer = StackBuffer::<32>::default();
+    write!(buffer, "{:?}", value.clamp(f32::MIN, f32::MAX))?;
+    let serialized = buffer.as_str();
+    if let Some(exponent_offset) = serialized.find('e') {
+        let (mantissa, exponent) = serialized.split_at(exponent_offset + 1);
+        output.write_str(mantissa)?;
+        if !exponent.starts_with(['+', '-']) {
+            output.write_char('+')?;
         }
-        if self.0.is_nan() {
-            return formatter.write_str("nan");
-        }
-        if self.0.is_infinite() {
-            let finite_value = if self.0.is_sign_positive() { f32::MAX } else { f32::MIN };
-            return SerializedNumber(finite_value).fmt(formatter);
-        }
-
-        let mut buffer = StackBuffer::<32>::default();
-        write!(buffer, "{:?}", self.0)?;
-        let serialized = buffer.as_str();
-        if let Some(exponent_offset) = serialized.find('e') {
-            let (mantissa, exponent) = serialized.split_at(exponent_offset + 1);
-            formatter.write_str(mantissa)?;
-            if !exponent.starts_with(['+', '-']) {
-                formatter.write_char('+')?;
-            }
-            formatter.write_str(exponent)
-        } else if let Some(integer) = serialized.strip_suffix(".0") {
-            formatter.write_str(integer)
-        } else {
-            formatter.write_str(serialized)
-        }
+        output.write_str(exponent)
+    } else {
+        output.write_str(serialized.strip_suffix(".0").unwrap_or(serialized))
     }
 }
 
@@ -77,18 +67,72 @@ impl<const CAPACITY: usize> Write for StackBuffer<CAPACITY> {
 }
 
 impl PathInstruction {
+    /// The letter of the command in path data, which is upper case for absolute coordinates.
+    fn letter(&self) -> u8 {
+        let (letter, absolute) = match *self {
+            Self::MoveTo { absolute, .. } => (b'M', absolute),
+            Self::ClosePath => (b'Z', true),
+            Self::LineTo { absolute, .. } => (b'L', absolute),
+            Self::HorizontalLineTo { absolute, .. } => (b'H', absolute),
+            Self::VerticalLineTo { absolute, .. } => (b'V', absolute),
+            Self::CurveTo { absolute, .. } => (b'C', absolute),
+            Self::SmoothCurveTo { absolute, .. } => (b'S', absolute),
+            Self::QuadraticBezierCurveTo { absolute, .. } => (b'Q', absolute),
+            Self::SmoothQuadraticBezierCurveTo { absolute, .. } => (b'T', absolute),
+            Self::EllipticalArc { absolute, .. } => (b'A', absolute),
+        };
+        if absolute { letter } else { letter.to_ascii_lowercase() }
+    }
+
     fn is_relative(&self) -> bool {
-        match *self {
-            PathInstruction::ClosePath => false,
-            PathInstruction::MoveTo { absolute, .. }
-            | PathInstruction::LineTo { absolute, .. }
-            | PathInstruction::HorizontalLineTo { absolute, .. }
-            | PathInstruction::VerticalLineTo { absolute, .. }
-            | PathInstruction::CurveTo { absolute, .. }
-            | PathInstruction::SmoothCurveTo { absolute, .. }
-            | PathInstruction::QuadraticBezierCurveTo { absolute, .. }
-            | PathInstruction::SmoothQuadraticBezierCurveTo { absolute, .. }
-            | PathInstruction::EllipticalArc { absolute, .. } => !absolute,
+        self.letter().is_ascii_lowercase()
+    }
+
+    /// Visits the numbers of the command, in the order of path data. The flags of an arc are not among them.
+    // NB: Always inlined, so that each kind of command gets a straight run of code for its numbers.
+    #[inline(always)]
+    fn for_each_number(&mut self, mut visit: impl FnMut(&mut f32)) {
+        fn visit_point(visit: &mut impl FnMut(&mut f32), [x, y]: &mut [f32; 2]) {
+            visit(x);
+            visit(y);
+        }
+        match self {
+            Self::ClosePath => {}
+            Self::MoveTo { point, .. }
+            | Self::LineTo { point, .. }
+            | Self::SmoothQuadraticBezierCurveTo { point, .. } => visit_point(&mut visit, point),
+            Self::HorizontalLineTo { x: number, .. } | Self::VerticalLineTo { y: number, .. } => visit(number),
+            Self::CurveTo {
+                control_point_1,
+                control_point_2,
+                point,
+                ..
+            } => {
+                visit_point(&mut visit, control_point_1);
+                visit_point(&mut visit, control_point_2);
+                visit_point(&mut visit, point);
+            }
+            Self::SmoothCurveTo {
+                control_point_2: control_point,
+                point,
+                ..
+            }
+            | Self::QuadraticBezierCurveTo {
+                control_point, point, ..
+            } => {
+                visit_point(&mut visit, control_point);
+                visit_point(&mut visit, point);
+            }
+            Self::EllipticalArc {
+                radius,
+                x_axis_rotation,
+                point,
+                ..
+            } => {
+                visit_point(&mut visit, radius);
+                visit(x_axis_rotation);
+                visit_point(&mut visit, point);
+            }
         }
     }
 
@@ -145,56 +189,14 @@ fn float_point([x, y]: [f32; 2]) -> FloatPoint {
 
 impl ParsedPath {
     pub(crate) fn normalize_for_serialization(&mut self) {
-        let normalize = |values: &mut [f32]| {
-            for value in values {
-                *value = if *value == 0.0 {
+        for instruction in &mut self.instructions {
+            instruction.for_each_number(|number| {
+                *number = if *number == 0.0 {
                     0.0
                 } else {
-                    value.clamp(f32::MIN, f32::MAX)
+                    number.clamp(f32::MIN, f32::MAX)
                 };
-            }
-        };
-        for instruction in &mut self.instructions {
-            match instruction {
-                PathInstruction::MoveTo { point, .. }
-                | PathInstruction::LineTo { point, .. }
-                | PathInstruction::SmoothQuadraticBezierCurveTo { point, .. } => normalize(point),
-                PathInstruction::ClosePath => {}
-                PathInstruction::HorizontalLineTo { x, .. } | PathInstruction::VerticalLineTo { y: x, .. } => {
-                    normalize(std::slice::from_mut(x));
-                }
-                PathInstruction::CurveTo {
-                    control_point_1,
-                    control_point_2,
-                    point,
-                    ..
-                } => {
-                    normalize(control_point_1);
-                    normalize(control_point_2);
-                    normalize(point);
-                }
-                PathInstruction::SmoothCurveTo {
-                    control_point_2: control_point,
-                    point,
-                    ..
-                }
-                | PathInstruction::QuadraticBezierCurveTo {
-                    control_point, point, ..
-                } => {
-                    normalize(control_point);
-                    normalize(point);
-                }
-                PathInstruction::EllipticalArc {
-                    radius,
-                    x_axis_rotation,
-                    point,
-                    ..
-                } => {
-                    normalize(radius);
-                    normalize(std::slice::from_mut(x_axis_rotation));
-                    normalize(point);
-                }
-            }
+            });
         }
     }
 
@@ -579,148 +581,36 @@ impl ParsedPath {
         if self.instructions.len() != to.instructions.len() {
             return None;
         }
-        let point = |from: [f32; 2], to: [f32; 2]| [number(from[0], to[0]), number(from[1], to[1])];
-        let mut instructions = Vec::with_capacity(self.instructions.len());
-        for (from, to) in self.instructions.iter().zip(&to.instructions) {
-            instructions.push(match (*from, *to) {
-                (
-                    PathInstruction::MoveTo {
-                        absolute,
-                        point: from_point,
-                    },
-                    PathInstruction::MoveTo {
-                        absolute: to_absolute,
-                        point: to_point,
-                    },
-                ) if absolute == to_absolute => PathInstruction::MoveTo {
-                    absolute,
-                    point: point(from_point, to_point),
-                },
-                (PathInstruction::ClosePath, PathInstruction::ClosePath) => PathInstruction::ClosePath,
-                (
-                    PathInstruction::LineTo {
-                        absolute,
-                        point: from_point,
-                    },
-                    PathInstruction::LineTo {
-                        absolute: to_absolute,
-                        point: to_point,
-                    },
-                ) if absolute == to_absolute => PathInstruction::LineTo {
-                    absolute,
-                    point: point(from_point, to_point),
-                },
-                (
-                    PathInstruction::HorizontalLineTo { absolute, x: from_x },
-                    PathInstruction::HorizontalLineTo {
-                        absolute: to_absolute,
-                        x: to_x,
-                    },
-                ) if absolute == to_absolute => PathInstruction::HorizontalLineTo {
-                    absolute,
-                    x: number(from_x, to_x),
-                },
-                (
-                    PathInstruction::VerticalLineTo { absolute, y: from_y },
-                    PathInstruction::VerticalLineTo {
-                        absolute: to_absolute,
-                        y: to_y,
-                    },
-                ) if absolute == to_absolute => PathInstruction::VerticalLineTo {
-                    absolute,
-                    y: number(from_y, to_y),
-                },
-                (
-                    PathInstruction::CurveTo {
-                        absolute,
-                        control_point_1: from_1,
-                        control_point_2: from_2,
-                        point: from_point,
-                    },
-                    PathInstruction::CurveTo {
-                        absolute: to_absolute,
-                        control_point_1: to_1,
-                        control_point_2: to_2,
-                        point: to_point,
-                    },
-                ) if absolute == to_absolute => PathInstruction::CurveTo {
-                    absolute,
-                    control_point_1: point(from_1, to_1),
-                    control_point_2: point(from_2, to_2),
-                    point: point(from_point, to_point),
-                },
-                (
-                    PathInstruction::SmoothCurveTo {
-                        absolute,
-                        control_point_2: from_2,
-                        point: from_point,
-                    },
-                    PathInstruction::SmoothCurveTo {
-                        absolute: to_absolute,
-                        control_point_2: to_2,
-                        point: to_point,
-                    },
-                ) if absolute == to_absolute => PathInstruction::SmoothCurveTo {
-                    absolute,
-                    control_point_2: point(from_2, to_2),
-                    point: point(from_point, to_point),
-                },
-                (
-                    PathInstruction::QuadraticBezierCurveTo {
-                        absolute,
-                        control_point: from_control,
-                        point: from_point,
-                    },
-                    PathInstruction::QuadraticBezierCurveTo {
-                        absolute: to_absolute,
-                        control_point: to_control,
-                        point: to_point,
-                    },
-                ) if absolute == to_absolute => PathInstruction::QuadraticBezierCurveTo {
-                    absolute,
-                    control_point: point(from_control, to_control),
-                    point: point(from_point, to_point),
-                },
-                (
-                    PathInstruction::SmoothQuadraticBezierCurveTo {
-                        absolute,
-                        point: from_point,
-                    },
-                    PathInstruction::SmoothQuadraticBezierCurveTo {
-                        absolute: to_absolute,
-                        point: to_point,
-                    },
-                ) if absolute == to_absolute => PathInstruction::SmoothQuadraticBezierCurveTo {
-                    absolute,
-                    point: point(from_point, to_point),
-                },
-                (
-                    PathInstruction::EllipticalArc {
-                        absolute,
-                        radius: from_radius,
-                        x_axis_rotation: from_rotation,
-                        large_arc: from_large_arc,
-                        sweep: from_sweep,
-                        point: from_point,
-                    },
-                    PathInstruction::EllipticalArc {
-                        absolute: to_absolute,
-                        radius: to_radius,
-                        x_axis_rotation: to_rotation,
-                        large_arc: to_large_arc,
-                        sweep: to_sweep,
-                        point: to_point,
-                    },
-                ) if absolute == to_absolute => PathInstruction::EllipticalArc {
-                    absolute,
-                    radius: point(from_radius, to_radius),
-                    x_axis_rotation: number(from_rotation, to_rotation),
-                    large_arc: flag(from_large_arc, to_large_arc),
-                    sweep: flag(from_sweep, to_sweep),
-                    point: point(from_point, to_point),
-                },
-                _ => return None,
+        let mut instructions = self.instructions.clone();
+        for (instruction, mut to) in instructions.iter_mut().zip(to.instructions.iter().copied()) {
+            if std::mem::discriminant(instruction) != std::mem::discriminant(&to)
+                || instruction.is_relative() != to.is_relative()
+            {
+                return None;
+            }
+            let mut to_numbers = [0.0; 7];
+            let mut index = 0;
+            to.for_each_number(|number| {
+                to_numbers[index] = *number;
+                index += 1;
             });
+            index = 0;
+            instruction.for_each_number(|from| {
+                *from = number(*from, to_numbers[index]);
+                index += 1;
+            });
+            if let (
+                PathInstruction::EllipticalArc { large_arc, sweep, .. },
+                PathInstruction::EllipticalArc {
+                    large_arc: to_large_arc,
+                    sweep: to_sweep,
+                    ..
+                },
+            ) = (instruction, to)
+            {
+                *large_arc = flag(*large_arc, to_large_arc);
+                *sweep = flag(*sweep, to_sweep);
+            }
         }
         let mut path = ParsedPath { instructions };
         path.normalize_for_serialization();
@@ -891,123 +781,27 @@ impl ParsedPath {
     }
 
     fn serialize_into(&self, output: &mut impl Write) {
-        let number = |value| SerializedNumber(value);
-        for (index, instruction) in self.instructions.iter().enumerate() {
+        for (index, mut instruction) in self.instructions.iter().copied().enumerate() {
             if index > 0 {
                 output.write_char(' ').unwrap();
             }
-            match instruction {
-                PathInstruction::MoveTo { absolute, point } => {
-                    write!(
-                        output,
-                        "{} {} {}",
-                        if *absolute { 'M' } else { 'm' },
-                        number(point[0]),
-                        number(point[1])
-                    )
-                    .unwrap();
+            output.write_char(char::from(instruction.letter())).unwrap();
+            let arc_flags = match instruction {
+                PathInstruction::EllipticalArc { large_arc, sweep, .. } => Some((large_arc, sweep)),
+                _ => None,
+            };
+            let mut index = 0;
+            instruction.for_each_number(|number| {
+                // The flags of an arc are between its rotation and its endpoint.
+                if index == 3
+                    && let Some((large_arc, sweep)) = arc_flags
+                {
+                    write!(output, " {} {}", u8::from(large_arc), u8::from(sweep)).unwrap();
                 }
-                PathInstruction::ClosePath => output.write_char('Z').unwrap(),
-                PathInstruction::LineTo { absolute, point } => {
-                    write!(
-                        output,
-                        "{} {} {}",
-                        if *absolute { 'L' } else { 'l' },
-                        number(point[0]),
-                        number(point[1])
-                    )
-                    .unwrap();
-                }
-                PathInstruction::HorizontalLineTo { absolute, x } => {
-                    write!(output, "{} {}", if *absolute { 'H' } else { 'h' }, number(*x)).unwrap();
-                }
-                PathInstruction::VerticalLineTo { absolute, y } => {
-                    write!(output, "{} {}", if *absolute { 'V' } else { 'v' }, number(*y)).unwrap();
-                }
-                PathInstruction::CurveTo {
-                    absolute,
-                    control_point_1,
-                    control_point_2,
-                    point,
-                } => {
-                    write!(
-                        output,
-                        "{} {} {} {} {} {} {}",
-                        if *absolute { 'C' } else { 'c' },
-                        number(control_point_1[0]),
-                        number(control_point_1[1]),
-                        number(control_point_2[0]),
-                        number(control_point_2[1]),
-                        number(point[0]),
-                        number(point[1])
-                    )
-                    .unwrap();
-                }
-                PathInstruction::SmoothCurveTo {
-                    absolute,
-                    control_point_2,
-                    point,
-                } => {
-                    write!(
-                        output,
-                        "{} {} {} {} {}",
-                        if *absolute { 'S' } else { 's' },
-                        number(control_point_2[0]),
-                        number(control_point_2[1]),
-                        number(point[0]),
-                        number(point[1])
-                    )
-                    .unwrap();
-                }
-                PathInstruction::QuadraticBezierCurveTo {
-                    absolute,
-                    control_point,
-                    point,
-                } => {
-                    write!(
-                        output,
-                        "{} {} {} {} {}",
-                        if *absolute { 'Q' } else { 'q' },
-                        number(control_point[0]),
-                        number(control_point[1]),
-                        number(point[0]),
-                        number(point[1])
-                    )
-                    .unwrap();
-                }
-                PathInstruction::SmoothQuadraticBezierCurveTo { absolute, point } => {
-                    write!(
-                        output,
-                        "{} {} {}",
-                        if *absolute { 'T' } else { 't' },
-                        number(point[0]),
-                        number(point[1])
-                    )
-                    .unwrap();
-                }
-                PathInstruction::EllipticalArc {
-                    absolute,
-                    radius,
-                    x_axis_rotation,
-                    large_arc,
-                    sweep,
-                    point,
-                } => {
-                    write!(
-                        output,
-                        "{} {} {} {} {} {} {} {}",
-                        if *absolute { 'A' } else { 'a' },
-                        number(radius[0]),
-                        number(radius[1]),
-                        number(*x_axis_rotation),
-                        u8::from(*large_arc),
-                        u8::from(*sweep),
-                        number(point[0]),
-                        number(point[1])
-                    )
-                    .unwrap();
-                }
-            }
+                output.write_char(' ').unwrap();
+                write_number(output, *number).unwrap();
+                index += 1;
+            });
         }
     }
 }
