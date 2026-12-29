@@ -195,7 +195,10 @@ impl<'w> Coalescing<'w> {
         };
         for block in &graph.blocks {
             for phi in &block.phis {
-                for input in &graph.node(*phi).inputs {
+                // Prefer sharing the slot with a loop's back edge over its
+                // preheader. Back edges usually come last, and copying the
+                // input on entry costs less than copying it every iteration.
+                for input in graph.node(*phi).inputs.iter().rev() {
                     // NB: Values with a frame slot as their home have no spill slot to share.
                     if input == phi || !is_allocated_value(graph, *input) || super::frame_home(graph, *input).is_some()
                     {
