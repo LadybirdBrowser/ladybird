@@ -38,7 +38,6 @@ use crate::dom::hooks::ImageStep;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_objects::create_text;
@@ -146,14 +145,6 @@ pub(super) fn update_dimension_attribute_source(main_thread: &mut MainThread<'_>
 /// Has style map the presentational hints of `element` again.
 pub(crate) fn republish_presentational_hints(main_thread: &mut MainThread<'_>, element: NodeRef) {
     hooks::image_step(main_thread, element, ImageStep::RepublishPresentationalHints, 0, None);
-}
-
-/// https://html.spec.whatwg.org/multipage/embedded-content.html#concept-img-dimension-attribute-source
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_image_dimension_attribute_source(img: EntryNode<'_>) -> &NodeCell {
-    let (_, img) = img.enter();
-    // SAFETY: The img element keeps its dimension attribute source alive.
-    unsafe { &*core::ptr::from_ref(dimension_attribute_source(img).cell()) }
 }
 
 pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, img: NodeRef) {

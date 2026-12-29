@@ -45,12 +45,8 @@ void invalidate_style_after_attribute_change(
             });
         }
     }
-    if (attribute_name != HTML::AttributeNames::style
-        && (element.attribute_is_presentational_hint(attribute_name)
-            || (element.supports_dimension_attributes() && attribute_name.is_one_of(HTML::AttributeNames::width, HTML::AttributeNames::height)))) {
-        // The width and height attributes of an element that supports them map to hints the way
-        // the presentational hint attributes do. The hints are published now, as a declaration
-        // input the engine takes as current.
+    if (attribute_name != HTML::AttributeNames::style && element.attribute_is_presentational_hint(attribute_name)) {
+        // The hints are published now, as a declaration input the engine takes as current.
         record_element_declarations_changed(element, ElementDeclarationKind::SvgPresentationAttribute, true, true);
         if (!element.is_svg_element())
             StyleComputer::collect_presentational_hint_properties({ element });

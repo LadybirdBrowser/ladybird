@@ -19,14 +19,6 @@ public:
         Space,
         Comma,
     };
-    enum class Collapsible {
-        Yes,
-        No,
-    };
-    static ValueComparingNonnullRefPtr<StyleValueList> create(StyleValueVector&& values, Separator separator, Collapsible collapsible = Collapsible::Yes)
-    {
-        return adopt_ref(*new (nothrow) StyleValueList(move(values), separator, collapsible));
-    }
 
     size_t size() const { return m_value->value_list.values.length(); }
     StyleValueVector values() const
@@ -57,27 +49,11 @@ private:
     {
     }
 
-    StyleValueList(StyleValueVector&& values, Separator separator, Collapsible collapsible = Collapsible::Yes)
-        : StyleValueWithDefaultOperators(Type::ValueList, make_value_list_data(values, separator, collapsible))
-    {
-    }
-
     ValueComparingNonnullRefPtr<StyleValue const> value_at(size_t i) const
     {
         auto* child_data = static_cast<StyleValueFFI::StyleValueData const*>(m_value->value_list.values.pointer[i].pointer);
         return StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(child_data));
     }
-
-    static StyleValueFFI::StyleValueData const* make_value_list_data(StyleValueVector const& values, Separator separator, Collapsible collapsible)
-    {
-        Vector<StyleValueFFI::StyleValueData const*> pointers;
-        pointers.ensure_capacity(values.size());
-        for (auto const& value : values)
-            pointers.unchecked_append(StyleValueFFI::rust_style_value_retain(value->rust_style_value_data()));
-        return StyleValueFFI::rust_style_value_create_value_list(pointers.data(), pointers.size(), to_underlying(separator), collapsible == Collapsible::Yes);
-    }
-
-    Collapsible collapsible() const { return m_value->value_list.collapsible ? Collapsible::Yes : Collapsible::No; }
 };
 
 }

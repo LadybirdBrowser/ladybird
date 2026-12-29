@@ -140,11 +140,10 @@ void StyleEngineFFI::web_css_publish_presentational_hints(DOM::Node const* eleme
 
 void publish_presentational_hints(DOM::Element& element)
 {
-    // OPTIMIZATION: Rust already has all the hints for SVG elements without link or dimension hints.
+    // OPTIMIZATION: Rust already has all the hints for SVG elements without link hints.
     if (element.is_svg_element()
         && !element.matches_link_pseudo_class()
-        && !element.matches_visited_pseudo_class()
-        && !element.supports_dimension_attributes()) {
+        && !element.matches_visited_pseudo_class()) {
         if (auto* engine = style_engine_for_published(element)) {
             StyleEngineFFI::style_engine_publish_svg_presentation_attributes(engine->host(), &element);
             return;
@@ -180,10 +179,6 @@ static bool element_has_presentational_hints_from_context(DOM::Element const& el
     // A table cell can take hints from its table's border and cellpadding, and an image from its
     // <picture>'s <source>, without a presentational attribute of its own.
     if (element.namespace_uri() == Namespace::HTML && first_is_one_of(element.local_name(), HTML::TagNames::td, HTML::TagNames::th, HTML::TagNames::img))
-        return true;
-    // The cascade also reads the width and height attributes of an element that supports them.
-    if (element.supports_dimension_attributes()
-        && (element.has_attribute(HTML::AttributeNames::width) || element.has_attribute(HTML::AttributeNames::height)))
         return true;
     // A body takes its margins from its frame's marginwidth and marginheight.
     if (is<HTML::HTMLBodyElement>(element)) {

@@ -190,15 +190,15 @@ pub(crate) fn parse_dimension_value(input: &[u16]) -> Option<Dimension> {
     parse_dimension(input).map(|parsed| parsed.dimension)
 }
 
-struct ParsedDimension {
-    dimension: Dimension,
-    unclamped_value: f64,
-    has_asterisk_suffix: bool,
+pub(super) struct ParsedDimension {
+    pub(super) dimension: Dimension,
+    pub(super) unclamped_value: f64,
+    pub(super) has_asterisk_suffix: bool,
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values
-fn parse_dimension<T: Copy + Into<u16>>(input: &[T]) -> Option<ParsedDimension> {
-    let unit_at = |position: usize| input.get(position).map(|&unit| Into::<u16>::into(unit));
+pub(super) fn parse_dimension(input: &[u16]) -> Option<ParsedDimension> {
+    let unit_at = |position: usize| input.get(position).copied();
     // 1. Let input be the string being parsed.
     // 2. Let position be a position variable for input, initially pointing at the start of input.
     let mut position = 0;
@@ -965,32 +965,6 @@ mod tests {
         assert_eq!(parse_legacy_color_value(&units("  ")), Some([0, 0, 0, 0xff]));
         assert_eq!(parse_legacy_color_value(&units("\u{1D11E}1")), Some([0, 0, 1, 0xff]));
     }
-}
-
-/// # Safety
-/// `latin1` or `utf16` must point at `length` code units of a string that stays alive for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parse_dimension_value(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    is_percentage: &mut bool,
-    value: &mut f64,
-    unclamped_value: &mut f64,
-    has_asterisk_suffix: &mut bool,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let result = unsafe { with_view(latin1, utf16, length, parse_dimension, parse_dimension) };
-    let Some(parsed) = result else {
-        return false;
-    };
-    (*is_percentage, *value) = match parsed.dimension {
-        Dimension::Length(length) => (false, length),
-        Dimension::Percentage(percentage) => (true, percentage),
-    };
-    *unclamped_value = parsed.unclamped_value;
-    *has_asterisk_suffix = parsed.has_asterisk_suffix;
-    true
 }
 
 /// Writes the color as 0xAARRGGBB.
