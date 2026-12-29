@@ -46,7 +46,7 @@ use crate::html::structured_serialize::cpp::SerializedTransferRecord;
 use crate::html::structured_serialize::message_record::MessageRecord;
 use crate::html::structured_serialize::transfer_data_holder::{TransferDataHolder, TransferPayload};
 use crate::html::structured_serialize::transfer_record::TransferRecord;
-use crate::html::{close_watcher, file_input, form_submission, html_media_element};
+use crate::html::{close_watcher, custom_element_registry, file_input, form_submission, html_media_element};
 use crate::storage_api::storage_key::StorageKey;
 
 /// `frame` is a Gfx::DecodedImageFrame that the caller lends for the call, which the ImageBitmap keeps a copy of as its
@@ -223,6 +223,7 @@ unsafe extern "C" {
 pub extern "C" fn web_rust_create_agent_vm() {
     event_hooks::register();
     close_watcher::register();
+    custom_element_registry::register();
     file_input::register();
     form_submission::register();
     highlight_registry::register();

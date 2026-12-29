@@ -48,9 +48,6 @@ use crate::css::style::computed_style_read;
 use crate::css::style_value::StyleValueData;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManager;
-use crate::html::custom_element_registry::{
-    DefinitionFlag, DefinitionName, LifecycleCallback, RawCustomElementDefinition, RawCustomElementRegistry,
-};
 use crate::html::decoded_image::VectorNaturalSize;
 use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::key_input::{
@@ -209,73 +206,6 @@ pub struct DomHooks {
     pub editing: EditingHooks,
     /// See [`KeyInputHooks`].
     pub key_input: KeyInputHooks,
-    /// See [`CustomElementHooks`].
-    pub custom_elements: CustomElementHooks,
-}
-
-/// What the Rust bindings, which define the custom element registries and definitions, do for custom elements, see
-/// Libraries/LibWeb/Bindings/Rust/src/html. C++ registers the functions of the bindings themselves, so that the calls go
-/// from Rust to Rust. A string is the raw word of a live interned string, and a callback a live WebIDL::CallbackType.
-#[repr(C)]
-pub struct CustomElementHooks {
-    /// The definition in the custom element definition set of the registry with the name and the local name, or null.
-    pub definition_with_name_and_local_name: unsafe extern "C" fn(
-        registry: RawCustomElementRegistry,
-        name: usize,
-        local_name: usize,
-    ) -> RawCustomElementDefinition,
-    /// Whether the registry is scoped.
-    pub is_scoped: unsafe extern "C" fn(registry: RawCustomElementRegistry) -> bool,
-    /// Appends the document to the scoped document set of the registry.
-    pub append_scoped_document: unsafe extern "C" fn(registry: RawCustomElementRegistry, document: RawNodeRef),
-    /// A name of the definition, which it lends.
-    pub definition_name: unsafe extern "C" fn(definition: RawCustomElementDefinition, which: DefinitionName) -> usize,
-    /// A flag of the definition.
-    pub definition_flag: unsafe extern "C" fn(definition: RawCustomElementDefinition, which: DefinitionFlag) -> bool,
-    /// A lifecycle callback of the definition, or null.
-    pub definition_lifecycle_callback: unsafe extern "C" fn(
-        definition: RawCustomElementDefinition,
-        callback: LifecycleCallback,
-    ) -> Option<NonNull<c_void>>,
-    /// Whether the observed attributes of the definition contain the string.
-    pub definition_observes_attribute:
-        unsafe extern "C" fn(definition: RawCustomElementDefinition, attribute_name: usize) -> bool,
-    /// Upgrades the element, reports what that throws, and answers whether it threw. Runs script.
-    pub upgrade_an_element_and_report:
-        unsafe extern "C" fn(element: RawNodeRef, definition: RawCustomElementDefinition) -> bool,
-    /// Constructs an autonomous custom element, or reports what that throws and answers null. `prefix` is 0 for null.
-    /// Runs script.
-    pub construct_autonomous_custom_element_and_report: unsafe extern "C" fn(
-        document: RawNodeRef,
-        local_name: usize,
-        prefix: usize,
-        registry: RawCustomElementRegistry,
-        definition: RawCustomElementDefinition,
-    ) -> Option<NonNull<NodeCell>>,
-    /// Invokes a callback without arguments. Runs script.
-    pub invoke_callback: unsafe extern "C" fn(element: RawNodeRef, callback: NonNull<c_void>),
-    /// Invokes an adoptedCallback. Runs script.
-    pub invoke_adopted_callback: unsafe extern "C" fn(
-        element: RawNodeRef,
-        callback: NonNull<c_void>,
-        old_document: RawNodeRef,
-        new_document: RawNodeRef,
-    ),
-    /// Invokes an attributeChangedCallback. The values and the namespace are 0 for null. Runs script.
-    pub invoke_attribute_changed_callback: unsafe extern "C" fn(
-        element: RawNodeRef,
-        callback: NonNull<c_void>,
-        attribute_name: usize,
-        old_value: usize,
-        new_value: usize,
-        namespace_: usize,
-    ),
-    /// Invokes a formAssociatedCallback. Runs script.
-    pub invoke_form_associated_callback:
-        unsafe extern "C" fn(element: RawNodeRef, callback: NonNull<c_void>, form: RawNullableNodeRef),
-    /// Invokes a formDisabledCallback. Runs script.
-    pub invoke_form_disabled_callback:
-        unsafe extern "C" fn(element: RawNodeRef, callback: NonNull<c_void>, is_disabled: bool),
 }
 
 /// The callbacks through which the handling of keys, see html/key_input.rs, reaches the event handler of a navigable, the
@@ -564,15 +494,6 @@ pub(crate) fn prepare_to_disconnect(_: &mut MainThread<'_>, node: NodeRef) {
 fn hooks(_main_thread: &mut MainThread<'_>) -> &'static DomHooks {
     // SAFETY: Nothing writes the table after the first node exists, see RegisteredHooks.
     unsafe { *HOOKS.0.get() }.expect("the DOM hooks are registered before any node exists")
-}
-
-/// The callbacks for custom elements. The main thread alone has the registries, definitions and elements to call them
-/// with.
-#[inline]
-pub(crate) fn custom_element_hooks() -> &'static CustomElementHooks {
-    // SAFETY: Nothing writes the table after the first node exists, see RegisteredHooks.
-    let hooks = unsafe { *HOOKS.0.get() }.expect("the DOM hooks are registered before any node exists");
-    &hooks.custom_elements
 }
 
 /// Empties the adopted style sheets of a shadow root, which detaches them, see

@@ -420,7 +420,6 @@ class AutoplaySettings;
 class BrowsingContext;
 class CheckUnloadingCanceledState;
 class ClassicScript;
-class CustomElementDefinition;
 class CustomElementRegistry;
 class DecodedImageData;
 class DedicatedWorkerThreadLink;

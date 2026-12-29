@@ -248,8 +248,8 @@ unsafe fn find_or_create_wrapper(
             let cx = OnMainThreadByContract::new();
             dom_bindings::custom_element_definition_of_element(cx, wrappable.cast().as_ref())
         };
-        if let Some(prototype) = NonNull::new(definition.as_ptr())
-            .and_then(|definition| custom_element_definition_prototype(definition, wrapper_realm))
+        if let Some(prototype) =
+            definition.and_then(|definition| custom_element_definition_prototype(definition.cell(), wrapper_realm))
         {
             let did_set_prototype = wrapper
                 .internal_set_prototype_of(vm, Some(prototype))

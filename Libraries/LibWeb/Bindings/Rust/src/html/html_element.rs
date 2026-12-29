@@ -23,7 +23,7 @@ use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::long_layout_metric;
-use crate::html::custom_element_registry::definition_from_abi;
+use crate::html::custom_element_registry::definition_of;
 use crate::html::element_internals::ElementInternals;
 pub(crate) use crate::html::html_or_svg_or_math_ml_element::{
     attribute_style_map, blur, dataset, focus, nonce, set_nonce, set_tab_index, style, tab_index,
@@ -392,14 +392,12 @@ pub(crate) fn attach_internals(this: &DomNode, cx: &BrandedCallContext<'_>) -> W
 
     // 2. Let definition be the result of looking up a custom element definition given this's custom element registry,
     //    this's namespace, this's local name, and null.
-    let definition = dom_bindings::look_up_a_custom_element_definition_of_element(cx, this.cell()).as_ptr();
+    let definition = dom_bindings::look_up_a_custom_element_definition_of_element(cx, this.cell());
 
     // 3. If definition is null, then throw an "NotSupportedError" DOMException.
-    if definition.is_null() {
+    let Some(definition) = definition.map(definition_of) else {
         return not_supported_error("ElementInternals cannot be attached to an element that is not a custom element");
-    }
-    // SAFETY: The custom element registry keeps the definition alive.
-    let definition = unsafe { definition_from_abi(definition) };
+    };
 
     // 4. If definition's disable internals is true, then throw a "NotSupportedError" DOMException.
     if definition.disable_internals {

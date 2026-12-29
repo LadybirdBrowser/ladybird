@@ -17,17 +17,11 @@ namespace Web::HTML {
 extern "C" {
 // Defined in Bindings/Rust/src/html/custom_element_registry.rs.
 CustomElementRegistry* web_rust_custom_element_registry_create_global(DOM::Document*);
-bool web_rust_custom_element_registry_is_scoped(CustomElementRegistry const*);
 }
 
 GC::Ref<CustomElementRegistry> CustomElementRegistry::create_global(DOM::Document& document)
 {
     return *web_rust_custom_element_registry_create_global(&document);
-}
-
-bool CustomElementRegistry::is_scoped() const
-{
-    return web_rust_custom_element_registry_is_scoped(this);
 }
 
 // https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-registry

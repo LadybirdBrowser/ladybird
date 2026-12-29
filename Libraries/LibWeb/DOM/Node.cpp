@@ -1551,25 +1551,6 @@ public:
     }
 };
 
-// NB: What the Rust bindings do for custom elements, which libweb_rust calls through its DOM hooks. Defined in
-//     Libraries/LibWeb/Bindings/Rust/src/html.
-extern "C" {
-HTML::CustomElementDefinition* web_rust_custom_element_registry_definition_with_name_and_local_name(HTML::CustomElementRegistry*, size_t name, size_t local_name);
-bool web_rust_custom_element_registry_is_scoped(HTML::CustomElementRegistry*);
-void web_rust_custom_element_registry_append_scoped_document(HTML::CustomElementRegistry*, Node* document);
-size_t web_rust_custom_element_definition_name(HTML::CustomElementDefinition*, RustFFI::DefinitionName);
-bool web_rust_custom_element_definition_flag(HTML::CustomElementDefinition*, RustFFI::DefinitionFlag);
-void* web_rust_custom_element_definition_lifecycle_callback(HTML::CustomElementDefinition*, RustFFI::LifecycleCallback);
-bool web_rust_custom_element_definition_observes_attribute(HTML::CustomElementDefinition*, size_t attribute_name);
-bool web_html_upgrade_an_element_and_report(Node* element, HTML::CustomElementDefinition*);
-Node* web_html_construct_autonomous_custom_element_and_report(Node* document, size_t local_name, size_t prefix, HTML::CustomElementRegistry*, HTML::CustomElementDefinition*);
-void web_html_invoke_custom_element_callback(Node* element, void* callback);
-void web_html_invoke_custom_element_adopted_callback(Node* element, void* callback, Node* old_document, Node* new_document);
-void web_html_invoke_custom_element_attribute_changed_callback(Node* element, void* callback, size_t attribute_name, size_t old_value, size_t new_value, size_t namespace_);
-void web_html_invoke_custom_element_form_associated_callback(Node* element, void* callback, Node* form);
-void web_html_invoke_custom_element_form_disabled_callback(Node* element, void* callback, bool is_disabled);
-}
-
 // Defined in Bindings/Rust/src/content_security_policy/blocking_algorithms.rs.
 extern "C" bool web_rust_content_security_policy_inline_behavior_is_blocked(Node* element, RustFFI::InlineType, size_t source);
 
@@ -1830,22 +1811,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .script_may_access_clipboard = web_clipboard_script_may_access_clipboard,
         .fire_clipboard_event = web_clipboard_fire_copy_or_cut_event,
         .write_selected_contents_to_clipboard = web_clipboard_write_selected_contents,
-    },
-    .custom_elements = {
-        .definition_with_name_and_local_name = web_rust_custom_element_registry_definition_with_name_and_local_name,
-        .is_scoped = web_rust_custom_element_registry_is_scoped,
-        .append_scoped_document = web_rust_custom_element_registry_append_scoped_document,
-        .definition_name = web_rust_custom_element_definition_name,
-        .definition_flag = web_rust_custom_element_definition_flag,
-        .definition_lifecycle_callback = web_rust_custom_element_definition_lifecycle_callback,
-        .definition_observes_attribute = web_rust_custom_element_definition_observes_attribute,
-        .upgrade_an_element_and_report = web_html_upgrade_an_element_and_report,
-        .construct_autonomous_custom_element_and_report = web_html_construct_autonomous_custom_element_and_report,
-        .invoke_callback = web_html_invoke_custom_element_callback,
-        .invoke_adopted_callback = web_html_invoke_custom_element_adopted_callback,
-        .invoke_attribute_changed_callback = web_html_invoke_custom_element_attribute_changed_callback,
-        .invoke_form_associated_callback = web_html_invoke_custom_element_form_associated_callback,
-        .invoke_form_disabled_callback = web_html_invoke_custom_element_form_disabled_callback,
     },
 };
 

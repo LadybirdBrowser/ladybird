@@ -21,7 +21,6 @@ use super::element_interface::mathml_element_interface;
 use super::element_interface::svg_element_interface;
 use super::element_objects::ElementConstructor;
 use super::element_objects::create_element_of_class;
-use super::hooks::custom_element_hooks;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_ref::NodeRef;
@@ -31,10 +30,12 @@ use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
 use super::qualified_name;
 use super::qualified_name::QualifiedNameImpl;
 use super::shadow_root::is_valid_custom_element_name;
+use super::strings::FlyStringField;
 use super::strings::units_contain_ascii;
 use crate::html::custom_element_reactions::enqueue_a_custom_element_upgrade_reaction;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::custom_element_registry::RawCustomElementRegistry;
+use crate::html::custom_element_registry::hooks;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::custom_element_registry::set_custom_element_registry;
@@ -242,8 +243,7 @@ pub(crate) fn create_an_element(
                 // If this step threw an exception exception:
                 // 1. Report exception for definition's constructor's corresponding JavaScript object's associated
                 //    realm's global object.
-                // SAFETY: The element and the definition are live.
-                if unsafe { (custom_element_hooks().upgrade_an_element_and_report)(result, Some(definition).into()) } {
+                if (hooks().upgrade_an_element_and_report)(result.cell(), definition) {
                     // 2. Set result's custom element state to "failed".
                     set_custom_element_state(main_thread, result, CustomElementState::Failed);
                 }
@@ -262,23 +262,17 @@ pub(crate) fn create_an_element(
             // If any of these steps threw an exception, then:
             // 1. Report exception for definition's constructor's corresponding JavaScript object's associated
             //    realm's global object.
-            let prefix = name.prefix().map_or(0, |prefix| prefix.raw_identity());
-            // SAFETY: The document, the strings, the registry and the definition are live.
-            let constructed_element = unsafe {
-                (custom_element_hooks().construct_autonomous_custom_element_and_report)(
-                    document,
-                    name.local_name().raw_identity(),
-                    prefix,
-                    registry.registry(document).into(),
-                    Some(definition).into(),
-                )
-            };
-            return match constructed_element {
-                // SAFETY: The bindings give a live element.
-                Some(element) => unsafe { NodeRef::from_cell(element.as_ref(), main_thread) },
-                // 2. Set result to the result of creating an element internal given document, HTMLUnknownElement,
-                //    localName, the HTML namespace, prefix, "failed", null, and registry.
-                None => create_an_element_internal(
+            let constructed_element = (hooks().construct_autonomous_custom_element_and_report)(
+                document.cell(),
+                &name.local_name().to_fly_string(),
+                name.prefix().map(FlyStringField::to_fly_string).as_ref(),
+                registry.registry(document),
+                definition,
+            );
+            // 2. Set result to the result of creating an element internal given document, HTMLUnknownElement,
+            //    localName, the HTML namespace, prefix, "failed", null, and registry.
+            return constructed_element.unwrap_or_else(|| {
+                create_an_element_internal(
                     main_thread,
                     document,
                     NodeClassId::HTMLUnknownElement.into(),
@@ -286,8 +280,8 @@ pub(crate) fn create_an_element(
                     CUSTOM_ELEMENT_STATE_FAILED,
                     None,
                     registry,
-                ),
-            };
+                )
+            });
         }
 
         // 2. Otherwise:

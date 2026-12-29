@@ -34,7 +34,6 @@ use crate::dom::element::custom_element_state;
 use crate::dom::element::set_custom_element_state;
 use crate::dom::element::set_prefix;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
@@ -95,8 +94,8 @@ pub(crate) fn begin_upgrading_an_element(
         enqueue_an_attribute_changed_callback_reaction(
             main_thread,
             element,
-            attribute.name().local_name().raw_identity(),
-            attribute.name().namespace().map_or(0, FlyStringField::raw_identity),
+            attribute.name().local_name(),
+            attribute.name().namespace(),
             || (None, Some(attribute.value().to_utf16_string())),
         );
     }
