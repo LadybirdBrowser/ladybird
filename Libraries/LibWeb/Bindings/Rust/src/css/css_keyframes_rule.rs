@@ -42,10 +42,6 @@ impl CSSKeyframesRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        &self.rule
-    }
-
     pub(crate) fn existing_css_rules(&self) -> Option<Ref<CSSRuleList>> {
         *self.rules.borrow()
     }
@@ -55,18 +51,16 @@ impl CSSKeyframesRule {
             return rules;
         }
         let native_rules = self
-            .rule
             .native_rule()
             .cssom_children()
             .expect("a @keyframes rule has keyframes");
-        let rules = CSSRuleList::create_for_rule(vm, native_rules, self.rule.object());
+        let rules = CSSRuleList::create_for_rule(vm, native_rules, self.object());
         *self.rules.borrow_mut(vm) = Some(rules);
         rules
     }
 
     fn native_length(&self) -> usize {
-        self.rule
-            .native_rule()
+        self.native_rule()
             .cssom_children()
             .expect("a @keyframes rule has keyframes")
             .cssom_length()
@@ -83,23 +77,23 @@ impl CSSKeyframesRule {
     }
 
     fn keyframes_changed(&self) {
-        if let Some(sheet) = self.rule.parent_sheet() {
-            libweb_rust::sheet_input::keyframes_rule_changed(on_main_thread(), sheet.native(), self.rule.native_rule());
+        if let Some(sheet) = self.parent_sheet() {
+            libweb_rust::sheet_input::keyframes_rule_changed(on_main_thread(), sheet.native(), self.native_rule());
         }
     }
 
     // https://drafts.csswg.org/css-animations/#dom-csskeyframesrule-name
     pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.rule.native_rule().keyframes_name())
+        Ok(self.native_rule().keyframes_name())
     }
 
     // https://drafts.csswg.org/css-animations/#dom-csskeyframesrule-name
     pub(crate) fn set_name(&self, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-        let native_rule = self.rule.native_rule();
+        let native_rule = self.native_rule();
         if native_rule.keyframes_name() == value {
             return Ok(());
         }
-        let sheet = self.rule.parent_sheet();
+        let sheet = self.parent_sheet();
         if let Some(sheet) = &sheet {
             libweb_rust::sheet_input::keyframes_rule_will_rename(cx, sheet.native(), native_rule);
         }
@@ -134,7 +128,6 @@ impl CSSKeyframesRule {
             return Ok(());
         };
         let children = self
-            .rule
             .native_rule()
             .cssom_children()
             .expect("a @keyframes rule has keyframes");
@@ -147,7 +140,7 @@ impl CSSKeyframesRule {
     pub(crate) fn delete_rule(&self, cx: &BrandedCallContext<'_>, select: Utf16String) -> WebIdlResult<()> {
         // The deleteRule method deletes the last declared CSSKeyframeRule matching the specified keyframe selector. If
         // no matching rule exists, the method does nothing.
-        let native_rule = self.rule.native_rule();
+        let native_rule = self.native_rule();
         let Some(index) = native_rule.find_keyframe(&select) else {
             return Ok(());
         };
@@ -171,7 +164,7 @@ impl CSSKeyframesRule {
     ) -> WebIdlResult<Option<Ref<CSSKeyframeRule>>> {
         // The findRule returns the last declared CSSKeyframeRule matching the specified keyframe selector. If no
         // matching rule exists, the method does nothing.
-        let index = self.rule.native_rule().find_keyframe(&select);
+        let index = self.native_rule().find_keyframe(&select);
         Ok(index.and_then(|index| self.keyframe(cx.vm(), index)))
     }
 
@@ -181,7 +174,7 @@ impl CSSKeyframesRule {
         // https://drafts.csswg.org/css-animations-1/#keyframes
         // When serialized, the value is serialized as an <ident> unless it’s a disallowed keyword, in which case
         // it’s serialized as a <string>.
-        let name = self.rule.native_rule().keyframes_name();
+        let name = self.native_rule().keyframes_name();
         if is_valid_animation_name(&name) {
             text.push(&serialize_identifier(&name));
         } else {

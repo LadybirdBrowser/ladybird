@@ -27,7 +27,7 @@ use super::offline_audio_completion_event::OfflineAudioCompletionEvent;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
-    Inherits, Ref, Wrappable, Wrapped, allocate, inherits, with_temporary_execution_context_and_callbacks,
+    Ref, Wrappable, Wrapped, allocate, inherits, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
@@ -256,7 +256,7 @@ impl OfflineAudioContext {
         // 3. If a suspended context is resumed, continue to render the buffer.
         let renderer = OfflineAudioRenderer::new(
             Arc::clone(self.context.control_message_queue()),
-            self.context.destination_value().parent().node_id(),
+            self.context.destination_value().node_id(),
             self.number_of_channels as usize,
             self.length as usize,
             self.context.sample_rate_value(),

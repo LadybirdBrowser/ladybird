@@ -36,10 +36,6 @@ impl CSSImageValue {
         object
     }
 
-    pub(crate) fn style_value(&self) -> &CSSStyleValue {
-        &self.style_value
-    }
-
     // https://drafts.css-houdini.org/css-typed-om-1/#create-an-internal-representation
     pub(crate) fn create_an_internal_representation(
         &self,

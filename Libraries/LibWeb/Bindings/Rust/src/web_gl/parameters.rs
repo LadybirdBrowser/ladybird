@@ -83,7 +83,7 @@ use super::web_gl_rendering_context_base::{
 };
 use super::web_gl_shader::WebGLShader;
 use super::web_gl_uniform_location::WebGLUniformLocation;
-use crate::bindings::interface::{Inherits, NavigatorCompatibilityMode, navigator_compatibility_mode};
+use crate::bindings::interface::{NavigatorCompatibilityMode, navigator_compatibility_mode};
 
 /// VENDOR, RENDERER, VERSION, and SHADING_LANGUAGE_VERSION name the browser's WebGL implementation rather than the
 /// GPU, whose own strings are only behind WEBGL_debug_renderer_info. Each engine words them its own way, so the answer
@@ -757,7 +757,7 @@ impl<V: Version> RenderingContext<V> {
         };
         // NB: GL has not been told of the deletion of an object that is still in use.
         if pname == GL_DELETE_STATUS {
-            return Ok(Value::from_bool(program.parent().is_marked_for_deletion()));
+            return Ok(Value::from_bool(program.is_marked_for_deletion()));
         }
         // NB: GL answers a query only after the replayer executes all the commands published before it, which include
         //     the link. Thus the answer is false without a query until the replayer has executed the link.
@@ -852,7 +852,7 @@ impl<V: Version> RenderingContext<V> {
         };
         // NB: GL has not been told of the deletion of an object that is still in use.
         if pname == GL_DELETE_STATUS {
-            return Ok(Value::from_bool(shader.parent().is_marked_for_deletion()));
+            return Ok(Value::from_bool(shader.is_marked_for_deletion()));
         }
         // NB: GL answers a query only after the replayer executes all the commands published before it, which include
         //     the compile. Thus the answer is false without a query until the replayer has executed the compile.

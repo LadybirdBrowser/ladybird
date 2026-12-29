@@ -75,10 +75,6 @@ impl CSSMathClamp {
         Ok(Self::create(vm, numeric_type, lower, value, upper))
     }
 
-    pub(crate) fn math_value(&self) -> &CSSMathValue {
-        &self.math_value
-    }
-
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssmathclamp-lower
     pub(crate) fn lower(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<AnyCSSNumericValue> {
         // AD-HOC: No spec definition.

@@ -8,7 +8,7 @@
 
 use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
-use super::css_rule::{CSSRule, RuleText, serialize_block_of_rules};
+use super::css_rule::{RuleText, serialize_block_of_rules};
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
@@ -34,17 +34,8 @@ impl CSSScopeRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        self.grouping_rule.rule()
-    }
-
-    pub(crate) fn grouping_rule(&self) -> &CSSGroupingRule {
-        &self.grouping_rule
-    }
-
     fn scope_texts(&self) -> (Option<Utf16String>, Option<Utf16String>) {
-        self.rule()
-            .native_rule()
+        self.native_rule()
             .scope_selector_texts()
             .expect("a @scope rule has a scope")
     }
@@ -74,6 +65,6 @@ impl CSSScopeRule {
             text.push(&end);
             text.push_str(")");
         }
-        serialize_block_of_rules(text, vm, self.grouping_rule.child_rules(vm))
+        serialize_block_of_rules(text, vm, self.child_rules(vm))
     }
 }

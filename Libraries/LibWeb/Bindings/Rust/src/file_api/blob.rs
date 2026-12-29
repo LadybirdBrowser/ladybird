@@ -23,7 +23,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{BufferSource, ToJs, UsvString};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::interface::{
-    Inherits, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, with_temporary_execution_context_and_callbacks,
+    Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
@@ -138,7 +138,7 @@ impl Deref for AnyBlob {
             Self::Blob(blob) => blob,
             Self::File(file) => {
                 let file: &File = file;
-                file.parent()
+                file
             }
         }
     }

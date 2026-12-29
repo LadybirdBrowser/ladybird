@@ -15,7 +15,7 @@ use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 // https://webaudio.github.io/web-audio-api/#ConstantSourceNode
@@ -61,16 +61,14 @@ impl ConstantSourceNode {
                 FixedAutomationRate::No,
             ),
         });
-        node.node.parent().set_this(AnyAudioNode::ConstantSourceNode(node));
-        node.node.parent().event_target().set_owner(node);
+        node.node.set_this(AnyAudioNode::ConstantSourceNode(node));
+        node.node.event_target().set_owner(node);
         node.offset.set_owner(AnyAudioNode::ConstantSourceNode(node));
-        node.node
-            .parent()
-            .queue_render_node_creation(create_constant_source_render_node(
-                node.node.parent().node_id(),
-                BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
-                Arc::clone(node.offset.render_param()),
-            ));
+        node.node.queue_render_node_creation(create_constant_source_render_node(
+            node.node.node_id(),
+            BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
+            Arc::clone(node.offset.render_param()),
+        ));
         Ok(node)
     }
 

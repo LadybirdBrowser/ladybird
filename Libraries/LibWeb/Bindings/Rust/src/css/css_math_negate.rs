@@ -49,10 +49,6 @@ impl CSSMathNegate {
         Ok(Self::create(vm, converted_value))
     }
 
-    pub(crate) fn math_value(&self) -> &CSSMathValue {
-        &self.math_value
-    }
-
     pub(crate) fn inner_value(&self) -> AnyCSSNumericValue {
         self.value
     }

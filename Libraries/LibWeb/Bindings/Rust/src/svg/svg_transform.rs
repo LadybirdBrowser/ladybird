@@ -15,7 +15,7 @@ use libweb_rust::{
     TRANSFORM_MATRIX, TRANSFORM_ROTATE, TRANSFORM_SCALE, TRANSFORM_SKEW_X, TRANSFORM_SKEW_Y, TRANSFORM_TRANSLATE,
 };
 
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dictionaries::{DOMMatrix2DInit, validate_and_fixup_2d};
@@ -167,8 +167,8 @@ impl SVGTransform {
         if let Some(matrix) = matrix
             && !self.read_only.get()
         {
-            let elements = matrix.parent().matrix().to_column_major();
-            let is_2d = matrix.parent().is_2d();
+            let elements = matrix.matrix().to_column_major();
+            let is_2d = matrix.is_2d();
             let value = self.value.get();
             if elements != value.elements || is_2d != value.is_2d {
                 self.value.set(TransformValue::from_matrix(elements, is_2d));
@@ -180,8 +180,8 @@ impl SVGTransform {
     fn set_transform_value(&self, value: TransformValue) {
         self.value.set(value);
         if let Some(matrix) = *self.matrix.borrow() {
-            matrix.parent().set_matrix(Matrix4::from_column_major(value.elements));
-            matrix.parent().set_is_2d(value.is_2d);
+            matrix.set_matrix(Matrix4::from_column_major(value.elements));
+            matrix.set_is_2d(value.is_2d);
         }
     }
 

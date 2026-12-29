@@ -31,7 +31,7 @@ use super::css_unit_value::CSSUnitValue;
 use super::typed_om;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
+use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::geometry::dom_matrix::DOMMatrix;
 use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
@@ -63,14 +63,14 @@ impl Deref for AnyCSSTransformComponent {
     fn deref(&self) -> &CSSTransformComponent {
         match self {
             Self::CSSTransformComponent(object) => object,
-            Self::CSSMatrixComponent(object) => <CSSMatrixComponent as Inherits<CSSTransformComponent>>::parent(object),
-            Self::CSSPerspective(object) => <CSSPerspective as Inherits<CSSTransformComponent>>::parent(object),
-            Self::CSSRotate(object) => <CSSRotate as Inherits<CSSTransformComponent>>::parent(object),
-            Self::CSSScale(object) => <CSSScale as Inherits<CSSTransformComponent>>::parent(object),
-            Self::CSSSkew(object) => <CSSSkew as Inherits<CSSTransformComponent>>::parent(object),
-            Self::CSSSkewX(object) => <CSSSkewX as Inherits<CSSTransformComponent>>::parent(object),
-            Self::CSSSkewY(object) => <CSSSkewY as Inherits<CSSTransformComponent>>::parent(object),
-            Self::CSSTranslate(object) => <CSSTranslate as Inherits<CSSTransformComponent>>::parent(object),
+            Self::CSSMatrixComponent(object) => object,
+            Self::CSSPerspective(object) => object,
+            Self::CSSRotate(object) => object,
+            Self::CSSScale(object) => object,
+            Self::CSSSkew(object) => object,
+            Self::CSSSkewX(object) => object,
+            Self::CSSSkewY(object) => object,
+            Self::CSSTranslate(object) => object,
         }
     }
 }

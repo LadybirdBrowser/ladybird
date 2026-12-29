@@ -11,7 +11,7 @@ use libjs_rust::api::{Trace, Vm};
 use libweb_rust::parse_svg_transform;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
 use crate::geometry::dictionaries::DOMMatrix2DInit;
@@ -59,7 +59,7 @@ impl SVGListInterface for SVGTransformList {
         for transform in items {
             // AD-HOC: The serialization of a matrix object throws if one of its components is not finite, and the spec
             //         does not say what to do then. We leave out such an item.
-            let Some(matrix) = transform.matrix_object(vm).parent().stringify() else {
+            let Some(matrix) = transform.matrix_object(vm).stringify() else {
                 continue;
             };
             if !serialization.is_empty() {
@@ -151,7 +151,7 @@ impl SVGTransformList {
         //    value of the matrix object for each SVGTransform in the list, in order.
         let matrix = DOMMatrixReadOnly::new(Matrix4::identity(), true);
         for item in this.list.items().iter() {
-            matrix.multiply_self_steps(item.matrix_object(vm).parent());
+            matrix.multiply_self_steps(&item.matrix_object(vm));
         }
         detach_and_remove_all(this, vm);
 

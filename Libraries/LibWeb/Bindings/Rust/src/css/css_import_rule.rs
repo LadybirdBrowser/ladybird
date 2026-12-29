@@ -56,10 +56,6 @@ impl CSSImportRule {
         object
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        &self.rule
-    }
-
     /// The sheet that the rule imports, once it has loaded.
     pub(crate) fn loaded_style_sheet(&self) -> Option<Ref<CSSStyleSheet>> {
         // SAFETY: The cell is live.
@@ -73,14 +69,14 @@ impl CSSImportRule {
         if let Some(media) = *self.media.borrow() {
             return media;
         }
-        let media = MediaList::create_for_rule(vm, &self.rule);
+        let media = MediaList::create_for_rule(vm, self);
         *self.media.borrow_mut(vm) = Some(media);
         media
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-href
     pub(crate) fn href(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.rule.native_rule().import_href())
+        Ok(self.native_rule().import_href())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-media
@@ -100,19 +96,19 @@ impl CSSImportRule {
     pub(crate) fn layer_name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         // The layerName attribute must return the layer name declared in the at-rule itself, or an empty string if the
         // layer is anonymous, or null if the at-rule does not declare a layer.
-        Ok(self.rule.native_rule().import_layer())
+        Ok(self.native_rule().import_layer())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssimportrule-supportstext
     pub(crate) fn supports_text(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
         // The supportsText attribute must return the <supports-condition> declared in the at-rule itself, or null if
         // the at-rule does not declare a supports condition.
-        Ok(self.rule.native_rule().import_supports_text())
+        Ok(self.native_rule().import_supports_text())
     }
 
     // https://drafts.csswg.org/cssom/#serialize-a-css-rule
     pub(crate) fn serialized(&self, _: &Vm) -> Utf16String {
-        let native_rule = self.rule.native_rule();
+        let native_rule = self.native_rule();
 
         // The result of concatenating the following:
 

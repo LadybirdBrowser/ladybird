@@ -7,9 +7,8 @@
 //! CSSMediaRule, https://drafts.csswg.org/cssom/#the-cssmediarule-interface
 
 use super::css_condition_rule::CSSConditionRule;
-use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
-use super::css_rule::{CSSRule, RuleText, serialize_block_of_rules};
+use super::css_rule::{RuleText, serialize_block_of_rules};
 use super::media_list::MediaList;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, allocate, inherits};
@@ -39,32 +38,24 @@ impl CSSMediaRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        self.condition_rule.rule()
-    }
-
-    pub(crate) fn grouping_rule(&self) -> &CSSGroupingRule {
-        self.condition_rule.grouping_rule()
-    }
-
     // https://drafts.csswg.org/cssom/#dom-cssmediarule-media
     pub(crate) fn media(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<MediaList>> {
         if let Some(media) = *self.media.borrow() {
             return Ok(media);
         }
         let vm = cx.vm();
-        let media = MediaList::create_for_rule(vm, self.rule());
+        let media = MediaList::create_for_rule(vm, self);
         *self.media.borrow_mut(vm) = Some(media);
         Ok(media)
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-cssmediarule-matches
     pub(crate) fn matches(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(self.rule().native_rule().media_list().matches())
+        Ok(self.native_rule().media_list().matches())
     }
 
     pub(crate) fn serialized_condition_text(&self) -> Utf16String {
-        self.rule().native_rule().media_list().media_text()
+        self.native_rule().media_list().media_text()
     }
 
     // https://drafts.csswg.org/cssom-1/#serialize-a-css-rule
@@ -75,6 +66,6 @@ impl CSSMediaRule {
 
         // 2. The result of performing serialize a media query list on rule’s media query list.
         text.push(&self.serialized_condition_text());
-        serialize_block_of_rules(text, vm, self.grouping_rule().child_rules(vm))
+        serialize_block_of_rules(text, vm, self.child_rules(vm))
     }
 }

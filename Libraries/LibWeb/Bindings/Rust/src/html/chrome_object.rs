@@ -14,7 +14,6 @@ use libjs_rust::api::{
 use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
-use crate::bindings::interface::Inherits;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world_boundary::web_native;
@@ -76,7 +75,7 @@ fn navigation_facts(realm: Gc<Realm>, window: CppWindow) -> NavigationFacts {
                 .unwrap_or(NavigationTimingType::Navigate),
             next_hop_protocol: entry
                 .as_ref()
-                .and_then(|entry| entry.parent().next_hop_protocol(cx).ok())
+                .and_then(|entry| entry.next_hop_protocol(cx).ok())
                 .map(|protocol| String::from_utf8_lossy(protocol.as_bytes()).into_owned())
                 .unwrap_or_default(),
             is_secure_transport: window.associated_document().url().scheme() == "https",

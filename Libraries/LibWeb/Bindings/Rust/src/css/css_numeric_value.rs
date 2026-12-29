@@ -30,7 +30,7 @@ use super::css_style_value::{AnyCSSStyleValue, CSSStyleValue, PerformTypeCheck};
 use super::css_unit_value::CSSUnitValue;
 use super::typed_om;
 use crate::bindings::conversions::{ToJs, UsvString};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, inherits, wrap};
+use crate::bindings::interface::{Ref, Wrappable, inherits, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -105,15 +105,15 @@ impl Deref for AnyCSSNumericValue {
     fn deref(&self) -> &CSSNumericValue {
         match self {
             Self::CSSNumericValue(object) => object,
-            Self::CSSMathClamp(object) => object.math_value().parent(),
-            Self::CSSMathInvert(object) => object.math_value().parent(),
-            Self::CSSMathMax(object) => object.math_value().parent(),
-            Self::CSSMathMin(object) => object.math_value().parent(),
-            Self::CSSMathNegate(object) => object.math_value().parent(),
-            Self::CSSMathProduct(object) => object.math_value().parent(),
-            Self::CSSMathSum(object) => object.math_value().parent(),
-            Self::CSSMathValue(object) => <CSSMathValue as Inherits<CSSNumericValue>>::parent(object),
-            Self::CSSUnitValue(object) => <CSSUnitValue as Inherits<CSSNumericValue>>::parent(object),
+            Self::CSSMathClamp(object) => object,
+            Self::CSSMathInvert(object) => object,
+            Self::CSSMathMax(object) => object,
+            Self::CSSMathMin(object) => object,
+            Self::CSSMathNegate(object) => object,
+            Self::CSSMathProduct(object) => object,
+            Self::CSSMathSum(object) => object,
+            Self::CSSMathValue(object) => object,
+            Self::CSSUnitValue(object) => object,
         }
     }
 }
@@ -155,7 +155,7 @@ impl AnyCSSNumericValue {
     }
 
     pub(crate) fn numeric_value_style_value(&self) -> &CSSStyleValue {
-        self.deref().parent()
+        self.deref()
     }
 
     /// Tells the part of the object that all CSSStyleValues have which object it is the part of.

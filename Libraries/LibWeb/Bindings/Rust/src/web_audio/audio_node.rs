@@ -44,7 +44,7 @@ use super::stereo_panner_node::StereoPannerNode;
 use super::wave_shaper_node::WaveShaperNode;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Inherits, Ref, Wrappable};
+use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::world::{BrandedCallContext, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -697,28 +697,28 @@ impl Deref for AnyAudioNode {
     fn deref(&self) -> &AudioNode {
         match self {
             Self::AudioNode(node) => node,
-            Self::AudioScheduledSourceNode(node) => node.parent(),
-            Self::AnalyserNode(node) => node.parent(),
-            Self::AudioBufferSourceNode(node) => node.parent().parent(),
-            Self::AudioDestinationNode(node) => node.parent(),
-            Self::AudioWorkletNode(node) => node.parent(),
-            Self::BiquadFilterNode(node) => node.parent(),
-            Self::ChannelMergerNode(node) => node.parent(),
-            Self::ChannelSplitterNode(node) => node.parent(),
-            Self::ConstantSourceNode(node) => node.parent().parent(),
-            Self::ConvolverNode(node) => node.parent(),
-            Self::DelayNode(node) => node.parent(),
-            Self::DynamicsCompressorNode(node) => node.parent(),
-            Self::GainNode(node) => node.parent(),
-            Self::IIRFilterNode(node) => node.parent(),
-            Self::MediaElementAudioSourceNode(node) => node.parent(),
-            Self::MediaStreamAudioDestinationNode(node) => node.parent(),
-            Self::MediaStreamAudioSourceNode(node) => node.parent(),
-            Self::OscillatorNode(node) => node.parent().parent(),
-            Self::PannerNode(node) => node.parent(),
-            Self::ScriptProcessorNode(node) => node.parent(),
-            Self::StereoPannerNode(node) => node.parent(),
-            Self::WaveShaperNode(node) => node.parent(),
+            Self::AudioScheduledSourceNode(node) => node,
+            Self::AnalyserNode(node) => node,
+            Self::AudioBufferSourceNode(node) => node,
+            Self::AudioDestinationNode(node) => node,
+            Self::AudioWorkletNode(node) => node,
+            Self::BiquadFilterNode(node) => node,
+            Self::ChannelMergerNode(node) => node,
+            Self::ChannelSplitterNode(node) => node,
+            Self::ConstantSourceNode(node) => node,
+            Self::ConvolverNode(node) => node,
+            Self::DelayNode(node) => node,
+            Self::DynamicsCompressorNode(node) => node,
+            Self::GainNode(node) => node,
+            Self::IIRFilterNode(node) => node,
+            Self::MediaElementAudioSourceNode(node) => node,
+            Self::MediaStreamAudioDestinationNode(node) => node,
+            Self::MediaStreamAudioSourceNode(node) => node,
+            Self::OscillatorNode(node) => node,
+            Self::PannerNode(node) => node,
+            Self::ScriptProcessorNode(node) => node,
+            Self::StereoPannerNode(node) => node,
+            Self::WaveShaperNode(node) => node,
         }
     }
 }

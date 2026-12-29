@@ -12,7 +12,6 @@ use super::state::VertexArrayBinding;
 use super::state::{ContextRef, ContextState};
 use super::web_gl_vertex_array_object_oes::WebGLVertexArrayObjectOES;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::Inherits;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
@@ -61,7 +60,7 @@ impl OESVertexArrayObject {
             return Ok(());
         };
         // FIXME: An object of another context is an INVALID_OPERATION error.
-        let Ok(Some(handle)) = array_object.parent().handle_for_deletion(context) else {
+        let Ok(Some(handle)) = array_object.handle_for_deletion(context) else {
             return Ok(());
         };
         context.proxy.delete_vertex_arrays_oes(1, &[handle]);
@@ -80,7 +79,7 @@ impl OESVertexArrayObject {
         let Some(array_object) = array_object else {
             return Ok(false);
         };
-        let Ok(Some(handle)) = array_object.parent().handle_for_query(context) else {
+        let Ok(Some(handle)) = array_object.handle_for_query(context) else {
             return Ok(false);
         };
         Ok(context.proxy.is_vertex_array_oes(handle))
@@ -95,7 +94,7 @@ impl OESVertexArrayObject {
         let mut handle = 0;
         if let Some(array_object) = array_object {
             // FIXME: An object that the context cannot use is an INVALID_OPERATION error.
-            let Ok(array_object_handle) = array_object.parent().handle(context) else {
+            let Ok(array_object_handle) = array_object.handle(context) else {
                 return Ok(());
             };
             handle = array_object_handle;

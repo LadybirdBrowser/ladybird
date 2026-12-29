@@ -20,7 +20,7 @@ use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate};
 use crate::compositor_connection::CompositorContext;
 use crate::entries_api::file_system_entry::AnyFileSystemEntry;
 use crate::entries_api::file_system_file_entry::FileSystemFileEntry;
@@ -337,11 +337,10 @@ impl DragDataStore {
     }
 
     pub(super) fn add_file(&self, file: Ref<File>) {
-        let blob = file.parent();
-        let type_string = Utf16FlyString::from_utf16_string(&blob.type_string().to_ascii_lowercase());
+        let type_string = Utf16FlyString::from_utf16_string(&file.type_string().to_ascii_lowercase());
         self.add_file_data(
             type_string,
-            FileBytes::Rust(blob.raw_bytes().to_vec()),
+            FileBytes::Rust(file.raw_bytes().to_vec()),
             file.name_string().clone(),
             Some(file.last_modified_value()),
         );

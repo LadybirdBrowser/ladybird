@@ -32,7 +32,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::string_to_code_points;
@@ -355,7 +355,7 @@ impl Deref for AnySourceBuffer {
             Self::SourceBuffer(source_buffer) => source_buffer,
             Self::ManagedSourceBuffer(source_buffer) => {
                 let source_buffer: &ManagedSourceBuffer = source_buffer;
-                source_buffer.parent()
+                source_buffer
             }
         }
     }

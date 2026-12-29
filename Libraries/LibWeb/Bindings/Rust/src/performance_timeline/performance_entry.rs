@@ -12,7 +12,7 @@ use libjs_rust::api::{MarkedVec, RecordedCell, ThrowCompletionOr, Trace, Value};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, wrap};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::event_timing::performance_event_timing::PerformanceEventTiming;
 use crate::html::visibility_state_entry::VisibilityStateEntry;
@@ -150,17 +150,14 @@ impl AnyPerformanceEntry {
 
     pub(crate) fn entry(&self) -> &PerformanceEntry {
         match self {
-            Self::LargestContentfulPaint(object) => object.parent(),
-            Self::PerformanceEventTiming(object) => object.parent(),
-            Self::PerformanceMark(object) => object.parent(),
-            Self::PerformanceMeasure(object) => object.parent(),
-            Self::PerformanceNavigationTiming(object) => {
-                let resource_timing: &PerformanceResourceTiming = object.parent();
-                resource_timing.parent()
-            }
-            Self::PerformancePaintTiming(object) => object.parent(),
-            Self::PerformanceResourceTiming(object) => object.parent(),
-            Self::VisibilityStateEntry(object) => object.parent(),
+            Self::LargestContentfulPaint(object) => object,
+            Self::PerformanceEventTiming(object) => object,
+            Self::PerformanceMark(object) => object,
+            Self::PerformanceMeasure(object) => object,
+            Self::PerformanceNavigationTiming(object) => object,
+            Self::PerformancePaintTiming(object) => object,
+            Self::PerformanceResourceTiming(object) => object,
+            Self::VisibilityStateEntry(object) => object,
         }
     }
 

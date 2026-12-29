@@ -14,7 +14,7 @@ use super::object_memory::ObjectKind;
 use super::state::ContextState;
 use super::web_gl_object::WebGLObject;
 use super::web_gl_shader::WebGLShader;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 
 #[derive(Trace)]
 #[repr(C)]
@@ -43,7 +43,7 @@ impl Wrappable for WebGLProgram {
         // NB: GL detaches the shaders of a deleted program, and the page may have deleted them before.
         for attached_shader in [&object.attached_vertex_shader, &object.attached_fragment_shader] {
             if let Some(shader) = attached_shader.get() {
-                shader.parent().finalize_attachment();
+                shader.finalize_attachment();
             }
         }
     }

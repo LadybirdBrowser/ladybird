@@ -14,7 +14,7 @@ use super::animation_event::EventAnimation;
 use super::css_transition::CSSTransition;
 use crate::animations::animation::AnyAnimation;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
@@ -59,7 +59,7 @@ impl TransitionEvent {
         let animation = event_init
             .animation
             .as_ref()
-            .map(|animation| EventAnimation::of_object(animation.parent()));
+            .map(|animation| EventAnimation::of_object(animation));
         Self::create_for_animation(vm, unsafe_shared_current_time(), event_name, event_init, animation)
     }
 

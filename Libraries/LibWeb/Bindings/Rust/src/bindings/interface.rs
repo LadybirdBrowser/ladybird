@@ -201,6 +201,14 @@ macro_rules! inherits {
             }
         }
 
+        impl core::ops::Deref for $child {
+            type Target = $parent;
+
+            fn deref(&self) -> &$parent {
+                &self.$field
+            }
+        }
+
         // SAFETY: The field type and both offsets are checked above.
         unsafe impl $crate::bindings::interface::InlineParent<$parent> for $child {}
     };

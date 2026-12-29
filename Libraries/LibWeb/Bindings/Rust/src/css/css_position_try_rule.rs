@@ -36,14 +36,10 @@ impl CSSPositionTryRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        &self.rule
-    }
-
     fn serialized_name(&self) -> Utf16String {
         // Its name attribute represents the name declared in the rule's prelude.
         // INTEROP: Other browsers return the name serialized as an identifier.
-        serialize_identifier(&self.rule.native_rule().at_rule_name())
+        serialize_identifier(&self.native_rule().at_rule_name())
     }
 
     // https://drafts.csswg.org/css-anchor-position-1/#dom-csspositiontryrule-name
@@ -60,9 +56,7 @@ impl CSSPositionTryRule {
         //   declarations: The declared descriptors in the rule, in specified order.
         //   parent CSS rule: The context object
         //   owner node: Null
-        Ok(self
-            .rule
-            .declarations_object(cx.vm(), CSSPositionTryDescriptors::create))
+        Ok(self.declarations_object(cx.vm(), CSSPositionTryDescriptors::create))
     }
 
     pub(crate) fn serialized(&self, _: &Vm) -> Utf16String {
@@ -70,8 +64,8 @@ impl CSSPositionTryRule {
         let mut text = RuleText::new("@position-try ");
         text.push(&self.serialized_name());
         text.push_str(" { ");
-        if !self.rule.native_rule().has_no_declarations() {
-            text.push(&self.rule.serialized_declarations());
+        if !self.native_rule().has_no_declarations() {
+            text.push(&self.serialized_declarations());
             text.push_str(" ");
         }
         text.push_str("}");

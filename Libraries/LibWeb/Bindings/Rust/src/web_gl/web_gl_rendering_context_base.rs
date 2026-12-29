@@ -43,7 +43,7 @@ use super::web_gl_texture::WebGLTexture;
 use super::web_gl_uniform_location::WebGLUniformLocation;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::interface::{Inherits, Ref};
+use crate::bindings::interface::Ref;
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::html::offscreen_canvas::OffscreenCanvas;
 
@@ -236,7 +236,7 @@ impl<V: Version> RenderingContext<V> {
             GL_FRAGMENT_SHADER => program.attached_fragment_shader.set(Some(shader)),
             _ => unreachable!("a shader is a vertex shader or a fragment shader"),
         }
-        shader.parent().did_attach();
+        shader.did_attach();
         Ok(())
     }
 
@@ -361,7 +361,7 @@ impl<V: Version> RenderingContext<V> {
         // NB: GL rejects any other target.
         if target == GL_RENDERBUFFER {
             if let Some(renderbuffer) = renderbuffer {
-                renderbuffer.parent().note_bound();
+                renderbuffer.note_bound();
             }
             self.renderbuffer_binding.set(renderbuffer);
         }
@@ -865,7 +865,7 @@ impl<V: Version> RenderingContext<V> {
         self.proxy
             .framebuffer_renderbuffer(target, attachment, renderbuffertarget, renderbuffer_handle);
         // NB: GL refuses a renderbuffer that was never bound, and keeps the attachment that it has.
-        if renderbuffer.is_none_or(|renderbuffer| renderbuffer.parent().was_bound()) {
+        if renderbuffer.is_none_or(|renderbuffer| renderbuffer.was_bound()) {
             bound_framebuffer.set_renderbuffer_attachment(cx.vm(), attachment, renderbuffer);
         }
         Ok(())

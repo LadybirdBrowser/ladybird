@@ -23,7 +23,7 @@ use super::pixel_unpacking::bytes_per_pixel;
 use super::state::ContextState;
 use super::web_gl_rendering_context_overloads::TexImageSource;
 use super::web_gl_texture::WebGLTexture;
-use crate::bindings::interface::{Inherits, Ref};
+use crate::bindings::interface::Ref;
 use crate::html::html_canvas_element::{self, canvas_element};
 
 #[derive(Clone, Copy)]
@@ -141,7 +141,7 @@ impl ContextState {
         if let Some(buffer) = buffer
             && let Ok(size) = usize::try_from(size)
         {
-            buffer.parent().count_memory(size);
+            buffer.count_memory(size);
         }
     }
 
@@ -150,9 +150,7 @@ impl ContextState {
             && let Some(pixel_count) = pixel_count(width, height, 1)
         {
             let samples = samples.clamp(1, 16) as usize;
-            renderbuffer
-                .parent()
-                .count_memory(pixel_count * samples * ESTIMATED_BYTES_PER_PIXEL);
+            renderbuffer.count_memory(pixel_count * samples * ESTIMATED_BYTES_PER_PIXEL);
         }
     }
 

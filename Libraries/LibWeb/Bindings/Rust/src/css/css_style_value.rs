@@ -26,7 +26,7 @@ use super::css_unit_value::CSSUnitValue;
 use super::css_unparsed_value::CSSUnparsedValue;
 use super::typed_om;
 use crate::bindings::conversions::{ToJs, UsvString};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, wrap};
+use crate::bindings::interface::{Ref, Wrappable, allocate, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use libjs_rust::api::{ThrowCompletionOr, Value};
@@ -79,26 +79,22 @@ impl AnyCSSStyleValue {
 
     /// The part of the object that all CSSStyleValues have.
     pub(crate) fn style_value(&self) -> &CSSStyleValue {
-        fn part_of_math_value(value: &CSSMathValue) -> &CSSStyleValue {
-            <CSSMathValue as Inherits<CSSNumericValue>>::parent(value).parent()
-        }
-
         match self {
             Self::CSSStyleValue(object) => object,
-            Self::CSSImageValue(object) => object.style_value(),
-            Self::CSSKeywordValue(object) => object.style_value(),
-            Self::CSSMathClamp(object) => part_of_math_value(object.math_value()),
-            Self::CSSMathInvert(object) => part_of_math_value(object.math_value()),
-            Self::CSSMathMax(object) => part_of_math_value(object.math_value()),
-            Self::CSSMathMin(object) => part_of_math_value(object.math_value()),
-            Self::CSSMathNegate(object) => part_of_math_value(object.math_value()),
-            Self::CSSMathProduct(object) => part_of_math_value(object.math_value()),
-            Self::CSSMathSum(object) => part_of_math_value(object.math_value()),
-            Self::CSSMathValue(object) => part_of_math_value(object),
-            Self::CSSNumericValue(object) => object.parent(),
-            Self::CSSTransformValue(object) => object.style_value(),
-            Self::CSSUnitValue(object) => <CSSUnitValue as Inherits<CSSNumericValue>>::parent(object).parent(),
-            Self::CSSUnparsedValue(object) => object.style_value(),
+            Self::CSSImageValue(object) => object,
+            Self::CSSKeywordValue(object) => object,
+            Self::CSSMathClamp(object) => object,
+            Self::CSSMathInvert(object) => object,
+            Self::CSSMathMax(object) => object,
+            Self::CSSMathMin(object) => object,
+            Self::CSSMathNegate(object) => object,
+            Self::CSSMathProduct(object) => object,
+            Self::CSSMathSum(object) => object,
+            Self::CSSMathValue(object) => object,
+            Self::CSSNumericValue(object) => object,
+            Self::CSSTransformValue(object) => object,
+            Self::CSSUnitValue(object) => object,
+            Self::CSSUnparsedValue(object) => object,
         }
     }
 
@@ -108,7 +104,7 @@ impl AnyCSSStyleValue {
             Self::CSSStyleValue(object) => Ok(object.serialize_source_value()),
             // AD-HOC: The spec doesn't say how to serialize this, as it's intentionally a black box.
             //         We just rely on CSSStyleValue serializing its held StyleValue.
-            Self::CSSImageValue(object) => Ok(object.style_value().serialize_source_value()),
+            Self::CSSImageValue(object) => Ok(object.serialize_source_value()),
             Self::CSSKeywordValue(object) => Ok(object.serialize()),
             Self::CSSTransformValue(object) => object.serialize(vm),
             Self::CSSUnparsedValue(object) => Ok(object.serialize()),

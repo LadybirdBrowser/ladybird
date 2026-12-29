@@ -17,7 +17,7 @@ use libjs_rust::api::{GcRefCell, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, wrap};
+use crate::bindings::interface::{Ref, Wrappable, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::text_track::TextTrack;
@@ -219,7 +219,7 @@ impl Deref for AnyTextTrackCue {
             Self::TextTrackCue(cue) => cue,
             Self::VTTCue(cue) => {
                 let cue: &VTTCue = cue;
-                cue.parent()
+                cue
             }
         }
     }

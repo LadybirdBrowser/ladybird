@@ -8,7 +8,7 @@
 
 use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
-use super::css_rule::{CSSRule, RuleText, serialized_rules};
+use super::css_rule::{RuleText, serialized_rules};
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
@@ -41,23 +41,14 @@ impl CSSFunctionRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        self.grouping_rule.rule()
-    }
-
-    pub(crate) fn grouping_rule(&self) -> &CSSGroupingRule {
-        &self.grouping_rule
-    }
-
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctionrule-name
     pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.rule().native_rule().function_name())
+        Ok(self.native_rule().function_name())
     }
 
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctionrule-getparameters
     pub(crate) fn get_parameters(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Vec<FunctionParameter>> {
         Ok(self
-            .rule()
             .native_rule()
             .function_parameters()
             .into_iter()
@@ -71,21 +62,21 @@ impl CSSFunctionRule {
 
     // https://drafts.csswg.org/css-mixins-1/#dom-cssfunctionrule-returntype
     pub(crate) fn return_type(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.rule().native_rule().function_return_type())
+        Ok(self.native_rule().function_return_type())
     }
 
     // https://drafts.csswg.org/css-mixins-1/#serialize-a-cssfunctionrule
     pub(crate) fn serialized(&self, vm: &Vm) -> Utf16String {
         // NB: The native rule serializes steps 1 to 5, which read only what it holds.
         let mut text = RuleText::default();
-        text.push(&self.rule().native_rule().function_prelude_text());
+        text.push(&self.native_rule().function_prelude_text());
 
         // 6. A single SPACE (U+0020), followed by a LEFT CURLY BRACKET (U+007B).
         text.push_str(" {");
 
         // 7. The result of performing serialize a CSS rule on each rule in cssRules, filtering out empty strings, each
         //    preceded by a single SPACE (U+0020).
-        for rule in serialized_rules(vm, self.grouping_rule.child_rules(vm)) {
+        for rule in serialized_rules(vm, self.child_rules(vm)) {
             text.push_str(" ");
             text.push(&rule);
         }

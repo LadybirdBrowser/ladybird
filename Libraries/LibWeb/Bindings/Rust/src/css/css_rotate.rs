@@ -16,11 +16,10 @@ use super::css_transform_component::{
     matches_number,
 };
 use super::css_unit_value::CSSUnitValue;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::geometry::dom_matrix::DOMMatrix;
-use crate::geometry::dom_matrix_read_only::DOMMatrixReadOnly;
 use crate::geometry::matrix::Matrix4;
 
 #[derive(Trace)]
@@ -253,13 +252,12 @@ impl CSSRotate {
 
         let is_2d = self.transform_component.raw_is_2d();
         let matrix = create_dom_matrix(vm, Matrix4::identity(), is_2d);
-        let read_only_matrix = <DOMMatrix as Inherits<DOMMatrixReadOnly>>::parent(&matrix);
 
         // NB: to_unit() throws a TypeError if the conversion can't be done.
         let angle = self.angle.borrow().to_unit(vm, "deg")?.raw_value();
 
         if is_2d {
-            read_only_matrix.rotate_axis_angle_self_steps(0.0, 0.0, 1.0, angle);
+            matrix.rotate_axis_angle_self_steps(0.0, 0.0, 1.0, angle);
             return Ok(matrix);
         }
 
@@ -267,7 +265,7 @@ impl CSSRotate {
         let y = self.y.borrow().to_unit(vm, "number")?.raw_value();
         let z = self.z.borrow().to_unit(vm, "number")?.raw_value();
 
-        read_only_matrix.rotate_axis_angle_self_steps(x, y, z, angle);
+        matrix.rotate_axis_angle_self_steps(x, y, z, angle);
         Ok(matrix)
     }
 

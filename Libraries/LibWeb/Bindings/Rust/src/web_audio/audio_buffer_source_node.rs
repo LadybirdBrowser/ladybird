@@ -19,7 +19,7 @@ use super::audio_node::{AnyAudioNode, AudioNodeDefaultOptions, AudioNodeOptions,
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState, BaseAudioContext};
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -53,11 +53,10 @@ pub(crate) struct AudioBufferSourceOptions {
 impl AudioBufferSourceNode {
     fn queue_parameters_update(&self, buffer: Option<Arc<AudioBufferContents>>, update_buffer: bool) {
         self.node
-            .parent()
             .context_value()
             .queue_control_message(ControlMessage::NodeMessage(NodeMessage::SetBufferSourceParameters(
                 SetBufferSourceParameters {
-                    node_id: self.node.parent().node_id(),
+                    node_id: self.node.node_id(),
                     r#loop: self.r#loop.get(),
                     loop_start: self.loop_start.get(),
                     loop_end: self.loop_end.get(),
@@ -190,36 +189,32 @@ impl AudioBufferSourceNode {
             contents = AudioBuffer::acquire_contents(buffer, cx.vm());
         }
         self.node
-            .parent()
             .context_value()
             .queue_control_message(ControlMessage::NodeMessage(NodeMessage::StartBufferSource(
                 StartBufferSource {
-                    node_id: self.node.parent().node_id(),
+                    node_id: self.node.node_id(),
                     when,
                     offset: offset.unwrap_or(0.),
                     duration,
                     buffer: contents,
                 },
             )));
-        self.node
-            .parent()
-            .context_value()
-            .add_playing_source(cx.vm(), self.node.parent().this());
+        self.node.context_value().add_playing_source(cx.vm(), self.node.this());
 
         // 6. Send a control message to the associated AudioContext to start running its rendering thread only when all the following conditions are met:
         //    1. The context’s [[control thread state]] is suspended.
         //    2. The context is allowed to start.
         //    3. [[suspended by user]] flag is false.
         // AD-HOC: Sources in an OfflineAudioContext are scheduled by start() and rendered by startRendering().
-        if let AnyBaseAudioContext::AudioContext(context) = self.node.parent().context_value()
-            && context.parent().control_state() == AudioContextState::Suspended
+        if let AnyBaseAudioContext::AudioContext(context) = self.node.context_value()
+            && context.control_state() == AudioContextState::Suspended
             && context.allowed_to_start()
             && !context.suspended_by_user()
             // AD-HOC: As in resume(), only start rendering while the context's document is fully active.
-            && context.parent().document_is_fully_active()
+            && context.document_is_fully_active()
         {
             // AD-HOC: Record startup now so another source started in the same task cannot request it again.
-            context.parent().set_control_state(AudioContextState::Running);
+            context.set_control_state(AudioContextState::Running);
             context.run_control_message_to_resume(cx.vm(), None);
         }
         Ok(())
@@ -262,8 +257,8 @@ impl AudioBufferSourceNode {
             loop_end: Cell::new(options.loop_end),
             buffer_set: Cell::new(false),
         });
-        node.node.parent().set_this(AnyAudioNode::AudioBufferSourceNode(node));
-        node.node.parent().event_target().set_owner(node);
+        node.node.set_this(AnyAudioNode::AudioBufferSourceNode(node));
+        node.node.event_target().set_owner(node);
         node.playback_rate.set_owner(AnyAudioNode::AudioBufferSourceNode(node));
         node.detune.set_owner(AnyAudioNode::AudioBufferSourceNode(node));
 
@@ -272,15 +267,14 @@ impl AudioBufferSourceNode {
         // Default options for channel count and interpretation
         // https://webaudio.github.io/web-audio-api/#AudioBufferSourceNode
         // FIXME: Set tail-time to no
-        node.node.parent().initialize_audio_node_options(
+        node.node.initialize_audio_node_options(
             cx,
             &AudioNodeOptions::default(),
             &AudioNodeDefaultOptions::default(),
         )?;
         node.node
-            .parent()
             .queue_render_node_creation(create_audio_buffer_source_render_node(
-                node.node.parent().node_id(),
+                node.node.node_id(),
                 BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
                 Arc::clone(node.playback_rate.render_param()),
                 Arc::clone(node.detune.render_param()),

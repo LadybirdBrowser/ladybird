@@ -26,7 +26,7 @@ use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::deferred_invoke;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
@@ -857,7 +857,7 @@ impl TextTrack {
                     else {
                         unreachable!("the parser makes cues whose end time is neither negative infinity nor NaN");
                     };
-                    cue.parent().set_identifier(parsed_cue.identifier.clone());
+                    cue.set_identifier(parsed_cue.identifier.clone());
                     track.add_cue_to_list(vm, AnyTextTrackCue::VTTCue(cue));
                 }
             }

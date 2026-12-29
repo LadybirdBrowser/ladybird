@@ -15,7 +15,7 @@ use core::ops::Deref;
 use libjs_rust::api::{Gc, GcRefCell, Realm, RecordedCell, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
+use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -893,7 +893,7 @@ impl Deref for AnyIDBCursor {
             Self::IDBCursor(cursor) => cursor,
             Self::IDBCursorWithValue(cursor) => {
                 let cursor: &IDBCursorWithValue = cursor;
-                cursor.parent()
+                cursor
             }
         }
     }

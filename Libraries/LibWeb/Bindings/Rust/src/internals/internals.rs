@@ -42,8 +42,7 @@ use crate::bindings::global_object::{
     CppWindow, realm_window_associated_document, window_cell_of_global_object, window_from_global_object,
 };
 use crate::bindings::interface::{
-    Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
-    wrap,
+    InterfaceCell, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context, wrap,
 };
 use crate::bindings::promise::{OnceSteps, promise_from_abi, promise_object};
 use crate::bindings::world::{
@@ -1853,8 +1852,8 @@ impl Internals {
     ) -> WebIdlResult<bool> {
         let collection = match &collection {
             AnyHTMLCollection::HTMLCollection(collection) => collection.collection(),
-            AnyHTMLCollection::HTMLFormControlsCollection(collection) => collection.parent().collection(),
-            AnyHTMLCollection::HTMLOptionsCollection(collection) => collection.parent().collection(),
+            AnyHTMLCollection::HTMLFormControlsCollection(collection) => collection.collection(),
+            AnyHTMLCollection::HTMLOptionsCollection(collection) => collection.collection(),
         };
         Ok(has_valid_cache(cx, collection))
     }

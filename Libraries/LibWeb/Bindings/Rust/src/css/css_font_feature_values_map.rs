@@ -69,10 +69,7 @@ impl CSSFontFeatureValuesMap {
     }
 
     fn entries(&self) -> Vec<(Utf16String, Vec<u32>)> {
-        self.parent_rule
-            .rule()
-            .native_rule()
-            .font_feature_values_entries(self.kind)
+        self.parent_rule.native_rule().font_feature_values_entries(self.kind)
     }
 
     // https://drafts.csswg.org/css-fonts-4/#cssfontfeaturevaluesmap
@@ -115,7 +112,6 @@ impl CSSFontFeatureValuesMap {
         }
 
         self.parent_rule
-            .rule()
             .native_rule()
             .set_font_feature_value(self.kind, &feature_value_name, values.clone());
         self.parent_rule.clear_caches();
@@ -129,14 +125,13 @@ impl CSSFontFeatureValuesMap {
 impl Maplike for CSSFontFeatureValuesMap {
     fn map_size(&self) -> usize {
         self.parent_rule
-            .rule()
             .native_rule()
             .font_feature_values()
             .entry_count(self.kind)
     }
 
     fn map_contains(&self, _: &BrandedCallContext<'_>, key: &Utf16String) -> bool {
-        let data = self.parent_rule.rule().native_rule().font_feature_values().snapshot();
+        let data = self.parent_rule.native_rule().font_feature_values().snapshot();
         data.get(self.kind, &key.to_utf16()).is_some()
     }
 
@@ -152,7 +147,7 @@ impl Maplike for CSSFontFeatureValuesMap {
 
     /// NB: Each get() converts the sequence of the entry to a new JS array.
     fn map_value(&self, cx: &BrandedCallContext<'_>, key: &Utf16String) -> Option<Value> {
-        let data = self.parent_rule.rule().native_rule().font_feature_values().snapshot();
+        let data = self.parent_rule.native_rule().font_feature_values().snapshot();
         data.get(self.kind, &key.to_utf16())
             .map(|values| create_map_value(cx, values))
     }
@@ -164,11 +159,7 @@ impl WritableMaplike for CSSFontFeatureValuesMap {
     }
 
     fn map_remove(&self, cx: &BrandedCallContext<'_>, key: &Utf16String) -> bool {
-        let removed = self
-            .parent_rule
-            .rule()
-            .native_rule()
-            .remove_font_feature_value(self.kind, key);
+        let removed = self.parent_rule.native_rule().remove_font_feature_value(self.kind, key);
         if removed {
             self.parent_rule.clear_caches();
             self.map_entries.for_each_live(cx.vm(), |map| {
@@ -180,10 +171,7 @@ impl WritableMaplike for CSSFontFeatureValuesMap {
     }
 
     fn map_clear(&self, cx: &BrandedCallContext<'_>) {
-        self.parent_rule
-            .rule()
-            .native_rule()
-            .clear_font_feature_values(self.kind);
+        self.parent_rule.native_rule().clear_font_feature_values(self.kind);
         self.parent_rule.clear_caches();
         self.map_entries.for_each_live(cx.vm(), |map| {
             map.map_clear(cx.vm());

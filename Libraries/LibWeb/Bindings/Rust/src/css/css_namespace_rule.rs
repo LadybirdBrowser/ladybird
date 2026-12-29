@@ -35,23 +35,19 @@ impl CSSNamespaceRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        &self.rule
-    }
-
     // https://drafts.csswg.org/cssom/#dom-cssnamespacerule-namespaceuri
     pub(crate) fn namespace_uri(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.rule.native_rule().namespace_uri())
+        Ok(self.native_rule().namespace_uri())
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssnamespacerule-prefix
     pub(crate) fn prefix(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.rule.native_rule().namespace_prefix())
+        Ok(self.native_rule().namespace_prefix())
     }
 
     // https://drafts.csswg.org/cssom/#serialize-a-css-rule
     pub(crate) fn serialized(&self, _: &Vm) -> Utf16String {
-        let native_rule = self.rule.native_rule();
+        let native_rule = self.native_rule();
 
         // The literal string "@namespace", followed by a single SPACE (U+0020),
         let mut text = RuleText::new("@namespace ");

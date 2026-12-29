@@ -16,14 +16,14 @@ use libjs_rust::api::Vm;
 use super::blob::{AnyBlob, Blob, BlobPropertyBag, EndingType, ForeignBytesAbi};
 use super::file::{File, FilePropertyBag};
 use super::file_list::FileList;
-use crate::bindings::interface::{Inherits, InterfaceCell, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, allocate, cell_into_abi};
 
 /// The Blob or File whose cell C++ lends, as a Blob.
 fn blob_from_abi(cell: &InterfaceCell) -> &Blob {
     if let Some(blob) = cell.implementation_if::<Blob>() {
         return blob;
     }
-    cell.implementation::<File>().parent()
+    cell.implementation::<File>()
 }
 
 /// The Blob or File whose cell C++ lends.

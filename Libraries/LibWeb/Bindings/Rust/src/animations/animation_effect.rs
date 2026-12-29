@@ -23,7 +23,7 @@ use super::animation_playback_event::time_value_as_css_numberish;
 use super::keyframe_effect::KeyframeEffect;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::interface::Wrappable;
-use crate::bindings::interface::{Inherits, Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_numeric_value::{AnyCSSNumericValue, CSSNumberish};
@@ -392,7 +392,7 @@ impl Deref for AnyAnimationEffect {
     fn deref(&self) -> &AnimationEffect {
         match self {
             Self::AnimationEffect(effect) => effect,
-            Self::KeyframeEffect(effect) => effect.parent(),
+            Self::KeyframeEffect(effect) => effect,
         }
     }
 }
