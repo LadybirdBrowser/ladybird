@@ -24,13 +24,6 @@ GC::Ref<CustomElementRegistry> CustomElementRegistry::create_global(DOM::Documen
     return *web_rust_custom_element_registry_create_global(&document);
 }
 
-// https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-registry
-// NB: libweb_rust looks the registry up, see Rust/src/html/custom_element_registry.rs.
-GC::Ptr<CustomElementRegistry> look_up_a_custom_element_registry(DOM::Node const& node)
-{
-    return DOM::RustFFI::rust_html_look_up_a_custom_element_registry(&node);
-}
-
 extern "C" {
 
 WEB_API EnvironmentSettingsObject* web_custom_element_registry_relevant_settings_object(DOM::Document&);

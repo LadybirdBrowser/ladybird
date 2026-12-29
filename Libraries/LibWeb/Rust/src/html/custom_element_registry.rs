@@ -657,11 +657,3 @@ pub unsafe extern "C" fn rust_html_set_custom_element_registry_of_document(
     let ((_, document), registry) = unsafe { (main_thread_and_node(document), registry.get()) };
     set_custom_element_registry_of_document(document, registry);
 }
-
-/// The result of looking up a custom element registry given `node`, for C++.
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-registry
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_look_up_a_custom_element_registry(node: EntryNode<'_>) -> RawCustomElementRegistry {
-    let (_, node) = node.enter();
-    look_up_a_custom_element_registry(node).into()
-}

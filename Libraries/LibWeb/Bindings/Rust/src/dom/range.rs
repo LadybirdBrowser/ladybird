@@ -534,7 +534,7 @@ fn create_contextual_fragment_from_compliant_input(
     //    namespace.
     let element = match element {
         Some(element) if !is_html_element_of_html_document(&element, cx) => element,
-        _ => create_body_element(node)?,
+        _ => create_body_element(node),
     };
 
     // 7. Return the result of invoking the fragment parsing algorithm steps given element, compliantString,

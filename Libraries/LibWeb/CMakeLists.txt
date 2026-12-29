@@ -132,7 +132,6 @@ set(SOURCES
     HTML/CheckUnloadingCanceledState.cpp
     HTML/CORSSettingAttribute.cpp
     HTML/CrossOrigin/AbstractOperations.cpp
-    HTML/CustomElements/CustomElementAlgorithms.cpp
     HTML/CustomElements/CustomElementName.cpp
     HTML/CustomElements/CustomElementRegistry.cpp
     HTML/DecodedImageData.cpp

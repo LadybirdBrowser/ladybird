@@ -22,6 +22,4 @@ public:
     [[nodiscard]] static GC::Ref<CustomElementRegistry> create_global(DOM::Document&);
 };
 
-GC::Ptr<CustomElementRegistry> look_up_a_custom_element_registry(DOM::Node const&);
-
 }
