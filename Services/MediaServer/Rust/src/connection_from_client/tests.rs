@@ -855,8 +855,9 @@ fn media_without_a_readable_video_track_is_demuxed_to_no_frames() {
     let (_, mut renderer) = server.connect_renderer(&controller_peer);
 
     let too_large = AnonymousBuffer::create(usize::try_from(MAXIMUM_MEDIA_DATA_BYTES + 1).unwrap()).unwrap();
+    // NB: The list of tracks starts at byte 262 and goes on after byte 300. A file that is cut later has frames to read.
     let mut truncated = read_test_file("vp9_in_webm.webm");
-    truncated.truncate(truncated.len() / 2);
+    truncated.truncate(300);
     let mut unreadable = vec![
         shared_buffer_holding(b"This is not media."),
         shared_buffer_holding(&read_test_file("WAV/tone_8000_stereo.wav")),
