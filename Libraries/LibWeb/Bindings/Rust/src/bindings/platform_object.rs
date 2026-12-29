@@ -137,23 +137,11 @@ pub(crate) const PLATFORM_OBJECT_HOST_CLASS_FLAGS: u32 = JS_HOST_CLASS_IS_PLATFO
 /// The hooks of wrappers with the ordinary internal methods.
 #[allow(non_upper_case_globals, reason = "the hooks keep the names that C++ gave them")]
 pub(crate) static web_bindings_platform_object_hooks: JSHostObjectHooks = JSHostObjectHooks {
-    get_prototype_of: None,
     set_prototype_of: Some(set_prototype_of),
-    is_extensible: None,
     prevent_extensions: Some(prevent_extensions),
-    get_own_property: None,
     define_own_property: Some(define_own_property),
-    has_property: None,
-    get: None,
-    set: None,
-    delete_property: None,
-    own_property_keys: None,
-    is_cacheable_for_inherited_property: None,
-    error_data: None,
-    get_indexed_value: None,
-    has_own_index: None,
-    index_of_object: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
+    ..JSHostObjectHooks::ORDINARY
 };
 
 /// The hooks of the wrappers of DOMExceptions.
@@ -180,23 +168,16 @@ pub(crate) static web_bindings_global_platform_object_hooks: JSHostObjectHooks =
 /// The hooks of the wrappers that are legacy platform objects.
 #[allow(non_upper_case_globals, reason = "the hooks keep the names that C++ gave them")]
 pub(crate) static web_bindings_legacy_platform_object_hooks: JSHostObjectHooks = JSHostObjectHooks {
-    get_prototype_of: None,
     set_prototype_of: Some(set_prototype_of),
-    is_extensible: None,
     prevent_extensions: Some(legacy_platform_object_prevent_extensions),
     get_own_property: Some(legacy_platform_object_get_own_property),
     define_own_property: Some(legacy_platform_object_define_own_property),
-    has_property: None,
-    get: None,
     set: Some(legacy_platform_object_set),
     delete_property: Some(legacy_platform_object_delete),
     own_property_keys: Some(legacy_platform_object_own_property_keys),
     is_cacheable_for_inherited_property: Some(legacy_platform_object_is_cacheable_for_inherited_property),
-    error_data: None,
-    get_indexed_value: None,
-    has_own_index: None,
-    index_of_object: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
+    ..JSHostObjectHooks::ORDINARY
 };
 
 /// The hooks of the wrappers that are legacy platform objects that support indexed properties.
@@ -463,23 +444,11 @@ fn is_named_property_exposed_on_object(
 
 /// The hooks of Window's named properties object, https://webidl.spec.whatwg.org/#named-properties-object
 static WINDOW_PROPERTIES_HOOKS: JSHostObjectHooks = JSHostObjectHooks {
-    get_prototype_of: None,
-    set_prototype_of: None,
-    is_extensible: None,
     prevent_extensions: Some(window_properties_prevent_extensions),
     get_own_property: Some(window_properties_get_own_property),
     define_own_property: Some(window_properties_define_own_property),
-    has_property: None,
-    get: None,
-    set: None,
     delete_property: Some(window_properties_delete_property),
-    own_property_keys: None,
-    is_cacheable_for_inherited_property: None,
-    error_data: None,
-    get_indexed_value: None,
-    has_own_index: None,
-    index_of_object: None,
-    preserve_identity: None,
+    ..JSHostObjectHooks::ORDINARY
 };
 
 // https://webidl.spec.whatwg.org/#named-properties-object-setprototypeof

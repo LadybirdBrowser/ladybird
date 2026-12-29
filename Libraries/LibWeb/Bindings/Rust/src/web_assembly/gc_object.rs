@@ -33,12 +33,7 @@ static EXPORTED_GC_OBJECT_HOOKS: JSHostObjectHooks = JSHostObjectHooks {
     set: Some(set),
     delete_property: Some(delete_property),
     own_property_keys: Some(own_property_keys),
-    is_cacheable_for_inherited_property: None,
-    error_data: None,
-    get_indexed_value: None,
-    has_own_index: None,
-    index_of_object: None,
-    preserve_identity: None,
+    ..JSHostObjectHooks::ORDINARY
 };
 
 static EXPORTED_GC_OBJECT_CLASS: JSHostClass = JSHostClass::new(

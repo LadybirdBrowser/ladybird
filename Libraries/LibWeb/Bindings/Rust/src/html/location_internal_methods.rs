@@ -32,17 +32,12 @@ pub(crate) static web_html_location_wrapper_hooks: JSHostObjectHooks = JSHostObj
     prevent_extensions: Some(prevent_extensions),
     get_own_property: Some(get_own_property),
     define_own_property: Some(define_own_property),
-    has_property: None,
     get: Some(get),
     set: Some(set),
     delete_property: Some(delete_property),
     own_property_keys: Some(own_property_keys),
-    is_cacheable_for_inherited_property: None,
-    error_data: None,
-    get_indexed_value: None,
-    has_own_index: None,
-    index_of_object: None,
     preserve_identity: Some(web_bindings_preserve_identity_of_platform_object),
+    ..JSHostObjectHooks::ORDINARY
 };
 
 /// IsPlatformObjectSameOrigin(this).
