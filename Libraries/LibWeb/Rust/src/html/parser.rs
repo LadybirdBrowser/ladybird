@@ -1469,6 +1469,24 @@ impl HtmlParser {
         self.speculative_html_parser.set(Some(speculative_parser));
     }
 
+    /// Has the speculative HTML parser go on with input that arrived after it reached the end of what there was, while a
+    /// script still blocks this parser.
+    /// NB: In the spec, the speculative HTML parser runs in parallel for as long as the parser is blocked, so it sees such
+    ///     input as it arrives.
+    #[cfg(not(test))]
+    pub(crate) fn continue_the_speculative_html_parser(&self) {
+        // NB: While a script runs, whatever ran it starts the speculative HTML parser if the parser stays blocked.
+        if !self.parser_pause_flag.get()
+            || !self.has_active_speculative_html_parser.get()
+            || self.script_nesting_level.get() != 0
+            || self.aborted.get()
+            || self.stop_parsing.get()
+        {
+            return;
+        }
+        self.start_the_speculative_html_parser();
+    }
+
     /// https://html.spec.whatwg.org/multipage/parsing.html#stop-the-speculative-html-parser
     pub(crate) fn stop_the_speculative_html_parser(&self) {
         // 1. Let speculativeParser be parser's active speculative HTML parser.

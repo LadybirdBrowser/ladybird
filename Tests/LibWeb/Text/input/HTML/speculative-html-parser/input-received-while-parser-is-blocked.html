@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const run = crypto.randomUUID();
+        const parserGate = `${run}-parser`;
+        const pageGate = `${run}-page`;
+        const path = name => `/speculative-parser-later-input-${name}`;
+        const javascriptHeaders = { "Content-Type": "text/javascript" };
+
+        const parserBlockerURL = await server.createEcho("GET", path("parser-blocker.js"), {
+            status: 200,
+            headers: javascriptHeaders,
+            body: "",
+            wait_for_unblock: parserGate,
+        });
+        const laterScriptURL = await server.createEcho("GET", path("later.js"), {
+            status: 200,
+            headers: javascriptHeaders,
+            body: "",
+        });
+
+        const scriptStartTag = "<scr" + "ipt";
+        const scriptEndTag = "</scr" + "ipt>";
+        // The first part of the page ends within a tag, which the speculative parser has to go on from.
+        // The comment makes that part long enough for the page to start before the rest arrives.
+        const comment = `<!--${"x".repeat(4096)}-->`;
+        const firstPart = `<!DOCTYPE html>${comment}${scriptStartTag} src="${parserBlockerURL}">${scriptEndTag}${scriptStartTag} sr`;
+        const secondPart = `c="${laterScriptURL}">${scriptEndTag}`;
+        const pageURL = await server.createEcho("GET", path("page.html"), {
+            status: 200,
+            headers: { "Content-Type": "text/html; charset=utf-8" },
+            body: firstPart + secondPart,
+        });
+
+        const frame = document.createElement("iframe");
+        frame.src = `${pageURL}?chunks=${firstPart.length}&chunk_unblock_tokens=${pageGate}`;
+        document.body.appendChild(frame);
+
+        await server.waitForRequest(parserBlockerURL);
+        await fetch(`${server.baseURL}/unblock/${pageGate}`);
+
+        await server.waitForRequest(laterScriptURL);
+        println("The speculative parser fetched a script from input that arrived while the parser was blocked");
+
+        const loaded = new Promise(resolve => (frame.onload = resolve));
+        await fetch(`${server.baseURL}/unblock/${parserGate}`);
+        await loaded;
+        println("The page loaded");
+    });
+</script>
