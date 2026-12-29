@@ -2131,17 +2131,11 @@ fn determine_support_from_operation_steps(
     //     have no such method rely on an unavailable parameter in their first steps. The get key length operation
     //     relies on its parameters only, so we perform it in full.
     let result = (|| -> WebIdlResult<()> {
-        if op == "encrypt" {
-            return methods.validate_encrypt_parameters();
+        if op == "encrypt" || op == "decrypt" {
+            return methods.validate_cipher_parameters();
         }
-        if op == "decrypt" {
-            return methods.validate_decrypt_parameters();
-        }
-        if op == "sign" {
-            return methods.validate_sign_parameters();
-        }
-        if op == "verify" {
-            return methods.validate_verify_parameters();
+        if op == "sign" || op == "verify" {
+            return methods.validate_signature_parameters();
         }
         if op == "digest" {
             return methods.validate_digest_parameters();
