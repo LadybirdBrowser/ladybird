@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div><span id="host" contenteditable><template shadowrootmode="open"><slot name="b"></slot><slot name="a"></slot></template><span slot="a">aa</span><span slot="b">bb</span></span></div>
+<div>Text after the editing host</div>
+<script>
+    test(() => {
+        const selection = getSelection();
+        selection.collapse(host.children[0].firstChild, 2);
+        selection.modify("move", "forward", "character");
+        println(`${selection.focusNode.data} ${selection.focusOffset}`);
+
+        for (const direction of ["forward", "backward"]) {
+            selection.setBaseAndExtent(host.children[0].firstChild, 0, host.children[1].firstChild, 2);
+            selection.modify("move", direction, "character");
+            println(`${direction} from a selection: ${selection.focusNode.data} ${selection.focusOffset}`);
+        }
+
+        host.children[0].contentEditable = false;
+        selection.setBaseAndExtent(host.children[0].firstChild, 0, host.children[1].firstChild, 2);
+        selection.modify("move", "forward", "character");
+        println(`forward from non-editable content: ${selection.focusNode.data} ${selection.focusOffset}`);
+    });
+</script>

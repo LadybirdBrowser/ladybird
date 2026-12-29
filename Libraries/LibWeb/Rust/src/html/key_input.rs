@@ -2834,7 +2834,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         }
 
         if let Some(selection) = get_selection(document)
-            && !selection.is_collapsed_steps(self.main_thread)
+            && !selection.is_composed_collapsed(self.main_thread)
             && modifiers & MOD_SHIFT != 0
         {
             let granularity = if modifiers & MOD_PLATFORM_WORD_JUMP != 0 {

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div>ab<span id="host"><template shadowrootmode="open">c<slot></slot></template>d</span>ef</div>
+<div>one <span id="wordHost"><template shadowrootmode="open">two <slot></slot></template>three </span>four</div>
+<script>
+    test(() => {
+        const [first, , last] = host.parentNode.childNodes;
+        for (const [node, offset, key] of [[first, 0, "Right"], [last, 2, "Left"]]) {
+            getSelection().setBaseAndExtent(node, offset, node, 1);
+            for (let i = 0; i < 4; ++i) {
+                internals.sendKey(document.body, key, internals.MOD_SHIFT);
+                println(`${key}: ${internals.selectedTextForClipboard()}`);
+            }
+        }
+
+        const wordModifier = navigator.platform.startsWith("Mac") ? internals.MOD_ALT : internals.MOD_CTRL;
+        const [firstWord, , lastWord] = wordHost.parentNode.childNodes;
+        for (const [node, anchor, focus, key] of [[firstWord, 0, 1, "Right"], [lastWord, 4, 3, "Left"]]) {
+            getSelection().setBaseAndExtent(node, anchor, node, focus);
+            for (let i = 0; i < 4; ++i) {
+                internals.sendKey(document.body, key, internals.MOD_SHIFT | wordModifier);
+                println(`${key} by word: "${internals.selectedTextForClipboard()}"`);
+            }
+        }
+    });
+</script>
