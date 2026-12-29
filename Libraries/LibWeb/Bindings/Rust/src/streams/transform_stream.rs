@@ -335,17 +335,17 @@ impl Transferable for TransformStream {
 
         // 3. If ! IsReadableStreamLocked(readable) is true, throw a "DataCloneError" DOMException.
         if is_readable_stream_locked(readable) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "DataCloneError",
-                ak::Utf16String::from_ascii(b"Cannot transfer locked ReadableStream"),
+                "Cannot transfer locked ReadableStream",
             ));
         }
 
         // 4. If ! IsWritableStreamLocked(writable) is true, throw a "DataCloneError" DOMException.
         if is_writable_stream_locked(writable) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "DataCloneError",
-                ak::Utf16String::from_ascii(b"Cannot transfer locked WritableStream"),
+                "Cannot transfer locked WritableStream",
             ));
         }
 

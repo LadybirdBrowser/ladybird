@@ -550,29 +550,18 @@ fn salted_identifier(salt: &[u8], identifier: &Utf16String) -> Utf16String {
 fn exception_for_denial(denial: DisplayCaptureDenial) -> Exception {
     match denial {
         // 13.3 If the result is "denied", jump to the step labeled Permission Failure below.
-        DisplayCaptureDenial::CancelledByUser => Exception::Dom(
-            "NotAllowedError",
-            Utf16String::from_utf8("The user selected no display"),
-        ),
-        DisplayCaptureDenial::NotAllowed => Exception::Dom(
-            "NotAllowedError",
-            Utf16String::from_utf8("The document may not capture a display"),
-        ),
+        DisplayCaptureDenial::CancelledByUser => Exception::dom("NotAllowedError", "The user selected no display"),
+        DisplayCaptureDenial::NotAllowed => Exception::dom("NotAllowedError", "The document may not capture a display"),
         // 13.2 Optionally, e.g., based on a previously-established user preference, for security reasons, or due to
         //      platform limitations, jump to the step labeled Permission Failure below.
         // NB: The system may have no way to capture a display, or may not let the browser, and its picker is shown once
         //     at a time.
-        DisplayCaptureDenial::NotAvailable => {
-            Exception::Dom("NotAllowedError", Utf16String::from_utf8("No display can be captured"))
+        DisplayCaptureDenial::NotAvailable => Exception::dom("NotAllowedError", "No display can be captured"),
+        DisplayCaptureDenial::AnotherRequestPending => {
+            Exception::dom("NotAllowedError", "Another selection of a display is under way")
         }
-        DisplayCaptureDenial::AnotherRequestPending => Exception::Dom(
-            "NotAllowedError",
-            Utf16String::from_utf8("Another selection of a display is under way"),
-        ),
         // AD-HOC: The picker failed, which is neither the user's refusal nor a failure to capture what they selected.
-        DisplayCaptureDenial::Failed => {
-            Exception::Dom("AbortError", Utf16String::from_utf8("No display could be selected"))
-        }
+        DisplayCaptureDenial::Failed => Exception::dom("AbortError", "No display could be selected"),
     }
 }
 
@@ -582,25 +571,17 @@ fn exception_for_start_failure(failure: DisplayCaptureStartFailure) -> Exception
         // 13.3 If the user grants permission but a hardware error such as an OS/program/webpage lock prevents access,
         //      queue a task on the user interaction task source to reject p with a new DOMException object whose name
         //      attribute has the value NotReadableError, and abort these steps.
-        DisplayCaptureStartFailure::Failed => Exception::Dom(
-            "NotReadableError",
-            Utf16String::from_utf8("The display could not be captured"),
-        ),
+        DisplayCaptureStartFailure::Failed => Exception::dom("NotReadableError", "The display could not be captured"),
         // 13.3 If the result is "granted" but device access fails for any reason other than those listed above, queue a
         //      task on the user interaction task source to reject p with a new DOMException object whose name attribute
         //      has the value AbortError, and abort these steps.
-        DisplayCaptureStartFailure::SessionEnded => Exception::Dom(
-            "AbortError",
-            Utf16String::from_utf8("The capture of the display ended before it started"),
-        ),
-        DisplayCaptureStartFailure::TooManyStreams => Exception::Dom(
-            "AbortError",
-            Utf16String::from_utf8("The display is captured too many times"),
-        ),
-        DisplayCaptureStartFailure::ServerGone => Exception::Dom(
-            "AbortError",
-            Utf16String::from_utf8("The screen capture server went away"),
-        ),
+        DisplayCaptureStartFailure::SessionEnded => {
+            Exception::dom("AbortError", "The capture of the display ended before it started")
+        }
+        DisplayCaptureStartFailure::TooManyStreams => {
+            Exception::dom("AbortError", "The display is captured too many times")
+        }
+        DisplayCaptureStartFailure::ServerGone => Exception::dom("AbortError", "The screen capture server went away"),
     }
 }
 
@@ -1458,28 +1439,19 @@ impl MediaDevices {
         // 5. If document is NOT fully active, return a promise rejected with a DOMException object whose name attribute
         //    has the value "InvalidStateError".
         if !document.is_fully_active() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_utf8("Document is not fully active"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Document is not fully active"));
         }
 
         // 6. If requestedMediaTypes contains "audio" and document is not allowed to use the feature identified by the
         //    "microphone" permission name, jump to the step labeled Permission Failure below.
         if audio.is_some() && !document.is_allowed_to_use_feature(PolicyControlledFeature::Microphone) {
-            return Err(Exception::Dom(
-                "NotAllowedError",
-                Utf16String::from_utf8("Permission denied"),
-            ));
+            return Err(Exception::dom("NotAllowedError", "Permission denied"));
         }
 
         // 7. If requestedMediaTypes contains "video" and document is not allowed to use the feature identified by the
         //    "camera" permission name, jump to the step labeled Permission Failure below.
         if video.is_some() && !document.is_allowed_to_use_feature(PolicyControlledFeature::Camera) {
-            return Err(Exception::Dom(
-                "NotAllowedError",
-                Utf16String::from_utf8("Permission denied"),
-            ));
+            return Err(Exception::dom("NotAllowedError", "Permission denied"));
         }
 
         // 8. Let mediaDevices be this.
@@ -1594,10 +1566,7 @@ impl MediaDevices {
                     reject(
                         vm,
                         promise,
-                        Exception::Dom(
-                            "NotFoundError",
-                            Utf16String::from_utf8("No audio input devices available"),
-                        ),
+                        Exception::dom("NotFoundError", "No audio input devices available"),
                     );
                     return;
                 }
@@ -1630,10 +1599,7 @@ impl MediaDevices {
                     reject(
                         vm,
                         promise,
-                        Exception::Dom(
-                            "NotFoundError",
-                            Utf16String::from_utf8("Requested audio input device not found"),
-                        ),
+                        Exception::dom("NotFoundError", "Requested audio input device not found"),
                     );
                     return;
                 }
@@ -1645,11 +1611,7 @@ impl MediaDevices {
                 //        PermissionFailure below.
                 let settings = this.settings_object();
                 if permission_state(PermissionName::Microphone, &settings) == PermissionState::Denied {
-                    reject(
-                        vm,
-                        promise,
-                        Exception::Dom("NotAllowedError", Utf16String::from_utf8("Permission denied")),
-                    );
+                    reject(vm, promise, Exception::dom("NotAllowedError", "Permission denied"));
                     return;
                 }
 
@@ -1681,10 +1643,7 @@ impl MediaDevices {
                                 vm,
                                 *promise,
                                 *stream,
-                                Exception::Dom(
-                                    "InvalidStateError",
-                                    Utf16String::from_utf8("Document is not fully active"),
-                                ),
+                                Exception::dom("InvalidStateError", "Document is not fully active"),
                             );
                             return;
                         }
@@ -1696,7 +1655,7 @@ impl MediaDevices {
                                 vm,
                                 *promise,
                                 *stream,
-                                Exception::Dom("NotAllowedError", Utf16String::from_utf8("Permission denied")),
+                                Exception::dom("NotAllowedError", "Permission denied"),
                             );
                             return;
                         }
@@ -1735,7 +1694,7 @@ impl MediaDevices {
                 vm,
                 promise,
                 stream,
-                Exception::Dom("NotAllowedError", Utf16String::from_utf8("Permission denied")),
+                Exception::dom("NotAllowedError", "Permission denied"),
             );
             return;
         }
@@ -1743,10 +1702,7 @@ impl MediaDevices {
         // 11.3.8 Add all candidates from candidateSet to finalSet.
         let Some(final_set) = this.final_set(MediaDeviceKind::Audioinput, device_id_constraint.as_ref()) else {
             // FIXME: Reject with an OverconstrainedError for the deviceId constraint.
-            let exception = Exception::Dom(
-                "NotFoundError",
-                Utf16String::from_utf8("Requested audio input device not found"),
-            );
+            let exception = Exception::dom("NotFoundError", "Requested audio input device not found");
             Self::fail_get_user_media(vm, promise, stream, exception);
             return;
         };
@@ -1757,10 +1713,7 @@ impl MediaDevices {
         // 11.9 For each media type kind in requestedMediaTypes, run the following sub steps.
         // 11.9.1 Let finalCandidate be the provided media, which MUST be precisely one candidate of type kind from finalSet.
         let Some(final_candidate) = default_or_first_device(&final_set) else {
-            let exception = Exception::Dom(
-                "NotReadableError",
-                Utf16String::from_utf8("No readable audio input devices available"),
-            );
+            let exception = Exception::dom("NotReadableError", "No readable audio input devices available");
             Self::fail_get_user_media(vm, promise, stream, exception);
             return;
         };
@@ -1814,17 +1767,14 @@ impl MediaDevices {
             DeviceAccess::Granted => None,
             // AD-HOC: The Browser refuses a capture only once the permission, or the system's consent for the browser, is
             //         gone, which is a failure of permission rather than of the device.
-            DeviceAccess::NotPermitted => Some(Exception::Dom(
-                "NotAllowedError",
-                Utf16String::from_utf8("Permission denied"),
-            )),
-            DeviceAccess::NotReadable => Some(Exception::Dom(
+            DeviceAccess::NotPermitted => Some(Exception::dom("NotAllowedError", "Permission denied")),
+            DeviceAccess::NotReadable => Some(Exception::dom(
                 "NotReadableError",
-                Utf16String::from_utf8("The audio input device could not be opened"),
+                "The audio input device could not be opened",
             )),
-            DeviceAccess::Failed => Some(Exception::Dom(
+            DeviceAccess::Failed => Some(Exception::dom(
                 "AbortError",
-                Utf16String::from_utf8("The audio input device could not be accessed"),
+                "The audio input device could not be accessed",
             )),
         };
         if let Some(exception) = failure {
@@ -1840,10 +1790,7 @@ impl MediaDevices {
                 vm,
                 promise,
                 stream,
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_utf8("Document is not fully active"),
-                ),
+                Exception::dom("InvalidStateError", "Document is not fully active"),
             );
             return;
         }
@@ -1857,7 +1804,7 @@ impl MediaDevices {
                 vm,
                 promise,
                 stream,
-                Exception::Dom("NotAllowedError", Utf16String::from_utf8("Permission denied")),
+                Exception::dom("NotAllowedError", "Permission denied"),
             );
             return;
         }
@@ -1913,7 +1860,7 @@ impl MediaDevices {
                     vm,
                     promise,
                     stream,
-                    Exception::Dom("NotFoundError", Utf16String::from_utf8("No cameras available")),
+                    Exception::dom("NotFoundError", "No cameras available"),
                 );
                 return;
             }
@@ -1946,7 +1893,7 @@ impl MediaDevices {
                     vm,
                     promise,
                     stream,
-                    Exception::Dom("NotFoundError", Utf16String::from_utf8("Requested camera not found")),
+                    Exception::dom("NotFoundError", "Requested camera not found"),
                 );
                 return;
             }
@@ -1961,7 +1908,7 @@ impl MediaDevices {
                     vm,
                     promise,
                     stream,
-                    Exception::Dom("NotAllowedError", Utf16String::from_utf8("Permission denied")),
+                    Exception::dom("NotAllowedError", "Permission denied"),
                 );
                 return;
             }
@@ -1995,10 +1942,7 @@ impl MediaDevices {
                             vm,
                             *promise,
                             *stream,
-                            Exception::Dom(
-                                "InvalidStateError",
-                                Utf16String::from_utf8("Document is not fully active"),
-                            ),
+                            Exception::dom("InvalidStateError", "Document is not fully active"),
                         );
                         return;
                     }
@@ -2011,7 +1955,7 @@ impl MediaDevices {
                             vm,
                             *promise,
                             *stream,
-                            Exception::Dom("NotAllowedError", Utf16String::from_utf8("Permission denied")),
+                            Exception::dom("NotAllowedError", "Permission denied"),
                         );
                         return;
                     }
@@ -2043,7 +1987,7 @@ impl MediaDevices {
                 vm,
                 promise,
                 stream,
-                Exception::Dom("NotAllowedError", Utf16String::from_utf8("Permission denied")),
+                Exception::dom("NotAllowedError", "Permission denied"),
             );
             return;
         }
@@ -2056,7 +2000,7 @@ impl MediaDevices {
                 vm,
                 promise,
                 stream,
-                Exception::Dom("NotFoundError", Utf16String::from_utf8("Requested camera not found")),
+                Exception::dom("NotFoundError", "Requested camera not found"),
             );
             return;
         };
@@ -2074,10 +2018,7 @@ impl MediaDevices {
                 vm,
                 promise,
                 stream,
-                Exception::Dom(
-                    "NotReadableError",
-                    Utf16String::from_utf8("No readable cameras available"),
-                ),
+                Exception::dom("NotReadableError", "No readable cameras available"),
             );
             return;
         };
@@ -2125,14 +2066,10 @@ impl MediaDevices {
             DeviceAccess::Granted => None,
             // AD-HOC: The Browser refuses a capture only once the permission is gone, which is a failure of permission
             //         rather than of the camera.
-            DeviceAccess::NotPermitted => Some(Exception::Dom(
-                "NotAllowedError",
-                Utf16String::from_utf8("Permission denied"),
-            )),
-            DeviceAccess::NotReadable | DeviceAccess::Failed => Some(Exception::Dom(
-                "NotReadableError",
-                Utf16String::from_utf8("The camera could not be opened"),
-            )),
+            DeviceAccess::NotPermitted => Some(Exception::dom("NotAllowedError", "Permission denied")),
+            DeviceAccess::NotReadable | DeviceAccess::Failed => {
+                Some(Exception::dom("NotReadableError", "The camera could not be opened"))
+            }
         };
         if let Some(exception) = failure {
             Self::fail_get_user_media(vm, promise, stream, exception);
@@ -2146,10 +2083,7 @@ impl MediaDevices {
                 vm,
                 promise,
                 stream,
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_utf8("Document is not fully active"),
-                ),
+                Exception::dom("InvalidStateError", "Document is not fully active"),
             );
             return;
         }
@@ -2158,7 +2092,7 @@ impl MediaDevices {
                 vm,
                 promise,
                 stream,
-                Exception::Dom("NotAllowedError", Utf16String::from_utf8("Permission denied")),
+                Exception::dom("NotAllowedError", "Permission denied"),
             );
             return;
         }
@@ -2198,7 +2132,7 @@ impl MediaDevices {
         if let Some(constraint) = opening.video_request.unsatisfied_required_constraint(settings) {
             // FIXME: Reject with an OverconstrainedError object, whose constraint attribute names the constraint.
             let message = format!("The camera can't satisfy the {constraint} constraint");
-            let exception = Exception::Dom("OverconstrainedError", Utf16String::from_utf8(&message));
+            let exception = Exception::dom("OverconstrainedError", &message);
             Self::fail_get_user_media(vm, promise, stream, exception);
             return;
         }
@@ -2435,9 +2369,9 @@ impl MediaDevices {
         // 4. If the relevant global object of this does not have transient activation, return a promise rejected with a
         //    DOMException object whose name attribute has the value InvalidStateError.
         if !this.window.has_transient_activation() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_utf8("Capturing a display needs transient activation"),
+                "Capturing a display needs transient activation",
             ));
         }
 
@@ -2477,9 +2411,9 @@ impl MediaDevices {
             //    with a new OverconstrainedError created by calling OverconstrainedError(failedConstraint, message).
             if let Some(failed_constraint) = constraint_below_its_floor_value(&constraint_set.parent) {
                 // FIXME: Reject with an OverconstrainedError object, whose constraint attribute names the constraint.
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "OverconstrainedError",
-                    Utf16String::from_utf8(&format!("No display can be captured at a {failed_constraint} that low")),
+                    &format!("No display can be captured at a {failed_constraint} that low"),
                 ));
             }
         }
@@ -2523,9 +2457,9 @@ impl MediaDevices {
         //     InvalidStateError.
         let document = this.window.associated_document();
         if !document.is_fully_active() || !document.has_focus() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_utf8("Capturing a display needs a fully active document that has focus"),
+                "Capturing a display needs a fully active document that has focus",
             ));
         }
 
@@ -2535,9 +2469,9 @@ impl MediaDevices {
         // AD-HOC: The display-capture feature is enforced by the prompt the user to choose algorithm, which the browser
         //         runs. A document that may not use it is refused here, before a selection is asked for.
         if !document.is_allowed_to_use_feature(PolicyControlledFeature::DisplayCapture) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotAllowedError",
-                Utf16String::from_utf8("The document may not capture a display"),
+                "The document may not capture a display",
             ));
         }
 
@@ -2591,10 +2525,7 @@ impl MediaDevices {
                 vm,
                 promise,
                 session_id,
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_utf8("Document is not fully active"),
-                ),
+                Exception::dom("InvalidStateError", "Document is not fully active"),
             );
             return;
         }
@@ -2663,10 +2594,7 @@ impl MediaDevices {
                 vm,
                 promise,
                 session_id,
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_utf8("Document is not fully active"),
-                ),
+                Exception::dom("InvalidStateError", "Document is not fully active"),
             );
             return;
         }

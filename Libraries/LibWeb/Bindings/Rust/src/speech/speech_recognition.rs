@@ -18,8 +18,8 @@ use super::speech_grammar_list::SpeechGrammarList;
 use super::speech_recognition_error_event::{
     SpeechRecognitionErrorCode, SpeechRecognitionErrorEvent, SpeechRecognitionErrorEventInit,
 };
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::dom_exception;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -137,13 +137,13 @@ impl SpeechRecognition {
         let window =
             window_from_global_object(realm.global_object()).expect("SpeechRecognition is exposed only on Window");
         if !window.associated_document().is_fully_active() {
-            return Err(dom_exception("InvalidStateError", "Document is not fully active"));
+            return Err(Exception::dom("InvalidStateError", "Document is not fully active"));
         }
 
         // 2. If [[started]] is true and no error event or end event has fired on it, throw an InvalidStateError
         //    and abort these steps.
         if this.state.get() != State::Idle {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidStateError",
                 "Speech recognition is already active",
             ));

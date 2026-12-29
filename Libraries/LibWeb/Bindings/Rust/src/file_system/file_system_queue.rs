@@ -40,7 +40,7 @@ pub(crate) fn exception_for(cx: &BrandedCallContext<'_>, error: FileSystemError)
             ))));
         }
     };
-    Exception::Dom(name, Utf16String::from_utf8(message))
+    Exception::dom(name, message)
 }
 
 /// Steps that are enqueued to the file system queue, with what they are given, and the steps of the storage task

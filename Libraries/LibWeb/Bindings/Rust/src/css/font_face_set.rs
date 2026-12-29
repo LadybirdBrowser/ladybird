@@ -186,9 +186,9 @@ impl FontFaceSet {
 
         // 2. If font is CSS-connected, throw an InvalidModificationError exception and exit this algorithm immediately.
         if font.is_css_connected() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidModificationError",
-                Utf16String::from_ascii(b"Cannot add a CSS-connected FontFace to a FontFaceSet"),
+                "Cannot add a CSS-connected FontFace to a FontFaceSet",
             ));
         }
 
@@ -460,10 +460,7 @@ impl FontFaceSet {
         //    style attributes parsed from font.
         // NB: The generic font family keywords are skipped.
         let Some(font_family_list) = font_family_names(font) else {
-            return Err(Exception::Dom(
-                "SyntaxError",
-                Utf16String::from_ascii(b"Unable to parse font"),
-            ));
+            return Err(Exception::dom("SyntaxError", "Unable to parse font"));
         };
 
         // 5. Let matched font faces initially be an empty list.

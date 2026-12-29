@@ -135,10 +135,8 @@ pub(crate) fn act_on_notices(vm: &Vm) {
                     // https://w3c.github.io/web-locks/#request-a-lock, step 3.4.1.1.2:
                     // 2. Reject lock’s released promise with an "AbortError" DOMException.
                     with_temporary_execution_context_and_callbacks(lock.realm, || {
-                        lock.released_promise.reject_with_exception(
-                            vm,
-                            Exception::Dom("AbortError", Utf16String::from_utf8("Lock was stolen")),
-                        );
+                        lock.released_promise
+                            .reject_with_exception(vm, Exception::dom("AbortError", "Lock was stolen"));
                     });
                 }
             }

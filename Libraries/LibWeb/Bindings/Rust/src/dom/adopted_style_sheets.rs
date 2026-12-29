@@ -126,7 +126,7 @@ impl ObservableArrayType for AdoptedStyleSheets {
         //    DocumentOrShadowRoot's node document, throw a "NotAllowedError" DOMException.
         let not_allowed_error = |message: &str| {
             with_call_context(vm, array.realm(), |cx| {
-                Err(Exception::Dom("NotAllowedError", ak::Utf16String::from_utf8(message)).throw(cx))
+                Err(Exception::dom("NotAllowedError", message).throw(cx))
             })
         };
         if !style_sheet.native().flag(NativeStyleSheetFlag::Constructed) {

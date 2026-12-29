@@ -6,7 +6,6 @@
 
 use core::ffi::c_void;
 
-use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Root, Trace, Value, Vm};
 
 use crate::bindings::Exception;
@@ -119,11 +118,7 @@ impl CppFetchController {
         // NB: The fallback error stays rooted while the error is serialized, which can allocate.
         let fallback_error = Root::new(
             vm,
-            exception_value(
-                vm,
-                realm,
-                Exception::Dom("AbortError", Utf16String::from_ascii(b"Fetch was aborted")),
-            ),
+            exception_value(vm, realm, Exception::dom("AbortError", "Fetch was aborted")),
         );
 
         // 3. Set error to fallbackError if it is not given.

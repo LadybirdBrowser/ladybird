@@ -33,16 +33,14 @@ inherits!(CSSGroupingRule, CSSRule, rule);
 pub(crate) fn insertion_error(result: RuleInsertionResult) -> WebIdlResult<()> {
     match result {
         RuleInsertionResult::Success => Ok(()),
-        RuleInsertionResult::IndexSizeError => Err(Exception::index_size_error(Utf16String::from_utf8(
-            "CSS rule index out of bounds.",
-        ))),
-        RuleInsertionResult::HierarchyRequestError => Err(Exception::Dom(
+        RuleInsertionResult::IndexSizeError => Err(Exception::dom("IndexSizeError", "CSS rule index out of bounds.")),
+        RuleInsertionResult::HierarchyRequestError => Err(Exception::dom(
             "HierarchyRequestError",
-            Utf16String::from_utf8("Cannot insert rule at specified index."),
+            "Cannot insert rule at specified index.",
         )),
-        RuleInsertionResult::InvalidStateError => Err(Exception::Dom(
+        RuleInsertionResult::InvalidStateError => Err(Exception::dom(
             "InvalidStateError",
-            Utf16String::from_utf8("Cannot insert @namespace rule into a stylesheet with non-namespace/import rules"),
+            "Cannot insert @namespace rule into a stylesheet with non-namespace/import rules",
         )),
     }
 }
@@ -51,12 +49,10 @@ pub(crate) fn insertion_error(result: RuleInsertionResult) -> WebIdlResult<()> {
 pub(crate) fn validate_rule_removal(result: RuleRemovalResult) -> WebIdlResult<()> {
     match result {
         RuleRemovalResult::Success => Ok(()),
-        RuleRemovalResult::IndexSizeError => Err(Exception::index_size_error(Utf16String::from_utf8(
-            "CSS rule index out of bounds.",
-        ))),
-        RuleRemovalResult::InvalidStateError => Err(Exception::Dom(
+        RuleRemovalResult::IndexSizeError => Err(Exception::dom("IndexSizeError", "CSS rule index out of bounds.")),
+        RuleRemovalResult::InvalidStateError => Err(Exception::dom(
             "InvalidStateError",
-            Utf16String::from_utf8("Cannot remove @namespace rule from a stylesheet with non-namespace/import rules."),
+            "Cannot remove @namespace rule from a stylesheet with non-namespace/import rules.",
         )),
     }
 }
@@ -109,9 +105,7 @@ impl CSSGroupingRule {
 
         // 2. If index is greater than length, then throw an IndexSizeError exception.
         if index as usize > length {
-            return Err(Exception::index_size_error(Utf16String::from_utf8(
-                "CSS rule index out of bounds.",
-            )));
+            return Err(Exception::dom("IndexSizeError", "CSS rule index out of bounds."));
         }
 
         // 3. Set new rule to the results of performing parse a CSS rule on argument rule.
@@ -125,7 +119,7 @@ impl CSSGroupingRule {
         let sheet_rules = self.rule.rules_of_parent_sheet();
         // 5. If new rule is a syntax error, throw a SyntaxError exception.
         let new_rule = cssom::parse_a_nested_rule_to_insert(&rule, &ancestors, sheet_rules.as_deref())
-            .map_err(|message| Exception::syntax_error(Utf16String::from_utf8(message)))?;
+            .map_err(|message| Exception::dom("SyntaxError", message))?;
 
         insertion_error(
             rules

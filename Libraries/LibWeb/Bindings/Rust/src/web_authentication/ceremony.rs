@@ -161,7 +161,7 @@ fn exception_from_authenticator_error(error: u8) -> Exception {
         4 => ("ConstraintError", "No authenticator meets the requirements"),
         _ => unreachable!("LibWeb passes an AuthenticatorError"),
     };
-    Exception::Dom(name, Utf16String::from_utf8(message))
+    Exception::dom(name, message)
 }
 
 fn authenticator_attachment_string(attachment: u8) -> Utf16String {
@@ -204,9 +204,9 @@ fn credential_ids_of(descriptors: &[PublicKeyCredentialDescriptor]) -> Vec<Vec<u
 fn determine_rp_id(caller_origin: &Origin, requested_rp_id: Option<&Utf16String>) -> WebIdlResult<String> {
     // Let callerOrigin be origin. If callerOrigin is an opaque origin, throw a "NotAllowedError" DOMException.
     let Origin::Tuple { host, domain, .. } = caller_origin else {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "NotAllowedError",
-            Utf16String::from_utf8("An opaque origin cannot use public key credentials"),
+            "An opaque origin cannot use public key credentials",
         ));
     };
 
@@ -216,9 +216,9 @@ fn determine_rp_id(caller_origin: &Origin, requested_rp_id: Option<&Utf16String>
     //       ipv4 address, ipv6 address, opaque host, or empty host. Only the domain format of host is allowed here.
     let effective_domain: &Host = domain.as_ref().unwrap_or(host);
     if effective_domain.kind != HostKind::Domain || effective_domain.serialization.is_empty() {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "SecurityError",
-            Utf16String::from_utf8("The effective domain of the origin is not a valid domain"),
+            "The effective domain of the origin is not a valid domain",
         ));
     }
 
@@ -230,9 +230,9 @@ fn determine_rp_id(caller_origin: &Origin, requested_rp_id: Option<&Utf16String>
         // FIXME: Support related origin requests, https://w3c.github.io/webauthn/#sctn-related-origins
         Some(rp_id) => {
             if !is_a_registrable_domain_suffix_of_or_is_equal_to(rp_id, effective_domain) {
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "SecurityError",
-                    Utf16String::from_utf8("The Relying Party ID is not a registrable domain suffix of the origin"),
+                    "The Relying Party ID is not a registrable domain suffix of the origin",
                 ));
             }
             Ok(String::from_utf16_lossy(&rp_id.to_utf16()))
@@ -495,9 +495,9 @@ pub(crate) fn create(
         // 1. If options.mediation is present with the value conditional:
         //    1. Throw a "NotAllowedError" DOMException
         if matches!(mediation, CredentialMediationRequirement::Conditional) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotAllowedError",
-                Utf16String::from_utf8("A cross-origin frame cannot create a credential with conditional mediation"),
+                "A cross-origin frame cannot create a credential with conditional mediation",
             ));
         }
 
@@ -505,9 +505,9 @@ pub(crate) fn create(
         //    transient activation:
         //    1. Throw a "NotAllowedError" DOMException.
         if !caller.window.has_transient_activation() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotAllowedError",
-                Utf16String::from_utf8("A cross-origin frame needs a user activation to create a credential"),
+                "A cross-origin frame needs a user activation to create a credential",
             ));
         }
 
@@ -525,9 +525,9 @@ pub(crate) fn create(
     //     the case. The check is here, before anything goes to the browser process.
     // FIXME: Support conditional mediation for registration ceremonies.
     if matches!(mediation, CredentialMediationRequirement::Conditional) {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "NotAllowedError",
-            Utf16String::from_utf8("Conditional mediation is not supported for the creation of a credential"),
+            "Conditional mediation is not supported for the creation of a credential",
         ));
     }
 
@@ -542,9 +542,9 @@ pub(crate) fn create(
     // NB: All BufferSource objects used in this algorithm MUST be snapshotted when the algorithm begins.
     let user_id = copy_of(&pk_options.user.id);
     if user_id.is_empty() || user_id.len() > 64 {
-        return Err(Exception::TypeError(Utf16String::from_utf8(
+        return Err(Exception::type_error(
             "The length of user.id must be between 1 and 64 bytes",
-        )));
+        ));
     }
     let challenge = copy_of(&pk_options.challenge);
     let exclude_credential_ids = credential_ids_of(&pk_options.exclude_credentials.values());
@@ -585,9 +585,9 @@ pub(crate) fn create(
 
         // If credTypesAndPubKeyAlgs is empty, throw a "NotSupportedError" DOMException.
         if public_key_algorithms.is_empty() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_utf8("None of pubKeyCredParams has a supported credential type"),
+                "None of pubKeyCredParams has a supported credential type",
             ));
         }
     }
@@ -610,9 +610,9 @@ pub(crate) fn create(
         .as_ref()
         .is_some_and(|extensions| extensions.appid.is_some())
     {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "NotSupportedError",
-            Utf16String::from_utf8("The appid extension is only valid when getting a credential"),
+            "The appid extension is only valid when getting a credential",
         ));
     }
 
@@ -735,9 +735,9 @@ pub(crate) fn discover_from_external_source(
     // NB: A list that names only credentials of types that this client does not know is not an empty list: No
     //     credential can satisfy it, and it must not become a request for any discoverable credential.
     if !allow_credentials.is_empty() && allow_credential_ids.is_empty() {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "NotAllowedError",
-            Utf16String::from_utf8("The allowCredentials list names no credential of a supported type"),
+            "The allowCredentials list names no credential of a supported type",
         ));
     }
 
@@ -760,9 +760,9 @@ pub(crate) fn discover_from_external_source(
         .as_ref()
         .is_some_and(|extensions| extensions.cred_props == Some(true))
     {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "NotSupportedError",
-            Utf16String::from_utf8("The credProps extension is only valid when creating a credential"),
+            "The credProps extension is only valid when creating a credential",
         ));
     }
 

@@ -23,7 +23,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, HookException};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::{DomEventTarget, WindowOrRemoteWindow};
-use crate::bindings::dom_node::{dom_exception, hook_exception};
+use crate::bindings::dom_node::hook_exception;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
@@ -275,10 +275,13 @@ impl Location {
 
         // 5. If possibleFailure is failure, then throw a "SyntaxError" DOMException.
         if !succeeded {
-            return Err(Exception::syntax_error(utf16_formatted(
-                "Failed to set protocol. '{}' is an invalid protocol",
-                &[value.as_utf16_string()],
-            )));
+            return Err(Exception::Dom(
+                "SyntaxError",
+                utf16_formatted(
+                    "Failed to set protocol. '{}' is an invalid protocol",
+                    &[value.as_utf16_string()],
+                ),
+            ));
         }
 
         // 6. If copyURL's scheme is not an HTTP(S) scheme, then terminate these steps.
@@ -652,14 +655,17 @@ fn throw_if_not_same_origin_domain_with_entry_settings_object(vm: &Vm, document:
     {
         return Ok(());
     }
-    Err(dom_exception(
+    Err(Exception::dom(
         "SecurityError",
         "Location's relevant document is not same origin-domain with the entry settings object's origin",
     ))
 }
 
 fn invalid_url_error(url: &UsvString) -> Exception {
-    Exception::syntax_error(utf16_formatted("Invalid URL '{}'", &[url.as_utf16_string()]))
+    Exception::Dom(
+        "SyntaxError",
+        utf16_formatted("Invalid URL '{}'", &[url.as_utf16_string()]),
+    )
 }
 
 #[unsafe(no_mangle)]

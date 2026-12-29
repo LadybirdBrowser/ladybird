@@ -21,8 +21,8 @@ use super::rtc_peer_connection::RTCPeerConnection;
 use super::rtc_rtp_capabilities::{capabilities_for_receiving, capabilities_for_sending, codec_dictionary_match};
 use super::rtc_rtp_receiver::RTCRtpReceiver;
 use super::rtc_rtp_sender::{RTCRtpCodec, RTCRtpEncodingParameters, RTCRtpSender};
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::dom_exception;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::media_capture::media_stream::MediaStream;
@@ -274,7 +274,7 @@ impl RTCRtpTransceiver {
 
         // 3. If connection.[[IsClosed]] is true, throw an InvalidStateError.
         if connection.is_closed() {
-            return Err(dom_exception("InvalidStateError", "RTCPeerConnection is closed"));
+            return Err(Exception::dom("InvalidStateError", "RTCPeerConnection is closed"));
         }
 
         // 4. If transceiver.[[Stopping]] is true, abort these steps.
@@ -335,7 +335,7 @@ impl RTCRtpTransceiver {
                 .iter()
                 .find(|capability| codec_dictionary_match(codec, capability))
             else {
-                return Err(dom_exception(
+                return Err(Exception::dom(
                     "InvalidModificationError",
                     "Codec is not one that can be sent or received",
                 ));
@@ -353,7 +353,7 @@ impl RTCRtpTransceiver {
                 .any(|subtype| mime_type.ends_with(subtype))
         };
         if !unique_codecs.iter().any(carries_media) {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidModificationError",
                 "Codec preferences leave nothing to send or receive media with",
             ));

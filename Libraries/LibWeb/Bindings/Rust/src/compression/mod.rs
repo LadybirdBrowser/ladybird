@@ -9,7 +9,6 @@
 pub(crate) mod compression_stream;
 pub(crate) mod decompression_stream;
 
-use ak::Utf16String;
 use libjs_rust::api::Value;
 
 use crate::bindings::conversions::{BufferSource, BufferSourceRules, BufferSourceTypes, buffer_source_if};
@@ -33,5 +32,5 @@ fn buffer_source_of_chunk(cx: &BrandedCallContext<'_>, chunk: Value) -> WebIdlRe
     } else {
         None
     };
-    buffer_source.ok_or_else(|| Exception::TypeError(Utf16String::from_ascii(b"Chunk is not a BufferSource type")))
+    buffer_source.ok_or_else(|| Exception::type_error("Chunk is not a BufferSource type"))
 }

@@ -143,10 +143,6 @@ pub(crate) fn clipboard_item_data_blob(value: Value) -> Option<AnyBlob> {
     implementation_if::<File>(value.as_object()).map(AnyBlob::File)
 }
 
-fn not_allowed_error(message: &str) -> Exception {
-    Exception::Dom("NotAllowedError", Utf16String::from_utf8(message))
-}
-
 // https://w3c.github.io/clipboard-apis/#os-specific-well-known-format
 pub(crate) fn os_specific_well_known_format(mime_type: &MimeType) -> String {
     // 1. Let wellKnownFormat be an empty string.
@@ -358,7 +354,7 @@ fn queue_a_permission_denial(vm: &Vm, realm: Gc<Realm>, promise: StoredPromise, 
         (promise, message),
         |vm, (promise, message)| {
             with_temporary_execution_context(promise.realm(), || {
-                promise.reject_with_exception(vm, not_allowed_error(message));
+                promise.reject_with_exception(vm, Exception::dom("NotAllowedError", message));
             });
         },
     );
@@ -899,10 +895,7 @@ fn read_text_steps_with_data(vm: &Vm, request: Gc<EmbedderCell<ReadTextRequest>>
                 // 2. Reject p with "NotFoundError" DOMException in realm.
                 promise.reject_with_exception(
                     vm,
-                    Exception::Dom(
-                        "NotFoundError",
-                        Utf16String::from_utf8("Did not find a text item in the system clipboard"),
-                    ),
+                    Exception::dom("NotFoundError", "Did not find a text item in the system clipboard"),
                 );
             });
         },
@@ -983,12 +976,12 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
                         let reason = reason.raw().to_utf16_string_without_side_effects();
                         item_list.promise.reject_with_exception(
                             vm,
-                            Exception::Dom(
+                            Exception::dom(
                                 "NotAllowedError",
-                                Utf16String::from_utf8(&format!(
+                                &format!(
                                     "Writing to the clipboard failed: {}",
                                     String::from_utf16_lossy(&reason.to_utf16())
-                                )),
+                                ),
                             ),
                         );
                     });
@@ -1028,12 +1021,12 @@ fn write_task(vm: &Vm, data: Gc<EmbedderCell<WriteData>>) {
             if !ClipboardItem::supports_type(r#type) {
                 promise.reject_with_exception(
                     vm,
-                    Exception::Dom(
+                    Exception::dom(
                         "NotAllowedError",
-                        Utf16String::from_utf8(&format!(
+                        &format!(
                             "Clipboard item type {} is not allowed",
                             String::from_utf16_lossy(&r#type.to_utf16())
-                        )),
+                        ),
                     ),
                 );
                 return;

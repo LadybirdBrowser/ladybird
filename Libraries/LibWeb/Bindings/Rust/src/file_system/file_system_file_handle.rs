@@ -279,10 +279,7 @@ impl FileSystemFileHandle {
                 //    abort these steps.
                 let (entry, mode) = lock_result.map_err(|error| match error {
                     Some(error) => exception_for(cx, error),
-                    None => Exception::Dom(
-                        "InvalidStateError",
-                        Utf16String::from_utf8("The file is not in a bucket file system"),
-                    ),
+                    None => Exception::dom("InvalidStateError", "The file is not in a bucket file system"),
                 })?;
 
                 // 2. Let handle be the result of creating a new FileSystemSyncAccessHandle for entry in realm.

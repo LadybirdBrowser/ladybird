@@ -102,9 +102,7 @@ pub(crate) extern "C" fn perform_host_effect(effect: &HostEffect) {
 
 fn exception_of(exception: AnimationException) -> Exception {
     match exception {
-        AnimationException::InvalidState(message) => {
-            Exception::Dom("InvalidStateError", Utf16String::from_utf8(message))
-        }
+        AnimationException::InvalidState(message) => Exception::dom("InvalidStateError", message),
         AnimationException::TypeError(message) => Exception::type_error(message),
     }
 }
@@ -771,10 +769,7 @@ impl Animation {
             let Some(promise) = promise.take() else {
                 return;
             };
-            promise.reject_with_exception(
-                vm,
-                Exception::Dom("AbortError", Utf16String::from_ascii(b"Animation was cancelled")),
-            );
+            promise.reject_with_exception(vm, Exception::dom("AbortError", "Animation was cancelled"));
             promise.mark_as_handled(vm);
         };
         let resolve = |promise: &RecordedCell<Option<StoredPromise>>| {
@@ -902,13 +897,13 @@ impl Animation {
         // SAFETY: The animation is live for the call, and the host commits its styles without retaining it.
         match unsafe { web_animation_commit_styles(self.record.as_host_ptr()) } {
             CommitStylesResult::Committed => Ok(()),
-            CommitStylesResult::TargetCannotHaveInlineStyle => Err(Exception::Dom(
+            CommitStylesResult::TargetCannotHaveInlineStyle => Err(Exception::dom(
                 "NoModificationAllowedError",
-                Utf16String::from_ascii(b"The animation target cannot have an inline style"),
+                "The animation target cannot have an inline style",
             )),
-            CommitStylesResult::TargetIsNotBeingRendered => Err(Exception::Dom(
+            CommitStylesResult::TargetIsNotBeingRendered => Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"The animation target is not being rendered"),
+                "The animation target is not being rendered",
             )),
         }
     }

@@ -15,8 +15,9 @@ use libweb_rust::dom::svg_graphics_element::{
     BoundingBox, svg_graphics_element_get_b_box, svg_graphics_element_get_ctm, svg_graphics_element_get_screen_ctm,
 };
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, allocate, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::geometry::dom_matrix::DOMMatrix;
@@ -100,7 +101,7 @@ pub(crate) fn get_b_box(
                 f64::from(rect.height),
             )
         })),
-        BoundingBox::NotComputable => Err(dom_exception(
+        BoundingBox::NotComputable => Err(Exception::dom(
             "InvalidStateError",
             "Element is not rendered and geometry is not computable",
         )),

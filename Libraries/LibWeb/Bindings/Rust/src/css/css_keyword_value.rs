@@ -124,11 +124,11 @@ impl CSSKeywordValue {
         let value = self.value.borrow();
         typed_om::keyword_style_value_for_property(property_id, property_name, &value, perform_type_check).ok_or_else(
             || {
-                Exception::TypeError(Utf16String::from_utf8(&format!(
+                Exception::type_error(&format!(
                     "Property '{}' does not accept the keyword '{}'",
                     typed_om::to_rust_string(property_name),
                     typed_om::to_rust_string(&value)
-                )))
+                ))
             },
         )
     }

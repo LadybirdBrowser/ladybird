@@ -19,11 +19,11 @@ use libjs_rust::api::{EmbedderCell, Gc, GcWeak, Object, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventListenerRef, EventTargetCell};
 use libweb_rust::dom::event::EventCell;
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::{CallbackInterface, CallbackInterfaceObject, CallbackTypeData};
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::dom_event_target::DomEventTarget;
-use crate::bindings::dom_node::dom_exception;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEventTarget, WeakCppEventTarget};
 use crate::bindings::interface::{ConstructedCppCell, Ref};
@@ -332,13 +332,13 @@ pub(crate) fn dispatch_event(
     // 1. If event's dispatch flag is set, or if its initialized flag is not set, then throw an "InvalidStateError"
     //    DOMException.
     if event.core().dispatch() {
-        return Err(dom_exception(
+        return Err(Exception::dom(
             "InvalidStateError",
             "The event is already being dispatched.",
         ));
     }
     if !event.core().initialized() {
-        return Err(dom_exception(
+        return Err(Exception::dom(
             "InvalidStateError",
             "Cannot dispatch an uninitialized event.",
         ));

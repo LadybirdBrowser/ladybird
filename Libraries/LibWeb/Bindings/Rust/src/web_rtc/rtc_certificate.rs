@@ -6,7 +6,6 @@
 
 //! RTCCertificate, https://w3c.github.io/webrtc-pc/#rtccertificate-interface
 
-use ak::Utf16String;
 use libjs_rust::api::Trace;
 
 use crate::bindings::interface::Wrappable;
@@ -36,10 +35,7 @@ impl Serializable for RTCCertificate {
         //           value.[[KeyingMaterialHandle]] (not the private keying material itself).
 
         // AD-HOC: Throw as for a platform object that is not serializable.
-        Err(Exception::Dom(
-            "DataCloneError",
-            Utf16String::from_ascii(b"Cannot serialize platform objects"),
-        ))
+        Err(Exception::dom("DataCloneError", "Cannot serialize platform objects"))
     }
 
     // https://w3c.github.io/webrtc-pc/#rtccertificate-interface

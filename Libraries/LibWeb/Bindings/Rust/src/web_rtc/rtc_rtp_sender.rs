@@ -19,7 +19,6 @@ use super::agent;
 use super::rtc_peer_connection::RTCPeerConnection;
 use super::rtc_rtp_capabilities::capabilities_for_sending;
 use super::rtc_rtp_script_transform::{RTCRtpScriptTransform, RTCRtpSenderTransform};
-use crate::bindings::dom_node::dom_exception;
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context,
 };
@@ -396,11 +395,11 @@ impl RTCRtpSender {
         };
 
         if this.connection.is_closed() {
-            return reject(dom_exception("InvalidStateError", "RTCPeerConnection is closed"));
+            return reject(Exception::dom("InvalidStateError", "RTCPeerConnection is closed"));
         }
         if let Some(transceiver) = this.connection.transceiver_of_sender(*this) {
             if transceiver.is_stopping() || transceiver.is_stopped() {
-                return reject(dom_exception("InvalidStateError", "Transceiver is stopped"));
+                return reject(Exception::dom("InvalidStateError", "Transceiver is stopped"));
             }
             let kind = transceiver.receiver_value().track_value().kind_value();
             if with_track.is_some_and(|track| track.kind_value() != kind) {

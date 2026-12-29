@@ -30,8 +30,7 @@ use crate::animations::animation::AnyAnimation;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::{
-    DomNode, check_validity, dom_exception, hook_exception, kept_object, validate_and_extract_exception,
-    validity_exception,
+    DomNode, check_validity, hook_exception, kept_object, validate_and_extract_exception, validity_exception,
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, allocate, cell_from_abi};
@@ -330,7 +329,7 @@ pub(crate) fn remove_attribute_ns(
 #[cold]
 #[inline(never)]
 fn invalid_attribute_name() -> crate::bindings::Exception {
-    dom_exception(
+    Exception::dom(
         "InvalidCharacterError",
         "Attribute name must not be empty or contain invalid characters",
     )
@@ -589,7 +588,7 @@ pub(crate) fn set_attribute_node(
     let mut exception = HookException::new();
     match dom_bindings::set_attribute_node(cx, this.cell(), attr.cell(), &mut exception) {
         Ok(old_attr) => Ok(old_attr.map(node_of)),
-        Err(SetAnAttributeResult::InUseAttribute) => Err(dom_exception(
+        Err(SetAnAttributeResult::InUseAttribute) => Err(Exception::dom(
             "InUseAttributeError",
             "Attribute must not already be in use",
         )),
@@ -614,7 +613,7 @@ pub(crate) fn remove_attribute_node(
     attr: DomNode,
 ) -> WebIdlResult<DomNode> {
     if !dom_bindings::remove_attribute_node(cx, this.cell(), attr.cell()) {
-        return Err(dom_exception("NotFoundError", "Attribute not found"));
+        return Err(Exception::dom("NotFoundError", "Attribute not found"));
     }
     Ok(attr)
 }
@@ -837,7 +836,7 @@ pub(crate) fn attach_shadow(
     // SAFETY: The registry is null or live.
     match unsafe { dom_bindings::attach_shadow(cx, this.cell(), &init) } {
         Ok(shadow_root) => Ok(node_of(shadow_root)),
-        Err(error) => Err(dom_exception("NotSupportedError", error.message())),
+        Err(error) => Err(Exception::dom("NotSupportedError", error.message())),
     }
 }
 
@@ -1392,7 +1391,7 @@ fn set_outer_html_to_compliant_input(
 
     // 4. If parent is a Document, throw a "NoModificationAllowedError" DOMException.
     if node_is_a(&parent, cx, NodeClassId::Document) {
-        return Err(dom_exception(
+        return Err(Exception::dom(
             "NoModificationAllowedError",
             "Cannot set outer HTML on document",
         ));
@@ -1462,7 +1461,7 @@ pub(crate) fn insert_adjacent_html(
     } else {
         // -> Otherwise
         //    Throw a "SyntaxError" DOMException.
-        return Err(dom_exception(
+        return Err(Exception::dom(
             "SyntaxError",
             "insertAdjacentHTML: invalid position argument",
         ));
@@ -1478,7 +1477,7 @@ pub(crate) fn insert_adjacent_html(
             match context {
                 Some(context) if !node_is_a(&context, cx, NodeClassId::Document) => context,
                 _ => {
-                    return Err(dom_exception(
+                    return Err(Exception::dom(
                         "NoModificationAllowedError",
                         "insertAdjacentHTML: context is null or a Document",
                     ));

@@ -12,7 +12,6 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::{RecordedCell, Trace};
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::convolver_kernel::{AudioBufferContents, ConvolverDelayLine, ConvolverKernel};
@@ -125,15 +124,15 @@ impl ConvolverNode {
         if let Some(buffer) = buffer {
             let number_of_channels = buffer.number_of_channels(cx)?;
             if number_of_channels != 1 && number_of_channels != 2 && number_of_channels != 4 {
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "NotSupportedError",
-                    Utf16String::from_ascii(b"ConvolverNode buffer must have 1, 2 or 4 channels"),
+                    "ConvolverNode buffer must have 1, 2 or 4 channels",
                 ));
             }
             if buffer.sample_rate(cx)? != self.node.context_value().sample_rate_value() {
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "NotSupportedError",
-                    Utf16String::from_ascii(b"ConvolverNode buffer must have the same sample rate as its context"),
+                    "ConvolverNode buffer must have the same sample rate as its context",
                 ));
             }
         }
@@ -195,9 +194,9 @@ impl ConvolverNode {
         // The channel count cannot be greater than two, and a NotSupportedError exception MUST be thrown for any attempt
         // to change it to a value greater than two.
         if channel_count > 2 {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"ConvolverNode does not support channel count greater than 2"),
+                "ConvolverNode does not support channel count greater than 2",
             ));
         }
 
@@ -213,9 +212,9 @@ impl ConvolverNode {
         // The channel count mode cannot be set to "max", and a NotSupportedError exception MUST be thrown for any attempt
         // to set it to "max".
         if mode == ChannelCountMode::Max {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"ConvolverNode does not support 'max' as channelCountMode."),
+                "ConvolverNode does not support 'max' as channelCountMode.",
             ));
         }
 

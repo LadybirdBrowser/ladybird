@@ -672,11 +672,10 @@ impl CSSNumericValue {
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericvalue-parse
     pub(crate) fn parse(cx: &BrandedCallContext<'_>, css_text: UsvString) -> WebIdlResult<AnyCSSNumericValue> {
         // The parse(cssText) method, when called, must perform the following steps:
-        let value = parse_a_numeric_value(&css_text.into_utf16_string()).ok_or_else(|| {
-            Exception::syntax_error(Utf16String::from_utf8("Input is not a numeric component value."))
-        })?;
+        let value = parse_a_numeric_value(&css_text.into_utf16_string())
+            .ok_or_else(|| Exception::dom("SyntaxError", "Input is not a numeric component value."))?;
         typed_om::reify_a_numeric_value(cx.vm(), &value)
-            .ok_or_else(|| Exception::syntax_error(Utf16String::from_utf8("Unable to reify this math function.")))
+            .ok_or_else(|| Exception::dom("SyntaxError", "Unable to reify this math function."))
     }
 }
 
@@ -688,9 +687,7 @@ impl AnyCSSNumericValue {
 
         // 1. Let type be the result of creating a type from unit. If type is failure, throw a SyntaxError.
         if create_a_type_from_unit(unit).is_none() {
-            return Err(Exception::syntax_error(Utf16String::from_utf8(&format!(
-                "Unrecognized unit '{unit}'"
-            ))));
+            return Err(Exception::dom("SyntaxError", &format!("Unrecognized unit '{unit}'")));
         }
 
         // 2. Let sum be the result of creating a sum value from this. If sum is failure, throw a TypeError.

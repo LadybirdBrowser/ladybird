@@ -9,7 +9,6 @@
 
 use std::rc::Rc;
 
-use ak::Utf16String;
 use libjs_rust::api::{Trace, Value, Vm, is_host_instance_of};
 
 use crate::bindings::interface::{Interface, Ref, Wrappable, allocate, implementation_of};
@@ -130,7 +129,7 @@ impl IDBKeyRange {
 
         // 2. If key is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if key.is_invalid() {
-            return Err(data_error("Value is invalid"));
+            return Err(Exception::dom("DataError", "Value is invalid"));
         }
 
         // 3. Create and return a new key range containing only key.
@@ -148,7 +147,7 @@ impl IDBKeyRange {
 
         // 2. If lowerKey is invalid, throw a "DataError" DOMException.
         if key.is_invalid() {
-            return Err(data_error("Value is invalid"));
+            return Err(Exception::dom("DataError", "Value is invalid"));
         }
 
         // 3. Create and return a new key range with lower bound set to lowerKey, lower open flag set to open, upper bound set to null, and upper open flag set to true.
@@ -166,7 +165,7 @@ impl IDBKeyRange {
 
         // 2. If upperKey is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if key.is_invalid() {
-            return Err(data_error("Value is invalid"));
+            return Err(Exception::dom("DataError", "Value is invalid"));
         }
 
         // 3. Create and return a new key range with lower bound set to null, lower open flag set to true, upper bound set to upperKey, and upper open flag set to open.
@@ -186,7 +185,7 @@ impl IDBKeyRange {
 
         // 2. If lowerKey is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if lower_key.is_invalid() {
-            return Err(data_error("Value is invalid"));
+            return Err(Exception::dom("DataError", "Value is invalid"));
         }
 
         // 3. Let upperKey be the result of converting a value to a key with upper. Rethrow any exceptions.
@@ -194,12 +193,12 @@ impl IDBKeyRange {
 
         // 4. If upperKey is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if upper_key.is_invalid() {
-            return Err(data_error("Value is invalid"));
+            return Err(Exception::dom("DataError", "Value is invalid"));
         }
 
         // 5. If lowerKey is greater than upperKey, throw a "DataError" DOMException.
         if Key::less_than(&upper_key, &lower_key) {
-            return Err(data_error("Lower key is greater than upper key"));
+            return Err(Exception::dom("DataError", "Lower key is greater than upper key"));
         }
 
         // 6. Create and return a new key range with lower bound set to lowerKey, lower open flag set to lowerOpen, upper bound set to upperKey and upper open flag set to upperOpen.
@@ -219,16 +218,12 @@ impl IDBKeyRange {
 
         // 2. If k is "invalid value" or "invalid type", throw a "DataError" DOMException.
         if converted_key.is_invalid() {
-            return Err(data_error("Value is invalid"));
+            return Err(Exception::dom("DataError", "Value is invalid"));
         }
 
         // 3. Return true if k is in this range, and false otherwise.
         Ok(self.is_in_range(&converted_key))
     }
-}
-
-fn data_error(message: &str) -> Exception {
-    Exception::Dom("DataError", Utf16String::from_utf8(message))
 }
 
 pub(crate) fn key_range_from_value(value: Value) -> Option<Ref<IDBKeyRange>> {

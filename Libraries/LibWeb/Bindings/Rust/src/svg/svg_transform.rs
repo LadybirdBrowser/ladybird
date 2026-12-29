@@ -8,7 +8,6 @@
 
 use core::cell::Cell;
 
-use ak::Utf16String;
 use ak::math;
 use libgfx_rust::trigonometry;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
@@ -229,9 +228,9 @@ impl SVGTransform {
 
     fn ensure_not_read_only(&self) -> WebIdlResult<()> {
         if self.read_only.get() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NoModificationAllowedError",
-                Utf16String::from_ascii(b"Cannot modify a read-only SVGTransform"),
+                "Cannot modify a read-only SVGTransform",
             ));
         }
         Ok(())

@@ -130,7 +130,7 @@ pub(crate) fn run_a_classic_script(
             // 2. Throw a "NetworkError" DOMException.
             let realm = state.world_realm().unwrap_or_else(|| settings.realm());
             let exception = with_call_context(vm, realm, |cx| {
-                Exception::Dom("NetworkError", ak::Utf16String::from_utf8("Script error.")).throw(cx)
+                Exception::dom("NetworkError", "Script error.").throw(cx)
             });
             log_exception_if_enabled(vm, exception.value());
             return Err(exception);

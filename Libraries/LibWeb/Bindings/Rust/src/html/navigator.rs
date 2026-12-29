@@ -26,7 +26,6 @@ use libwebcommon_rust::fetch::cors::is_cors_safelisted_request_header;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::conversions::{FrozenArray, UsvString};
-use crate::bindings::dom_node::dom_exception;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
@@ -167,9 +166,9 @@ impl Navigator {
         if !associated_document.is_allowed_to_use_feature(PolicyControlledFeature::EncryptedMedia) {
             promise.reject_with_exception(
                 vm,
-                Exception::Dom(
+                Exception::dom(
                     "SecurityError",
-                    Utf16String::from_ascii(b"This document is not allowed to use the encrypted-media feature"),
+                    "This document is not allowed to use the encrypted-media feature",
                 ),
             );
             return Ok(());
@@ -177,19 +176,13 @@ impl Navigator {
 
         // 2. If keySystem is the empty string, return a promise rejected with a newly created TypeError.
         if key_system.is_empty() {
-            promise.reject_with_exception(
-                vm,
-                Exception::TypeError(Utf16String::from_ascii(b"keySystem must not be empty")),
-            );
+            promise.reject_with_exception(vm, Exception::type_error("keySystem must not be empty"));
             return Ok(());
         }
 
         // 3. If supportedConfigurations is empty, return a promise rejected with a newly created TypeError.
         if supported_configurations.is_empty() {
-            promise.reject_with_exception(
-                vm,
-                Exception::TypeError(Utf16String::from_ascii(b"supportedConfigurations must not be empty")),
-            );
+            promise.reject_with_exception(vm, Exception::type_error("supportedConfigurations must not be empty"));
             return Ok(());
         }
 
@@ -219,10 +212,7 @@ impl Navigator {
             with_temporary_execution_context_and_callbacks(realm, || {
                 // 1. If keySystem is not one of the Key Systems supported by the user agent, reject promise with a NotSupportedError. String comparison is case-sensitive.
                 if !is_supported_key_system(&key_system) {
-                    promise.reject_with_exception(
-                        vm,
-                        Exception::Dom("NotSupportedError", Utf16String::from_ascii(b"Unsupported key system")),
-                    );
+                    promise.reject_with_exception(vm, Exception::dom("NotSupportedError", "Unsupported key system"));
                     return;
                 }
 
@@ -261,9 +251,9 @@ impl Navigator {
                 // 4. Reject promise with a NotSupportedError.
                 promise.reject_with_exception(
                     vm,
-                    Exception::Dom(
+                    Exception::dom(
                         "NotSupportedError",
-                        Utf16String::from_ascii(b"No supported configurations found for the requested key system"),
+                        "No supported configurations found for the requested key system",
                     ),
                 );
             });
@@ -466,7 +456,7 @@ impl Navigator {
             //           2. Resolve this.[[BatteryPromise]] with this.[[BatteryManager]].
             promise.reject_with_exception(
                 cx.vm(),
-                dom_exception("NotAllowedError", "Battery Status API is not yet implemented"),
+                Exception::dom("NotAllowedError", "Battery Status API is not yet implemented"),
             );
 
             // 4. Return this.[[BatteryPromise]].
@@ -532,7 +522,7 @@ impl Navigator {
         let current_window =
             window_from_global_object(current_realm.global_object()).expect("the current global is a Window");
         navigator_get_gamepads(cx.vm(), &self.window, &current_window)
-            .map_err(|_| dom_exception("SecurityError", "Not allowed to use gamepads"))
+            .map_err(|_| Exception::dom("SecurityError", "Not allowed to use gamepads"))
     }
 
     /// https://w3c.github.io/beacon/#sendbeacon-method

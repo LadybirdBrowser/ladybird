@@ -8,7 +8,6 @@
 
 //! StorageManager, https://storage.spec.whatwg.org/#storagemanager
 
-use ak::Utf16String;
 use libjs_rust::api::{Gc, Object, PropertyKey, Realm, Trace, Value, Vm};
 
 use crate::bindings::conversions::ToJs;
@@ -225,9 +224,9 @@ impl StorageManager {
             return Ok(StoredPromise::create_rejected_with_exception(
                 vm,
                 realm,
-                Exception::Dom(
+                Exception::dom(
                     "SecurityError",
-                    Utf16String::from_utf8("The origin private file system is not available to an opaque origin"),
+                    "The origin private file system is not available to an opaque origin",
                 ),
             )
             .load(cx));

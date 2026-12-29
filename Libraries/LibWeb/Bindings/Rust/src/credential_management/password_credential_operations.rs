@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::Utf16String;
 use libjs_rust::api::Vm;
 use liburl_rust::origin::Origin;
 
@@ -150,14 +149,10 @@ pub(crate) fn create_password_credential_from_data(
     //            in the constructor.
     //    - data’s password member’s value
     if data.parent.id.as_utf16_string().is_empty() {
-        return Err(Exception::TypeError(Utf16String::from_ascii(
-            b"'id' must not be empty.",
-        )));
+        return Err(Exception::type_error("'id' must not be empty."));
     }
     if data.password.as_utf16_string().is_empty() {
-        return Err(Exception::TypeError(Utf16String::from_ascii(
-            b"'password' must not be empty.",
-        )));
+        return Err(Exception::type_error("'password' must not be empty."));
     }
 
     // 3. Set c’s properties as follows:

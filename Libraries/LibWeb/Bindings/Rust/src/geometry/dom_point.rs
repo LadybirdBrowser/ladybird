@@ -6,7 +6,6 @@
 
 //! https://drafts.fxtf.org/geometry/#dompoint
 
-use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace};
 use libweb_rust::dom::direct_getters::Field;
 
@@ -85,9 +84,9 @@ impl DOMPoint {
         if let Some(svg) = self.current_translate_of.borrow().as_ref()
             && !libweb_rust::svg_current_translate_is_writable(cx, svg.cell())
         {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NoModificationAllowedError",
-                Utf16String::from_ascii(b"The current translate of an svg element that is not outermost is read only"),
+                "The current translate of an svg element that is not outermost is read only",
             ));
         }
         Ok(())

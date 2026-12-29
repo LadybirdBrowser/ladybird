@@ -17,9 +17,10 @@ use libweb_rust::scope_sheets::replace_view_transition_sheet_rules;
 use libweb_rust::typed_om::serialize_an_identifier;
 
 use super::services::Size;
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::PromiseCallbackFunction;
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, with_temporary_execution_context, with_temporary_execution_context_and_callbacks,
 };
@@ -945,7 +946,7 @@ impl ViewTransition {
             match reason {
                 SkipReason::DOMException(name, message) => {
                     this.ready_promise
-                        .reject_with_exception(vm, dom_exception(name, message));
+                        .reject_with_exception(vm, Exception::dom(name, message));
                 }
                 SkipReason::RejectedWith(reason) => this.ready_promise.reject(vm, reason),
             }

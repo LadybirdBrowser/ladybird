@@ -481,11 +481,7 @@ pub(crate) unsafe fn deserialize_a_serialized_abort_reason(
     abort_reason: *const c_void,
 ) -> Value {
     // 1. Let fallbackError be an "AbortError" DOMException.
-    let fallback_error = exception_value(
-        vm,
-        realm,
-        Exception::Dom("AbortError", Utf16String::from_ascii(b"Fetch was aborted")),
-    );
+    let fallback_error = exception_value(vm, realm, Exception::dom("AbortError", "Fetch was aborted"));
 
     // NB: The fallback error stays rooted while the abort reason is deserialized, which can allocate.
     let fallback_error = Root::new(vm, fallback_error);

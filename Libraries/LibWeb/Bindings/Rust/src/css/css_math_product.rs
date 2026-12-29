@@ -8,7 +8,6 @@
 
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
 use libweb_rust::typed_om::{CalcNode, NumericType, SumValue, SumValueItem, UnitMap, product_of_two_unit_maps};
 
@@ -64,9 +63,7 @@ impl CSSMathProduct {
 
         // 2. If args is empty, throw a SyntaxError.
         if values.is_empty() {
-            return Err(Exception::syntax_error(Utf16String::from_utf8(
-                "Cannot create an empty CSSMathProduct",
-            )));
+            return Err(Exception::dom("SyntaxError", "Cannot create an empty CSSMathProduct"));
         }
 
         // 3. Let type be the result of multiplying the types of all the items of args. If type is failure, throw a TypeError.

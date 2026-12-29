@@ -243,10 +243,7 @@ fn data_clone_error(cx: &BrandedCallContext<'_>) -> Value {
     exception_value(
         cx.vm(),
         cx.realm(),
-        Exception::Dom(
-            "DataCloneError",
-            ak::Utf16String::from_ascii(b"Unable to transfer stream"),
-        ),
+        Exception::dom("DataCloneError", "Unable to transfer stream"),
     )
 }
 

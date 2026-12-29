@@ -72,22 +72,15 @@ impl FederatedCredential {
         // threw an exception, rethrow that exception.
         // 2. Return r.
         if data.parent.id.as_utf16_string().is_empty() {
-            return Err(Exception::TypeError(Utf16String::from_ascii(
-                b"'id' must not be empty.",
-            )));
+            return Err(Exception::type_error("'id' must not be empty."));
         }
         if data.provider.as_utf16_string().is_empty() {
-            return Err(Exception::TypeError(Utf16String::from_ascii(
-                b"'provider' must not be empty.",
-            )));
+            return Err(Exception::type_error("'provider' must not be empty."));
         }
 
         // AD-HOC: Aligning with how Chromium retrieves the origin by parsing the URL from data.provider.
         let Some(url) = basic_parse(data.provider.units(), BasicParseOptions::new()) else {
-            return Err(Exception::Dom(
-                "SyntaxError",
-                Utf16String::from_ascii(b"'provider' is not a valid url."),
-            ));
+            return Err(Exception::dom("SyntaxError", "'provider' is not a valid url."));
         };
 
         Ok(create_federated_credential(cx.vm(), data, url.origin()))

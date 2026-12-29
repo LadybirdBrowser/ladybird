@@ -97,12 +97,7 @@ impl CSSMatrixComponent {
         let matrix = *self.matrix.borrow();
         <DOMMatrix as Inherits<DOMMatrixReadOnly>>::parent(&matrix)
             .stringify()
-            .ok_or_else(|| {
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_ascii(b"Cannot stringify non-finite matrix values"),
-                )
-            })
+            .ok_or_else(|| Exception::dom("InvalidStateError", "Cannot stringify non-finite matrix values"))
     }
 
     pub(crate) fn to_matrix(&self, vm: &Vm) -> Ref<DOMMatrix> {

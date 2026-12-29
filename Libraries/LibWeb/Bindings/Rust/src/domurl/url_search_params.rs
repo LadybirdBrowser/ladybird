@@ -10,7 +10,7 @@ use core::cell::{self, RefCell};
 use core::ops::Deref;
 use std::borrow::Cow;
 
-use ak::{Utf16String, Utf16StringUnits};
+use ak::Utf16StringUnits;
 use libjs_rust::api::{Gc, Object, RecordedCell, Trace, Value};
 use liburl_rust::url::form_urlencoded;
 
@@ -88,9 +88,9 @@ impl URLSearchParams {
                 .into_iter()
                 .map(|inner_sequence| {
                     // 1. If innerSequence's size is not 2, then throw a TypeError.
-                    let [name, value]: [UsvString; 2] = inner_sequence.try_into().map_err(|_| {
-                        Exception::TypeError(Utf16String::from_utf8("Expected each pair to contain exactly 2 items"))
-                    })?;
+                    let [name, value]: [UsvString; 2] = inner_sequence
+                        .try_into()
+                        .map_err(|_| Exception::type_error("Expected each pair to contain exactly 2 items"))?;
 
                     // 2. Append (innerSequence[0], innerSequence[1]) to query's list.
                     Ok((name, value))

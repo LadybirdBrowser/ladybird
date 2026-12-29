@@ -17,9 +17,9 @@ use libjs_rust::api::{MarkedVec, Trace, Value};
 
 use super::rtcs_frame_receiver_transform::RTCSFrameReceiverTransform;
 use super::rtcs_frame_sender_transform::RTCSFrameSenderTransform;
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::dom_exception;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::html::structured_serialize::structured_serialize_with_transfer;
@@ -181,7 +181,7 @@ impl RTCRtpScriptTransform {
     pub(super) fn take_owner(&self) -> WebIdlResult<()> {
         // NB: A script transform belongs to the first sender or receiver it's set on, even once it's replaced there.
         if self.has_owner.replace(true) {
-            return Err(dom_exception("InvalidStateError", "The transform is already in use"));
+            return Err(Exception::dom("InvalidStateError", "The transform is already in use"));
         }
         Ok(())
     }

@@ -47,10 +47,10 @@ impl Property {
     /// 2. If property is not a valid CSS property, throw a TypeError.
     pub(crate) fn from_name(requested_name: Utf16String) -> WebIdlResult<Self> {
         let (name, id) = property_from_name(&requested_name).ok_or_else(|| {
-            Exception::TypeError(Utf16String::from_utf8(&format!(
+            Exception::type_error(&format!(
                 "'{}' is not a valid CSS property",
                 to_rust_string(&requested_name)
-            )))
+            ))
         })?;
         Ok(Self {
             id,

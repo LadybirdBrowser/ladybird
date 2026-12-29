@@ -10,7 +10,6 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::{
     EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, NativeFunction, OwnedExecutionContext, Realm, RecordedCell, Throw,
     Trace, Value, Vm, call,
@@ -289,11 +288,7 @@ impl AbortSignal {
         // 2. Set signal’s abort reason to reason if it is given; otherwise to a new "AbortError" DOMException.
         let reason = match reason {
             Some(reason) if !reason.is_undefined() => reason,
-            _ => exception_value(
-                vm,
-                realm,
-                Exception::Dom("AbortError", Utf16String::from_ascii(b"Aborted without reason")),
-            ),
+            _ => exception_value(vm, realm, Exception::dom("AbortError", "Aborted without reason")),
         };
         self.abort_reason.set(reason.into());
 
@@ -388,7 +383,7 @@ impl AbortSignal {
             _ => exception_value(
                 cx.vm(),
                 cx.realm(),
-                Exception::Dom("AbortError", Utf16String::from_ascii(b"Aborted without reason")),
+                Exception::dom("AbortError", "Aborted without reason"),
             )
             .into(),
         };
@@ -418,11 +413,7 @@ impl AbortSignal {
                 TaskSource::TimerTask,
                 (realm, signal),
                 |vm, (realm, signal)| {
-                    let reason = exception_value(
-                        vm,
-                        realm,
-                        Exception::Dom("TimeoutError", Utf16String::from_ascii(b"Signal timed out")),
-                    );
+                    let reason = exception_value(vm, realm, Exception::dom("TimeoutError", "Signal timed out"));
                     signal.signal_abort(vm, Some(reason), realm);
                 },
             );

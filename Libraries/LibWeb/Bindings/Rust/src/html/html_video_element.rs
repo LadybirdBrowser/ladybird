@@ -18,9 +18,10 @@ use libjs_rust::api::{Gc, MarkedVec, PropertyKey, Realm, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, HAVE_NOTHING, VideoFrameCallbackMetadata};
 use libweb_rust::dom::node::NodeCell;
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, cell_from_abi, create_dictionary_object, realm_of_node_document};
 use crate::bindings::promise::promise_from_abi;
@@ -104,7 +105,7 @@ pub unsafe extern "C" fn web_rust_html_video_element_request_picture_in_picture(
 
 /// https://w3c.github.io/picture-in-picture/#request-picture-in-picture
 fn run_request_picture_in_picture_steps(vm: &Vm, this: &DomNode, promise: StoredPromise) {
-    let reject = |name, message| promise.reject_with_exception(vm, dom_exception(name, message));
+    let reject = |name, message| promise.reject_with_exception(vm, Exception::dom(name, message));
 
     // 1. If Picture-in-Picture support is false, return a promise rejected with NotSupportedError DOMException.
     // SAFETY: The node is a live video element.

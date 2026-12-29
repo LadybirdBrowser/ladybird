@@ -9,7 +9,6 @@
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
-use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, Realm, Trace};
 
@@ -116,10 +115,7 @@ impl ImageBitmapRenderingContext {
         // 3. If the value of bitmap's [[Detached]] internal slot is set to true, then throw an "InvalidStateError"
         //    DOMException.
         if bitmap.is_detached() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_utf8("The ImageBitmap is detached"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "The ImageBitmap is detached"));
         }
 
         // 4. Run the steps to set an ImageBitmapRenderingContext's output bitmap, with the context argument equal to

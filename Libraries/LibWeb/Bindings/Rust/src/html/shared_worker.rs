@@ -16,9 +16,9 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, Realm, Trace};
 use liburl_rust::RustUrl;
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::dom_exception;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
@@ -109,7 +109,7 @@ impl SharedWorker {
         //    outsideSettings.
         // 5. If urlRecord is failure, then throw a "SyntaxError" DOMException.
         let Some(url_record) = outside_settings.encoding_parse_url(&compliant_script_url) else {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "SyntaxError",
                 "SharedWorker constructed with invalid URL",
             ));

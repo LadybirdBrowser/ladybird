@@ -11,7 +11,6 @@ use std::cell::RefCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use ak::Utf16String;
 use ak::math;
 use libjs_rust::api::{
     ArrayBufferOrder, TypedArrayBase, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
@@ -430,9 +429,9 @@ impl AnalyserNode {
     #[allow(clippy::manual_range_contains, reason = "preserve the C++ validation")]
     pub(crate) fn set_fft_size(&self, _: &BrandedCallContext<'_>, fft_size: u32) -> WebIdlResult<()> {
         if fft_size < 32 || fft_size > MAX_FFT_SIZE || !fft_size.is_power_of_two() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_ascii(b"Analyser node fftSize not a power of 2 between 32 and 32768"),
+                "Analyser node fftSize not a power of 2 between 32 and 32768",
             ));
         }
         self.set_fft_size_without_validation(fft_size);
@@ -441,9 +440,9 @@ impl AnalyserNode {
 
     pub(crate) fn set_max_decibels(&self, _: &BrandedCallContext<'_>, max_decibels: f64) -> WebIdlResult<()> {
         if self.min_decibels.get() >= max_decibels {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_ascii(b"Analyser node minDecibels greater than maxDecibels"),
+                "Analyser node minDecibels greater than maxDecibels",
             ));
         }
         self.max_decibels.set(max_decibels);
@@ -452,9 +451,9 @@ impl AnalyserNode {
 
     pub(crate) fn set_min_decibels(&self, _: &BrandedCallContext<'_>, min_decibels: f64) -> WebIdlResult<()> {
         if min_decibels >= self.max_decibels.get() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_ascii(b"Analyser node minDecibels greater than maxDecibels"),
+                "Analyser node minDecibels greater than maxDecibels",
             ));
         }
         self.min_decibels.set(min_decibels);
@@ -467,9 +466,9 @@ impl AnalyserNode {
         smoothing_time_constant: f64,
     ) -> WebIdlResult<()> {
         if smoothing_time_constant > 1. || smoothing_time_constant < 0. {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_ascii(b"Analyser node smoothingTimeConstant not between 0.0 and 1.0"),
+                "Analyser node smoothingTimeConstant not between 0.0 and 1.0",
             ));
         }
         self.smoothing_time_constant.set(smoothing_time_constant);
@@ -478,21 +477,21 @@ impl AnalyserNode {
 
     pub(crate) fn validate_options(options: &AnalyserOptions) -> WebIdlResult<()> {
         if options.min_decibels >= options.max_decibels {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_ascii(b"Analyser node minDecibels greater than maxDecibels"),
+                "Analyser node minDecibels greater than maxDecibels",
             ));
         }
         if options.smoothing_time_constant > 1. || options.smoothing_time_constant < 0. {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_ascii(b"Analyser node smoothingTimeConstant not between 0.0 and 1.0"),
+                "Analyser node smoothingTimeConstant not between 0.0 and 1.0",
             ));
         }
         if options.fft_size < 32 || options.fft_size > MAX_FFT_SIZE || !options.fft_size.is_power_of_two() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "IndexSizeError",
-                Utf16String::from_ascii(b"Analyser node fftSize not a power of 2 between 32 and 32768"),
+                "Analyser node fftSize not a power of 2 between 32 and 32768",
             ));
         }
         Ok(())

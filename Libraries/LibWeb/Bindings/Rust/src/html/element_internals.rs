@@ -21,7 +21,7 @@ use super::html_label_element::labels_of;
 use super::validity_state::ValidityState;
 use crate::bindings::attr_associated_elements::CachedAttrAssociatedElementsObjects;
 use crate::bindings::conversions::{CppInterface, UsvString};
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate, interface_object_ref};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -92,7 +92,7 @@ fn form_value(cx: &BrandedCallContext<'_>, value: Option<FileOrUSVStringOrFormDa
 /// The exception that the members of ElementInternals throw where the target element is not a form-associated custom
 /// element.
 fn not_a_form_associated_custom_element() -> Exception {
-    dom_exception("NotSupportedError", "Element is not a form-associated custom element")
+    Exception::dom("NotSupportedError", "Element is not a form-associated custom element")
 }
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#the-elementinternals-interface
@@ -252,7 +252,7 @@ impl ElementInternals {
         // 10. Otherwise, if anchor is not a shadow-including inclusive descendant of element, then throw a
         //     "NotFoundError" DOMException.
         if !dom_bindings::is_shadow_including_inclusive_ancestor_of(cx, element.cell(), anchor.cell()) {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "NotFoundError",
                 "Anchor is not a shadow-including descendant of element",
             ));

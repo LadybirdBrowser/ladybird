@@ -7,7 +7,6 @@
 
 //! CredentialsContainer, https://w3c.github.io/webappsec-credential-management/#credentialscontainer
 
-use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, Trace, Vm};
 
 use super::credential::{AnyCredential, CredentialMediationRequirement};
@@ -58,10 +57,6 @@ fn reject_not_implemented_promise(vm: &Vm, promise: StoredPromise, operation: &s
     promise.reject_with_exception(vm, Exception::from(throw));
 }
 
-fn not_supported_error(message: &str) -> Exception {
-    Exception::Dom("NotSupportedError", Utf16String::from_utf8(message))
-}
-
 impl CredentialsContainer {
     // https://w3c.github.io/webappsec-credential-management/#dom-credentialscontainer-get
     pub(crate) fn get(
@@ -81,17 +76,14 @@ impl CredentialsContainer {
 
         // 3. Let document be settings's relevant global object's associated Document.
         let Some(window) = window_from_global_object(settings.global_object()) else {
-            return Err(not_supported_error("Credentials need a window"));
+            return Err(Exception::dom("NotSupportedError", "Credentials need a window"));
         };
         let document = window.associated_document();
 
         // 4. If document is not fully active, then return a promise rejected with an "InvalidStateError"
         //    DOMException.
         if !document.is_fully_active() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_utf8("The document is not fully active"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "The document is not fully active"));
         }
 
         // 5. If options.signal is aborted, then return a promise rejected with options.signal's abort reason.
@@ -112,7 +104,10 @@ impl CredentialsContainer {
                 reject_not_implemented_promise(vm, promise, "get");
                 return Ok(());
             }
-            return Err(not_supported_error("The options name no credential type"));
+            return Err(Exception::dom(
+                "NotSupportedError",
+                "The options name no credential type",
+            ));
         };
 
         // 9. Let origin be settings' origin.
@@ -135,9 +130,9 @@ impl CredentialsContainer {
         //     3. If document is not allowed to use permission, return a promise rejected with a "NotAllowedError"
         //        DOMException.
         if !document.is_allowed_to_use_feature(PolicyControlledFeature::PublickeyCredentialsGet) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotAllowedError",
-                Utf16String::from_utf8("The publickey-credentials-get feature is not allowed in this document"),
+                "The publickey-credentials-get feature is not allowed in this document",
             ));
         }
 
@@ -173,7 +168,10 @@ impl CredentialsContainer {
         // PublicKeyCredential type, so its implementation of the [[Store]](credential, sameOriginWithAncestors)
         // internal method always throws an error.
         if matches!(credential, AnyCredential::PublicKeyCredential(_)) {
-            return Err(not_supported_error("A public key credential cannot be stored"));
+            return Err(Exception::dom(
+                "NotSupportedError",
+                "A public key credential cannot be stored",
+            ));
         }
         ak::warnln!("FIXME: Unimplemented CredentialsContainer::store()");
         reject_not_implemented_promise(cx.vm(), promise, "store");
@@ -200,17 +198,14 @@ impl CredentialsContainer {
         // 4. Let document be the relevant global object's associated Document.
         // 9.1. global does not have an associated Document.
         let Some(window) = window_from_global_object(settings.global_object()) else {
-            return Err(not_supported_error("Credentials need a window"));
+            return Err(Exception::dom("NotSupportedError", "Credentials need a window"));
         };
         let document = window.associated_document();
 
         // 5. If document is not fully active, then return a promise rejected with an "InvalidStateError"
         //    DOMException.
         if !document.is_fully_active() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_utf8("The document is not fully active"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "The document is not fully active"));
         }
 
         // 6. If options.signal is aborted, then return a promise rejected with options.signal's abort reason.
@@ -234,7 +229,10 @@ impl CredentialsContainer {
             + usize::from(options.password.is_some())
             + usize::from(options.public_key.is_some());
         if interface_count != 1 {
-            return Err(not_supported_error("The options must name one credential type"));
+            return Err(Exception::dom(
+                "NotSupportedError",
+                "The options must name one credential type",
+            ));
         }
         // FIXME: Create the credentials of the other interfaces.
         let Some(public_key) = &options.public_key else {
@@ -249,9 +247,9 @@ impl CredentialsContainer {
         //     3. If document is not allowed to use permission, return a promise rejected with a "NotAllowedError"
         //        DOMException.
         if !document.is_allowed_to_use_feature(PolicyControlledFeature::PublickeyCredentialsCreate) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotAllowedError",
-                Utf16String::from_utf8("The publickey-credentials-create feature is not allowed in this document"),
+                "The publickey-credentials-create feature is not allowed in this document",
             ));
         }
 

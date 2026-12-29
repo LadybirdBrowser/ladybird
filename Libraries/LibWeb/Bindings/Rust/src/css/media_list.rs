@@ -109,10 +109,7 @@ impl MediaList {
     pub(crate) fn delete_medium(&self, _: &BrandedCallContext<'_>, medium: Utf16String) -> WebIdlResult<()> {
         match self.media.delete_medium(medium.as_units()) {
             MediaListDeleteResult::Invalid => Ok(()),
-            MediaListDeleteResult::NotFound => Err(Exception::Dom(
-                "NotFoundError",
-                Utf16String::from_utf8("Media query not found in list"),
-            )),
+            MediaListDeleteResult::NotFound => Err(Exception::dom("NotFoundError", "Media query not found in list")),
             MediaListDeleteResult::Removed => {
                 self.media_changed();
                 Ok(())

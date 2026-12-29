@@ -7,7 +7,6 @@
 
 //! https://html.spec.whatwg.org/multipage/media.html#time-ranges
 
-use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
@@ -37,11 +36,9 @@ impl TimeRanges {
 }
 
 fn index_size_error() -> Exception {
-    Exception::Dom(
+    Exception::dom(
         "IndexSizeError",
-        Utf16String::from_ascii(
-            b"Index argument is greater than or equal to the number of ranges represented by this TimeRanges object",
-        ),
+        "Index argument is greater than or equal to the number of ranges represented by this TimeRanges object",
     )
 }
 

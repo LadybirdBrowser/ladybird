@@ -76,17 +76,14 @@ impl InternalValue {
 }
 
 fn read_only_error() -> Exception {
-    Exception::Dom(
+    Exception::dom(
         "NoModificationAllowedError",
-        Utf16String::from_ascii(b"Cannot modify value of read-only SVGLength"),
+        "Cannot modify value of read-only SVGLength",
     )
 }
 
 fn unsupported_unit_type_error() -> Exception {
-    Exception::Dom(
-        "NotSupportedError",
-        Utf16String::from_ascii(b"Unsupported SVGLength unit type"),
-    )
+    Exception::dom("NotSupportedError", "Unsupported SVGLength unit type")
 }
 
 // Every SVGLength object operates in one of four modes. It can:
@@ -382,9 +379,9 @@ impl SVGLength {
                     px_per_length_unit(on_main_thread(Vm::of_this_thread()), element, unit)
                 });
                 let Some(px_per_unit) = px_per_unit else {
-                    return Err(Exception::Dom(
+                    return Err(Exception::dom(
                         "NotSupportedError",
-                        Utf16String::from_ascii(b"Cannot convert to relative length without an associated element"),
+                        "Cannot convert to relative length without an associated element",
                     ));
                 };
                 let ratio = 1.0 / px_per_unit;
@@ -558,9 +555,10 @@ impl SVGLength {
         // 3. Parse value using the CSS syntax [ <number> | <length> | <percentage> ].
         let Some(new_value) = parse_css_length_value(&value.to_utf16()) else {
             // 4. If parsing failed, then throw a SyntaxError.
-            return Err(Exception::syntax_error(Utf16String::from_ascii(
-                b"Failed to parse value as a <number>, <length> or <percentage>",
-            )));
+            return Err(Exception::dom(
+                "SyntaxError",
+                "Failed to parse value as a <number>, <length> or <percentage>",
+            ));
         };
 
         // 5. Otherwise, parsing succeeded. Set SVGLength's value to the parsed value.

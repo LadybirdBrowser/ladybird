@@ -131,7 +131,7 @@ pub(crate) fn animate(
             .play_an_animation(perform_host_effect)
             .map_err(|exception| match exception {
                 libweb_rust::web_animations::AnimationException::InvalidState(message) => {
-                    Exception::Dom("InvalidStateError", Utf16String::from_utf8(message))
+                    Exception::dom("InvalidStateError", message)
                 }
                 libweb_rust::web_animations::AnimationException::TypeError(message) => Exception::type_error(message),
             })?;

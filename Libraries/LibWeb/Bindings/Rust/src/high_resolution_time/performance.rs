@@ -253,10 +253,13 @@ impl Performance {
                     });
 
                 return start_time.ok_or_else(|| {
-                    Exception::syntax_error(utf16_formatted(
-                        "No PerformanceMark object with name '{}' found in the performance timeline",
-                        &[mark_string],
-                    ))
+                    Exception::Dom(
+                        "SyntaxError",
+                        utf16_formatted(
+                            "No PerformanceMark object with name '{}' found in the performance timeline",
+                            &[mark_string],
+                        ),
+                    )
                 });
             }
             // 3. Otherwise, if mark is a DOMHighResTimeStamp:

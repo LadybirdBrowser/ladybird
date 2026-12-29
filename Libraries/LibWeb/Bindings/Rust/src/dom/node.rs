@@ -11,11 +11,11 @@ use libweb_rust::dom::bindings::{
     self as dom_bindings, ChildCollection, CloneNodeError, HookException, NodesOrStringsMethod, TreeLink,
 };
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::{
-    DomNode, NodeOrDOMString, check_validity, dom_exception, hook_exception, insert_nodes_or_strings,
-    validity_exception,
+    DomNode, NodeOrDOMString, check_validity, hook_exception, insert_nodes_or_strings, validity_exception,
 };
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
@@ -269,7 +269,7 @@ pub(crate) fn clone_node(this: &DomNode, cx: &BrandedCallContext<'_>, subtree: b
     // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
     match unsafe { dom_bindings::clone_node(cx, this.cell(), subtree, &mut exception) } {
         Ok(copy) => Ok(node_of(copy)),
-        Err(CloneNodeError::IsAShadowRoot) => Err(dom_exception("NotSupportedError", "Cannot clone shadow root")),
+        Err(CloneNodeError::IsAShadowRoot) => Err(Exception::dom("NotSupportedError", "Cannot clone shadow root")),
         Err(CloneNodeError::Append(validity)) => Err(validity_exception(validity)),
         Err(CloneNodeError::Threw) => Err(hook_exception(cx.vm(), &mut exception)),
     }
@@ -352,7 +352,7 @@ pub(crate) fn replace_child(
 pub(crate) fn remove_child(this: &DomNode, cx: &BrandedCallContext<'_>, child: DomNode) -> WebIdlResult<DomNode> {
     // The removeChild(child) method steps are to return the result of pre-removing child from this.
     if !dom_bindings::pre_remove(cx, this.cell(), child.cell()) {
-        return Err(dom_exception("NotFoundError", "Child does not belong to this node"));
+        return Err(Exception::dom("NotFoundError", "Child does not belong to this node"));
     }
     Ok(child)
 }

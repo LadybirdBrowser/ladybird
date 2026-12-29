@@ -231,10 +231,6 @@ fn export_key_result_to_bytes(vm: &Vm, result: ExportKeyResult) -> WebIdlResult<
     Ok(Bytes::new(String::from_utf16_lossy(&json.to_utf16()).into_bytes()))
 }
 
-pub(super) fn dom_error(name: &'static str, message: &[u8]) -> Exception {
-    Exception::Dom(name, Utf16String::from_ascii(message))
-}
-
 /// The promise that the steps of an operation return, or a promise rejected with the error that they throw.
 /// NB: The operations create their promises in the realm of the call.
 fn promise_of_steps<'w>(
@@ -358,9 +354,9 @@ pub(crate) fn normalize_an_algorithm(
     // NB: supports() can normalize with op set to "deriveKey", for which there is no container and thus no registered
     //     algorithm.
     let Some(registered_algorithms) = maybe_registered_algorithms else {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "NotSupportedError",
-            Utf16String::from_utf8(&format!("Operation '{operation}' is not supported")),
+            &format!("Operation '{operation}' is not supported"),
         ));
     };
 
@@ -534,12 +530,12 @@ impl SubtleCrypto {
                     //    error; and then terminate the algorithm.
                     // 9. If the name member of normalizedAlgorithm is not equal to the name attribute of the [[algorithm]] internal slot of key then throw an InvalidAccessError.
                     if normalized_algorithm.parameter.name != key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Algorithm mismatch"));
+                        return Err(Exception::dom("InvalidAccessError", "Algorithm mismatch"));
                     }
 
                     // 10. If the [[usages]] internal slot of key does not contain an entry that is "encrypt", then throw an InvalidAccessError.
                     if !key.internal_usages().contains(&KeyUsage::Encrypt) {
-                        return Err(dom_error("InvalidAccessError", b"Key does not support encryption"));
+                        return Err(Exception::dom("InvalidAccessError", "Key does not support encryption"));
                     }
 
                     // 11. Let ciphertext be the result of performing the encrypt operation specified by normalizedAlgorithm using algorithm and key and with data as plaintext.
@@ -590,12 +586,12 @@ impl SubtleCrypto {
                     //    error; and then terminate the algorithm.
                     // 9. If the name member of normalizedAlgorithm is not equal to the name attribute of the [[algorithm]] internal slot of key then throw an InvalidAccessError.
                     if normalized_algorithm.parameter.name != key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Algorithm mismatch"));
+                        return Err(Exception::dom("InvalidAccessError", "Algorithm mismatch"));
                     }
 
                     // 10. If the [[usages]] internal slot of key does not contain an entry that is "decrypt", then throw an InvalidAccessError.
                     if !key.internal_usages().contains(&KeyUsage::Decrypt) {
-                        return Err(dom_error("InvalidAccessError", b"Key does not support decryption"));
+                        return Err(Exception::dom("InvalidAccessError", "Key does not support decryption"));
                     }
 
                     // 11. Let plaintext be the result of performing the decrypt operation specified by normalizedAlgorithm using key and algorithm and with data as ciphertext.
@@ -711,7 +707,7 @@ impl SubtleCrypto {
                             if (key.key_type() == KeyType::Secret || key.key_type() == KeyType::Private)
                                 && key_usages.is_empty()
                             {
-                                return Err(dom_error("SyntaxError", b"usages must not be empty"));
+                                return Err(Exception::dom("SyntaxError", "usages must not be empty"));
                             }
                             // FIXME: 10. Queue a global task on the crypto task source, given realm's global object, to
                             //    perform the remaining steps.
@@ -728,7 +724,7 @@ impl SubtleCrypto {
                             private_key,
                         } => {
                             if private_key.internal_usages().is_empty() {
-                                return Err(dom_error("SyntaxError", b"usages must not be empty"));
+                                return Err(Exception::dom("SyntaxError", "usages must not be empty"));
                             }
                             // FIXME: 10. Queue a global task on the crypto task source, given realm's global object, to
                             //    perform the remaining steps.
@@ -824,7 +820,7 @@ impl SubtleCrypto {
                     if (result.key_type() == KeyType::Secret || result.key_type() == KeyType::Private)
                         && key_usages.is_empty()
                     {
-                        return Err(dom_error("SyntaxError", b"usages must not be empty"));
+                        return Err(Exception::dom("SyntaxError", "usages must not be empty"));
                     }
 
                     // 11. Set the [[extractable]] internal slot of result to extractable.
@@ -879,7 +875,7 @@ impl SubtleCrypto {
 
                     // 7. If the [[extractable]] internal slot of key is false, then throw an InvalidAccessError.
                     if !key.is_extractable() {
-                        return Err(dom_error("InvalidAccessError", b"Key is not extractable"));
+                        return Err(Exception::dom("InvalidAccessError", "Key is not extractable"));
                     }
 
                     // 8. Let result be the result of performing the export key operation specified by the [[algorithm]]
@@ -934,12 +930,12 @@ impl SubtleCrypto {
                     // 9. If the name member of normalizedAlgorithm is not equal to the name attribute of the [[algorithm]]
                     //    internal slot of key then throw an InvalidAccessError.
                     if normalized_algorithm.parameter.name != key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Algorithm mismatch"));
+                        return Err(Exception::dom("InvalidAccessError", "Algorithm mismatch"));
                     }
 
                     // 10. If the [[usages]] internal slot of key does not contain an entry that is "sign", then throw an InvalidAccessError.
                     if !key.internal_usages().contains(&KeyUsage::Sign) {
-                        return Err(dom_error("InvalidAccessError", b"Key does not support signing"));
+                        return Err(Exception::dom("InvalidAccessError", "Key does not support signing"));
                     }
 
                     // 11. Let signature be the result of performing the sign operation specified by normalizedAlgorithm using key
@@ -999,12 +995,15 @@ impl SubtleCrypto {
                     // 10. If the name member of normalizedAlgorithm is not equal to the name attribute of the [[algorithm]]
                     //     internal slot of key then throw an InvalidAccessError.
                     if normalized_algorithm.parameter.name != key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Algorithm mismatch"));
+                        return Err(Exception::dom("InvalidAccessError", "Algorithm mismatch"));
                     }
 
                     // 11. If the [[usages]] internal slot of key does not contain an entry that is "verify", then throw an InvalidAccessError.
                     if !key.internal_usages().contains(&KeyUsage::Verify) {
-                        return Err(dom_error("InvalidAccessError", b"Key does not support verification"));
+                        return Err(Exception::dom(
+                            "InvalidAccessError",
+                            "Key does not support verification",
+                        ));
                     }
 
                     // 12. Let result be the result of performing the verify operation specified by normalizedAlgorithm using key,
@@ -1057,13 +1056,16 @@ impl SubtleCrypto {
                     // 8. If the name member of normalizedAlgorithm is not equal to the name attribute of the
                     //    [[algorithm]] internal slot of baseKey then throw an InvalidAccessError.
                     if normalized_algorithm.parameter.name != base_key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Algorithm mismatch"));
+                        return Err(Exception::dom("InvalidAccessError", "Algorithm mismatch"));
                     }
 
                     // 9. If the [[usages]] internal slot of baseKey does not contain an entry that is "deriveBits",
                     //    then throw an InvalidAccessError.
                     if !base_key.internal_usages().contains(&KeyUsage::DeriveBits) {
-                        return Err(dom_error("InvalidAccessError", b"Key does not support deriving bits"));
+                        return Err(Exception::dom(
+                            "InvalidAccessError",
+                            "Key does not support deriving bits",
+                        ));
                     }
 
                     // 10. Let bits be the result of performing the derive bits operation specified by
@@ -1146,13 +1148,16 @@ impl SubtleCrypto {
                     // 12. If the name member of normalizedAlgorithm is not equal to the name attribute of the
                     //    [[algorithm]] internal slot of baseKey then throw an InvalidAccessError.
                     if normalized_algorithm.parameter.name != base_key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Algorithm mismatch"));
+                        return Err(Exception::dom("InvalidAccessError", "Algorithm mismatch"));
                     }
 
                     // 13. If the [[usages]] internal slot of baseKey does not contain an entry that is "deriveKey",
                     //    then throw an InvalidAccessError.
                     if !base_key.internal_usages().contains(&KeyUsage::DeriveKey) {
-                        return Err(dom_error("InvalidAccessError", b"Key does not support deriving keys"));
+                        return Err(Exception::dom(
+                            "InvalidAccessError",
+                            "Key does not support deriving keys",
+                        ));
                     }
 
                     // 14. Let length be the result of performing the get key length algorithm specified by
@@ -1188,7 +1193,7 @@ impl SubtleCrypto {
                     if (result.key_type() == KeyType::Secret || result.key_type() == KeyType::Private)
                         && key_usages.is_empty()
                     {
-                        return Err(dom_error("SyntaxError", b"usages must not be empty"));
+                        return Err(Exception::dom("SyntaxError", "usages must not be empty"));
                     }
 
                     // 18. Set the [[extractable]] internal slot of result to extractable.
@@ -1245,12 +1250,15 @@ impl SubtleCrypto {
                     // 9. If the name member of normalizedAlgorithm is not equal to the name attribute
                     //    of the [[algorithm]] internal slot of wrappingKey then throw an InvalidAccessError.
                     if normalized_algorithm.parameter.name != wrapping_key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Algorithm mismatch"));
+                        return Err(Exception::dom("InvalidAccessError", "Algorithm mismatch"));
                     }
 
                     // 10. If the [[usages]] internal slot of wrappingKey does not contain an entry that is "wrapKey", then throw an InvalidAccessError.
                     if !wrapping_key.internal_usages().contains(&KeyUsage::WrapKey) {
-                        return Err(dom_error("InvalidAccessError", b"Key does not support wrapping keys"));
+                        return Err(Exception::dom(
+                            "InvalidAccessError",
+                            "Key does not support wrapping keys",
+                        ));
                     }
 
                     // 11. If the algorithm identified by the [[algorithm]] internal slot of key does not support the export key operation, then throw a NotSupportedError.
@@ -1263,7 +1271,7 @@ impl SubtleCrypto {
                     //       support the ext JWK member, so that wrapped non-extractable keys created elsewhere, for
                     //       example by a server, can be unwrapped using this API.
                     if !key.is_extractable() {
-                        return Err(dom_error("InvalidAccessError", b"Key is not extractable"));
+                        return Err(Exception::dom("InvalidAccessError", "Key is not extractable"));
                     }
 
                     // 13. Let exportedKey be the result of performing the export key operation specified by the [[algorithm]] internal slot of key using key and format.
@@ -1311,7 +1319,10 @@ impl SubtleCrypto {
                     // Otherwise:
                     else {
                         // throw a NotSupportedError.
-                        return Err(dom_error("NotSupportedError", b"Algorithm does not support wrapping"));
+                        return Err(Exception::dom(
+                            "NotSupportedError",
+                            "Algorithm does not support wrapping",
+                        ));
                     };
 
                     // FIXME: 16. Queue a global task on the crypto task source, given realm's global object, to perform the remaining steps.
@@ -1391,12 +1402,15 @@ impl SubtleCrypto {
                     // 12. If the name member of normalizedAlgorithm is not equal to the name attribute of the [[algorithm]] internal slot
                     //     of unwrappingKey then throw an InvalidAccessError.
                     if normalized_algorithm.parameter.name != unwrapping_key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Algorithm mismatch"));
+                        return Err(Exception::dom("InvalidAccessError", "Algorithm mismatch"));
                     }
 
                     // 13. If the [[usages]] internal slot of unwrappingKey does not contain an entry that is "unwrapKey", then throw an InvalidAccessError.
                     if !unwrapping_key.internal_usages().contains(&KeyUsage::UnwrapKey) {
-                        return Err(dom_error("InvalidAccessError", b"Key does not support unwrapping keys"));
+                        return Err(Exception::dom(
+                            "InvalidAccessError",
+                            "Key does not support unwrapping keys",
+                        ));
                     }
 
                     // 14. If normalizedAlgorithm supports an unwrap key operation:
@@ -1420,7 +1434,10 @@ impl SubtleCrypto {
                     // Otherwise:
                     else {
                         // throw a NotSupportedError.
-                        Err(dom_error("NotSupportedError", b"Algorithm does not support wrapping"))
+                        Err(Exception::dom(
+                            "NotSupportedError",
+                            "Algorithm does not support wrapping",
+                        ))
                     }?;
 
                     // 15. If format is equal to the string "jwk":
@@ -1451,7 +1468,7 @@ impl SubtleCrypto {
                     if (result.key_type() == KeyType::Secret || result.key_type() == KeyType::Private)
                         && key_usages.is_empty()
                     {
-                        return Err(dom_error("SyntaxError", b"Usages must not be empty"));
+                        return Err(Exception::dom("SyntaxError", "Usages must not be empty"));
                     }
 
                     // 18. Set the [[extractable]] internal slot of result to extractable.
@@ -1524,13 +1541,16 @@ impl SubtleCrypto {
                     // 10. If the name member of normalizedEncapsulationAlgorithm is not equal to the name attribute of the [[algorithm]]
                     //     internal slot of encapsulationKey then throw an InvalidAccessError.
                     if normalized_encapsulation_algorithm.parameter.name != encapsulation_key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Invalid encapsulation key algorithm"));
+                        return Err(Exception::dom(
+                            "InvalidAccessError",
+                            "Invalid encapsulation key algorithm",
+                        ));
                     }
 
                     // 11. If the [[usages]] internal slot of encapsulationKey does not contain an entry that is "encapsulateKey", then
                     //     throw an InvalidAccessError.
                     if !encapsulation_key.internal_usages().contains(&KeyUsage::EncapsulateKey) {
-                        return Err(dom_error("InvalidAccessError", b"Invalid encapsulation key usage"));
+                        return Err(Exception::dom("InvalidAccessError", "Invalid encapsulation key usage"));
                     }
 
                     // 12. Let encapsulatedBits be the result of performing the encapsulate operation specified by the [[algorithm]]
@@ -1557,7 +1577,7 @@ impl SubtleCrypto {
 
                     // 14. If usages is empty, then throw a SyntaxError.
                     if usages.is_empty() {
-                        return Err(dom_error("SyntaxError", b"usages must not be empty"));
+                        return Err(Exception::dom("SyntaxError", "usages must not be empty"));
                     }
 
                     // 15. Set the [[extractable]] internal slot of sharedKey to extractable.
@@ -1620,13 +1640,16 @@ impl SubtleCrypto {
                     // 8. If the name member of normalizedEncapsulationAlgorithm is not equal to the name attribute of the [[algorithm]]
                     //    internal slot of encapsulationKey then throw an InvalidAccessError.
                     if normalized_encapsulation_algorithm.parameter.name != encapsulation_key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Invalid encapsulation key algorithm"));
+                        return Err(Exception::dom(
+                            "InvalidAccessError",
+                            "Invalid encapsulation key algorithm",
+                        ));
                     }
 
                     // 9. If the [[usages]] internal slot of encapsulationKey does not contain an entry that is "encapsulateBits", then
                     //    throw an InvalidAccessError.
                     if !encapsulation_key.internal_usages().contains(&KeyUsage::EncapsulateBits) {
-                        return Err(dom_error("InvalidAccessError", b"Invalid encapsulation key usages"));
+                        return Err(Exception::dom("InvalidAccessError", "Invalid encapsulation key usages"));
                     }
 
                     // 10. Let encapsulatedBits be the result of performing the encapsulate operation specified by the [[algorithm]]
@@ -1713,13 +1736,13 @@ impl SubtleCrypto {
                     // 11. If the name member of normalizedDecapsulationAlgorithm is not equal to the name attribute of the [[algorithm]]
                     //     internal slot of decapsulationKey then throw an InvalidAccessError.
                     if normalized_decapsulation_algorithm.parameter.name != decapsulation_key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Invalid algorithm name"));
+                        return Err(Exception::dom("InvalidAccessError", "Invalid algorithm name"));
                     }
 
                     // 12. If the [[usages]] internal slot of decapsulationKey does not contain an entry that is "decapsulateKey", then
                     //     throw an InvalidAccessError.
                     if !decapsulation_key.internal_usages().contains(&KeyUsage::DecapsulateKey) {
-                        return Err(dom_error("InvalidAccessError", b"Invalid key usages"));
+                        return Err(Exception::dom("InvalidAccessError", "Invalid key usages"));
                     }
                     // 13. Let decapsulatedBits be the result of performing the decapsulate operation specified by the [[algorithm]]
                     //     internal slot of decapsulationKey using decapsulationKey and ciphertext.
@@ -1746,7 +1769,7 @@ impl SubtleCrypto {
 
                     // 15. If usages is empty, then throw a SyntaxError.
                     if usages.is_empty() {
-                        return Err(dom_error("SyntaxError", b"usages must not be empty"));
+                        return Err(Exception::dom("SyntaxError", "usages must not be empty"));
                     }
 
                     // 16. Set the [[extractable]] internal slot of sharedKey to extractable.
@@ -1805,13 +1828,13 @@ impl SubtleCrypto {
                     // 9. If the name member of normalizedDecapsulationAlgorithm is not equal to the name attribute of the [[algorithm]]
                     //    internal slot of decapsulationKey then throw an InvalidAccessError.
                     if normalized_decapsulation_algorithm.parameter.name != decapsulation_key.algorithm_name() {
-                        return Err(dom_error("InvalidAccessError", b"Invalid algorithm name"));
+                        return Err(Exception::dom("InvalidAccessError", "Invalid algorithm name"));
                     }
 
                     // 10. If the [[usages]] internal slot of decapsulationKey does not contain an entry that is "decapsulateBits", then
                     //     throw an InvalidAccessError.
                     if !decapsulation_key.internal_usages().contains(&KeyUsage::DecapsulateBits) {
-                        return Err(dom_error("InvalidAccessError", b"Invalid key usages"));
+                        return Err(Exception::dom("InvalidAccessError", "Invalid key usages"));
                     }
 
                     // 11. Let decapsulatedBits be the result of performing the decapsulate operation specified by the [[algorithm]]
@@ -1890,14 +1913,14 @@ impl SubtleCrypto {
                     //    the algorithm.
                     // 8. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
                     if key.key_type() != KeyType::Private {
-                        return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
+                        return Err(Exception::dom("InvalidAccessError", "Key is not a private key"));
                     }
 
                     // 9. If usages contains an entry which is not supported for a public key by the algorithm identified by
                     //    algorithm, then throw a SyntaxError.
                     for usage in &key_usages {
                         if !public_key_usages.contains(usage) {
-                            return Err(dom_error("SyntaxError", b"Invalid key usage for a public key"));
+                            return Err(Exception::dom("SyntaxError", "Invalid key usage for a public key"));
                         }
                     }
 
@@ -1907,7 +1930,7 @@ impl SubtleCrypto {
 
                     // 11. If an error occurred, then throw a OperationError.
                     if public_key_data.is_none() {
-                        return Err(dom_error("OperationError", b"Failed to derive the public key"));
+                        return Err(Exception::dom("OperationError", "Failed to derive the public key"));
                     }
                     let public_key = public_key_data.expect("the public key was derived");
 

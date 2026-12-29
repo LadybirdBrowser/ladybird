@@ -243,12 +243,12 @@ impl EventSource {
 
         // 4. If urlRecord is failure, then throw a "SyntaxError" DOMException.
         let Some(url_record) = url_record else {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "SyntaxError",
-                Utf16String::from_utf8(&format!(
+                &format!(
                     "Invalid URL '{}'",
                     String::from_utf16_lossy(url.as_utf16_string().to_utf16().as_ref())
-                )),
+                ),
             ));
         };
 

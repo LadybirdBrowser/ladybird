@@ -52,7 +52,10 @@ impl Crypto {
 
         // 1. If array is not an Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, BigInt64Array, or BigUint64Array, then throw a TypeMismatchError and terminate the algorithm.
         let type_mismatch_error = || {
-            Exception::Dom("TypeMismatchError", Utf16String::from_ascii(b"array must be one of Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, BigInt64Array, or BigUint64Array"))
+            Exception::dom(
+                "TypeMismatchError",
+                "array must be one of Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array, Int32Array, Uint32Array, BigInt64Array, or BigUint64Array",
+            )
         };
         let ArrayBufferView::TypedArray(typed_array) = array else {
             return Err(type_mismatch_error());

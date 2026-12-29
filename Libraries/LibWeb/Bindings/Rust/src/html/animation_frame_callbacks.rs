@@ -11,7 +11,6 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace, Vm};
 
 use crate::bindings::callback::CallbackFunction;
@@ -149,11 +148,9 @@ unsafe fn animation_frame_callbacks_of(vm: &Vm, global_scope: NonNull<c_void>) -
 }
 
 fn not_supported_error(method: &str) -> Exception {
-    Exception::Dom(
+    Exception::dom(
         "NotSupportedError",
-        Utf16String::from_utf8(&format!(
-            "{method}() is not supported in a dedicated worker whose owner set does not reach a Document"
-        )),
+        &format!("{method}() is not supported in a dedicated worker whose owner set does not reach a Document"),
     )
 }
 

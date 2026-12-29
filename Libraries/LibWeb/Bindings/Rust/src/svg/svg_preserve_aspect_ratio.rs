@@ -70,9 +70,9 @@ impl SVGPreserveAspectRatio {
 
     fn ensure_not_read_only(&self) -> WebIdlResult<()> {
         if self.read_only {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NoModificationAllowedError",
-                Utf16String::from_ascii(b"Cannot modify a read-only SVGPreserveAspectRatio"),
+                "Cannot modify a read-only SVGPreserveAspectRatio",
             ));
         }
         Ok(())

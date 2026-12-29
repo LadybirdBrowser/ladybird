@@ -445,11 +445,9 @@ fn uncloneable_message(value: Value) -> Exception {
             "Function"
         } else if let Some(buffer) = object.downcast::<ArrayBuffer>() {
             if buffer.is_shared_array_buffer() {
-                return Exception::Dom(
+                return Exception::dom(
                     "DataCloneError",
-                    Utf16String::from_utf8(
-                        "The SharedArrayBuffer object cannot be serialized. The Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy HTTP headers can be used to enable this.",
-                    ),
+                    "The SharedArrayBuffer object cannot be serialized. The Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy HTTP headers can be used to enable this.",
                 );
             }
             "ArrayBuffer"
@@ -458,7 +456,7 @@ fn uncloneable_message(value: Value) -> Exception {
         };
         format!("{name} object could not be cloned.")
     };
-    Exception::Dom("DataCloneError", Utf16String::from_utf8(&message))
+    Exception::dom("DataCloneError", &message)
 }
 
 fn include_reply_property(value: Value) -> bool {
@@ -490,10 +488,7 @@ fn encode_message_value(
         .current_realm()
         .expect("messages and script results are encoded in a realm");
     if value.is_symbol() {
-        return Err(
-            Exception::Dom("InvalidStateError", Utf16String::from_utf8("An exception was thrown"))
-                .throw_in_current_realm(vm),
-        );
+        return Err(Exception::dom("InvalidStateError", "An exception was thrown").throw_in_current_realm(vm));
     }
     let bytes = with_call_context(vm, realm, |cx| {
         let filter: Option<fn(Value) -> bool> = is_reply.then_some(include_reply_property);
@@ -516,8 +511,7 @@ fn encode_message_value(
 }
 
 fn decode_message(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
-    let invalid =
-        || Exception::Dom("DataCloneError", Utf16String::from_utf8("Invalid message")).throw_in_current_realm(vm);
+    let invalid = || Exception::dom("DataCloneError", "Invalid message").throw_in_current_realm(vm);
     let value = vm.argument(0);
     if !value.is_string() {
         return Err(invalid());

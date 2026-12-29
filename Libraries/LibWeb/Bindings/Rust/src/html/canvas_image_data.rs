@@ -12,7 +12,6 @@
 
 use core::ptr::NonNull;
 
-use ak::Utf16String;
 use libcompositing_rust::display_list::canvas_2d_recorder::AlphaType;
 use libgfx_rust::{IntPoint, IntRect, IntSize};
 use libjs_rust::api::{ErrorKind, ErrorType};
@@ -37,11 +36,7 @@ fn absolute_magnitude(size: i32) -> u32 {
 }
 
 fn index_size_error_for_zero_size() -> Exception {
-    Exception::index_size_error(Utf16String::from_ascii(b"Width and height must not be zero"))
-}
-
-fn invalid_state_error(message: &[u8]) -> Exception {
-    Exception::Dom("InvalidStateError", Utf16String::from_ascii(message))
+    Exception::dom("IndexSizeError", "Width and height must not be zero")
 }
 
 /// A number of pixels or bytes that is known not to be negative.
@@ -72,7 +67,10 @@ impl ContextState {
         // 1. Let buffer be imageData's data attribute value's [[ViewedArrayBuffer]] internal slot.
         // 2. If IsDetachedBuffer(buffer) is true, then throw an "InvalidStateError" DOMException.
         if image_data.is_detached() {
-            return Err(invalid_state_error(b"ImageData's underlying buffer is detached"));
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "ImageData's underlying buffer is detached",
+            ));
         }
 
         let (width, height) = image_data.size();
@@ -127,8 +125,9 @@ impl ContextState {
         //    coordinate (x, y) in the imageData data structure's bitmap, converted from imageData's colorSpace to the
         //    color space of bitmap using 'relative-colorimetric' rendering intent.
         let Some(pixels) = image_data.pixels() else {
-            return Err(invalid_state_error(
-                b"ImageData's underlying buffer is detached or out-of-bounds",
+            return Err(Exception::dom(
+                "InvalidStateError",
+                "ImageData's underlying buffer is detached or out-of-bounds",
             ));
         };
         // NB: A lost context, or a canvas without backing storage, has no bitmap to set pixels in.
@@ -272,9 +271,9 @@ impl<K: CanvasKind> RenderingContext2D<K> {
         // 2. If the CanvasRenderingContext2D's origin-clean flag is set to false, then throw a "SecurityError"
         //    DOMException.
         if !self.origin_clean() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "SecurityError",
-                Utf16String::from_ascii(b"CanvasRenderingContext2D is not origin-clean"),
+                "CanvasRenderingContext2D is not origin-clean",
             ));
         }
 

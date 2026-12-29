@@ -118,24 +118,24 @@ impl From<Throw> for Exception {
 }
 
 impl Exception {
+    // OPTIMIZATION: Creating a message stays out of the code of the callers, which rarely throw.
+    #[cold]
+    #[inline(never)]
     pub(crate) fn type_error(message: &str) -> Self {
         Self::TypeError(Utf16String::from_utf8(message))
     }
 
+    #[cold]
+    #[inline(never)]
     pub(crate) fn range_error(message: &str) -> Self {
         Self::RangeError(Utf16String::from_utf8(message))
     }
 
-    pub(crate) fn index_size_error(message: Utf16String) -> Self {
-        Self::Dom("IndexSizeError", message)
-    }
-
-    pub(crate) fn syntax_error(message: Utf16String) -> Self {
-        Self::Dom("SyntaxError", message)
-    }
-
-    pub(crate) fn security_error(message: &str) -> Self {
-        Self::Dom("SecurityError", Utf16String::from_utf8(message))
+    /// A DOMException with the name, one of https://webidl.spec.whatwg.org/#dfn-error-names-table, and the message.
+    #[cold]
+    #[inline(never)]
+    pub(crate) fn dom(name: &'static str, message: &str) -> Self {
+        Self::Dom(name, Utf16String::from_utf8(message))
     }
 
     /// https://webidl.spec.whatwg.org/#es-exceptions

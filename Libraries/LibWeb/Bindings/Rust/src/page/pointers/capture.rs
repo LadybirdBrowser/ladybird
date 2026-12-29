@@ -6,7 +6,7 @@
 
 //! Pointer capture, https://w3c.github.io/pointerevents/#pointer-capture
 
-use ak::{Utf16String, fly_string_raw};
+use ak::fly_string_raw;
 use libcompositing_rust::css_pixels::FfiCssPixelPoint;
 use libjs_rust::api::Vm;
 use libweb_rust::html::pointer_input;
@@ -154,10 +154,7 @@ fn pointer_id_names_an_active_pointer(vm: &Vm, document: DomNode, pointer_id: i3
 }
 
 fn no_active_pointer() -> Exception {
-    Exception::Dom(
-        "NotFoundError",
-        Utf16String::from_utf8("No active pointer has the given pointerId"),
-    )
+    Exception::dom("NotFoundError", "No active pointer has the given pointerId")
 }
 
 /// https://w3c.github.io/pointerevents/#setting-pointer-capture
@@ -173,18 +170,18 @@ pub(crate) fn set_pointer_capture(vm: &Vm, element: DomNode, pointer_id: i32) ->
     // 2. Let the pointer be the active pointer specified by the given pointerId.
     // 3. If the element is not connected, throw an "InvalidStateError" DOMException.
     if !is_connected(vm, element) {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "InvalidStateError",
-            Utf16String::from_utf8("Cannot set pointer capture on an element that is not connected"),
+            "Cannot set pointer capture on an element that is not connected",
         ));
     }
 
     // 4. If this method is invoked while the element's node document has a locked element, throw an "InvalidStateError"
     //    DOMException.
     if pointer_lock_target(page_id_of_document(document)).is_some_and(|locked| node_document(vm, locked) == document) {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "InvalidStateError",
-            Utf16String::from_utf8("Cannot set pointer capture while the pointer is locked"),
+            "Cannot set pointer capture while the pointer is locked",
         ));
     }
 

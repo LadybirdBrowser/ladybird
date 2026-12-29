@@ -8,7 +8,6 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libweb_webaudio::rendering::render_nodes::create_channel_splitter_render_node;
 
@@ -55,10 +54,7 @@ impl ChannelSplitterNode {
         // https://webaudio.github.io/web-audio-api/#dom-baseaudiocontext-createchannelsplitter
         // An IndexSizeError exception MUST be thrown if numberOfOutputs is less than 1 or is greater than the number of supported channels.
         if options.number_of_outputs < 1 || options.number_of_outputs > BaseAudioContext::MAX_NUMBER_OF_CHANNELS {
-            return Err(Exception::Dom(
-                "IndexSizeError",
-                Utf16String::from_ascii(b"Invalid number of outputs"),
-            ));
+            return Err(Exception::dom("IndexSizeError", "Invalid number of outputs"));
         }
         Ok(())
     }
@@ -120,9 +116,9 @@ impl ChannelSplitterNode {
         // https://webaudio.github.io/web-audio-api/#audionode-channelcount-constraints
         // The channel count cannot be changed, and an InvalidStateError exception MUST be thrown for any attempt to change the value.
         if channel_count != self.number_of_outputs {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Channel count must be equal to number of outputs"),
+                "Channel count must be equal to number of outputs",
             ));
         }
 
@@ -137,9 +133,9 @@ impl ChannelSplitterNode {
         // https://webaudio.github.io/web-audio-api/#audionode-channelcountmode-constraints
         // The channel count mode cannot be changed from "explicit" and an InvalidStateError exception MUST be thrown for any attempt to change the value.
         if channel_count_mode != ChannelCountMode::Explicit {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Channel count mode must be 'explicit'"),
+                "Channel count mode must be 'explicit'",
             ));
         }
 
@@ -154,9 +150,9 @@ impl ChannelSplitterNode {
         // https://webaudio.github.io/web-audio-api/#audionode-channelinterpretation-constraints
         // The channel interpretation can not be changed from "discrete" and a InvalidStateError exception MUST be thrown for any attempt to change the value.
         if channel_interpretation != ChannelInterpretation::Discrete {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Channel interpretation must be 'discrete'"),
+                "Channel interpretation must be 'discrete'",
             ));
         }
 

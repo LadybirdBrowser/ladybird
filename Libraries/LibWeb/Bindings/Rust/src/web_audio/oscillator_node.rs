@@ -11,7 +11,6 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::{RecordedCell, Trace};
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::node_message::{NodeMessage, SetOscillatorWaveform};
@@ -152,9 +151,9 @@ impl OscillatorNode {
 
     pub(crate) fn validate_options(options: &OscillatorOptions) -> WebIdlResult<()> {
         if options.r#type == OscillatorType::Custom && options.periodic_wave.is_none() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Oscillator node type 'custom' requires PeriodicWave to be provided"),
+                "Oscillator node type 'custom' requires PeriodicWave to be provided",
             ));
         }
         Ok(())
@@ -178,9 +177,9 @@ impl OscillatorNode {
     // https://webaudio.github.io/web-audio-api/#dom-oscillatornode-type
     pub(crate) fn set_type(&self, _: &BrandedCallContext<'_>, r#type: OscillatorType) -> WebIdlResult<()> {
         if r#type == OscillatorType::Custom && self.r#type.get() != OscillatorType::Custom {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Oscillator node type cannot be changed to 'custom'"),
+                "Oscillator node type cannot be changed to 'custom'",
             ));
         }
 

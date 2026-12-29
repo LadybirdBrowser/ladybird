@@ -9,7 +9,6 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libweb_webaudio::rendering::render_nodes::create_stereo_panner_render_node;
 
@@ -119,9 +118,9 @@ impl StereoPannerNode {
         // https://webaudio.github.io/web-audio-api/#audionode-channelcount-constraints
         // The channel count cannot be greater than two, and a NotSupportedError exception MUST be thrown for any attempt to change it to a value greater than two.
         if channel_count > 2 {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"StereoPannerNode does not support channel count greater than 2"),
+                "StereoPannerNode does not support channel count greater than 2",
             ));
         }
 
@@ -137,9 +136,9 @@ impl StereoPannerNode {
         // https://webaudio.github.io/web-audio-api/#audionode-channelcountmode-constraints
         // The channel count mode cannot be set to "max", and a NotSupportedError exception MUST be thrown for any attempt to set it to "max".
         if mode == ChannelCountMode::Max {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"StereoPannerNode does not support 'max' as channelCountMode."),
+                "StereoPannerNode does not support 'max' as channelCountMode.",
             ));
         }
 

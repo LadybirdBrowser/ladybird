@@ -184,7 +184,7 @@ impl From<CanvasPathError> for crate::bindings::Exception {
         if error.is_range_error() {
             Self::RangeError(message)
         } else {
-            Self::index_size_error(message)
+            Self::Dom("IndexSizeError", message)
         }
     }
 }

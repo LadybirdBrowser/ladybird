@@ -181,7 +181,10 @@ impl CSSStyleSheet {
         // SAFETY: The document, the list and the string are live.
         let sheet = unsafe { web_css_create_constructed_style_sheet(document, (&raw const media).cast(), base_url) };
         if sheet.is_null() {
-            return Err(not_allowed_error("Constructed style sheets must have a valid base URL"));
+            return Err(Exception::dom(
+                "NotAllowedError",
+                "Constructed style sheets must have a valid base URL",
+            ));
         }
         // SAFETY: LibWeb returns the live cell of a CSSStyleSheet.
         let sheet: Ref<Self> = unsafe { cell_from_abi(sheet) };
@@ -216,7 +219,8 @@ impl CSSStyleSheet {
     pub(crate) fn css_rules(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSRuleList>> {
         // 1. If the origin-clean flag is unset, throw a SecurityError exception.
         if !self.style_sheet.flag(NativeStyleSheetFlag::OriginClean) {
-            return Err(Exception::security_error(
+            return Err(Exception::dom(
+                "SecurityError",
                 "Can't access the rules of cross-origin stylesheets.",
             ));
         }
@@ -235,14 +239,16 @@ impl CSSStyleSheet {
     pub(crate) fn insert_rule(&self, cx: &BrandedCallContext<'_>, rule: Utf16String, index: u32) -> WebIdlResult<u32> {
         // 1. If the origin-clean flag is unset, throw a SecurityError exception.
         if !self.style_sheet.flag(NativeStyleSheetFlag::OriginClean) {
-            return Err(Exception::security_error(
+            return Err(Exception::dom(
+                "SecurityError",
                 "Can't call insert_rule() on cross-origin stylesheets.",
             ));
         }
 
         // 2. If the disallow modification flag is set, throw a NotAllowedError DOMException.
         if self.style_sheet.flag(NativeStyleSheetFlag::DisallowModification) {
-            return Err(not_allowed_error(
+            return Err(Exception::dom(
+                "NotAllowedError",
                 "Can't call insert_rule() on non-modifiable stylesheets.",
             ));
         }
@@ -253,9 +259,7 @@ impl CSSStyleSheet {
 
         // 4. If parsed rule is a syntax error, throw a SyntaxError DOMException.
         if parsed_rule.is_null() {
-            return Err(Exception::syntax_error(Utf16String::from_utf8(
-                "Unable to parse CSS rule.",
-            )));
+            return Err(Exception::dom("SyntaxError", "Unable to parse CSS rule."));
         }
         // SAFETY: LibWeb hands over a reference to the rule.
         let parsed_rule = unsafe { Rc::from_raw(parsed_rule.cast::<NativeRule>()) };
@@ -264,9 +268,10 @@ impl CSSStyleSheet {
         if self.style_sheet.flag(NativeStyleSheetFlag::Constructed)
             && parsed_rule.cssom_type() == NativeRuleType::Import
         {
-            return Err(Exception::syntax_error(Utf16String::from_utf8(
+            return Err(Exception::dom(
+                "SyntaxError",
                 "Can't insert @import rules into a constructed stylesheet.",
-            )));
+            ));
         }
 
         // 6. Return the result of invoking insert a CSS rule rule in the CSS rules at index.
@@ -283,14 +288,16 @@ impl CSSStyleSheet {
     pub(crate) fn delete_rule(&self, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<()> {
         // 1. If the origin-clean flag is unset, throw a SecurityError exception.
         if !self.style_sheet.flag(NativeStyleSheetFlag::OriginClean) {
-            return Err(Exception::security_error(
+            return Err(Exception::dom(
+                "SecurityError",
                 "Can't call delete_rule() on cross-origin stylesheets.",
             ));
         }
 
         // 2. If the disallow modification flag is set, throw a NotAllowedError DOMException.
         if self.style_sheet.flag(NativeStyleSheetFlag::DisallowModification) {
-            return Err(not_allowed_error(
+            return Err(Exception::dom(
+                "NotAllowedError",
                 "Can't call delete_rule() on non-modifiable stylesheets.",
             ));
         }
@@ -329,10 +336,16 @@ impl CSSStyleSheet {
         // NB: The bindings reject a new promise with what this returns, as a sheet that is not constructed may have no
         //     owner node to find a realm through.
         if !self.style_sheet.flag(NativeStyleSheetFlag::Constructed) {
-            return Err(not_allowed_error("Can't call replace() on non-constructed stylesheets"));
+            return Err(Exception::dom(
+                "NotAllowedError",
+                "Can't call replace() on non-constructed stylesheets",
+            ));
         }
         if self.style_sheet.flag(NativeStyleSheetFlag::DisallowModification) {
-            return Err(not_allowed_error("Can't call replace() on non-modifiable stylesheets"));
+            return Err(Exception::dom(
+                "NotAllowedError",
+                "Can't call replace() on non-modifiable stylesheets",
+            ));
         }
 
         // 3. Set the disallow modification flag.
@@ -397,12 +410,14 @@ impl CSSStyleSheet {
         // 1. If the constructed flag is not set, or the disallow modification flag is set, throw a NotAllowedError
         //    DOMException.
         if !self.style_sheet.flag(NativeStyleSheetFlag::Constructed) {
-            return Err(not_allowed_error(
+            return Err(Exception::dom(
+                "NotAllowedError",
                 "Can't call replaceSync() on non-constructed stylesheets",
             ));
         }
         if self.style_sheet.flag(NativeStyleSheetFlag::DisallowModification) {
-            return Err(not_allowed_error(
+            return Err(Exception::dom(
+                "NotAllowedError",
                 "Can't call replaceSync() on non-modifiable stylesheets",
             ));
         }
@@ -463,8 +478,4 @@ impl CSSStyleSheet {
         // The removeRule(index) method must run the same steps as deleteRule().
         self.delete_rule(cx, index.unwrap_or(0))
     }
-}
-
-fn not_allowed_error(message: &str) -> Exception {
-    Exception::Dom("NotAllowedError", Utf16String::from_utf8(message))
 }

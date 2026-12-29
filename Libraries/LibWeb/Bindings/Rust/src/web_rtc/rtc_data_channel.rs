@@ -258,10 +258,7 @@ impl RTCDataChannel {
 
         // 3. If channel.[[ReadyState]] is not "open", throw an InvalidStateError.
         if self.ready_state.get() != RTCDataChannelState::Open {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_utf8("RTCDataChannel is not open"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "RTCDataChannel is not open"));
         }
 
         // FIXME: 5. If the byte size of data exceeds the value of maxMessageSize on channel's associated

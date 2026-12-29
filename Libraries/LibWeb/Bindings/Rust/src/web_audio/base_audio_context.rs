@@ -15,7 +15,6 @@ use std::ops::Deref;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::CellRoot;
 use libjs_rust::api::DeferGc;
 use libjs_rust::api::{ArrayBuffer, EmbedderClass, EmbedderValue, RecordedCell, detach_array_buffer};
@@ -458,9 +457,9 @@ impl BaseAudioContext {
 
     pub(crate) fn verify_sample_rate(sample_rate: f32) -> WebIdlResult<()> {
         if sample_rate < Self::MIN_SAMPLE_RATE || sample_rate > Self::MAX_SAMPLE_RATE {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"Sample rate is outside of allowed range"),
+                "Sample rate is outside of allowed range",
             ));
         }
         Ok(())
@@ -474,21 +473,21 @@ impl BaseAudioContext {
     ) -> WebIdlResult<()> {
         // A NotSupportedError exception MUST be thrown if any of the arguments is negative, zero, or outside its nominal range.
         if number_of_channels == 0 {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"Number of channels must not be '0'"),
+                "Number of channels must not be '0'",
             ));
         }
         if number_of_channels > Self::MAX_NUMBER_OF_CHANNELS {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"Number of channels is greater than allowed range"),
+                "Number of channels is greater than allowed range",
             ));
         }
         if length == 0 {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                Utf16String::from_ascii(b"Length of buffer must be at least 1"),
+                "Length of buffer must be at least 1",
             ));
         }
         Self::verify_sample_rate(sample_rate)
@@ -799,7 +798,7 @@ impl BaseAudioContext {
             let error = StoredValue::from(exception_value(
                 vm,
                 promise.realm(),
-                Exception::Dom("DataCloneError", Utf16String::from_ascii(b"Audio data is detached.")),
+                Exception::dom("DataCloneError", "Audio data is detached."),
             ));
             promise.reject(vm, error);
             if let Some(callback) = error_callback.flatten() {
@@ -826,10 +825,7 @@ impl BaseAudioContext {
         // 1. If this's relevant global object's associated Document is not fully active then return a
         //    promise rejected with "InvalidStateError" DOMException.
         if !self.document_is_fully_active() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"The document is not fully active."),
-            ));
+            return Err(Exception::dom("InvalidStateError", "The document is not fully active."));
         }
 
         // 3. Append promise to [[pending promises]] and queue a decoding operation.
@@ -877,7 +873,7 @@ fn queue_decode_error(vm: &Vm, operation: Gc<EmbedderCell<DecodingOperation>>) {
                 let error = StoredValue::from(exception_value(
                     vm,
                     realm,
-                    Exception::Dom("EncodingError", Utf16String::from_ascii(b"Unable to decode.")),
+                    Exception::dom("EncodingError", "Unable to decode."),
                 ));
                 operation.promise.reject(vm, error);
                 {

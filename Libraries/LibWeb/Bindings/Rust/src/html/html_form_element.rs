@@ -16,7 +16,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, RequestSubmitError};
 pub(crate) use libweb_rust::dom::bindings::SelectionMode;
 
 use crate::bindings::conversions::{CppInterface, UsvString};
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -113,7 +113,7 @@ pub(crate) fn request_submit(
     match dom_bindings::form_element_request_submit(cx, this.cell(), submitter.as_ref().map(DomNode::cell)) {
         Ok(()) => Ok(()),
         Err(RequestSubmitError::NotASubmitButton) => Err(Exception::type_error("The submitter is not a submit button")),
-        Err(RequestSubmitError::NotOwnedByForm) => Err(dom_exception(
+        Err(RequestSubmitError::NotOwnedByForm) => Err(Exception::dom(
             "NotFoundError",
             "The submitter is not owned by this form element",
         )),

@@ -276,9 +276,10 @@ impl VTTCue {
         if let LineAndPositionSetting::Double(position) = value
             && !(0.0..=100.0).contains(&position)
         {
-            return Err(Exception::index_size_error(Utf16String::from_utf8(
+            return Err(Exception::dom(
+                "IndexSizeError",
                 "Value is negative or greater than 100",
-            )));
+            ));
         }
 
         // Otherwise, the WebVTT cue position must be set to the new value; if the new value is the string "auto", then
@@ -311,9 +312,10 @@ impl VTTCue {
     pub(crate) fn set_size(&self, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
         // On setting, if the new value is negative or greater than 100, then an IndexSizeError exception must be thrown.
         if !(0.0..=100.0).contains(&value) {
-            return Err(Exception::index_size_error(Utf16String::from_utf8(
+            return Err(Exception::dom(
+                "IndexSizeError",
                 "Value is negative or greater than 100",
-            )));
+            ));
         }
 
         // Otherwise, the WebVTT cue size must be set to the new value.

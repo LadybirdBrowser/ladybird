@@ -208,10 +208,6 @@ impl Wrappable for OffscreenCanvas {
 
 impl GetTheParent for OffscreenCanvas {}
 
-fn invalid_state_error(message: &str) -> Exception {
-    Exception::Dom("InvalidStateError", Utf16String::from_utf8(message))
-}
-
 impl OffscreenCanvas {
     /// A new OffscreenCanvas of the realm with a bitmap of the dimensions, which renders with the settings object of
     /// the environment realm.
@@ -288,7 +284,7 @@ impl OffscreenCanvas {
 
     fn throw_if_detached(&self) -> WebIdlResult<()> {
         if self.detached.get() {
-            return Err(invalid_state_error("OffscreenCanvas is detached"));
+            return Err(Exception::dom("InvalidStateError", "OffscreenCanvas is detached"));
         }
         Ok(())
     }
@@ -485,7 +481,7 @@ impl OffscreenCanvas {
         // 1. If the value of this's [[Detached]] internal slot is true, then return a promise rejected with an
         //    "InvalidStateError" DOMException.
         if self.detached.get() {
-            result.reject_with_exception(vm, invalid_state_error("OffscreenCanvas is detached"));
+            result.reject_with_exception(vm, Exception::dom("InvalidStateError", "OffscreenCanvas is detached"));
             return result;
         }
 
@@ -495,10 +491,7 @@ impl OffscreenCanvas {
         if !self.is_origin_clean() {
             result.reject_with_exception(
                 vm,
-                Exception::Dom(
-                    "SecurityError",
-                    Utf16String::from_utf8("OffscreenCanvas is not origin-clean"),
-                ),
+                Exception::dom("SecurityError", "OffscreenCanvas is not origin-clean"),
             );
             return result;
         }
@@ -508,9 +501,9 @@ impl OffscreenCanvas {
         if self.has_zero_dimension() {
             result.reject_with_exception(
                 vm,
-                Exception::Dom(
+                Exception::dom(
                     "IndexSizeError",
-                    Utf16String::from_utf8("OffscreenCanvas has invalid dimensions. The bitmap has no pixels"),
+                    "OffscreenCanvas has invalid dimensions. The bitmap has no pixels",
                 ),
             );
             return result;
@@ -560,10 +553,7 @@ impl OffscreenCanvas {
                             // 1. If file is null, then reject result with an "EncodingError" DOMException.
                             None => blob_result.result.reject_with_exception(
                                 vm,
-                                Exception::Dom(
-                                    "EncodingError",
-                                    Utf16String::from_utf8("Failed to convert OffscreenCanvas to Blob"),
-                                ),
+                                Exception::dom("EncodingError", "Failed to convert OffscreenCanvas to Blob"),
                             ),
                             // 2. Otherwise, resolve result with a new Blob object, created in global's relevant
                             //    realm, representing file. [FILEAPI]
@@ -593,7 +583,7 @@ impl OffscreenCanvas {
         // 2. If this OffscreenCanvas object's context mode is set to none, then throw an "InvalidStateError"
         //    DOMException.
         let Some(context) = self.context.get() else {
-            return Err(invalid_state_error("OffscreenCanvas has no context"));
+            return Err(Exception::dom("InvalidStateError", "OffscreenCanvas has no context"));
         };
 
         // 3. Let image be a newly created ImageBitmap object that references the same underlying bitmap data as this
@@ -742,7 +732,8 @@ impl Transferable for OffscreenCanvas {
     ) -> WebIdlResult<()> {
         // 1. If value's context mode is not equal to none, then throw an "InvalidStateError" DOMException.
         if this.context.get().is_some() {
-            return Err(invalid_state_error(
+            return Err(Exception::dom(
+                "InvalidStateError",
                 "Cannot transfer an OffscreenCanvas that has a rendering context",
             ));
         }

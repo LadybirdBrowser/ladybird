@@ -19,8 +19,8 @@ use crate::bindings::{Exception, WebIdlResult};
 pub(crate) fn input_exception(exception: InputException) -> Exception {
     match exception {
         InputException::TypeError(message) => Exception::type_error(message),
-        InputException::InvalidState(message) => Exception::Dom("InvalidStateError", Utf16String::from_utf8(message)),
-        InputException::IndexSize(message) => Exception::Dom("IndexSizeError", Utf16String::from_utf8(message)),
+        InputException::InvalidState(message) => Exception::dom("InvalidStateError", message),
+        InputException::IndexSize(message) => Exception::dom("IndexSizeError", message),
     }
 }
 

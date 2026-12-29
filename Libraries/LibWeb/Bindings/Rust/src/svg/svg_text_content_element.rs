@@ -7,7 +7,6 @@
 //! The members of SVGTextContentElement that are implemented in Rust,
 //! https://svgwg.org/svg2-draft/text.html#InterfaceSVGTextContentElement
 
-use ak::Utf16String;
 use libweb_rust::dom::svg_graphics_element::{
     FfiSvgTextCharacterCell as CharacterCell, svg_text_content_element_character_cells,
 };
@@ -63,7 +62,7 @@ fn character_cells(this: &DomNode, cx: &BrandedCallContext<'_>) -> Vec<Character
 }
 
 fn index_size_error() -> Exception {
-    Exception::index_size_error(Utf16String::from_ascii(b"Character index out of range"))
+    Exception::dom("IndexSizeError", "Character index out of range")
 }
 
 /// The cell of the character at index `charnum`, or an IndexSizeError where there is none.

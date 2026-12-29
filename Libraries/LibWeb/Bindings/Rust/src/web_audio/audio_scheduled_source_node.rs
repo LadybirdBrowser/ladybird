@@ -9,7 +9,6 @@ use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::DeferGc;
 use libjs_rust::api::Trace;
 use libweb_webaudio::control_message::ControlMessage;
@@ -68,9 +67,9 @@ impl AudioScheduledSourceNode {
     pub(crate) fn start(&self, cx: &BrandedCallContext<'_>, when: f64) -> WebIdlResult<()> {
         // 1. If this AudioScheduledSourceNode internal slot [[source started]] is true, an InvalidStateError exception MUST be thrown.
         if self.source_started() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"AudioScheduledSourceNode source has already started"),
+                "AudioScheduledSourceNode source has already started",
             ));
         }
 
@@ -116,9 +115,9 @@ impl AudioScheduledSourceNode {
     pub(crate) fn stop(&self, _: &BrandedCallContext<'_>, when: f64) -> WebIdlResult<()> {
         // 1. If this AudioScheduledSourceNode internal slot [[source started]] is not true, an InvalidStateError exception MUST be thrown.
         if !self.source_started.get() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"AudioScheduledSourceNode source has not been started"),
+                "AudioScheduledSourceNode source has not been started",
             ));
         }
 

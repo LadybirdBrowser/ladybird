@@ -186,18 +186,12 @@ impl OfflineAudioContext {
     pub(crate) fn start_rendering(&self, cx: &BrandedCallContext<'_>, promise: StoredPromise) -> WebIdlResult<()> {
         // 1. If this’s relevant global object’s associated Document is not fully active then return a promise rejected with "InvalidStateError" DOMException.
         if !self.context.document_is_fully_active() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"Document is not fully active"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Document is not fully active"));
         }
 
         // AD-HOC: Not in spec explicitly, but this should account for detached iframes too. See /the-offlineaudiocontext-interface/startrendering-after-discard.html WPT.
         if self.context.navigable_is_destroyed() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"The iframe has been detached"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "The iframe has been detached"));
         }
 
         // 2. Let promise be a new promise.
@@ -209,10 +203,7 @@ impl OfflineAudioContext {
         if self.rendering_started.get() {
             promise.reject_with_exception(
                 cx.vm(),
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_ascii(b"Rendering is already started"),
-                ),
+                Exception::dom("InvalidStateError", "Rendering is already started"),
             );
             return Ok(());
         }
@@ -398,10 +389,7 @@ impl OfflineAudioContext {
         if self.renderer.borrow().is_none() || self.context.state_value() != AudioContextState::Suspended {
             promise.reject_with_exception(
                 cx.vm(),
-                Exception::Dom(
-                    "InvalidStateError",
-                    Utf16String::from_ascii(b"The OfflineAudioContext is not suspended"),
-                ),
+                Exception::dom("InvalidStateError", "The OfflineAudioContext is not suspended"),
             );
             return Ok(());
         }
@@ -441,9 +429,9 @@ impl OfflineAudioContext {
             ));
         }
         if self.suspend_promises.borrow().iter().any(|entry| entry.0 == frame) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"A suspension is already scheduled at this time"),
+                "A suspension is already scheduled at this time",
             ));
         }
         self.suspend_promises.borrow_mut(cx.vm()).push((frame, promise));
@@ -452,9 +440,9 @@ impl OfflineAudioContext {
                 self.suspend_promises
                     .borrow_mut(cx.vm())
                     .retain(|entry| entry.0 != frame);
-                return Err(Exception::Dom(
+                return Err(Exception::dom(
                     "InvalidStateError",
-                    Utf16String::from_ascii(b"The rendering thread has already passed the requested suspend time"),
+                    "The rendering thread has already passed the requested suspend time",
                 ));
             }
         }

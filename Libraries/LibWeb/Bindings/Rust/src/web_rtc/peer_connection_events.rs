@@ -36,7 +36,6 @@ use super::rtc_session_description::{
 };
 use super::rtc_stats_report::resolve_promise_with_stats_report;
 use crate::bindings::Exception;
-use crate::bindings::dom_node::dom_exception;
 use crate::bindings::interface::{Ref, with_temporary_execution_context};
 use crate::bindings::world::{StoredPromise, Value};
 use crate::dom::event::EventInit;
@@ -108,7 +107,7 @@ fn operation_error(message: &Utf8String) -> Exception {
 }
 
 fn helper_disconnected_error() -> Exception {
-    dom_exception("OperationError", "WebRTC helper disconnected")
+    Exception::dom("OperationError", "WebRTC helper disconnected")
 }
 
 /// The answer of the helper to a request, unless it gave none or answered with an error.
@@ -142,7 +141,8 @@ impl RTCPeerConnection {
             Err(exception) => promise.reject_with_exception(vm, exception),
             Ok(answer) => {
                 if !resolve_promise_with_stats_report(vm, promise, answer.reports.as_bytes()) {
-                    promise.reject_with_exception(vm, dom_exception("OperationError", "Invalid RTC statistics report"));
+                    promise
+                        .reject_with_exception(vm, Exception::dom("OperationError", "Invalid RTC statistics report"));
                 }
             }
         });

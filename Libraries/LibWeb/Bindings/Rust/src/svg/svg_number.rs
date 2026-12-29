@@ -8,7 +8,6 @@
 
 use core::cell::Cell;
 
-use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -80,9 +79,9 @@ impl SVGNumber {
     pub(crate) fn set_value(&self, cx: &BrandedCallContext<'_>, value: f32) -> WebIdlResult<()> {
         // 1. If the SVGNumber is read only, then throw a NoModificationAllowedError.
         if self.read_only.get() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NoModificationAllowedError",
-                Utf16String::from_ascii(b"Cannot modify value of read-only SVGNumber"),
+                "Cannot modify value of read-only SVGNumber",
             ));
         }
 

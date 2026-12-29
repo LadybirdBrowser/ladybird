@@ -11,7 +11,6 @@
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libweb_webaudio::rendering::render_nodes::create_destination_render_node;
 
@@ -117,19 +116,16 @@ impl AudioDestinationNode {
         //     taking precedence over the range check here.
         if matches!(self.node.context_value(), AnyBaseAudioContext::AudioContext(_)) {
             if channel_count > self.max_channel_count_value() {
-                return Err(Exception::Dom(
-                    "IndexSizeError",
-                    Utf16String::from_ascii(b"Channel index is out of range"),
-                ));
+                return Err(Exception::dom("IndexSizeError", "Channel index is out of range"));
             }
         }
 
         // OfflineAudioContext: This value may not be changed; a NotSupportedError exception MUST be thrown if
         // channelCount is changed to a different value.
         if matches!(self.node.context_value(), AnyBaseAudioContext::OfflineAudioContext(_)) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"Cannot change channel count in an OfflineAudioContext"),
+                "Cannot change channel count in an OfflineAudioContext",
             ));
         }
         self.node.set_channel_count_impl(channel_count)

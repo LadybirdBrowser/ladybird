@@ -218,9 +218,9 @@ fn base64url_decode(string: &Utf16String, member: &str) -> WebIdlResult<Vec<u8>>
         None,
     );
     if has_other_characters || result.error.is_some() {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "EncodingError",
-            Utf16String::from_utf8(&format!("'{member}' is not a valid base64url encoding")),
+            &format!("'{member}' is not a valid base64url encoding"),
         ));
     }
     Ok(result.bytes)

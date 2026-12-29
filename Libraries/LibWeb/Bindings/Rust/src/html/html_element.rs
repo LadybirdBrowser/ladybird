@@ -18,7 +18,7 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, check_validity, dom_exception};
+use crate::bindings::dom_node::{DomNode, check_validity};
 use crate::bindings::interface::{Ref, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -60,9 +60,9 @@ pub(crate) enum TogglePopoverOptionsOrBoolean {
 
 fn popover_exception(exception: PopoverException) -> Exception {
     match exception {
-        PopoverException::NotSupported => dom_exception("NotSupportedError", "Element is not a popover"),
+        PopoverException::NotSupported => Exception::dom("NotSupportedError", "Element is not a popover"),
         PopoverException::InvalidState => {
-            dom_exception("InvalidStateError", "Element is not in a valid state to show a popover")
+            Exception::dom("InvalidStateError", "Element is not in a valid state to show a popover")
         }
     }
 }
@@ -273,7 +273,7 @@ pub(crate) fn set_content_editable(
     value: Utf16String,
 ) -> WebIdlResult<()> {
     dom_bindings::set_html_element_content_editable(cx, this.cell(), value).map_err(|InvalidContentEditableValue| {
-        dom_exception(
+        Exception::dom(
             "SyntaxError",
             "Invalid contentEditable value, must be 'true', 'false', 'plaintext-only' or 'inherit'",
         )
@@ -373,7 +373,7 @@ pub(crate) fn set_inner_text(this: &DomNode, cx: &BrandedCallContext<'_>, value:
 pub(crate) fn set_outer_text(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     match dom_bindings::html_element_set_outer_text(cx, this.cell(), &value) {
         Ok(()) => Ok(()),
-        Err(OuterTextException::ParentIsNull) => Err(dom_exception(
+        Err(OuterTextException::ParentIsNull) => Err(Exception::dom(
             "NoModificationAllowedError",
             "setOuterText: parent is null",
         )),
@@ -383,7 +383,7 @@ pub(crate) fn set_outer_text(this: &DomNode, cx: &BrandedCallContext<'_>, value:
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-attachinternals
 pub(crate) fn attach_internals(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<ElementInternals>> {
-    let not_supported_error = |message| Err(dom_exception("NotSupportedError", message));
+    let not_supported_error = |message| Err(Exception::dom("NotSupportedError", message));
 
     // 1. If this's is value is not null, then throw a "NotSupportedError" DOMException.
     if dom_bindings::is_value(cx, this.cell()).is_some() {

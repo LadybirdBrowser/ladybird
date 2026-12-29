@@ -39,7 +39,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{
     Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, interface_cell,
@@ -647,16 +647,14 @@ impl MediaSource {
 
         // 1. If type is an empty string then throw a TypeError exception and abort these steps.
         if r#type.is_empty() {
-            return Err(Exception::TypeError(Utf16String::from_ascii(
-                b"SourceBuffer type must not be empty",
-            )));
+            return Err(Exception::type_error("SourceBuffer type must not be empty"));
         }
 
         // 2. If type contains a MIME type that is not supported or contains a MIME type that is not
         //    supported with the types specified for the other SourceBuffer objects in sourceBuffers,
         //    then throw a NotSupportedError exception and abort these steps.
         if !type_is_supported(&r#type) {
-            return Err(dom_exception("NotSupportedError", "Unsupported MIME type"));
+            return Err(Exception::dom("NotSupportedError", "Unsupported MIME type"));
         }
 
         // 3. If the user agent can't handle any more SourceBuffer objects or if creating a SourceBuffer based on type
@@ -670,7 +668,7 @@ impl MediaSource {
 
         // 4. If the readyState attribute is not in the "open" state then throw an InvalidStateError exception and abort these steps.
         if self.ready_state.get() != ReadyState::Open {
-            return Err(dom_exception("InvalidStateError", "MediaSource is not open"));
+            return Err(Exception::dom("InvalidStateError", "MediaSource is not open"));
         }
 
         // 5. Let buffer be a new instance of a ManagedSourceBuffer if this is a ManagedMediaSource, or
@@ -751,7 +749,7 @@ impl MediaSource {
         // 1. If sourceBuffer specifies an object that is not in sourceBuffers then throw a NotFoundError exception and
         //    abort these steps.
         let Some(source_buffer) = self.source_buffers.find(&source_buffer) else {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "NotFoundError",
                 "SourceBuffer is not in this MediaSource",
             ));
@@ -957,13 +955,13 @@ impl MediaSource {
         // 1. If the readyState attribute is not in the "open" state then throw an InvalidStateError exception
         //    and abort these steps.
         if self.ready_state.get() != ReadyState::Open {
-            return Err(dom_exception("InvalidStateError", "MediaSource is not open"));
+            return Err(Exception::dom("InvalidStateError", "MediaSource is not open"));
         }
 
         // 2. If the updating attribute equals true on any SourceBuffer in sourceBuffers, then throw an
         //    InvalidStateError exception and abort these steps.
         if self.any_source_buffer_is_updating() {
-            return Err(dom_exception("InvalidStateError", "A SourceBuffer is still updating"));
+            return Err(Exception::dom("InvalidStateError", "A SourceBuffer is still updating"));
         }
 
         // 3. Run the end of stream algorithm with the error parameter set to error.
@@ -1073,21 +1071,19 @@ impl MediaSource {
     pub(crate) fn set_duration(&self, _: &BrandedCallContext<'_>, new_duration: f64) -> WebIdlResult<()> {
         // 1. If the value being set is negative or NaN then throw a TypeError exception and abort these steps.
         if new_duration < 0.0 || new_duration.is_nan() {
-            return Err(Exception::TypeError(Utf16String::from_ascii(
-                b"duration must not be negative or NaN",
-            )));
+            return Err(Exception::type_error("duration must not be negative or NaN"));
         }
 
         // 2. If the readyState attribute is not in the "open" state then throw an InvalidStateError exception
         //    and abort these steps.
         if self.ready_state.get() != ReadyState::Open {
-            return Err(dom_exception("InvalidStateError", "MediaSource is not open"));
+            return Err(Exception::dom("InvalidStateError", "MediaSource is not open"));
         }
 
         // 3. If the updating attribute equals true on any SourceBuffer in sourceBuffers, then throw an
         //    InvalidStateError exception and abort these steps.
         if self.any_source_buffer_is_updating() {
-            return Err(dom_exception("InvalidStateError", "A SourceBuffer is still updating"));
+            return Err(Exception::dom("InvalidStateError", "A SourceBuffer is still updating"));
         }
 
         // 4. Run the duration change algorithm with new duration set to the value being assigned to this attribute.
@@ -1115,7 +1111,7 @@ impl MediaSource {
         // NOTE: Duration reductions that would truncate currently buffered media are disallowed. When truncation is
         //       necessary, use remove() to reduce the buffered range before updating duration.
         if new_duration < highest_presentation_timestamp {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidStateError",
                 "Duration would truncate buffered coded frames",
             ));
@@ -1160,14 +1156,12 @@ impl MediaSource {
     pub(crate) fn set_live_seekable_range(&self, _: &BrandedCallContext<'_>, start: f64, end: f64) -> WebIdlResult<()> {
         // 1. If the readyState attribute is not "open" then throw an InvalidStateError exception and abort these steps.
         if self.ready_state.get() != ReadyState::Open {
-            return Err(dom_exception("InvalidStateError", "MediaSource is not open"));
+            return Err(Exception::dom("InvalidStateError", "MediaSource is not open"));
         }
 
         // 2. If start is negative or greater than end, then throw a TypeError exception and abort these steps.
         if start < 0.0 || start > end {
-            return Err(Exception::TypeError(Utf16String::from_ascii(
-                b"start must not be negative or greater than end",
-            )));
+            return Err(Exception::type_error("start must not be negative or greater than end"));
         }
 
         // 3. Set [[live seekable range]] to be a new normalized TimeRanges object containing a single range whose start
@@ -1181,7 +1175,7 @@ impl MediaSource {
     pub(crate) fn clear_live_seekable_range(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
         // 1. If the readyState attribute is not "open" then throw an InvalidStateError exception and abort these steps.
         if self.ready_state.get() != ReadyState::Open {
-            return Err(dom_exception("InvalidStateError", "MediaSource is not open"));
+            return Err(Exception::dom("InvalidStateError", "MediaSource is not open"));
         }
 
         // 2. If [[live seekable range]] contains a range, then set [[live seekable range]] to be a new empty TimeRanges

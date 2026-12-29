@@ -135,8 +135,7 @@ impl URL {
     pub(crate) fn construct(_: &BrandedCallContext<'_>, url: UsvString, base: Option<UsvString>) -> WebIdlResult<Self> {
         // 1. Let parsedURL be the result of running the API URL parser on url with base, if given.
         // 2. If parsedURL is failure, then throw a TypeError.
-        let parsed_url = parse_api_url(url, base.as_ref())
-            .ok_or_else(|| Exception::TypeError(Utf16String::from_utf8("Invalid URL")))?;
+        let parsed_url = parse_api_url(url, base.as_ref()).ok_or_else(|| Exception::type_error("Invalid URL"))?;
 
         // 3. Initialize this with parsedURL.
         Ok(Self::initialize(parsed_url))
@@ -237,8 +236,7 @@ impl URL {
     pub(crate) fn set_href(&self, _: &BrandedCallContext<'_>, value: UsvString) -> WebIdlResult<()> {
         // 1. Let parsedURL be the result of running the basic URL parser on the given value.
         // 2. If parsedURL is failure, then throw a TypeError.
-        let parsed_url =
-            parse_api_url(value, None).ok_or_else(|| Exception::TypeError(Utf16String::from_utf8("Invalid URL")))?;
+        let parsed_url = parse_api_url(value, None).ok_or_else(|| Exception::type_error("Invalid URL"))?;
 
         // 3. Set this's URL to parsedURL.
         self.serialized.set(None);

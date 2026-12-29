@@ -217,10 +217,7 @@ fn validate_cookie_store_get_options(
 
     // 3. If origin is an opaque origin, then return a promise rejected with a "SecurityError" DOMException.
     if origin.is_opaque() {
-        return Err(Exception::Dom(
-            "SecurityError",
-            Utf16String::from_utf8("Document origin is opaque"),
-        ));
+        return Err(Exception::dom("SecurityError", "Document origin is opaque"));
     }
 
     // 4. Let url be settings's creation URL.
@@ -273,10 +270,7 @@ fn validate_cookie_store_mutation(realm: Gc<Realm>) -> Result<Url, Exception> {
 
     // 3. If origin is an opaque origin, then return a promise rejected with a "SecurityError" DOMException.
     if origin.is_opaque() {
-        return Err(Exception::Dom(
-            "SecurityError",
-            Utf16String::from_utf8("Document origin is opaque"),
-        ));
+        return Err(Exception::dom("SecurityError", "Document origin is opaque"));
     }
 
     // 4. Let url be settings's creation URL.

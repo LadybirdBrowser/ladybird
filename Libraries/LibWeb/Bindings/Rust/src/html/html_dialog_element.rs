@@ -10,7 +10,7 @@
 use ak::Utf16String;
 use libweb_rust::dom::bindings::{self as dom_bindings, DialogException};
 
-use crate::bindings::dom_node::{DomNode, dom_exception};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -21,7 +21,7 @@ fn dialog_exception(exception: DialogException) -> Exception {
         DialogException::NotConnected => "Dialog not connected",
         DialogException::OpenAsPopover => "Dialog already open as popover",
     };
-    dom_exception("InvalidStateError", message)
+    Exception::dom("InvalidStateError", message)
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-returnvalue

@@ -10,13 +10,14 @@
 use libjs_rust::api::{Trace, Vm};
 use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::PromiseCallbackFunction;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-use crate::html::navigate_event::{InterceptionState, NavigateEvent, dom_exception};
+use crate::html::navigate_event::{InterceptionState, NavigateEvent};
 use crate::html::navigation::{
     NavigationHistoryBehavior, NavigationNavigateOptions, can_have_its_url_rewritten, navigation_of_window,
     structured_serialize_session_history_state,
@@ -54,7 +55,7 @@ impl NavigationPrecommitController {
 
         // 3. If this's event's interception state is not "intercepted", then throw an "InvalidStateError" DOMException.
         if event.interception_state() != InterceptionState::Intercepted {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidStateError",
                 "Cannot redirect a navigation that is no longer intercepted",
             ));
@@ -66,7 +67,7 @@ impl NavigationPrecommitController {
             event.raw_navigation_type(),
             NavigationType::Push | NavigationType::Replace
         ) {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidStateError",
                 "Cannot redirect a navigation that is not a push or replace",
             ));
@@ -83,12 +84,12 @@ impl NavigationPrecommitController {
         // 7. If destinationURL is failure, then throw a "SyntaxError" DOMException.
         // AD-HOC: A URL that's too long counts as failure.
         let Some(destination_url) = destination_url.filter(|url| !is_url_too_long_to_navigate_to(url)) else {
-            return Err(dom_exception("SyntaxError", "Cannot redirect to an invalid URL"));
+            return Err(Exception::dom("SyntaxError", "Cannot redirect to an invalid URL"));
         };
 
         // 8. If document cannot have its URL rewritten to destinationURL, then throw a "SecurityError" DOMException.
         if !can_have_its_url_rewritten(&document, &destination_url) {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "SecurityError",
                 "Cannot redirect to a URL that the document cannot be rewritten to",
             ));
@@ -144,7 +145,7 @@ impl NavigationPrecommitController {
 
         // 3. If this's event's interception state is not "intercepted", then throw an "InvalidStateError" DOMException.
         if event.interception_state() != InterceptionState::Intercepted {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidStateError",
                 "Cannot add a handler to a navigation that is no longer intercepted",
             ));

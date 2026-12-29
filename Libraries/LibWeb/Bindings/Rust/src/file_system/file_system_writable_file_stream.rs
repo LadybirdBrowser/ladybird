@@ -8,7 +8,6 @@
 
 use core::cell::{Cell, RefCell};
 
-use ak::Utf16String;
 #[cfg(not(web_idl_bindings))]
 use libjs_rust::api::Vm;
 use libjs_rust::api::{Gc, Object, PropertyKey, ThrowCompletionOr, Trace, Value};
@@ -541,9 +540,9 @@ pub(crate) fn write_a_chunk(
                             let exception = match rejection {
                                 // AD-HOC: The standard has a TypeError here, which is not what is thrown elsewhere,
                                 //         nor what web-platform-tests expects. See https://github.com/whatwg/fs/issues/168
-                                WriteRejection::MissingMember(member) => Exception::Dom(
+                                WriteRejection::MissingMember(member) => Exception::dom(
                                     "SyntaxError",
-                                    Utf16String::from_utf8(&format!("The write command needs the member '{member}'")),
+                                    &format!("The write command needs the member '{member}'"),
                                 ),
                                 WriteRejection::NullData => {
                                     Exception::type_error("The data of a write command is null")

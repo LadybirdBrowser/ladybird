@@ -22,6 +22,7 @@ use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::{TimeMarchesOnReason, TrackElementAttribute};
 use libweb_rust::dom::node::NodeCell;
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
@@ -35,8 +36,6 @@ use crate::html::text_track_cue_list::TextTrackCueList;
 use crate::html::text_track_list::TextTrackList;
 use crate::web_vtt::parser::{ParsedCue, parse_webvtt_file};
 use crate::web_vtt::vtt_cue::VTTCue;
-
-use crate::bindings::dom_node::dom_exception;
 
 unsafe extern "C" {
     fn web_html_track_element_fetch(
@@ -511,7 +510,7 @@ impl TextTrack {
         // 1. If the given cue is not in this's text track list of cues, then throw a "NotFoundError" DOMException.
         let index = self.list_of_cues.borrow().iter().position(|entry| entry.ptr_eq(&cue));
         let Some(index) = index else {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "NotFoundError",
                 "Cue is not in this text track's list of cues",
             ));

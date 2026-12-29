@@ -10,7 +10,6 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::{Gc, RecordedCell, Trace, Value};
 use libjs_rust::api::{TypedArrayBase, TypedArrayKind, create_typed_array};
 use libweb_webaudio::control_message::ControlMessage;
@@ -138,9 +137,9 @@ impl WaveShaperNode {
     ) -> WebIdlResult<()> {
         // A InvalidStateError MUST be thrown if this attribute is set with a Float32Array that has a length less than 2.
         if new_curve.is_some_and(|curve| float32_array_length(&curve) < 2) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidStateError",
-                Utf16String::from_ascii(b"The curve must have at least two values"),
+                "The curve must have at least two values",
             ));
         }
 
@@ -148,10 +147,7 @@ impl WaveShaperNode {
         // 1. Let new curve be a Float32Array to be assigned to curve or null. .
         // 2. If new curve is not null and [[curve set]] is true, throw an InvalidStateError and abort these steps.
         if new_curve.is_some() && self.curve_set.get() {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_ascii(b"The curve has already been set"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "The curve has already been set"));
         }
 
         // 3. If new curve is not null, set [[curve set]] to true.

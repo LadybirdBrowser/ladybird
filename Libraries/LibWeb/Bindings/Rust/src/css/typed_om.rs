@@ -117,21 +117,21 @@ pub(crate) fn parse_values(
     // 1. If property is not a custom property name string, set property to property ASCII lowercased.
     // 2. If property is not a valid CSS property, throw a TypeError.
     let Some((name, property_id)) = typed_om::property_from_name(&property) else {
-        return Err(Exception::TypeError(Utf16String::from_utf8(&format!(
+        return Err(Exception::type_error(&format!(
             "'{}' is not a valid CSS property",
             to_rust_string(&property)
-        ))));
+        )));
     };
 
     // 3. Attempt to parse cssText according to property’s grammar.
     //    If this fails, throw a TypeError.
     //    Otherwise, let whole value be the parsed result.
     let Some(whole_value) = typed_om::parse_declaration_value(property_id, &property, &css_text, false) else {
-        return Err(Exception::TypeError(Utf16String::from_utf8(&format!(
+        return Err(Exception::type_error(&format!(
             "Failed to parse '{}' as a value for '{}' property",
             to_rust_string(&css_text),
             to_rust_string(&property)
-        ))));
+        )));
     };
 
     // 4. Subdivide into iterations whole value, according to property, and let values be the result.

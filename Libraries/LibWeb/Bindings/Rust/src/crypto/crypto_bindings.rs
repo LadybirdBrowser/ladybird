@@ -83,10 +83,7 @@ pub(crate) fn parse_json_web_key(vm: &Vm, data: &[u8]) -> WebIdlResult<JsonWebKe
 
     // 6. If the kty field of key is not defined, then throw a DataError.
     if key.kty.is_none() {
-        return Err(Exception::Dom(
-            "DataError",
-            Utf16String::from_ascii(b"kty field is not defined"),
-        ));
+        return Err(Exception::dom("DataError", "kty field is not defined"));
     }
 
     // 7. Return key.

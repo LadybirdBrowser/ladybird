@@ -165,9 +165,9 @@ pub(crate) fn register_processor(
 
     // 1. If name is an empty string, throw a NotSupportedError.
     if name.is_empty() {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "NotSupportedError",
-            Utf16String::from_ascii(b"registerProcessor name must not be empty"),
+            "registerProcessor name must not be empty",
         ));
     }
 

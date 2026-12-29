@@ -383,9 +383,7 @@ fn validate_token(token: &Utf16String) -> WebIdlResult<()> {
 
 fn validate_token_not_empty(token: &Utf16String) -> WebIdlResult<()> {
     if token.is_empty() {
-        return Err(Exception::syntax_error(Utf16String::from_utf8(
-            "Non-empty DOM tokens are not allowed",
-        )));
+        return Err(Exception::dom("SyntaxError", "Non-empty DOM tokens are not allowed"));
     }
     Ok(())
 }
@@ -395,9 +393,9 @@ fn validate_token_not_whitespace(token: &Utf16String) -> WebIdlResult<()> {
         .code_units()
         .any(|unit| is_ascii_whitespace(u32::from(unit)))
     {
-        return Err(Exception::Dom(
+        return Err(Exception::dom(
             "InvalidCharacterError",
-            Utf16String::from_utf8("DOM tokens containing ASCII whitespace are not allowed"),
+            "DOM tokens containing ASCII whitespace are not allowed",
         ));
     }
     Ok(())

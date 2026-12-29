@@ -136,11 +136,9 @@ impl PerformanceObserver {
             //    "InvalidModificationError".
             ObserverType::Single => {
                 if options.entry_types.is_some() {
-                    return Err(Exception::Dom(
+                    return Err(Exception::dom(
                         "InvalidModificationError",
-                        Utf16String::from_utf8(
-                            "Cannot change a PerformanceObserver from observing a single type to observing multiple types",
-                        ),
+                        "Cannot change a PerformanceObserver from observing a single type to observing multiple types",
                     ));
                 }
             }
@@ -148,11 +146,9 @@ impl PerformanceObserver {
             //    "InvalidModificationError".
             ObserverType::Multiple => {
                 if options.r#type.is_some() {
-                    return Err(Exception::Dom(
+                    return Err(Exception::dom(
                         "InvalidModificationError",
-                        Utf16String::from_utf8(
-                            "Cannot change a PerformanceObserver from observing multiple types to observing a single type",
-                        ),
+                        "Cannot change a PerformanceObserver from observing multiple types to observing a single type",
                     ));
                 }
             }

@@ -165,9 +165,9 @@ impl SVGAngle {
 
     fn ensure_not_read_only(&self) -> WebIdlResult<()> {
         if self.read_only {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NoModificationAllowedError",
-                Utf16String::from_ascii(b"Cannot modify a read-only SVGAngle"),
+                "Cannot modify a read-only SVGAngle",
             ));
         }
         Ok(())
@@ -262,9 +262,10 @@ impl SVGAngle {
 
         // 4. If parsing failed, then throw a SyntaxError.
         let Some(parsed_value) = parsed_value else {
-            return Err(Exception::syntax_error(Utf16String::from_ascii(
-                b"Failed to parse value as a <number> or <angle>",
-            )));
+            return Err(Exception::dom(
+                "SyntaxError",
+                "Failed to parse value as a <number> or <angle>",
+            ));
         };
 
         // 5. Otherwise, parsing succeeded. Set SVGAngle's value to the parsed value.
@@ -344,10 +345,7 @@ impl SVGAngle {
 }
 
 fn not_supported_error() -> Exception {
-    Exception::Dom(
-        "NotSupportedError",
-        Utf16String::from_ascii(b"Unsupported angle unit type"),
-    )
+    Exception::dom("NotSupportedError", "Unsupported angle unit type")
 }
 
 /// An SVGAngle that reflects the attribute with the name of the element.

@@ -39,7 +39,6 @@ use super::rtc_session_description::{
 };
 use super::rtc_stats_report::resolve_promise_with_stats_report;
 use crate::bindings::conversions::{DOMStringOrDOMStringSequence, UsvString};
-use crate::bindings::dom_node::dom_exception;
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
 };
@@ -368,10 +367,10 @@ impl RTCPeerConnection {
     ) -> WebIdlResult<Ref<Self>> {
         let vm = cx.vm();
         let Some(helper) = agent::helper() else {
-            return Err(dom_exception("OperationError", "Unable to start the WebRTC helper"));
+            return Err(Exception::dom("OperationError", "Unable to start the WebRTC helper"));
         };
         if !configuration.certificates.is_empty() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "NotSupportedError",
                 "Custom RTC certificates are not supported",
             ));
@@ -384,7 +383,7 @@ impl RTCPeerConnection {
             configuration: configuration.serialize_for_helper(vm),
         });
         let Some(response) = response else {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "OperationError",
                 "WebRTC helper disconnected during construction",
             ));
@@ -468,7 +467,7 @@ impl RTCPeerConnection {
     }
 
     fn a_promise_rejected_as_the_connection_is_closed(&self, vm: &Vm) -> StoredPromise {
-        self.a_promise_rejected_with(vm, dom_exception("InvalidStateError", "RTCPeerConnection is closed"))
+        self.a_promise_rejected_with(vm, Exception::dom("InvalidStateError", "RTCPeerConnection is closed"))
     }
 
     /// A new promise, which `settle` settles with the answer of the helper to the request, or with None if no answer
@@ -644,7 +643,7 @@ impl RTCPeerConnection {
         ) {
             return self.a_promise_rejected_with(
                 vm,
-                dom_exception(
+                Exception::dom(
                     "InvalidStateError",
                     "RTCPeerConnection is not in a state to create an offer",
                 ),
@@ -682,7 +681,7 @@ impl RTCPeerConnection {
         ) {
             return self.a_promise_rejected_with(
                 vm,
-                dom_exception(
+                Exception::dom(
                     "InvalidStateError",
                     "RTCPeerConnection is not in a state to create an answer",
                 ),
@@ -763,7 +762,7 @@ impl RTCPeerConnection {
             .to_utf16_string(vm)?;
         let connection = generated.connection;
         if connection.is_closed() {
-            return Err(dom_exception("InvalidStateError", "RTCPeerConnection is closed"));
+            return Err(Exception::dom("InvalidStateError", "RTCPeerConnection is closed"));
         }
         Ok(connection
             .set_a_local_description(vm, generated.r#type, &sdp)
@@ -854,7 +853,7 @@ impl RTCPeerConnection {
         // 4.1. If remoteDescription is null return a promise rejected with a newly created InvalidStateError.
         if self.remote_description_value().is_none() {
             return self
-                .a_promise_rejected_with(vm, dom_exception("InvalidStateError", "Remote description is not set"));
+                .a_promise_rejected_with(vm, Exception::dom("InvalidStateError", "Remote description is not set"));
         }
         // FIXME: 4.2. If candidate.sdpMid is not null, run the following steps:
         //   FIXME: 4.2.1. If candidate.sdpMid is not equal to the mid of any media description in remoteDescription, return a promise rejected with a newly created OperationError.
@@ -980,11 +979,11 @@ impl RTCPeerConnection {
         cx: &BrandedCallContext<'_>,
         configuration: RTCConfiguration<'_>,
     ) -> WebIdlResult<()> {
-        let invalid_modification = |message| Err(dom_exception("InvalidModificationError", message));
+        let invalid_modification = |message| Err(Exception::dom("InvalidModificationError", message));
 
         // 2. If connection.[[IsClosed]] is true, throw an InvalidStateError.
         if self.is_closed() {
-            return Err(dom_exception("InvalidStateError", "The peer connection is closed"));
+            return Err(Exception::dom("InvalidStateError", "The peer connection is closed"));
         }
 
         // 3. Set the configuration specified by configuration.
@@ -1027,7 +1026,7 @@ impl RTCPeerConnection {
             if configuration.ice_transport_policy == RTCIceTransportPolicy::Relay
                 && current_configuration.ice_transport_policy != RTCIceTransportPolicy::Relay
             {
-                return Err(dom_exception(
+                return Err(Exception::dom(
                     "NotSupportedError",
                     "Restricting a peer connection to relayed candidates after it is constructed is not supported",
                 ));
@@ -1043,7 +1042,7 @@ impl RTCPeerConnection {
 
             // 3. If urls is empty, throw a "SyntaxError" DOMException.
             if urls.is_empty() {
-                return Err(dom_exception("SyntaxError", "An ICE server needs at least one URL"));
+                return Err(Exception::dom("SyntaxError", "An ICE server needs at least one URL"));
             }
 
             // 4. For each url in urls, run the validate an ICE server URL algorithm on url.
@@ -1056,7 +1055,7 @@ impl RTCPeerConnection {
                 url.starts_with("turn:") || url.starts_with("turns:")
             };
             if (server.username.is_none() || server.credential.is_none()) && urls.iter().any(is_turn) {
-                return Err(dom_exception(
+                return Err(Exception::dom(
                     "InvalidAccessError",
                     "A TURN server needs a username and a credential",
                 ));
@@ -1064,14 +1063,14 @@ impl RTCPeerConnection {
         }
 
         let Some(helper) = agent::existing_helper() else {
-            return Err(dom_exception("OperationError", "The WebRTC helper is not running"));
+            return Err(Exception::dom("OperationError", "The WebRTC helper is not running"));
         };
         let response = helper.request(messages::SetConfiguration {
             pc_id: self.pc_id,
             configuration: configuration.serialize_for_helper(cx.vm()),
         });
         let Some(response) = response else {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "OperationError",
                 "WebRTC helper disconnected while setting the configuration",
             ));
@@ -1209,14 +1208,14 @@ impl RTCPeerConnection {
         // 4. Let streams be a list of MediaStream objects constructed from the method's remaining arguments, or an empty list if the method was called with a single argument.
         // 5. If connection.[[IsClosed]] is true, throw an InvalidStateError.
         if this.is_closed() {
-            return Err(dom_exception("InvalidStateError", "RTCPeerConnection is closed"));
+            return Err(Exception::dom("InvalidStateError", "RTCPeerConnection is closed"));
         }
         // 6. Let senders be the result of executing the CollectSenders algorithm. If an RTCRtpSender for track already exists in senders, throw an InvalidAccessError.
         let existing = this.find_transceiver(|transceiver| {
             !transceiver.is_stopped() && transceiver.sender_value().track_value() == Some(track)
         });
         if existing.is_some() {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidAccessError",
                 "RTCRtpSender for track already exists",
             ));
@@ -1283,10 +1282,10 @@ impl RTCPeerConnection {
         sender: Ref<RTCRtpSender>,
     ) -> WebIdlResult<()> {
         if this.is_closed() {
-            return Err(dom_exception("InvalidStateError", "RTCPeerConnection is closed"));
+            return Err(Exception::dom("InvalidStateError", "RTCPeerConnection is closed"));
         }
         if sender.connection() != *this {
-            return Err(dom_exception(
+            return Err(Exception::dom(
                 "InvalidAccessError",
                 "Sender belongs to another connection",
             ));
@@ -1322,7 +1321,7 @@ impl RTCPeerConnection {
         // 1. Let connection be the RTCPeerConnection object on which the method was invoked.
         // 2. If connection.[[IsClosed]] is true, throw an InvalidStateError.
         if this.is_closed() {
-            return Err(dom_exception("InvalidStateError", "RTCPeerConnection is closed"));
+            return Err(Exception::dom("InvalidStateError", "RTCPeerConnection is closed"));
         }
         // 3. Let init be the method's second argument.
         // 4. Let trackOrKind be the method's first argument.
@@ -1383,7 +1382,7 @@ impl RTCPeerConnection {
         // 1. Let connection be the RTCPeerConnection object on which the method is invoked.
         // 2. If connection.[[IsClosed]] is true, throw an InvalidStateError.
         if this.is_closed() {
-            return Err(dom_exception("InvalidStateError", "RTCPeerConnection is closed"));
+            return Err(Exception::dom("InvalidStateError", "RTCPeerConnection is closed"));
         }
         // 3. Create an RTCDataChannel, channel.
         // NB: The channel is created with the slots that the steps below initialize, once they have checked them.
@@ -1474,7 +1473,7 @@ impl RTCPeerConnection {
         if selector.is_some() {
             // The backend currently returns connection-wide reports. Do not silently return unrelated statistics when a
             // caller requests a particular track.
-            let exception = dom_exception("NotSupportedError", "Track-scoped RTC statistics are not supported");
+            let exception = Exception::dom("NotSupportedError", "Track-scoped RTC statistics are not supported");
             return Ok(self.a_promise_rejected_with(vm, exception).load_as_operation_result(cx));
         }
         if self.is_closed() || agent::existing_helper().is_none() {

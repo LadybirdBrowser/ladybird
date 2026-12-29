@@ -6,7 +6,6 @@
 
 //! URLPattern, https://urlpattern.spec.whatwg.org/#urlpattern
 
-use ak::Utf16String;
 use libjs_rust::api::Trace;
 use liburl_rust::pattern::{
     ComponentResult, ErrorInfo, GroupMatch, IgnoreCase, Init, Input, MatchInput, Pattern, Result as MatchResult,
@@ -137,7 +136,7 @@ impl From<MatchResult> for URLPatternResult {
 
 /// Every error of a URL pattern is a TypeError.
 fn type_error(error: ErrorInfo) -> Exception {
-    Exception::TypeError(Utf16String::from_utf8(&error.message))
+    Exception::type_error(&error.message)
 }
 
 #[derive(Trace)]

@@ -32,12 +32,11 @@ use libweb_rust::html::pointer_input;
 
 use crate::animations::animation::{Animation, existing_animation_object};
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{BufferSource, ByteString, CppInterface, UsvString, window_proxy_from_object};
 use crate::bindings::cpp_cell::vm_of_cell;
-use crate::bindings::dom_node::{
-    DomNode, dom_exception, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object,
-};
+use crate::bindings::dom_node::{DomNode, hook_exception, wrap_node_in_realm, wrap_wrappable, wrapped_cpp_object};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::{
     CppWindow, realm_window_associated_document, window_cell_of_global_object, window_from_global_object,
@@ -3966,7 +3965,7 @@ impl Internals {
                 .into_iter()
                 .map(|href| {
                     let url = document.encoding_parse_url(&href).ok_or_else(|| {
-                        dom_exception(
+                        Exception::dom(
                             "OperationError",
                             &format!(
                                 "Failed to construct URL for '{}'",
@@ -3992,7 +3991,7 @@ impl Internals {
                     let url = document
                         .encoding_parse_url(&Utf16String::from_utf8(reference))
                         .ok_or_else(|| {
-                            dom_exception("OperationError", &format!("Failed to construct URL for '{reference}'"))
+                            Exception::dom("OperationError", &format!("Failed to construct URL for '{reference}'"))
                         })?;
                     configuration.set("reference", Json::string(url.as_str()));
                     content
@@ -4227,7 +4226,7 @@ impl Internals {
         end: u32,
     ) -> WebIdlResult<()> {
         if !spelling::add_marker_for_testing(cx, node_of(&node), start as usize, end as usize) {
-            return Err(dom_exception("IndexSizeError", "No text to flag in that range"));
+            return Err(Exception::dom("IndexSizeError", "No text to flag in that range"));
         }
         Ok(())
     }
@@ -4879,7 +4878,7 @@ impl Internals {
         // SAFETY: The element is live.
         let element = unsafe { DomNode::from_ptr(element.cell().as_ptr()) }.expect("the element is not null");
         let reference = get_or_create_a_reference(cx.vm(), &browsing_context, element)
-            .map_err(|_| dom_exception("InvalidStateError", "The window is closed"))?;
+            .map_err(|_| Exception::dom("InvalidStateError", "The window is closed"))?;
         Ok(Utf16String::from_utf8(&reference))
     }
 

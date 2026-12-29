@@ -319,10 +319,7 @@ impl FileReader {
 
         // 1. If fr’s state is "loading", throw an InvalidStateError DOMException.
         if this.state.get() == State::Loading {
-            return Err(Exception::Dom(
-                "InvalidStateError",
-                Utf16String::from_utf8("Read already in progress"),
-            ));
+            return Err(Exception::dom("InvalidStateError", "Read already in progress"));
         }
 
         // 2. Set fr’s state to "loading".

@@ -767,7 +767,7 @@ impl FontFace {
 
                     // 2. Otherwise, reject font face’s [[FontStatusPromise]] with a DOMException named "SyntaxError"
                     //    and set font face’s status attribute to "error".
-                    font_face.reject_status_promise(vm, Exception::syntax_error(error_message));
+                    font_face.reject_status_promise(vm, Exception::Dom("SyntaxError", error_message));
 
                     font_face.did_finish_loading_in_containing_sets(vm, false);
                 });
@@ -800,9 +800,7 @@ impl FontFace {
         //    If any of them fail to parse correctly, reject font face’s [[FontStatusPromise]] with a DOMException named "SyntaxError",
         //    set font face’s corresponding attributes to the empty string, and set font face’s status attribute to "error".
         //    Otherwise, set font face’s corresponding attributes to the serialization of the parsed values.
-        let invalid = |name: &str| {
-            Exception::syntax_error(Utf16String::from_utf8(&format!("FontFace constructor: Invalid {name}")))
-        };
+        let invalid = |name: &str| Exception::dom("SyntaxError", &format!("FontFace constructor: Invalid {name}"));
         let length = font_face.length_resolution_context(vm);
         let try_set_descriptor = |descriptor: FontFaceDescriptor, string: &Utf16String| match parse_value_for_descriptor(
             FONT_FACE_AT_RULE,
@@ -858,7 +856,7 @@ impl FontFace {
         if font_face.data.borrow().is_empty() && !font_face.has_urls() {
             font_face.reject_status_promise(
                 vm,
-                Exception::syntax_error(Utf16String::from_ascii(b"FontFace constructor: Invalid font source")),
+                Exception::dom("SyntaxError", "FontFace constructor: Invalid font source"),
             );
         }
 
@@ -906,10 +904,13 @@ impl FontFace {
         // If it does not match the grammar, throw a SyntaxError; otherwise, set the attribute to the serialization of
         // the parsed value.
         let Some(value) = parse_value_for_descriptor(FONT_FACE_AT_RULE, descriptor.name(), string) else {
-            return Err(Exception::syntax_error(Utf16String::from_utf8(&format!(
-                "FontFace.{} setter: Invalid descriptor value",
-                attribute_name(descriptor)
-            ))));
+            return Err(Exception::dom(
+                "SyntaxError",
+                &format!(
+                    "FontFace.{} setter: Invalid descriptor value",
+                    attribute_name(descriptor)
+                ),
+            ));
         };
         let vm = cx.vm();
         if let Some(connection) = self.css_connection.get() {
@@ -1113,7 +1114,7 @@ impl FontFace {
 }
 
 fn failed_to_load_font() -> Exception {
-    Exception::Dom("NetworkError", Utf16String::from_ascii(b"Failed to load font"))
+    Exception::dom("NetworkError", "Failed to load font")
 }
 
 /// The name of the attribute that reflects a descriptor.

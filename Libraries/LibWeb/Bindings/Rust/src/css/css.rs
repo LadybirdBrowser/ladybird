@@ -41,10 +41,6 @@ pub(crate) struct PropertyDefinition {
     pub(crate) initial_value: Option<Utf16String>,
 }
 
-fn syntax_error(message: &str) -> Exception {
-    Exception::syntax_error(Utf16String::from_utf8(message))
-}
-
 fn optional_style_value(pointer: *const c_void) -> Option<RetainedStyleValue> {
     // SAFETY: C++ hands over a strong reference to a style value.
     (!pointer.is_null()).then(|| unsafe { RetainedStyleValue::from_raw(pointer) })
@@ -170,7 +166,7 @@ impl CSS {
 
         // 2. If name is not a custom property name string, throw a SyntaxError and exit this algorithm.
         if !typed_om::is_a_custom_property_name_string(&definition.name) {
-            return Err(syntax_error("Invalid property name"));
+            return Err(Exception::dom("SyntaxError", "Invalid property name"));
         }
 
         // If property set already contains an entry with name as its property name (compared codepoint-wise),
@@ -178,16 +174,16 @@ impl CSS {
         // SAFETY: The document is live.
         let document_node = unsafe { &*document.cast::<NodeCell>() };
         if custom_property_registration::is_registered(on_main_thread(cx.vm()), document_node, &definition.name) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "InvalidModificationError",
-                Utf16String::from_ascii(b"Property already registered"),
+                "Property already registered",
             ));
         }
 
         // 3. Attempt to consume a syntax definition from syntax. If it returns failure, throw a SyntaxError.
         //    Otherwise, let syntax definition be the returned syntax definition.
         let Some(syntax_definition) = RegisteredSyntax::parse(&definition.syntax) else {
-            return Err(syntax_error("Invalid syntax definition"));
+            return Err(Exception::dom("SyntaxError", "Invalid syntax definition"));
         };
 
         // 4. If syntax definition is the universal syntax definition, and initialValue is not present,
@@ -208,11 +204,14 @@ impl CSS {
 
                 // If this fails, throw a SyntaxError and exit this algorithm.
                 // Otherwise, let parsed initial value be the parsed result.
-                Some(parsed.ok_or_else(|| syntax_error("Invalid initial value"))?)
+                Some(parsed.ok_or_else(|| Exception::dom("SyntaxError", "Invalid initial value"))?)
             }
             // Otherwise, if initialValue is not present, throw a SyntaxError and exit this algorithm.
             (false, None) => {
-                return Err(syntax_error("Initial value must be provided for non-universal syntax"));
+                return Err(Exception::dom(
+                    "SyntaxError",
+                    "Initial value must be provided for non-universal syntax",
+                ));
             }
             // Otherwise, parse initialValue according to syntax definition.
             (false, Some(initial_value)) => {
@@ -231,12 +230,15 @@ impl CSS {
                 // Otherwise, let parsed initial value be the parsed result.
                 let parsed = parsed
                     .filter(|value| !value.is_guaranteed_invalid())
-                    .ok_or_else(|| syntax_error("Invalid initial value"))?;
+                    .ok_or_else(|| Exception::dom("SyntaxError", "Invalid initial value"))?;
 
                 // If parsed initial value is not computationally independent, throw a SyntaxError and exit this
                 // algorithm.
                 if !parsed.is_computationally_independent() {
-                    return Err(syntax_error("Initial value must be computationally independent"));
+                    return Err(Exception::dom(
+                        "SyntaxError",
+                        "Initial value must be computationally independent",
+                    ));
                 }
                 Some(parsed)
             }

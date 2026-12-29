@@ -14,7 +14,6 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, ErrorType, Trace, Vm};
 use libweb_webaudio::rendering::audio_data::PeriodicWaveData;
 
@@ -110,9 +109,10 @@ impl PeriodicWave {
                 if options.real.as_ref().unwrap().len() != options.imag.as_ref().unwrap().len()
                     || options.real.as_ref().unwrap().len() < 2
                 {
-                    return Err(Exception::index_size_error(Utf16String::from_ascii(
-                        b"Real and imaginary arrays must have the same length and contain at least 2 elements",
-                    )));
+                    return Err(Exception::dom(
+                        "IndexSizeError",
+                        "Real and imaginary arrays must have the same length and contain at least 2 elements",
+                    ));
                 }
 
                 // 2. Set [[real]] and [[imag]] to new arrays with the same length as options.real.
@@ -124,9 +124,10 @@ impl PeriodicWave {
             else if let Some(real) = &options.real {
                 // 1. If length of options.real is less than 2, throw an IndexSizeError and abort this algorithm
                 if real.len() < 2 {
-                    return Err(Exception::index_size_error(Utf16String::from_ascii(
-                        b"Real array must contain at least 2 elements",
-                    )));
+                    return Err(Exception::dom(
+                        "IndexSizeError",
+                        "Real array must contain at least 2 elements",
+                    ));
                 }
 
                 // 2. Set [[real]] and [[imag]] to arrays with the same length as options.real
@@ -138,9 +139,10 @@ impl PeriodicWave {
             else if let Some(imag) = &options.imag {
                 // 1. If length of options.imag is less than 2, throw an IndexSizeError and abort this algorithm.
                 if imag.len() < 2 {
-                    return Err(Exception::index_size_error(Utf16String::from_ascii(
-                        b"Imaginary array must contain at least 2 elements",
-                    )));
+                    return Err(Exception::dom(
+                        "IndexSizeError",
+                        "Imaginary array must contain at least 2 elements",
+                    ));
                 }
 
                 // 2. Set [[real]] and [[imag]] to arrays with the same length as options.imag.

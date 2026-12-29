@@ -8,7 +8,6 @@
 
 use core::cell::RefCell;
 
-use ak::Utf16String;
 use libcompress_rust::{Decompressed, Decompressor};
 use libjs_rust::api::{EmbedderClass, EmbedderValue, Trace, Value};
 
@@ -95,7 +94,7 @@ impl DecompressionContext {
 }
 
 fn decompression_failed(step: &str, error: &str) -> Exception {
-    Exception::TypeError(Utf16String::from_utf8(&format!("Unable to decompress {step}: {error}")))
+    Exception::type_error(&format!("Unable to decompress {step}: {error}"))
 }
 
 impl TransformSteps for DecompressionContext {

@@ -234,9 +234,9 @@ impl CallbackTypeData {
 
         // AD-HOC: See CallbackTypeData::invoke().
         if refuse_from_inactive_window && relevant_settings.is_of_inactive_window() {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "NotSupportedError",
-                ak::Utf16String::from_utf8("Cannot run a callback from a window whose document is not fully active"),
+                "Cannot run a callback from a window whose document is not fully active",
             ));
         }
 

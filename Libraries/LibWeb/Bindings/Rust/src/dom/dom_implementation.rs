@@ -17,8 +17,9 @@ use libweb_rust::dom::node_class::NodeClassId;
 
 use super::document::{CppDocument, DOMStringOrElementCreationOptions, ElementCreationOptions, create_element_ns};
 use super::node::node_of;
+use crate::bindings::Exception;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::dom_node::{DomNode, HTMLElementLocalName, check_validity, create_an_html_element, dom_exception};
+use crate::bindings::dom_node::{DomNode, HTMLElementLocalName, check_validity, create_an_html_element};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{MustNotThrow, WebIdlResult};
@@ -59,7 +60,7 @@ impl DOMImplementation {
         let associated_document = self.associated_document.node();
         match dom_bindings::create_document_type(cx, associated_document.cell(), &name, public_id, system_id) {
             Some(doctype) => Ok(node_of(doctype)),
-            None => Err(dom_exception("InvalidCharacterError", "Invalid doctype name")),
+            None => Err(Exception::dom("InvalidCharacterError", "Invalid doctype name")),
         }
     }
 

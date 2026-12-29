@@ -21,8 +21,8 @@ use libweb_rust::dom::bindings::{
     register_close_watcher_script_ops,
 };
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::dom_exception;
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate, interface_cell, interface_object_ref};
@@ -91,7 +91,7 @@ fn close_watcher_exception(exception: CloseWatcherException) -> crate::bindings:
         CloseWatcherException::NavigableDestroyed => "The iframe has been detached",
         CloseWatcherException::DocumentNotFullyActive => "The document is not fully active.",
     };
-    dom_exception("InvalidStateError", message)
+    Exception::dom("InvalidStateError", message)
 }
 
 impl CloseWatcher {

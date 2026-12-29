@@ -13,12 +13,13 @@ use libwebcommon_rust::indexed_db::backend::Operation as BackendOperation;
 use libwebcommon_rust::indexed_db::backend::cursor::Source;
 use libwebcommon_rust::indexed_db::key_range::KeyRange;
 
+use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::{self, BrandedCallContext, with_call_context};
 use crate::indexed_db::idb_cursor::{CursorSourceHandle, IDBCursor, IDBCursorDirection};
 use crate::indexed_db::idb_key_range::IDBKeyRange;
-use crate::indexed_db::idb_object_store::{invalid_state_error, request_of, transaction_inactive_error};
+use crate::indexed_db::idb_object_store::request_of;
 use crate::indexed_db::idb_request::IDBRequest;
 use crate::indexed_db::idb_transaction::IDBTransaction;
 use crate::indexed_db::internal::algorithms::{
@@ -57,17 +58,21 @@ impl CursorSourceHandle {
         // 3. If store has been deleted, throw an "InvalidStateError" DOMException.
         // 3. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
         if self.source().is_deleted() {
-            return Err(invalid_state_error(match self {
-                Self::ObjectStore(_) => "Object store has been deleted",
-                Self::Index(_) => "Index or its object store has been deleted",
-            }));
+            return Err(Exception::dom(
+                "InvalidStateError",
+                match self {
+                    Self::ObjectStore(_) => "Object store has been deleted",
+                    Self::Index(_) => "Index or its object store has been deleted",
+                },
+            ));
         }
 
         // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
         if !self.transaction().is_active() {
-            return Err(transaction_inactive_error(&format!(
-                "Transaction is not active while {action}"
-            )));
+            return Err(Exception::dom(
+                "TransactionInactiveError",
+                &format!("Transaction is not active while {action}"),
+            ));
         }
         Ok(())
     }

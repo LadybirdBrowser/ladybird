@@ -323,9 +323,9 @@ impl MessagePort {
 
         // 2. If transfer contains sourcePort, then throw a "DataCloneError" DOMException.
         if Self::transfer_list_contains(transfer, this) {
-            return Err(Exception::Dom(
+            return Err(Exception::dom(
                 "DataCloneError",
-                Utf16String::from_ascii(b"Cannot transfer a MessagePort to itself"),
+                "Cannot transfer a MessagePort to itself",
             ));
         }
 
@@ -659,10 +659,7 @@ impl Transferable for MessagePort {
         let vm = cx.vm();
 
         if this.is_entangled() && this.fail_next_transfer_for_testing.replace(false) {
-            return Err(Exception::Dom(
-                "DataCloneError",
-                Utf16String::from_ascii(b"Forced MessagePort transfer failure"),
-            ));
+            return Err(Exception::dom("DataCloneError", "Forced MessagePort transfer failure"));
         }
 
         // 1. Set value's has been shipped flag to true.
