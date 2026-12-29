@@ -1,0 +1,66 @@
+<!doctype html>
+<style>
+    body {
+        margin: 0;
+    }
+    #outside {
+        position: fixed;
+        top: 0;
+        width: 10px;
+        height: 10px;
+    }
+    #box {
+        content-visibility: auto;
+        height: 300px;
+    }
+    #scroller {
+        height: 100px;
+        overflow: hidden;
+    }
+    #subject {
+        height: 60px;
+        margin-top: 20px;
+    }
+</style>
+<div id="outside"></div>
+<div style="height: 3000px"></div>
+<div id="box">
+    <div style="height: 70px"></div>
+    <div id="scroller">
+        <div id="subject"></div>
+        <div style="height: 500px"></div>
+    </div>
+</div>
+<div style="height: 5000px"></div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const view = new ViewTimeline({ subject });
+        outside.animate({ width: ["0px", "1000px"] }, { timeline: view, fill: "both" });
+        const print = label =>
+            println(`${label}: ${view.currentTime?.value.toFixed(1) ?? "null"}, ${getComputedStyle(outside).width}`);
+        const changeTo = skipped =>
+            new Promise(resolve => {
+                box.addEventListener("contentvisibilityautostatechange", event => {
+                    if (event.skipped === skipped) resolve();
+                });
+            });
+        await animationFrame();
+        await animationFrame();
+        print("Off-screen");
+
+        const shown = changeTo(false);
+        scrollTo(0, 2900);
+        await shown;
+        await animationFrame();
+        await animationFrame();
+        print("Shown");
+
+        const skipped = changeTo(true);
+        scrollTo(0, 0);
+        await skipped;
+        await animationFrame();
+        await animationFrame();
+        print("Skipped again");
+    });
+</script>

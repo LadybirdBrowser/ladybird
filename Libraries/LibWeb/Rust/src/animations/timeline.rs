@@ -233,7 +233,9 @@ impl ScrollerMetrics {
         reversed: bool,
         with_scroll_padding: bool,
     ) -> Option<Self> {
-        if !arena.paintable_row_is_populated(scroller) {
+        // NB: Skipped contents can still have a layout: one that a script read, or the one from before a box with
+        //     content-visibility: auto started to skip them.
+        if !arena.paintable_row_is_populated(scroller) || arena.is_in_skipped_contents(scroller) {
             return None;
         }
         // https://drafts.csswg.org/scroll-animations-1/#scroll-timelines
@@ -514,6 +516,10 @@ impl SubjectMetrics {
         scroller_box: NodeSlotId,
         scroller: &ScrollerMetrics,
     ) -> Option<Self> {
+        // A geometry read can leave skipped contents laid out. Their subjects still count as empty boxes at the
+        // start of the outermost skipping box until the contents are shown.
+        let skipping_box = arena.outermost_box_skipping_contents_around(subject);
+        let subject = skipping_box.unwrap_or(subject);
         if !arena.paintable_row_is_populated(subject) {
             return None;
         }
@@ -541,7 +547,11 @@ impl SubjectMetrics {
         .on_page();
         let vertical = scroller.is_vertical;
         let start = along(vertical, border_box.y, border_box.x);
-        let size = along(vertical, border_box.height, border_box.width);
+        let size = if skipping_box.is_some() {
+            0.0
+        } else {
+            along(vertical, border_box.height, border_box.width)
+        };
         // NB: Along a reversed axis, scrolling away from the scroll origin moves toward the physical start, so the
         //     subject is placed from the physical end of the scrollport, mirrored into the coordinates it starts in.
         let sticky = StickyAdjustments::measure(arena, subject, scroller_box, scroller, start, size);

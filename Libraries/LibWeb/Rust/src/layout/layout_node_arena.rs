@@ -7430,17 +7430,23 @@ impl LayoutNodeArena {
 
     /// Whether `slot` is in the contents of a box that skips them, or that did as it was last laid out.
     pub(crate) fn is_in_skipped_contents(&self, slot: NodeSlotId) -> bool {
-        self.boxes_skipping_contents_around(slot).next().is_some() || self.awaits_layout_in_shown_contents(slot)
+        self.boxes_skipping_contents_around(slot).next().is_some()
+            || self.auto_box_awaiting_layout_of_contents(slot).is_some()
     }
 
-    /// Whether `slot` is a box in the contents of an element with content-visibility: auto that shows them from the next
-    /// layout on.
-    fn awaits_layout_in_shown_contents(&self, slot: NodeSlotId) -> bool {
+    pub(crate) fn outermost_box_skipping_contents_around(&self, slot: NodeSlotId) -> Option<NodeSlotId> {
+        let outermost = self.boxes_skipping_contents_around(slot).last();
+        self.auto_box_awaiting_layout_of_contents(outermost.unwrap_or(slot))
+            .or(outermost)
+    }
+
+    /// The box with content-visibility: auto around `slot` whose contents show from the next layout on.
+    fn auto_box_awaiting_layout_of_contents(&self, slot: NodeSlotId) -> Option<NodeSlotId> {
         if !self.may_skip_contents
             || !self.slot_is_live(slot)
             || !super::node_facts::kind_is_box(self.data(slot).kind.get())
         {
-            return false;
+            return None;
         }
         let rows = self.paintable_rows();
         let nearest_laid_out = core::iter::successors(Some(slot), |&slot| {
@@ -7448,7 +7454,7 @@ impl LayoutNodeArena {
             (!parent.is_invalid()).then_some(parent)
         })
         .find(|&slot| rows.paintable_row_is_populated(slot));
-        nearest_laid_out.is_some_and(|row| {
+        nearest_laid_out.filter(|&row| {
             row != slot
                 && self
                     .style_view(row)
