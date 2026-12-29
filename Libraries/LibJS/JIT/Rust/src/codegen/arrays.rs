@@ -168,15 +168,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         invert: bool,
     ) {
         let prototype = self.temp(node, 0);
-        let scratch = self.pinned.scratch;
         let other = self.masm.new_label();
         let fail = if invert { target } else { other };
-        self.masm
-            .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
-        self.masm.branch_test32(
+        self.branch_on_object_flags(
             Condition::Zero,
-            scratch,
-            u32::from(self.runtime.layout.object_flag_has_magical_length),
+            object,
+            self.runtime.layout.object_flag_has_magical_length,
             fail,
         );
         // NB: %Object.prototype% is an immutable prototype exotic object,
@@ -206,14 +203,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let layout = self.runtime.layout;
         let other = self.masm.new_label();
         let fail = if invert { target } else { other };
-        self.masm
-            .load16(scratch, &Address::new(object, offsets.object_flags as i32));
-        self.masm.branch_test32(
-            Condition::Zero,
-            scratch,
-            u32::from(layout.object_flag_has_magical_length),
-            fail,
-        );
+        self.branch_on_object_flags(Condition::Zero, object, layout.object_flag_has_magical_length, fail);
         self.emit_load_compressed_cell(shape, &Address::new(object, offsets.object_shape as i32));
         self.masm.branch32_memory_cell(
             Condition::NotEqual,
@@ -328,18 +318,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Branches to `fail` if the object at `object` has indexed properties
     /// or may interfere with indexed property access.
     fn branch_unless_plain_indexed_object(&mut self, object: Gpr, fail: Label) {
-        let scratch = self.pinned.scratch;
-        let offsets = self.runtime.offsets;
         let layout = self.runtime.layout;
         self.branch_if_indexed_properties(object, fail);
-        self.masm
-            .load16(scratch, &Address::new(object, offsets.object_flags as i32));
-        self.masm.branch_test32(
-            Condition::NonZero,
-            scratch,
-            u32::from(layout.object_flag_may_interfere),
-            fail,
-        );
+        self.branch_on_object_flags(Condition::NonZero, object, layout.object_flag_may_interfere, fail);
     }
 
     /// Branches to `fail` if the object at `object` has indexed properties

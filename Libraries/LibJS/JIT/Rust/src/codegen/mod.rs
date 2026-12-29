@@ -3081,14 +3081,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let done = self.masm.new_label();
         self.branch_on_tag(Condition::NotEqual, value, value::OBJECT_TAG, scratch, not_callable);
         self.emit_unbox_cell(scratch, value);
-        self.masm.load16(
-            scratch,
-            &Address::new(scratch, self.runtime.offsets.object_flags as i32),
-        );
-        self.masm.branch_test32(
+        self.branch_on_object_flags(
             Condition::Zero,
             scratch,
-            u32::from(self.runtime.object_flag_is_function),
+            self.runtime.object_flag_is_function,
             not_callable,
         );
         self.masm.move_imm64(output, value::TRUE);
@@ -3212,12 +3208,10 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     .branch64_imm(when(Condition::Equal), scratch, class as i64, target);
             }
             BranchCondition::TypedArray => {
-                self.masm
-                    .load16(scratch, &Address::new(input, self.runtime.offsets.object_flags as i32));
-                self.masm.branch_test32(
+                self.branch_on_object_flags(
                     when(Condition::NonZero),
-                    scratch,
-                    u32::from(self.runtime.layout.object_flag_is_typed_array),
+                    input,
+                    self.runtime.layout.object_flag_is_typed_array,
                     target,
                 );
             }
@@ -3246,10 +3240,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     BranchCondition::Extensible => self.runtime.layout.object_flag_is_extensible,
                     _ => self.runtime.layout.object_flag_is_htmldda,
                 };
-                self.masm
-                    .load16(scratch, &Address::new(input, self.runtime.offsets.object_flags as i32));
-                self.masm
-                    .branch_test32(when(Condition::NonZero), scratch, u32::from(flag), target);
+                self.branch_on_object_flags(when(Condition::NonZero), input, flag, target);
             }
             BranchCondition::NonNegativeInt32 => {
                 // NB: The int32 tag, then zeros down to the sign bit.

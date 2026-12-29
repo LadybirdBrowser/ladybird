@@ -585,6 +585,16 @@ mod macro_assembler {
                 m.bind(label);
                 m.branch_test32_register(Condition::NonZero, RAX, RCX, label);
             };
+            "test byte ptr [r9+0xc], 0x18; jne short 0" => |m| {
+                let label = m.new_label();
+                m.bind(label);
+                m.branch_test16_memory(Condition::NonZero, &base(R9, 12), 0x18, label);
+            };
+            "test word ptr [r9+0xc], 0x8001; je short 0" => |m| {
+                let label = m.new_label();
+                m.bind(label);
+                m.branch_test16_memory(Condition::Zero, &base(R9, 12), 0x8001, label);
+            };
             "test rax, rax; je short 0" => |m| {
                 let label = m.new_label();
                 m.bind(label);

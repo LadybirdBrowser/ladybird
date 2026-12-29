@@ -380,15 +380,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// Branches to `miss` unless the object `object` has no other properties
     /// than those of its shape, for the names `GetMissingProperty` entries
-    /// can be for. Clobbers the scratch register.
+    /// can be for.
     pub(in crate::codegen) fn branch_unless_cacheable_for_property_absence(&mut self, object: Gpr, miss: Label) {
-        let scratch = self.pinned.scratch;
-        self.masm
-            .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
-        self.masm.branch_test32(
+        self.branch_on_object_flags(
             Condition::NonZero,
-            scratch,
-            u32::from(self.runtime.layout.object_flag_has_properties_beyond_shape),
+            object,
+            self.runtime.layout.object_flag_has_properties_beyond_shape,
             miss,
         );
     }
@@ -777,10 +774,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let flags = layout.object_flag_may_interfere
             | layout.object_flag_requires_slow_add_own_property
             | layout.object_flag_has_magical_length;
-        self.masm
-            .load16(scratch, &Address::new(object, offsets.object_flags as i32));
-        self.masm
-            .branch_test32(Condition::NonZero, scratch, u32::from(flags), miss);
+        self.branch_on_object_flags(Condition::NonZero, object, flags, miss);
         let valid_chain = self.masm.new_label();
         self.masm.load64(
             shape,

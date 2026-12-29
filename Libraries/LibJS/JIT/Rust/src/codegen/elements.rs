@@ -59,13 +59,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Continues where the object at `object` is a typed array, of any
     /// kind, and branches to `fail` otherwise.
     fn branch_unless_typed_array(&mut self, object: Gpr, fail: Label) {
-        let scratch = self.pinned.scratch;
-        self.masm
-            .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
-        self.masm.branch_test32(
+        self.branch_on_object_flags(
             Condition::Zero,
-            scratch,
-            u32::from(self.runtime.layout.object_flag_is_typed_array),
+            object,
+            self.runtime.layout.object_flag_is_typed_array,
             fail,
         );
     }
@@ -84,12 +81,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                 .branch32_imm(Condition::NotEqual, scratch, i32::from(kind_value), fail);
             return;
         }
-        self.masm
-            .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
-        self.masm.branch_test32(
+        self.branch_on_object_flags(
             Condition::NonZero,
-            scratch,
-            u32::from(layout.object_flag_is_typed_array | layout.object_flag_may_interfere),
+            object,
+            layout.object_flag_is_typed_array | layout.object_flag_may_interfere,
             fail,
         );
         self.masm.load8(
@@ -120,14 +115,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             i32::from(layout.indexed_storage_kind_none),
             fail,
         );
-        self.masm
-            .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
-        self.masm.branch_test32(
-            Condition::Zero,
-            scratch,
-            u32::from(layout.object_flag_has_magical_length),
-            fail,
-        );
+        self.branch_on_object_flags(Condition::Zero, object, layout.object_flag_has_magical_length, fail);
         self.masm.bind(ok);
     }
 
@@ -149,14 +137,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// created and never changes, regardless of its elements storage kind.
     pub(super) fn emit_check_array(&mut self, node: NodeId) {
         let exit = self.exit_site(node);
-        let (object, scratch) = (self.input(node, 1), self.pinned.scratch);
+        let object = self.input(node, 1);
         self.branch_unless_input_has_tag(node, 0, value::OBJECT_TAG, exit);
-        self.masm
-            .load16(scratch, &Address::new(object, self.runtime.offsets.object_flags as i32));
-        self.masm.branch_test32(
+        self.branch_on_object_flags(
             Condition::Zero,
-            scratch,
-            u32::from(self.runtime.layout.object_flag_has_magical_length),
+            object,
+            self.runtime.layout.object_flag_has_magical_length,
             exit,
         );
     }
