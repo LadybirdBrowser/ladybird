@@ -3259,11 +3259,9 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             )
         };
         // SAFETY: The caller lends the bytes.
-        let request_body = unsafe { request_body_of(request) }.map(|request_body| {
-            web_request::request_body_json(&request_body, &|bytes| {
-                String::from_utf16_lossy(&ak::encode_base64(bytes, ak::Base64Alphabet::Base64, false).to_utf16())
-            })
-        });
+        let request_body = unsafe { request_body_of(request) }
+            .as_ref()
+            .map(web_request::request_body_json);
         let request = RequestInfo {
             web_request_id: request.web_request_id,
             url: &url,

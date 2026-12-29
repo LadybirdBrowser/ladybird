@@ -8,7 +8,8 @@
 
 use std::cell::OnceCell;
 
-use ak::{Base64Alphabet, Utf16String, encode_base64};
+use ak::Utf16String;
+use ak::base64::{self, Alphabet};
 use libcrypto_rust::{ShaHashKind, sha_digest};
 use libfetch_rust::content_security_policy::directives::{
     DirectiveKind, DirectiveResult, MatchResult, ShouldExecute, should_fetch_directive_execute,
@@ -208,7 +209,7 @@ fn does_element_match_source_list_for_type_and_source(
             // 1. Let actual be the result of base64 encoding the result of applying algorithm to source.
             let source_bytes = source_bytes.get_or_init(|| source.to_utf8());
             let digest = sha_digest(algorithm, source_bytes.as_bytes()).expect("the digest is supported");
-            let actual = encode_base64(&digest, Base64Alphabet::Base64, false);
+            let actual = base64::encode(&digest, Alphabet::Standard, false);
 
             // 2. Let expected be expression’s base64-value part, with all '-' characters replaced with '+', and all
             //    '_' characters replaced with '/'.

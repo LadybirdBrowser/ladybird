@@ -13,10 +13,10 @@
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::borrow::Cow;
 use std::collections::HashMap;
 
-use ak::{Base64Alphabet, LastChunkHandling, Utf16String, Utf16StringUnits, decode_base64, encode_base64};
+use ak::Utf16String;
+use ak::base64;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, Realm, RecordedCell, Trace, Value, Vm,
 };
@@ -360,23 +360,26 @@ pub(crate) fn btoa(
     data: Utf16String,
 ) -> WebIdlResult<Utf16String> {
     // The btoa(data) method must throw an "InvalidCharacterError" DOMException if data contains any character whose code point is greater than U+00FF.
-    // NB: A code point above U+00FF is either a code unit above 0xFF or a surrogate pair, whose code units are too.
-    let byte_string: Cow<'_, [u8]> = match data.as_units() {
-        Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => Cow::Borrowed(bytes),
-        Utf16StringUnits::Utf16(units) => {
-            if units.iter().any(|&unit| unit > 0xff) {
-                return Err(Exception::dom(
-                    "InvalidCharacterError",
-                    "Data contains characters outside the range U+0000 and U+00FF",
-                ));
-            }
-            Cow::Owned(units.iter().map(|&unit| unit as u8).collect())
-        }
+    let invalid_character = || {
+        Exception::dom(
+            "InvalidCharacterError",
+            "Data contains characters outside the range U+0000 and U+00FF",
+        )
     };
 
     // Otherwise, the user agent must convert data to a byte sequence whose nth byte is the eight-bit representation of the nth code point of data,
     // and then must apply forgiving-base64 encode to that byte sequence and return the result.
-    Ok(encode_base64(&byte_string, Base64Alphabet::Base64, false))
+    if base64::encoded_length(data.length_in_code_units(), false)
+        .is_none_or(|length| length > libjs_rust::api::max_js_string_length())
+    {
+        // NB: Normally the encoder checks the code units as it goes. Preserve the error order even
+        //     if the result would be too long to allocate.
+        if !ak::Utf16View::from(data.as_units()).fits_in_latin1() {
+            return Err(invalid_character());
+        }
+        return Err(Exception::range_error("Invalid string length"));
+    }
+    base64::encode_latin1(&data).ok_or_else(invalid_character)
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#dom-atob
@@ -386,18 +389,18 @@ pub(crate) fn atob(
     data: Utf16String,
 ) -> WebIdlResult<ByteString> {
     // 1. Let decodedData be the result of running forgiving-base64 decode on data.
-    let decoded_data = decode_base64(data.as_units(), Base64Alphabet::Base64, LastChunkHandling::Loose, None);
+    let decoded_data = base64::decode_to_latin1(&data);
 
     // 2. If decodedData is failure, then throw an "InvalidCharacterError" DOMException.
-    if decoded_data.error.is_some() {
+    let Some(decoded_data) = decoded_data else {
         return Err(Exception::dom(
             "InvalidCharacterError",
             "Input string is not valid base64 data",
         ));
-    }
+    };
 
     // 3. Return decodedData.
-    Ok(ByteString::from_bytes(decoded_data.bytes))
+    Ok(ByteString::from_latin1_string(decoded_data))
 }
 
 /// The global object of the global scope, a Window or a WorkerGlobalScope: its wrapper in the main world.

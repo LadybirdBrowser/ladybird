@@ -1006,7 +1006,7 @@ fn challenge_of(headers: &[Header], is_proxy: bool) -> (String, Option<String>) 
 /// The requestBody of the details of onBeforeRequest, with the bytes of a body that is not a form in base64, which the
 /// pages of the extension decode to an ArrayBuffer.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRequest#requestbody
-pub fn request_body_json(request_body: &RequestBody, encode_base64: &dyn Fn(&[u8]) -> String) -> Value {
+pub fn request_body_json(request_body: &RequestBody) -> Value {
     match request_body {
         RequestBody::FormData(pairs) => {
             let mut form_data = Map::new();
@@ -1018,7 +1018,8 @@ pub fn request_body_json(request_body: &RequestBody, encode_base64: &dyn Fn(&[u8
             json!({ "formData": form_data })
         }
         RequestBody::Raw { bytes, original_size } => {
-            let mut chunk = json!({ "bytes": encode_base64(bytes) });
+            let mut chunk =
+                json!({ "bytes": ak::base64::encode_to_string(bytes, ak::base64::Alphabet::Standard, false) });
             // INTEROP: A body over the limit is cut, and says so, as other browsers do.
             if *original_size > bytes.len() as u64
                 && let Value::Object(chunk) = &mut chunk
@@ -2168,10 +2169,10 @@ mod tests {
         }
         assert_eq!(listeners.request_body_url_patterns(), ["*://a.example.com/form"]);
 
-        let body = request_body_json(
-            &RequestBody::FormData(vec![("a".into(), "1".into()), ("a".into(), "2".into())]),
-            &|_| unreachable!(),
-        );
+        let body = request_body_json(&RequestBody::FormData(vec![
+            ("a".into(), "1".into()),
+            ("a".into(), "2".into()),
+        ]));
         assert_eq!(body, json!({ "formData": { "a": ["1", "2"] } }));
         let details_of = |request: &RequestInfo| -> Vec<(Value, Option<Value>)> {
             listeners
@@ -2218,29 +2219,22 @@ mod tests {
 
     #[test]
     fn raw_request_bodies_say_whether_they_were_cut() {
-        let encode = |bytes: &[u8]| format!("<{}>", bytes.len());
         assert_eq!(
-            request_body_json(
-                &RequestBody::Raw {
-                    bytes: vec![1, 2],
-                    original_size: 2
-                },
-                &encode
-            ),
-            json!({ "raw": [{ "bytes": "<2>" }] })
+            request_body_json(&RequestBody::Raw {
+                bytes: vec![1, 2],
+                original_size: 2,
+            }),
+            json!({ "raw": [{ "bytes": "AQI=" }] })
         );
         assert_eq!(
-            request_body_json(
-                &RequestBody::Raw {
-                    bytes: vec![1, 2],
-                    original_size: 9
-                },
-                &encode
-            ),
-            json!({ "raw": [{ "bytes": "<2>", "truncated": true, "originalSize": 9 }] })
+            request_body_json(&RequestBody::Raw {
+                bytes: vec![1, 2],
+                original_size: 9,
+            }),
+            json!({ "raw": [{ "bytes": "AQI=", "truncated": true, "originalSize": 9 }] })
         );
         assert_eq!(
-            request_body_json(&RequestBody::Error("Form data is too large"), &encode),
+            request_body_json(&RequestBody::Error("Form data is too large")),
             json!({ "error": "Form data is too large" })
         );
     }

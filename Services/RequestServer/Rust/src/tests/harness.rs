@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
-use ak::Base64Alphabet;
+use ak::base64::{self, Alphabet};
 use libcrypto_rust::{ShaHashKind, sha_digest};
 use libhttp_rust::cache::{CacheMode, TEST_CACHE_STATUS_HEADER};
 use libhttp_rust::disk_cache::{DiskCache, Mode};
@@ -658,7 +658,7 @@ pub fn websocket_accept_for_key(key: &str) -> String {
         format!("{key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11").as_bytes(),
     )
     .expect("SHA-1 digests any input");
-    String::from_utf16_lossy(&ak::encode_base64(&digest, Base64Alphabet::Base64, false).to_utf16())
+    base64::encode_to_string(&digest, Alphabet::Standard, false)
 }
 
 pub async fn accept_websocket(socket: &mut TcpStream, frames: &[u8]) -> std::io::Result<()> {

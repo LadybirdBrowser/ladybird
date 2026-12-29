@@ -152,4 +152,25 @@ describe("correct behavior", () => {
         decodeEqual("Zm9va", "foo", options);
         decodeEqual("Zm9vaa", "foo", options);
     });
+
+    test("only the decoded bytes are visible in the backing buffer", () => {
+        const options = { lastChunkHandling: "stop-before-partial" };
+        for (const count of [0, 1, 21, 256]) {
+            const input = " Zm9v\n".repeat(count) + " \tZg";
+            const bytes = Uint8Array.fromBase64(input, options);
+            expect(bytes).toEqual(toUTF8Bytes("foo".repeat(count)));
+            expect(bytes.buffer.byteLength).toBe(count * 3);
+            expect(bytes.buffer.maxByteLength).toBe(count * 3);
+        }
+    });
+
+    test("whitespace does not inflate the backing store", () => {
+        const spaces = " ".repeat(128 * 1024);
+        for (const input of ["Zm9v", ""]) {
+            const bytes = Uint8Array.fromBase64(spaces + input);
+            const expected = Uint8Array.fromBase64(input);
+            expect(bytes).toEqual(expected);
+            expect(getExternalMemorySize(bytes.buffer)).toBe(getExternalMemorySize(expected.buffer));
+        }
+    });
 });

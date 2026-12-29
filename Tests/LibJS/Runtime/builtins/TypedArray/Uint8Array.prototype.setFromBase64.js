@@ -127,6 +127,33 @@ describe("correct behavior", () => {
         expect(Uint8Array.prototype.setFromBase64).toHaveLength(1);
     });
 
+    test("writes only complete chunks within the view, even on an error", () => {
+        const encoded = "Zm9v".repeat(81);
+        const expected = toUTF8Bytes("foo".repeat(81));
+        for (const buffer of [new ArrayBuffer(256), new SharedArrayBuffer(256)]) {
+            const bytes = new Uint8Array(buffer).fill(255);
+            const target = new Uint8Array(buffer, 5, 245);
+            expect(() => target.setFromBase64(encoded + "Z#==")).toThrow(SyntaxError);
+            expect(bytes.slice(0, 5)).toEqual(new Uint8Array(5).fill(255));
+            expect(target.slice(0, 243)).toEqual(expected);
+            expect(bytes.slice(248)).toEqual(new Uint8Array(8).fill(255));
+            expect(target.subarray(0, 243).toBase64()).toBe(encoded);
+        }
+    });
+
+    test("uses the length after reading options", () => {
+        const buffer = new ArrayBuffer(100, { maxByteLength: 100 });
+        const target = new Uint8Array(buffer, 1);
+        const result = target.setFromBase64("Zm9vYmFy", {
+            get lastChunkHandling() {
+                buffer.resize(4);
+                return "loose";
+            },
+        });
+        expect(result).toEqual({ read: 4, written: 3 });
+        expect(target).toEqual(toUTF8Bytes("foo"));
+    });
+
     const decodeEqual = (input, expected, options, expectedInputBytesRead) => {
         expected = toUTF8Bytes(expected);
 
@@ -177,9 +204,12 @@ describe("correct behavior", () => {
 
     test("input after filling the target", () => {
         const target = new Uint8Array(3);
-        // FIXME: Stop after the last complete chunk that fits, before inspecting any more input.
-        expect(() => target.setFromBase64("Zm9v#")).toThrow(SyntaxError);
-        expect(target.setFromBase64("Zm9v ").read).toBe(5);
-        expect(target).toEqual(toUTF8Bytes("foo"));
+        for (const input of ["Zm9v#", "Zm9v ", "Zm9v\ud800"]) {
+            target.fill(255);
+            const result = target.setFromBase64(input);
+            expect(result.read).toBe(4);
+            expect(result.written).toBe(3);
+            expect(target).toEqual(toUTF8Bytes("foo"));
+        }
     });
 });

@@ -658,23 +658,12 @@ rlwV+CbAPcABgP5ktbYmt7Ho0zaKWSuDSI/EeA==
 -----END CERTIFICATE-----";
 
     fn decode_base64(base64: &str) -> Vec<u8> {
-        const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut bytes = Vec::new();
-        let mut bits = 0u32;
-        let mut bit_count = 0;
-        for character in base64.bytes().filter(|&character| character != b'=') {
-            let value = ALPHABET
-                .iter()
-                .position(|&candidate| candidate == character)
-                .expect("a fixture is in the base64 alphabet");
-            bits = (bits << 6) | value as u32;
-            bit_count += 6;
-            if bit_count >= 8 {
-                bit_count -= 8;
-                bytes.push((bits >> bit_count) as u8);
-            }
-        }
-        bytes
+        ak::base64::decode(
+            ak::Utf16View::Latin1(base64.as_bytes()),
+            ak::base64::Alphabet::Standard,
+            ak::base64::LastChunkHandling::Strict,
+        )
+        .expect("a fixture is valid base64")
     }
 
     fn parse_der(base64: &str) -> Certificate {

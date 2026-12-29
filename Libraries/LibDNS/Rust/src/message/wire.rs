@@ -183,8 +183,11 @@ pub(crate) struct Base64<'a>(pub(crate) &'a [u8]);
 
 impl fmt::Display for Base64<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let base64 = ak::encode_base64(self.0, ak::Base64Alphabet::Base64, false);
-        f.write_str(&String::from_utf16_lossy(&base64.to_utf16()))
+        f.write_str(&ak::base64::encode_to_string(
+            self.0,
+            ak::base64::Alphabet::Standard,
+            false,
+        ))
     }
 }
 

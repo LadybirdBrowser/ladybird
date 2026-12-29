@@ -11,7 +11,8 @@
 use core::ffi::c_void;
 use std::rc::Rc;
 
-use ak::{Base64Alphabet, Utf16FlyString, Utf16String, encode_base64};
+use ak::base64;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Utf16View, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
@@ -269,17 +270,16 @@ fn content_to_insert(store: &DragDataStore) -> (Utf16String, Option<Utf16String>
     let mut html = None;
     for index in 0..store.len() {
         let (is_file, type_string, data) = store.item(index);
-        match String::from_utf16_lossy(&Utf16String::from(&type_string).to_utf16()).as_str() {
-            "text/html" => html = Some(data),
-            "text/plain" => plain_text = data,
-            image_type if is_file && image_type.starts_with("image/") => {
-                let base64 = store.with_file_data(index, |data| encode_base64(data, Base64Alphabet::Base64, false));
-                let base64 = String::from_utf16_lossy(&base64.to_utf16());
-                html = Some(Utf16String::from_utf8(&format!(
-                    "<img src=\"data:{image_type};base64,{base64}\" />"
-                )));
-            }
-            _ => {}
+        let mime_type = Utf16View::of_fly_string(&type_string);
+        if mime_type == "text/html" {
+            html = Some(data);
+        } else if mime_type == "text/plain" {
+            plain_text = data;
+        } else if is_file && mime_type.starts_with(Utf16View::Ascii(b"image/")) {
+            let prefix = format!("<img src=\"data:{};base64,", mime_type.to_utf8());
+            html = store.with_file_data(index, |data| {
+                base64::encode_with_affixes(&prefix, data, "\" />", libjs_rust::api::max_js_string_length())
+            });
         }
     }
     (plain_text, html)

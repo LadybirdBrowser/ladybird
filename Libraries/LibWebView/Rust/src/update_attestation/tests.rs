@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::encode_base64;
-
 use super::*;
 
 const BUNDLE: &str = include_str!("testdata/ladybird-2026.52.1-Linux-x86_64.AppImage.sigstore.json");
@@ -20,8 +18,7 @@ fn with_changed_payload(from: &str, to: &str) -> String {
     let statement = String::from_utf8(base64_bytes(payload.as_str().unwrap()).unwrap()).unwrap();
     assert!(statement.contains(from));
     let statement = statement.replace(from, to);
-    let encoded = encode_base64(statement.as_bytes(), Base64Alphabet::Base64, false);
-    *payload = String::from_utf16_lossy(&encoded.to_utf16()).into();
+    *payload = base64::encode_to_string(statement.as_bytes(), Alphabet::Standard, false).into();
     bundle.to_string()
 }
 

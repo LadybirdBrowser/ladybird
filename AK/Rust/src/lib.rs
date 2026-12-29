@@ -6,6 +6,7 @@
 
 //! Rust views of shared AK data structures.
 
+pub mod base64;
 pub mod character_types;
 mod column;
 pub mod error;
@@ -195,18 +196,6 @@ unsafe extern "C" {
     fn ladybird_utf16_fly_string_from_utf16(data: *const u16, length: usize) -> usize;
     fn ladybird_utf16_fly_string_from_utf16_string(raw: usize) -> usize;
     fn ladybird_utf16_string_unref(raw: usize);
-    fn ladybird_size_required_to_decode_base64(data: *const u8, length: usize, has_latin1_storage: bool) -> usize;
-    fn ladybird_decode_base64_into(
-        data: *const u8,
-        length: usize,
-        has_latin1_storage: bool,
-        url: bool,
-        last_chunk_handling: u8,
-        output: *mut u8,
-        output_length: *mut usize,
-        read: *mut usize,
-    ) -> u8;
-    fn ladybird_encode_base64_to_utf16(data: *const u8, length: usize, url: bool, omit_padding: bool) -> usize;
     fn ladybird_release_unused_allocator_memory();
     fn ladybird_add_idle_thread_memory_release(release: extern "C" fn());
     fn ladybird_release_idle_thread_memory();
@@ -1286,98 +1275,6 @@ pub fn convert_to_decimal_exponential_form(
         );
     }
     form
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Base64Alphabet {
-    Base64,
-    Base64Url,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum LastChunkHandling {
-    Loose,
-    Strict,
-    StopBeforePartial,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Base64DecodeError {
-    ExtraBits,
-    InputRemainder,
-    InvalidCharacter,
-    InvalidData,
-}
-
-pub struct Base64DecodeResult {
-    pub bytes: Vec<u8>,
-    pub read: usize,
-    pub error: Option<Base64DecodeError>,
-}
-
-fn raw_units(string: Utf16StringUnits<'_>) -> (*const u8, usize, bool) {
-    match string {
-        Utf16StringUnits::Ascii(bytes) | Utf16StringUnits::Latin1(bytes) => (bytes.as_ptr(), bytes.len(), true),
-        Utf16StringUnits::Utf16(units) => (units.as_ptr().cast(), units.len(), false),
-    }
-}
-
-pub fn decode_base64(
-    input: Utf16StringUnits<'_>,
-    alphabet: Base64Alphabet,
-    last_chunk_handling: LastChunkHandling,
-    max_length: Option<usize>,
-) -> Base64DecodeResult {
-    let (data, length, has_latin1_storage) = raw_units(input);
-    let capacity = max_length.unwrap_or_else(|| {
-        // SAFETY: The string's storage remains alive for the duration of the call.
-        unsafe { ladybird_size_required_to_decode_base64(data, length, has_latin1_storage) }
-    });
-
-    let mut bytes = Vec::with_capacity(capacity);
-    let mut output_length = capacity;
-    let mut read = 0;
-    // SAFETY: The string's storage remains alive for the duration of the call, and the output has room for
-    // `capacity` bytes, of which the call writes the first `output_length`.
-    let error = unsafe {
-        ladybird_decode_base64_into(
-            data,
-            length,
-            has_latin1_storage,
-            alphabet == Base64Alphabet::Base64Url,
-            last_chunk_handling as u8,
-            bytes.as_mut_ptr(),
-            &raw mut output_length,
-            &raw mut read,
-        )
-    };
-    assert!(output_length <= capacity);
-    // SAFETY: The call initialized the first `output_length` bytes.
-    unsafe { bytes.set_len(output_length) };
-
-    let error = match error {
-        0 => None,
-        1 => Some(Base64DecodeError::ExtraBits),
-        2 => Some(Base64DecodeError::InputRemainder),
-        3 => Some(Base64DecodeError::InvalidCharacter),
-        _ => Some(Base64DecodeError::InvalidData),
-    };
-    Base64DecodeResult { bytes, read, error }
-}
-
-pub fn encode_base64(input: &[u8], alphabet: Base64Alphabet, omit_padding: bool) -> Utf16String {
-    // SAFETY: The slice remains alive for the duration of the call.
-    let raw = unsafe {
-        ladybird_encode_base64_to_utf16(
-            input.as_ptr(),
-            input.len(),
-            alphabet == Base64Alphabet::Base64Url,
-            omit_padding,
-        )
-    };
-    // SAFETY: The constructor transfers one ownership reference.
-    unsafe { Utf16String::from_raw_owned(raw) }
 }
 
 impl Utf16FlyString {

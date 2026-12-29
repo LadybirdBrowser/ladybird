@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use ak::{Base64Alphabet, encode_base64};
+use ak::base64::{self, Alphabet};
 
 use super::*;
 
@@ -498,8 +498,7 @@ fn files_of_frames_that_the_terminal_did_not_read_are_removed() {
         red_comes_first: true,
     });
     let path = terminal.frames.recent_files[0].clone();
-    let payload = encode_base64(path.as_os_str().as_encoded_bytes(), Base64Alphabet::Base64, false);
-    let payload = String::from_utf16(&payload.to_utf16()).unwrap();
+    let payload = base64::encode_to_string(path.as_os_str().as_encoded_bytes(), Alphabet::Standard, false);
     assert!(output.take().ends_with(&format!(",t=t;{payload}\x1b\\")));
     assert!(
         path.to_str()

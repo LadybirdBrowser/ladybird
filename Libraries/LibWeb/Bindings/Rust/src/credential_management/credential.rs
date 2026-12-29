@@ -16,7 +16,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
-use crate::web_authentication::public_key_credential::{PublicKeyCredential, base64url_encode};
+use crate::web_authentication::public_key_credential::PublicKeyCredential;
 use crate::webidl::world_bytes::WorldBytesRef;
 
 /// https://w3c.github.io/webappsec-credential-management/#dictdef-credentialdata
@@ -72,9 +72,7 @@ impl Credential {
             // This attribute is inherited from Credential, though PublicKeyCredential overrides Credential's getter,
             // instead returning the base64url encoding of the data contained in the object's [[identifier]] internal
             // slot.
-            CredentialId::Identifier(identifier) => {
-                UsvString::from_utf16_string(&base64url_encode(&identifier.to_vec()))
-            }
+            CredentialId::Identifier(identifier) => UsvString::from_utf16_string(&identifier.base64url_encode()),
         }
     }
 

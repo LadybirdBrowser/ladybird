@@ -12,7 +12,7 @@ mod cose;
 
 use std::collections::{HashMap, HashSet};
 
-use ak::{Base64Alphabet, encode_base64};
+use ak::base64::{self, Alphabet};
 use libcrypto_rust::{ShaHashKind, XpiDigest, sha_digest, verify_detached_xpi_signature};
 
 use super::manifest;
@@ -40,7 +40,7 @@ struct CoseFiles {
 }
 
 fn to_base64(bytes: &[u8]) -> String {
-    String::from_utf16_lossy(&encode_base64(bytes, Base64Alphabet::Base64, false).to_utf16())
+    base64::encode_to_string(bytes, Alphabet::Standard, false)
 }
 
 pub(super) fn digest(bytes: &[u8]) -> Result<String, LoadError> {

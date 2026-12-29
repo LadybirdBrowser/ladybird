@@ -12,6 +12,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use ak::base64::{self, Alphabet, LastChunkHandling};
 use ak::{Utf16String, Utf16StringUnits};
 use libcrypto_rust::{
     Argon2Inputs, Argon2Type, CShakeKind, CryptoError, EcCurve, HYBRID_KEM_SEED_SIZE, HybridKemKind, KeyAlgorithm,
@@ -103,7 +104,7 @@ pub(crate) fn normalized_key_usages(usages: &[KeyUsage]) -> Vec<KeyUsage> {
 
 // https://www.rfc-editor.org/rfc/rfc7518#section-2
 fn base64_url_bytes_encode(bytes: &[u8]) -> Utf16String {
-    ak::encode_base64(bytes, ak::Base64Alphabet::Base64Url, true)
+    base64::encode(bytes, Alphabet::Url, true)
 }
 
 // https://w3c.github.io/webcrypto/#concept-parse-an-asn1-structure
@@ -586,16 +587,13 @@ fn parse_jwk_symmetric_key(jwk: &JsonWebKey) -> WebIdlResult<Bytes> {
 }
 
 fn base64_url_bytes_decode(base64_url_string: &Utf16String) -> WebIdlResult<Bytes> {
-    let result = ak::decode_base64(
-        base64_url_string.as_units(),
-        ak::Base64Alphabet::Base64Url,
-        ak::LastChunkHandling::Loose,
-        None,
-    );
-    if result.error.is_some() {
-        return Err(Exception::dom("DataError", "base64 decode: invalid base64url"));
-    }
-    Ok(Bytes::new(result.bytes))
+    base64::decode(
+        base64_url_string.as_units().into(),
+        Alphabet::Url,
+        LastChunkHandling::Loose,
+    )
+    .map(Bytes::new)
+    .map_err(|_| Exception::dom("DataError", "base64 decode: invalid base64url"))
 }
 
 fn require_public_key(key: Ref<CryptoKey>) -> WebIdlResult<()> {

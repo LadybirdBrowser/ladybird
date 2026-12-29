@@ -924,10 +924,30 @@ impl ArrayBuffer {
         is_shared: Shared,
         write: impl FnOnce(&mut [MaybeUninit<u8>]) -> usize,
     ) -> ThrowCompletionOr<Gc<ArrayBuffer>> {
+        Self::try_create_written_prefix(vm, realm, byte_length, is_shared, |output| {
+            let written = write(output);
+            assert_eq!(
+                written, byte_length,
+                "the writer initializes every byte of the new buffer"
+            );
+            Ok(written)
+        })
+    }
+
+    /// Like try_create_written_by, but a decoder may know only an upper bound on the size.
+    /// Only publish the initialized prefix, and discard the whole allocation on an error.
+    pub(crate) fn try_create_written_prefix(
+        vm: &Vm,
+        realm: Gc<Realm>,
+        byte_length: usize,
+        is_shared: Shared,
+        write: impl FnOnce(&mut [MaybeUninit<u8>]) -> ThrowCompletionOr<usize>,
+    ) -> ThrowCompletionOr<Gc<ArrayBuffer>> {
         if exceeds_max_array_buffer_byte_length(byte_length, None) {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::InvalidLength, &[&"array buffer"]);
         }
-        let Ok(buffer) = allocate_or_retry_after_gc(vm.heap(), || OwnedBackingStore::create_uninitialized(byte_length))
+        let Ok(mut buffer) =
+            allocate_or_retry_after_gc(vm.heap(), || OwnedBackingStore::create_uninitialized(byte_length))
         else {
             return vm.throw_completion(
                 ErrorKind::RangeError,
@@ -935,23 +955,26 @@ impl ArrayBuffer {
                 &[&byte_length],
             );
         };
+        // SAFETY: Only this writer can access the new backing store until we publish the buffer.
+        let output = unsafe { ak::slice_from_raw_parts_mut(buffer.data().cast(), byte_length) };
+        let written = write(output)?;
+        assert!(written <= byte_length);
+        // NB: set_size keeps the entire allocation. If whitespace left more unused bytes than
+        //     decoded ones, try to keep just the initialized prefix. The smallest nonempty
+        //     primitive storage slot already holds 16 bytes.
+        if written < byte_length - written
+            && (written == 0 || byte_length > 16)
+            && let Ok(compact) = OwnedBackingStore::create_uninitialized(written)
+        {
+            // SAFETY: The writer initialized this prefix and the new store has room for it.
+            unsafe { move_bytes(compact.data(), buffer.data(), written) };
+            buffer = compact;
+        } else if written < byte_length {
+            buffer.set_size(written, ZeroFillNewBytes::No);
+        }
         let prototype = prototype_for_shared_state(vm, realm, is_shared);
         let array_buffer = realm.create_object(vm, |_| {
             ArrayBuffer::new_with_buffer(vm, realm, buffer, is_shared, prototype)
-        });
-        array_buffer.with_data_block(|data_block| {
-            let written = if byte_length == 0 {
-                write(&mut [])
-            } else {
-                let data = data_block.data_at(0).cast::<MaybeUninit<u8>>();
-                assert!(!data.is_null() && data_block.size() == byte_length);
-                // SAFETY: The new block has `byte_length` bytes, which nothing else references yet.
-                write(unsafe { ak::slice_from_raw_parts_mut(data, byte_length) })
-            };
-            assert_eq!(
-                written, byte_length,
-                "the writer initializes every byte of the new buffer"
-            );
         });
         vm.heap()
             .did_allocate_external_memory(array_buffer.external_memory_size());
@@ -1085,7 +1108,7 @@ impl ArrayBuffer {
 
     /// The first byte of `count` elements of `size` bytes from `offset` of `block`, which is not shared, for writing
     /// them all.
-    fn unshared_elements(block: &DataBlock, offset: usize, size: usize, count: usize) -> *mut u8 {
+    pub(super) fn unshared_elements(block: &DataBlock, offset: usize, size: usize, count: usize) -> *mut u8 {
         assert!(block.is_shared == Shared::No);
         assert!(
             count

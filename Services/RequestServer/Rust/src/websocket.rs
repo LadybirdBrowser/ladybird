@@ -276,8 +276,8 @@ impl WebSocket {
         }
         // NB: libcurl sends this key instead of generating one, so that the protocol can check the server's response
         //     against it.
-        let key = websocket.protocol.borrow_mut().opening_handshake_key().to_owned();
-        curl_headers.append(format!("Sec-WebSocket-Key: {key}"));
+        let key = websocket.protocol.borrow_mut().opening_handshake_key();
+        curl_headers.append([b"Sec-WebSocket-Key: ", key.as_slice()].concat());
         for header in &headers {
             // NB: A header given here replaces the one libcurl would send, and the client must not be able to
             //     override the handshake headers.

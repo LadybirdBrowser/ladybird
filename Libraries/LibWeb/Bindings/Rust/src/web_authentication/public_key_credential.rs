@@ -7,6 +7,7 @@
 //! PublicKeyCredential, https://w3c.github.io/webauthn/#publickeycredential
 
 use ak::Utf16String;
+use ak::base64::{self, Alphabet, LastChunkHandling};
 use libjs_rust::api::{ArrayBuffer, Gc, MarkedVec, Object, PropertyKey, ThrowCompletionOr, Trace, Value};
 
 use super::authenticator_assertion_response::AuthenticatorAssertionResponse;
@@ -193,35 +194,29 @@ impl Wrappable for PublicKeyCredential {}
 inherits!(PublicKeyCredential, Credential, credential);
 
 // https://w3c.github.io/webauthn/#base64url-encoding
-pub(crate) fn base64url_encode(bytes: &[u8]) -> Utf16String {
+fn base64url_encode(bytes: &[u8]) -> Utf16String {
     // The term Base64url Encoding refers to the base64 encoding using the URL- and filename-safe character set defined
     // in Section 5 of [RFC4648], with all trailing '=' characters omitted (as permitted by Section 3.2) and without the
     // inclusion of any line breaks, whitespace, or other additional characters.
-    ak::encode_base64(bytes, ak::Base64Alphabet::Base64Url, true)
+    base64::encode(bytes, Alphabet::Url, true)
 }
 
 fn base64url_decode(string: &Utf16String, member: &str) -> WebIdlResult<Vec<u8>> {
     // NB: The decoder takes '=' padding and skips ASCII whitespace, which the encoding does not have.
-    let is_other_character = |unit: u16| matches!(unit, 0x3d | 0x09 | 0x0a | 0x0c | 0x0d | 0x20);
-    let has_other_characters = match string.as_units() {
-        ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => {
-            units.iter().any(|&unit| is_other_character(u16::from(unit)))
-        }
-        ak::Utf16StringUnits::Utf16(units) => units.iter().any(|&unit| is_other_character(unit)),
-    };
-    let result = ak::decode_base64(
-        string.as_units(),
-        ak::Base64Alphabet::Base64Url,
-        ak::LastChunkHandling::Loose,
-        None,
-    );
-    if has_other_characters || result.error.is_some() {
-        return Err(Exception::dom(
+    let input = ak::Utf16View::from(string.as_units());
+    let invalid = || {
+        Exception::dom(
             "EncodingError",
             &format!("'{member}' is not a valid base64url encoding"),
-        ));
+        )
+    };
+    if input
+        .code_units()
+        .any(|unit| matches!(unit, 0x3d | 0x09 | 0x0a | 0x0c | 0x0d | 0x20))
+    {
+        return Err(invalid());
     }
-    Ok(result.bytes)
+    base64::decode(input, Alphabet::Url, LastChunkHandling::Loose).map_err(|_| invalid())
 }
 
 fn base64url_decode_to_array_buffer(
@@ -293,7 +288,7 @@ fn set_member(cx: &BrandedCallContext<'_>, object: Gc<Object>, name: &str, value
 /// NB: These are the bytes that script of every world writes through its buffer, which detaching a buffer leaves as
 ///     they are, so the JSON describes the credential whatever buffer script of any world detached.
 fn base64url_value(cx: &BrandedCallContext<'_>, bytes: WorldBytesRef) -> ThrowCompletionOr<Value> {
-    base64url_encode(&bytes.to_vec()).to_js(cx)
+    bytes.base64url_encode().to_js(cx)
 }
 
 impl PublicKeyCredential {

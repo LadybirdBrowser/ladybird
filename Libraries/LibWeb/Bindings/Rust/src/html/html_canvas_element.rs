@@ -12,7 +12,8 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::collections::HashMap;
 
-use ak::{Base64Alphabet, Utf16String, Utf16StringUnits, encode_base64};
+use ak::Utf16String;
+use ak::base64;
 use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace};
 use libcompositing_rust::display_list::commands::CanvasId;
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
@@ -851,23 +852,19 @@ pub(crate) fn to_data_url(
     };
 
     // 3. Let file be a serialization of this canvas element's bitmap as a file, passing type and quality if given.
-    // NB: The bytes of the file are encoded as base64 while the encoder lends them, rather than copied first.
-    let file = serialize_bitmap(&bitmap, &r#type, quality_if_number(quality), |bytes| {
-        encode_base64(bytes, Base64Alphabet::Base64, false)
+    // OPTIMIZATION: Write the data URL in one allocation while the encoder lends us the file.
+    let file = serialize_bitmap(&bitmap, &r#type, quality_if_number(quality), |bytes, mime_type| {
+        let prefix = format!("data:{mime_type};base64,");
+        base64::encode_with_affixes(&prefix, bytes, "", libjs_rust::api::max_js_string_length())
     });
 
     // 4. If file is null, then return "data:,".
-    let Some((encoded, mime_type)) = file else {
+    let Some(url) = file.flatten() else {
         return Ok(UsvString::from_ascii(b"data:,"));
     };
 
     // 5. Return a data: URL representing file. [RFC2397]
-    let mut url = format!("data:{mime_type};base64,").into_bytes();
-    match encoded.as_units() {
-        Utf16StringUnits::Ascii(encoded) | Utf16StringUnits::Latin1(encoded) => url.extend_from_slice(encoded),
-        Utf16StringUnits::Utf16(_) => unreachable!("base64 is ASCII"),
-    }
-    Ok(UsvString::from_ascii(&url))
+    Ok(UsvString::from_ascii_string(url))
 }
 
 /// The bytes of an encoded file, and its type.
@@ -918,7 +915,12 @@ pub(crate) fn to_blob(
         // 1. If result is non-null, then set result to a serialization of result as a file with type and quality if
         //    given.
         serialization.file.set(serialization.result.take().and_then(|result| {
-            serialize_bitmap(&result, &serialization.r#type, serialization.quality, <[u8]>::to_vec)
+            serialize_bitmap(
+                &result,
+                &serialization.r#type,
+                serialization.quality,
+                |bytes, mime_type| (bytes.to_vec(), mime_type),
+            )
         }));
 
         // 2. Queue an element task on the canvas blob serialization task source given the canvas element to run these

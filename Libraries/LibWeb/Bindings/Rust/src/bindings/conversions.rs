@@ -146,6 +146,11 @@ pub(crate) struct ByteString {
 }
 
 impl ByteString {
+    pub(crate) fn from_latin1_string(string: Utf16String) -> Self {
+        assert!(!matches!(string.as_units(), Utf16StringUnits::Utf16(_)));
+        Self { string }
+    }
+
     pub(crate) fn from_bytes(bytes: impl AsRef<[u8]>) -> Self {
         Self {
             string: Utf16String::from_latin1(bytes.as_ref()),
