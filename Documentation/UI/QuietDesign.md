@@ -779,27 +779,49 @@ address field → page.
 | Action | macOS | Windows | Linux |
 |---|---|---|---|
 | New tab | ⌘T | Ctrl+T | Ctrl+T |
-| Close tab | ⌘W | Ctrl+W, Ctrl+F4 | Ctrl+W, Ctrl+F4 |
+| Close tab | ⌘W, ⌘F4 | Ctrl+W, Ctrl+F4 | Ctrl+W, Ctrl+F4 |
 | Close window | ⇧⌘W | Ctrl+Shift+W | Ctrl+Shift+W |
 | Reopen closed tab | ⇧⌘T | Ctrl+Shift+T | Ctrl+Shift+T |
+| Open file | ⌘O | Ctrl+O | Ctrl+O |
 | New window | ⌘N | Ctrl+N | Ctrl+N |
 | New private window | ⇧⌘N | Ctrl+Shift+N | Ctrl+Shift+N |
-| Next / previous tab | ⌃Tab, ⌥⌘→ / ⌃⇧Tab, ⌥⌘← | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| Next tab | ⌃Tab, ⌥⌘→, ⇧⌘], ⌘Page Down | Ctrl+Tab, Ctrl+Page Down | Ctrl+Tab, Ctrl+Page Down |
+| Previous tab | ⌃⇧Tab, ⌥⌘←, ⇧⌘[, ⌘Page Up | Ctrl+Shift+Tab, Ctrl+Page Up | Ctrl+Shift+Tab, Ctrl+Page Up |
 | Go to tab 1–8 / last tab | ⌘1–8 / ⌘9 | Ctrl+1–8 / Ctrl+9 | Ctrl+1–8 / Ctrl+9, Alt+1–8 / Alt+9 |
 | Search all tabs | ⇧⌘A | Ctrl+Shift+A | Ctrl+Shift+A |
-| Focus address field | ⌘L | Ctrl+L, Alt+D | Ctrl+L, Alt+D |
-| Back / forward | ⌘[ / ⌘] | Alt+← / Alt+→ | Alt+← / Alt+→ |
-| Reload / hard reload | ⌘R / ⇧⌘R | Ctrl+R, F5 / Ctrl+Shift+R | Ctrl+R, F5 / Ctrl+Shift+R |
-| Find / next match | ⌘F / ⌘G | Ctrl+F / F3 | Ctrl+F / F3 |
-| Zoom in / out / reset | ⌘+ / ⌘− / ⌘0 | Ctrl++ / Ctrl+− / Ctrl+0 | Ctrl++ / Ctrl+− / Ctrl+0 |
+| Focus address field | ⌘L, ⌥D | Ctrl+L, Alt+D | Ctrl+L, Alt+D |
+| Back | ⌘[, ⌘← | Alt+←, Backspace | Alt+← |
+| Forward | ⌘], ⌘→ | Alt+→, Shift+Backspace | Alt+→ |
+| Home | ⇧⌘H | Alt+Home | Alt+Home |
+| Reload | ⌘R, F5 | Ctrl+R, F5 | Ctrl+R, F5 |
+| Hard reload | ⇧⌘R, ⌥⌘R | Ctrl+Shift+R, Ctrl+F5 | Ctrl+Shift+R, Ctrl+F5 |
+| Find | ⌘F | Ctrl+F | Ctrl+F |
+| Next match | ⌘G | F3, Ctrl+G | F3 (also Ctrl+G on GNOME) |
+| Previous match | ⇧⌘G | Shift+F3, Ctrl+Shift+G | Shift+F3 (also Ctrl+Shift+G on GNOME) |
+| Zoom in | ⌘+, ⌘= | Ctrl++, Ctrl+= | Ctrl++, Ctrl+= |
+| Zoom out | ⌘− | Ctrl+− | Ctrl+− |
+| Reset zoom | ⌘0 | Ctrl+0 | Ctrl+0 |
 | Bookmark page | ⌘D | Ctrl+D | Ctrl+D |
+| Bookmark all tabs | ⇧⌘D | Ctrl+Shift+D | Ctrl+Shift+D |
 | Bookmarks | ⌥⌘B | Ctrl+Shift+O | Ctrl+Shift+O |
 | Show bookmarks bar | ⇧⌘B | Ctrl+Shift+B | Ctrl+Shift+B |
 | History | ⌘Y | Ctrl+H | Ctrl+H |
+| Clear browsing data | ⇧⌘⌫ | Ctrl+Shift+Delete | Ctrl+Shift+Delete |
 | Downloads | ⌥⌘L | Ctrl+J | Ctrl+J |
 | Show or hide sidebar | ⌥⌘S | Ctrl+Shift+S | Ctrl+Shift+S |
 | Settings | ⌘, | Ctrl+, | Ctrl+, |
 | Move between chrome and page | F6 | F6 | F6 |
+| Undo | ⌘Z | Ctrl+Z | Ctrl+Z |
+| Redo | ⇧⌘Z | Ctrl+Shift+Z, Ctrl+Y | Ctrl+Shift+Z |
+| Cut / copy / paste | ⌘X / ⌘C / ⌘V | Ctrl+X / Ctrl+C / Ctrl+V | Ctrl+X / Ctrl+C / Ctrl+V |
+| Paste and match style | ⌥⇧⌘V, ⇧⌘V | Ctrl+Shift+V | Ctrl+Shift+V |
+| Select all | ⌘A | Ctrl+A | Ctrl+A |
+| View page source | ⌥⌘U | Ctrl+U | Ctrl+U |
+| Enable or disable DevTools | ⇧⌘I, ⇧⌘C, F12 | Ctrl+Shift+I, Ctrl+Shift+C, F12 | Ctrl+Shift+I, Ctrl+Shift+C, F12 |
+| Open Task Manager | ⇧⌘M | Ctrl+Shift+M | Ctrl+Shift+M |
+| Minimize window | ⌘M | — | — |
+| Hide Ladybird | ⌘H | — | — |
+| Quit | ⌘Q | — | Ctrl+Q |
 
 Don't print shortcuts inside panels or footers. They belong in menus and tooltips.
 
