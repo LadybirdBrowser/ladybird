@@ -1917,25 +1917,6 @@ fn empty_retained_style_value() -> RetainedStyleValueData {
     RetainedStyleValueData::none()
 }
 
-fn empty_grid_line_names() -> CssStringList {
-    CssStringList::from_vec(Vec::new())
-}
-
-fn grid_line_names_entry(names: &CssStringList) -> RetainedGridTrackEntry {
-    RetainedGridTrackEntry {
-        kind: GridTrackEntryKind::LineNames,
-        names: names.clone(),
-        size_value: empty_retained_style_value(),
-        min_value: empty_retained_style_value(),
-        max_value: empty_retained_style_value(),
-        repeat_type: 0,
-        repeat_count: empty_retained_style_value(),
-        repeat_is_subgrid: false,
-        repeat_preserve_line_name_sets: false,
-        repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
-    }
-}
-
 fn expand_grid_tracks_and_lines(entries: &[RetainedGridTrackEntry]) -> Option<Vec<ExpandedGridTrack<'_>>> {
     let mut result = Vec::new();
     let mut current_track = None;
@@ -1973,17 +1954,6 @@ fn expand_grid_tracks_and_lines(entries: &[RetainedGridTrackEntry]) -> Option<Ve
     Some(result)
 }
 
-fn append_grid_track_with_line_names(
-    result: &mut Vec<RetainedGridTrackEntry>,
-    track: RetainedGridTrackEntry,
-    line_names: Option<&CssStringList>,
-) {
-    result.push(track);
-    if let Some(line_names) = line_names {
-        result.push(grid_line_names_entry(line_names));
-    }
-}
-
 fn interpolate_grid_component(
     property_id: u16,
     from: &RetainedStyleValueData,
@@ -2000,13 +1970,15 @@ fn interpolate_grid_component(
     }
 }
 
-fn interpolate_grid_track_entries(
-    property_id: u16,
-    from_is_subgrid: bool,
-    from_entries: &[RetainedGridTrackEntry],
-    to_is_subgrid: bool,
-    to_entries: &[RetainedGridTrackEntry],
-    delta: f64,
+/// Combines two track lists track by track, with `combine` for each size. Where two tracks do not combine, and for the
+/// line names, the result takes the ones of `first` or `second` as they are.
+fn combine_grid_track_entries(
+    first_is_subgrid: bool,
+    first_entries: &[RetainedGridTrackEntry],
+    second_is_subgrid: bool,
+    second_entries: &[RetainedGridTrackEntry],
+    discrete_side_is_first: bool,
+    combine: &dyn Fn(&RetainedStyleValueData, &RetainedStyleValueData) -> RetainedStyleValueData,
 ) -> Option<Vec<RetainedGridTrackEntry>> {
     // https://drafts.csswg.org/css-grid-2/#track-sizing
     // Animation type: if the list lengths match, by computed value type per item in the computed track list;
@@ -2014,95 +1986,89 @@ fn interpolate_grid_track_entries(
     //
     // https://drafts.csswg.org/css-grid-2/#computed-track-list-subgrid
     // The computed track list of a subgrid axis is the subgrid keyword followed by a list of line names.
-    if from_is_subgrid || to_is_subgrid {
+    if first_is_subgrid || second_is_subgrid {
         return None;
     }
 
-    let expanded_from = expand_grid_tracks_and_lines(from_entries)?;
-    let expanded_to = expand_grid_tracks_and_lines(to_entries)?;
-    if expanded_from.len() != expanded_to.len() {
+    let expanded_first = expand_grid_tracks_and_lines(first_entries)?;
+    let expanded_second = expand_grid_tracks_and_lines(second_entries)?;
+    if expanded_first.len() != expanded_second.len() {
         return None;
     }
 
     let mut result = Vec::new();
-    for (from, to) in expanded_from.iter().zip(&expanded_to) {
-        let line_names = if delta < 0.5 { from.line_names } else { to.line_names };
-        let track = match (from.track.kind, to.track.kind) {
+    for (first, second) in expanded_first.iter().zip(&expanded_second) {
+        let discrete = if discrete_side_is_first { first } else { second };
+        let (first, second) = (first.track, second.track);
+        result.push(match (first.kind, second.kind) {
             (GridTrackEntryKind::Repeat, GridTrackEntryKind::Repeat) => {
                 // https://drafts.csswg.org/css-grid/#repeat-interpolation
-                if from.track.repeat_type != GRID_REPEAT_FIXED || to.track.repeat_type != GRID_REPEAT_FIXED {
+                if first.repeat_type != GRID_REPEAT_FIXED || second.repeat_type != GRID_REPEAT_FIXED {
                     return None;
                 }
-                let (StyleValueData::Integer { value: from_count }, StyleValueData::Integer { value: to_count }) =
-                    (from.track.repeat_count.data(), to.track.repeat_count.data())
+                let (StyleValueData::Integer { value: first_count }, StyleValueData::Integer { value: second_count }) =
+                    (first.repeat_count.data(), second.repeat_count.data())
                 else {
                     return None;
                 };
-                if from_count != to_count {
+                if first_count != second_count {
                     return None;
                 }
-                let nested = interpolate_grid_track_entries(
-                    property_id,
-                    from.track.repeat_is_subgrid,
-                    from.track.repeat_entries(),
-                    to.track.repeat_is_subgrid,
-                    to.track.repeat_entries(),
-                    delta,
+                let nested = combine_grid_track_entries(
+                    first.repeat_is_subgrid,
+                    first.repeat_entries(),
+                    second.repeat_is_subgrid,
+                    second.repeat_entries(),
+                    discrete_side_is_first,
+                    combine,
                 )?;
                 RetainedGridTrackEntry {
-                    kind: GridTrackEntryKind::Repeat,
-                    names: empty_grid_line_names(),
-                    size_value: empty_retained_style_value(),
-                    min_value: empty_retained_style_value(),
-                    max_value: empty_retained_style_value(),
-                    repeat_type: from.track.repeat_type,
-                    repeat_count: from.track.repeat_count.clone_retained(),
-                    repeat_is_subgrid: false,
-                    repeat_preserve_line_name_sets: false,
+                    repeat_type: first.repeat_type,
+                    repeat_count: first.repeat_count.clone_retained(),
                     repeat_entries: RetainedGridTrackEntryList::from_vec(nested),
+                    ..RetainedGridTrackEntry::empty(GridTrackEntryKind::Repeat)
                 }
             }
             (GridTrackEntryKind::Repeat, _) | (_, GridTrackEntryKind::Repeat) => return None,
             (GridTrackEntryKind::MinMax, GridTrackEntryKind::MinMax) => RetainedGridTrackEntry {
-                kind: GridTrackEntryKind::MinMax,
-                names: empty_grid_line_names(),
-                size_value: empty_retained_style_value(),
-                min_value: interpolate_grid_component(property_id, &from.track.min_value, &to.track.min_value, delta),
-                max_value: interpolate_grid_component(property_id, &from.track.max_value, &to.track.max_value, delta),
-                repeat_type: 0,
-                repeat_count: empty_retained_style_value(),
-                repeat_is_subgrid: false,
-                repeat_preserve_line_name_sets: false,
-                repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
+                min_value: combine(&first.min_value, &second.min_value),
+                max_value: combine(&first.max_value, &second.max_value),
+                ..RetainedGridTrackEntry::empty(GridTrackEntryKind::MinMax)
             },
             (GridTrackEntryKind::Size, GridTrackEntryKind::Size) => RetainedGridTrackEntry {
-                kind: GridTrackEntryKind::Size,
-                names: empty_grid_line_names(),
-                size_value: interpolate_grid_component(
-                    property_id,
-                    &from.track.size_value,
-                    &to.track.size_value,
-                    delta,
-                ),
-                min_value: empty_retained_style_value(),
-                max_value: empty_retained_style_value(),
-                repeat_type: 0,
-                repeat_count: empty_retained_style_value(),
-                repeat_is_subgrid: false,
-                repeat_preserve_line_name_sets: false,
-                repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
+                size_value: combine(&first.size_value, &second.size_value),
+                ..RetainedGridTrackEntry::empty(GridTrackEntryKind::Size)
             },
-            _ => {
-                if delta < 0.5 {
-                    from.track.clone()
-                } else {
-                    to.track.clone()
-                }
-            }
-        };
-        append_grid_track_with_line_names(&mut result, track, line_names);
+            _ => discrete.track.clone(),
+        });
+        if let Some(line_names) = discrete.line_names {
+            result.push(RetainedGridTrackEntry::line_names(line_names.as_slice().to_vec()));
+        }
     }
     Some(result)
+}
+
+fn combine_grid_track_size_lists(
+    first: &GridTrackSizeListPayload,
+    second: &GridTrackSizeListPayload,
+    discrete_side_is_first: bool,
+    combine: &dyn Fn(&RetainedStyleValueData, &RetainedStyleValueData) -> RetainedStyleValueData,
+) -> Option<StyleValueData> {
+    let entries = combine_grid_track_entries(
+        first.is_subgrid,
+        first.entries.as_slice(),
+        second.is_subgrid,
+        second.entries.as_slice(),
+        discrete_side_is_first,
+        combine,
+    )?;
+    Some(StyleValueData::GridTrackSizeList(StyleValueBox::new(
+        GridTrackSizeListPayload {
+            is_subgrid: false,
+            preserve_line_name_sets: false,
+            entries: RetainedGridTrackEntryList::from_vec(entries),
+        },
+    )))
 }
 
 fn composite_grid_component(
@@ -2126,105 +2092,6 @@ fn composite_grid_component(
     }
 
     animated.clone_retained()
-}
-
-fn composite_grid_track_entries(
-    underlying_is_subgrid: bool,
-    underlying_entries: &[RetainedGridTrackEntry],
-    animated_is_subgrid: bool,
-    animated_entries: &[RetainedGridTrackEntry],
-    operation: FfiCompositeOperation,
-) -> Option<Vec<RetainedGridTrackEntry>> {
-    // https://drafts.csswg.org/css-grid-2/#track-sizing
-    // Animation type: if the list lengths match, by computed value type per item in the computed track list;
-    // discrete otherwise.
-    //
-    // https://drafts.csswg.org/css-grid-2/#computed-track-list-subgrid
-    // The computed track list of a subgrid axis is the subgrid keyword followed by a list of line names.
-    if underlying_is_subgrid || animated_is_subgrid {
-        return None;
-    }
-
-    let expanded_underlying = expand_grid_tracks_and_lines(underlying_entries)?;
-    let expanded_animated = expand_grid_tracks_and_lines(animated_entries)?;
-    if expanded_underlying.len() != expanded_animated.len() {
-        return None;
-    }
-
-    let mut result = Vec::new();
-    for (underlying, animated) in expanded_underlying.iter().zip(&expanded_animated) {
-        let track = match (underlying.track.kind, animated.track.kind) {
-            (GridTrackEntryKind::Repeat, GridTrackEntryKind::Repeat) => {
-                if underlying.track.repeat_type != GRID_REPEAT_FIXED || animated.track.repeat_type != GRID_REPEAT_FIXED
-                {
-                    return None;
-                }
-                let (
-                    StyleValueData::Integer {
-                        value: underlying_count,
-                    },
-                    StyleValueData::Integer { value: animated_count },
-                ) = (underlying.track.repeat_count.data(), animated.track.repeat_count.data())
-                else {
-                    return None;
-                };
-                if underlying_count != animated_count {
-                    return None;
-                }
-                let nested = composite_grid_track_entries(
-                    underlying.track.repeat_is_subgrid,
-                    underlying.track.repeat_entries(),
-                    animated.track.repeat_is_subgrid,
-                    animated.track.repeat_entries(),
-                    operation,
-                )?;
-                RetainedGridTrackEntry {
-                    kind: GridTrackEntryKind::Repeat,
-                    names: empty_grid_line_names(),
-                    size_value: empty_retained_style_value(),
-                    min_value: empty_retained_style_value(),
-                    max_value: empty_retained_style_value(),
-                    repeat_type: underlying.track.repeat_type,
-                    repeat_count: underlying.track.repeat_count.clone_retained(),
-                    repeat_is_subgrid: false,
-                    repeat_preserve_line_name_sets: false,
-                    repeat_entries: RetainedGridTrackEntryList::from_vec(nested),
-                }
-            }
-            (GridTrackEntryKind::Repeat, _) | (_, GridTrackEntryKind::Repeat) => return None,
-            (GridTrackEntryKind::MinMax, GridTrackEntryKind::MinMax) => RetainedGridTrackEntry {
-                kind: GridTrackEntryKind::MinMax,
-                names: empty_grid_line_names(),
-                size_value: empty_retained_style_value(),
-                min_value: composite_grid_component(&underlying.track.min_value, &animated.track.min_value, operation),
-                max_value: composite_grid_component(&underlying.track.max_value, &animated.track.max_value, operation),
-                repeat_type: 0,
-                repeat_count: empty_retained_style_value(),
-                repeat_is_subgrid: false,
-                repeat_preserve_line_name_sets: false,
-                repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
-            },
-            (GridTrackEntryKind::Size, GridTrackEntryKind::Size) => RetainedGridTrackEntry {
-                kind: GridTrackEntryKind::Size,
-                names: empty_grid_line_names(),
-                size_value: composite_grid_component(
-                    &underlying.track.size_value,
-                    &animated.track.size_value,
-                    operation,
-                ),
-                min_value: empty_retained_style_value(),
-                max_value: empty_retained_style_value(),
-                repeat_type: 0,
-                repeat_count: empty_retained_style_value(),
-                repeat_is_subgrid: false,
-                repeat_preserve_line_name_sets: false,
-                repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
-            },
-            _ => animated.track.clone(),
-        };
-        append_grid_track_with_line_names(&mut result, track, animated.line_names);
-    }
-    Some(result)
 }
 
 fn retained_percentage(value: f64) -> RetainedStyleValueData {
@@ -4285,33 +4152,10 @@ fn composite_scalar_value(
                 collapsible: *collapsible,
             }
         }
-        (
-            StyleValueData::GridTrackSizeList(grid_track_size_list_payload_1),
-            StyleValueData::GridTrackSizeList(grid_track_size_list_payload_2),
-        ) => {
-            let GridTrackSizeListPayload {
-                is_subgrid: underlying_is_subgrid,
-                entries: underlying_entries,
-                ..
-            } = &**grid_track_size_list_payload_1;
-            let GridTrackSizeListPayload {
-                is_subgrid: animated_is_subgrid,
-                entries: animated_entries,
-                ..
-            } = &**grid_track_size_list_payload_2;
-
-            let entries = composite_grid_track_entries(
-                *underlying_is_subgrid,
-                underlying_entries.as_slice(),
-                *animated_is_subgrid,
-                animated_entries.as_slice(),
-                operation,
-            )?;
-            StyleValueData::GridTrackSizeList(StyleValueBox::new(GridTrackSizeListPayload {
-                is_subgrid: false,
-                preserve_line_name_sets: false,
-                entries: RetainedGridTrackEntryList::from_vec(entries),
-            }))
+        (StyleValueData::GridTrackSizeList(underlying), StyleValueData::GridTrackSizeList(animated)) => {
+            combine_grid_track_size_lists(underlying, animated, false, &|underlying, animated| {
+                composite_grid_component(underlying, animated, operation)
+            })?
         }
         (
             StyleValueData::Transformation(underlying_transformation),
@@ -8133,21 +7977,9 @@ fn interpolate_grid_track_size_list(
     let (StyleValueData::GridTrackSizeList(from), StyleValueData::GridTrackSizeList(to)) = (from, to) else {
         return None;
     };
-    let entries = interpolate_grid_track_entries(
-        property_id,
-        from.is_subgrid,
-        from.entries.as_slice(),
-        to.is_subgrid,
-        to.entries.as_slice(),
-        delta,
-    )?;
-    Some(StyleValueData::GridTrackSizeList(StyleValueBox::new(
-        GridTrackSizeListPayload {
-            is_subgrid: false,
-            preserve_line_name_sets: false,
-            entries: RetainedGridTrackEntryList::from_vec(entries),
-        },
-    )))
+    combine_grid_track_size_lists(from, to, delta < 0.5, &|from, to| {
+        interpolate_grid_component(property_id, from, to, delta)
+    })
 }
 
 fn interpolate_repeatable_list(
