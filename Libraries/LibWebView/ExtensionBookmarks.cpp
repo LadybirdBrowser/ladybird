@@ -213,9 +213,10 @@ static ErrorOr<JsonObject, String> create_bookmark(BookmarkStore& store, JsonObj
     } else {
         item.data = BookmarkItem::Folder { .title = move(title), .children = {} };
     }
-    auto id = store.try_insert_item(move(item), parent, index, FFI::MAX_TREE_JSON_LENGTH);
+    bool limit_exceeded = false;
+    auto id = store.try_insert_item(move(item), parent, index, FFI::MAX_TREE_JSON_LENGTH, &limit_exceeded);
     if (!id.has_value())
-        return "Could not save bookmarks"_string;
+        return limit_exceeded ? "Bookmark store limit exceeded"_string : "Could not save bookmarks"_string;
     return edited_item(store, *id);
 }
 
