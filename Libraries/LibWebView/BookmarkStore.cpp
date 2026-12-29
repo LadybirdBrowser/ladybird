@@ -327,11 +327,32 @@ static size_t count_bookmark_items(ReadonlySpan<BookmarkItem> items)
     return count;
 }
 
+// dateGroupModified includes changes to descendant folders as well as direct children.
+static bool update_folder_dates(Vector<BookmarkItem>& items, HashTable<String> const& changed_folders, UnixDateTime now)
+{
+    bool changed = false;
+    for (auto& item : items) {
+        if (!item.is_folder())
+            continue;
+        if (update_folder_dates(item.folder().children, changed_folders, now) || changed_folders.contains(item.id)) {
+            item.last_modified = now;
+            changed = true;
+        }
+    }
+    return changed;
+}
+
 Optional<String> BookmarkStore::try_insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index, size_t maximum_serialized_bytes)
 {
     auto items = m_items;
     auto& folder = find_target_folder(items, target_folder_id);
-    folder.insert(min(index.value_or(folder.size()), folder.size()), item);
+    auto at = min(index.value_or(folder.size()), folder.size());
+    folder.insert(at, item);
+    if (&folder != &items) {
+        HashTable<String> changed_folders;
+        changed_folders.set(*target_folder_id);
+        update_folder_dates(items, changed_folders, folder[at].last_modified);
+    }
     if (count_bookmark_items(items) > FFI::MAX_BOOKMARK_ITEMS)
         return {};
     if (serialize_bookmark_items(items, {}).serialized().byte_count() > maximum_serialized_bytes)
@@ -347,6 +368,11 @@ String BookmarkStore::insert_item(BookmarkItem item, Optional<String const&> tar
     BookmarkPosition position { &folder == &m_items ? Optional<String> {} : target_folder_id.copy(), at };
     auto id = item.id;
     folder.insert(at, move(item));
+    if (position.parent_id.has_value()) {
+        HashTable<String> changed_folders;
+        changed_folders.set(*position.parent_id);
+        update_folder_dates(m_items, changed_folders, folder[at].last_modified);
+    }
 
     persist_bookmarks();
     notify_change({ BookmarkChange::Kind::Created, folder[at], move(position) });

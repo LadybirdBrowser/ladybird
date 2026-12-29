@@ -76,6 +76,16 @@
         println(`depth still readable: ${(await call("getChildren", last.id)).length === 0 && (await call("get", "f62"))[0].id === "f62"}`);
         println(`depth rejection emitted event: ${messages.some(message => message.event === "onCreated" && message.info.parentId === last.id)}`);
 
+        const datedItem = { id: "dated", type: "folder", title: "Dated", dateAdded: 1, lastModified: 2, children: [] };
+        const datedError = await internals.changeHistoryForTesting(
+            "bookmarks-set",
+            JSON.stringify({ extension: id, items: [datedItem] })
+        );
+        if (datedError) throw new Error(datedError);
+        await create({ parentId: "dated", url: "https://date.test/" });
+        const [dated] = await call("get", "dated");
+        println(`parent date after insertion: ${dated.dateGroupModified > 2}`);
+
         await internals.unloadExtension(id);
     });
 </script>
