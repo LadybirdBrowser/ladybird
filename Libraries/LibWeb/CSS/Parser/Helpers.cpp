@@ -12,7 +12,7 @@
 #include <LibTextCodec/Decoder.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 
 namespace Web {
 
@@ -39,21 +39,21 @@ CSS::RustDeclarationBlock parse_css_property_declaration_block(CSS::Parser::Pars
     return CSS::Parser::Parser { context }.parse_as_property_declaration_block(css, parsed_cleanly);
 }
 
-RefPtr<CSS::StyleValue const> parse_css_value(CSS::Parser::ParsingParams const& context, StringView string, CSS::PropertyID property_id)
+CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const& context, StringView string, CSS::PropertyID property_id)
 {
     if (string.is_empty())
-        return nullptr;
+        return {};
     return parse_css_value(context, Utf16String::from_utf8(string), property_id);
 }
 
-RefPtr<CSS::StyleValue const> parse_css_value(CSS::Parser::ParsingParams const& context, Utf16View string, CSS::PropertyID property_id)
+CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const& context, Utf16View string, CSS::PropertyID property_id)
 {
     if (string.is_empty())
-        return nullptr;
+        return {};
     return CSS::Parser::Parser { context }.parse_as_css_value(string, property_id);
 }
 
-RefPtr<CSS::StyleValue const> parse_css_descriptor(CSS::Parser::ParsingParams const& parsing_params, CSS::AtRuleID at_rule_id, CSS::DescriptorID descriptor_id, Utf16View string)
+CSS::RustStyleValueHandle parse_css_descriptor(CSS::Parser::ParsingParams const& parsing_params, CSS::AtRuleID at_rule_id, CSS::DescriptorID descriptor_id, Utf16View string)
 {
     return CSS::Parser::Parser { parsing_params }.parse_as_descriptor_value(string, at_rule_id, descriptor_id);
 }

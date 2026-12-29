@@ -8,8 +8,9 @@
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/PropertyName.h>
+#include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
@@ -46,8 +47,8 @@ size_t web_svg_animated_length(SVGElement& element, size_t name)
     // NB: The size attributes on use are independent of CSS. Their animation can be active even if an
     //     important declaration wins the cascade or the sampled length is identical to the CSS value.
     bool is_use_size = (id == CSS::PropertyID::Width || id == CSS::PropertyID::Height) && is<SVGUseElement>(element);
-    bool has_animated_value = style->animated_properties() && CSS::ComputedValuesFFI::rust_animated_overlay_effective_value(style->animated_properties()->overlay(), to_underlying(id), false);
-    if (!is_use_size && (!has_animated_value || style->is_property_important(id)))
+    auto const* animated_value = style->animated_properties() ? CSS::ComputedValuesFFI::rust_animated_overlay_effective_value(style->animated_properties()->overlay(), to_underlying(id), false) : nullptr;
+    if (!is_use_size && (!animated_value || style->is_property_important(id)))
         return 0;
     auto animations = element.associated_animations_in_composite_order();
     Vector<void const*, 2> smil_effects;
@@ -59,15 +60,15 @@ size_t web_svg_animated_length(SVGElement& element, size_t name)
     }
     if (smil_effects.is_empty())
         return 0;
-    if (has_animated_value && smil_effects.size() == animations.size())
-        return style->animated_properties()->property(id).to_utf16_string(CSS::SerializationMode::Normal).into_raw();
+    if (animated_value && smil_effects.size() == animations.size())
+        return CSS::RustStyleValueHandle::retained(animated_value).to_utf16_string(CSS::SerializationMode::Normal).into_raw();
 
     Layout::ForcedReadScope read { element.document() };
     CSS::AnimationWorkingSet sample { CSS::StyleEngineFFI::rust_css_compute_style_for_animation_commit(&element, read, smil_effects.data(), smil_effects.size()) };
     auto const* value = CSS::ComputedValuesFFI::rust_animation_working_set_animated_value(sample.ptr(), to_underlying(id));
     if (!value)
         return 0;
-    return CSS::wrap_computed_longhand_slot(value)->to_utf16_string(CSS::SerializationMode::Normal).into_raw();
+    return CSS::RustStyleValueHandle::retained(value).to_utf16_string(CSS::SerializationMode::Normal).into_raw();
 }
 
 void update_layout_for_viewport_size(SVGElement& element, DOM::UpdateLayoutReason reason)

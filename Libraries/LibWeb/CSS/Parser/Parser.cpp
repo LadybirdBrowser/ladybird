@@ -65,14 +65,6 @@ NonnullRefPtr<StyleSheetState> Parser::create_css_stylesheet(RustStyleSheetParse
     return StyleSheetState::create(move(rules), const_cast<DOM::Document*>(m_document.ptr()), move(media_list), move(location));
 }
 
-RefPtr<StyleValue const> Parser::parse_as_css_value(Utf16View source, PropertyID property_id)
-{
-    auto parsed_value = parse_css_value_from_source(property_id, source);
-    if (parsed_value.is_error())
-        return nullptr;
-    return parsed_value.release_value();
-}
-
 // https://html.spec.whatwg.org/multipage/images.html#parsing-a-sizes-attribute
 double Parser::source_size_in_pixels(Utf16View source, double const* auto_width)
 {

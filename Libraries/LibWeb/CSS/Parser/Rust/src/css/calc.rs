@@ -4752,14 +4752,6 @@ impl CalcNode {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_calc_equals(
-    first: &crate::css::style_value::StyleValueData,
-    second: &crate::css::style_value::StyleValueData,
-) -> bool {
-    calculated_values_equal(first, second)
-}
-
 /// Structural equality of two calculated style values' trees.
 pub fn calculated_values_equal(
     first: &crate::css::style_value::StyleValueData,

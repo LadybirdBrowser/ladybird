@@ -8,15 +8,21 @@
 
 #include <AK/Assertions.h>
 #include <AK/Noncopyable.h>
+#include <AK/Optional.h>
 #include <AK/StdLibExtras.h>
+#include <LibGfx/Forward.h>
+#include <LibWeb/Export.h>
+#include <LibWeb/Forward.h>
 #include <LibWeb/StyleValueRustFFI.h>
 
 namespace Web::CSS {
 
+WEB_API Utf16FlyString css_string_from_rust(StyleValueFFI::CssString const*);
+
 // Shared handle to a Rust-allocated, immutable StyleValueData. The StyleValueData layout is
 // exposed through cbindgen, so reading through the handle is an inline field access with no FFI
 // call.
-class RustStyleValueHandle {
+class WEB_API RustStyleValueHandle {
 public:
     RustStyleValueHandle() = default;
 
@@ -27,7 +33,7 @@ public:
     }
 
     RustStyleValueHandle(RustStyleValueHandle const& other)
-        : m_value(StyleValueFFI::rust_style_value_retain(other.m_value))
+        : m_value(retain(other.m_value))
     {
     }
 
@@ -53,13 +59,13 @@ public:
     // A handle that shares ownership of a borrowed value: takes its own strong reference.
     static RustStyleValueHandle retained(StyleValueFFI::StyleValueData const* value)
     {
-        return RustStyleValueHandle { StyleValueFFI::rust_style_value_retain(value) };
+        return RustStyleValueHandle { retain(value) };
     }
 
     ~RustStyleValueHandle()
     {
         if (m_value)
-            StyleValueFFI::rust_style_value_release(m_value);
+            release(m_value);
     }
 
     StyleValueFFI::StyleValueData const& operator*() const { return *m_value; }
@@ -67,15 +73,17 @@ public:
     explicit operator bool() const { return m_value; }
     StyleValueFFI::StyleValueData const* data() const { return m_value; }
 
-    // Two handles are the same value when they name the same allocation or hold equal values. A
-    // defaulted comparison would only ever see the addresses, and a recomputed style builds a fresh
-    // allocation for a declaration that has not changed.
-    bool operator==(RustStyleValueHandle const& other) const
-    {
-        return StyleValueFFI::rust_style_value_equals(m_value, other.m_value);
-    }
+    // The color that the value names in the style, if it is one.
+    Optional<Color> to_color(ColorResolutionStyle const&) const;
+
+    Utf16String to_utf16_string(SerializationMode) const;
 
 private:
+    // NB: These are out of line, as code outside of LibWeb copies and destroys handles, and the library does not export
+    //     Rust functions on Windows.
+    static StyleValueFFI::StyleValueData const* retain(StyleValueFFI::StyleValueData const*);
+    static void release(StyleValueFFI::StyleValueData const*);
+
     StyleValueFFI::StyleValueData const* m_value { nullptr };
 };
 

@@ -1143,8 +1143,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     );
 
     // Style value header - namespace Web::CSS::StyleValueFFI. The StyleValueData layout is
-    // exposed so converted C++ StyleValue subclasses can read variant payloads inline without
-    // an FFI call.
+    // exposed so C++ can read variant payloads inline without an FFI call.
     let mut style_value_config = base_config.clone();
     style_value_config.namespaces = Some(vec!["Web".to_string(), "CSS".to_string(), "StyleValueFFI".to_string()]);
     // A transition step's inputs and decisions cross through the style engine's header, which names them here, and

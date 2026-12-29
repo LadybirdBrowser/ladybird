@@ -12,7 +12,8 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
+#include <LibWeb/CSS/SerializationMode.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/HTMLDocument.h>
@@ -38,7 +39,7 @@ TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
         parent->set_inline_style(block);
         document->update_style();
         auto color = child->computed_style()->computed_style_value(Web::CSS::PropertyID::Color);
-        EXPECT_EQ(color->to_utf16_string(Web::CSS::SerializationMode::ResolvedValue), expected_color);
+        EXPECT_EQ(color.to_utf16_string(Web::CSS::SerializationMode::ResolvedValue), expected_color);
     };
     replace_block("--paint: red"_utf16, "rgb(255, 0, 0)"_utf16);
     replace_block("--paint: blue"_utf16, "rgb(0, 0, 255)"_utf16);

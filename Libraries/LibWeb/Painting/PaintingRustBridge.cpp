@@ -477,7 +477,7 @@ bool rasterize_image_paint(Compositor::CompositorHost const& compositor_host, Im
         },
         [&](ImagePaint::Gradient const& gradient) {
             image.kind = Layout::RustFFI::FfiImageRasterizationKind::Gradient;
-            image.gradient_style_value = gradient.style_value->rust_style_value_data();
+            image.gradient_style_value = gradient.style_value.data();
             image.gradient_tile_size = request.dest_rect.size().to_type<CSSPixels>();
             image.gradient_stop_color_resolution_style = &gradient_stop_color_resolution_style;
         });

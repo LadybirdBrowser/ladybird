@@ -49,10 +49,6 @@
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironmentSettingsObject.h>
 #include <LibWebCommon/HTML/WorkerTypes.h>
 
-#if !defined(AK_OS_WINDOWS)
-#    include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#endif
-
 // A worker's agent on a thread, as a WebContent process will host it, without the process and its connections around it.
 // The script uses what a worker can do without a network. Every part of it reaches state that used to be the process's.
 static constexpr auto AGENT_SCRIPT = R"~~~(
@@ -888,22 +884,6 @@ TEST_CASE(navigator_compatibility_reaches_every_agent)
     Web::ResourceLoader::set_navigator_compatibility_mode(mode);
     EXPECT_EQ(s_failures.load(), 0u);
 }
-
-// NB: Style values call Rust FFI symbols directly, which the lagom-web DLL does not export.
-#if !defined(AK_OS_WINDOWS)
-TEST_CASE(interned_style_values_are_shared_between_threads)
-{
-    set_up_process();
-
-    // NB: A count that races shows up as a value that gets freed, or as a VERIFY in the count itself.
-    run_on_agent_threads(8, [](size_t) {
-        for (size_t i = 0; i < 200'000; ++i) {
-            auto keyword = Web::CSS::KeywordStyleValue::create(Web::CSS::Keyword::Auto);
-            EXPECT(keyword->is_keyword());
-        }
-    });
-}
-#endif
 
 // NB: This comes last, as the window agent stays for the life of the process.
 TEST_CASE(agents_run_beside_a_window_agent)

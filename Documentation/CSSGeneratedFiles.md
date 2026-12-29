@@ -168,7 +168,6 @@ The generated code provides:
 - A `DescriptorID` enum, listing every descriptor.
 - `Utf16FlyString const& to_string(DescriptorID)` for serializing descriptor names.
 - `bool at_rule_supports_descriptor(AtRuleID, DescriptorID)` to query if the given at-rule allows the descriptor.
-- `RefPtr<StyleValue const> descriptor_initial_value(AtRuleID, DescriptorID)` for getting a descriptor's initial value.
 
 ### At-rule fields
 
@@ -211,7 +210,7 @@ This generates `Keyword.h`.
 All keyword values used by any property or media-feature need to be defined here.
 
 The generated code provides:
-- A `Keyword` enum as used by `KeywordStyleValue`
+- A `Keyword` enum
 
 ## Enums.json
 

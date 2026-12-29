@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/CSS/ColorResolutionStyle.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Editing/EditingHistory.h>
@@ -29,7 +30,7 @@ bool RustEditingHooks::materialized_legacy_font_color(DOM::Node* node, size_t* c
         if (!legacy_color.has_value())
             return false;
         auto css_value = parse_css_value(CSS::Parser::ParsingParams { font.document() }, color_attribute->utf16_view(), CSS::PropertyID::Color);
-        if (!css_value || css_value->to_color({}) != legacy_color) {
+        if (!css_value || css_value.to_color({}) != legacy_color) {
             // A legacy color value with no name serializes as its sRGB form, so skip the style value detour.
             materialized_color = Utf16String::from_utf8(legacy_color->serialize_a_srgb_value());
         }

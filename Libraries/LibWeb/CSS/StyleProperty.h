@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/Forward.h>
 
 namespace Web::CSS {
@@ -16,14 +17,10 @@ enum class Important : u8 {
     Yes,
 };
 
-struct WEB_API StyleProperty {
-    ~StyleProperty();
-
+struct StyleProperty {
     Important important { Important::No };
     PropertyID property_id;
-    NonnullRefPtr<StyleValue const> value;
-
-    bool operator==(StyleProperty const& other) const;
+    RustStyleValueHandle value;
 };
 
 }

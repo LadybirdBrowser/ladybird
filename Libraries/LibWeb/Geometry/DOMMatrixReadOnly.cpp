@@ -6,9 +6,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibWeb/CSS/Keyword.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/Geometry/DOMMatrixReadOnly.h>
 
@@ -40,7 +41,8 @@ bool web_dom_matrix_parse_transform_list(FlatPtr transform_list_raw, Array<doubl
     CSS::Parser::ParsingParams parsing_params {};
     parsing_params.value_context = { CSS::Parser::SpecialContext::DOMMatrixInitString };
     auto transform_style_value = parse_css_value(parsing_params, transform_list, CSS::PropertyID::Transform);
-    if (!transform_style_value || (transform_style_value->is_keyword() && transform_style_value->to_keyword() != CSS::Keyword::None) || transform_style_value->is_unresolved())
+    using Tag = CSS::StyleValueFFI::StyleValueData::Tag;
+    if (!transform_style_value || (transform_style_value->tag == Tag::Keyword && transform_style_value->keyword.keyword != to_underlying(CSS::Keyword::None)) || transform_style_value->tag == Tag::Unresolved)
         return false;
 
     // 3. If parsedValue is none, set parsedValue to a <transform-list> containing a single identity matrix.
@@ -52,7 +54,7 @@ bool web_dom_matrix_parse_transform_list(FlatPtr transform_list_raw, Array<doubl
     // NB: A <length> without an absolute unit is a failure as well, which Rust reports when it cannot resolve a function.
     Array<float, 16> matrix;
     bool is_2d_transform = true;
-    if (!CSS::ComputedValuesFFI::rust_transform_list_to_abstract_matrix(transform_style_value->rust_style_value_data(), matrix.span(), &is_2d_transform))
+    if (!CSS::ComputedValuesFFI::rust_transform_list_to_abstract_matrix(transform_style_value.data(), matrix.span(), &is_2d_transform))
         return false;
 
     // 7. Return matrix and 2dTransform.

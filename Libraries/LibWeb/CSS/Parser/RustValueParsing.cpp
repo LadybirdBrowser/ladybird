@@ -73,13 +73,13 @@ Optional<RustSyntaxHandle> parse_as_syntax(Utf16View source, LimitSingleComponen
     return RustSyntaxHandle { syntax };
 }
 
-NonnullRefPtr<StyleValue const> parse_with_a_syntax(ParsingParams const& parsing_params, Utf16View input, RustSyntaxHandle const& syntax)
+RustStyleValueHandle parse_with_a_syntax(ParsingParams const& parsing_params, Utf16View input, RustSyntaxHandle const& syntax)
 {
     return Parser { parsing_params }.parse_with_a_syntax(input, syntax);
 }
 
 // https://drafts.csswg.org/css-values-5/#parse-with-a-syntax
-NonnullRefPtr<StyleValue const> Parser::parse_with_a_syntax(Utf16View source, RustSyntaxHandle const& syntax)
+RustStyleValueHandle Parser::parse_with_a_syntax(Utf16View source, RustSyntaxHandle const& syntax)
 {
     auto context = make_parse_context(ParseContextMode::RegisteredSyntax);
     ValueParserFFI::FfiParseStatus status { ValueParserFFI::FfiParseStatus::Invalid };
@@ -87,12 +87,12 @@ NonnullRefPtr<StyleValue const> Parser::parse_with_a_syntax(Utf16View source, Ru
         &context.context,
         ffi_utf16_view(source), syntax.data(), &status);
     if (status != ValueParserFFI::FfiParseStatus::Parsed)
-        return StyleValue::create_guaranteed_invalid();
+        return RustStyleValueHandle { StyleValueFFI::rust_style_value_create_guaranteed_invalid() };
     VERIFY(parsed);
-    return StyleValue::adopt_rust_style_value_data(static_cast<StyleValueFFI::StyleValueData const*>(parsed));
+    return RustStyleValueHandle { static_cast<StyleValueFFI::StyleValueData const*>(parsed) };
 }
 
-Parser::ParseErrorOr<NonnullRefPtr<StyleValue const>> Parser::parse_css_value_from_source(PropertyID property_id, Utf16View source)
+RustStyleValueHandle Parser::parse_as_css_value(Utf16View source, PropertyID property_id)
 {
     ScopeGuard reset_random_index = [&] {
         if (!m_value_context.is_empty() && !m_value_context.find_first_index_if([](auto const& context) { return context.template has<PropertyID>(); }).has_value())
@@ -106,11 +106,11 @@ Parser::ParseErrorOr<NonnullRefPtr<StyleValue const>> Parser::parse_css_value_fr
     if (status != ValueParserFFI::FfiParseStatus::Parsed) {
         if (status == ValueParserFFI::FfiParseStatus::NotHandled)
             warnln("Rust CSS value parser did not handle property {}", string_from_property_id(property_id));
-        return ParseError::SyntaxError;
+        return {};
     }
 
     VERIFY(parsed_value);
-    return StyleValue::adopt_rust_style_value_data(static_cast<StyleValueFFI::StyleValueData const*>(parsed_value));
+    return RustStyleValueHandle { static_cast<StyleValueFFI::StyleValueData const*>(parsed_value) };
 }
 
 }

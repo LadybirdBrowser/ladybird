@@ -27,7 +27,6 @@
 #include <LibWeb/CSS/StyleStructRef.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
-#include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 #include <LibWeb/CSS/TransformFunctions.h>
 #include <LibWeb/CSS/URL.h>
@@ -246,7 +245,8 @@ public:
         Yes,
     };
 
-    RefPtr<StyleValue const> computed_style_value(PropertyID, WithAnimationsApplied = WithAnimationsApplied::Yes) const;
+    // A null handle if there is no value.
+    RustStyleValueHandle computed_style_value(PropertyID, WithAnimationsApplied = WithAnimationsApplied::Yes) const;
 
     // The style record this style is a view of, or is copied from, where it has one.
     StyleRecordRef const& record() const { return m_record; }
@@ -288,20 +288,11 @@ public:
     double effective_zoom() const { return effective_zoom_of(m_inherited.values); }
     ComputedValuesFFI::InheritedSetValues const& inherited_set_values() const { return m_inherited.values; }
 
-    RefPtr<StyleValue const> anchor_inset(PropertyID property_id) const
-    {
-        auto const* handle = anchor_inset_handle(property_id);
-        if (!handle)
-            return {};
-        static_assert(sizeof(RustStyleValueHandle) == sizeof(*handle));
-        return style_value_from_handle(property_id, reinterpret_cast<RustStyleValueHandle const&>(*handle));
-    }
     ComputedValuesFFI::ComputedLengthBox const& scroll_margin() const { return m_noninherited.misc_interaction->scroll_margin; }
 
     ComputedValuesFFI::ResetBits reset_bits() const { return m_noninherited.reset_bits; }
 
     Color color() const { return m_inherited.text->color_value(); }
-    RefPtr<StyleValue const> background_color_style_value() const;
 
     void for_each_font(Function<void(ComputedValuesFFI::FfiFontOfStyle const&)> const& callback) const { m_inherited.font->for_each_font(callback); }
     CSSPixels font_size() const { return m_inherited.font->font_size; }
@@ -319,8 +310,6 @@ public:
 
 private:
     void borrow_style_record_groups(ComputedValuesFFI::StyleRecordGroups const* groups);
-
-    RefPtr<StyleValue const> style_value_from_handle(PropertyID, RustStyleValueHandle const&) const;
 
     ComputedValuesFFI::ComputedStyleValueHandle const* anchor_inset_handle(PropertyID property_id) const
     {
@@ -359,9 +348,7 @@ public:
         {
             if (!value.is_cursor_value)
                 return nullptr;
-            auto style_value = StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(
-                static_cast<StyleValueFFI::StyleValueData const*>(value.cursor.pointer)));
-            return style_value->as_cursor();
+            return adopt_ref(*new CursorStyleValue(RustStyleValueHandle::retained(static_cast<StyleValueFFI::StyleValueData const*>(value.cursor.pointer))));
         }
         PreferredColorScheme color_scheme_value() const { return static_cast<PreferredColorScheme>(color_scheme); }
         ReadonlySpan<Utf16FlyString> color_schemes_span() const
@@ -522,7 +509,6 @@ private:
     };
 
     NonInheritedValues m_noninherited;
-    mutable OwnPtr<HashMap<PropertyID, NonnullRefPtr<StyleValue const>>> m_style_value_cache;
     // The style record the values are a view of, or a copy of a view of, which they keep alive
     // and read their longhands from.
     StyleRecordRef m_record;

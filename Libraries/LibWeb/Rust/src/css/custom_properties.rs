@@ -5048,11 +5048,11 @@ pub extern "C" fn rust_custom_property_store_get(
     store: &CustomPropertyStore,
     name_raw: usize,
     important: &mut bool,
-) -> *const c_void {
+) -> *const StyleValueData {
     match store.get(name_raw) {
         Some(entry) => {
             *important = entry.important;
-            entry.value.pointer().cast()
+            entry.value.pointer()
         }
         None => std::ptr::null(),
     }
@@ -5067,14 +5067,14 @@ pub extern "C" fn rust_custom_property_store_get(
 pub unsafe extern "C" fn rust_custom_property_store_for_each_entry(
     store: &CustomPropertyStore,
     context: *mut c_void,
-    callback: unsafe extern "C" fn(*mut c_void, usize, bool, *const c_void),
+    callback: unsafe extern "C" fn(*mut c_void, usize, bool, *const StyleValueData),
 ) {
     let mut seen = crate::fast_hash::FastSet::default();
     let mut current = Some(store);
     while let Some(store) = current {
         for (name_raw, entry) in store.own_values.iter() {
             if seen.insert(name_raw) {
-                unsafe { callback(context, name_raw, entry.important, entry.value.pointer().cast()) };
+                unsafe { callback(context, name_raw, entry.important, entry.value.pointer()) };
             }
         }
         current = store.parent.as_deref();

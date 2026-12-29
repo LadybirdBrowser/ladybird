@@ -6,7 +6,7 @@
 
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 
 // NB: The style engine's store, not the host, allocates an environment.
@@ -42,18 +42,18 @@ RefPtr<CustomPropertyData const> CustomPropertyData::parent() const
     return *static_cast<CustomPropertyData const*>(parent);
 }
 
-static StyleProperty property_of_store_value(bool important, void const* data)
+static StyleProperty property_of_store_value(bool important, StyleValueFFI::StyleValueData const* data)
 {
     return StyleProperty {
         .important = important ? Important::Yes : Important::No,
         .property_id = PropertyID::Custom,
-        .value = StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(static_cast<StyleValueFFI::StyleValueData const*>(data))),
+        .value = RustStyleValueHandle::retained(data),
     };
 }
 
 using StoreValueCallback = Function<void(Utf16FlyString const&, StyleProperty const&)>;
 
-static void call_with_store_value(void* context, size_t name_raw, bool important, void const* data)
+static void call_with_store_value(void* context, size_t name_raw, bool important, StyleValueFFI::StyleValueData const* data)
 {
     (*static_cast<StoreValueCallback const*>(context))(Utf16FlyString::from_raw(name_raw), property_of_store_value(important, data));
 }

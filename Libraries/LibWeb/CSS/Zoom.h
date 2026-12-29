@@ -11,7 +11,7 @@
 
 namespace Web::CSS {
 
-NonnullRefPtr<StyleValue const> unscaled_by_zoom(PropertyID, NonnullRefPtr<StyleValue const>, double zoom);
+RustStyleValueHandle unscaled_by_zoom(PropertyID, RustStyleValueHandle, double zoom);
 double unscaled(double, double effective_zoom);
 CSSPixels unscaled(CSSPixels, double effective_zoom);
 double effective_zoom(DOM::Element const&);

@@ -19,7 +19,7 @@ set(SOURCES
     CookieStore/CookieStore.cpp
     Crypto/Crypto.cpp
     Crypto/CryptoKey.cpp
-    CSS/ComputedStyleWorkingSet.cpp
+    CSS/ColorResolutionStyle.cpp
     CSS/ComputedValues.cpp
     CSS/RustDeclarationBlock.cpp
     CSS/CSS.cpp
@@ -45,14 +45,13 @@ set(SOURCES
     CSS/StyleEngineBridge.cpp
     CSS/StyleEngineInput.cpp
     CSS/StyleInvalidation.cpp
-    CSS/StyleProperty.cpp
     CSS/Zoom.cpp
     CSS/StyleScope.cpp
     CSS/StyleSheetIdentifier.cpp
     CSS/StyleSheetImport.cpp
     CSS/StyleSheetState.cpp
     CSS/StyleValues/CursorStyleValue.cpp
-    CSS/StyleValues/StyleValue.cpp
+    CSS/StyleValues/RustStyleValueHandle.cpp
     CSS/Supports.cpp
     CSS/URL.cpp
     CSS/UpdateStyle.cpp

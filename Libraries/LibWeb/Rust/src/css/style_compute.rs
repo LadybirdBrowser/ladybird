@@ -6522,10 +6522,10 @@ pub use working_set::AnimationWorkingSet;
 pub extern "C" fn rust_style_record_longhand(
     record: &crate::css::style::pipeline::Record,
     property: u16,
-) -> *const c_void {
+) -> *const StyleValueData {
     crate::css::style::ViewLonghands::of_record(record)
         .handle(property)
-        .map_or(std::ptr::null(), |value| value.pointer().cast())
+        .map_or(std::ptr::null(), |value| value.pointer())
 }
 
 /// Whether the style records `first` and `second` compute `property` to the same value, without their animations.

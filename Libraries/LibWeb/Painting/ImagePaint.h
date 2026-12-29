@@ -11,8 +11,9 @@
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/Rect.h>
 #include <LibGfx/Size.h>
+#include <LibWeb/CSS/ColorResolutionStyle.h>
 #include <LibWeb/CSS/Enums.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/PaintConfig.h>
@@ -46,7 +47,7 @@ struct ImagePaint {
         Gfx::IntSize list_size;
     };
     struct Gradient {
-        NonnullRefPtr<CSS::StyleValue const> style_value;
+        CSS::RustStyleValueHandle style_value;
     };
     Variant<DecodedFrame, VectorImage, Gradient> value;
 };

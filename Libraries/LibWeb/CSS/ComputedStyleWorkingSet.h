@@ -46,31 +46,19 @@ private:
     ComputedValuesFFI::AnimationWorkingSet* m_working_set { nullptr };
 };
 
+// An animated overlay that a style owns.
 class AnimatedProperties final : public RefCounted<AnimatedProperties> {
 public:
-    explicit AnimatedProperties(ComputedValuesFFI::AnimatedOverlay const*);
-    ~AnimatedProperties();
+    explicit AnimatedProperties(ComputedValuesFFI::AnimatedOverlay const* overlay)
+        : m_overlay(ComputedValuesFFI::rust_animated_overlay_clone(overlay))
+    {
+    }
+    ~AnimatedProperties() { ComputedValuesFFI::rust_animated_overlay_free(m_overlay); }
 
-    // The Rust overlay is the authoritative store. C++ wrappers are minted lazily and cached
-    // only for native readers that ask for property().
     ComputedValuesFFI::AnimatedOverlay const* overlay() const { return m_overlay; }
 
-    StyleValue const& property(PropertyID) const;
-
 private:
-    ComputedValuesFFI::FfiAnimatedOverlayEntry const* entry(PropertyID) const;
-
     ComputedValuesFFI::AnimatedOverlay* m_overlay { nullptr };
-    mutable HashMap<PropertyID, NonnullRefPtr<StyleValue const>> m_wrapper_cache;
 };
-
-// Mints a C++ StyleValue wrapper for a record or table slot's value data, stamping it with the
-// style sheet the winning declaration came from when the caller resolved one from the sheet
-// sidecar. Counts toward the process-wide longhand wrapper mint statistic.
-NonnullRefPtr<StyleValue const> wrap_computed_longhand_slot(void const* value_data);
-
-// How many C++ longhand wrappers have been minted process-wide, counting the on-demand mints
-// property() performs and the specified-value wrappers the drive's side effects still need.
-// Exposed through internals for the laziness measurements.
 
 }
