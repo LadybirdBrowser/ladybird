@@ -392,6 +392,9 @@ pub trait PortableMacroAssembler: Sized {
     // Control flow.
     /// Takes no code if `target` is bound right after it.
     fn jump(&mut self, target: Label);
+    /// Jumps to the one of `targets` that `value`, a 32-bit integer, is the index of when counting from `first`, or to
+    /// `otherwise` if there is none. The targets are in a table after the code.
+    fn jump_through_table(&mut self, value: Gpr, first: i32, targets: &[Label], otherwise: Label);
     /// Jumps to `target`, whose code starts with `store_passed_index()` and gets `index` there, in a reserved scratch
     /// register.
     fn jump_passing_index(&mut self, index: u32, target: Label);

@@ -296,6 +296,7 @@ names every op.
 | **Control** | |
 | Jump, Branch, BranchTruthy, BranchOnPc | Unconditional and conditional control flow. `Branch` conditions include `ElementsKind` (as `CheckElements` checks), `IndexInBounds` (as `CheckBounds` checks), `IndexInBothBounds` (as `CheckBothBounds` checks), `MagicalLength`, `Extensible`, `ArrayIterator` (whether an object is an array iterator over values), `ProxyObject`, `Date` (as `CheckDate` checks), `DataView` and `TypedArray` (as `CheckTypedArray` checks). Code generation fuses a probe with the branch on its result where the result is not live into the branch's target for failure. |
 | ShapeSwitch | Continues at the case of the object's shape; exits for other shapes. Each case starts with a `Refine` on `Shape` of the object. |
+| Int32Switch | Continues at the case that an int32 equals, or at the default. Only switch formation makes it. Code generation splits the cases until those left are dense enough for a jump table or few enough to compare with. |
 | Return | Returns input 0. |
 | Exit | Exits to the interpreter unconditionally. |
 | Unreachable | Control never reaches the end of the block. |
@@ -521,6 +522,7 @@ unreachable. Each one keeps the graph valid (`passes/verify.rs`), and IR tests i
 | Frame initialization | Moves `InitializeFrame` to the first node that observes the frame's slots on each path, and puts `PublishFrame` before nodes that only need the frame visible (allocations, calls in inlined callees) where it may not be yet. |
 | Frame state cleanup | Drops the frame states no node uses. |
 | Instruction fusion | A branch on the result of a bitwise AND tests the bits directly if it is the only use. A check of an index against the smaller of two bounds, which nothing else uses, compares the index with each of them, which takes one comparison less than finding the smaller one. |
+| Switch formation | A chain of blocks that only compare the same int32 with different constants, as the tests of a `switch` do, becomes an `Int32Switch`. |
 | Cold block layout | Moves the cold blocks after all others. |
 
 ## 7. Register allocation

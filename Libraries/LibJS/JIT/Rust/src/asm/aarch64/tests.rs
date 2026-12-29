@@ -826,6 +826,35 @@ mod macro_assembler {
     }
 
     #[test]
+    fn jumps_through_tables() {
+        for (first, subtraction) in [
+            (-3, "add w17, w0, #0x3"),
+            (5, "sub w17, w0, #0x5"),
+            (i32::MIN, "mov w17, #-0x80000000; sub w17, w0, w17"),
+        ] {
+            let (mut code, work) = (crate::asm::test_code(), crate::asm::test_work());
+            let mut masm = MacroAssembler::new(&mut code, &work);
+            let [target, otherwise] = [masm.new_label(), masm.new_label()];
+            masm.jump_through_table(X0, first, &[target, otherwise, target], otherwise);
+            masm.bind(target);
+            masm.assembler.nop();
+            masm.bind(otherwise);
+            masm.assembler.nop();
+            let end = PortableMacroAssembler::finish(masm, &mut Vec::new()).unwrap();
+            // NB: The code ends with the two targets, and the table comes right after it.
+            let (otherwise, table) = (end - 4, end);
+            let actual = disassembler::aarch64(&code[..end]).join("; ");
+            let expected = format!(
+                "{subtraction}; mov w16, #0x3; cmp w17, w16; b.hs {otherwise:#x}; adr x16, {table:#x}; \
+                 ldr w17, [x16, w17, uxtw #0x2]; sub x16, x16, x17; br x16; nop; nop"
+            );
+            assert_eq!(actual, expected, "{first}");
+            let entries = [0, 4, 8].map(|offset| word_at(&code, table + offset) as usize);
+            assert_eq!(entries, [8, 4, 8], "{first}");
+        }
+    }
+
+    #[test]
     fn addresses_are_legalized() {
         assert_encodings!(MacroAssembler, disassembler::aarch64, {
             "ldr x0, [x1, #0x8]" => |m| m.load64(X0, &base(X1, 8));

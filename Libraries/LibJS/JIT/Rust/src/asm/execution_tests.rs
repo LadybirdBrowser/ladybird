@@ -1842,6 +1842,50 @@ fn jumps_pass_their_indices() {
 }
 
 #[test]
+fn jumps_through_tables() {
+    const LENGTH: usize = 7;
+    const OTHERWISE: u64 = 100;
+    for value_register in [RAX, RCX, RDI] {
+        for first in [0, 1, -3, 1000, i32::MIN, i32::MAX - (LENGTH as i32 - 1)] {
+            let code = assemble(|masm| {
+                masm.move64(value_register, RDI);
+                let labels: [_; LENGTH] = core::array::from_fn(|_| masm.new_label());
+                let otherwise = masm.new_label();
+                // NB: The table has a hole, and two values with the same target.
+                let targets = [
+                    labels[0], labels[1], otherwise, labels[3], labels[1], labels[5], labels[6],
+                ];
+                masm.jump_through_table(value_register, first, &targets, otherwise);
+                for (index, label) in labels.iter().enumerate() {
+                    masm.bind(*label);
+                    masm.move_imm64(RAX, index as u64);
+                    masm.ret();
+                }
+                masm.bind(otherwise);
+                masm.move_imm64(RAX, OTHERWISE);
+                masm.ret();
+            });
+            // SAFETY: The code implements `Binary`.
+            let function: Binary = unsafe { code.function() };
+            let expected = [0, 1, OTHERWISE, 3, 1, 5, 6];
+            let around = (-2..LENGTH as i32 + 2).map(|offset| first.wrapping_add(offset));
+            for value in around.chain([0, -1, i32::MIN, i32::MAX]) {
+                let index = i64::from(value) - i64::from(first);
+                let expected = usize::try_from(index)
+                    .ok()
+                    .and_then(|index| expected.get(index).copied())
+                    .unwrap_or(OTHERWISE);
+                // NB: Only the low half of the register holds the value.
+                for high in [0, 0xffff_ffff_0000_0000] {
+                    let actual = function(high | u64::from(value as u32), 0);
+                    assert_eq!(actual, expected, "{value} from {first} in {value_register:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn stores_in_tables() {
     let mut table = [0u8; 16];
     let address = table.as_mut_ptr() as u64;

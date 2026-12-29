@@ -414,6 +414,14 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
             })?;
             f.write_str("]")
         }
+        Op::Int32Switch { cases, targets } => {
+            inputs.after(f, format_args!("Int32Switch"))?;
+            f.write_str(" [")?;
+            write_joined(f, cases.iter().zip(*targets), |f, (case, block)| {
+                write!(f, "{case} -> {}", BlockName(*block))
+            })?;
+            write!(f, "], {}", BlockName(targets[cases.len()]))
+        }
         Op::CallSlowPath {
             opcode,
             executable,
