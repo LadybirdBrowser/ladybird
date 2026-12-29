@@ -232,15 +232,7 @@ fn only_returns_of_values_that_may_be_empty_check_for_the_empty_value() {
     assert!(!returns_undefined_for_empty(&build(&returns(a(0)))));
     // A local that nothing assigned is known to be empty.
     assert!(!returns_undefined_for_empty(&build(&returns(l(0)))));
-    let returns_exp = assemble_without_labels(vec![
-        Instruction::Exp {
-            arith_feedback: 0,
-            dst: r(5),
-            lhs: a(0),
-            rhs: c(1),
-        },
-        Instruction::Return { value: r(5) },
-    ]);
+    let returns_exp = assemble_without_labels(vec![exp(r(5), a(0), c(1)), Instruction::Return { value: r(5) }]);
     assert!(returns_undefined_for_empty(&build(&returns_exp)));
 }
 
@@ -250,12 +242,7 @@ fn straight_line_code_renames_moves_and_passes_values_to_slow_paths() {
         Instruction::Enter,
         Instruction::Mov { dst: r(5), src: c(1) },
         Instruction::Mov { dst: r(6), src: a(0) },
-        Instruction::Exp {
-            arith_feedback: 0,
-            dst: r(7),
-            lhs: r(5),
-            rhs: r(6),
-        },
+        exp(r(7), r(5), r(6)),
         Instruction::Mov { dst: l(0), src: r(7) },
         Instruction::Return { value: l(0) },
     ]);
@@ -288,12 +275,7 @@ fn if_else_merges_with_phis() {
             Instruction::Mov { dst: l(0), src: c(0) },
             Instruction::Jump { target: label(5) },
             Instruction::Mov { dst: l(0), src: c(1) },
-            Instruction::Exp {
-                arith_feedback: 0,
-                dst: r(6),
-                lhs: l(0),
-                rhs: l(1),
-            },
+            exp(r(6), l(0), l(1)),
             Instruction::Return { value: r(6) },
         ]
     });
@@ -492,34 +474,12 @@ fn nested_loops_get_phis_for_slots_slow_paths_assign() {
         vec![
             Instruction::Enter,
             Instruction::Mov { dst: r(5), src: c(0) },
-            Instruction::JumpLessThan {
-                arith_feedback: 0,
-                lhs: r(5),
-                rhs: a(0),
-                true_target: label(3),
-                false_target: label(9),
-            },
+            jump_less_than(r(5), a(0), label(3), label(9)),
             Instruction::Mov { dst: r(6), src: c(0) },
-            Instruction::JumpLessThan {
-                arith_feedback: 0,
-                lhs: r(6),
-                rhs: a(0),
-                true_target: label(5),
-                false_target: label(7),
-            },
-            Instruction::Exp {
-                arith_feedback: 0,
-                dst: r(6),
-                lhs: r(6),
-                rhs: c(1),
-            },
+            jump_less_than(r(6), a(0), label(5), label(7)),
+            exp(r(6), r(6), c(1)),
             Instruction::Jump { target: label(4) },
-            Instruction::Exp {
-                arith_feedback: 0,
-                dst: r(5),
-                lhs: r(5),
-                rhs: c(1),
-            },
+            exp(r(5), r(5), c(1)),
             Instruction::Jump { target: label(2) },
             Instruction::Return { value: r(5) },
         ]
@@ -654,13 +614,7 @@ fn counting_loop(feedback: u8, exit_sites: Vec<(u32, ExitKind)>) -> String {
         vec![
             Instruction::Enter,
             Instruction::Mov { dst: l(0), src: c(0) },
-            Instruction::JumpLessThan {
-                arith_feedback: 0,
-                lhs: l(0),
-                rhs: a(0),
-                true_target: label(3),
-                false_target: label(5),
-            },
+            jump_less_than(l(0), a(0), label(3), label(5)),
             Instruction::AddRhsInt32 {
                 arith_feedback: 1,
                 dst: l(0),
@@ -870,12 +824,7 @@ fn instructions_that_never_ran_exit_with_the_live_values() {
     let program = assemble_without_labels(vec![
         Instruction::Mov { dst: r(5), src: c(1) },
         Instruction::Mov { dst: r(6), src: a(0) },
-        Instruction::Add {
-            arith_feedback: 0,
-            dst: r(7),
-            lhs: r(5),
-            rhs: r(6),
-        },
+        add(r(7), r(5), r(6)),
         Instruction::Return { value: r(7) },
     ]);
     let graph = build_with_layout(&program, test_layout(), &[2]);
@@ -965,18 +914,8 @@ fn reserved_registers_hold_values_like_other_registers() {
     // A slow path gives its output as a value, also where it writes a reserved register, and frame states list the
     // value, which frame memory does not hold.
     let program = assemble_without_labels(vec![
-        Instruction::Exp {
-            arith_feedback: 0,
-            dst: r(4),
-            lhs: a(0),
-            rhs: a(0),
-        },
-        Instruction::Exp {
-            arith_feedback: 0,
-            dst: r(5),
-            lhs: r(4),
-            rhs: a(0),
-        },
+        exp(r(4), a(0), a(0)),
+        exp(r(5), r(4), a(0)),
         Instruction::Return { value: r(4) },
     ]);
     assert_dump(
@@ -1756,12 +1695,7 @@ pub(crate) mod property_access {
         let program = assemble_without_labels(vec![
             put_by_id(a(0), c(1), 0),
             get_by_id(r(5), a(0), 1),
-            Instruction::Exp {
-                arith_feedback: 0,
-                dst: l(1),
-                lhs: l(1),
-                rhs: c(1),
-            },
+            exp(l(1), l(1), c(1)),
             get_by_id(r(6), a(0), 1),
             Instruction::Mov { dst: l(0), src: r(5) },
             Instruction::Return { value: r(6) },
@@ -2230,12 +2164,7 @@ pub(crate) mod inlining {
     #[test]
     fn slow_path_calls_in_callees_take_values_and_run_in_published_frames() {
         // function twice(v) { let x = v + v; return x; }
-        let callee = assemble_returning_r5(Instruction::Exp {
-            arith_feedback: 0,
-            dst: r(5),
-            lhs: a(0),
-            rhs: a(0),
-        });
+        let callee = assemble_returning_r5(exp(r(5), a(0), a(0)));
         assert_dump(
             &dump_inlined(&caller(), &callee, function(true, false)),
             "
@@ -2291,12 +2220,7 @@ pub(crate) mod inlining {
                         identifier: crate::bytecode::IdentifierTableIndex(1),
                         cache: 0,
                     },
-                    Instruction::Add {
-                        arith_feedback: 0,
-                        dst,
-                        lhs: r(5),
-                        rhs: r(6),
-                    },
+                    add(dst, r(5), r(6)),
                     Instruction::SetLexicalBinding {
                         src: dst,
                         cache: crate::bytecode::EnvironmentCoordinate { hops: 1, index: 2 },
@@ -2393,12 +2317,7 @@ pub(crate) mod inlining {
         let callee = assemble_without_labels(vec![
             Instruction::Enter,
             Instruction::Mov { dst: l(0), src: a(0) },
-            Instruction::Add {
-                arith_feedback: 0,
-                dst: r(5),
-                lhs: l(0),
-                rhs: l(0),
-            },
+            add(r(5), l(0), l(0)),
             Instruction::Return { value: r(5) },
         ]);
         let caller = assemble_without_labels(vec![
@@ -3096,15 +3015,7 @@ fn bitwise_operands_that_were_booleans_are_read_as_int32s() {
 
 #[test]
 fn numeric_feedback_uses_number_guards_instead_of_type_dispatch() {
-    let program = assemble_without_labels(vec![
-        Instruction::Add {
-            dst: r(5),
-            lhs: a(0),
-            rhs: r(6),
-            arith_feedback: 0,
-        },
-        Instruction::Return { value: r(5) },
-    ]);
+    let program = assemble_without_labels(vec![add(r(5), a(0), r(6)), Instruction::Return { value: r(5) }]);
     let mut snapshot = snapshot_for(&program, test_layout());
     snapshot.executables[0].feedback.arith = snapshot.add(&[crate::snapshot::arith_feedback::DOUBLE]);
     let graph = optimized_graph(&snapshot);

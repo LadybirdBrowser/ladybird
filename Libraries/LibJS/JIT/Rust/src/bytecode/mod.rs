@@ -152,6 +152,41 @@ pub(crate) mod test_support {
         Operand::from_raw(12 + index)
     }
 
+    // The instructions below use the first arithmetic feedback of the executable.
+
+    pub fn add(dst: Operand, lhs: Operand, rhs: Operand) -> Instruction<'static> {
+        Instruction::Add {
+            arith_feedback: 0,
+            dst,
+            lhs,
+            rhs,
+        }
+    }
+
+    /// `dst = lhs ** rhs`, which has no fast path.
+    pub fn exp(dst: Operand, lhs: Operand, rhs: Operand) -> Instruction<'static> {
+        Instruction::Exp {
+            arith_feedback: 0,
+            dst,
+            lhs,
+            rhs,
+        }
+    }
+
+    pub fn increment(dst: Operand) -> Instruction<'static> {
+        Instruction::Increment { arith_feedback: 0, dst }
+    }
+
+    pub fn jump_less_than(lhs: Operand, rhs: Operand, true_target: Label, false_target: Label) -> Instruction<'static> {
+        Instruction::JumpLessThan {
+            arith_feedback: 0,
+            lhs,
+            rhs,
+            true_target,
+            false_target,
+        }
+    }
+
     pub struct Program {
         pub bytes: Vec<u8>,
         /// Byte offset of each instruction.
