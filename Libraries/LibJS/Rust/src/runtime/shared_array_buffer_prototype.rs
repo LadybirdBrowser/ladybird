@@ -36,6 +36,14 @@ fn this_array_buffer(vm: &Vm) -> ThrowCompletionOr<Gc<ArrayBuffer>> {
     typed_this_value::<ArrayBuffer>(vm, "SharedArrayBuffer")
 }
 
+fn this_shared_array_buffer(vm: &Vm) -> ThrowCompletionOr<Gc<ArrayBuffer>> {
+    let array_buffer_object = this_array_buffer(vm)?;
+    if !array_buffer_object.is_shared_array_buffer() {
+        return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotASharedArrayBuffer, &[]);
+    }
+    Ok(array_buffer_object)
+}
+
 impl SharedArrayBufferPrototype {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
@@ -73,12 +81,8 @@ impl SharedArrayBufferPrototype {
     fn byte_length_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be the this value.
         // 2. Perform ? RequireInternalSlot(O, [[ArrayBufferData]]).
-        let array_buffer_object = this_array_buffer(vm)?;
-
         // 3. If IsSharedArrayBuffer(O) is false, throw a TypeError exception.
-        if !array_buffer_object.is_shared_array_buffer() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotASharedArrayBuffer, &[]);
-        }
+        let array_buffer_object = this_shared_array_buffer(vm)?;
 
         Ok(shared_array_buffer_byte_length_value(&array_buffer_object))
     }
@@ -167,12 +171,8 @@ impl SharedArrayBufferPrototype {
     fn growable_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be the this value.
         // 2. Perform ? RequireInternalSlot(O, [[ArrayBufferData]]).
-        let array_buffer_object = this_array_buffer(vm)?;
-
         // 3. If IsSharedArrayBuffer(O) is false, throw a TypeError exception.
-        if !array_buffer_object.is_shared_array_buffer() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotASharedArrayBuffer, &[]);
-        }
+        let array_buffer_object = this_shared_array_buffer(vm)?;
 
         // 4. If IsFixedLengthArrayBuffer(O) is false, return true; otherwise return false.
         Ok(Value::from_bool(!array_buffer_object.is_fixed_length()))
@@ -182,12 +182,8 @@ impl SharedArrayBufferPrototype {
     fn max_byte_length(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be the this value.
         // 2. Perform ? RequireInternalSlot(O, [[ArrayBufferData]]).
-        let array_buffer_object = this_array_buffer(vm)?;
-
         // 3. If IsSharedArrayBuffer(O) is false, throw a TypeError exception.
-        if !array_buffer_object.is_shared_array_buffer() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotASharedArrayBuffer, &[]);
-        }
+        let array_buffer_object = this_shared_array_buffer(vm)?;
 
         // 4. If IsFixedLengthArrayBuffer(O) is true, then
         //        a. Let length be O.[[ArrayBufferByteLength]].
@@ -212,12 +208,8 @@ impl SharedArrayBufferPrototype {
 
         // 1. Let O be the this value.
         // 2. Perform ? RequireInternalSlot(O, [[ArrayBufferData]]).
-        let array_buffer_object = this_array_buffer(vm)?;
-
         // 3. If IsSharedArrayBuffer(O) is false, throw a TypeError exception.
-        if !array_buffer_object.is_shared_array_buffer() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotASharedArrayBuffer, &[]);
-        }
+        let array_buffer_object = this_shared_array_buffer(vm)?;
 
         // 4. Let len be O.[[ArrayBufferByteLength]].
         let length = array_buffer_object.byte_length() as f64;
