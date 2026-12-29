@@ -121,13 +121,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         node
     }
 
-    /// `value`, refined: known to be an object, or the code exits. Objects
-    /// the code allocated need no check.
+    /// `value`, refined: known to be an object, or the code exits.
+    /// Allocations and object constants need no check.
     pub(super) fn check_object(&mut self, value: NodeId) -> NodeId {
-        if matches!(
-            self.graph.node(self.graph.unrefined(value)).op,
-            Op::AllocateObject { .. } | Op::AllocateArray { .. } | Op::AllocateFunction { .. }
-        ) {
+        if self.graph.known_tag(value) == Some(value::OBJECT_TAG) {
             return value;
         }
         self.emit_checked(Op::CheckObject, &[value], None)
