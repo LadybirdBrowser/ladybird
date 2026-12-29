@@ -14,7 +14,6 @@
 //! every pass.
 
 mod bounds_check_elimination;
-mod bounds_fusion;
 mod branch_fusion;
 mod branch_splitting;
 mod check_elimination;
@@ -27,6 +26,7 @@ mod exit_unboxing;
 mod facts;
 mod frame_initialization;
 mod gvn;
+mod instruction_fusion;
 mod interrupt_check_elimination;
 mod key_strings;
 mod licm;
@@ -298,8 +298,8 @@ fn run_passes(
     });
     steps[0].trim(STEP_MEMORY_KEPT);
     // NB: Refinements use the bounds of their index too, so they have to be gone.
-    work.scope(|work| bounds_fusion::run(graph, work));
-    check(graph, layout, verify, work, "bounds fusion");
+    work.scope(|work| instruction_fusion::run(graph, work));
+    check(graph, layout, verify, work, "instruction fusion");
     // NB: Only the final block order puts the cold code last; passes see
     //     every block after its predecessors (except over back edges).
     //     On-stack replacement entries run once per entry, so they are cold

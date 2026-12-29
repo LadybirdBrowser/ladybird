@@ -730,7 +730,9 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         | BranchCondition::HtmlDdaObject
         | BranchCondition::ResolvedString => plain,
         // NB: Comparisons take a constant right-hand side as an immediate.
-        BranchCondition::Int32(_) | BranchCondition::TaggedEquals { .. } => plain.with_immediate(1),
+        BranchCondition::Int32(_) | BranchCondition::Int32Test { .. } | BranchCondition::TaggedEquals { .. } => {
+            plain.with_immediate(1)
+        }
         // The address of the object.
         BranchCondition::Date => plain.with_temps(1),
         BranchCondition::HoleFillableArray => plain,

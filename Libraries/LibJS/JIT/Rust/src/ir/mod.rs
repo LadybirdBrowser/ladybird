@@ -207,6 +207,8 @@ pub enum BranchCondition {
     Shape(ShapeCheck),
     /// The two `Repr::Int32` inputs compare like `Op::Int32Compare`.
     Int32(Comparison),
+    /// Is the bitwise AND of the two int32 inputs zero (or nonzero)?
+    Int32Test { zero: bool },
     /// The two `Repr::Float64` inputs compare like `Op::Float64Compare`.
     Float64(Comparison),
     /// The two tagged inputs compare like `Op::TaggedEquals`.

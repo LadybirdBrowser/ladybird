@@ -1198,6 +1198,11 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.branch_test(W32, condition, value, u64::from(mask), target);
     }
 
+    fn branch_test32_register(&mut self, condition: Condition, value: Gpr, mask: Gpr, target: Label) {
+        self.assembler.tst(W32, value, mask);
+        self.assembler.b_cond(condition_code(condition), target);
+    }
+
     fn branch_test64(&mut self, condition: Condition, value: Gpr, mask: u64, target: Label) {
         self.branch_test(W64, condition, value, mask, target);
     }

@@ -1,0 +1,117 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! Fuse adjacent instructions where the first is used only by the second.
+//! Do this after refinement removal, since refinements are uses too.
+//!
+//! A check of an index against the smaller of two bounds compares the index
+//! with each of them. Finding the smaller one would take another comparison.
+//!
+//! The bounds of packed and holey elements are of this form (see
+//! `element_storage_and_bound()`). The passes before this one see a single
+//! bound, which leaves loops with a single comparison where it is invariant.
+//!
+//! A branch on the result of a bitwise AND can test the bits directly,
+//! without computing the masked value into a register.
+
+use super::branch_fusion::count_uses;
+use super::edit;
+use crate::ir::BinaryOp;
+use crate::ir::BranchCondition;
+use crate::ir::Graph;
+use crate::ir::NodeId;
+use crate::ir::Op;
+use ak::Zone;
+use ak::ZoneBitSet;
+
+fn fuse_bounds(graph: &mut Graph, bound: NodeId, check: NodeId) -> bool {
+    let op = match graph.node(check).op {
+        Op::CheckBounds => Op::CheckBothBounds,
+        Op::Branch {
+            condition: BranchCondition::IndexInBounds,
+            if_true,
+            if_false,
+        } => Op::Branch {
+            condition: BranchCondition::IndexInBothBounds,
+            if_true,
+            if_false,
+        },
+        _ => return false,
+    };
+    let [index, count] = graph.node(check).inputs[..] else {
+        unreachable!("a bounds check has two inputs");
+    };
+    if count != bound {
+        return false;
+    }
+    let [first, second] = graph.node(bound).inputs[..] else {
+        unreachable!("a minimum has two inputs");
+    };
+    let data = &mut graph.nodes[check.index()];
+    data.op = op;
+    data.inputs.assign(&[index, first, second]);
+    true
+}
+
+fn fuse_bit_test(graph: &mut Graph, and: NodeId, branch: NodeId) -> bool {
+    let control = graph.node(branch);
+    let Op::Branch {
+        condition: BranchCondition::Int32(comparison),
+        if_true,
+        if_false,
+    } = control.op
+    else {
+        return false;
+    };
+    let Some(zero) = comparison.equality() else {
+        return false;
+    };
+    if control.inputs[0] != and || graph.int32_constant(control.inputs[1]) != Some(0) {
+        return false;
+    }
+    let [value, mask] = graph.node(and).inputs[..] else {
+        unreachable!("an AND has two inputs");
+    };
+    let data = &mut graph.nodes[branch.index()];
+    data.op = Op::Branch {
+        condition: BranchCondition::Int32Test { zero },
+        if_true,
+        if_false,
+    };
+    data.inputs.assign(&[value, mask]);
+    true
+}
+
+pub fn run(graph: &mut Graph, work: &Zone) {
+    // Count uses (including frame states) only for graphs with a candidate.
+    let mut tables = None;
+    for index in 0..graph.blocks.len() {
+        // Only fuse adjacent instructions so that no value lives longer than before.
+        for position in 0..graph.blocks[index].body.len() {
+            let block = &graph.blocks[index];
+            let input = block.body[position];
+            let next = block.body.get(position + 1).copied();
+            let fuse = match graph.node(input).op {
+                Op::Uint32Min => fuse_bounds,
+                Op::Int32Binary {
+                    op: BinaryOp::BitwiseAnd,
+                } if next.is_none() => fuse_bit_test,
+                _ => continue,
+            };
+            let Some(user) = next.or(block.control) else {
+                continue;
+            };
+            let (uses, removed) =
+                tables.get_or_insert_with(|| (count_uses(graph, work), ZoneBitSet::new_in(graph.nodes.len(), work)));
+            if uses[input.index()] == 1 && fuse(graph, input, user) {
+                removed.insert(input.index());
+            }
+        }
+    }
+    if let Some((_, removed)) = tables {
+        edit::remove_body_nodes(graph, &removed);
+    }
+}

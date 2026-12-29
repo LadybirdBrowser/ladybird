@@ -359,6 +359,7 @@ pub trait PortableMacroAssembler: Sized {
     /// Branches on `value & mask`; `condition` is one of Zero, NonZero,
     /// Negative or PositiveOrZero.
     fn branch_test32(&mut self, condition: Condition, value: Gpr, mask: u32, target: Label);
+    fn branch_test32_register(&mut self, condition: Condition, value: Gpr, mask: Gpr, target: Label);
     fn branch_test64(&mut self, condition: Condition, value: Gpr, mask: u64, target: Label);
     /// Sets `dst` to 1 if `lhs condition rhs`, else 0.
     fn compare32_set(&mut self, condition: Condition, dst: Gpr, lhs: Gpr, rhs: Gpr);
