@@ -13,6 +13,10 @@ mod rust_demangle;
 #[path = "../../../RustPanic.rs"]
 mod rust_panic;
 
+#[cfg(test)]
+#[path = "../../../../Tests/LibRegex/unicode_test_stubs.rs"]
+mod unicode_test_stubs;
+
 pub mod bytecode;
 mod copy_out;
 pub mod ffi;
