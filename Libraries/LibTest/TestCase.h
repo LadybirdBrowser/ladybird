@@ -110,6 +110,7 @@ private:
 // Helper to hide implementation of TestSuite from users
 TEST_API void add_test_case_to_suite(NonnullRefPtr<TestCase> const& test_case);
 TEST_API void set_suite_setup_function(ByteString const& source, Function<void()> setup);
+TEST_API void set_suite_teardown_function(ByteString const& source, Function<void()> teardown);
 
 }
 
@@ -120,6 +121,15 @@ TEST_API void set_suite_setup_function(ByteString const& source, Function<void()
         return 0;                                                  \
     }();                                                           \
     static void __setup()
+
+// Runs once after the last case of the suite.
+#define TEST_TEARDOWN                                                 \
+    static void __teardown();                                         \
+    [[maybe_unused]] static auto const __teardown_registration = [] { \
+        ::Test::set_suite_teardown_function(__FILE__, __teardown);    \
+        return 0;                                                     \
+    }();                                                              \
+    static void __teardown()
 
 // Registrations have internal linkage so different source files may use the same case names.
 #define TEST_CASE(x)                                                                                \
