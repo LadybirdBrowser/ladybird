@@ -25,11 +25,11 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::date::{get_utc_epoch_nanoseconds, time_clip};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
+use crate::runtime::intl::abstract_operations::create_array_of_parts;
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionInherit, OptionRequired};
 use crate::runtime::intl::date_time_format_function::DateTimeFormatFunction;
 use crate::runtime::intl::intl_object::{IntlObject, ResolutionOptionDescriptor};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::temporal::instant::{Instant, NANOSECONDS_PER_MILLISECOND};
@@ -591,39 +591,19 @@ pub fn format_date_time_to_parts(
     let parts = partition_date_time_pattern(vm, date_time_format, time)?;
 
     // 2. Let result be ! ArrayCreate(0).
-    let result = Array::create(vm, realm, 0, None).must();
-
     // 3. Let n be 0.
     // 4. For each Record { [[Type]], [[Value]] } part in parts, do
-    for (n, part) in parts.into_iter().enumerate() {
+    let result = create_array_of_parts(vm, realm, parts, |part, create| {
         // a. Let O be OrdinaryObjectCreate(%Object.prototype%).
-        let object = Object::create(vm, realm, Some(realm.object_prototype()));
-
         // b. Perform ! CreateDataPropertyOrThrow(O, "type", part.[[Type]]).
-        object
-            .create_data_property_or_throw(
-                vm,
-                &NAMES.type_,
-                Value::from_string(PrimitiveString::create(vm, part.type_)),
-            )
-            .must();
+        create(&NAMES.type_, part.type_);
 
         // c. Perform ! CreateDataPropertyOrThrow(O, "value", part.[[Value]]).
-        object
-            .create_data_property_or_throw(
-                vm,
-                &NAMES.value,
-                Value::from_string(PrimitiveString::create(vm, part.value)),
-            )
-            .must();
+        create(&NAMES.value, part.value);
 
         // d. Perform ! CreateDataProperty(result, ! ToString(n), O).
-        result
-            .create_data_property_or_throw(vm, &PropertyKey::from_number(n as u64), Value::from_object(object))
-            .must();
-
         // e. Increment n by 1.
-    }
+    });
 
     // 5. Return result.
     Ok(result)
@@ -720,48 +700,22 @@ pub fn format_date_time_range_to_parts(
     let parts = partition_date_time_range_pattern(vm, date_time_format, start, end)?;
 
     // 2. Let result be ! ArrayCreate(0).
-    let result = Array::create(vm, realm, 0, None).must();
-
     // 3. Let n be 0.
     // 4. For each Record { [[Type]], [[Value]], [[Source]] } part in parts, do
-    for (n, part) in parts.into_iter().enumerate() {
+    let result = create_array_of_parts(vm, realm, parts, |part, create| {
         // a. Let O be OrdinaryObjectCreate(%ObjectPrototype%).
-        let object = Object::create(vm, realm, Some(realm.object_prototype()));
-
         // b. Perform ! CreateDataPropertyOrThrow(O, "type", part.[[Type]]).
-        object
-            .create_data_property_or_throw(
-                vm,
-                &NAMES.type_,
-                Value::from_string(PrimitiveString::create(vm, part.type_)),
-            )
-            .must();
+        create(&NAMES.type_, part.type_);
 
         // c. Perform ! CreateDataPropertyOrThrow(O, "value", part.[[Value]]).
-        object
-            .create_data_property_or_throw(
-                vm,
-                &NAMES.value,
-                Value::from_string(PrimitiveString::create(vm, part.value)),
-            )
-            .must();
+        create(&NAMES.value, part.value);
 
         // d. Perform ! CreateDataPropertyOrThrow(O, "source", part.[[Source]]).
-        object
-            .create_data_property_or_throw(
-                vm,
-                &NAMES.source,
-                Value::from_string(PrimitiveString::create(vm, part.source)),
-            )
-            .must();
+        create(&NAMES.source, part.source);
 
         // e. Perform ! CreateDataProperty(result, ! ToString(n), O).
-        result
-            .create_data_property_or_throw(vm, &PropertyKey::from_number(n as u64), Value::from_object(object))
-            .must();
-
         // f. Increment n by 1.
-    }
+    });
 
     // 5. Return result.
     Ok(result)

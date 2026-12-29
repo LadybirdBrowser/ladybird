@@ -14,16 +14,14 @@ use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
-use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
+use crate::runtime::intl::abstract_operations::create_array_of_parts;
 use crate::runtime::intl::intl_object::{IntlObject, ResolutionOptionDescriptor};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
-use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl::{self as unicode, Style};
 use crate::unicode::relative_time_format::{
@@ -278,51 +276,25 @@ pub fn format_relative_time_to_parts(
     let parts = partition_relative_time_pattern(vm, relative_time_format, value, unit)?;
 
     // 2. Let result be ! ArrayCreate(0).
-    let result = Array::create(vm, realm, 0, None).must();
-
     // 3. Let n be 0.
     // 4. For each Record { [[Type]], [[Value]], [[Unit]] } part in parts, do
-    for (n, part) in parts.into_iter().enumerate() {
+    let result = create_array_of_parts(vm, realm, parts, |part, create| {
         // a. Let O be OrdinaryObjectCreate(%Object.prototype%).
-        let object = Object::create(vm, realm, Some(realm.object_prototype()));
-
         // b. Perform ! CreateDataPropertyOrThrow(O, "type", part.[[Type]]).
-        object
-            .create_data_property_or_throw(
-                vm,
-                &NAMES.type_,
-                Value::from_string(PrimitiveString::create(vm, part.type_)),
-            )
-            .must();
+        create(&NAMES.type_, part.type_);
 
         // c. Perform ! CreateDataPropertyOrThrow(O, "value", part.[[Value]]).
-        object
-            .create_data_property_or_throw(
-                vm,
-                &NAMES.value,
-                Value::from_string(PrimitiveString::create(vm, part.value)),
-            )
-            .must();
+        create(&NAMES.value, part.value);
 
         // d. If part.[[Unit]] is not empty, then
         if !part.unit.is_empty() {
             // i. Perform ! CreateDataPropertyOrThrow(O, "unit", part.[[Unit]]).
-            object
-                .create_data_property_or_throw(
-                    vm,
-                    &NAMES.unit,
-                    Value::from_string(PrimitiveString::create(vm, part.unit)),
-                )
-                .must();
+            create(&NAMES.unit, part.unit);
         }
 
         // e. Perform ! CreateDataPropertyOrThrow(result, ! ToString(n), O).
-        result
-            .create_data_property_or_throw(vm, &PropertyKey::from_number(n as u64), Value::from_object(object))
-            .must();
-
         // f. Increment n by 1.
-    }
+    });
 
     // 5. Return result.
     Ok(result)
