@@ -723,20 +723,27 @@ impl CompositorCore {
         else {
             return;
         };
-        context.borrow_mut().size_laid_out_by_page = IntSize {
-            width: viewport_rect.width,
-            height: viewport_rect.height,
-        };
-        {
-            let mut presenting = presenting.borrow_mut();
-            presenting.latest_page_generation = generation;
-            // The frame joins whatever is queued, so a frame queued earlier cannot be presented after it.
-            presenting.queue_present_frame(PendingFrame::within(viewport_rect));
-        }
+        Self::queue_frame_of_page(
+            &mut context.borrow_mut(),
+            &mut presenting.borrow_mut(),
+            viewport_rect,
+            generation,
+        );
         if !self.try_present_frame_during_resize(context_id, now) {
             self.schedule_pending_present_frame(context_id, now);
         }
         self.finish_entry(now);
+    }
+
+    pub(crate) fn queue_frame_of_page(
+        context: &mut ContextState,
+        presenting: &mut ContextPresenting,
+        viewport_rect: libgfx_rust::IntRect,
+        generation: u64,
+    ) {
+        context.did_receive_page_frame(viewport_rect);
+        presenting.latest_page_generation = generation;
+        presenting.queue_present_frame(PendingFrame::within(viewport_rect));
     }
 
     pub fn presented_store_released(&self, context_id: CompositorContextId, bitmap_id: i32, now: MonotonicTime) {

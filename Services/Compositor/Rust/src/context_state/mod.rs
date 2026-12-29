@@ -475,7 +475,7 @@ pub struct ContextState {
     pub presents_from_cpu_memory: bool,
     pub scales_frames_to_fit: bool,
     /// The viewport size of the frame that the page presented last, which it laid out at.
-    pub size_laid_out_by_page: IntSize,
+    pub size_laid_out_by_page: Option<IntSize>,
     pub rendering_opportunity_request: PacedTickRequest,
     pub clock_tick_request: PacedTickRequest,
     pub worker_display_tick_request: PacedTickRequest,
@@ -594,7 +594,7 @@ impl ContextState {
             display_high_dynamic_range_headroom: None,
             presents_from_cpu_memory: false,
             scales_frames_to_fit: false,
-            size_laid_out_by_page: IntSize::default(),
+            size_laid_out_by_page: None,
             rendering_opportunity_request: PacedTickRequest::default(),
             clock_tick_request: PacedTickRequest::default(),
             worker_display_tick_request: PacedTickRequest::default(),
@@ -790,6 +790,12 @@ impl ContextState {
     pub fn input_trace_mut(&mut self) -> &mut InputTraceRecorder {
         &mut self.input_trace
     }
+
+    pub fn did_receive_page_frame(&mut self, viewport_rect: IntRect) {
+        self.size_laid_out_by_page = Some(crate::presenting::size_of(viewport_rect));
+        self.async_scrolling_viewport_rect = viewport_rect;
+    }
+
     pub fn viewport_size(&self) -> IntSize {
         self.viewport_size
     }
@@ -1004,7 +1010,9 @@ impl ContextState {
         scroll_offsets_of_known_nodes: &HashMap<AsyncScrollNodeStableID, FloatPoint>,
         previous_scroll_state: Option<ScrollStateSnapshot>,
     ) {
-        let mut async_scrolling_viewport_rect = async_scrolling_state.viewport_rect;
+        if self.size_laid_out_by_page.is_none() {
+            self.async_scrolling_viewport_rect = async_scrolling_state.viewport_rect;
+        }
         self.wheel_gesture_routing
             .did_install_scrolling_state(&async_scrolling_state);
         let box_of_dragged_scrollbar = self.box_of_captured_scrollbar();
@@ -1042,10 +1050,7 @@ impl ContextState {
         } else {
             scroll_offsets_of_known_nodes
         };
-        if let Some(offset) = self.keep_scroll_offsets_of_known_nodes(scroll_offsets_of_known_nodes) {
-            async_scrolling_viewport_rect.x = offset.x as i32;
-            async_scrolling_viewport_rect.y = offset.y as i32;
-        }
+        self.keep_scroll_offsets_of_known_nodes(scroll_offsets_of_known_nodes);
         if let Some(previous_scroll_state) = previous_scroll_state {
             // The scene can keep its previous tree. Reuse its transforms if the retained scroll offsets also agree.
             let tree = self.scene.visual_context_tree_for_compositing();
@@ -1053,7 +1058,6 @@ impl ContextState {
                 .reuse_world_transforms_from(previous_scroll_state, tree);
         }
         self.rebuild_wheel_hit_test_targets();
-        self.async_scrolling_viewport_rect = async_scrolling_viewport_rect;
         self.has_async_scrolling_state = true;
     }
 
@@ -1166,12 +1170,8 @@ impl ContextState {
             );
             self.adopt_scrolling_state(async_scrolling_state, scroll_offsets_of_known_nodes, None);
         } else {
-            let kept_viewport_scroll_offset = self.keep_scroll_offsets_of_known_nodes(scroll_offsets_of_known_nodes);
+            self.keep_scroll_offsets_of_known_nodes(scroll_offsets_of_known_nodes);
             self.rebuild_wheel_hit_test_targets();
-            if let Some(offset) = kept_viewport_scroll_offset {
-                self.async_scrolling_viewport_rect.x = offset.x as i32;
-                self.async_scrolling_viewport_rect.y = offset.y as i32;
-            }
         }
         self.adopt_keyboard_scroll_state(keyboard_scroll_state);
     }
