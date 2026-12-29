@@ -2135,7 +2135,7 @@ pub struct Graph<'z> {
     pub unwritten_slots: ak::ZoneBitSet<'z>,
     /// The nodes whose input 0 is a value that a refinement knew to be an object, once `edit::remove_refinements()`
     /// made it an unrefined value.
-    pub object_inputs: ZoneVec<'z, NodeId>,
+    pub object_inputs: ak::ZoneBitSet<'z>,
 }
 
 impl<'z> Graph<'z> {
@@ -2187,7 +2187,7 @@ impl<'z> Graph<'z> {
             legacy_arguments: 0..0,
             legacy_arguments_guards: ZoneVec::new_in(zone),
             unwritten_slots: ak::ZoneBitSet::new_in(0, zone),
-            object_inputs: ZoneVec::new_in(zone),
+            object_inputs: ak::ZoneBitSet::new_in(0, zone),
         }
     }
 
@@ -2232,6 +2232,8 @@ impl<'z> Graph<'z> {
         let list = |values: &[NodeId]| ZoneVec::from_slice_in(values, zone);
         let mut unwritten = ak::ZoneBitSet::new_in(unwritten_slots.capacity(), zone);
         unwritten.union_with(unwritten_slots);
+        let mut objects = ak::ZoneBitSet::new_in(object_inputs.capacity(), zone);
+        objects.union_with(object_inputs);
         Graph {
             zone,
             constants: ZoneMap::from_iter_in(constants.iter().map(|(&key, &id)| (key, id)), zone),
@@ -2300,7 +2302,7 @@ impl<'z> Graph<'z> {
                 zone,
             ),
             unwritten_slots: unwritten,
-            object_inputs: ZoneVec::from_slice_in(object_inputs, zone),
+            object_inputs: objects,
         }
     }
 
@@ -2651,7 +2653,7 @@ impl<'z> Graph<'z> {
     /// Like `known_tag()`, for the value that is input `index` of `node`, where a check that the input depended on may
     /// also tell.
     pub fn known_input_tag(&self, node: NodeId, index: usize) -> Option<u16> {
-        if index == 0 && self.object_inputs.binary_search(&node).is_ok() {
+        if index == 0 && node.index() < self.object_inputs.capacity() && self.object_inputs.contains(node.index()) {
             return Some(value::OBJECT_TAG);
         }
         self.known_tag(self.node(node).inputs[index])
