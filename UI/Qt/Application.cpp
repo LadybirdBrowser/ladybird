@@ -1263,10 +1263,11 @@ static void adjust_interface_font()
         // glyph to whole pixels. That pushes letters into each other, such as the dot of an "i" into the hook of an "f"
         // before it. Hint only vertically to keep the advances of the font. Qt already does so for small text at other
         // scales.
+        //
+        // Note that Segoe UI Variable is not used at this scale, as its hints place the dot of an "i" a pixel above the
+        // "f" at the size of the address field.
         font.setHintingPreference(QFont::PreferVerticalHinting);
-    }
-
-    if (auto const family = QStringLiteral("Segoe UI Variable"); QFontDatabase::hasFamily(family)) {
+    } else if (auto const family = QStringLiteral("Segoe UI Variable"); QFontDatabase::hasFamily(family)) {
         // The optical size is that of the "Segoe UI Variable Text" family. Qt only finds the regular and bold weights
         // in that family, and would draw semibold text in bold.
         font.setFamily(family);
