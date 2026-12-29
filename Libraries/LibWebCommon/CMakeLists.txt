@@ -12,6 +12,7 @@ set(SOURCES
     Fetch/Infrastructure/DataURL.cpp
     Fetch/Infrastructure/HTTP/CORS.cpp
     Fetch/Infrastructure/HTTP/MIME.cpp
+    Fetch/Infrastructure/HTTP/NoSniff.cpp
     Fetch/Infrastructure/HTTP/Statuses.cpp
     Fetch/Infrastructure/URL.cpp
     FileAPI/BlobURLStore.cpp
