@@ -995,10 +995,10 @@ JsonValue WalkerActor::serialize_mutations()
 
         JsonObject serialized;
         serialized.set("target"sv, target.release_value());
-        serialized.set("type"sv, move(mutation.type));
 
         mutation.mutation.visit(
             [&](WebView::AttributeMutation& mutation) {
+                serialized.set("type"sv, "attributes"sv);
                 serialized.set("attributeName"sv, mutation.attribute_name.view().to_utf8_but_should_be_ported_to_utf16());
 
                 if (mutation.new_value.has_value())
@@ -1007,9 +1007,11 @@ JsonValue WalkerActor::serialize_mutations()
                     serialized.set("newValue"sv, JsonValue {});
             },
             [&](WebView::CharacterDataMutation& mutation) {
+                serialized.set("type"sv, "characterData"sv);
                 serialized.set("newValue"sv, move(mutation.new_value));
             },
             [&](WebView::ChildListMutation const& mutation) {
+                serialized.set("type"sv, "childList"sv);
                 JsonArray added;
                 JsonArray removed;
 

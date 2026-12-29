@@ -75,12 +75,10 @@ set(SOURCES
     DOM/ElementObjects.cpp
     DOM/Event.cpp
     DOM/EventTarget.cpp
-    DOM/MutationType.cpp
     DOM/NamedNodeMap.cpp
     DOM/Node.cpp
     DOM/NodeBindingsExports.cpp
     DOM/NodeIdentity.cpp
-    DOM/NodeList.cpp
     DOM/NodeObjects.cpp
     DOM/Position.cpp
     DOM/QualifiedName.cpp

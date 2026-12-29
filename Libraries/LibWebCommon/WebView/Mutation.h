@@ -34,7 +34,6 @@ struct WEBCOMMON_API ChildListMutation {
 struct WEBCOMMON_API Mutation {
     using Type = Variant<AttributeMutation, CharacterDataMutation, ChildListMutation>;
 
-    String type;
     Web::UniqueNodeID target { 0 };
     String serialized_target;
     Type mutation;

@@ -22,7 +22,6 @@ struct WebView::ChildListMutation {
 
 [ExistingCpp]
 struct WebView::Mutation {
-    String type;
     Web::UniqueNodeID target;
     String serialized_target;
     WebView::Mutation::Type mutation;

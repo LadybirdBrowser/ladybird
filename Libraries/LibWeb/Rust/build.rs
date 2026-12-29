@@ -659,7 +659,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("EntryNode", "Web::DOM::Node const*"),
         ("EntryEventTarget", "Web::DOM::EventTarget const*"),
         ("EntryRange", "Web::DOM::AbstractRange const*"),
-        ("EntryCollection", "Web::Bindings::RustInterfaceCell const*"),
         ("EntryHost", "Web::Layout::RustFFI::DocumentHost const*"),
         ("LentNode", "Web::DOM::Node"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
@@ -813,7 +812,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("EventHandlerRef", "GC::ForeignCell*"),
         ("RangeCell", "Web::DOM::AbstractRange"),
         ("RangeMember", "GC::Member<Web::DOM::Range>"),
-        // NB: HTMLCollection and NodeList share this base, whose start is theirs.
+        // NB: C++ only knows the collections as objects of the bindings.
         ("CollectionCell", "Web::Bindings::RustInterfaceCell"),
         // NB: The visitor LibGC hands visit_edges(), which C++ passes as the GCVisitor of LibGC/CAPI.h.
         ("GCVisitor", "::GCVisitor"),

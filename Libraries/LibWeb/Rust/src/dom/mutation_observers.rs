@@ -631,15 +631,7 @@ fn queue_a_mutation_record_for_listeners_or_observers(
     //         whether or not any MutationObserver is registered.
     if target.document_core().flags() & DOCUMENT_HAS_MUTATION_LISTENER != 0 {
         document_accessibility::invalidate(main_thread, target, facts.name, added_nodes, removed_nodes);
-        hooks::mutation_side_effects(
-            main_thread,
-            target,
-            facts,
-            added_nodes,
-            removed_nodes,
-            previous_sibling,
-            next_sibling,
-        );
+        hooks::mutation_side_effects(main_thread, target, facts, added_nodes, removed_nodes);
         crate::translation::did_mutate(main_thread, target, facts);
     }
 

@@ -377,8 +377,8 @@ protected:
         //     Rust/src/dom/rare_extras.rs.
         RustFFI::RareExtrasField rust_extras {};
 
-        GC::Member<NodeList> child_nodes;
-        GC::Member<HTMLCollection> children;
+        GC::Member<Bindings::RustInterfaceCell> child_nodes;
+        GC::Member<Bindings::RustInterfaceCell> children;
     };
 
     explicit Node(VtableProbe);
