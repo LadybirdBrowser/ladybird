@@ -5,7 +5,10 @@
  */
 
 //! Bounds check elimination: bounds checks of indices whose ranges are
-//! known to be within the count go away.
+//! known to be within the count go away. Checks of both ends of a group
+//! whose size is a power of two, like the four components of a pixel that
+//! starts at `i * 4`, become one check of its start against the count
+//! rounded down to whole groups.
 //!
 //! The ranges come from loop induction variables and from int32 arithmetic
 //! on them. An induction variable is a loop header phi that starts at a
@@ -522,6 +525,42 @@ fn already_checked(
     false
 }
 
+/// The size of the group of elements that starts at `index`, if that is a
+/// multiple of a power of two like `i * 4` or `i << 2`.
+fn group_size(graph: &Graph, index: NodeId) -> Option<u32> {
+    let node = graph.node(index);
+    let (Op::Int32Binary { op } | Op::Int32WrappingBinary { op }) = node.op else {
+        return None;
+    };
+    let constant = graph.int32_constant(node.inputs[1])?;
+    let size = match op {
+        BinaryOp::Mul => constant.unsigned_abs(),
+        BinaryOp::LeftShift => 1 << (constant & 31),
+        _ => return None,
+    };
+    (size > 1 && size.is_power_of_two()).then_some(size)
+}
+
+/// The constant that `index` adds to `base`, if it is such a sum.
+fn offset_from(graph: &Graph, index: NodeId, base: NodeId) -> Option<u32> {
+    let node = graph.node(index);
+    let (Op::Int32Binary { op: BinaryOp::Add } | Op::Int32WrappingBinary { op: BinaryOp::Add }) = node.op else {
+        return None;
+    };
+    if graph.unrefined(node.inputs[0]) != base {
+        return None;
+    }
+    u32::try_from(graph.int32_constant(node.inputs[1])?).ok()
+}
+
+/// A group of elements whose start is checked, but whose end is not yet.
+struct Group {
+    first_check: NodeId,
+    start: NodeId,
+    count: NodeId,
+    size: u32,
+}
+
 /// Whether `op` makes its input 0 below its input 1 as unsigned numbers:
 /// a bounds check, or the refinement of a branch on that where it holds.
 fn bounds_index(op: &Op) -> bool {
@@ -642,8 +681,22 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
     //     those checks are and the counts.
     let mut bounded: ZoneMap<NodeId, ZoneVec<(BlockId, usize, NodeId)>> = ZoneMap::new_in(work);
     let mut previous = None;
+    let mut group: Option<Group> = None;
+    let mut group_checks = ZoneVec::new_in(work);
+    // NB: The first checks of whole groups, and for every count the size
+    //     of the groups that it is rounded down to.
+    let mut whole_groups = ZoneVec::new_in(work);
+    let mut group_sizes: ZoneMap<NodeId, u32> = ZoneMap::new_in(work);
     for (index, block) in graph.blocks.iter().enumerate() {
         let block_id = BlockId::from_index(index);
+        // NB: A group goes on from the previous block only if that always
+        //     comes here, since a branch could skip the end of the group.
+        if group.is_some() {
+            let last = BlockId::from_index(index - 1);
+            if block.predecessors[..] != [last] || !matches!(graph.control(last).op, Op::Jump { .. }) {
+                group = None;
+            }
+        }
         for phi in &block.phis {
             phi_blocks.insert(*phi, block_id);
         }
@@ -663,6 +716,42 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                         passing.push(*node);
                     } else {
                         checks.push(*node);
+                    }
+                } else if check.op == Op::CheckBounds
+                    && matches!(graph.node(check.inputs[1]).op, Op::Uint32Min | Op::LoadTypedArrayLength)
+                {
+                    let count = check.inputs[1];
+                    if let Some(size) = group_size(graph, input) {
+                        group = Some(Group {
+                            first_check: *node,
+                            start: input,
+                            count,
+                            size,
+                        });
+                        group_checks.clear();
+                    } else if let Some(Group {
+                        first_check,
+                        start,
+                        count: group_count,
+                        size,
+                    }) = group
+                        && group_count == count
+                        && let Some(offset) = offset_from(graph, input, start)
+                        && (1..size).contains(&offset)
+                    {
+                        group_checks.push(*node);
+                        // NB: The start is a multiple of the size, so adding an
+                        //     offset below the size cannot wrap. The end of the
+                        //     group is then below the count exactly where the
+                        //     start is below the count rounded down. A count is
+                        //     only rounded down to one size.
+                        if offset == size - 1 {
+                            if *group_sizes.entry(count).or_insert(size) == size {
+                                whole_groups.push((first_check, count, size));
+                                passing.extend(group_checks.iter().copied());
+                            }
+                            group = None;
+                        }
                     }
                 }
             }
@@ -687,8 +776,8 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
             }
         }
     }
-    // NB: Only bounds checks against constant counts can go away, and only
-    //     operations whose operands may have ranges (see `Ranges::compute()`)
+    // NB: Only bounds checks against constant counts need range analysis, and
+    //     only operations whose operands may have ranges (see `Ranges::compute()`)
     //     can stop checking for overflow. The others need no analysis.
     let may_have_range = |value: NodeId| {
         let value = graph.unrefined(value);
@@ -808,6 +897,34 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 .filter(|(value, _)| used.contains(value.index()))
                 .map(|(value, range)| (*value, range.max + 1)),
         );
+    }
+
+    // NB: The rounded counts are next to the counts, which are often outside
+    //     of the loop that the checks are in.
+    let mut limits: ZoneMap<NodeId, NodeId> = ZoneMap::new_in(work);
+    for (check, count, size) in whole_groups.iter().copied() {
+        let limit = match limits.get(&count) {
+            Some(limit) => *limit,
+            None => {
+                let mask = graph.typed_constant(u64::from(size.wrapping_neg()), Repr::Int32);
+                let op = Op::Int32Binary {
+                    op: BinaryOp::BitwiseAnd,
+                };
+                let limit = graph.add(op, &[count, mask], Some(Repr::Int32));
+                limits.insert(count, limit);
+                limit
+            }
+        };
+        graph.nodes[check.index()].inputs[1] = limit;
+    }
+    if !limits.is_empty() {
+        for block in &mut graph.blocks {
+            for position in (0..block.body.len()).rev() {
+                if let Some(limit) = limits.get(&block.body[position]) {
+                    block.body.insert(position + 1, *limit);
+                }
+            }
+        }
     }
 
     let mut replacements = Replacements::new(graph, work);
