@@ -20,16 +20,15 @@
 //! node's list holds registered observers, transient ones too; and on each document, which record types its observers
 //! have ever asked for, and whether something but its observers hears of every mutation in it.
 //!
-//! The MutationObserver objects, their record queues and the MutationRecord objects are the bindings crate's, which
-//! changes the lists through the functions here, and the mutation observer microtask is C++'s: queuing a mutation record
-//! works out the interested observers here, and calls into C++ only when there are some, or when something but the
-//! observers hears of the mutation.
+//! The MutationObserver objects, their record queues, the MutationRecord objects and the mutation observer microtask
+//! are the bindings crate's, which changes the lists through the functions here: queuing a mutation record works out
+//! the interested observers here, and calls into the bindings, see [`MutationObserverHooks`], only when there are some.
 
 use crate::dom::entry_node::EntryNode;
 use crate::html::document_accessibility;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
-use core::ffi::c_void;
+use std::sync::OnceLock;
 
 use libgc_api::Trace;
 use libgc_api::member::store_member;
@@ -100,14 +99,54 @@ pub struct MutationRecordFacts {
     pub old_value_is_null: bool,
 }
 
+/// What a mutation record is made of, which is the same for all its interested observers but for the oldValue.
+pub struct NewMutationRecord<'a> {
+    pub record_type: MutationRecordType,
+    pub target: NodeRef,
+    pub attribute_name: Option<ak::Utf16FlyString>,
+    pub attribute_namespace: Option<ak::Utf16FlyString>,
+    /// The oldValue of the records whose observers map to it rather than to null.
+    pub old_value: Option<ak::Utf16String>,
+    pub added_nodes: &'a [NodeRef],
+    pub removed_nodes: &'a [NodeRef],
+    pub previous_sibling: Option<NodeRef>,
+    pub next_sibling: Option<NodeRef>,
+}
+
 /// An observer that is interested in a mutation record, and whether its record's oldValue is the old value rather
-/// than null, as the bindings read it.
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct InterestedObserver {
-    /// The MutationObserver, which the registered observer lists keep alive.
-    pub observer: *const c_void,
+/// than null.
+#[derive(Clone, Copy)]
+pub struct InterestedObserver<'a> {
+    pub observer: &'a MutationObserverCell,
     pub mapped_old_value: bool,
+}
+
+/// What the Rust bindings, which keep the state of the observers and of the agent, do for mutation observers. They
+/// register it with [`register_mutation_observer_hooks`]. None of the functions runs script or changes the tree.
+pub struct MutationObserverHooks {
+    /// Steps 5 and 6 of queuing a mutation record, for the interested observers, of which there is one at least.
+    /// https://dom.spec.whatwg.org/#queue-a-mutation-record
+    pub enqueue_mutation_records: fn(&NewMutationRecord<'_>, &[InterestedObserver<'_>]),
+    /// Steps 1.6 to 1.8 of adding transient registered observers, for the observer of a new transient registered
+    /// observer of the node.
+    /// https://dom.spec.whatwg.org/#add-transient-registered-observers
+    pub transient_registered_observer_added: fn(&MutationObserverCell, &NodeCell),
+    /// https://dom.spec.whatwg.org/#signal-a-slot-change
+    pub signal_a_slot_change: fn(slot: &NodeCell),
+}
+
+static HOOKS: OnceLock<MutationObserverHooks> = OnceLock::new();
+
+pub(super) fn hooks() -> &'static MutationObserverHooks {
+    HOOKS
+        .get()
+        .expect("the bindings register the mutation observer hooks before any node exists")
+}
+
+/// Registers what the bindings do for mutation observers, which each agent does as it starts. All of them register the
+/// same hooks, of which the first stay.
+pub fn register_mutation_observer_hooks(hooks: MutationObserverHooks) {
+    HOOKS.get_or_init(|| hooks);
 }
 
 /// An opaque MutationObserver, a cell of the bindings crate.
@@ -139,12 +178,6 @@ impl MutationObserverMember {
 #[inline(always)]
 fn compress_observer(observer: &MutationObserverCell) -> u32 {
     libgc_api::member::compress(heap_region_base(), core::ptr::from_ref(observer).addr())
-}
-
-/// The start of the cell of the MutationObserver whose compressed pointer is `compressed`.
-#[inline(always)]
-fn observer_address(compressed: u32) -> *const c_void {
-    member_cell_address(compressed).map_or(core::ptr::null(), |address| address.as_ptr().cast_const())
 }
 
 /// A registered observer, as an entry of a [`RegisteredObserverList`].
@@ -210,6 +243,14 @@ impl RegisteredObserver {
                 && (!self.attribute_filter().contains(&facts.name) || facts.namespace_uri != 0))
             || (record_type == MutationRecordType::CharacterData && options & OBSERVE_CHARACTER_DATA == 0)
             || (record_type == MutationRecordType::ChildList && options & OBSERVE_CHILD_LIST == 0))
+    }
+
+    /// The observer, which the entry keeps alive.
+    #[inline(always)]
+    fn observer(&self) -> &MutationObserverCell {
+        let cell = member_cell_address(self.observer.compressed()).expect("a registered observer has an observer");
+        // SAFETY: The field holds the cell of a MutationObserver, which it keeps alive.
+        unsafe { cell.cast().as_ref() }
     }
 
     #[inline(always)]
@@ -612,7 +653,7 @@ fn queue_a_mutation_record_for_listeners_or_observers(
 
     // 1. Let interestedObservers be an empty map.
     // NB: In the order the observers are set in it, with whether each maps to oldValue rather than null.
-    let mut interested_observers: Vec<(u32, bool)> = Vec::new();
+    let mut interested_observers: Vec<InterestedObserver<'_>> = Vec::new();
 
     // 2. Let nodes be the inclusive ancestors of target.
     // 3. For each node of nodes, and then for each registered of node's registered observer list:
@@ -628,13 +669,19 @@ fn queue_a_mutation_record_for_listeners_or_observers(
             }
 
             // 1. Let mo be registered's observer.
-            let mo = registered.observer.compressed();
+            let mo = registered.observer();
 
             // 2. If interestedObservers[mo] does not exist, then set interestedObservers[mo] to null.
-            let index = match interested_observers.iter().position(|&(observer, _)| observer == mo) {
+            let index = match interested_observers
+                .iter()
+                .position(|interested| core::ptr::eq(interested.observer, mo))
+            {
                 Some(index) => index,
                 None => {
-                    interested_observers.push((mo, false));
+                    interested_observers.push(InterestedObserver {
+                        observer: mo,
+                        mapped_old_value: false,
+                    });
                     interested_observers.len() - 1
                 }
             };
@@ -644,7 +691,7 @@ fn queue_a_mutation_record_for_listeners_or_observers(
             if (record_type == MutationRecordType::Attributes && options & OBSERVE_ATTRIBUTE_OLD_VALUE != 0)
                 || (record_type == MutationRecordType::CharacterData && options & OBSERVE_CHARACTER_DATA_OLD_VALUE != 0)
             {
-                interested_observers[index].1 = true;
+                interested_observers[index].mapped_old_value = true;
             }
         }
         current = node.parent();
@@ -664,23 +711,26 @@ fn queue_a_mutation_record_for_listeners_or_observers(
     //    3. Append observer to the surrounding agent's pending mutation observers.
     // 6. Queue a mutation observer microtask.
     // NB: The bindings, which keep the records and the agent's pending mutation observers, do these steps.
-    let interested_observers: Vec<InterestedObserver> = interested_observers
-        .into_iter()
-        .map(|(observer, mapped_old_value)| InterestedObserver {
-            observer: observer_address(observer),
-            mapped_old_value,
-        })
-        .collect();
-    hooks::enqueue_mutation_records(
-        main_thread,
+    // SAFETY: The caller holds the strings of the facts.
+    let (attribute_name, attribute_namespace, old_value) = unsafe {
+        (
+            (facts.name != 0).then(|| ak::Utf16FlyString::from_raw_borrowed(facts.name)),
+            (facts.namespace_uri != 0).then(|| ak::Utf16FlyString::from_raw_borrowed(facts.namespace_uri)),
+            (!facts.old_value_is_null).then(|| ak::Utf16String::from_raw_borrowed(facts.old_value)),
+        )
+    };
+    let record = NewMutationRecord {
+        record_type,
         target,
-        facts,
+        attribute_name,
+        attribute_namespace,
+        old_value,
         added_nodes,
         removed_nodes,
         previous_sibling,
         next_sibling,
-        &interested_observers,
-    );
+    };
+    (hooks().enqueue_mutation_records)(&record, &interested_observers);
 }
 
 /// https://dom.spec.whatwg.org/#queue-a-tree-mutation-record
@@ -793,7 +843,7 @@ pub(crate) fn add_transient_registered_observers(main_thread: &mut MainThread<'_
             // 7. Append observer to the surrounding agent's pending mutation observers.
             // 8. Queue a mutation observer microtask.
             // NB: The bindings, which keep the state of the observer and of the agent, do these steps.
-            hooks::transient_registered_observer_added(main_thread, observer_address(observer), node);
+            (hooks().transient_registered_observer_added)(registered.observer(), node.cell());
         }
         current = inclusive_ancestor.parent();
     }
@@ -879,29 +929,19 @@ pub fn has_registered_observer_of(cx: impl OnMainThread, target: &NodeCell, obse
 }
 
 /// Sets the options of the registered observer in `target`'s registered observer list that is not transient and whose
-/// observer is `observer` to `options`, OBSERVE_* flags, and `attribute_filter`, the raw words of interned strings,
-/// for step 8.2 of observe(), or, where there is no such registered observer, appends a new one whose observer is
-/// `observer` and options is those, for step 9.1. The document of `target` notes the record types the options ask for.
+/// observer is `observer` to `options`, OBSERVE_* flags, and `attribute_filter`, for step 8.2 of observe(), or, where
+/// there is no such registered observer, appends a new one whose observer is `observer` and options is those, for step
+/// 9.1. The document of `target` notes the record types the options ask for.
 /// https://dom.spec.whatwg.org/#dom-mutationobserver-observe
-///
-/// # Safety
-///
-/// The node and the observer must be live, the strings must be live for the call.
-pub unsafe fn set_registered_observer(
+pub fn set_registered_observer(
     cx: impl OnMainThread,
     target: &NodeCell,
     observer: &MutationObserverCell,
     options: u8,
-    attribute_filter: ak::Span<'_, usize>,
+    attribute_filter: Vec<ak::Utf16FlyString>,
 ) {
     let (mut main_thread, target) = crate::dom::bindings::main_thread_and_node(cx, target);
     let observer = compress_observer(observer);
-    let attribute_filter: Vec<ak::Utf16FlyString> = attribute_filter
-        .as_slice()
-        .iter()
-        // SAFETY: The caller lends the strings for the call.
-        .map(|&raw| unsafe { ak::Utf16FlyString::from_raw_borrowed(raw) })
-        .collect();
     let registered = registered_observer_list(target).and_then(|list| {
         list.entries()
             .iter()

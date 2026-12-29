@@ -13,19 +13,20 @@
 //! keeps for the observers and for the slots whose assignment changed is in [`MutationObserversOfAgent`].
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String, fly_string};
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EVENT_INIT_BUBBLES, OnMainThread};
 use libweb_rust::dom::mutation_observers::{
-    InterestedObserver, MutationObserverCell, MutationRecordFacts, MutationRecordType, OBSERVE_ATTRIBUTE_OLD_VALUE,
-    OBSERVE_ATTRIBUTES, OBSERVE_CHARACTER_DATA, OBSERVE_CHARACTER_DATA_OLD_VALUE, OBSERVE_CHILD_LIST,
-    OBSERVE_HAS_ATTRIBUTE_FILTER, OBSERVE_SUBTREE, RegisteredObserversToRemove, has_registered_observer_of,
-    remove_registered_observers_of, set_registered_observer,
+    InterestedObserver, MutationObserverCell, MutationObserverHooks, MutationRecordType, NewMutationRecord,
+    OBSERVE_ATTRIBUTE_OLD_VALUE, OBSERVE_ATTRIBUTES, OBSERVE_CHARACTER_DATA, OBSERVE_CHARACTER_DATA_OLD_VALUE,
+    OBSERVE_CHILD_LIST, OBSERVE_HAS_ATTRIBUTE_FILTER, OBSERVE_SUBTREE, RegisteredObserversToRemove,
+    has_registered_observer_of, register_mutation_observer_hooks, remove_registered_observers_of,
+    set_registered_observer,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::dom::node_ref::NodeRef;
 
 use super::mutation_record::{MutationRecord, MutationRecordInit};
 use crate::bindings::callback::CallbackFunction;
@@ -170,10 +171,17 @@ fn node_cell(node: &CppCell) -> &NodeCell {
     unsafe { &*node.as_ptr().cast_const().cast::<NodeCell>() }
 }
 
+/// The observer, as libweb_rust names it.
 fn observer_cell(observer: Ref<MutationObserver>) -> &'static MutationObserverCell {
     // SAFETY: The caller keeps the observer alive for as long as libweb_rust looks at the reference, which it only
     //         compresses.
     unsafe { &*observer.as_ptr().cast_const().cast::<MutationObserverCell>() }
+}
+
+/// The observer that libweb_rust names.
+fn observer_of(observer: &MutationObserverCell) -> Ref<MutationObserver> {
+    // SAFETY: The reference is that of a live MutationObserver, as observer_cell() made it.
+    unsafe { cell_from_abi(core::ptr::from_ref(observer).cast_mut().cast()) }
 }
 
 impl MutationObserver {
@@ -277,7 +285,6 @@ impl MutationObserver {
             .iter()
             .map(Utf16FlyString::from_utf16_string)
             .collect();
-        let attribute_filter: Vec<usize> = attribute_filter.iter().map(Utf16FlyString::raw_identity).collect();
         let observer = observer_cell(*this);
 
         // 7. Let registered be the registered observer in target’s registered observer list that is not a transient
@@ -302,31 +309,12 @@ impl MutationObserver {
             }
 
             // 2. Set registered’s options to options.
-            // SAFETY: The node and the observer are live, the filter's strings are held for the call, and this runs on
-            //         the main thread.
-            unsafe {
-                set_registered_observer(
-                    cx,
-                    node_cell(&target),
-                    observer,
-                    flags,
-                    ak::Span::new(&attribute_filter),
-                );
-            }
+            set_registered_observer(cx, node_cell(&target), observer, flags, attribute_filter);
         }
         // 9. Otherwise:
         else {
             // 1. Append a new registered observer whose observer is this and options is options to target’s registered observer list.
-            // SAFETY: As above.
-            unsafe {
-                set_registered_observer(
-                    cx,
-                    node_cell(&target),
-                    observer,
-                    flags,
-                    ak::Span::new(&attribute_filter),
-                );
-            }
+            set_registered_observer(cx, node_cell(&target), observer, flags, attribute_filter);
 
             // 2. Append a weak reference to target to this’s node list.
             this.node_list.borrow_mut().push(WeakCppCell::new(cx.vm(), &target));
@@ -421,68 +409,57 @@ impl MutationObserver {
     }
 }
 
-/// Steps 5 and 6 of queuing a mutation record for the target, for the interested observers, of which there is one at
-/// least. libweb_rust calls this through its DOM hooks, with the raw words of the strings of the record in the facts.
+/// Registers what mutation observers do for the DOM algorithms, which each agent does as it starts.
+pub(crate) fn register() {
+    register_mutation_observer_hooks(MutationObserverHooks {
+        enqueue_mutation_records,
+        transient_registered_observer_added,
+        signal_a_slot_change,
+    });
+}
+
+/// Steps 5 and 6 of queuing a mutation record, for the interested observers, of which there is one at least.
 /// https://dom.spec.whatwg.org/#queue-a-mutation-record
-#[unsafe(no_mangle)]
-pub extern "C" fn web_mutation_observer_enqueue_records(
-    target: &NodeCell,
-    facts: &MutationRecordFacts,
-    added_nodes: ak::Span<'_, &NodeCell>,
-    removed_nodes: ak::Span<'_, &NodeCell>,
-    previous_sibling: Option<&NodeCell>,
-    next_sibling: Option<&NodeCell>,
-    interested_observers: ak::Span<'_, InterestedObserver>,
-) {
+fn enqueue_mutation_records(record: &NewMutationRecord<'_>, interested_observers: &[InterestedObserver<'_>]) {
     let vm = Vm::of_this_thread();
     let agent = agent_data(vm);
     let surrounding_agent = &agent.mutation_observers;
-    let record_type = match facts.record_type {
+    let record_type = match record.record_type {
         MutationRecordType::ChildList => fly_string!("childList"),
         MutationRecordType::Attributes => fly_string!("attributes"),
         MutationRecordType::CharacterData => fly_string!("characterData"),
     };
-    // SAFETY: The caller holds the strings of the facts.
-    let (attribute_name, attribute_namespace, old_value) = unsafe {
-        (
-            (facts.name != 0).then(|| Utf16FlyString::from_raw_borrowed(facts.name)),
-            (facts.namespace_uri != 0).then(|| Utf16FlyString::from_raw_borrowed(facts.namespace_uri)),
-            (!facts.old_value_is_null).then(|| Utf16String::from_raw_borrowed(facts.old_value)),
-        )
-    };
-    let added_nodes = create_static_node_list(vm, added_nodes.as_slice());
-    let removed_nodes = create_static_node_list(vm, removed_nodes.as_slice());
+    let of_node = |node: NodeRef| CppCell::of_node(node.cell());
+    let added_nodes = create_static_node_list(vm, record.added_nodes);
+    let removed_nodes = create_static_node_list(vm, record.removed_nodes);
 
     // 5. For each observer → mappedOldValue of interestedObservers:
-    for interested_observer in interested_observers.as_slice() {
-        // SAFETY: The registered observer lists of the inclusive ancestors of the target, which the caller roots, keep
-        //         the observers alive.
-        let observer = unsafe { cell_from_abi::<MutationObserver>(interested_observer.observer.cast_mut()) };
+    for interested_observer in interested_observers {
+        let observer = observer_of(interested_observer.observer);
 
         // 1. Let record be a new MutationRecord object with its type set to type, target set to target, attributeName
         //    set to name, attributeNamespace set to namespace, oldValue set to mappedOldValue, addedNodes set to
         //    addedNodes, removedNodes set to removedNodes, previousSibling set to previousSibling, and nextSibling
         //    set to nextSibling.
-        let record = allocate(vm, |_| {
+        let new_record = allocate(vm, |_| {
             MutationRecord::new(MutationRecordInit {
                 r#type: record_type.clone(),
-                target: CppCell::of_node(target),
+                target: of_node(record.target),
                 added_nodes,
                 removed_nodes,
-                previous_sibling: previous_sibling.map(CppCell::of_node),
-                next_sibling: next_sibling.map(CppCell::of_node),
-                attribute_name: attribute_name.clone(),
-                attribute_namespace: attribute_namespace.clone(),
-                old_value: if interested_observer.mapped_old_value {
-                    old_value.clone()
-                } else {
-                    None
-                },
+                previous_sibling: record.previous_sibling.map(of_node),
+                next_sibling: record.next_sibling.map(of_node),
+                attribute_name: record.attribute_name.clone(),
+                attribute_namespace: record.attribute_namespace.clone(),
+                old_value: interested_observer
+                    .mapped_old_value
+                    .then(|| record.old_value.clone())
+                    .flatten(),
             })
         });
 
         // 2. Enqueue record to observer’s record queue.
-        observer.record_queue.borrow_mut(vm).push(record);
+        observer.record_queue.borrow_mut(vm).push(new_record);
 
         // 3. Append observer to the surrounding agent’s pending mutation observers.
         surrounding_agent.append_pending_mutation_observer(vm, observer);
@@ -493,20 +470,11 @@ pub extern "C" fn web_mutation_observer_enqueue_records(
 }
 
 /// Steps 1.6 to 1.8 of adding transient registered observers, for the observer of a new transient registered observer
-/// of the node, which its registered observer list keeps alive. libweb_rust calls this through its DOM hooks.
+/// of the node.
 /// https://dom.spec.whatwg.org/#add-transient-registered-observers
-///
-/// # Safety
-///
-/// `observer` must be the live cell of a MutationObserver.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_mutation_observer_transient_registered_observer_added(
-    observer: *const c_void,
-    node: &NodeCell,
-) {
+fn transient_registered_observer_added(observer: &MutationObserverCell, node: &NodeCell) {
     let vm = Vm::of_this_thread();
-    // SAFETY: Guaranteed by the caller.
-    let observer = unsafe { cell_from_abi::<MutationObserver>(observer.cast_mut()) };
+    let observer = observer_of(observer);
     let node = CppCell::of_node(node);
 
     // 6. Append a weak reference to node to observer’s transient node set.
@@ -530,10 +498,8 @@ pub unsafe extern "C" fn web_mutation_observer_transient_registered_observer_add
     agent.mutation_observers.queue_a_mutation_observer_microtask(vm);
 }
 
-/// Signals a slot change for the slot. libweb_rust calls this through its DOM hooks.
 /// https://dom.spec.whatwg.org/#signal-a-slot-change
-#[unsafe(no_mangle)]
-pub extern "C" fn web_mutation_observer_signal_a_slot_change(slot: &NodeCell) {
+fn signal_a_slot_change(slot: &NodeCell) {
     let vm = Vm::of_this_thread();
     let agent = agent_data(vm);
 

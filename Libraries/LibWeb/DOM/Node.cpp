@@ -940,10 +940,6 @@ static_assert(IsTriviallyCopyable<GC::Ptr<Node>> && sizeof(GC::Ptr<Node>) == siz
 // The callbacks through which libweb_rust's DOM algorithms (see Rust/src/dom/hooks.rs) run the virtual hooks of nodes
 // and the steps whose state C++ keeps.
 extern "C" {
-// Defined in Bindings/Rust/src/dom/mutation_observer.rs.
-void web_mutation_observer_enqueue_records(Node* target, RustFFI::MutationRecordFacts const*, ReadonlySpan<GC::Ref<Node>> added_nodes, ReadonlySpan<GC::Ref<Node>> removed_nodes, Node* previous_sibling, Node* next_sibling, ReadonlySpan<RustFFI::InterestedObserver> interested_observers);
-void web_mutation_observer_transient_registered_observer_added(void const* observer, Node* node);
-void web_mutation_observer_signal_a_slot_change(Node* slot);
 // Defined in Bindings/Rust/src/dom/adopted_style_sheets.rs.
 void web_dom_clear_adopted_style_sheets(void* adopted_style_sheets);
 }
@@ -1672,7 +1668,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .tell_pointers_of_removal = RustDOMHooks::tell_pointers_of_removal,
     .preserve_main_world_wrapper = Bindings::web_bindings_preserve_main_world_wrapper_of_node,
     .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
-    .signal_a_slot_change = web_mutation_observer_signal_a_slot_change,
     .selected_range_changed = RustRangeHooks::selected_range_changed,
     .update_primary_selection = [](Node* document) { as<Document>(*document).page().update_primary_selection(); },
     .request_frame_for_pending_repaint = [](Node* document) { as<Document>(*document).request_frame_for_pending_repaint(); },
@@ -1681,8 +1676,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .create_collection = web_dom_create_collection,
     .invalidate_property_lookup_caches_of_main_world_wrapper = web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
-    .enqueue_mutation_records = web_mutation_observer_enqueue_records,
-    .transient_registered_observer_added = web_mutation_observer_transient_registered_observer_added,
     .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
     .ensure_attribute_map = [](Node* element) { (void)static_cast<Element&>(*element).attributes(); },
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,

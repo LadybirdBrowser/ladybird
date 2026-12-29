@@ -6,7 +6,7 @@
 
 //! The table of C++ callbacks through which the DOM algorithms in Rust run a node's virtual hooks, such as its insertion
 //! and removing steps, and the steps of the systems whose state C++ keeps: the selections and highlights of live
-//! ranges, the filters of traversers and collections, the effects of slot assignments, mutation records, the style
+//! ranges, the filters of traversers and collections, the effects of slot assignments and of mutations, the style
 //! engine's records and layout tree updates.
 //!
 //! C++ registers the table once, before any node exists. Every wrapper takes the main thread token mutably, so no read
@@ -29,7 +29,6 @@ use super::event::EventRef;
 use super::event::RawEventRef;
 use super::event_target::EventTargetRef;
 use super::event_target::RawEventTargetRef;
-use super::mutation_observers::InterestedObserver;
 use super::mutation_observers::MutationRecordFacts;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
@@ -136,7 +135,6 @@ pub struct DomHooks {
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
     pub preserve_main_world_wrapper: extern "C" fn(node: RawNodeRef),
     pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
-    pub signal_a_slot_change: extern "C" fn(slot: RawNodeRef),
     pub selected_range_changed: extern "C" fn(document: RawNodeRef),
     pub update_primary_selection: extern "C" fn(document: RawNodeRef),
     pub request_frame_for_pending_repaint: extern "C" fn(document: RawNodeRef),
@@ -163,16 +161,6 @@ pub struct DomHooks {
         previous_sibling: RawNullableNodeRef,
         next_sibling: RawNullableNodeRef,
     ),
-    pub enqueue_mutation_records: unsafe extern "C" fn(
-        target: RawNodeRef,
-        facts: &MutationRecordFacts,
-        added_nodes: ak::Span<'_, NodeRef>,
-        removed_nodes: ak::Span<'_, NodeRef>,
-        previous_sibling: RawNullableNodeRef,
-        next_sibling: RawNullableNodeRef,
-        interested_observers: ak::Span<'_, InterestedObserver>,
-    ),
-    pub transient_registered_observer_added: unsafe extern "C" fn(observer: *const c_void, node: RawNodeRef),
     /// Writes the declarations of the element's inline style to its style attribute. Runs no script.
     pub synchronize_style_attribute: extern "C" fn(element: RawNodeRef),
     /// Makes the element's NamedNodeMap, where it has none. Allocates, but runs no script.
@@ -2429,59 +2417,6 @@ pub(crate) fn mutation_side_effects(
     }
 }
 
-/// Steps 5 and 6 of queuing a mutation record for `target`: for each of `interested_observers`, which is not empty,
-/// enqueues a new MutationRecord made of `facts`, with oldValue null where the observer does not map to it,
-/// `added_nodes`, `removed_nodes`, `previous_sibling` and `next_sibling` to its record queue and appends it to the
-/// surrounding agent's pending mutation observers. Then queues a mutation observer microtask.
-/// https://dom.spec.whatwg.org/#queue-a-mutation-record
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[allow(clippy::too_many_arguments)]
-#[inline]
-pub(crate) fn enqueue_mutation_records(
-    main_thread: &mut MainThread<'_>,
-    target: NodeRef,
-    facts: &MutationRecordFacts,
-    added_nodes: &[NodeRef],
-    removed_nodes: &[NodeRef],
-    previous_sibling: Option<NodeRef>,
-    next_sibling: Option<NodeRef>,
-    interested_observers: &[InterestedObserver],
-) {
-    // SAFETY: The callback is called on the main thread with live nodes, which the caller roots, the strings of the
-    //         facts, which the caller holds, and live observers, which the registered observer lists of the inclusive
-    //         ancestors of the target keep alive.
-    unsafe {
-        (hooks(main_thread).enqueue_mutation_records)(
-            target,
-            facts,
-            ak::Span::new(added_nodes),
-            ak::Span::new(removed_nodes),
-            previous_sibling.into(),
-            next_sibling.into(),
-            ak::Span::new(interested_observers),
-        );
-    }
-}
-
-/// Steps 1.6 to 1.8 of adding transient registered observers, for `observer`, a MutationObserver, which a new
-/// transient registered observer on `node` has: appends a weak reference to `node` to the observer's transient node set,
-/// appends the observer to the surrounding agent's pending mutation observers, and queues a mutation observer
-/// microtask.
-/// https://dom.spec.whatwg.org/#add-transient-registered-observers
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn transient_registered_observer_added(
-    main_thread: &mut MainThread<'_>,
-    observer: *const c_void,
-    node: NodeRef,
-) {
-    // SAFETY: The callback is called on the main thread with a live observer, which node's registered observer list
-    //         keeps alive, and a live node.
-    unsafe { (hooks(main_thread).transient_registered_observer_added)(observer, node) }
-}
-
 /// Has `exception`, which holds none, hold a "NotSupportedError" DOMException with `message`, an ASCII string.
 ///
 /// Allocates. Runs no script.
@@ -2492,15 +2427,6 @@ pub(crate) fn throw_not_supported_error(
     message: &str,
 ) {
     (hooks(main_thread).throw_not_supported_error)(exception, ak::Span::new(message.as_bytes()));
-}
-
-/// Appends `slot` to its relevant agent's signal slots, and queues a mutation observer microtask.
-/// https://dom.spec.whatwg.org/#signal-a-slot-change
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn signal_a_slot_change(main_thread: &mut MainThread<'_>, slot: NodeRef) {
-    (hooks(main_thread).signal_a_slot_change)(slot);
 }
 
 #[inline]

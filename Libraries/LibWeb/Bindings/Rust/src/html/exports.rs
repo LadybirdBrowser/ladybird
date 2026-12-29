@@ -40,6 +40,7 @@ use crate::bindings::world::with_call_context;
 use crate::css::highlight_registry;
 use crate::dom::event::EventInit;
 use crate::dom::event_hooks;
+use crate::dom::mutation_observer;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::html::port_channel::give_up_on_parked_end;
 use crate::html::structured_serialize::cpp::SerializedTransferRecord;
@@ -228,6 +229,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
     form_submission::register();
     highlight_registry::register();
     html_media_element::register();
+    mutation_observer::register();
     // SAFETY: The caller's thread has no VM.
     unsafe { js_embedder_create_vm() };
 }
