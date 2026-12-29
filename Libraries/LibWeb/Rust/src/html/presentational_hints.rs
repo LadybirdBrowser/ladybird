@@ -459,6 +459,19 @@ pub(crate) const LI: ElementSteps = ElementSteps {
     ..ElementSteps::NONE
 };
 
+/// The counter style of a type attribute whose value numbers the items of a list.
+fn numbering_of_type(value: Utf16StringUnits<'_>) -> Option<&'static str> {
+    [
+        ("1", "decimal"),
+        ("a", "lower-alpha"),
+        ("A", "upper-alpha"),
+        ("i", "lower-roman"),
+        ("I", "upper-roman"),
+    ]
+    .into_iter()
+    .find_map(|(candidate, counter_style)| units_equal_ascii(value, candidate).then_some(counter_style))
+}
+
 fn li_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints) {
     // https://html.spec.whatwg.org/multipage/rendering.html#lists
     // "When an li element has a value attribute, and parsing that attribute's value using the rules
@@ -475,16 +488,7 @@ fn li_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
         if name != ak::fly_string_raw!("type") {
             continue;
         }
-        let counter_style = [
-            ("1", "decimal"),
-            ("a", "lower-alpha"),
-            ("A", "upper-alpha"),
-            ("i", "lower-roman"),
-            ("I", "upper-roman"),
-        ]
-        .into_iter()
-        .find(|(candidate, _)| units_equal_ascii(value, candidate));
-        if let Some((_, counter_style)) = counter_style {
+        if let Some(counter_style) = numbering_of_type(value) {
             hints.set(property_id::LIST_STYLE_TYPE, counter_style_value(counter_style));
         } else if value.eq_ignore_ascii_case("none") {
             hints.set(property_id::LIST_STYLE_TYPE, keyword_value(keyword::NONE));
@@ -540,16 +544,7 @@ fn olist_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
         if name != ak::fly_string_raw!("type") {
             continue;
         }
-        let counter_style = [
-            ("1", "decimal"),
-            ("a", "lower-alpha"),
-            ("A", "upper-alpha"),
-            ("i", "lower-roman"),
-            ("I", "upper-roman"),
-        ]
-        .into_iter()
-        .find(|(candidate, _)| units_equal_ascii(value, candidate));
-        if let Some((_, counter_style)) = counter_style {
+        if let Some(counter_style) = numbering_of_type(value) {
             hints.set(property_id::LIST_STYLE_TYPE, counter_style_value(counter_style));
         }
     }
