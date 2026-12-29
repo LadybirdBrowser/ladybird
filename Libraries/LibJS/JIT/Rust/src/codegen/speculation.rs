@@ -171,6 +171,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             BinaryOp::Mul => {
                 let exit = self.exit_site(node);
                 self.masm.branch_mul32_overflow(output, lhs, rhs, exit);
+                // Squaring an int32 cannot produce -0.
+                if lhs == rhs {
+                    return;
+                }
                 // A zero product is -0 if either operand is negative.
                 let nonzero = self.masm.new_label();
                 self.masm.branch_test32(Condition::NonZero, output, u32::MAX, nonzero);
