@@ -1,0 +1,4 @@
+In an editor: is empty
+Moved out of the editor: has a line
+Moved back into the editor: is empty
+Inserted outside of the editor: has a line

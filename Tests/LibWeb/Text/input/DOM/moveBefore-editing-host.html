@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="editor" contenteditable>Editor<div id="moved" contenteditable></div></div>
+<div id="container"></div>
+<script>
+    test(() => {
+        const report = when => println(`${when}: ${moved.offsetHeight > 0 ? "has a line" : "is empty"}`);
+
+        report("In an editor");
+        container.moveBefore(moved, null);
+        report("Moved out of the editor");
+        editor.moveBefore(moved, null);
+        report("Moved back into the editor");
+        container.append(moved);
+        report("Inserted outside of the editor");
+    });
+</script>

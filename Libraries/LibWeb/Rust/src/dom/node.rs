@@ -48,6 +48,8 @@ use crate::css::style::arrivals::record_connected_node_waits_to_arrive;
 use crate::css::style::arrivals::record_element_input_changed;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_emptiness_changed;
+use crate::css::style::element_facts::ELEMENT_FACTS_CONSTRUCTION;
+use crate::css::style::element_facts::record_element_facts;
 use crate::css::style::tree::TreeScopeID;
 use crate::html::focus::publish_is_in_focused_text_control;
 use crate::html::focus::set_focus_changed_during_ongoing_navigation;
@@ -514,6 +516,10 @@ pub(super) fn removing_steps(
 /// https://dom.spec.whatwg.org/#concept-node-move-ext
 pub(super) fn moving_steps(main_thread: &mut MainThread<'_>, moved_node: NodeRef) {
     recompute_editable_subtree_flag(main_thread, moved_node);
+    // NB: Whether an element is an editing host depends on its parent.
+    if moved_node.is_element() {
+        record_element_facts(main_thread, moved_node, ELEMENT_FACTS_CONSTRUCTION);
+    }
     blocking_wheel_handlers::derive_state_after_tree_change(main_thread, moved_node);
     publish_dom_paint_facts(main_thread, moved_node);
 }
