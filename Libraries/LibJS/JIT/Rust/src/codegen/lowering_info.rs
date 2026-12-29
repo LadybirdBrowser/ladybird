@@ -616,7 +616,11 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             in_place: InPlace::FirstInput,
             ..plain
         },
-        Op::Float64Min | Op::Float64Max | Op::CallFloat64Function { .. } | Op::Float64Compare { .. } => plain,
+        Op::Float64Min | Op::Float64Max => LoweringInfo {
+            in_place: InPlace::EitherInput,
+            ..plain
+        },
+        Op::CallFloat64Function { .. } | Op::Float64Compare { .. } => plain,
         Op::Float64ToInt32 | Op::Float64ToUint8Clamped | Op::CheckFloat64Int32 => plain,
         Op::Uint32ToFloat64 | Op::StringAddress | Op::StringLength | Op::LoadStringCodeUnit => plain,
         Op::SingleCharacterString => plain,
