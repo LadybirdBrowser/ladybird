@@ -220,6 +220,7 @@ pub struct LoweringInfo {
 
 impl LoweringInfo {
     /// Takes its inputs in registers, from which it computes its value (if it has one) in a register, and nothing else.
+    #[inline(always)]
     fn plain(node: &Node) -> Self {
         Self {
             inputs: InputConstraints::all(InputConstraint::Register, node.inputs.len()),
@@ -229,7 +230,7 @@ impl LoweringInfo {
                 OutputConstraint::None
             },
             temps: 0,
-            clobbers: if node.op.properties().is_call {
+            clobbers: if node.op.is_call() {
                 Clobbers::CallerSaved
             } else {
                 Clobbers::Nothing
