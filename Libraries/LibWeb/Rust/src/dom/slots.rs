@@ -43,6 +43,7 @@ use libgc_api::visitor::EdgeStores;
 use super::anchor_name_map::AnchorNameMapField;
 use super::attributes::fly_string_of;
 use super::blocking_wheel_handlers;
+use super::document_highlights;
 use super::document_shadow_roots;
 use super::document_shadow_roots::ShadowRootLinks;
 use super::document_shadow_roots::ShadowRootList;
@@ -877,6 +878,7 @@ pub(super) fn assign_slottables(main_thread: &mut MainThread<'_>, slot: NodeRef)
     if assignment_changed {
         document_accessibility::invalidate_node(main_thread, slot);
         hooks::slot_assignment_changed(main_thread, slot);
+        document_highlights::slot_assignment_changed(main_thread, slot.document());
     }
 }
 
@@ -971,6 +973,7 @@ fn change_assigned_slot(
     signal_a_slot_change(main_thread, changed_slot);
     document_accessibility::invalidate_node(main_thread, changed_slot);
     hooks::slot_assignment_changed(main_thread, changed_slot);
+    document_highlights::slot_assignment_changed(main_thread, changed_slot.document());
 }
 
 /// https://dom.spec.whatwg.org/#signal-a-slot-change

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/selection-in-editable-reordered-slots-ref.html">
+<style>
+#host { outline: none; }
+</style>
+<div id="host" contenteditable></div>
+<script>
+    const [a, b, c] = ["A", "B", "C"].map(text => new Text(text));
+    host.append(a, b, c);
+    const shadowRoot = host.attachShadow({ mode: "open", slotAssignment: "manual" });
+    shadowRoot.innerHTML = `<style>slot { display: inline; } slot::selection { background-color: green; color: white; }</style><slot></slot><slot></slot><slot></slot>`;
+    const slots = shadowRoot.querySelectorAll("slot");
+    slots[0].assign(a);
+    slots[1].assign(c);
+    slots[2].assign(b);
+    getSelection().setBaseAndExtent(a, 0, b, 1);
+</script>

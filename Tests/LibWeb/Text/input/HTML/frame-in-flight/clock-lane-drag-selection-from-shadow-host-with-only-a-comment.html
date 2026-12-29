@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<div id="host"><template shadowrootmode="open">shadow text</template><!-- comment --></div>
+<div id="after">text after</div>
+<script>
+    asyncTest(async done => {
+        const from = host.getBoundingClientRect();
+        const to = after.getBoundingClientRect();
+        internals.mouseDown(from.left + 5, from.top + 5);
+        getSelection().collapse(host, 1);
+        await twoFramesLanded();
+        const [x, y] = [to.left + 30, to.top + 5];
+        const shown = await whileLaneHovers(frameTime => {
+            internals.injectHoverPointer(x, y, frameTime + 16, 0, 1);
+            return internals.presentedSelection();
+        });
+        internals.mouseUp(x, y);
+        println(`Shadow text shown as selected while the task runs: ${shown.includes("shadow text")}`);
+        done();
+    });
+</script>

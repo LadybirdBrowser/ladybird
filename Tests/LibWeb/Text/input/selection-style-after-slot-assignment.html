@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+::selection {
+    background-color: rgb(0, 128, 0);
+    color: rgb(255, 255, 255);
+}
+</style>
+<div id="start">Start</div>
+<div id="host"><span>A</span><span>B</span></div>
+<script>
+    asyncTest(async done => {
+        const slot = document.createElement("slot");
+        host.attachShadow({ mode: "open", slotAssignment: "manual" }).append(slot);
+        const [a, b] = host.children;
+        slot.assign(a, b);
+        getSelection().setBaseAndExtent(start.firstChild, 0, a.firstChild, 1);
+        await animationFrame();
+        await animationFrame();
+
+        slot.assign(b, a);
+        await animationFrame();
+        await animationFrame();
+        println(internals.paintedSelection().split(" | ").find(row => row.startsWith("B")));
+        done();
+    });
+</script>

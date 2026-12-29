@@ -1,0 +1,1 @@
+Shadow text shown as selected while the task runs: false

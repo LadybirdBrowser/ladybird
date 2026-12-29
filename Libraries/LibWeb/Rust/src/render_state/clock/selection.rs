@@ -18,11 +18,14 @@
 //! and the highlight waits where it was. A word or paragraph selection, and a selection in a text control or an editing
 //! host, are the host's altogether.
 
+use core::cmp::Ordering;
+
 use super::{Lane, RenderState, hover};
 use crate::css::css_pixels::{CssPixelPoint, CssPixels};
 use crate::css::style::StyleEngine;
 use crate::css::style::drag_selection::{SelectionStyles, UsedUserSelect};
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::flat_tree::{BoundaryPlace, FlatRange, FlatTree};
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::svg_formatting_context::FfiFloatRect;
@@ -31,10 +34,7 @@ use crate::painting::hit_test::resolve::row_dom_style_node;
 use crate::painting::hit_test::walk::{PointQuery, topmost_hit};
 use crate::painting::host::{FfiCaretBoundaryKind, FfiHitTestQueryCallbacks, FfiResolvedCaret};
 use crate::painting::paint_read::GeometryRead;
-use crate::painting::paintable_data::{
-    FfiSelectionEntry, SELECTION_STATE_END, SELECTION_STATE_FULL, SELECTION_STATE_NONE, SELECTION_STATE_START,
-    SELECTION_STATE_START_AND_END,
-};
+use crate::painting::paintable_data::{FfiSelectionEntry, SELECTION_STATE_NONE};
 use crate::painting::selection::sync_selection_style;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -121,46 +121,13 @@ impl Boundary {
         }
     }
 
-    /// Whether this boundary point comes before `other`, in the tree they share, as
-    /// `position_of_boundary_point_relative_to_other_boundary_point` decides it.
-    fn precedes(self, engine: &StyleEngine, other: Self) -> bool {
-        let (container, other_container) = (self.container(), other.container());
-        // The child of `ancestor` that holds `node`.
-        let holder_of = |node, ancestor| {
-            std::iter::successors(Some(node), |&node| engine.drag_parent(node))
-                .find(|&node| engine.drag_parent(node) == Some(ancestor))
+    /// The place of this boundary point in the flat tree.
+    fn place(self, engine: &StyleEngine) -> BoundaryPlace<StyleNodeID> {
+        let (offset, child) = match self {
+            Self::InText { offset, .. } => (u32::try_from(offset).unwrap_or(u32::MAX), None),
+            Self::InElement { child, .. } => (0, child),
         };
-        let child_of = |boundary| match boundary {
-            Self::InText { .. } => None,
-            Self::InElement { child, .. } => child,
-        };
-        match (self, other) {
-            _ if container == other_container => match (self, other) {
-                (
-                    Self::InText { offset, .. },
-                    Self::InText {
-                        offset: other_offset, ..
-                    },
-                ) => offset < other_offset,
-                (Self::InElement { child: Some(child), .. }, Self::InElement { child: other_child, .. }) => {
-                    other_child.is_none_or(|other_child| engine.drag_precedes(child, other_child))
-                }
-                _ => false,
-            },
-            _ if engine.drag_is_inclusive_ancestor(container, other_container) => {
-                let (Some(child), Some(holder)) = (child_of(self), holder_of(other_container, container)) else {
-                    return false;
-                };
-                child == holder || engine.drag_precedes(child, holder)
-            }
-            _ if engine.drag_is_inclusive_ancestor(other_container, container) => {
-                let (Some(other_child), Some(holder)) = (child_of(other), holder_of(container, other_container)) else {
-                    return child_of(other).is_none();
-                };
-                engine.drag_precedes(holder, other_child)
-            }
-            _ => engine.drag_precedes(container, other_container),
-        }
+        BoundaryPlace::in_flat_tree(engine, self.container(), offset, child)
     }
 }
 
@@ -230,8 +197,8 @@ pub(super) fn rows_for_testing(state: &RenderState) -> Vec<SelectionRowForTestin
 struct LeftToHost(&'static str);
 
 /// The boundary point of the caret position `caret` as the focus of a drag anchored at `anchor`, with the node the caret
-/// stands at, as `choose_caret_boundary_for_selection_focus` decides it: an atomic box has a caret position on both of
-/// its sides, of which the focus takes the one away from the anchor.
+/// stands at. An atomic box has a caret position on both of its sides, of which the focus takes the one away from the
+/// anchor.
 fn focus_at(
     engine: &StyleEngine,
     caret: &FfiResolvedCaret,
@@ -253,21 +220,15 @@ fn focus_at(
         FfiCaretBoundaryKind::BeforeNode | FfiCaretBoundaryKind::AfterNode => {
             let before = Boundary::before(engine, node).ok_or(OUTSIDE_OF_A_TREE)?;
             let after = Boundary::after(engine, node).ok_or(OUTSIDE_OF_A_TREE)?;
-            if engine.drag_root(node) != engine.drag_root(anchor.container()) {
-                match caret.boundary {
-                    FfiCaretBoundaryKind::BeforeNode => before,
-                    _ => after,
-                }
-            } else if anchor.precedes(engine, before) {
-                after
-            } else if after.precedes(engine, anchor) {
-                before
-            } else {
-                match caret.boundary {
-                    FfiCaretBoundaryKind::BeforeNode => before,
-                    _ => after,
-                }
-            }
+            let (primary, secondary) = match caret.boundary {
+                FfiCaretBoundaryKind::BeforeNode => (before, after),
+                _ => (after, before),
+            };
+            let takes_secondary =
+                anchor
+                    .place(engine)
+                    .focus_takes_secondary(engine, &primary.place(engine), &secondary.place(engine));
+            if takes_secondary { secondary } else { primary }
         }
     };
     Ok((focus, node))
@@ -319,7 +280,9 @@ fn focus_after_user_select(
                 .take_while(is_none)
                 .last()
                 .unwrap_or(container);
-            match engine.drag_precedes(outermost, anchor_container) {
+            let start_of = |node| BoundaryPlace::in_flat_tree(engine, node, 0, engine.first_dom_child(node));
+            let order = start_of(outermost).compare(engine, &start_of(anchor_container));
+            match order == Some(Ordering::Less) {
                 true => Boundary::after(engine, outermost),
                 false => Boundary::before(engine, outermost),
             }
@@ -329,7 +292,7 @@ fn focus_after_user_select(
     }
 }
 
-/// The highlight of a range, as `DocumentPaintState::recompute_selection_states` makes it.
+/// The highlight of a range, as `dom::highlight_states::paint_selection` makes it.
 struct Highlight<'a> {
     engine: &'a StyleEngine,
     arena: &'a LayoutNodeArena,
@@ -376,44 +339,6 @@ impl Highlight<'_> {
             {
                 self.unstyled.insert(element);
             }
-        }
-    }
-
-    /// Marks the nodes of the range from `start` to `end`, as `for_each_node_in_highlight_range` does.
-    fn mark_range(&mut self, start: Boundary, end: Boundary) {
-        let engine = self.engine;
-        if start == end {
-            return;
-        }
-        let (start_container, end_container) = (start.container(), end.container());
-        if start_container == end_container && start_container.text_index().is_some() {
-            self.mark(start_container, SELECTION_STATE_START_AND_END);
-            return;
-        }
-        let start_at = match start {
-            Boundary::InText { node, .. } => {
-                self.mark(node, SELECTION_STATE_START);
-                engine.drag_next_in_pre_order_within(node, end_container)
-            }
-            Boundary::InElement { container, child } => {
-                self.mark(container, SELECTION_STATE_FULL);
-                child.or_else(|| engine.drag_next_after_subtree(container, end_container))
-            }
-        };
-        let stop_at = match end {
-            Boundary::InText { .. } => None,
-            Boundary::InElement { child, .. } => child,
-        };
-        let mut next = start_at;
-        while let Some(node) = next {
-            if Some(node) == stop_at || (node == end_container && !engine.drag_has_children(node)) {
-                break;
-            }
-            self.mark(node, SELECTION_STATE_FULL);
-            next = engine.drag_next_in_pre_order_within(node, end_container);
-        }
-        if let Boundary::InText { node, .. } = end {
-            self.mark(node, SELECTION_STATE_END);
         }
     }
 }
@@ -526,10 +451,7 @@ impl Lane {
         if self.selection_focus_shown == Some(focus) {
             return Ok(false);
         }
-        let (start, end) = match focus.precedes(engine, drag.anchor) {
-            true => (focus, drag.anchor),
-            false => (drag.anchor, focus),
-        };
+        let range = FlatRange::between_places(engine, drag.anchor.place(engine), focus.place(engine));
         let selection_styles = self.selection_styles.get_or_insert_with(|| SelectionStyles::of(engine));
         let mut highlight = Highlight {
             engine,
@@ -539,7 +461,13 @@ impl Lane {
             entries: Vec::new(),
             unstyled: HashSet::new(),
         };
-        highlight.mark_range(start, end);
+        if let Some(range) = &range {
+            for (node, state) in range.nodes_with_selection_state() {
+                highlight.mark(node, state);
+            }
+        }
+        let (start_offset, end_offset) =
+            range.map_or((0, 0), |range| (range.start.offset as usize, range.end.offset as usize));
         let Highlight { entries, unstyled, .. } = highlight;
         let engine = state.engine_mut();
         let records = unstyled
@@ -547,21 +475,13 @@ impl Lane {
             .map(|element| Some((element, engine.demand_selection_record(element)?)))
             .collect::<Option<Vec<_>>>()
             .ok_or(LeftToHost("a ::selection style the host resolves"))?;
-        let offset_in = |boundary| match boundary {
-            Boundary::InText { offset, .. } => offset,
-            Boundary::InElement { .. } => 0,
-        };
         let arena = state.arena.arena_mut();
         for (element, record) in records {
             sync_selection_style(arena, element, record);
             selection_styles.note_styled(element);
         }
-        let selection = crate::painting::selection::apply(
-            &mut arena.paintable_rows_mut(),
-            &entries,
-            offset_in(start),
-            offset_in(end),
-        );
+        let selection =
+            crate::painting::selection::apply(&mut arena.paintable_rows_mut(), &entries, start_offset, end_offset);
         arena.paint_state_mut().selection = Some(Arc::new(selection));
         self.selection_focus_shown = Some(focus);
         Ok(true)
