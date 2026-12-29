@@ -73,7 +73,7 @@ TEST_CASE(loaded_and_imported_items_get_ids_of_their_own)
         .id = "bounded"_string,
         .date_added = UnixDateTime::now(),
         .last_modified = UnixDateTime::now(),
-        .data = WebView::BookmarkItem::Folder { .title = "Bounded"_string },
+        .data = WebView::BookmarkItem::Folder { .title = "Bounded"_string, .children = {} },
     };
     EXPECT(!bookmarks.try_insert_item(candidate, {}, {}, serialized_size).has_value());
     EXPECT(!bookmarks.find_item_by_id("bounded"sv).has_value());

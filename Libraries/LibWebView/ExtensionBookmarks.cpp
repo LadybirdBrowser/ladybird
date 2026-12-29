@@ -122,9 +122,9 @@ static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject c
         auto url = URL::Parser::basic_parse(*text);
         if (!url.has_value())
             return "Invalid bookmark URL"_string;
-        item.data = BookmarkItem::Bookmark { .url = url.release_value(), .title = move(title) };
+        item.data = BookmarkItem::Bookmark { .url = url.release_value(), .title = move(title), .favicon_hash = {}, .favicon_is_site_fallback = false };
     } else {
-        item.data = BookmarkItem::Folder { .title = move(title) };
+        item.data = BookmarkItem::Folder { .title = move(title), .children = {} };
     }
     auto id = store.try_insert_item(move(item), parent, index, FFI::MAX_TREE_JSON_LENGTH);
     if (!id.has_value())
