@@ -355,6 +355,18 @@ mod system_resolver {
     }
 }
 
+/// Has another thread look a name up that Windows answers by itself. The first lookup of a process loads the system
+/// resolver and connects to its service, which takes some 10 ms, while later ones of a cached name take less than 1 ms.
+#[cfg(windows)]
+pub fn prepare_system_resolver() {
+    // NB: Without the thread, the first lookup of a host prepares it.
+    let _ = std::thread::Builder::new()
+        .name("System resolver".to_owned())
+        .spawn(|| {
+            let _ = resolve_with_system_resolver("localhost", AddressFamily::V4);
+        });
+}
+
 /// Looks a name up with the system resolver, which blocks.
 fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<SystemResolution, String> {
     use system_resolver::{
