@@ -726,6 +726,14 @@ Core::GeolocationProvider* HubConnection::ensure_geolocation_provider()
     m_geolocation_provider->on_system_prompt_change = [this](bool is_asking_user) {
         m_geolocation_prompt = is_asking_user ? make<SystemPrompt>() : OwnPtr<SystemPrompt> {};
     };
+    // A question would end full screen, and a try that fails without one looks the same as one that asks.
+    m_geolocation_provider->may_ask_user_unprompted = [] {
+        for (auto* widget : QApplication::topLevelWidgets()) {
+            if (auto* window = as_if<BrowserWindow>(widget); window && window->fullscreen_mode().is_api_fullscreen())
+                return false;
+        }
+        return true;
+    };
     async_geolocation_authorization_changed(m_geolocation_provider->authorization());
     return m_geolocation_provider.ptr();
 }

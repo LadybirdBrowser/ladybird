@@ -926,6 +926,149 @@ TEST_CASE(a_start_the_portal_fails_is_tried_again_for_watchers)
     EXPECT_EQ(portal.sessions_created, 3u);
 }
 
+TEST_CASE(a_watcher_waits_with_another_try_that_could_ask_the_user)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.start_response = 2;
+    size_t prompts = 0;
+    bool may_ask = false;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
+    provider->set_first_retry_delay_for_testing(AK::Duration::from_milliseconds(50));
+    provider->on_system_prompt_change = [&](bool is_asking_user) { prompts += is_asking_user ? 1 : 0; };
+    provider->may_ask_user_unprompted = [&] { return may_ask; };
+
+    size_t positions = 0;
+    size_t errors = 0;
+    EXPECT(!provider->start_watching_position([&](auto) { ++positions; }, [&](auto) { ++errors; }).is_error());
+    EXPECT(spin_until([&] { return errors == 1; }));
+    EXPECT(!spin_until([&] { return portal.sessions_created > 1; }, AK::Duration::from_milliseconds(300)));
+    EXPECT_EQ(prompts, 1u);
+
+    portal.start_response = 0;
+    may_ask = true;
+    EXPECT(spin_until([&] { return positions == 1; }));
+    EXPECT_EQ(prompts, 2u);
+
+    // The user has answered this portal, so another session asks nothing.
+    may_ask = false;
+    portal.close_session_from_the_portal();
+    EXPECT(spin_until([&] { return positions == 2; }));
+    EXPECT_EQ(prompts, 2u);
+}
+
+TEST_CASE(a_watcher_that_waits_to_ask_the_next_portal_does_not_wait_out_an_earlier_delay)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    Optional<StandInPortal> portal;
+    portal.emplace();
+    portal->start_response = 2;
+    bool may_ask = false;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
+    provider->set_first_retry_delay_for_testing(AK::Duration::from_seconds(300));
+    provider->may_ask_user_unprompted = [&] { return may_ask; };
+
+    bool has_position = false;
+    size_t errors = 0;
+    EXPECT(!provider->start_watching_position([&](auto) { has_position = true; }, [&](auto) { ++errors; }).is_error());
+    EXPECT(spin_until([&] { return errors == 1; }));
+
+    provider->set_first_retry_delay_for_testing(AK::Duration::from_milliseconds(50));
+    portal.clear();
+    portal.emplace();
+    EXPECT(!spin_until([&] { return portal->sessions_created > 0; }, AK::Duration::from_milliseconds(300)));
+    may_ask = true;
+    EXPECT(spin_until([&] { return has_position; }));
+}
+
+TEST_CASE(another_try_that_may_no_longer_ask_the_user_once_it_has_a_session_waits)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.start_response = 2;
+    size_t prompts = 0;
+    size_t sessions_that_may_ask = 1;
+    auto provider = MUST(WebView::GeolocationProviderPortal::create());
+    provider->set_first_retry_delay_for_testing(AK::Duration::from_milliseconds(50));
+    provider->on_system_prompt_change = [&](bool is_asking_user) { prompts += is_asking_user ? 1 : 0; };
+    provider->may_ask_user_unprompted = [&] { return portal.sessions_created <= sessions_that_may_ask; };
+
+    size_t positions = 0;
+    size_t errors = 0;
+    EXPECT(!provider->start_watching_position([&](auto) { ++positions; }, [&](auto) { ++errors; }).is_error());
+    EXPECT(spin_until([&] { return portal.sessions_created == 2 && portal.sessions_closed == 2; }));
+    EXPECT(!spin_until([&] { return portal.sessions_created > 2; }, AK::Duration::from_milliseconds(300)));
+    EXPECT_EQ(prompts, 1u);
+    EXPECT_EQ(errors, 1u);
+
+    portal.start_response = 0;
+    sessions_that_may_ask = 3;
+    EXPECT(spin_until([&] { return positions == 1; }));
+    EXPECT_EQ(prompts, 2u);
+}
+
+TEST_CASE(a_page_that_asks_while_another_try_gets_its_session_does_not_wait)
+{
+    if (!start_a_session_bus())
+        return;
+    Core::EventLoop loop;
+    StandInPortal portal;
+    portal.start_response = 2;
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool has_position = false;
+    IGNORE_USE_IN_ESCAPING_LAMBDA auto provider = MUST(WebView::GeolocationProviderPortal::create());
+    provider->set_first_retry_delay_for_testing(AK::Duration::from_milliseconds(50));
+    provider->may_ask_user_unprompted = [&] {
+        if (portal.sessions_created != 1)
+            return false;
+        portal.start_response = 0;
+        Core::deferred_invoke([&] {
+            EXPECT(!provider->request_current_position([&](auto) { has_position = true; }, [](auto) { FAIL("unexpected error"); }).is_error());
+        });
+        return true;
+    };
+
+    EXPECT(!provider->start_watching_position([](auto) { }, [](auto) { }).is_error());
+    EXPECT(spin_until([&] { return has_position; }));
+    EXPECT_EQ(portal.sessions_created, 2u);
+}
+
+TEST_CASE(an_answer_to_a_request_being_closed_lets_the_next_try_start)
+{
+    if (!start_a_session_bus())
+        return;
+    // The user can allow the request or refuse it, and the portal remembers either.
+    for (u32 response : { 0u, 1u }) {
+        Core::EventLoop loop;
+        StandInPortal portal;
+        portal.answers_start = false;
+        portal.replies_to_close = false;
+        auto provider = MUST(WebView::GeolocationProviderPortal::create());
+        provider->set_first_retry_delay_for_testing(AK::Duration::from_milliseconds(50));
+        provider->may_ask_user_unprompted = [] { return false; };
+        bool has_position = false;
+        bool was_denied = false;
+        EXPECT(!provider->start_watching_position([&](auto) { has_position = true; }, [&](auto error) { was_denied = error.type == Core::GeolocationError::Type::PermissionDenied; }).is_error());
+        EXPECT(spin_until([&] { return !portal.start_request_handle.is_empty(); }));
+
+        portal.close_session_from_the_portal();
+        EXPECT(spin_until([&] { return portal.unanswered_close != nullptr; }));
+        EXPECT(!spin_until([&] { return portal.sessions_created > 1; }, AK::Duration::from_milliseconds(300)));
+
+        portal.answers_start = true;
+        portal.start_response = response;
+        portal.send_response(portal.start_request_handle, response);
+        EXPECT(spin_until([&] { return has_position || was_denied; }));
+        EXPECT_EQ(has_position, response == 0);
+        EXPECT_EQ(portal.sessions_created, 2u);
+    }
+}
+
 TEST_CASE(a_portal_that_goes_away_reports_an_error_and_its_watchers_get_a_session_from_the_next_one)
 {
     if (!start_a_session_bus())
