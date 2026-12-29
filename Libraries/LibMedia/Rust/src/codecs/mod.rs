@@ -18,6 +18,7 @@ pub mod mpeg4_audio;
 pub mod nal_unit;
 pub mod non_reference_frame_detector;
 pub mod opus;
+pub mod parameter_set_table;
 pub mod rbsp_bit_reader;
 pub mod stream_format_tracker;
 pub mod supplemental_enhancement_information;

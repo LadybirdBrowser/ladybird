@@ -7,6 +7,7 @@
 use crate::codecs::bit_reader::BitReader;
 use crate::codecs::codec_string::consume_two_digit_hexadecimal;
 use crate::codecs::nal_unit::{CONFIGURATION_RECORD_NAL_UNIT_LENGTH_SIZE, NALUnitFraming, NALUnitIterator};
+use crate::codecs::parameter_set_table::{ParameterSetTable, StoredParameterSet};
 use crate::codecs::rbsp_bit_reader::RBSPBitReader;
 use crate::codecs::supplemental_enhancement_information::high_dynamic_range_metadata_of_sei_payload;
 use crate::color::coding_independent_code_points::{
@@ -192,23 +193,15 @@ pub struct PictureParameterSet {
     pub seq_parameter_set_id: u8,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StoredParameterSet<Parameters> {
-    pub parameters: Parameters,
-    pub nal_unit: Vec<u8>,
-}
-
 pub type StoredSPS = StoredParameterSet<SequenceParameterSet>;
 pub type StoredPPS = StoredParameterSet<PictureParameterSet>;
 
 // Latest definitions by ID, independently of which parameter sets are active (H.264, 7.4.1.2.1).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ParameterSetStore {
     // ITU-T H.264 (08/2024), 7.4.2.1.1 and 7.4.2.2: 32 SPS IDs and 256 PPS IDs.
-    sequence_indices: [Option<u16>; 32],
-    picture_indices: [Option<u16>; 256],
-    sequence: Vec<StoredSPS>,
-    picture: Vec<StoredPPS>,
+    sequence: ParameterSetTable<SequenceParameterSet, 32>,
+    picture: ParameterSetTable<PictureParameterSet, 256>,
 }
 
 const NAL_UNIT_HEADER_SIZE: usize = 1;
@@ -627,81 +620,22 @@ pub fn picture_parameter_set_id_of_slice(nal_unit: &[u8]) -> Option<u8> {
     Some(pic_parameter_set_id as u8)
 }
 
-fn copy_bytes(bytes: &[u8]) -> ErrorOr<Vec<u8>> {
-    let mut copy = Vec::new();
-    if copy.try_reserve_exact(bytes.len()).is_err() {
-        return Err(Error::from_errno(libc::ENOMEM));
-    }
-    copy.extend_from_slice(bytes);
-    Ok(copy)
-}
-
-// ITU-T H.264 (08/2024), 7.4.1.2.1: Replace only the matching ID; retain other definitions.
-// Append new IDs without removing or reordering entries, so indices survive vector growth.
-fn store<Parameters: Copy>(
-    entries: &mut Vec<StoredParameterSet<Parameters>>,
-    indices: &mut [Option<u16>],
-    id: u8,
-    parameters: &Parameters,
-    nal_unit: &[u8],
-) -> ErrorOr<bool> {
-    if let Some(index) = indices[usize::from(id)] {
-        let stored_data = &mut entries[usize::from(index)];
-        if stored_data.nal_unit == nal_unit {
-            return Ok(false);
-        }
-        let bytes = copy_bytes(nal_unit)?;
-        stored_data.parameters = *parameters;
-        stored_data.nal_unit = bytes;
-        return Ok(true);
-    }
-
-    let bytes = copy_bytes(nal_unit)?;
-    let index = entries.len() as u16;
-    if entries.try_reserve(1).is_err() {
-        return Err(Error::from_errno(libc::ENOMEM));
-    }
-    entries.push(StoredParameterSet {
-        parameters: *parameters,
-        nal_unit: bytes,
-    });
-    indices[usize::from(id)] = Some(index);
-    Ok(true)
-}
-
-impl Default for ParameterSetStore {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl ParameterSetStore {
-    pub fn new() -> Self {
-        Self {
-            sequence_indices: [None; 32],
-            picture_indices: [None; 256],
-            sequence: Vec::new(),
-            picture: Vec::new(),
-        }
-    }
-
     // Views and pointers must be reacquired after updates, which can grow the backing vectors.
     pub fn sequence_parameter_sets(&self) -> &[StoredSPS] {
-        &self.sequence
+        self.sequence.sets()
     }
 
     pub fn picture_parameter_sets(&self) -> &[StoredPPS] {
-        &self.picture
+        self.picture.sets()
     }
 
     pub fn sequence_parameter_set(&self, id: u8) -> Option<&StoredSPS> {
-        let index = (*self.sequence_indices.get(usize::from(id))?)?;
-        Some(&self.sequence[usize::from(index)])
+        self.sequence.get(id)
     }
 
     pub fn picture_parameter_set(&self, id: u8) -> Option<&StoredPPS> {
-        let index = self.picture_indices[usize::from(id)]?;
-        Some(&self.picture[usize::from(index)])
+        self.picture.get(id)
     }
 
     // Returns true for each SPS/PPS that defines something the store did not already hold. A repeated
@@ -716,25 +650,15 @@ impl ParameterSetStore {
                 let Some(parameters) = parse_sequence_parameter_set(nal_unit) else {
                     return Err(Error::from_string_literal("Invalid H.264 sequence parameter set"));
                 };
-                store(
-                    &mut self.sequence,
-                    &mut self.sequence_indices,
-                    parameters.seq_parameter_set_id,
-                    &parameters,
-                    nal_unit,
-                )
+                self.sequence
+                    .store(parameters.seq_parameter_set_id, parameters, nal_unit)
             }
             PICTURE_PARAMETER_SET_NAL_UNIT_TYPE => {
                 let Some(parameters) = parse_picture_parameter_set(nal_unit) else {
                     return Err(Error::from_string_literal("Invalid H.264 picture parameter set"));
                 };
-                store(
-                    &mut self.picture,
-                    &mut self.picture_indices,
-                    parameters.pic_parameter_set_id,
-                    &parameters,
-                    nal_unit,
-                )
+                self.picture
+                    .store(parameters.pic_parameter_set_id, parameters, nal_unit)
             }
             _ => Ok(false),
         }

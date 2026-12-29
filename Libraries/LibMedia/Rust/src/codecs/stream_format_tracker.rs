@@ -260,7 +260,7 @@ pub struct H264StreamFormatTracker {
 impl H264StreamFormatTracker {
     fn new() -> Self {
         Self {
-            parameter_sets: h264::ParameterSetStore::new(),
+            parameter_sets: h264::ParameterSetStore::default(),
             nal_unit_framing: NALUnitFraming::AnnexB,
             slice_picture_parameter_set_id: None,
         }
@@ -283,7 +283,7 @@ impl H264StreamFormatTracker {
             return Err(DecoderError::corrupted("Invalid H.264 configuration record"));
         };
 
-        self.parameter_sets = h264::ParameterSetStore::new();
+        self.parameter_sets = h264::ParameterSetStore::default();
         self.nal_unit_framing = NALUnitFraming::LengthPrefixed(sets.nal_unit_length_size);
         self.slice_picture_parameter_set_id = None;
         state.set_bitstream_codec(None);
@@ -360,7 +360,7 @@ pub struct H265StreamFormatTracker {
 impl H265StreamFormatTracker {
     fn new() -> Self {
         Self {
-            parameter_sets: h265::ParameterSetStore::new(),
+            parameter_sets: h265::ParameterSetStore::default(),
             nal_unit_framing: NALUnitFraming::AnnexB,
             slice_picture_parameter_set_id: None,
             access_unit: AccessUnit::default(),
@@ -388,7 +388,7 @@ impl H265StreamFormatTracker {
             return Err(DecoderError::corrupted("Invalid H.265 configuration record"));
         };
 
-        self.parameter_sets = h265::ParameterSetStore::new();
+        self.parameter_sets = h265::ParameterSetStore::default();
         self.nal_unit_framing = NALUnitFraming::LengthPrefixed(sets.nal_unit_length_size);
         self.slice_picture_parameter_set_id = None;
         state.set_bitstream_codec(None);

@@ -33,7 +33,7 @@ fn h264_configuration_record_rejects_invalid_wrapper() {
 
 #[test]
 fn h264_parameter_store_preserves_ids_and_replaces_sequence_definitions() {
-    let mut store = ParameterSetStore::new();
+    let mut store = ParameterSetStore::default();
     assert!(store.sequence_parameter_sets().is_empty());
     assert!(store.sequence_parameter_set(31).is_none());
     assert!(store.sequence_parameter_set(255).is_none());
@@ -117,7 +117,7 @@ fn h264_parameter_store_supports_every_picture_id_through_vector_growth() {
         nal_unit
     };
 
-    let mut store = ParameterSetStore::new();
+    let mut store = ParameterSetStore::default();
     // Multiplication by an odd number permutes all 256 IDs, preventing index == ID from masking bugs.
     for index in 0usize..256 {
         let id = (index * 73) as u8;
