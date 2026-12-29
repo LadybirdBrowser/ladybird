@@ -402,6 +402,7 @@ QMenu& Bookmarks::create_folder_menu(QWidget& parent, WebView::BookmarkItem cons
 
     auto title = bookmark_menu_title(folder.title.value_or("(no title)"_string));
     auto* menu = ChromeStyle::create_width_limited_menu(qstring_from_ak_string(title), parent);
+    menu->menuAction()->setMenuRole(QAction::NoRole);
     size_t bookmark_count = 0;
 
     for (auto const& child : folder.children) {
