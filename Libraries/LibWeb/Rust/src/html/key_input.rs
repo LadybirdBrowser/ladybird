@@ -67,6 +67,7 @@ use crate::html::media_controls;
 use crate::html::select_rendering::{self, DropDownKey, ListBoxKey};
 use crate::html::text_control::{self, SELECTION_DIRECTION_NONE, SelectionSource, is_text_control, text_control_core};
 use crate::html::text_control_editing;
+use crate::page;
 use crate::selection::caret_navigation::{
     CharacterArrowStep, SelectionAlteration, SelectionDirection, SelectionGranularity, character_arrow_origin,
     character_arrow_step, grapheme_boundary, selection_runs_opposite,
@@ -747,7 +748,7 @@ impl InputEventsTarget {
             && active_input_events_target(main_thread, self.node.document(), None)
                 .is_some_and(|target| target.node == self.node)
         {
-            hooks::replace_word_after_typing(main_thread, self.node, typed_code_point);
+            (page::hooks().replace_word_after_typing)(self.node.cell(), typed_code_point);
         }
     }
 
@@ -2628,9 +2629,7 @@ impl<'a, 'b> KeyInput<'a, 'b> {
                 0 if is_key(key, KeyCode::Key_Return) => {
                     data_list_suggestions::accept_highlighted_suggestion(self.main_thread, element)
                 }
-                0 if is_key(key, KeyCode::Key_Escape) => {
-                    data_list_suggestions::close_data_list_suggestions(self.main_thread, element)
-                }
+                0 if is_key(key, KeyCode::Key_Escape) => data_list_suggestions::close_data_list_suggestions(element),
                 _ => false,
             };
             if handled {

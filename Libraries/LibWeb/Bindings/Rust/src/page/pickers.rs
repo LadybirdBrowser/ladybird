@@ -14,9 +14,9 @@ use core::ptr::NonNull;
 use ak::{Span, Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
-use libweb_rust::dom::hooks::{InputPicker, SelectPickerItem, SelectPickerItemKind};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::pickers;
+use libweb_rust::page::{InputPicker, SelectPickerItem, SelectPickerItemKind};
 
 use super::state::{PageState, PageStateRef};
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
@@ -72,23 +72,13 @@ impl ShownPicker {
     }
 }
 
-/// An item of the drop-down box that shows, which tests ask for.
-struct SelectItem {
-    kind: SelectPickerItemKind,
-    /// Whether the option is selected, or the suggestion highlighted.
-    selected: bool,
-    disabled: bool,
-    id: u32,
-    label: Utf16String,
-    value: Utf16String,
-}
-
 #[derive(Default, Trace)]
 pub(super) struct Pickers {
     #[gc(untraced = "the reference to the target is weak")]
     shown: RefCell<Option<ShownPicker>>,
+    /// The items of the drop-down box that shows, which tests ask for.
     #[gc(untraced = "it holds no GC cells")]
-    select_items: RefCell<Vec<SelectItem>>,
+    select_items: RefCell<Vec<SelectPickerItem>>,
     /// Where the last drop-down box was asked for, in CSS pixels.
     select_anchor: Cell<[f64; 4]>,
     select_request_id: Cell<u64>,
@@ -202,13 +192,7 @@ impl PageState {
         true
     }
 
-    fn request_select_dropdown(
-        &self,
-        vm: &Vm,
-        element: DomNode,
-        picker_items: Span<'_, SelectPickerItem>,
-        items: Vec<SelectItem>,
-    ) -> bool {
+    fn request_select_dropdown(&self, vm: &Vm, element: DomNode, items: Vec<SelectPickerItem>) -> bool {
         self.close_picker_of_inactive_document(vm, &document_of(vm, element.cell()));
         let pickers = &self.pickers;
         // The select whose picker shows sends its options again when they change.
@@ -224,10 +208,12 @@ impl PageState {
             pickers.select_request_id.get()
         };
         pickers.set_shown(vm, Picker::Select, element);
-        pickers.select_items.replace(items);
         let mut anchor = [0.0; 4];
-        // SAFETY: The element is live, and C++ takes its own references to the strings before it calls the client.
-        unsafe { web_page_client_request_select_dropdown(element.as_ptr(), picker_items, request_id, &mut anchor) };
+        // SAFETY: The element is live, and the items live for the call.
+        unsafe {
+            web_page_client_request_select_dropdown(element.as_ptr(), Span::new(&items), request_id, &mut anchor);
+        };
+        pickers.select_items.replace(items);
         pickers.select_anchor.set(anchor);
         true
     }
@@ -269,7 +255,7 @@ impl PageState {
         &self,
         kind: SelectPickerItemKind,
         separator: &str,
-        describe: impl Fn(&SelectItem, &mut Vec<u16>),
+        describe: impl Fn(&SelectPickerItem, &mut Vec<u16>),
     ) -> Utf16String {
         let mut text = Vec::new();
         let items = self.pickers.select_items.borrow();
@@ -306,14 +292,12 @@ impl PageState {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_show_picker(input: &NodeCell, picker: InputPicker) -> bool {
+pub(super) fn show_picker(input: &NodeCell, picker: InputPicker) -> bool {
     let vm = Vm::of_this_thread();
     PageState::of_document(&document_of(vm, input)).show_picker(vm, input.into(), picker)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_close_input_picker(input: &NodeCell, even_a_file_picker: bool) {
+pub(super) fn close_input_picker(input: &NodeCell, even_a_file_picker: bool) {
     let vm = Vm::of_this_thread();
     let document = document_of(vm, input);
     let page = PageState::of_document(&document);
@@ -332,33 +316,14 @@ pub extern "C" fn web_page_close_input_picker(input: &NodeCell, even_a_file_pick
     }
 }
 
-/// # Safety
-///
-/// The items must hold strings, which pass to Rust.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_page_request_select_dropdown(
-    element: &NodeCell,
-    picker_items: Span<'_, SelectPickerItem>,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let owned = |string| unsafe { Utf16String::from_raw_owned(string) };
-    let items = picker_items.as_slice().iter().map(|item| SelectItem {
-        kind: item.kind,
-        selected: item.selected,
-        disabled: item.disabled,
-        id: item.id,
-        label: owned(item.label),
-        value: owned(item.value),
-    });
-    let items = items.collect();
+pub(super) fn request_select_dropdown(element: &NodeCell, items: Vec<SelectPickerItem>) -> bool {
     let vm = Vm::of_this_thread();
     let document = document_of(vm, element);
     document.navigable().is_some()
-        && PageState::of_document(&document).request_select_dropdown(vm, element.into(), picker_items, items)
+        && PageState::of_document(&document).request_select_dropdown(vm, element.into(), items)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_close_select_dropdown(element: &NodeCell) {
+pub(super) fn close_select_dropdown(element: &NodeCell) {
     let document = document_of(Vm::of_this_thread(), element);
     let pickers = &PageState::of_document(&document).pickers;
     if pickers.shows_select() && pickers.shows_for(element.into()) {

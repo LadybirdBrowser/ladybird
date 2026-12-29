@@ -31,7 +31,6 @@ use crate::dom::editability;
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_EMAIL, INPUT_TYPE_STATE_SEARCH, INPUT_TYPE_STATE_TEXT, INPUT_TYPE_STATE_URL,
 };
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
@@ -55,6 +54,7 @@ use crate::html::focus::focused_area;
 use crate::html::html_element;
 use crate::html::input_state;
 use crate::html::text_control;
+use crate::page;
 use crate::stage::{MainThread, OnMainThread};
 
 const TYPING_WINDOW_SIZE: usize = 1024;
@@ -594,10 +594,10 @@ fn send_window_around(
     };
     let half = TYPING_WINDOW_SIZE / 2;
     let request = make_request(main_thread, &paragraph, caret.saturating_sub(half), caret + half, kind);
-    send(main_thread, document, request);
+    send(document, request);
 }
 
-fn send(main_thread: &mut MainThread<'_>, document: NodeRef, request: Request) {
+fn send(document: NodeRef, request: Request) {
     let text = request.text.clone();
     let request_id = {
         let mut controller = ensure_spelling(&document).controller.borrow_mut();
@@ -609,7 +609,7 @@ fn send(main_thread: &mut MainThread<'_>, document: NodeRef, request: Request) {
         controller.requests.insert(request_id, request);
         request_id
     };
-    hooks::request_spell_check(main_thread, document, request_id, &text);
+    (page::hooks().request_spell_check)(document.cell(), request_id, &text);
 }
 
 // Checking while typing: Every user edit queues one check of the paragraph around the caret per turn of the event
@@ -873,7 +873,7 @@ fn send_next_existing_text_chunk(main_thread: &mut MainThread<'_>, document: Nod
         return;
     };
     spelling.controller.borrow_mut().existing_text_chunk_in_flight = true;
-    send(main_thread, document, chunk);
+    send(document, chunk);
 }
 
 fn overlaps_exempt_word(spelling: &Spelling, text: NodeRef, start: usize, end: usize) -> bool {
@@ -899,7 +899,7 @@ fn apply(main_thread: &mut MainThread<'_>, document: NodeRef, request: &Request,
                 return true;
             }
             let word = Utf16String::from_units_concatenation([units_slice(request_text, start, end)]);
-            !hooks::is_accepted_spelling_word(main_thread, document, &word)
+            !(page::hooks().is_accepted_spelling_word)(document.cell(), &word)
         })
         .collect();
 

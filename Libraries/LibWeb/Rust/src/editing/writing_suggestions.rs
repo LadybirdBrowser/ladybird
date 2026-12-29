@@ -44,6 +44,7 @@ use crate::html::html_element;
 use crate::html::input_state;
 use crate::html::presentational_hints::attribute;
 use crate::layout::layout_changes;
+use crate::page;
 use crate::stage::{MainThread, OnMainThread};
 
 /// How much text on each side of the caret goes with a request, in UTF-16 code units.
@@ -473,7 +474,7 @@ pub(crate) fn run_request(main_thread: &mut MainThread<'_>, document: NodeRef, s
         );
         (request_id, sent_text, caret_offset)
     };
-    hooks::request_writing_suggestion(main_thread, document, request_id, &sent_text, caret_offset);
+    (page::hooks().request_writing_suggestion)(document.cell(), request_id, &sent_text, caret_offset);
 }
 
 /// A predicted continuation of the text around the caret: The text replaces the UTF-16 code units

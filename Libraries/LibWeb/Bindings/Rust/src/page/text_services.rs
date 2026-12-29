@@ -138,7 +138,7 @@ pub(crate) fn editing_services(document: &CppDocument) -> u8 {
 }
 
 /// Queues the global tasks the spellchecker and the writing suggestions of the document want, as EDITING_TASK_* flags.
-fn queue_editing_tasks(vm: &Vm, document: &CppDocument, tasks: u8) {
+pub(super) fn queue_editing_tasks(vm: &Vm, document: &CppDocument, tasks: u8) {
     for task in (0..u8::BITS).map(|bit| 1 << bit).filter(|task| tasks & task != 0) {
         let captures = (document.downgrade(vm), Cell::new(task));
         queue_an_element_task(
@@ -331,12 +331,6 @@ impl PageState {
     }
 }
 
-/// Queues the global tasks the spellchecker and the writing suggestions of the document want, as EDITING_TASK_* flags.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_queue_editing_tasks(document: &LentCppCell<cpp_class::Document>, tasks: u8) {
-    queue_editing_tasks(document.vm(), &CppDocument::from_lent(document), tasks);
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn web_page_did_change_selection(document: &LentCppCell<cpp_class::Document>) {
     let document = CppDocument::from_lent(document);
@@ -357,36 +351,23 @@ pub extern "C" fn web_page_did_focus(
     document_editing::did_focus(on_main_thread(Vm::of_this_thread()), document.cell(), focused, services);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_request_spell_check(
-    document: &LentCppCell<cpp_class::Document>,
-    request_id: u64,
-    text: LentUtf16String<'_>,
-) {
-    let document = CppDocument::from_lent(document);
+pub(super) fn request_spell_check(document: &NodeCell, request_id: u64, text: &Utf16String) {
     let vm = Vm::of_this_thread();
+    let document = document_of(vm, document);
     let request = Request::OfDocument(document.downgrade(vm), request_id);
-    PageState::check_spelling(PageState::of_document(&document), vm, &text.to_utf16_string(), request);
+    PageState::check_spelling(PageState::of_document(&document), vm, text, request);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_request_writing_suggestion(
-    document: &LentCppCell<cpp_class::Document>,
-    request_id: u64,
-    text: LentUtf16String<'_>,
-    caret_offset: u32,
-) {
-    let document = CppDocument::from_lent(document);
+pub(super) fn request_writing_suggestion(document: &NodeCell, request_id: u64, text: &Utf16String, caret_offset: u32) {
     let vm = Vm::of_this_thread();
+    let document = document_of(vm, document);
     let request = Request::OfDocument(document.downgrade(vm), request_id);
-    let page = PageState::of_document(&document);
-    PageState::suggest_writing(page, vm, &text.to_utf16_string(), caret_offset, request);
+    PageState::suggest_writing(PageState::of_document(&document), vm, text, caret_offset, request);
 }
 
 /// Asks for a replacement of the word that typing `typed_code_point` into `typed_into`, the node of the active
 /// InputEventsTarget of its document, ended, if it did.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_replace_word_after_typing(typed_into: &NodeCell, typed_code_point: u32) {
+pub(super) fn replace_word_after_typing(typed_into: &NodeCell, typed_code_point: u32) {
     let vm = Vm::of_this_thread();
     let cx = on_main_thread(vm);
     let Some(word) = text_replacement::typed_word(cx, typed_into, typed_code_point) else {
@@ -527,14 +508,9 @@ pub extern "C" fn web_page_forget_accepted_spelling_words(page: PageStateRef) {
     page.text_services.accepted_spelling_words.borrow_mut().clear();
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_is_accepted_spelling_word(
-    document: &LentCppCell<cpp_class::Document>,
-    word: LentUtf16String<'_>,
-) -> bool {
-    let page = PageState::of_document(&CppDocument::from_lent(document));
-    let accepted_words = page.text_services.accepted_spelling_words.borrow();
-    accepted_words.contains(&word.to_utf16_string())
+pub(super) fn is_accepted_spelling_word(document: &NodeCell, word: &Utf16String) -> bool {
+    let page = PageState::of_document(&document_of(Vm::of_this_thread(), document));
+    page.text_services.accepted_spelling_words.borrow().contains(word)
 }
 
 #[unsafe(no_mangle)]

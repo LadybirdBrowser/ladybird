@@ -50,6 +50,7 @@ pub mod image_decoder;
 pub(crate) mod layout;
 pub(crate) mod mathml;
 pub(crate) mod namespace;
+pub mod page;
 pub(crate) mod paint_stage;
 pub(crate) mod painting;
 pub(crate) use libweb_css_parser::platform;

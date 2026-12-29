@@ -48,6 +48,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::html::dialog;
 use crate::html::iframe;
 use crate::html::popover;
+use crate::page;
 use crate::stage::MainThread;
 
 /// How fullscreen was requested, laid out as C++'s Fullscreen::RequestType.
@@ -441,7 +442,7 @@ fn run_exit_fullscreen_steps(main_thread: &mut MainThread<'_>, document: NodeRef
 /// https://fullscreen.spec.whatwg.org/#exit-fullscreen
 fn exit_fullscreen_without_promise(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if let Some((doc, resize)) = run_exit_fullscreen_steps(main_thread, document) {
-        hooks::run_remaining_exit_fullscreen_steps(main_thread, doc, resize);
+        (page::hooks().run_remaining_exit_fullscreen_steps)(doc.cell(), resize);
     }
 }
 

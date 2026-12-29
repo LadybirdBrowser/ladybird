@@ -136,8 +136,8 @@ pub(crate) fn removing_steps(
     _old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
-    close_data_list_suggestions(main_thread, input);
-    close_picker_of_removed_input(main_thread, input);
+    close_data_list_suggestions(input);
+    close_picker_of_removed_input(input);
     update_radio_button_group_registration_if_needed(main_thread, input);
 }
 
@@ -193,7 +193,7 @@ fn did_receive_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
 }
 
 fn did_lose_focus(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    close_data_list_suggestions(main_thread, input);
+    close_data_list_suggestions(input);
     reveal_cursor_in_control_if_pending(main_thread, input);
     if facts(type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0 {
         date_time_fields::focus_changed(main_thread, input, false, false);

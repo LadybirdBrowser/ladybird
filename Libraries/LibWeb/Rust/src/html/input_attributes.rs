@@ -253,7 +253,7 @@ pub(crate) fn attribute_change_steps(
             }
         }
         b"disabled" | b"readonly" | b"hidden" => {
-            close_data_list_suggestions(main_thread, input);
+            close_data_list_suggestions(input);
         }
         b"list" => {
             input_shadow_tree::suggestions_source_element_did_change(main_thread, input);
@@ -429,8 +429,8 @@ fn update_rendering_and_behavior_to_type_state(
     old_state: u8,
     new_state: u8,
 ) {
-    close_data_list_suggestions(main_thread, input);
-    close_picker_of_previous_type(main_thread, input);
+    close_data_list_suggestions(input);
+    close_picker_of_previous_type(input);
 
     // NB: A focused input changing type can change whether it is sensitive, such as a password field.
     let focused_area = focused_area(input.document());

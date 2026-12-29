@@ -57,6 +57,7 @@ use crate::html::text_control::selection_was_changed;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
+use crate::page;
 use crate::painting::ffi::{TextCaretMovement, text_caret_move};
 use crate::selection::caret_navigation::SelectionAlteration;
 use crate::selection::caret_navigation::SelectionGranularity;
@@ -471,7 +472,7 @@ fn did_fire_user_edit_input_event(main_thread: &mut MainThread<'_>, control: Nod
     // OPTIMIZATION: Neither service does anything while the page can neither check spelling nor suggest text.
     if services & (EDITING_SERVICE_SPELL_CHECKING | EDITING_SERVICE_WRITING_SUGGESTIONS) != 0 {
         let tasks = did_user_edit(main_thread, document, control, services);
-        hooks::queue_user_edit_tasks(main_thread, document, tasks);
+        page::queue_editing_tasks(document, tasks);
     }
     reveal_cursor_after_edit(main_thread, control);
     if control.class_id() == NodeClassId::HTMLInputElement {

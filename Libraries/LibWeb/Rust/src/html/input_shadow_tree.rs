@@ -1121,7 +1121,7 @@ fn refresh_data_list_suggestions(main_thread: &mut MainThread<'_>, input: NodeRe
     if supports_data_list_suggestions(main_thread, input) {
         show_data_list_suggestions(main_thread, input);
     } else {
-        close_data_list_suggestions(main_thread, input);
+        close_data_list_suggestions(input);
     }
 }
 

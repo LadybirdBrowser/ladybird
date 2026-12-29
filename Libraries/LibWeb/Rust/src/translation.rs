@@ -33,7 +33,6 @@ use crate::dom::element::{as_element, is_custom};
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_BUTTON, INPUT_TYPE_STATE_RESET_BUTTON, INPUT_TYPE_STATE_SUBMIT_BUTTON,
 };
-use crate::dom::hooks;
 use crate::dom::hooks::HookException;
 use crate::dom::insert::insert;
 use crate::dom::language::language;
@@ -58,6 +57,7 @@ use crate::html::option;
 use crate::html::presentational_hints::{attribute, has_attribute};
 use crate::html::title::title_element;
 use crate::layout::code_point_category_facts;
+use crate::page;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
@@ -1070,7 +1070,7 @@ impl DocumentTranslator {
         // A paragraph the page changed is scanned again, so this translation is dropped.
         if !self.paragraph_is_unchanged(main_thread, unit, container) {
             self.dirty_nodes.borrow_mut().push(WeakNode::new(container));
-            self.schedule_rescan(main_thread, document);
+            self.schedule_rescan(document);
             return;
         }
         if !runs.iter().any(|run| !run.keep_as_is && !run.text.is_empty()) {
@@ -1428,12 +1428,12 @@ impl DocumentTranslator {
         //     for the paragraph it changed, so the paragraph is scanned again, to translate what's left of it.
 
         self.dirty_nodes.borrow_mut().push(WeakNode::new(target));
-        self.schedule_rescan(main_thread, target.document());
+        self.schedule_rescan(target.document());
     }
 
-    fn schedule_rescan(&self, main_thread: &mut MainThread<'_>, document: NodeRef) {
+    fn schedule_rescan(&self, document: NodeRef) {
         if !self.rescan_scheduled.replace(true) {
-            hooks::schedule_translation_rescan(main_thread, document);
+            (page::hooks().schedule_translation_rescan)(document.cell());
         }
     }
 

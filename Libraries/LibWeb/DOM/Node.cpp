@@ -1584,8 +1584,8 @@ void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::S
     Vector<HTML::SelectItem> items;
     Optional<HTML::SelectItemOptionGroup> group;
     for (auto const& item : picker_items) {
-        auto label = Utf16String::from_raw(item.label);
-        auto value = Utf16String::from_raw(item.value);
+        auto label = item.label;
+        auto value = item.value;
         switch (item.kind) {
         case RustFFI::SelectPickerItemKind::Option: {
             HTML::SelectItemOption option { item.id, item.selected, item.disabled, move(label), move(value) };
@@ -1663,17 +1663,12 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .focus_action = RustDOMHooks::focus_action,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .fullscreen_node = RustDOMHooks::fullscreen_node,
-        .run_remaining_exit_fullscreen_steps = web_page_run_remaining_exit_fullscreen_steps,
         .inertness_step = HTML::run_inertness_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
         .marquee_step = RustDOMHooks::marquee_step,
         .remove_task = RustDOMHooks::remove_task,
         .main_thread_task_generation = [] { return HTML::main_thread_event_loop().task_generation(); },
         .select_step = RustDOMHooks::select_step,
-        .show_picker = web_page_show_picker,
-        .close_input_picker = web_page_close_input_picker,
-        .request_select_dropdown = web_page_request_select_dropdown,
-        .close_select_dropdown = web_page_close_select_dropdown,
         .select_type_ahead = RustDOMHooks::select_type_ahead,
         .media_step = HTML::run_media_step,
         .set_media_error = HTML::set_media_error,
@@ -1711,12 +1706,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .materialized_legacy_font_color = Editing::RustEditingHooks::materialized_legacy_font_color,
         .did_make_user_edit = Editing::RustEditingHooks::did_make_user_edit,
         .text_content_of_html_fragment = Editing::RustEditingHooks::text_content_of_html_fragment,
-        .queue_user_edit_tasks = web_page_queue_editing_tasks,
         .scroll_selection_focus_into_view = Editing::RustEditingHooks::scroll_selection_focus_into_view,
-        .request_spell_check = web_page_request_spell_check,
-        .is_accepted_spelling_word = web_page_is_accepted_spelling_word,
-        .request_writing_suggestion = web_page_request_writing_suggestion,
-        .schedule_translation_rescan = web_page_schedule_translation_rescan,
         .writing_suggestion_changed = Editing::RustEditingHooks::writing_suggestion_changed,
         .can_draw_writing_suggestion_at = Editing::RustEditingHooks::can_draw_writing_suggestion_at,
     },
@@ -1726,7 +1716,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .facts = web_page_key_input_facts,
         .editing_services = Editing::web_page_editing_services,
         .input_type_name = UIEvents::InputTypes::input_type_name,
-        .replace_word_after_typing = web_page_replace_word_after_typing,
         .event_handler_step = Web::EventHandler::key_input_step,
         .content_navigable_event_handler = web_page_pointers_of_content,
         .keyboard_activation_target = web_page_pointers_keyboard_activation_target,

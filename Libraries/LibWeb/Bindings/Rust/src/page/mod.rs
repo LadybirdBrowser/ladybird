@@ -18,3 +18,28 @@ pub(crate) mod pointers;
 pub(crate) mod state;
 pub(crate) mod text_services;
 mod translation;
+
+use libjs_rust::api::Vm;
+use libweb_rust::page::{PageHooks, register_page_hooks};
+
+use crate::dom::document::document_of;
+
+/// Registers what the page does for the algorithms of libweb_rust, which each agent does as it starts.
+pub(crate) fn register() {
+    register_page_hooks(PageHooks {
+        show_picker: pickers::show_picker,
+        close_input_picker: pickers::close_input_picker,
+        request_select_dropdown: pickers::request_select_dropdown,
+        close_select_dropdown: pickers::close_select_dropdown,
+        run_remaining_exit_fullscreen_steps: fullscreen::run_remaining_exit_fullscreen_steps,
+        queue_editing_tasks: |document, tasks| {
+            let vm = Vm::of_this_thread();
+            text_services::queue_editing_tasks(vm, &document_of(vm, document), tasks);
+        },
+        request_spell_check: text_services::request_spell_check,
+        is_accepted_spelling_word: text_services::is_accepted_spelling_word,
+        request_writing_suggestion: text_services::request_writing_suggestion,
+        replace_word_after_typing: text_services::replace_word_after_typing,
+        schedule_translation_rescan: translation::schedule_translation_rescan,
+    });
+}

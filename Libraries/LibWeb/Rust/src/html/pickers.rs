@@ -7,14 +7,13 @@
 //! What the page, which shows the pickers of input and select elements, asks of the elements and tells them.
 
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::{
     color_well, data_list_suggestions, date_time_fields, input_interaction, input_state, select_rendering,
 };
-use crate::stage::MainThread;
+use crate::page;
 
 /// The value of the input element as a color, or opaque black where it does not parse as one, as Color::from_bgra()
 /// takes it.
@@ -54,16 +53,16 @@ pub fn picker_withdrawn(cx: impl OnMainThread, input: &NodeCell) {
 
 /// Closes the color or date picker of `input`, which is being removed, without an answer. A file picker stays open,
 /// since many pages remove a file input as soon as its picker opens, and still expect the files.
-pub(crate) fn close_picker_of_removed_input(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn close_picker_of_removed_input(input: NodeRef) {
     if input_state::is_open(input) {
-        hooks::close_input_picker(main_thread, input, false);
+        (page::hooks().close_input_picker)(input.cell(), false);
     }
 }
 
 /// Closes the color, date, or file picker of `input`, whose type changes, without an answer.
-pub(crate) fn close_picker_of_previous_type(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn close_picker_of_previous_type(input: NodeRef) {
     if input_state::is_open(input) {
-        hooks::close_input_picker(main_thread, input, true);
+        (page::hooks().close_input_picker)(input.cell(), true);
     }
 }
 
