@@ -10,17 +10,15 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{call_function_object, ordinary_create_from_constructor_of};
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::{Completion, ThrowCompletionOr};
+use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::iterator::get_iterator_values;
+use crate::runtime::iterator::add_entries_from_iterable;
 use crate::runtime::native_function::{NativeFunction, define_constructor};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::weak_map::WeakMap;
-use crate::utf16::utf16_formatted;
 
 define_constructor!(WeakMapConstructor, WeakMap, requires_new: "WeakMap");
 
@@ -78,25 +76,9 @@ impl WeakMapConstructor {
         let adder = adder.as_function();
 
         // 7. Return ? AddEntriesFromIterable(map, iterable, adder).
-        let add_entry = |iterator_value: Value| -> ThrowCompletionOr<()> {
-            if iterator_value.is_object() {
-                let object = iterator_value.as_object();
-                let key = object.get(vm, &PropertyKey::from(0))?;
-                let value = object.get(vm, &PropertyKey::from(1))?;
-                call_function_object(vm, adder, Value::from_object(map), &[key, value])?;
-                return Ok(());
-            }
-
-            vm.throw_completion(
-                ErrorKind::TypeError,
-                ErrorType::NotAnObject,
-                &[&utf16_formatted("Iterator value {}", &[&iterator_value])],
-            )
-        };
-        get_iterator_values(vm, iterable, |iterator_value| {
-            add_entry(iterator_value).err().map(Completion::from)
-        })
-        .into_throw_completion_or()?;
+        add_entries_from_iterable(vm, iterable, |key, value| {
+            call_function_object(vm, adder, Value::from_object(map), &[key, value]).map(drop)
+        })?;
 
         Ok(map.upcast())
     }

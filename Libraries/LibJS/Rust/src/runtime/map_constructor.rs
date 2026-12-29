@@ -16,22 +16,20 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::{Completion, ThrowCompletionOr};
+use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::iterator::get_iterator_values;
+use crate::runtime::iterator::add_entries_from_iterable;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::map_prototype;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::value::same_value;
 use crate::runtime::value_traits::value_traits_hash;
-use crate::utf16::utf16_formatted;
 
 define_constructor!(MapConstructor, Map, requires_new: "Map");
 
@@ -145,29 +143,14 @@ impl MapConstructor {
         // OPTIMIZATION: Calling %Map.prototype.set% with the map as its this value only sets the entry.
         let adder_is_intrinsic = is_raw_native_function_running(vm, adder, map_prototype::SET_FUNCTION);
 
-        let add_entry = |iterator_value: Value| -> ThrowCompletionOr<()> {
-            if !iterator_value.is_object() {
-                return vm.throw_completion(
-                    ErrorKind::TypeError,
-                    ErrorType::NotAnObject,
-                    &[&utf16_formatted("Iterator value {}", &[&iterator_value])],
-                );
-            }
-
-            let key = iterator_value.as_object().get(vm, &PropertyKey::from(0))?;
-            let value = iterator_value.as_object().get(vm, &PropertyKey::from(1))?;
+        add_entries_from_iterable(vm, vm.argument(0), |key, value| {
             if adder_is_intrinsic {
                 map.map_set(vm, canonicalize_keyed_collection_key(key), value);
             } else {
                 call_function_object(vm, adder, Value::from_object(map), &[key, value])?;
             }
-
             Ok(())
-        };
-        get_iterator_values(vm, vm.argument(0), |iterator_value| {
-            add_entry(iterator_value).err().map(Completion::from)
-        })
-        .into_throw_completion_or()?;
+        })?;
 
         Ok(map.upcast())
     }
