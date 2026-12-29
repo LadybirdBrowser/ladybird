@@ -240,6 +240,50 @@ TEST_CASE(autocomplete)
         Core::EventLoop::current().spin_until([&]() { return private_query_completed; });
     }
 
+    // The omnibox worker can be answering a history search when the user commits a suggestion and then clears history.
+    // The clear must include both queued writes and the worker's own store when it has no database.
+    {
+        auto history = WebView::HistoryStore::create();
+        auto& service = app->autocomplete_service();
+        auto since = UnixDateTime::now();
+        auto record = [&](String destination, UnixDateTime used_at) {
+            service.record_engagement({ .input = "guide"_string, .destination = move(destination), .was_explicit = true, .used_at = used_at });
+        };
+        auto suggestions = [&](u64 id) {
+            Optional<Vector<String>> results;
+            auto client = service.register_client([&](auto, auto suggestions) {
+                results.emplace();
+                for (auto& suggestion : suggestions)
+                    results->append(move(suggestion.text));
+            });
+            service.query(client, id, "guide"_string, 10);
+            Core::EventLoop::current().spin_until([&] { return results.has_value(); });
+            service.unregister_client(client);
+            return results.release_value();
+        };
+
+        record("https://old.example/"_string, since - AK::Duration::from_seconds(1));
+        record("https://recent.example/"_string, since);
+        VERIFY(service.clear_history_since(*history, since));
+        EXPECT_EQ(suggestions(1), Vector<String> { "https://old.example/"_string });
+
+        auto url = URL::Parser::basic_parse("https://old.example/"sv).release_value();
+        service.remove_history_entry(*history, url, WebView::RemoveHistoryEntryEngagements::No);
+        EXPECT_EQ(suggestions(2), Vector<String> { "https://old.example/"_string });
+        record("https://old.example/#part"_string, since);
+        record("https://sub.old.example/"_string, since);
+        service.remove_history_entry(*history, url, WebView::RemoveHistoryEntryEngagements::Yes);
+        EXPECT_EQ(suggestions(3), Vector<String> { "https://sub.old.example/"_string });
+        record("https://old.example/other"_string, since);
+        service.forget_history_site(*history, url);
+        EXPECT(suggestions(4).is_empty());
+
+        record("https://queued.example/"_string, since);
+        VERIFY(service.clear_history_since(*history, UnixDateTime::earliest()));
+        record("https://new.example/"_string, since);
+        EXPECT_EQ(suggestions(5), Vector<String> { "https://new.example/"_string });
+    }
+
     auto short_bookmark_query_completed = false;
     {
         WebView::Autocomplete autocomplete { *app, WebView::IsPrivate::No };
