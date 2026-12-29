@@ -438,6 +438,11 @@ void ApplyHistoryStep::append_the_claimed_target_entry_again(CanonicalNavigable&
 
 void ApplyHistoryStep::update_nonchanging_navigables()
 {
+    // NB: The run goes on each time that one of its jobs ends, which several can do once they are all complete.
+    if (m_updated_nonchanging_navigables)
+        return;
+    m_updated_nonchanging_navigables = true;
+
     // NB: targetStep is re-normalized once more; the continuation loop can have removed child navigables.
     m_target_step = m_session_history.get_the_used_step(m_step);
 
