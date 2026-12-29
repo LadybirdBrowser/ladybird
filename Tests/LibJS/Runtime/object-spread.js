@@ -405,3 +405,63 @@ describe("copies without the internal methods", () => {
         expect(Reflect.ownKeys(rest)).toEqual(["b", "c"]);
     });
 });
+
+test("copies of a dictionary keep their own slots, attributes, and enumeration order", () => {
+    const source = Object.create(null);
+    const symbol = Symbol("key");
+    for (let i = 0; i < 200; ++i) source["key" + i] = i;
+    source[symbol] = 900;
+    delete source.key8;
+    source.key8 = 800;
+    delete source.key9;
+    const spread = { ...source };
+    const assigned = Object.assign({}, source);
+    const keys = Reflect.ownKeys(source);
+
+    expect(Object.getPrototypeOf(spread)).toBe(Object.prototype);
+    expect(Reflect.ownKeys(assigned)).toEqual(keys);
+    source.key1 = -1;
+    delete source.key10;
+    Object.defineProperty(spread, "key20", { enumerable: false });
+    delete assigned[symbol];
+    gc();
+
+    expect(Reflect.ownKeys(spread)).toEqual(keys);
+    expect(spread.key1).toBe(1);
+    expect(assigned.key10).toBe(10);
+    expect(spread[symbol]).toBe(900);
+    expect(assigned[symbol]).toBeUndefined();
+    expect(spread.propertyIsEnumerable("key20")).toBeFalse();
+    expect(assigned.propertyIsEnumerable("key20")).toBeTrue();
+    expect(Object.hasOwn({ ...spread }, "key20")).toBeFalse();
+});
+
+test("copying a dictionary observes setters and the difference between assignment and spread", () => {
+    const source = {};
+    for (let i = 0; i < 200; ++i) source["key" + i] = i;
+    let calls = 0;
+    const prototype = {
+        set key50(value) {
+            ++calls;
+            this.seen = value;
+            source.key140 = "changed";
+        },
+    };
+    const assigned = Object.assign(Object.create(prototype), source);
+    expect(calls).toBe(1);
+    expect(assigned.seen).toBe(50);
+    expect(assigned.key140).toBe("changed");
+    expect(Object.hasOwn(assigned, "key50")).toBeFalse();
+
+    Object.defineProperty(source, "__proto__", {
+        value: prototype,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+    });
+    const spread = { ...source };
+    expect(Object.hasOwn(spread, "__proto__")).toBeTrue();
+    expect(Object.getPrototypeOf(spread)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(Object.assign({}, source))).toBe(prototype);
+    expect(() => Object.assign(Object.preventExtensions({}), source)).toThrow(TypeError);
+});

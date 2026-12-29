@@ -1457,13 +1457,23 @@ impl Object {
             && methods.internal_get_own_property.is_none()
     }
 
-    /// Whether the own property keys of this object are those of its shape, and its storage holds the values that reading
-    /// them gives, or the accessors whose getters reading them calls: no property waits for its value.
-    pub fn own_property_values_are_in_storage(&self) -> bool {
-        self.own_property_keys_are_those_of_its_shape()
-            // NB: With an ordinary [[Get]] as well, the storage holds the values that reading them gives.
-            && self.methods().internal_get.is_none()
-            && !self.has_intrinsic_accessors()
+    /// Whether enumerating the properties of the shape and reading their slots gives all own
+    /// properties without running code. Dictionary slots are dense even after deletions.
+    pub(crate) fn can_read_own_properties_directly(&self) -> bool {
+        if !self.own_property_keys_are_those_of_its_shape()
+            || self.methods().internal_get.is_some()
+            || self.has_intrinsic_accessors()
+        {
+            return false;
+        }
+        let count = self.shape().property_count();
+        if count == 0 {
+            return true;
+        }
+        assert!(count <= self.named_storage_capacity());
+        // SAFETY: The named storage holds at least `count` values, and nothing writes it meanwhile.
+        let values = unsafe { ak::slice_from_raw_parts(self.named_properties.get(), count as usize) };
+        values.iter().all(|value| !value.is_accessor())
     }
 
     /// Whether [[IsExtensible]] of this object is the ordinary one and the object is currently extensible.
@@ -1956,7 +1966,6 @@ impl Object {
     ///               values go to (see `CopyPlan`), and the values are copied in one go. With [[Set]], properties it
     ///               does not have are created when nothing on the prototype chain takes them. Returns whether the
     ///               properties were copied this way.
-    #[inline(always)]
     pub fn copy_properties_in_one_go(&self, vm: &Vm, from: &Object, copy_with: CopyPropertiesWith) -> bool {
         let target_shape = self.shape();
         let from_shape = from.shape();
@@ -1964,43 +1973,44 @@ impl Object {
         //     a prototype shape tell what depends on them of changes to their properties.
         if target_shape.is_dictionary()
             || target_shape.is_prototype_shape()
-            || from_shape.is_dictionary()
             || !self.has_ordinary_property_methods()
+            || self.has_unimplemented_properties()
+            || self.has_intrinsic_accessors()
+            || self.has_global_object_flag()
+            || !from.can_read_own_properties_directly()
         {
+            return false;
+        }
+        if from_shape.property_count() == 0 {
+            return true;
+        }
+        // A dictionary's keys and values can be copied in slot order onto an empty object.
+        // Cloning the table also preserves the enumeration order after deletions.
+        if from_shape.is_dictionary() {
+            if target_shape.property_count() != 0
+                || target_shape.is_non_extensible()
+                || !from_shape.has_only_default_properties()
+                || !self.can_add_copied_properties(vm, from, copy_with)
+            {
+                return false;
+            }
+            self.unsafe_set_shape(target_shape.create_dictionary_transition_with_properties_of(vm, &from_shape));
+            self.initialize_direct_from(from, from_shape.property_count());
+            return true;
+        }
+        // Copy plans do not transition to a dictionary.
+        if from_shape.property_count() > MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY {
             return false;
         }
         if target_shape == from_shape {
             return self.copy_values_onto_object_of_same_shape(vm, from, copy_with);
         }
-        // NB: The plan for the two shapes tells first whether the object takes the properties, so that copies that
-        //     go to the loop every time decline here.
-        let found = from_shape.find_copy_plan(target_shape);
-        if found.is_some_and(|(_, _, facts)| !facts.takes_existing(copy_with)) {
-            return false;
-        }
-        self.copy_properties_in_one_go_with_plan(vm, from, copy_with, target_shape, from_shape, found)
+        self.copy_properties_in_one_go_with_plan(vm, from, copy_with, target_shape, from_shape)
     }
 
-    /// Whether copying the `property_count` properties of the shape of `from` onto this object, which has the ordinary
-    /// property methods, runs no code: `from` has only data properties and gives its own keys and values from its shape
-    /// and storage, and neither object has properties that compute their values.
-    #[inline(always)]
-    fn takes_copy_without_running_code(&self, from: &Object, property_count: u32) -> bool {
-        // NB: An object that gets its properties one by one has a dictionary shape past this count, so the copy of a
-        //     larger source is made by the loop.
-        if property_count > MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY {
-            return false;
-        }
-        // Only data properties are read and changed without running code.
-        if property_count > 0 && from.has_accessor_in_named_properties(property_count) {
-            return false;
-        }
-        // NB: The global object tells what depends on its slots of changes. The plan, or the shape the objects share,
-        //     tells the rest about the shape of the object (see make_copy_plan()).
-        !self.has_unimplemented_properties()
-            && !self.has_intrinsic_accessors()
-            && !self.has_global_object_flag()
-            && from.own_property_values_are_in_storage()
+    fn can_add_copied_properties(&self, vm: &Vm, from: &Object, copy_with: CopyPropertiesWith) -> bool {
+        !self.requires_slow_add_own_property()
+            && (copy_with != CopyPropertiesWith::Set || self.set_of_properties_of_creates_them(vm, from))
     }
 
     /// The copy of the own enumerable properties of `from` onto this object, which has the same shape, like `from`
@@ -2008,10 +2018,6 @@ impl Object {
     /// changes no shape, and only values where the object takes them all without running code. Needs no plan.
     fn copy_values_onto_object_of_same_shape(&self, vm: &Vm, from: &Object, copy_with: CopyPropertiesWith) -> bool {
         let shape = self.shape();
-        let property_count = shape.property_count();
-        if !self.takes_copy_without_running_code(from, property_count) {
-            return false;
-        }
         let takes = |attributes: PropertyAttributes| match copy_with {
             CopyPropertiesWith::Set => attributes.is_writable(),
             CopyPropertiesWith::CreateDataProperty => attributes == DEFAULT_ATTRIBUTES,
@@ -2042,7 +2048,6 @@ impl Object {
         true
     }
 
-    #[inline(always)]
     fn copy_properties_in_one_go_with_plan(
         &self,
         vm: &Vm,
@@ -2050,17 +2055,9 @@ impl Object {
         copy_with: CopyPropertiesWith,
         target_shape: Gc<Shape>,
         from_shape: Gc<Shape>,
-        found: Option<(usize, Gc<Shape>, CopyFacts)>,
     ) -> bool {
         let property_count = from_shape.property_count();
-        if !self.takes_copy_without_running_code(from, property_count) {
-            return false;
-        }
-        if property_count == 0 {
-            return true;
-        }
-
-        let (plan_index, result_shape, facts) = match found {
+        let (plan_index, result_shape, facts) = match from_shape.find_copy_plan(target_shape) {
             Some(found) => found,
             None => {
                 let onto_new_object_shape = vm
@@ -2072,17 +2069,14 @@ impl Object {
                 let (plan, result_shape) = Self::make_copy_plan(vm, target_shape, &from_shape);
                 let facts = plan.facts;
                 from_shape.keep_copy_plan(vm, index, plan);
-                if !facts.takes_existing(copy_with) {
-                    return false;
-                }
                 (index, result_shape, facts)
             }
         };
+        if !facts.takes_existing(copy_with) {
+            return false;
+        }
         let adds = result_shape != target_shape;
-        if adds
-            && (self.requires_slow_add_own_property()
-                || (copy_with == CopyPropertiesWith::Set && !self.set_of_properties_of_creates_them(vm, from)))
-        {
+        if adds && !self.can_add_copied_properties(vm, from, copy_with) {
             return false;
         }
 
@@ -4782,27 +4776,6 @@ impl Object {
     pub fn get_direct(&self, index: u32) -> Value {
         // SAFETY: The index is within the named storage.
         unsafe { self.named_property_slot(index).read() }
-    }
-
-    /// Whether a named property of this object may be an accessor. Assume it may for dictionaries,
-    /// whose properties can change without a shape transition.
-    #[inline]
-    pub(crate) fn named_properties_may_have_accessor(&self) -> bool {
-        let shape = self.shape();
-        if shape.is_dictionary() {
-            return true;
-        }
-        let count = shape.property_count();
-        count != 0 && self.has_accessor_in_named_properties(count)
-    }
-
-    /// Whether one of the first `count` named properties has an accessor in its slot.
-    #[inline(always)]
-    fn has_accessor_in_named_properties(&self, count: u32) -> bool {
-        assert!(count > 0 && count <= self.named_storage_capacity());
-        // SAFETY: The named storage holds at least `count` values, and nothing writes it meanwhile.
-        let values = unsafe { ak::slice_from_raw_parts(self.named_properties.get(), count as usize) };
-        values.iter().any(|value| value.is_accessor())
     }
 
     // NB: Every write to a named-property slot goes through one of the methods below, each of which says why

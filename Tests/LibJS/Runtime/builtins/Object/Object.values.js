@@ -83,3 +83,36 @@ describe("errors", () => {
         }).toThrowWithMessage(TypeError, "ToObject on null or undefined");
     });
 });
+
+test("values and entries read moved dictionary slots in enumeration order", () => {
+    const object = {};
+    for (let i = 0; i < 200; ++i) object["key" + i] = i;
+    const values = Object.values(object);
+    expect(values).toEqual(Array.from({ length: 200 }, (_, i) => i));
+    delete object.key0;
+    delete object.key77;
+    object.key0 = "new";
+    object[Symbol("key")] = "symbol";
+    Object.defineProperty(object, "key1", { enumerable: false });
+    const keys = Object.keys(object);
+    expect(Object.values(object)).toEqual(keys.map(key => object[key]));
+    expect(Object.entries(object)).toEqual(keys.map(key => [key, object[key]]));
+    expect(values[0]).toBe(0);
+    expect(values[199]).toBe(199);
+});
+
+test("a getter in a dictionary can remove later properties during Object.values", () => {
+    const object = {
+        get first() {
+            delete this.key10;
+            this.key150 = "changed";
+            return 0;
+        },
+    };
+    for (let i = 1; i < 200; ++i) object["key" + i] = i;
+    const values = Object.values(object);
+    expect(values).toHaveLength(199);
+    expect(values[10]).toBe(11);
+    expect(values[149]).toBe("changed");
+    expect(values[198]).toBe(199);
+});
