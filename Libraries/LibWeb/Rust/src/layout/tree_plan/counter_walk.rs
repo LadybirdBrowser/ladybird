@@ -617,12 +617,7 @@ impl<'a> CounterWalk<'a> {
         for (id, value) in created {
             self.record(TapeEntry::Create { id, value });
         }
-        // NB: A pseudo-element has no children of its own.
-        let last = if owner.generated_for == 0 {
-            crate::layout::counters::last_owner_in_tree_order_within(arena, engine, owner.element)
-        } else {
-            owner
-        };
+        let last = crate::layout::counters::last_owner_in_tree_order_within(arena, engine, owner);
         let values = sets.retained_counters_of(engine, last);
         for walked in counters_of(&following) {
             if let Some(counter) = values
