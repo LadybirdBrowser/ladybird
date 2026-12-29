@@ -21,7 +21,7 @@ use crate::css::parser::token_stream::TokenStream;
 use crate::css::parser::value_parser::{
     FfiValueParsingContext, FfiValueParsingContextKind, NumericRange, ParseContext, equals_ascii_case_insensitive,
     is_valid_custom_ident, parse_integer_from_stream, parse_length_from_stream, parse_number_from_stream,
-    parse_ratio_value_with_context, parse_resolution_from_stream,
+    parse_numeric_from_stream, parse_ratio_value_with_context,
 };
 use crate::css::property_metadata::is_custom_property_name;
 use crate::css::selector_operations::contains_unsupported_selector;
@@ -30,6 +30,7 @@ use crate::css::serialize::{StringUnits, TextSink, serialize_an_identifier, seri
 use crate::css::style_compute::{FfiLengthResolutionContext, LENGTH_UNIT_NAMES, absolutize_length, px_length_unit};
 use crate::css::style_value::RatioPayload;
 use crate::css::style_value::StyleValueData;
+use crate::css::value_codes::VALUE_TYPE_RESOLUTION;
 use std::cell::Cell;
 use std::ffi::c_void;
 use std::marker::PhantomData;
@@ -2420,7 +2421,13 @@ fn parse_feature_value_as(
             parse_ratio_value_with_context(&context, property, &values)
         }
         FeatureValueParse::Resolution => parse_one_value_from_stream(components, |stream| {
-            parse_resolution_from_stream(&context, property, stream, NumericRange::INFINITE)
+            parse_numeric_from_stream(
+                &context,
+                property,
+                stream,
+                VALUE_TYPE_RESOLUTION,
+                NumericRange::INFINITE,
+            )
         }),
     }
 }
