@@ -416,6 +416,21 @@ impl IDBCursor {
         self.source_handle.source()
     }
 
+    fn check_that_the_cursor_can_continue(&self) -> WebIdlResult<()> {
+        if !self.transaction_object().is_active() {
+            return Err(transaction_inactive_error(
+                "Transaction is not active while continuing cursor",
+            ));
+        }
+        if self.is_source_or_object_store_deleted() {
+            return Err(invalid_state_error("Source or its object store has been deleted"));
+        }
+        if !self.got_value.get() {
+            return Err(invalid_state_error("Cursor is active or EOL while continuing"));
+        }
+        Ok(())
+    }
+
     // https://w3c.github.io/IndexedDB/#dom-idbcursor-continue
     pub(crate) fn r#continue<'w>(
         &self,
@@ -427,24 +442,10 @@ impl IDBCursor {
         let realm = self.realm();
         with_call_context(vm, realm, |realm_cx| {
             // 1. Let transaction be this's transaction.
-            let transaction = self.transaction_object();
-
             // 2. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-            if !transaction.is_active() {
-                return Err(transaction_inactive_error(
-                    "Transaction is not active while continuing cursor",
-                ));
-            }
-
             // 3. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
-            if self.is_source_or_object_store_deleted() {
-                return Err(invalid_state_error("Source or its object store has been deleted"));
-            }
-
             // 4. If this's got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
-            if !self.got_value.get() {
-                return Err(invalid_state_error("Cursor is active or EOL while continuing"));
-            }
+            self.check_that_the_cursor_can_continue()?;
 
             // 5. If key is given, then:
             let mut key_value: Option<Rc<Key>> = None;
@@ -478,6 +479,9 @@ impl IDBCursor {
                 }
             }
 
+            // AD-HOC: Converting the key can run script, which can abort the transaction or continue the cursor.
+            self.check_that_the_cursor_can_continue()?;
+
             // 6. Set this's got value flag to false.
             self.got_value.set(false);
 
@@ -506,7 +510,7 @@ impl IDBCursor {
                 operation,
                 conversion,
                 Some(AnyIDBRequest::IDBRequest(request)),
-            );
+            )?;
 
             Ok(())
         })
@@ -579,7 +583,7 @@ impl IDBCursor {
             operation,
             conversion,
             Some(AnyIDBRequest::IDBRequest(request)),
-        );
+        )?;
 
         Ok(())
     }
@@ -686,6 +690,9 @@ impl IDBCursor {
                 return Err(data_error("Key is equal to cursor's position"));
             }
 
+            // AD-HOC: Converting the keys can run script, which can abort the transaction or continue the cursor.
+            self.check_that_the_cursor_can_continue()?;
+
             // 17. Set this’s got value flag to false.
             self.got_value.set(false);
 
@@ -714,7 +721,7 @@ impl IDBCursor {
                 operation,
                 conversion,
                 Some(AnyIDBRequest::IDBRequest(request)),
-            );
+            )?;
 
             Ok(())
         })
@@ -841,13 +848,14 @@ impl IDBCursor {
             let conversion = key_conversion(vm, cx.realm());
 
             // 11. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
-            Ok(request_of(asynchronously_execute_a_remote_request(
+            asynchronously_execute_a_remote_request(
                 vm,
                 IDBRequestSource::Cursor(self.this()),
                 operation,
                 conversion,
                 None,
-            )))
+            )
+            .map(request_of)
         })
     }
 
@@ -899,13 +907,8 @@ impl IDBCursor {
         let conversion = undefined_conversion(vm);
 
         // 8. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
-        Ok(request_of(asynchronously_execute_a_remote_request(
-            vm,
-            IDBRequestSource::Cursor(self.this()),
-            operation,
-            conversion,
-            None,
-        )))
+        asynchronously_execute_a_remote_request(vm, IDBRequestSource::Cursor(self.this()), operation, conversion, None)
+            .map(request_of)
     }
 }
 

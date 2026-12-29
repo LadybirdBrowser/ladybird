@@ -95,16 +95,10 @@ impl CursorSourceHandle {
         range: Ref<IDBKeyRange>,
         operation: impl FnOnce(Source, KeyRange) -> BackendOperation,
         conversion: Conversion,
-    ) -> Ref<IDBRequest> {
+    ) -> WebIdlResult<Ref<IDBRequest>> {
         // 7. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
         let operation = operation(self.source().backend_source(), backend_range(&range));
-        request_of(asynchronously_execute_a_remote_request(
-            vm,
-            self.into(),
-            operation,
-            conversion,
-            None,
-        ))
+        asynchronously_execute_a_remote_request(vm, self.into(), operation, conversion, None).map(request_of)
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-count
@@ -119,7 +113,7 @@ impl CursorSourceHandle {
 
         // 6. Let operation be an algorithm to run count the records in a range with store and range.
         let operation = |source, range| BackendOperation::Count { source, range };
-        Ok(self.request_records(vm, range, operation, count_conversion(vm)))
+        self.request_records(vm, range, operation, count_conversion(vm))
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-get
@@ -132,7 +126,7 @@ impl CursorSourceHandle {
         // 6. Let operation be an algorithm to run retrieve a referenced value from an index with the current Realm record, index, and range.
         let operation = |source, range| BackendOperation::Get { source, range };
         let conversion = value_conversion(vm, cx.realm(), self.source().object_store());
-        Ok(self.request_records(vm, range, operation, conversion))
+        self.request_records(vm, range, operation, conversion)
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-getkey
@@ -148,7 +142,7 @@ impl CursorSourceHandle {
         // 6. Let operation be an algorithm to run retrieve a key from an object store with store and range.
         // 6. Let operation be an algorithm to run retrieve a value from an index with index and range.
         let operation = |source, range| BackendOperation::GetKey { source, range };
-        Ok(self.request_records(vm, range, operation, key_conversion(vm, cx.realm())))
+        self.request_records(vm, range, operation, key_conversion(vm, cx.realm()))
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-opencursor
@@ -185,7 +179,7 @@ impl CursorSourceHandle {
         };
 
         // 8. Let request be the result of running asynchronously execute a request with this and operation.
-        let request = self.request_records(vm, range, operation, cursor_conversion(vm, cx.realm(), cursor));
+        let request = self.request_records(vm, range, operation, cursor_conversion(vm, cx.realm(), cursor))?;
 
         // 9. Set cursor’s request to request.
         cursor.set_request(Some(request));

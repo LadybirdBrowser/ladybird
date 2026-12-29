@@ -598,13 +598,13 @@ impl IDBObjectStore {
                 })?;
 
             // 13. Return the result (an IDBRequest) of running asynchronously execute a request with handle and operation.
-            Ok(asynchronously_execute_a_remote_request(
+            asynchronously_execute_a_remote_request(
                 vm,
                 IDBRequestSource::ObjectStore(handle),
                 operation,
                 key_conversion(vm, cx.realm()),
                 None,
-            ))
+            )
         })
     }
 
@@ -708,13 +708,14 @@ impl IDBObjectStore {
             };
 
             // 8. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
-            Ok(request_of(asynchronously_execute_a_remote_request(
+            asynchronously_execute_a_remote_request(
                 vm,
                 IDBRequestSource::ObjectStore(*this),
                 operation,
                 undefined_conversion(vm),
                 None,
-            )))
+            )
+            .map(request_of)
         })
     }
 
@@ -754,13 +755,14 @@ impl IDBObjectStore {
         };
 
         // 7. Return the result (an IDBRequest) of running asynchronously execute a request with this and operation.
-        Ok(request_of(asynchronously_execute_a_remote_request(
+        asynchronously_execute_a_remote_request(
             vm,
             IDBRequestSource::ObjectStore(*this),
             operation,
             undefined_conversion(vm),
             None,
-        )))
+        )
+        .map(request_of)
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbobjectstore-getkey
