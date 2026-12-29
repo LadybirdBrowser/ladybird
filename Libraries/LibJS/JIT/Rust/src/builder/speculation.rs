@@ -302,6 +302,11 @@ impl<'a> GraphBuilder<'a, '_> {
         };
         let feedback = self.arith_feedback(instruction).unwrap_or(0);
         let (lhs, rhs) = (self.read_value(lhs)?, self.read_input(rhs)?);
+        // NB: Operands that are known to be int32 values need no feedback.
+        if let (Some(lhs), Some(rhs)) = (self.int32_value_of(lhs), self.int32_value_of(rhs)) {
+            let result = self.emit(Op::Int32Compare { comparison }, &[lhs, rhs], Some(Repr::Bool));
+            return self.finish_comparison(result, outcome);
+        }
         let result = match self.build_comparison_paths(comparison, lhs, rhs, feedback, Repr::Bool)? {
             Some(paths) => self.join_hot_paths(paths).expect("comparisons have one value"),
             None => self.call_strictly_equals(comparison, lhs, rhs),

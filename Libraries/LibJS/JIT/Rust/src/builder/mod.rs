@@ -1154,6 +1154,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             if !compile_without_feedback
                 && !self.instruction_has_run(decoded)
                 && !self.is_builtin_counter_update(&decoded.instruction)
+                && !self.continues_int32_switch(block_index, instruction_index)
             {
                 if self.may_speculate(ExitKind::NoFeedback) {
                     let frame_state = self.eager_frame_state();
@@ -1467,6 +1468,35 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         self.snapshot[self.function.executable.feedback.call]
             .get(usize::from(slot))
             .copied()
+    }
+
+    /// Whether the instruction, the first of `block`, only tests an int32 for another constant after the only block before
+    /// it found that it does not equal one, like the tests of a `switch` do. Such a test needs no feedback. Where no
+    /// value got that far yet, exiting there would discard the code once for almost every case that comes up later.
+    fn continues_int32_switch(&self, block: BlockIndex, instruction_index: usize) -> bool {
+        let blocks = &self.function.cfg.blocks;
+        let tested_value = |block: BlockIndex| match self.function.instructions[blocks[block].instructions.end - 1] {
+            DecodedInstruction {
+                instruction: Instruction::JumpStrictlyEqualsRhsInt32 { lhs, false_target, .. },
+                ..
+            } => Some((lhs, false_target)),
+            _ => None,
+        };
+        let [predecessor] = blocks[block].predecessors.as_slice() else {
+            return false;
+        };
+        if blocks[block].instructions != (instruction_index..instruction_index + 1) {
+            return false;
+        }
+        let Some((value, _)) = tested_value(block) else {
+            return false;
+        };
+        tested_value(*predecessor) == Some((value, Label(self.function.pc)))
+            && self
+                .function
+                .layout
+                .tracked_index(value)
+                .is_some_and(|slot| self.int32_value_of(self.frame.slots[slot].node).is_some())
     }
 
     /// Whether this instruction of the function being walked ever ran.
