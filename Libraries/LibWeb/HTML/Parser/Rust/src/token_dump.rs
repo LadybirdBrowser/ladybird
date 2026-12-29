@@ -86,10 +86,18 @@ pub unsafe fn code_units_from_ffi(view: RustFfiHtmlUtf16View) -> CodeUnits {
     CodeUnits::Utf16(unsafe { ak::slice_from_raw_parts(view.utf16, view.length) }.into())
 }
 
+/// The state of the name, if it is one that a tokenizer can start in.
 fn state_for_name(name: &str) -> Option<State> {
-    (0..=u8::MAX)
-        .filter_map(State::from_u8)
-        .find(|state| format!("{state:?}") == name)
+    [
+        State::Data,
+        State::RCDATA,
+        State::RAWTEXT,
+        State::ScriptData,
+        State::PLAINTEXT,
+        State::CDATASection,
+    ]
+    .into_iter()
+    .find(|state| format!("{state:?}") == name)
 }
 
 fn text(code_units: Utf16View<'_>) -> String {
