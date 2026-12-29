@@ -309,6 +309,11 @@ void RequestServerManager::did_lose_process(RequestServerInstance& instance)
     if (instance.m_ui_client)
         Application::the().did_disconnect_request_server_client(instance.m_ui_client->request_server_client_id());
 
+    // The client may not have heard yet that its process went away, and its requests would never end without it. They end
+    // once the process has been replaced, since whoever made them may turn to the replacement at once.
+    if (instance.m_ui_client)
+        Core::deferred_invoke([client = NonnullRefPtr { *instance.m_ui_client }] { client->shutdown(); });
+
     // A navigation's client is not replaced, so its navigation fails rather than repeat its requests.
     auto lost_navigation_clients = move(instance.m_navigation_clients);
     auto lost_a_process_client = any_of(lost_client_ids, [&](int client_id) { return !lost_navigation_clients.contains(client_id); });
