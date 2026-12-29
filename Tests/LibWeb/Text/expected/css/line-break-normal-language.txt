@@ -1,0 +1,10 @@
+strict, en: false false false false
+strict, ja: false false false false
+strict, zh: false false false false
+normal, en: false false false false
+normal, ja: true true true true
+normal, zh: true true true true
+loose, en: false false false false
+loose, ja: true true true true
+loose, zh: true true true true
+changing the language breaks lines again: true

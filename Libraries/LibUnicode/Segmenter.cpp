@@ -785,6 +785,7 @@ enum class UnicodeLayoutLineBreakMode : u8 {
     Loose,
     LooseJapanese,
     LooseChinese,
+    NormalJapaneseOrChinese,
 };
 
 extern "C" {
@@ -800,7 +801,7 @@ size_t unicode_backward_deletion_offset(u16 const*, size_t);
 static Unicode::Segmenter& unicode_layout_segmenter_prototype(Unicode::SegmenterGranularity granularity, UnicodeLayoutLineBreakMode line_break_mode = UnicodeLayoutLineBreakMode::Strict)
 {
     static thread_local Unicode::Segmenter* grapheme_prototype = nullptr;
-    static thread_local Unicode::Segmenter* line_prototypes[5] {};
+    static thread_local Unicode::Segmenter* line_prototypes[6] {};
     static thread_local Unicode::Segmenter* word_prototype = nullptr;
     auto& prototype = granularity == Unicode::SegmenterGranularity::Grapheme ? grapheme_prototype
         : granularity == Unicode::SegmenterGranularity::Word                 ? word_prototype
@@ -812,6 +813,10 @@ static Unicode::Segmenter& unicode_layout_segmenter_prototype(Unicode::Segmenter
         //   Unicode line breaking class CJ.
         // INTEROP: Chrome and Firefox allow breaks before CJ characters for normal as well as loose, despite the
         //          current specification forbidding them for normal. ICU's normal tailoring resolves CJ to ID.
+        // The following breaks are allowed for normal and loose line breaking if the writing system is Chinese or
+        // Japanese, and are otherwise forbidden:
+        // - breaks before certain CJK hyphen-like characters: 〜 U+301C, ゠ U+30A0
+        // NB: ICU's Japanese and Chinese normal tailorings are the same.
         // The following breaks are allowed for loose if the writing system is Chinese or Japanese and are otherwise forbidden:
         // - breaks before certain centered punctuation marks:
         //   U+30FB, U+FF1A, U+FF1B, U+FF65, U+203C, U+2047, U+2048, U+2049, U+FF01, U+FF1F
@@ -825,6 +830,9 @@ static Unicode::Segmenter& unicode_layout_segmenter_prototype(Unicode::Segmenter
             break;
         case UnicodeLayoutLineBreakMode::Normal:
             prototype = Unicode::Segmenter::create("en-u-lb-normal"_utf16, granularity).leak_ptr();
+            break;
+        case UnicodeLayoutLineBreakMode::NormalJapaneseOrChinese:
+            prototype = Unicode::Segmenter::create("ja-u-lb-normal"_utf16, granularity).leak_ptr();
             break;
         case UnicodeLayoutLineBreakMode::Loose:
             prototype = Unicode::Segmenter::create("en-u-lb-loose"_utf16, granularity).leak_ptr();

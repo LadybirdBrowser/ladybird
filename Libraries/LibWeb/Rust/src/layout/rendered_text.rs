@@ -136,7 +136,7 @@ pub(super) fn transform_uses_locale(transform: u8) -> bool {
     )
 }
 
-/// Enrolls the text under `root` whose casing, small capitals or loose line breaking depends on its language, and answers
+/// Enrolls the text under `root` whose casing, small capitals or line breaking depends on its language, and answers
 /// whether there is any text under `root` at all, as the language of every text selects the OpenType language system it
 /// is shaped in. This only enrolls text; source views are requested after DOM language invalidation completes.
 pub(crate) fn enroll_text_after_language_change(arena: &mut LayoutNodeArena, root: NodeSlotId) -> bool {
@@ -148,7 +148,7 @@ pub(crate) fn enroll_text_after_language_change(arena: &mut LayoutNodeArena, roo
         !parent.is_invalid()
             && arena.style_view(parent).is_some_and(|values| {
                 transform_uses_locale(values.inherited_text().text_transform)
-                    || values.line_break() == crate::css::css_enums::line_break::LOOSE
+                    || super::text_chunker::LineBreakLanguage::matters_for(values.line_break())
                     || values
                         .font()
                         .frozen_font_list
