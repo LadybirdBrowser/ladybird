@@ -17,6 +17,7 @@ extra callback: TypeError
 update ID: TypeError
 unknown update key: TypeError
 extra update argument: TypeError
+extra argument before callback: TypeError
 array: TypeError
 omitted callback: undefined
 without host access: Everywhere
