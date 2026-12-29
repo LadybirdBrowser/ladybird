@@ -1,0 +1,42 @@
+<!doctype html>
+<div id="first"></div>
+<div id="second"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const first = document.getElementById("first");
+        const second = document.getElementById("second");
+        function check(step) {
+            const owners = Array.from(document.styleSheets, sheet => sheet.ownerNode.id).join(" ");
+            const elements = Array.from(document.querySelectorAll("style"), style => style.id).join(" ");
+            println(`${step}: ${owners === elements ? "in tree order" : `${owners}, expected ${elements}`}`);
+        }
+        function makeStyle(id) {
+            const style = document.createElement("style");
+            style.id = id;
+            return style;
+        }
+
+        for (let i = 0; i < 9; i++) {
+            const position = [0, first.children.length, first.children.length >> 1][i % 3];
+            first.insertBefore(makeStyle(`s${i}`), first.children[position] ?? null);
+        }
+        check("inserted one by one");
+
+        const pair = document.createElement("div");
+        pair.append(makeStyle("p0"), makeStyle("p1"));
+        first.insertBefore(pair, first.children[3]);
+        check("inserted in a subtree");
+
+        first.moveBefore(pair, first.children[7]);
+        check("moved toward the end");
+        first.moveBefore(pair, first.children[1]);
+        check("moved toward the start");
+        second.moveBefore(pair, null);
+        check("moved behind all others");
+
+        first.children[4].remove();
+        first.prepend(makeStyle("front"));
+        check("removed and inserted");
+    });
+</script>

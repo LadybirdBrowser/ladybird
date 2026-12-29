@@ -1,0 +1,6 @@
+inserted one by one: in tree order
+inserted in a subtree: in tree order
+moved toward the end: in tree order
+moved toward the start: in tree order
+moved behind all others: in tree order
+removed and inserted: in tree order

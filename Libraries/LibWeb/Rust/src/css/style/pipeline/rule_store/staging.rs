@@ -561,13 +561,20 @@ impl StyleEngine {
 
         changes.sheets = moved(staging.sheet_conditions.pairs()).collect();
         for (scope, before, after) in staging.sheets_in_scope.pairs() {
-            // OPTIMIZATION: A sheet usually arrives after all others, which leaves the start of the list as it was.
+            // OPTIMIZATION: A sheet that arrives or leaves keeps the list as it was on both sides of it.
             let same = before
                 .iter()
                 .zip(after)
                 .take_while(|(before, after)| before == after)
                 .count();
             let (before, after) = (&before[same..], &after[same..]);
+            let same = before
+                .iter()
+                .rev()
+                .zip(after.iter().rev())
+                .take_while(|(before, after)| before == after)
+                .count();
+            let (before, after) = (&before[..before.len() - same], &after[..after.len() - same]);
             let kept_before = before.iter().filter(|sheet| after.contains(sheet));
             let kept_after = after.iter().filter(|sheet| before.contains(sheet));
             if kept_before.ne(kept_after) {

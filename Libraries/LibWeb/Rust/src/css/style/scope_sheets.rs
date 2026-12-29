@@ -568,21 +568,25 @@ pub(super) fn publish_cascade_layer_order(scope: NodeRef, mut pending_attachment
     });
 }
 
+fn is_owned_before(sheet: &ScopeSheet, owner_node: NodeRef) -> bool {
+    let existing = sheet
+        .engine
+        .owner_node()
+        .expect("a sheet of a style sheet list has an owner node");
+    compare_document_position(existing, owner_node) & DOCUMENT_POSITION_FOLLOWING != 0
+}
+
 fn insert_sheet_in_tree_order(sheets: &mut Vec<ScopeSheet>, sheet: ScopeSheet) {
     let owner_node = sheet
         .engine
         .owner_node()
         .expect("a sheet of a style sheet list has an owner node");
-    let index = (0..sheets.len())
-        .rev()
-        .find(|&index| {
-            let existing = sheets[index]
-                .engine
-                .owner_node()
-                .expect("a sheet of a style sheet list has an owner node");
-            compare_document_position(existing, owner_node) & DOCUMENT_POSITION_FOLLOWING != 0
-        })
-        .map_or(0, |index| index + 1);
+    // OPTIMIZATION: A sheet usually arrives after all others. Each comparison can walk all siblings of the owner nodes.
+    let index = if sheets.last().is_none_or(|last| is_owned_before(last, owner_node)) {
+        sheets.len()
+    } else {
+        sheets.partition_point(|existing| is_owned_before(existing, owner_node))
+    };
     sheets.insert(index, sheet);
 }
 
@@ -746,7 +750,15 @@ pub(crate) fn move_sheet(sheet: &NativeStyleSheet) {
         return;
     }
     let entry = take_sheet(source, sheet);
-    insert_sheet_in_tree_order(&mut data_of(source).sheets.borrow_mut(), entry);
+    let owner_node = sheet.engine.owner_node().expect("a sheet of a list has an owner node");
+    {
+        let mut sheets = data_of(source).sheets.borrow_mut();
+        // Sheets whose owner nodes moved along can still have their old places, so the list may be out of tree order.
+        let previous = sheets
+            .iter()
+            .rposition(|existing| is_owned_before(existing, owner_node));
+        sheets.insert(previous.map_or(0, |index| index + 1), entry);
+    }
     synchronize_css_connected_font_order(source, sheet);
     let following = following_sheet(source, sheet);
     sheet_input::record_stylesheet_attached(sheet, source, following.as_deref());
