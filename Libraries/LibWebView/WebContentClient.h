@@ -438,7 +438,7 @@ private:
 
     ErrorOr<void> connect_audio_server_client(IPC::ChannelEnd<AudioServerEndpoint> client);
     ErrorOr<void> ensure_audio_server_controller();
-    ErrorOr<void> initialize_audio_server_controller();
+    void initialize_audio_server_controller();
     ErrorOr<void> tell_audio_server_of_capture_permission();
     ErrorOr<void> tell_audio_server_of_playback_authorization(Audio::PlaybackGroupId);
     void did_change_audio_playback_audibility(Audio::PlaybackGroupId, Audio::Audibility);
