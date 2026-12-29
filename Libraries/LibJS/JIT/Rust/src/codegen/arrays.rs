@@ -103,29 +103,23 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// `Array.prototype.push` appends to without any observable step.
     pub(in crate::codegen) fn emit_check_appendable_array(&mut self, node: NodeId) {
         let exit = self.exit_site(node);
-        let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let array = self.input(node, 1);
 
         self.branch_unless_input_has_tag(node, 0, value::OBJECT_TAG, exit);
         self.branch_unless_plain_array(array, layout.array_flag_length_not_writable, exit);
         // Packed indexed storage, or none yet.
-        let known_kind = self.masm.new_label();
-        self.masm
-            .load8(scratch, &Address::new(array, layout.object_indexed_storage_kind as i32));
-        self.masm.branch32_imm(
-            Condition::Equal,
-            scratch,
-            i32::from(layout.indexed_storage_kind_packed),
-            known_kind,
-        );
-        self.masm.branch32_imm(
-            Condition::NotEqual,
-            scratch,
-            i32::from(layout.indexed_storage_kind_none),
-            exit,
-        );
-        self.masm.bind(known_kind);
+        let storage = Address::new(array, layout.object_indexed_storage_kind as i32);
+        let (none, packed) = (layout.indexed_storage_kind_none, layout.indexed_storage_kind_packed);
+        if (none, packed) == (0, 1) {
+            self.masm.branch8_memory_imm(Condition::Above, &storage, packed, exit);
+        } else {
+            let known_kind = self.masm.new_label();
+            self.masm
+                .branch8_memory_imm(Condition::Equal, &storage, packed, known_kind);
+            self.masm.branch8_memory_imm(Condition::NotEqual, &storage, none, exit);
+            self.masm.bind(known_kind);
+        }
     }
 
     /// Branches to `fail` unless the object at `array` is an array that

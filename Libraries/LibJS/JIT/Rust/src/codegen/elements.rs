@@ -70,7 +70,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Continues where the elements of the object at `object` are of `kind`,
     /// and branches to `fail` otherwise.
     pub(super) fn branch_unless_elements_kind(&mut self, object: Gpr, kind: ElementsKind, fail: Label) {
-        let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         if let ElementsKind::TypedArray(element) = kind {
             self.branch_unless_typed_array(object, fail);
@@ -88,34 +87,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             layout.object_flag_is_typed_array | layout.object_flag_may_interfere,
             fail,
         );
-        self.masm.load8(
-            scratch,
-            &Address::new(object, layout.object_indexed_storage_kind as i32),
-        );
+        let storage = Address::new(object, layout.object_indexed_storage_kind as i32);
         let ok = self.masm.new_label();
-        self.masm.branch32_imm(
-            Condition::Equal,
-            scratch,
-            i32::from(layout.indexed_storage_kind_packed),
-            ok,
-        );
+        self.masm
+            .branch8_memory_imm(Condition::Equal, &storage, layout.indexed_storage_kind_packed, ok);
         if kind == ElementsKind::Holey {
-            self.masm.branch32_imm(
-                Condition::Equal,
-                scratch,
-                i32::from(layout.indexed_storage_kind_holey),
-                ok,
-            );
+            self.masm
+                .branch8_memory_imm(Condition::Equal, &storage, layout.indexed_storage_kind_holey, ok);
         }
 
         // A hoisted check can run before the loop tests its length. Treat an empty array as packed
         // with zero capacity. A plain object can use the elements pointer for a named property.
-        self.masm.branch32_imm(
-            Condition::NotEqual,
-            scratch,
-            i32::from(layout.indexed_storage_kind_none),
-            fail,
-        );
+        self.masm
+            .branch8_memory_imm(Condition::NotEqual, &storage, layout.indexed_storage_kind_none, fail);
         self.branch_on_object_flags(Condition::Zero, object, layout.object_flag_has_magical_length, fail);
         self.masm.bind(ok);
     }
