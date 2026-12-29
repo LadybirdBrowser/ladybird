@@ -792,39 +792,32 @@ pub fn format_numeric_hours(
 
     // 4. Let nfOpts be OrdinaryObjectCreate(null).
     let number_format_options = Object::create(vm, realm, None);
+    let create_data_property = |property: &PropertyKey, value: Value| {
+        number_format_options
+            .create_data_property_or_throw(vm, property, value)
+            .must();
+    };
 
     // 5. Let numberingSystem be durationFormat.[[NumberingSystem]].
     let numbering_system = duration_format.numbering_system();
 
     // 6. Perform ! CreateDataPropertyOrThrow(nfOpts, "numberingSystem", numberingSystem).
-    number_format_options
-        .create_data_property_or_throw(
-            vm,
-            &names.numberingSystem,
-            Value::from_utf16_string(vm, numbering_system),
-        )
-        .must();
+    create_data_property(&names.numberingSystem, Value::from_utf16_string(vm, numbering_system));
 
     // 7. If hoursStyle is "2-digit", then
     if hours_style == ValueStyle::TwoDigit {
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "minimumIntegerDigits", 2𝔽).
-        number_format_options
-            .create_data_property_or_throw(vm, &names.minimumIntegerDigits, Value::from_i32(2))
-            .must();
+        create_data_property(&names.minimumIntegerDigits, Value::from_i32(2));
     }
 
     // 8. If signDisplayed is false, then
     if !sign_displayed {
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "signDisplay", "never").
-        number_format_options
-            .create_data_property_or_throw(vm, &names.signDisplay, Value::from_utf8(vm, "never"))
-            .must();
+        create_data_property(&names.signDisplay, Value::from_utf8(vm, "never"));
     }
 
     // 9. Perform ! CreateDataPropertyOrThrow(nfOpts, "useGrouping", false).
-    number_format_options
-        .create_data_property_or_throw(vm, &names.useGrouping, Value::from_bool(false))
-        .must();
+    create_data_property(&names.useGrouping, Value::from_bool(false));
 
     // 10. Let nf be ! Construct(%Intl.NumberFormat%, « durationFormat.[[Locale]], nfOpts »).
     let number_format = construct_number_format(vm, &duration_format, number_format_options)?;
@@ -883,39 +876,32 @@ pub fn format_numeric_minutes(
 
     // 5. Let nfOpts be OrdinaryObjectCreate(null).
     let number_format_options = Object::create(vm, realm, None);
+    let create_data_property = |property: &PropertyKey, value: Value| {
+        number_format_options
+            .create_data_property_or_throw(vm, property, value)
+            .must();
+    };
 
     // 6. Let numberingSystem be durationFormat.[[NumberingSystem]].
     let numbering_system = duration_format.numbering_system();
 
     // 7. Perform ! CreateDataPropertyOrThrow(nfOpts, "numberingSystem", numberingSystem).
-    number_format_options
-        .create_data_property_or_throw(
-            vm,
-            &names.numberingSystem,
-            Value::from_utf16_string(vm, numbering_system),
-        )
-        .must();
+    create_data_property(&names.numberingSystem, Value::from_utf16_string(vm, numbering_system));
 
     // 8. If minutesStyle is "2-digit", then
     if minutes_style == ValueStyle::TwoDigit {
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "minimumIntegerDigits", 2𝔽).
-        number_format_options
-            .create_data_property_or_throw(vm, &names.minimumIntegerDigits, Value::from_i32(2))
-            .must();
+        create_data_property(&names.minimumIntegerDigits, Value::from_i32(2));
     }
 
     // 9. If signDisplayed is false, then
     if !sign_displayed {
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "signDisplay", "never").
-        number_format_options
-            .create_data_property_or_throw(vm, &names.signDisplay, Value::from_utf8(vm, "never"))
-            .must();
+        create_data_property(&names.signDisplay, Value::from_utf8(vm, "never"));
     }
 
     // 10. Perform ! CreateDataPropertyOrThrow(nfOpts, "useGrouping", false).
-    number_format_options
-        .create_data_property_or_throw(vm, &names.useGrouping, Value::from_bool(false))
-        .must();
+    create_data_property(&names.useGrouping, Value::from_bool(false));
 
     // 11. Let nf be ! Construct(%Intl.NumberFormat%, « durationFormat.[[Locale]], nfOpts »).
     let number_format = construct_number_format(vm, &duration_format, number_format_options)?;
@@ -974,80 +960,55 @@ pub fn format_numeric_seconds(
 
     // 5. Let nfOpts be OrdinaryObjectCreate(null).
     let number_format_options = Object::create(vm, realm, None);
+    let create_data_property = |property: &PropertyKey, value: Value| {
+        number_format_options
+            .create_data_property_or_throw(vm, property, value)
+            .must();
+    };
 
     // 6. Let numberingSystem be durationFormat.[[NumberingSystem]].
     let numbering_system = duration_format.numbering_system();
 
     // 7. Perform ! CreateDataPropertyOrThrow(nfOpts, "numberingSystem", numberingSystem).
-    number_format_options
-        .create_data_property_or_throw(
-            vm,
-            &names.numberingSystem,
-            Value::from_utf16_string(vm, numbering_system),
-        )
-        .must();
+    create_data_property(&names.numberingSystem, Value::from_utf16_string(vm, numbering_system));
 
     // 8. If secondsStyle is "2-digit", then
     if seconds_style == ValueStyle::TwoDigit {
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "minimumIntegerDigits", 2𝔽).
-        number_format_options
-            .create_data_property_or_throw(vm, &names.minimumIntegerDigits, Value::from_i32(2))
-            .must();
+        create_data_property(&names.minimumIntegerDigits, Value::from_i32(2));
     }
 
     // 9. If signDisplayed is false, then
     if !sign_displayed {
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "signDisplay", "never").
-        number_format_options
-            .create_data_property_or_throw(vm, &names.signDisplay, Value::from_utf8(vm, "never"))
-            .must();
+        create_data_property(&names.signDisplay, Value::from_utf8(vm, "never"));
     }
 
     // 10. Perform ! CreateDataPropertyOrThrow(nfOpts, "useGrouping", false).
-    number_format_options
-        .create_data_property_or_throw(vm, &names.useGrouping, Value::from_bool(false))
-        .must();
+    create_data_property(&names.useGrouping, Value::from_bool(false));
 
     // 11. Let fractionDigits be durationFormat.[[FractionalDigits]].
     // 12. If fractionDigits is undefined, then
     if !duration_format.has_fractional_digits() {
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "maximumFractionDigits", 9𝔽).
-        number_format_options
-            .create_data_property_or_throw(vm, &names.maximumFractionDigits, Value::from_i32(9))
-            .must();
+        create_data_property(&names.maximumFractionDigits, Value::from_i32(9));
 
         // b. Perform ! CreateDataPropertyOrThrow(nfOpts, "minimumFractionDigits", +0𝔽).
-        number_format_options
-            .create_data_property_or_throw(vm, &names.minimumFractionDigits, Value::from_i32(0))
-            .must();
+        create_data_property(&names.minimumFractionDigits, Value::from_i32(0));
     }
     // 13. Else,
     else {
-        let fraction_digits = duration_format.fractional_digits();
+        let fraction_digits = Value::from_i32(i32::from(duration_format.fractional_digits()));
 
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "maximumFractionDigits", fractionDigits).
-        number_format_options
-            .create_data_property_or_throw(
-                vm,
-                &names.maximumFractionDigits,
-                Value::from_i32(i32::from(fraction_digits)),
-            )
-            .must();
+        create_data_property(&names.maximumFractionDigits, fraction_digits);
 
         // b. Perform ! CreateDataPropertyOrThrow(nfOpts, "minimumFractionDigits", fractionDigits).
-        number_format_options
-            .create_data_property_or_throw(
-                vm,
-                &names.minimumFractionDigits,
-                Value::from_i32(i32::from(fraction_digits)),
-            )
-            .must();
+        create_data_property(&names.minimumFractionDigits, fraction_digits);
     }
 
     // 14. Perform ! CreateDataPropertyOrThrow(nfOpts, "roundingMode", "trunc").
-    number_format_options
-        .create_data_property_or_throw(vm, &names.roundingMode, Value::from_utf8(vm, "trunc"))
-        .must();
+    create_data_property(&names.roundingMode, Value::from_utf8(vm, "trunc"));
 
     // 15. Let nf be ! Construct(%Intl.NumberFormat%, « durationFormat.[[Locale]], nfOpts »).
     let number_format = construct_number_format(vm, &duration_format, number_format_options)?;
@@ -1391,6 +1352,11 @@ pub fn partition_duration_format_pattern(
         else {
             // i. Let nfOpts be OrdinaryObjectCreate(null).
             let number_format_options = Object::create(vm, realm, None);
+            let create_data_property = |property: &PropertyKey, value: Value| {
+                number_format_options
+                    .create_data_property_or_throw(vm, property, value)
+                    .must();
+            };
 
             // ii. If NextUnitFractional(durationFormat, unit) is true, then
             if next_unit_fractional(&duration_format, unit) {
@@ -1401,42 +1367,24 @@ pub fn partition_duration_format_pattern(
                 // 3. If fractionDigits is undefined, then
                 if !duration_format.has_fractional_digits() {
                     // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "maximumFractionDigits", 9𝔽).
-                    number_format_options
-                        .create_data_property_or_throw(vm, &names.maximumFractionDigits, Value::from_i32(9))
-                        .must();
+                    create_data_property(&names.maximumFractionDigits, Value::from_i32(9));
 
                     // b. Perform ! CreateDataPropertyOrThrow(nfOpts, "minimumFractionDigits", +0𝔽).
-                    number_format_options
-                        .create_data_property_or_throw(vm, &names.minimumFractionDigits, Value::from_i32(0))
-                        .must();
+                    create_data_property(&names.minimumFractionDigits, Value::from_i32(0));
                 }
                 // 4. Else,
                 else {
-                    let fraction_digits = duration_format.fractional_digits();
+                    let fraction_digits = Value::from_i32(i32::from(duration_format.fractional_digits()));
 
                     // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "maximumFractionDigits", fractionDigits).
-                    number_format_options
-                        .create_data_property_or_throw(
-                            vm,
-                            &names.maximumFractionDigits,
-                            Value::from_i32(i32::from(fraction_digits)),
-                        )
-                        .must();
+                    create_data_property(&names.maximumFractionDigits, fraction_digits);
 
                     // b. Perform ! CreateDataPropertyOrThrow(nfOpts, "minimumFractionDigits", fractionDigits).
-                    number_format_options
-                        .create_data_property_or_throw(
-                            vm,
-                            &names.minimumFractionDigits,
-                            Value::from_i32(i32::from(fraction_digits)),
-                        )
-                        .must();
+                    create_data_property(&names.minimumFractionDigits, fraction_digits);
                 }
 
                 // 5. Perform ! CreateDataPropertyOrThrow(nfOpts, "roundingMode", "trunc").
-                number_format_options
-                    .create_data_property_or_throw(vm, &names.roundingMode, Value::from_utf8(vm, "trunc"))
-                    .must();
+                create_data_property(&names.roundingMode, Value::from_utf8(vm, "trunc"));
 
                 // 6. Set numericUnitFound to true.
                 numeric_unit_found = true;
@@ -1447,13 +1395,10 @@ pub fn partition_duration_format_pattern(
                 let mut value_mv = MathematicalValue::from_string(value.to_utf16_string(9));
 
                 // 1. Perform ! CreateDataPropertyOrThrow(nfOpts, "numberingSystem", durationFormat.[[NumberingSystem]]).
-                number_format_options
-                    .create_data_property_or_throw(
-                        vm,
-                        &names.numberingSystem,
-                        Value::from_utf16_string(vm, duration_format.numbering_system()),
-                    )
-                    .must();
+                create_data_property(
+                    &names.numberingSystem,
+                    Value::from_utf16_string(vm, duration_format.numbering_system()),
+                );
 
                 // 2. If signDisplayed is true, then
                 if sign_displayed {
@@ -1468,27 +1413,19 @@ pub fn partition_duration_format_pattern(
                 // 3. Else,
                 else {
                     // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "signDisplay", "never").
-                    number_format_options
-                        .create_data_property_or_throw(vm, &names.signDisplay, Value::from_utf8(vm, "never"))
-                        .must();
+                    create_data_property(&names.signDisplay, Value::from_utf8(vm, "never"));
                 }
 
                 // 3. Perform ! CreateDataPropertyOrThrow(nfOpts, "style", "unit").
-                number_format_options
-                    .create_data_property_or_throw(vm, &names.style, Value::from_utf8(vm, "unit"))
-                    .must();
+                create_data_property(&names.style, Value::from_utf8(vm, "unit"));
 
                 // 4. Perform ! CreateDataPropertyOrThrow(nfOpts, "unit", numberFormatUnit).
                 let unit_string = number_format_unit.to_utf16_string();
-                number_format_options
-                    .create_data_property_or_throw(vm, &names.unit, Value::from_utf16_string(vm, unit_string.clone()))
-                    .must();
+                create_data_property(&names.unit, Value::from_utf16_string(vm, unit_string.clone()));
 
                 // 5. Perform ! CreateDataPropertyOrThrow(nfOpts, "unitDisplay", style).
                 let locale_style = unicode::style_to_string(unicode_style_of(style));
-                number_format_options
-                    .create_data_property_or_throw(vm, &names.unitDisplay, Value::from_utf8(vm, locale_style))
-                    .must();
+                create_data_property(&names.unitDisplay, Value::from_utf8(vm, locale_style));
 
                 // 6. Let nf be ! Construct(%Intl.NumberFormat%, « durationFormat.[[Locale]], nfOpts »).
                 let number_format = construct_number_format(vm, &duration_format, number_format_options)?;

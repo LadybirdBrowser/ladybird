@@ -13,6 +13,7 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::intl::display_names::{DisplayNames, Fallback, Type, canonical_code_for_display_names};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl as unicode;
@@ -57,6 +58,9 @@ impl DisplayNamesPrototype {
 
         // 3. Let options be OrdinaryObjectCreate(%Object.prototype%).
         let options = Object::create(vm, realm, Some(realm.object_prototype()));
+        let create_data_property = |property: &PropertyKey, value: Value| {
+            options.create_data_property_or_throw(vm, property, value).must();
+        };
 
         // 4. For each row of Table 18, except the header row, in table order, do
         //     a. Let p be the Property value of the current row.
@@ -64,27 +68,13 @@ impl DisplayNamesPrototype {
         //     c. If v is not undefined, then
         //         i. Perform ! CreateDataPropertyOrThrow(options, p, v).
         let string = |string: &str| Value::from_utf8(vm, string);
-        options
-            .create_data_property_or_throw(vm, &names.locale, Value::from_utf16_string(vm, display_names.locale()))
-            .must();
-        options
-            .create_data_property_or_throw(vm, &names.style, string(display_names.style_string()))
-            .must();
-        options
-            .create_data_property_or_throw(vm, &names.type_, string(display_names.type_string()))
-            .must();
-        options
-            .create_data_property_or_throw(vm, &names.fallback, string(display_names.fallback_string()))
-            .must();
+        create_data_property(&names.locale, Value::from_utf16_string(vm, display_names.locale()));
+        create_data_property(&names.style, string(display_names.style_string()));
+        create_data_property(&names.type_, string(display_names.type_string()));
+        create_data_property(&names.fallback, string(display_names.fallback_string()));
 
         if display_names.has_language_display() {
-            options
-                .create_data_property_or_throw(
-                    vm,
-                    &names.languageDisplay,
-                    string(display_names.language_display_string()),
-                )
-                .must();
+            create_data_property(&names.languageDisplay, string(display_names.language_display_string()));
         }
 
         // 5. Return options.
