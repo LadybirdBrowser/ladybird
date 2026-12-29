@@ -18,7 +18,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
-    OptionDefault, OptionType, RoundingMode, big_modulo, get_option, get_rounding_increment_option,
+    OptionDefault, OptionType, RoundingMode, big_modulo, get_option, get_options_object, get_rounding_increment_option,
     get_rounding_mode_option, modulo,
 };
 use crate::runtime::big_fraction::BigFraction;
@@ -413,6 +413,19 @@ fn string_option(
 
 fn string_value_is(value: Value, string: &str) -> bool {
     value.as_string().utf16_string_view() == string
+}
+
+/// The options object for an argument that is either one, or a string that becomes the value of `key` in a new one, as
+/// the steps of round(), total() and getTimeZoneTransition() have it.
+pub fn get_options_or_string_option(vm: &Vm, value: Value, key: &PropertyKey) -> ThrowCompletionOr<Gc<Object>> {
+    if !value.is_string() {
+        return get_options_object(vm, value);
+    }
+
+    let realm = vm.current_realm().expect("a builtin runs in a realm");
+    let options = Object::create(vm, realm, None);
+    options.create_data_property_or_throw(vm, key, value).must();
+    Ok(options)
 }
 
 // 13.6 GetTemporalOverflowOption ( options ), https://tc39.es/proposal-temporal/#sec-temporal-gettemporaloverflowoption
