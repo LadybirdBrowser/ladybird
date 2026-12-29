@@ -22,7 +22,7 @@ use crate::runtime::realm::Realm;
 use crate::runtime::weak_map::WeakMap;
 use crate::utf16::utf16_formatted;
 
-define_constructor!(WeakMapConstructor, WeakMap);
+define_constructor!(WeakMapConstructor, WeakMap, requires_new: "WeakMap");
 
 impl WeakMapConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -30,12 +30,6 @@ impl WeakMapConstructor {
         object.define_constructor_prototype(vm, realm.intrinsics().weak_map_prototype(vm));
 
         object.define_function_length(vm, 0);
-    }
-
-    // 24.3.1.1 WeakMap ( [ iterable ] ), https://tc39.es/ecma262/#sec-weakmap-iterable
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(ErrorKind::TypeError, ErrorType::ConstructorWithoutNew, &[&"WeakMap"])
     }
 
     /// Steps 2 and 3 of `new WeakMap(iterable)` with NewTarget, in the realm of the constructor.
@@ -57,6 +51,9 @@ impl WeakMapConstructor {
 
     // 24.3.1.1 WeakMap ( [ iterable ] ), https://tc39.es/ecma262/#sec-weakmap-iterable
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let realm = vm.current_realm().expect("a constructor runs in a realm");
         let iterable = vm.argument(0);
 

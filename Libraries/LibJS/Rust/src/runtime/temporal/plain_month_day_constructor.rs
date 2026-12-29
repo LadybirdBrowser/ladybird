@@ -25,7 +25,7 @@ use crate::runtime::temporal::plain_month_day::{create_temporal_month_day, to_te
 use crate::utf16::Utf16View;
 
 // 10.1 The Temporal.PlainMonthDay Constructor, https://tc39.es/proposal-temporal/#sec-temporal-plainmonthday-constructor
-define_constructor!(PlainMonthDayConstructor, PlainMonthDay);
+define_constructor!(PlainMonthDayConstructor, PlainMonthDay, requires_new: "Temporal.PlainMonthDay");
 
 impl PlainMonthDayConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -44,17 +44,10 @@ impl PlainMonthDayConstructor {
     }
 
     // 10.1.1 Temporal.PlainMonthDay ( isoMonth, isoDay [ , calendar [ , referenceISOYear ] ] ), https://tc39.es/proposal-temporal/#sec-temporal.plainmonthday
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::ConstructorWithoutNew,
-            &[&"Temporal.PlainMonthDay"],
-        )
-    }
-
-    // 10.1.1 Temporal.PlainMonthDay ( isoMonth, isoDay [ , calendar [ , referenceISOYear ] ] ), https://tc39.es/proposal-temporal/#sec-temporal.plainmonthday
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let iso_month = vm.argument(0);
         let iso_day = vm.argument(1);
         let mut calendar_value = vm.argument(2);

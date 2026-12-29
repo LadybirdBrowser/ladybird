@@ -7,7 +7,6 @@
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
-use crate::layout::value::Value;
 use crate::runtime::abstract_operations::ordinary_create_from_constructor_of;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
@@ -18,7 +17,7 @@ use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 
-define_constructor!(FinalizationRegistryConstructor, FinalizationRegistry);
+define_constructor!(FinalizationRegistryConstructor, FinalizationRegistry, requires_new: "FinalizationRegistry");
 
 impl FinalizationRegistryConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -29,17 +28,10 @@ impl FinalizationRegistryConstructor {
     }
 
     // 26.2.1.1 FinalizationRegistry ( cleanupCallback ), https://tc39.es/ecma262/#sec-finalization-registry-cleanup-callback
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::ConstructorWithoutNew,
-            &[&"FinalizationRegistry"],
-        )
-    }
-
-    // 26.2.1.1 FinalizationRegistry ( cleanupCallback ), https://tc39.es/ecma262/#sec-finalization-registry-cleanup-callback
     fn construct(function: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let realm = vm.current_realm().expect("a constructor runs in a realm");
 
         // 2. If IsCallable(cleanupCallback) is false, throw a TypeError exception.

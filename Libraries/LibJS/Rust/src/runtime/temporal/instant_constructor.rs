@@ -25,7 +25,7 @@ use crate::runtime::temporal::instant::{
 };
 
 // 8.1 The Temporal.Instant Constructor, https://tc39.es/proposal-temporal/#sec-temporal-instant-constructor
-define_constructor!(InstantConstructor, Instant);
+define_constructor!(InstantConstructor, Instant, requires_new: "Temporal.Instant");
 
 impl InstantConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -55,17 +55,10 @@ impl InstantConstructor {
     }
 
     // 8.1.1 Temporal.Instant ( epochNanoseconds ), https://tc39.es/proposal-temporal/#sec-temporal.instant
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::ConstructorWithoutNew,
-            &[&"Temporal.Instant"],
-        )
-    }
-
-    // 8.1.1 Temporal.Instant ( epochNanoseconds ), https://tc39.es/proposal-temporal/#sec-temporal.instant
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         // 2. Let epochNanoseconds be ? ToBigInt(epochNanoseconds).
         let epoch_nanoseconds = vm.argument(0).to_bigint(vm)?;
 

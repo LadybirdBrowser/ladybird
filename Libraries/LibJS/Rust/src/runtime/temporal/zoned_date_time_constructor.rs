@@ -30,7 +30,7 @@ use crate::runtime::temporal::zoned_date_time::{create_temporal_zoned_date_time,
 use crate::utf16::Utf16View;
 
 // 6.1 The Temporal.ZonedDateTime Constructor, https://tc39.es/proposal-temporal/#sec-temporal-zoneddatetime-constructor
-define_constructor!(ZonedDateTimeConstructor, ZonedDateTime);
+define_constructor!(ZonedDateTimeConstructor, ZonedDateTime, requires_new: "Temporal.ZonedDateTime");
 
 impl ZonedDateTimeConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -50,17 +50,10 @@ impl ZonedDateTimeConstructor {
     }
 
     // 6.1.1 Temporal.ZonedDateTime ( epochNanoseconds, timeZone [ , calendar ] ), https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::ConstructorWithoutNew,
-            &[&"Temporal.ZonedDateTime"],
-        )
-    }
-
-    // 6.1.1 Temporal.ZonedDateTime ( epochNanoseconds, timeZone [ , calendar ] ), https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let epoch_nanoseconds_value = vm.argument(0);
         let time_zone_value = vm.argument(1);
         let mut calendar_value = vm.argument(2);

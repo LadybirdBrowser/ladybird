@@ -33,7 +33,7 @@ use crate::runtime::value::same_value;
 use crate::runtime::value_traits::value_traits_hash;
 use crate::utf16::utf16_formatted;
 
-define_constructor!(MapConstructor, Map);
+define_constructor!(MapConstructor, Map, requires_new: "Map");
 
 /// The groups of GroupBy with the zero key coercion.
 pub struct ValueKeyedGroups<'vm> {
@@ -121,12 +121,10 @@ impl MapConstructor {
     }
 
     // 24.1.1.1 Map ( [ iterable ] ), https://tc39.es/ecma262/#sec-map-iterable
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        vm.throw_completion(ErrorKind::TypeError, ErrorType::ConstructorWithoutNew, &[&"Map"])
-    }
-
-    // 24.1.1.1 Map ( [ iterable ] ), https://tc39.es/ecma262/#sec-map-iterable
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let realm = vm.current_realm().expect("a constructor runs in a realm");
 
         let map = Self::create_map(vm, realm, new_target)?;

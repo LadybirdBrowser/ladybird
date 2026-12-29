@@ -38,7 +38,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::ordinary_has_instance;
 
-define_constructor!(IteratorConstructor, Iterator);
+define_constructor!(IteratorConstructor, Iterator, requires_new: "Iterator");
 
 fn current_realm(vm: &Vm) -> Gc<Realm> {
     vm.current_realm()
@@ -63,12 +63,6 @@ impl IteratorConstructor {
         define(&names.zipKeyed, raw_native!(IteratorConstructor::zip_keyed), 1);
 
         object.define_function_length(vm, 0);
-    }
-
-    // 27.1.3.1.1 Iterator ( ), https://tc39.es/ecma262/#sec-iterator
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined or the active function object, throw a TypeError exception.
-        vm.throw_completion(ErrorKind::TypeError, ErrorType::ConstructorWithoutNew, &[&"Iterator"])
     }
 
     // 27.1.3.1.1 Iterator ( ), https://tc39.es/ecma262/#sec-iterator
