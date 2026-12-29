@@ -51,6 +51,8 @@ public:
     void set_current_test_result(TestResult result) { m_current_test_result = result; }
 
     void set_suite_setup(ByteString const& source, Function<void()> setup) { m_setups.set(source, move(setup)); }
+    void set_cleanup_after_each_test(Function<void()> cleanup) { m_cleanup_after_each_test = move(cleanup); }
+
     // The RandomnessSource is where generators record / replay random data
     // from. Initially a live "truly random" RandomnessSource is used, and when
     // a failure is found, a set of hardcoded RandomnessSources is used during
@@ -75,6 +77,7 @@ private:
     ByteString m_suite_name;
     u64 m_randomized_runs = 100;
     HashMap<ByteString, Function<void()>> m_setups;
+    Function<void()> m_cleanup_after_each_test;
     TestResult m_current_test_result = TestResult::NotRun;
     Randomized::RandomnessSource m_randomness_source = Randomized::RandomnessSource::live();
     bool m_reporting_enabled = true;

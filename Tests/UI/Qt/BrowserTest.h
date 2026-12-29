@@ -9,15 +9,30 @@
 #include <LibMain/Main.h>
 #include <LibTest/TestSuite.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/HubWindow.h>
 
 #include <QCoreApplication>
+#include <QPointer>
 #include <QTemporaryDir>
+#include <QWidget>
 
 namespace Test {
 
 #ifdef AK_OS_MACOS
 void check_vertical_text_cursor(QCursor const&);
 #endif
+
+// Tests that follow would otherwise run beside the windows that a test leaves open, and beside their page processes.
+inline void close_windows_left_open()
+{
+    QList<QPointer<QWidget>> windows;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        if (is<Ladybird::HubWindow>(*widget))
+            windows.append(widget);
+    }
+    for (auto const& window : windows)
+        delete window.data();
+}
 
 inline ErrorOr<int> run_browser_tests(Main::Arguments arguments, Span<StringView> argument_strings)
 {
@@ -35,6 +50,7 @@ inline ErrorOr<int> run_browser_tests(Main::Arguments arguments, Span<StringView
     auto application = TRY(Ladybird::Application::create(browser_arguments));
 #endif
 
+    TestSuite::the().set_cleanup_after_each_test(close_windows_left_open);
     auto result = TestSuite::the().main(arguments.argv[0], arguments.strings);
     TestSuite::release();
     return result != 0;
