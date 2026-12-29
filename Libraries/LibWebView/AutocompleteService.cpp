@@ -96,6 +96,72 @@ void AutocompleteService::record_engagement(OmniboxEngagement engagement)
     m_worker_condition.signal();
 }
 
+HistoryStore::Removal AutocompleteService::remove_history_entry(HistoryStore& history, URL::URL const& url, RemoveHistoryEntryEngagements remove_engagements)
+{
+    if (remove_engagements == RemoveHistoryEntryEngagements::No)
+        return history.remove_entry_for_url(url, remove_engagements);
+
+    MutexLocker write_locker(m_engagement_write_mutex);
+    auto result = history.remove_entry_for_url(url);
+    if (result == HistoryStore::Removal::Failed)
+        return result;
+    if (m_transient_engagements)
+        m_transient_engagements->remove_entry_for_url(url);
+    MutexLocker locker(m_worker_mutex);
+    m_pending_engagements.remove_all_matching([&](auto const& engagement) {
+        return HistoryStore::engagement_matches_url(engagement, url);
+    });
+    return result;
+}
+
+Vector<String> AutocompleteService::forget_history_site(HistoryStore& history, URL::URL const& url)
+{
+    MutexLocker write_locker(m_engagement_write_mutex);
+    auto removed = history.remove_entries_for_same_site(url);
+    // For a URL without a site, HistoryStore removes just that page if there was a visit.
+    bool has_site = url.host().has_value() && !url.host()->is_empty_host();
+    if (!has_site && removed.is_empty())
+        return removed;
+    if (m_transient_engagements) {
+        if (has_site)
+            m_transient_engagements->remove_entries_for_same_site(url);
+        else
+            m_transient_engagements->remove_entry_for_url(url);
+    }
+    MutexLocker locker(m_worker_mutex);
+    m_pending_engagements.remove_all_matching([&](auto const& engagement) {
+        return HistoryStore::engagement_matches_site(engagement, url);
+    });
+    return removed;
+}
+
+bool AutocompleteService::clear_history_since(HistoryStore& history, UnixDateTime since)
+{
+    // A write that already left the queue must finish before the UI deletes its row.
+    MutexLocker write_locker(m_engagement_write_mutex);
+    if (!history.remove_entries_accessed_since(since))
+        return false;
+    if (m_transient_engagements)
+        m_transient_engagements->remove_entries_accessed_since(since);
+    MutexLocker locker(m_worker_mutex);
+    m_pending_engagements.remove_all_matching([&](auto const& engagement) {
+        return engagement.used_at >= since;
+    });
+    return true;
+}
+
+void AutocompleteService::write_pending_engagements(HistoryStore& history)
+{
+    MutexLocker write_locker(m_engagement_write_mutex);
+    Vector<OmniboxEngagement> engagements;
+    {
+        MutexLocker locker(m_worker_mutex);
+        engagements = move(m_pending_engagements);
+    }
+    for (auto const& engagement : engagements)
+        history.record_omnibox_engagement(engagement, engagement.used_at);
+}
+
 void AutocompleteService::search_history(ExtensionHistorySearch search, OnHistorySearchComplete on_complete)
 {
     MutexLocker locker(m_worker_mutex);
@@ -132,13 +198,13 @@ intptr_t AutocompleteService::worker_main(Optional<ByteString> history_database_
         }
     }
     // NB: The store of the UI holds the history when this thread has none of its own, so extensions search there.
-    bool const reads_history_database = history_store != nullptr;
-    if (!history_store)
-        history_store = HistoryStore::create();
+    if (!history_store) {
+        MutexLocker locker(m_engagement_write_mutex);
+        m_transient_engagements = HistoryStore::create();
+    }
 
     while (true) {
         Optional<Query> query;
-        Vector<OmniboxEngagement> engagements;
         Optional<HistorySearch> history_search;
         {
             MutexLocker locker(m_worker_mutex);
@@ -152,12 +218,10 @@ intptr_t AutocompleteService::worker_main(Optional<ByteString> history_database_
                 query = m_pending_queries.take_first();
             else if (!m_stopping && !m_pending_history_searches.is_empty())
                 history_search = m_pending_history_searches.take_first();
-            engagements = move(m_pending_engagements);
         }
 
-        for (auto const& engagement : engagements)
-            history_store->record_omnibox_engagement(engagement, engagement.used_at);
-        if (history_search.has_value() && !reads_history_database) {
+        write_pending_engagements(history_store ? *history_store : *m_transient_engagements);
+        if (history_search.has_value() && !history_store) {
             m_main_event_loop.deferred_invoke([on_complete = move(history_search->on_complete)]() mutable {
                 on_complete({});
             });
@@ -206,14 +270,19 @@ intptr_t AutocompleteService::worker_main(Optional<ByteString> history_database_
             continue;
 
         auto preliminary_limit = autocomplete_preliminary_limit(query->max_suggestions);
-        auto history_entries = history_store->autocomplete_entries(query->input, preliminary_limit);
+        auto history_entries = history_store ? history_store->autocomplete_entries(query->input, preliminary_limit) : Vector<HistoryEntry> {};
         if (!query_is_current(*query))
             continue;
         auto suggestions = rank_history_suggestions(query->input, move(history_entries), preliminary_limit);
         if (!query_is_current(*query))
             continue;
         suggestions.extend(query->additional_suggestions);
-        auto engagements_for_query = history_store->omnibox_engagements(query->input, 200);
+        auto engagements_for_query = [&] {
+            if (history_store)
+                return history_store->omnibox_engagements(query->input, 200);
+            MutexLocker locker(m_engagement_write_mutex);
+            return m_transient_engagements->omnibox_engagements(query->input, 200);
+        }();
         if (!query_is_current(*query))
             continue;
         suggestions.extend(rank_engagement_suggestions(query->input, move(engagements_for_query), preliminary_limit));

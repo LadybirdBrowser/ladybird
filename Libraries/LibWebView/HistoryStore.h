@@ -91,6 +91,9 @@ public:
     void record_omnibox_engagement(OmniboxEngagement const&, UnixDateTime used_at = UnixDateTime::now());
     Vector<StoredOmniboxEngagement> omnibox_engagements(StringView input, size_t limit = 50);
 
+    static bool engagement_matches_url(OmniboxEngagement const&, URL::URL const&);
+    static bool engagement_matches_site(OmniboxEngagement const&, URL::URL const&);
+
     enum class Removal {
         Missing,
         Removed,

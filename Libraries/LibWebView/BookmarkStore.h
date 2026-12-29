@@ -96,7 +96,7 @@ public:
 
     Vector<BookmarkItem> const& root_items() const { return m_items; }
 
-    bool is_bookmarked(URL::URL const&) const;
+    bool is_bookmarked(URL::URL const&, URL::ExcludeFragment = URL::ExcludeFragment::No) const;
 
     Optional<BookmarkItem const&> find_bookmark_by_url(URL::URL const&) const;
     Optional<BookmarkItem const&> find_item_by_id(StringView id, BookmarkPosition* = nullptr) const;

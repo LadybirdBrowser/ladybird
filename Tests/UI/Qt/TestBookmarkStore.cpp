@@ -87,6 +87,9 @@ TEST_CASE(editing_a_bookmark_replaces_the_favicon_for_a_new_page)
     auto id = bookmarks.find_bookmark_by_url(old_page).value().id;
 
     bookmarks.edit_bookmark(id, old_page_fragment, "Updated title"_string, {});
+    EXPECT(!bookmarks.is_bookmarked(old_page));
+    EXPECT(bookmarks.is_bookmarked(old_page, URL::ExcludeFragment::Yes));
+    EXPECT(!bookmarks.is_bookmarked(new_page, URL::ExcludeFragment::Yes));
     EXPECT_EQ(bookmark_favicon(bookmarks, old_page_fragment), old_hash);
     EXPECT(bookmarks.find_item_by_id(id).value().bookmark().favicon_is_site_fallback);
 

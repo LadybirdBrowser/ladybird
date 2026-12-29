@@ -1632,7 +1632,7 @@ bool Application::clear_history_since(UnixDateTime since)
 {
     // If we cannot enumerate the URLs or there are too many, ask extensions to refresh the entire list.
     auto removed = m_history_store->try_list_entries({}, 0, WebView::ExtensionPlaces::max_removed_history_urls + 1, { .visited_since = since, .with_favicons = false });
-    bool success = m_history_store->remove_entries_accessed_since(since);
+    bool success = m_autocomplete_service->clear_history_since(*m_history_store, since);
     if (success && (removed.is_error() || removed.value().size() > WebView::ExtensionPlaces::max_removed_history_urls)) {
         HubConnection::the().async_history_pages_removed(true, {});
     } else if (success && !removed.value().is_empty()) {

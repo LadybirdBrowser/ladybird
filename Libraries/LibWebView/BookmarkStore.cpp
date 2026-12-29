@@ -246,19 +246,14 @@ void BookmarkStore::load_items(JsonArray const& items)
     read_missing_favicons();
 }
 
-bool BookmarkStore::is_bookmarked(URL::URL const& url) const
-{
-    return find_bookmark_by_url(url).has_value();
-}
-
-static Optional<BookmarkItem const&> find_bookmark_by_url_impl(ReadonlySpan<BookmarkItem> items, URL::URL const& url)
+static Optional<BookmarkItem const&> find_bookmark_by_url_impl(ReadonlySpan<BookmarkItem> items, URL::URL const& url, URL::ExcludeFragment exclude_fragment)
 {
     for (auto const& item : items) {
-        if (item.is_bookmark() && item.bookmark().url == url)
+        if (item.is_bookmark() && item.bookmark().url.equals(url, exclude_fragment))
             return item;
 
         if (item.is_folder()) {
-            if (auto found = find_bookmark_by_url_impl(item.folder().children, url); found.has_value())
+            if (auto found = find_bookmark_by_url_impl(item.folder().children, url, exclude_fragment); found.has_value())
                 return found;
         }
     }
@@ -266,9 +261,14 @@ static Optional<BookmarkItem const&> find_bookmark_by_url_impl(ReadonlySpan<Book
     return {};
 }
 
+bool BookmarkStore::is_bookmarked(URL::URL const& url, URL::ExcludeFragment exclude_fragment) const
+{
+    return find_bookmark_by_url_impl(m_items, url, exclude_fragment).has_value();
+}
+
 Optional<BookmarkItem const&> BookmarkStore::find_bookmark_by_url(URL::URL const& url) const
 {
-    return find_bookmark_by_url_impl(m_items, url);
+    return find_bookmark_by_url_impl(m_items, url, URL::ExcludeFragment::No);
 }
 
 template<typename ListType>

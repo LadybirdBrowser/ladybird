@@ -902,6 +902,31 @@ static bool history_entry_matches_site_key(StringView entry_url, StringView site
         && serialized_host_view[serialized_host_view.length() - site_key.length() - 1] == '.';
 }
 
+static bool engagement_matches_normalized_url(auto const& engagement, String const& url)
+{
+    if (engagement.destination_kind != OmniboxDestinationKind::URL)
+        return false;
+    auto destination = normalize_omnibox_destination(engagement.destination, engagement.destination_kind);
+    return destination == url
+        || (destination.bytes_as_string_view().starts_with(url) && destination.bytes_as_string_view()[url.bytes_as_string_view().length()] == '#');
+}
+
+bool HistoryStore::engagement_matches_url(OmniboxEngagement const& engagement, URL::URL const& url)
+{
+    auto normalized_url = normalize_url_for_history(url);
+    return normalized_url.has_value() && engagement_matches_normalized_url(engagement, *normalized_url);
+}
+
+bool HistoryStore::engagement_matches_site(OmniboxEngagement const& engagement, URL::URL const& url)
+{
+    if (engagement.destination_kind != OmniboxDestinationKind::URL)
+        return false;
+    auto site_key = site_key_for_history_entry(url);
+    if (!site_key.has_value())
+        return engagement_matches_url(engagement, url);
+    return history_entry_matches_site_key(normalize_omnibox_destination(engagement.destination, engagement.destination_kind), *site_key);
+}
+
 Vector<String> HistoryStore::remove_entries_for_same_site(URL::URL const& url)
 {
     if (m_is_disabled)
@@ -1194,11 +1219,7 @@ HistoryStore::Removal HistoryStore::TransientStorage::remove_entry_for_url(Strin
     if (remove_engagements == RemoveHistoryEntryEngagements::No)
         return result;
     m_omnibox_engagements.remove_all_matching([&](auto const& engagement) {
-        if (engagement.destination_kind != OmniboxDestinationKind::URL)
-            return false;
-        auto destination = normalize_omnibox_destination(engagement.destination, engagement.destination_kind);
-        return destination == url
-            || (destination.bytes_as_string_view().starts_with(url) && destination.bytes_as_string_view()[url.bytes_as_string_view().length()] == '#');
+        return engagement_matches_normalized_url(engagement, url);
     });
     return result;
 }

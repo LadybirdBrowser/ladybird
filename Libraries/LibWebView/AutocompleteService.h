@@ -12,6 +12,7 @@
 #include <AK/Mutex.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
+#include <AK/OwnPtr.h>
 #include <AK/RefCounted.h>
 #include <AK/String.h>
 #include <AK/Vector.h>
@@ -46,6 +47,9 @@ public:
     void query(ClientID, AutocompleteQueryID, String, size_t max_suggestions, Vector<AutocompleteSuggestion> additional_suggestions = {});
     void cancel(ClientID);
     void record_engagement(OmniboxEngagement);
+    HistoryStore::Removal remove_history_entry(HistoryStore&, URL::URL const&, RemoveHistoryEntryEngagements);
+    Vector<String> forget_history_site(HistoryStore&, URL::URL const&);
+    bool clear_history_since(HistoryStore&, UnixDateTime);
 
     // Finds the pages of the history that extensions search for, see ExtensionPlaces.h, and calls on_complete with them
     // on the main thread, or with no value when this service has no connection to the history database.
@@ -72,12 +76,18 @@ private:
     };
 
     intptr_t worker_main(Optional<ByteString> history_database_directory);
+    void write_pending_engagements(HistoryStore&);
     void deliver(Query const&, Vector<AutocompleteSuggestion>);
     bool query_is_current(Query const&);
 
     Core::EventLoop& m_main_event_loop;
     HashMap<ClientID, NonnullRefPtr<Client>> m_clients;
     ClientID m_next_client_id { 0 };
+
+    // Serialize history removal with taking and writing the batch, without blocking the UI on a history search.
+    // Also protects the in-memory fallback. Take this before m_worker_mutex when both are needed.
+    Mutex m_engagement_write_mutex;
+    OwnPtr<HistoryStore> m_transient_engagements;
 
     Mutex m_worker_mutex;
     ConditionVariable m_worker_condition { m_worker_mutex };
