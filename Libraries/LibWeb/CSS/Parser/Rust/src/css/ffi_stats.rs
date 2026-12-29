@@ -18,39 +18,19 @@ thread_local! {
     static COMPLETE_STYLE_UPDATE_STATE: RefCell<CompleteStyleUpdateState> = const { RefCell::new(CompleteStyleUpdateState::new()) };
 }
 
-#[derive(Default)]
-struct DeferredCppReleases {
-    fly_strings: Vec<usize>,
-}
-
-impl DeferredCppReleases {
-    const fn new() -> Self {
-        Self {
-            fly_strings: Vec::new(),
-        }
-    }
-}
-
 struct CompleteStyleUpdateState {
     depth: u32,
-    releases: DeferredCppReleases,
-    has_outstanding_view: bool,
+    /// The raw identities of the fly strings to release.
+    releases: Vec<usize>,
 }
 
 impl CompleteStyleUpdateState {
     const fn new() -> Self {
         Self {
             depth: 0,
-            releases: DeferredCppReleases::new(),
-            has_outstanding_view: false,
+            releases: Vec::new(),
         }
     }
-}
-
-#[repr(C)]
-pub struct FfiDeferredCppReleases {
-    pub fly_strings: *const usize,
-    pub fly_string_count: usize,
 }
 
 unsafe extern "C" {
@@ -63,7 +43,7 @@ pub(crate) fn release_utf16_fly_string(raw: usize) {
         if state.depth == 0 {
             return false;
         }
-        state.releases.fly_strings.push(raw);
+        state.releases.push(raw);
         true
     });
     if deferred {
@@ -74,16 +54,10 @@ pub(crate) fn release_utf16_fly_string(raw: usize) {
     unsafe { ladybird_utf16_fly_string_unref(raw) };
 }
 
-/// Marks a complete C++-orchestrated style update, from transaction planning
-/// through consumption of every published style reaction.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_ffi_complete_style_update_begin() {
+/// Defers the releases made on this thread until as many calls of end_complete_style_update() follow.
+pub fn begin_complete_style_update() {
     COMPLETE_STYLE_UPDATE_STATE.with(|state| {
         let mut state = state.borrow_mut();
-        assert!(
-            !state.has_outstanding_view,
-            "complete style update entered while deferred releases are being drained"
-        );
         state.depth = state
             .depth
             .checked_add(1)
@@ -91,38 +65,20 @@ pub extern "C" fn rust_style_ffi_complete_style_update_begin() {
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_ffi_complete_style_update_end() -> FfiDeferredCppReleases {
-    COMPLETE_STYLE_UPDATE_STATE.with(|state| {
+pub fn end_complete_style_update() {
+    let releases = COMPLETE_STYLE_UPDATE_STATE.with(|state| {
         let mut state = state.borrow_mut();
         state.depth = state
             .depth
             .checked_sub(1)
             .expect("unbalanced complete style update scope");
-        if state.depth != 0 {
-            return FfiDeferredCppReleases {
-                fly_strings: std::ptr::null(),
-                fly_string_count: 0,
-            };
+        match state.depth {
+            0 => std::mem::take(&mut state.releases),
+            _ => Vec::new(),
         }
-        assert!(!state.has_outstanding_view, "deferred release view was not cleared");
-        state.has_outstanding_view = true;
-        FfiDeferredCppReleases {
-            fly_strings: state.releases.fly_strings.as_ptr(),
-            fly_string_count: state.releases.fly_strings.len(),
-        }
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_deferred_cpp_releases_clear() {
-    COMPLETE_STYLE_UPDATE_STATE.with(|state| {
-        let mut state = state.borrow_mut();
-        if !state.has_outstanding_view {
-            return;
-        }
-        assert_eq!(state.depth, 0, "deferred releases cleared during a style update");
-        state.releases.fly_strings.clear();
-        state.has_outstanding_view = false;
     });
+    for raw in releases {
+        // SAFETY: The deferred release owns the reference it drops.
+        unsafe { ladybird_utf16_fly_string_unref(raw) };
+    }
 }

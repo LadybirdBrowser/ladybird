@@ -1117,8 +1117,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Whether elements of the document of `host` wait for their initial features or to be prepared for their style
 /// computation.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_elements_awaiting_initial_style_work(host: &DocumentHost) -> bool {
+pub(super) fn has_elements_awaiting_initial_style_work(host: &DocumentHost) -> bool {
     !host.engine_memo().initial_features.is_empty()
 }
 

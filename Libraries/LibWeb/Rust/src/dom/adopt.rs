@@ -37,6 +37,7 @@ use super::remove::remove;
 use super::rooted_nodes::with_rooted_nodes;
 use super::shadow_root;
 use super::slots::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL;
+use super::slots::forget_assigned_slot_change;
 use super::top_layer;
 use super::traversal::move_node_iterators;
 use super::tree::for_each_shadow_including_inclusive_descendant;
@@ -324,6 +325,8 @@ fn set_document(node: NodeRef, document: NodeRef, preserves_wrapper: bool) {
     node.core().set_document(document.pointer());
 
     if node.is_element() {
+        // NB: The note is settled against the style engine of the document the element is in, and it has left that one.
+        forget_assigned_slot_change(old_document, node);
         // SAFETY: The nodes are live.
         unsafe {
             web_dom_element_did_change_document(

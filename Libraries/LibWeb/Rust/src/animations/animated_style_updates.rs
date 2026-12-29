@@ -121,12 +121,6 @@ pub(crate) fn sample_effects_needing_style_update(main_thread: &mut MainThread<'
     finish_update(document);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_sample_effects_needing_style_update(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    sample_effects_needing_style_update(&mut main_thread, document);
-}
-
 fn begin_update(document: NodeRef) {
     let was_running = updates_of(document).running.replace(true);
     assert!(!was_running, "animated style updates do not nest");
@@ -249,35 +243,25 @@ pub(crate) fn throttled_animation_visibility_changed(main_thread: &mut MainThrea
 
 /// What a document had pending beside the transaction of a style update that flew, which waits for the next style update
 /// while the transaction drains.
-#[repr(C)]
-pub struct FfiAnimatedStyleBesideFlownUpdate {
-    pub needed: bool,
-    pub forces_throttled: bool,
-    pub css_animations_begin: CssAnimationsBegin,
+pub(crate) struct AnimatedStyleBesideFlownUpdate {
+    needed: bool,
+    forces_throttled: bool,
+    css_animations_begin: CssAnimationsBegin,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_begin_flown_style_drain(
-    document: EntryNode<'_>,
-) -> FfiAnimatedStyleBesideFlownUpdate {
-    let (_, document) = document.enter();
+pub(crate) fn begin_flown_style_drain(document: NodeRef) -> AnimatedStyleBesideFlownUpdate {
     let updates = updates_of(document);
     // SAFETY: The document is live, and the borrow ends with this function.
     let animations = unsafe { &mut *animations_of(document) };
     animations.set_aside_effects_needing_animated_style_update(false);
-    FfiAnimatedStyleBesideFlownUpdate {
+    AnimatedStyleBesideFlownUpdate {
         needed: updates.needed.replace(false),
         forces_throttled: updates.forces_throttled.replace(false),
         css_animations_begin: std::mem::take(&mut animations.css_animations_begin),
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_end_flown_style_drain(
-    document: EntryNode<'_>,
-    beside: FfiAnimatedStyleBesideFlownUpdate,
-) {
-    let (_, document) = document.enter();
+pub(crate) fn end_flown_style_drain(document: NodeRef, beside: AnimatedStyleBesideFlownUpdate) {
     let updates = updates_of(document);
     // SAFETY: The document is live, and the borrow ends with this function.
     let animations = unsafe { &mut *animations_of(document) };

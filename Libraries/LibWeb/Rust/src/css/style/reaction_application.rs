@@ -15,7 +15,10 @@ use super::bridge::{AnimationOverlayPublication, FfiAnimationInvalidation, MainE
 use super::computed_style_read::{
     display_is_none_ignoring_animations, has_inclusive_ancestor_hidden_by_display_none, is_in_display_none_subtree,
 };
-use super::document_style::{is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch};
+use super::document_style::{
+    is_in_style_stabilization_epoch, is_in_style_stabilization_feedback_epoch,
+    note_style_stabilization_has_style_reactions, record_style_stabilization_pass,
+};
 use super::engine_calls::{has_deferred_element_style_input, with_engine};
 use super::index::StyleAtomID;
 use super::pipeline::Record;
@@ -24,17 +27,19 @@ use super::publication::PendingDemandInput;
 use super::style_computer;
 use super::style_invalidation::StyleInvalidation;
 use super::style_nodes::node_for_style_node;
+use super::style_update::{has_pending_transaction, run_transaction};
 use crate::animations::animated_style_updates::{
     sample_effects_needing_style_update, throttled_animation_visibility_changed,
 };
 use crate::animations::element_animations::AnimationOwnerSlot;
 use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::custom_property_registration::update_custom_property_registry;
 use crate::css::selector::PseudoElementType;
 use crate::css::style_compute::AnimationWorkingSet;
 use crate::dom::abstract_element::AbstractElement;
 use crate::dom::character_data::white_space_collapse_changed;
 use crate::dom::cssom_view::document_element;
-use crate::dom::element::{Element, swap_in_custom_highlight_style};
+use crate::dom::element::{Element, as_element, swap_in_custom_highlight_style};
 use crate::dom::element_steps::run_class_computed_properties_change_steps;
 use crate::dom::element_style::{
     COMPUTED_PSEUDO_ELEMENTS, ComposedPseudoElements, DisplayNoneState, apply_display_none_change,
@@ -43,9 +48,7 @@ use crate::dom::element_style::{
     note_subtree_style_moved, refresh_computed_style, schedule_scroll_container_resnap, set_needs_layout_tree_rebuild,
     swap_in_style_record,
 };
-use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, UPDATE_LAYOUT_DEBUG, may_have_layout_box};
-use crate::dom::node::{Node, NodeCell};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
@@ -58,50 +61,22 @@ use crate::svg::svg_element;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-/// A `Web::DOM::Element`, which Rust names by pointer only.
-#[repr(C)]
-pub struct HostElement {
-    _opaque: [u8; 0],
-    _not_send_or_sync: std::marker::PhantomData<*const ()>,
-}
-
-/// The host's application of style reactions to its document's elements, which Rust names by pointer only.
-#[repr(C)]
-pub struct HostStyleReactionApplication {
-    _opaque: [u8; 0],
-    _not_send_or_sync: std::marker::PhantomData<*const ()>,
-}
-
-/// The host's element held in a struct, which C++ sees as an opaque pointer: the GC plugin rejects a raw cell pointer
-/// field, and a `GC::Ptr` is no C type.
 #[derive(Clone, Copy)]
-#[repr(transparent)]
-pub struct HostElementPtr(pub *mut HostElement);
-
-impl HostElementPtr {
-    fn is_null(self) -> bool {
-        self.0.is_null()
-    }
-}
-
-/// The element a style node names, as the main thread holds it while it applies a reaction to it.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiReactionElement {
-    /// The host's element, or null where no element has the style node.
-    pub element: HostElementPtr,
-    pub style_node: u32,
-    pub has_style: bool,
+pub(super) struct ChainElement {
+    element: NodeRef,
+    /// Zero where the element has none.
+    style_node: u32,
+    has_style: bool,
     /// Whether the style the element holds has display:none.
-    pub display_none: bool,
+    display_none: bool,
 }
 
-impl From<Element<'_>> for FfiReactionElement {
+impl From<Element<'_>> for ChainElement {
     fn from(element: Element<'_>) -> Self {
         let style = element.installed_style();
         let node = element.node();
         Self {
-            element: HostElementPtr(std::ptr::from_ref(node.cell()).cast_mut().cast()),
+            element: node.into(),
             style_node: node.core().style_node_id().map_or(0, StyleNodeID::raw),
             has_style: style.is_some(),
             display_none: style.is_some_and(|style| ComputedValuesView::of(&style.payloads).display().is_none()),
@@ -111,7 +86,7 @@ impl From<Element<'_>> for FfiReactionElement {
 
 /// How a targeted style update of an element reads its style.
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
+#[repr(u32)]
 pub enum FfiStyleUpdateMode {
     /// Every element the element inherits through computes the style it owes, under display:none ancestors too.
     Normal,
@@ -123,8 +98,7 @@ pub enum FfiStyleUpdateMode {
 
 /// What a targeted style update answers a read of an element's style.
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum FfiTargetedStyleAnswer {
+pub(super) enum TargetedStyleAnswer {
     /// The element has no style to read.
     Unstyled,
     /// The element has the style it reads.
@@ -135,26 +109,20 @@ pub enum FfiTargetedStyleAnswer {
     NeedsStyleUpdate,
 }
 
-/// What the reaction passes of a style update did, for the host's counters.
 #[derive(Clone, Copy, Default)]
-#[repr(C)]
-pub struct FfiStyleReactionCounts {
+pub(super) struct StyleReactionCounts {
     /// Whether the update had reactions to apply at all.
-    pub had_reactions: bool,
-    pub batch_runs: u32,
-    pub reaction_elements: u32,
-    pub published_reactions: u32,
-    pub pass_guard_hits: u32,
-    pub apply_microseconds: u64,
+    pub(super) had_reactions: bool,
+    pub(super) batch_runs: u32,
+    pub(super) reaction_elements: u32,
+    pub(super) published_reactions: u32,
+    pub(super) pass_guard_hits: u32,
+    pub(super) apply_microseconds: u64,
     /// What the update damages of the document, packed as `FfiStyleInvalidationField` names it.
-    pub invalidation: u32,
+    pub(super) invalidation: u32,
 }
 
 unsafe extern "C" {
-    fn web_css_run_style_update(application: *mut HostStyleReactionApplication, flown: bool);
-    fn web_css_has_pending_style_update(application: *mut HostStyleReactionApplication) -> bool;
-    fn web_css_note_style_update_has_reactions(application: *mut HostStyleReactionApplication);
-    fn web_css_begin_style_update_pass(application: *mut HostStyleReactionApplication, first: bool);
     #[expect(improper_ctypes, reason = "C++ holds the read opaque, by pointer")]
     fn web_css_apply_animated_style_to_layout_node(
         element: RawNodeRef,
@@ -352,8 +320,18 @@ pub(crate) struct Application<'a> {
     document: NodeRef,
     host: &'a DocumentHost,
     read: &'a BegunRead,
-    host_application: *mut HostStyleReactionApplication,
     transitions: &'a RefCell<Vec<SampledTransitionStep>>,
+}
+
+impl<'a> Application<'a> {
+    fn new(document: &'a NodeRef, read: &'a BegunRead, transitions: &'a RefCell<Vec<SampledTransitionStep>>) -> Self {
+        Self {
+            document: *document,
+            host: style_engine_host(document),
+            read,
+            transitions,
+        }
+    }
 }
 
 impl Application<'_> {
@@ -361,11 +339,11 @@ impl Application<'_> {
         node_for_style_node(self.document, style_node).filter(|node| node.is_element())
     }
 
-    fn element(self, main_thread: &MainThread<'_>, style_node: u32) -> Option<FfiReactionElement> {
+    fn element(self, main_thread: &MainThread<'_>, style_node: u32) -> Option<ChainElement> {
         self.node(style_node)?
             .read(main_thread)
             .as_element()
-            .map(FfiReactionElement::from)
+            .map(ChainElement::from)
     }
 
     pub(crate) fn sample_transition_step(
@@ -547,11 +525,10 @@ impl StyleSwapsInOrder<'_> {
 const MAX_STYLE_UPDATE_PASSES: u32 = 8;
 
 impl Application<'_> {
-    /// Takes the next style update of the host's update_style(), the one computed beside the event loop first where it
-    /// drains it, and answers the style installation the render side made of it, to swap in.
-    fn take_transaction(self, flown: bool) -> StyleInstallation {
-        // SAFETY: The host lends its application for the call that updates the style.
-        unsafe { web_css_run_style_update(self.host_application, flown) };
+    /// Takes the next transaction of the style update, the one that flew beside the event loop where `flown`, and answers
+    /// the style installation the render side made of it, to swap in.
+    fn take_transaction(self, main_thread: &mut MainThread<'_>, flown: bool) -> StyleInstallation {
+        run_transaction(main_thread, self.document, self.read, flown);
         self.host.take_transaction_installation().unwrap_or_default()
     }
 
@@ -856,42 +833,39 @@ impl Application<'_> {
         invalidation.merge(document_invalidation);
     }
 
-    fn has_pending_transaction(self) -> bool {
-        // SAFETY: As above.
-        unsafe { web_css_has_pending_style_update(self.host_application) }
-    }
-
     /// Whether the update takes another transaction. One that drains a transaction that flew leaves what the host
     /// published meanwhile, with what it published beside the transaction, to the next update.
     fn takes_another_transaction(self) -> bool {
         // NB: Asking for a pending transaction can publish what the host wrote, so what is held is checked after it.
-        self.has_pending_transaction() && !self.host.holds_publication_of_style_drain()
+        has_pending_transaction(self.document, self.read) && !self.host.holds_publication_of_style_drain()
     }
 }
 
-/// Applies the reactions of the style updates of one update_style(), from the first, computed beside the event
-/// loop where it drains one, until the reactions they feed back settle. Each pass applies one transaction's
+/// Applies the reactions of the transactions of one style update, from the first, computed beside the event loop where
+/// `drains_flown_transaction`, until the reactions they feed back settle. Each pass applies one transaction's
 /// reactions, closed over the elements they inherit through, and the consequences produced while applying them become
 /// the next transaction.
-fn update_style(
+pub(super) fn update_style(
     main_thread: &mut MainThread<'_>,
-    application: Application<'_>,
+    document: NodeRef,
+    read: &BegunRead,
     drains_flown_transaction: bool,
-) -> FfiStyleReactionCounts {
+) -> StyleReactionCounts {
+    let transitions = RefCell::default();
+    let application = Application::new(&document, read, &transitions);
     let mut invalidation = StyleInvalidation::default();
-    let mut counts = FfiStyleReactionCounts::default();
-    let mut taken = application.take_transaction(drains_flown_transaction);
+    let mut counts = StyleReactionCounts::default();
+    let mut taken = application.take_transaction(main_thread, drains_flown_transaction);
     let is_empty = |installation: &StyleInstallation| installation.swaps.is_empty() && installation.effects.is_empty();
     if !is_empty(&taken) {
-        // SAFETY: The host lends its application for the call that updates the style.
-        unsafe { web_css_note_style_update_has_reactions(application.host_application) };
+        note_style_stabilization_has_style_reactions(document);
     }
-    sample_effects_needing_style_update(main_thread, application.document);
+    sample_effects_needing_style_update(main_thread, document);
     if is_empty(&taken) && application.takes_another_transaction() {
-        taken = application.take_transaction(false);
+        taken = application.take_transaction(main_thread, false);
     }
-    // SAFETY: As above.
-    unsafe { web_css_begin_style_update_pass(application.host_application, true) };
+    update_custom_property_registry(document);
+    record_style_stabilization_pass(document, read);
     if is_empty(&taken) {
         return counts;
     }
@@ -902,8 +876,7 @@ fn update_style(
     while !is_empty(&taken) {
         let apply_started_at = std::time::Instant::now();
         if !std::mem::take(&mut first_pass) {
-            // SAFETY: As above.
-            unsafe { web_css_begin_style_update_pass(application.host_application, false) };
+            record_style_stabilization_pass(document, read);
         }
         let published_reactions = taken.swaps.len() as u32;
         if published_reactions > 0 {
@@ -924,7 +897,7 @@ fn update_style(
 
         // The consequences produced while installing become the next transaction in this stabilization epoch.
         taken = match application.takes_another_transaction() {
-            true => application.take_transaction(false),
+            true => application.take_transaction(main_thread, false),
             false => StyleInstallation::default(),
         };
     }
@@ -939,25 +912,12 @@ fn style_engine_host(document: &NodeRef) -> &DocumentHost {
         .expect("a document whose style updates has a style engine")
 }
 
-/// Whether `LIBWEB_STYLE_SELFCHECK` asks for what `style_engine_self_check` does.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_self_check_is_enabled(host: &DocumentHost) -> bool {
-    host.engine_memo().style_self_check.is_enabled()
-}
-
-/// Whether a style update that flew is yet to be checked, which an update finding nothing to do has to do.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_flown_update_awaits_self_check(host: &DocumentHost) -> bool {
-    host.engine_memo().flown_update_awaits_self_check.get()
-}
-
-/// Checks what the engine holds for the host's document under `root`, its document element's style node or zero,
-/// against a cold pass, as `LIBWEB_STYLE_SELFCHECK` asks, once a style update has settled.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_self_check(host: &DocumentHost, read: &BegunRead, root: u32) {
+/// Checks what the engine holds for the host's document under `root`, its document element's style node, against a cold
+/// pass, as `LIBWEB_STYLE_SELFCHECK` asks, once a style update has settled.
+pub(super) fn self_check(host: &DocumentHost, read: &BegunRead, root: Option<StyleNodeID>) {
     let settings = host.engine_memo().style_self_check;
     host.engine_memo().flown_update_awaits_self_check.set(false);
-    if let Some(root) = StyleNodeID::from_raw(root)
+    if let Some(root) = root
         && settings.is_enabled()
     {
         with_engine(read, host, |engine| engine.run_self_check(root, settings));
@@ -991,28 +951,6 @@ pub(crate) fn take_style_trace(host: &DocumentHost, wait: impl RenderWait, root:
     })
 }
 
-/// # Safety
-///
-/// `host_application` must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_update_style(
-    document: EntryNode<'_>,
-    read: &BegunRead,
-    host_application: *mut HostStyleReactionApplication,
-    drains_flown_transaction: bool,
-) -> FfiStyleReactionCounts {
-    let (mut main_thread, document) = document.enter();
-    let transitions = RefCell::default();
-    let application = Application {
-        document,
-        host: style_engine_host(&document),
-        read,
-        host_application,
-        transitions: &transitions,
-    };
-    update_style(&mut main_thread, application, drains_flown_transaction)
-}
-
 /// What an inheritance chain holds, by depth from its first element.
 #[derive(Default)]
 struct InheritanceChainScan {
@@ -1036,16 +974,12 @@ impl Application<'_> {
     fn inheritance_chain(
         self,
         main_thread: &MainThread<'_>,
-        first: FfiReactionElement,
-    ) -> impl Iterator<Item = FfiReactionElement> {
-        let present = |element: FfiReactionElement| (!element.element.is_null()).then_some(element);
-        std::iter::successors(present(first), move |element| {
-            // SAFETY: The host's element starts with its node, and is live and unchanged while it is read.
-            let element = unsafe { Node::from_cell(&*element.element.0.cast::<NodeCell>(), main_thread) };
-            element
-                .as_element()?
+        first: ChainElement,
+    ) -> impl Iterator<Item = ChainElement> {
+        std::iter::successors(Some(first), move |element| {
+            as_element(main_thread, element.element)
                 .element_to_inherit_style_from()
-                .map(FfiReactionElement::from)
+                .map(ChainElement::from)
         })
     }
 
@@ -1054,7 +988,7 @@ impl Application<'_> {
     fn scan_inheritance_chain(
         self,
         main_thread: &MainThread<'_>,
-        first: FfiReactionElement,
+        first: ChainElement,
         may_owe_style_inputs: bool,
     ) -> InheritanceChainScan {
         let mut scan = InheritanceChainScan::default();
@@ -1079,16 +1013,16 @@ impl Application<'_> {
     fn read_settled_inheritance_chain(
         self,
         main_thread: &MainThread<'_>,
-        first: FfiReactionElement,
+        first: ChainElement,
         mode: FfiStyleUpdateMode,
-    ) -> FfiTargetedStyleAnswer {
+    ) -> TargetedStyleAnswer {
         let scan = self.scan_inheritance_chain(main_thread, first, false);
         if mode == FfiStyleUpdateMode::StopAtDisplayNone && scan.display_none_above_every_element_requiring_style() {
-            FfiTargetedStyleAnswer::Unstyled
+            TargetedStyleAnswer::Unstyled
         } else if scan.topmost_requiring_style.is_none() {
-            FfiTargetedStyleAnswer::Styled
+            TargetedStyleAnswer::Styled
         } else {
-            FfiTargetedStyleAnswer::NeedsStyleUpdate
+            TargetedStyleAnswer::NeedsStyleUpdate
         }
     }
 
@@ -1097,14 +1031,14 @@ impl Application<'_> {
     fn update_style_for_inheritance_chain(
         self,
         main_thread: &mut MainThread<'_>,
-        first: FfiReactionElement,
+        first: ChainElement,
         mode: FfiStyleUpdateMode,
         embedding_document_layout_was_stale: bool,
         invalidation: &mut StyleInvalidation,
-    ) -> FfiTargetedStyleAnswer {
+    ) -> TargetedStyleAnswer {
         let scan = self.scan_inheritance_chain(main_thread, first, true);
         if mode == FfiStyleUpdateMode::StopAtDisplayNone && scan.display_none_above_every_element_requiring_style() {
-            return FfiTargetedStyleAnswer::Unstyled;
+            return TargetedStyleAnswer::Unstyled;
         }
         // NB: The records the engine installs for a document it owns are current once the style update ran, but
         //     for those below an element that is not displayed, which no style update styles: a read in normal mode
@@ -1112,7 +1046,7 @@ impl Application<'_> {
         if scan.topmost_requiring_style.is_none()
             && (mode != FfiStyleUpdateMode::Normal || scan.nearest_display_none.is_none())
         {
-            return FfiTargetedStyleAnswer::HeldStyle;
+            return TargetedStyleAnswer::HeldStyle;
         }
         // NB: No style update samples the animations of an element that is not displayed. What a read below one sees of
         //     them is sampled here, from the top down, for the demands below to compute from.
@@ -1133,7 +1067,7 @@ impl Application<'_> {
         let topmost_element_to_recompute = match topmost_element_to_recompute {
             Some(depth) => depth,
             None if mode != FfiStyleUpdateMode::Normal && !embedding_document_layout_was_stale => {
-                return FfiTargetedStyleAnswer::HeldStyle;
+                return TargetedStyleAnswer::HeldStyle;
             }
             None => 0,
         };
@@ -1146,88 +1080,69 @@ impl Application<'_> {
             .collect();
         for &style_node in chain.iter().rev() {
             let Some(node) = StyleNodeID::from_raw(style_node).filter(|_| self.node(style_node).is_some()) else {
-                return FfiTargetedStyleAnswer::HeldStyle;
+                return TargetedStyleAnswer::HeldStyle;
             };
             match self.demand(main_thread, node, invalidation) {
                 Ok(true) => {}
-                Ok(false) => return FfiTargetedStyleAnswer::HeldStyle,
+                Ok(false) => return TargetedStyleAnswer::HeldStyle,
                 // NB: The host records inputs as it installs a record, as where it composes the element's animations,
                 //     and beside its last style update. The elements below read them once a style update took them.
-                Err(_) => return FfiTargetedStyleAnswer::NeedsStyleUpdate,
+                Err(_) => return TargetedStyleAnswer::NeedsStyleUpdate,
             }
 
             let display_none = self
                 .element(main_thread, style_node)
                 .is_some_and(|element| element.display_none);
             if display_none && mode == FfiStyleUpdateMode::StopAtDisplayNone {
-                return FfiTargetedStyleAnswer::Unstyled;
+                return TargetedStyleAnswer::Unstyled;
             }
         }
-        FfiTargetedStyleAnswer::HeldStyle
+        TargetedStyleAnswer::HeldStyle
     }
+}
+
+/// The first of the elements that `target` inherits its style through. Pseudo-element styles are refreshed when the
+/// originating element is recomputed, so the chain of a pseudo-element starts at that.
+pub(super) fn first_element_of_inheritance_chain(
+    main_thread: &MainThread<'_>,
+    target: AbstractElement,
+) -> ChainElement {
+    as_element(main_thread, target.element).into()
 }
 
 /// Answers a read of an element's style from the styles held by the chain of elements it inherits through, from
 /// `first`, where neither its document nor an embedding one has style work pending, or that it needs a style update.
-///
-/// # Safety
-///
-/// `host_application` and the element `first` names must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_read_settled_inheritance_chain(
-    document: EntryNode<'_>,
+pub(super) fn read_settled_inheritance_chain(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
     read: &BegunRead,
-    host_application: *mut HostStyleReactionApplication,
-    first: FfiReactionElement,
+    first: ChainElement,
     mode: FfiStyleUpdateMode,
-) -> FfiTargetedStyleAnswer {
-    let (main_thread, document) = document.enter();
+) -> TargetedStyleAnswer {
     let transitions = RefCell::default();
-    let application = Application {
-        document,
-        host: style_engine_host(&document),
-        read,
-        host_application,
-        transitions: &transitions,
-    };
-    application.read_settled_inheritance_chain(&main_thread, first, mode)
+    Application::new(&document, read, &transitions).read_settled_inheritance_chain(main_thread, first, mode)
 }
 
 /// Updates the style of the chain of elements an element inherits through, from `first`, for a read of the element's
 /// style, and answers the read, or that it needs a style update first: an element of the chain would read an input
-/// the next transaction has yet to take. `invalidation` takes what the update damages of the document, packed as
+/// the next transaction has yet to take. Answers what the update damages of the document as well, packed as
 /// `FfiStyleInvalidationField` names it.
-///
-/// # Safety
-///
-/// `host_application` and the element `first` names must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_update_style_for_inheritance_chain(
-    document: EntryNode<'_>,
+pub(super) fn update_style_for_inheritance_chain(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
     read: &BegunRead,
-    host_application: *mut HostStyleReactionApplication,
-    first: FfiReactionElement,
+    first: ChainElement,
     mode: FfiStyleUpdateMode,
     embedding_document_layout_was_stale: bool,
-    invalidation: &mut u32,
-) -> FfiTargetedStyleAnswer {
-    let (mut main_thread, document) = document.enter();
+) -> (TargetedStyleAnswer, u32) {
     let transitions = RefCell::default();
-    let application = Application {
-        document,
-        host: style_engine_host(&document),
-        read,
-        host_application,
-        transitions: &transitions,
-    };
     let mut damage = StyleInvalidation::default();
-    let answer = application.update_style_for_inheritance_chain(
-        &mut main_thread,
+    let answer = Application::new(&document, read, &transitions).update_style_for_inheritance_chain(
+        main_thread,
         first,
         mode,
         embedding_document_layout_was_stale,
         &mut damage,
     );
-    *invalidation = damage.pack();
-    answer
+    (answer, damage.pack())
 }

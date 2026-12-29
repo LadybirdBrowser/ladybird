@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2018-present, the Ladybird developers.
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -9,6 +10,7 @@
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
+#include <LibWeb/CSS/StyleInvalidation.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetState.h>
@@ -18,6 +20,7 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/DecodedImageData.h>
+#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/FormAssociatedTextControlElement.h>
 #include <LibWeb/HTML/HTMLBRElement.h>
 #include <LibWeb/HTML/HTMLBodyElement.h>
@@ -309,7 +312,7 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
     // OPTIMIZATION: A style attribute whose declarations script changed is written only where something of the engine
     //               reads the attribute, so that the engine reads it as it is. Where nothing does, the engine leaves
     //               the attribute out of the row, and the document writes it for the first style update that
-    //               something reads it at (see Document::synchronize_dirty_style_attributes()).
+    //               something reads it at (see synchronize_dirty_style_attributes() in Rust/src/css/style/document_style.rs).
     if (asks & ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES)
         element.synchronize_all_attributes();
 
@@ -579,9 +582,114 @@ void StyleEngineFFI::web_css_sheet_state_visit_edges(void const* companion, void
     state_of(companion).visit_edges(*static_cast<GC::Cell::Visitor*>(visitor));
 }
 
-bool StyleEngineFFI::web_css_has_flown_style_update(DOM::Node const* document)
+static DOM::AbstractElement abstract_element_from_rust(DOM::Node const* element, u8 pseudo_element)
 {
-    return document_of(document).has_flown_style_update();
+    auto& originating_element = const_cast<DOM::Element&>(as<DOM::Element>(*element));
+    if (pseudo_element == NumericLimits<u8>::max())
+        return { originating_element };
+    return { originating_element, static_cast<PseudoElement>(pseudo_element) };
+}
+
+static Layout::NodeWithStyle* unsafe_layout_node_of(DOM::AbstractElement target, Layout::BegunRead const& read)
+{
+    if (auto pseudo_element = target.pseudo_element(); pseudo_element.has_value())
+        return target.element().pseudo_element_unsafe_layout_node(read, *pseudo_element);
+    return target.element().unsafe_layout_node(read);
+}
+
+void StyleEngineFFI::web_css_apply_animated_style_to_layout_node(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, FfiAnimationInvalidation const* invalidation)
+{
+    auto target = abstract_element_from_rust(element, pseudo_element);
+    if (auto* layout_node = unsafe_layout_node_of(target, *read))
+        layout_node->apply_animated_style(target.element().installed_style(target.pseudo_element()), *invalidation);
+}
+
+void StyleEngineFFI::web_css_repaint_layout_node_after_animated_style_change(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, u32 invalidation)
+{
+    auto* layout_node = unsafe_layout_node_of(abstract_element_from_rust(element, pseudo_element), *read);
+    if (layout_node && Painting::has_committed_box(*layout_node))
+        Painting::repaint_after_style_change(*layout_node, decode_style_invalidation(invalidation));
+}
+
+void StyleEngineFFI::web_css_schedule_accumulated_visual_context_update(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, bool structure)
+{
+    auto scope = structure ? DOM::Document::AccumulatedVisualContextUpdateScope::Structure : DOM::Document::AccumulatedVisualContextUpdateScope::Values;
+    auto target = abstract_element_from_rust(element, pseudo_element);
+    if (!target.pseudo_element().has_value()) {
+        element->document().schedule_accumulated_visual_context_update(*read, target.element(), scope);
+        return;
+    }
+
+    // NB: Element-reference pseudo elements (e.g. ::placeholder) are not synthetic, so schedule their
+    //     layout node directly instead of going through the owning element.
+    if (auto* layout_node = unsafe_layout_node_of(target, *read))
+        element->document().schedule_accumulated_visual_context_update(*layout_node, scope);
+}
+
+void StyleEngineFFI::web_css_request_document_repaint(DOM::Node* document, DisplayListInvalidation invalidate)
+{
+    static_assert(to_underlying(DisplayListInvalidation::No) == to_underlying(InvalidateDisplayList::No));
+    static_assert(to_underlying(DisplayListInvalidation::PaintCommands) == to_underlying(InvalidateDisplayList::PaintCommands));
+    static_assert(to_underlying(DisplayListInvalidation::PaintCommandsAndHitTestList) == to_underlying(InvalidateDisplayList::PaintCommandsAndHitTestList));
+    Painting::request_document_repaint(as<DOM::Document>(*document), static_cast<InvalidateDisplayList>(invalidate));
+}
+
+void StyleEngineFFI::web_css_prepare_to_disconnect(DOM::Node const* node)
+{
+    HTML::main_thread_event_loop().prepare_to_disconnect(const_cast<DOM::Node&>(*node));
+}
+
+void StyleEngineFFI::web_css_prepare_to_take_frame_in(DOM::Node const* element)
+{
+    auto& document = const_cast<DOM::Document&>(element->document());
+    auto& event_loop = HTML::main_thread_event_loop();
+    event_loop.observe_intersections_in_layout_in_flight_of(document);
+    // NB: A read that waits for the frame in flight has it skip a layout it has not begun, which the rendering update
+    //     then runs itself, along with the style script writes after the read. The transitions that starts are the next
+    //     update's, so where there may be any, the layout runs now for the update to go on from as it flew.
+    if (!event_loop.running_rendering_task() && event_loop.has_rendering_update_in_flight_of(document) && event_loop.lays_out_rendering_update_in_flight()
+        && document.layout_node_arena_if_created() && document.style_computer().style_engine().css_transitions_may_observe_style_changes()) {
+        Layout::ForcedReadScope read { document };
+        Layout::RustFFI::document_host_take_whole_frame_in(document.layout_node_arena_if_created()->host(), read);
+    }
+}
+
+void StyleEngineFFI::web_css_update_view_transition_pseudo_element_styles(DOM::Node const* document)
+{
+    const_cast<DOM::Document&>(document->document()).update_view_transition_pseudo_element_styles();
+}
+
+void StyleEngineFFI::web_css_prepare_for_inline_style_change(DOM::Node const* element)
+{
+    const_cast<DOM::Element&>(as<DOM::Element>(*element)).prepare_for_inline_style_change();
+}
+
+bool StyleEngineFFI::web_css_defer_inline_style_attribute_update(DOM::Node const* node)
+{
+    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
+    if (!element.can_defer_inline_style_attribute_update())
+        return false;
+    element.did_update_inline_style();
+    return true;
+}
+
+void StyleEngineFFI::web_css_apply_document_style_invalidation(DOM::Node const* document_node, u32 packed_invalidation)
+{
+    auto& document = document_of(document_node);
+    auto const invalidation = decode_style_invalidation(packed_invalidation);
+    if (invalidation.cursor_changed)
+        document.set_cursor_may_be_stale();
+    if (!invalidation.needs_repaint()) {
+        if (invalidation.background_visibility_changed) {
+            if (auto navigable = document.navigable())
+                navigable->invalidate_cached_background_darkness();
+        }
+        return;
+    }
+    if (invalidation.invalidates_hit_test_display_list())
+        document.set_needs_to_record_display_list();
+    else
+        document.set_needs_to_record_display_list_keeping_hit_test_items_on_screen();
 }
 
 // The sheet is named rather than asked for, because removing a rule from its list detaches it: by

@@ -18,7 +18,6 @@ use super::bindings::main_thread_and_node;
 use super::document_shadow_roots;
 use super::document_shadow_roots::ShadowRootList;
 use super::element_steps::run_removing_steps;
-use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::layout_invalidation::LayoutTreeUpdateReason;
 use super::layout_invalidation::set_needs_layout_tree_update;
@@ -42,6 +41,7 @@ use super::slots::SHADOW_ROOT_IS_USER_AGENT_INTERNAL;
 use super::slots::SHADOW_ROOT_SERIALIZABLE;
 use super::slots::SLOT_ASSIGNMENT_MANUAL;
 use super::slots::ShadowRootCore;
+use super::slots::note_assigned_slot_changed;
 use super::strings::FlyStringField;
 use super::strings::units_contain_ascii;
 use super::strings::units_contain_ascii_uppercase;
@@ -317,7 +317,7 @@ pub(crate) fn attach_a_shadow_root(
 
     // NB: This takes the children out of the flat tree until a slot takes them.
     for child in element.children().filter(|child| child.is_element()) {
-        hooks::note_element_assigned_slot_changed(main_thread, child);
+        note_assigned_slot_changed(child);
     }
     if let Some(source) = propagating_state_source {
         republish_focus_within(source);

@@ -798,27 +798,9 @@ pub(super) fn take_in_pending_style_arrivals(
     arrivals.taking_in.set(false);
 }
 
-/// Takes in the subtrees that wait to arrive in `document`, and publishes the elements that arrive under `read`.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_take_in_and_publish_pending_style_arrivals(
-    host: &DocumentHost,
-    document: EntryNode<'_>,
-    hidden_child_arrivals: HiddenChildArrivals,
-    read: &BegunRead,
-) {
-    let (mut main_thread, document) = document.enter();
-    take_in_pending_style_arrivals(&mut main_thread, host, document, hidden_child_arrivals, read, true);
-}
-
 /// Whether a take-in may find a subtree to take in: one connected since, or children waiting in a display:none subtree
 /// that the keys they were looked at against moved for.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_subtree_arrivals_may_be_due(
-    host: &DocumentHost,
-    document: EntryNode<'_>,
-    read: &BegunRead,
-) -> bool {
-    let (_, document) = document.enter();
+pub(super) fn subtree_arrivals_may_be_due(host: &DocumentHost, document: NodeRef, read: &BegunRead) -> bool {
     if !has(document, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING) {
         return false;
     }
@@ -830,13 +812,7 @@ pub extern "C" fn style_engine_subtree_arrivals_may_be_due(
 
 /// A rule a style update compiled can move the keys the waiting children were looked at against, and the children have
 /// to be looked at again before the update ends.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_note_waiting_arrivals_if_keys_moved(
-    host: &DocumentHost,
-    document: EntryNode<'_>,
-    read: &BegunRead,
-) {
-    let (_, document) = document.enter();
+pub(super) fn note_waiting_arrivals_if_keys_moved(host: &DocumentHost, document: NodeRef, read: &BegunRead) {
     let arrivals = &host.engine_memo().arrivals;
     if arrivals.may_have_waiting_children.get()
         && arrivals.waiting_children_checked_against_keys_version.get()
@@ -854,18 +830,7 @@ pub extern "C" fn style_engine_has_pending_arrivals(host: &DocumentHost) -> bool
 
 /// Whether no pending arrival in the document of `host` can affect the style of an element in the chain, given by its
 /// elements' style nodes, nor an element waiting for its initial features or its preparation for style computation.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `chain` must point at `chain_len` readable style
-/// node IDs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_pending_arrivals_cannot_affect_chain(
-    host: &DocumentHost,
-    read: &BegunRead,
-    chain: *const u32,
-    chain_len: usize,
-) -> bool {
+pub(super) fn pending_arrivals_cannot_affect_chain(host: &DocumentHost, read: &BegunRead, chain: &[u32]) -> bool {
     let arrivals = &host.engine_memo().arrivals;
     if host.non_author_sheets().has_text_selectors.get()
         || !host.engine_memo().initial_features.is_empty()
@@ -873,8 +838,6 @@ pub unsafe extern "C" fn style_engine_pending_arrivals_cannot_affect_chain(
     {
         return false;
     }
-    // SAFETY: Guaranteed by the caller.
-    let chain = unsafe { super::bridge::borrow(chain, chain_len) };
     let chain_contains = |node: NodeRef| node.style_node_id().is_some_and(|id| chain.contains(&id.raw()));
     // NB: An arrival can change whether its parent is :empty, which a sibling combinator reads from the parent's
     //     following siblings and their subtrees.
@@ -1118,9 +1081,4 @@ pub(crate) fn record_waiting_children_may_be_revealed(element: NodeRef) {
     if let Some(host) = tracking_host(&element) {
         note_waiting_children_may_arrive(host, element.document());
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_text_selectors(host: &DocumentHost) -> bool {
-    host.non_author_sheets().has_text_selectors.get()
 }

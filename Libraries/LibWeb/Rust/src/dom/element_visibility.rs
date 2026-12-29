@@ -11,12 +11,12 @@ use libcompositing_rust::node_slot_id::NodeSlotId;
 
 use crate::css::css_enums::{content_visibility, visibility};
 use crate::css::style::bridge::ElementBoxKind;
-use crate::css::style::computed_style_read::{
-    container_query_style_awaits_layout, update_style_stopping_at_display_none,
-};
+use crate::css::style::computed_style_read::update_style_stopping_at_display_none;
 use crate::css::style::element_facts::box_kind_for_layout;
 use crate::css::style::pipeline::Record;
 use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::css::style::style_update::container_query_style_awaits_layout;
+use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::dom_node_of_row;
 use crate::dom::cssom_view::{
@@ -91,7 +91,7 @@ pub(crate) fn update_style_for_rendering(main_thread: &mut MainThread<'_>, eleme
     }
     let has_style = update_style_stopping_at_display_none(main_thread, element);
     // NB: The display that a size container query decides is only known once layout is up to date.
-    if container_query_style_awaits_layout(main_thread, element) {
+    if container_query_style_awaits_layout(main_thread, AbstractElement::of_element(element)) {
         update_layout(
             main_thread,
             element.document(),

@@ -51,6 +51,7 @@ use super::document_shadow_roots::ShadowRootList;
 use super::element_objects::PayloadClass;
 use super::element_objects::RustPayload;
 use super::element_objects::payload_class;
+use super::element_style::settle_animations_of_flat_tree_subtree;
 use super::hooks;
 use super::id_map::IdMapField;
 use super::links;
@@ -67,6 +68,7 @@ use super::rare_extras::rare_extras;
 use super::raw_buffer::RawBuffer;
 use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_node_list;
+use super::rooted_nodes::with_rooted_nodes;
 use super::shadow_root::core_of;
 use super::strings::BorrowedString;
 use super::strings::OptionalFlyStringField;
@@ -77,6 +79,7 @@ use crate::css::style::slot_assignment;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
 use crate::html::document_accessibility;
 use crate::html::inertness;
+use crate::render_state::BegunRead;
 use crate::stage::MainThread;
 
 /// A list of nodes that the cell which embeds it holds strongly, laid out as C++ reads it: the nodes as GC::Member<Node>s
@@ -206,6 +209,22 @@ impl NodeListField {
             core::ptr::copy(items.add(index + 1), items.add(index), size - index - 1);
             self.0.set_len(size - 1);
         }
+    }
+
+    /// Removes every mention of `node`, and keeps the order of the others.
+    pub(crate) fn remove_all(&self, node: NodeRef) {
+        let removed = Some(node.pointer());
+        let members = self.pointers();
+        let mut kept = 0;
+        for member in members {
+            let pointer = member.get();
+            if pointer != removed {
+                members[kept].set(pointer);
+                kept += 1;
+            }
+        }
+        // SAFETY: The buffer holds at least the `kept` nodes that moved to its start.
+        unsafe { self.0.set_len(kept) };
     }
 
     /// Removes the node at `index`, which the last node takes the place of.
@@ -477,6 +496,75 @@ impl ShadowRootCore {
     }
 }
 
+/// Has the next style update settle the animations of `element`, which terminate or resume where its slot leaves or
+/// takes it out of a `display: none` subtree. An assignment can go through no slot on its way to another.
+pub(super) fn note_assigned_slot_changed(element: NodeRef) {
+    // NB: What is not connected has no animations to settle: it starts them as it connects, with its slot as it is then.
+    if element.is_connected() {
+        element
+            .document_core()
+            .elements_whose_assigned_slot_changed()
+            .push(element);
+    }
+}
+
+pub(super) fn forget_assigned_slot_change(document: NodeRef, element: NodeRef) {
+    let core = document.document_core();
+    for noted in [
+        core.elements_whose_assigned_slot_changed(),
+        core.elements_whose_assigned_slot_change_flew_past(),
+    ] {
+        noted.remove_all(element);
+    }
+}
+
+pub(crate) fn has_noted_assigned_slot_changes(document: NodeRef) -> bool {
+    !document
+        .document_core()
+        .elements_whose_assigned_slot_changed()
+        .is_empty()
+}
+
+/// Leaves the changes that a style update of `document` which flies knows of to the drain of its reactions.
+pub(crate) fn note_style_update_flew_past_assigned_slot_changes(document: NodeRef) {
+    let core = document.document_core();
+    let noted = core.elements_whose_assigned_slot_changed();
+    for index in 0..noted.len() {
+        core.elements_whose_assigned_slot_change_flew_past()
+            .push(noted.get(index));
+    }
+    noted.clear();
+}
+
+pub(crate) fn settle_animations_after_assigned_slot_changes(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    read: &BegunRead,
+    flew_past: bool,
+) {
+    let core = document.document_core();
+    let noted = match flew_past {
+        true => core.elements_whose_assigned_slot_change_flew_past(),
+        false => core.elements_whose_assigned_slot_changed(),
+    };
+    if noted.is_empty() {
+        return;
+    }
+    with_rooted_nodes(main_thread, |main_thread, elements| {
+        for index in 0..noted.len() {
+            elements.push(noted.get(index));
+        }
+        noted.clear();
+        for index in 0..elements.len() {
+            let element = elements.get(index);
+            // NB: Leaving took the animations of what left along.
+            if element.is_connected() {
+                settle_animations_of_flat_tree_subtree(main_thread, read, element);
+            }
+        }
+    });
+}
+
 /// Has `slottable`'s assigned slot go from `old_slot` to `new_slot`, and its inertness follow.
 fn assigned_slot_changed(
     main_thread: &mut MainThread<'_>,
@@ -490,7 +578,7 @@ fn assigned_slot_changed(
         blocking_wheel_handlers::update_state_for_subtree(main_thread, slottable);
     }
     if slottable.is_element() {
-        hooks::note_element_assigned_slot_changed(main_thread, slottable);
+        note_assigned_slot_changed(slottable);
         record_element_assigned_slot_changed(main_thread, slottable, old_slot);
     }
     document_accessibility::assigned_slot_changed(main_thread, slottable, old_slot);

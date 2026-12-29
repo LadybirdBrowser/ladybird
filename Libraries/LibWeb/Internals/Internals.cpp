@@ -145,21 +145,6 @@ static InternalsInputTraceRecord internals_input_trace_record(InputTraceRecord c
     };
 }
 
-// Same as Internals.idl
-// The statistics of the style updates of a document, StyleUpdateStatistics in Bindings/Rust/src/internals/internals.rs.
-struct InternalsStyleUpdateStatistics {
-    u64 reaction_batch_runs;
-    u64 reaction_elements;
-    u64 published_reactions;
-    u64 transaction_setups;
-    u64 transaction_setup_microseconds;
-    u64 update_microseconds;
-    u64 submission_microseconds;
-    u64 bridge_microseconds;
-    u64 apply_microseconds;
-    u64 remainder_microseconds;
-};
-
 static u16 s_echo_server_port { 0 };
 static u16 s_https_echo_server_port { 0 };
 
@@ -1354,7 +1339,6 @@ void web_internals_send_key_input_through_ui_process(DOM::Document&, WebDriver::
 void web_internals_hold_next_frame(bool layout);
 u64 web_internals_wheel_event_listener_state_generation(HTML::Window&);
 void web_internals_compositor_animation_timers(HTML::Window&, bool* wakeup_is_armed, bool* observation_is_armed);
-void web_internals_style_update_statistics(HTML::Window&, InternalsStyleUpdateStatistics*);
 void web_internals_for_each_active_document_of_frames(HTML::Window&, void* context, void (*append)(void* context, DOM::Document&));
 FlatPtr web_internals_last_frame_presented_by(GC::Cell& document);
 FlatPtr web_internals_display_list_window_scroll_positions(GC::Cell& document);
@@ -1385,7 +1369,6 @@ bool web_internals_headless(HTML::Window&);
 bool web_internals_screen_wake_lock_active(HTML::Window&);
 bool web_internals_needs_repaint(HTML::Window&);
 bool web_internals_needs_display_list_record(HTML::Window&);
-void web_internals_update_style(HTML::Window&);
 void web_internals_set_user_style(HTML::Window&, FlatPtr source);
 void web_internals_set_preferred_color_scheme(HTML::Window&, FlatPtr color_scheme);
 void web_internals_set_page_focus(HTML::Window&, bool has_focus);
@@ -2027,23 +2010,6 @@ void web_internals_compositor_animation_timers(HTML::Window& window, bool* wakeu
     *observation_is_armed = document.compositor_animation_observation_timer_is_active();
 }
 
-void web_internals_style_update_statistics(HTML::Window& window, InternalsStyleUpdateStatistics* out)
-{
-    auto const& statistics = window.associated_document().style_update_statistics();
-    *out = {
-        .reaction_batch_runs = statistics.style_engine_reaction_batch_runs,
-        .reaction_elements = statistics.style_engine_reaction_elements,
-        .published_reactions = statistics.style_engine_published_reactions,
-        .transaction_setups = statistics.style_engine_transaction_setups,
-        .transaction_setup_microseconds = statistics.style_engine_transaction_setup_microseconds,
-        .update_microseconds = statistics.style_update_microseconds,
-        .submission_microseconds = statistics.style_update_submission_microseconds,
-        .bridge_microseconds = statistics.style_update_bridge_microseconds,
-        .apply_microseconds = statistics.style_update_apply_microseconds,
-        .remainder_microseconds = statistics.style_update_remainder_microseconds,
-    };
-}
-
 void web_internals_for_each_active_document_of_frames(HTML::Window& window, void* context, void (*append)(void* context, DOM::Document&))
 {
     for (auto const& navigable : window.associated_document().inclusive_descendant_navigables()) {
@@ -2260,11 +2226,6 @@ bool web_internals_needs_display_list_record(HTML::Window& window)
     window.associated_document().update_highlight_states_if_needed(read);
     auto local_root = local_root_of(window);
     return local_root && local_root->needs_to_record_display_list();
-}
-
-void web_internals_update_style(HTML::Window& window)
-{
-    window.associated_document().update_style();
 }
 
 void web_internals_set_user_style(HTML::Window& window, FlatPtr source)

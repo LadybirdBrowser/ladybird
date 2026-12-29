@@ -540,11 +540,6 @@ void Document::create_style_computer()
         CSS::StyleEngineFFI::style_engine_set_fold_id_and_class_name_case(m_style_computer->style_engine().host(), true);
 }
 
-void Document::synchronize_dirty_style_attributes()
-{
-    CSS::StyleEngineFFI::style_engine_synchronize_dirty_style_attributes(this);
-}
-
 Layout::NodeArena& Document::layout_node_arena()
 {
     // Created on first layout node so documents that never build a layout tree (e.g. temporary
@@ -676,8 +671,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
 
     Animations::RustFFI::animations_document_animations_visit_edges(m_animations, &visitor, Animations::visit_host_cell);
 
-    visitor.visit(m_elements_whose_assigned_slot_changed);
-    visitor.visit(m_elements_whose_assigned_slot_change_flew_past);
     visitor.visit(m_devtools_console);
     visitor.visit(m_previously_repainted_cursor_position);
 }
@@ -1292,11 +1285,6 @@ bool Document::has_size_containers_needing_evaluation_after_layout(Layout::Begun
     return CSS::StyleEngineFFI::style_engine_has_size_containers_needing_evaluation_after_layout(style_computer().style_engine().host(), &read);
 }
 
-void Document::begin_style_stabilization_epoch()
-{
-    CSS::StyleEngineFFI::style_engine_begin_style_stabilization_epoch(this);
-}
-
 void Document::did_enter_style_stabilization_epoch()
 {
     HTML::ForbidScript::begin(HTML::main_thread_event_loop());
@@ -1305,29 +1293,9 @@ void Document::did_enter_style_stabilization_epoch()
     ++m_transition_generation;
 }
 
-void Document::record_style_stabilization_pass(Layout::BegunRead const& read)
-{
-    CSS::StyleEngineFFI::style_engine_record_style_stabilization_pass(this, &read);
-}
-
 bool Document::note_size_container_moved_in_stabilization_epoch(CSS::StyleNodeID style_node)
 {
     return CSS::StyleEngineFFI::style_engine_note_size_container_moved_in_stabilization_epoch(this, style_node.value());
-}
-
-bool Document::is_at_style_stabilization_bound(Layout::BegunRead const& read) const
-{
-    return CSS::StyleEngineFFI::style_engine_is_at_style_stabilization_bound(this, &read);
-}
-
-void Document::note_style_stabilization_has_style_reactions()
-{
-    CSS::StyleEngineFFI::style_engine_note_style_stabilization_has_style_reactions(this);
-}
-
-void Document::end_style_stabilization_epoch()
-{
-    CSS::StyleEngineFFI::style_engine_end_style_stabilization_epoch(this);
 }
 
 void Document::did_leave_style_stabilization_epoch()
@@ -1379,15 +1347,9 @@ void Document::update_layout_if_needed_for_node(Node const& node, UpdateLayoutRe
 
 RustFFI::DocumentPendingWork Document::pending_work()
 {
-    auto* style_computer = style_computer_if_created();
     return {
-        .has_completed_style_update = m_has_completed_style_update,
-        .has_dirty_style_attributes = has_dirty_style_attributes(),
-        .has_recorded_style_input = style_computer && style_computer->style_engine().has_recorded_input(),
-        .needs_media_rule_evaluation = m_needs_media_rule_evaluation,
         .needs_scroll_container_resnap = m_needs_scroll_container_resnap,
         .may_have_scroll_snap_areas = m_may_have_scroll_snap_areas,
-        .css_transitions_may_observe_style_changes = style_computer && style_computer->style_engine().css_transitions_may_observe_style_changes(),
     };
 }
 
@@ -1398,26 +1360,28 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
     case RustFFI::DocumentLayoutStep::ObserveIntersectionsInLayoutInFlight:
         HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*this);
         return false;
-    case RustFFI::DocumentLayoutStep::DrainFlownStyleUpdate:
-        drain_flown_style_update(begun_read());
-        return false;
     case RustFFI::DocumentLayoutStep::NoteStyleReadBetweenRenderingUpdates:
         note_style_read_between_rendering_updates();
         return false;
-    case RustFFI::DocumentLayoutStep::SynchronizeDirtyStyleAttributes:
-        synchronize_dirty_style_attributes();
+    case RustFFI::DocumentLayoutStep::EnsureStyleEngineTracksTree:
+        ensure_style_engine_tracks_tree();
         return false;
-    case RustFFI::DocumentLayoutStep::UpdateStyle:
-        update_style();
+    case RustFFI::DocumentLayoutStep::PrepareElementsForStyleComputation:
+        style_computer().prepare_elements_for_style_computation();
         return false;
-    case RustFFI::DocumentLayoutStep::CanKeepStyleForGeometryRead:
-        return can_keep_style_for_geometry_read(begun_read());
-    case RustFFI::DocumentLayoutStep::BeginStyleStabilizationEpoch:
-        begin_style_stabilization_epoch();
+    case RustFFI::DocumentLayoutStep::EvaluateMediaRules:
+        evaluate_media_rules();
         return false;
-    case RustFFI::DocumentLayoutStep::EndStyleStabilizationEpoch:
-        end_style_stabilization_epoch();
+    case RustFFI::DocumentLayoutStep::RecordNonAuthorStyleSheets:
+        CSS::record_non_author_stylesheets(*this);
         return false;
+    case RustFFI::DocumentLayoutStep::NonAuthorStyleSheetsAreRecorded:
+        return CSS::non_author_stylesheets_are_recorded(*this);
+    case RustFFI::DocumentLayoutStep::DidDrainStyleUpdateBesideRenderingUpdate:
+        HTML::main_thread_event_loop().did_drain_style_update_beside_rendering_update(*this);
+        return false;
+    case RustFFI::DocumentLayoutStep::RequestFontFacesWantedByStyleRead:
+        return CSS::web_css_request_wanted_pending_faces();
     case RustFFI::DocumentLayoutStep::RequestWantedFontFaces:
         if (CSS::web_css_request_wanted_pending_faces())
             m_requested_wanted_font_faces = true;
@@ -1475,16 +1439,8 @@ RustFFI::DocumentLayoutState Document::layout_state() const
 {
     return {
         .reads_layout_as_it_flew = m_reads_layout_as_it_flew,
-        .has_flown_style_update = has_flown_style_update(),
         .has_layout_node_arena = m_layout_node_arena != nullptr,
     };
-}
-
-void Document::update_style_computer_viewport_rect()
-{
-    auto viewport_rect = this->viewport_rect();
-    CSS::StyleEngineFFI::style_engine_update_viewport_rect(style_computer().style_engine().host(), &viewport_rect);
-    m_invalidated_viewport_axes = {};
 }
 
 void Document::set_quirks_mode(QuirksMode mode)
@@ -1564,10 +1520,11 @@ void Document::invalidate_style_for_viewport_change(CSSPixelSize previous_viewpo
 
     // Several resizes can arrive before style is updated. Readers of an axis we already invalidated
     // will resolve against the latest viewport when the style computer takes the new rect.
-    moved_axes &= ~m_invalidated_viewport_axes;
+    auto const invalidated_axes = static_cast<StyleEnvironmentChange>(m_document_core.invalidated_viewport_axes);
+    moved_axes &= ~invalidated_axes;
     if (moved_axes == StyleEnvironmentChange {})
         return;
-    m_invalidated_viewport_axes |= moved_axes;
+    m_document_core.invalidated_viewport_axes = to_underlying(invalidated_axes | moved_axes);
 
     for (auto style_node : style_engine.viewport_dependent_style_nodes(read, to_underlying(moved_axes))) {
         auto element = style_computer().element_for_style_node(style_node.value());
@@ -2497,7 +2454,7 @@ static constexpr CSS::Parser::ValueParserFFI::FfiSteadyViewport every_viewport {
 // https://drafts.csswg.org/cssom-view/#evaluate-media-queries-and-report-changes
 void Document::evaluate_media_queries_and_report_changes()
 {
-    if (!m_document_core.needs_media_query_list_evaluation && !m_needs_media_rule_evaluation)
+    if (!m_document_core.needs_media_query_list_evaluation && !needs_media_rule_evaluation())
         return;
 
     bool evaluate_media_query_lists = m_document_core.needs_media_query_list_evaluation;
@@ -2513,7 +2470,7 @@ void Document::evaluate_media_queries_and_report_changes()
     }
 
     // Also not in the spec, but this is as good a place as any to evaluate @media rules!
-    if (m_needs_media_rule_evaluation)
+    if (needs_media_rule_evaluation())
         evaluate_media_rules();
 }
 
@@ -2525,12 +2482,13 @@ void Document::set_needs_media_query_evaluation_for_viewport_change()
             && window->inner_height() > steady.taller_than && window->inner_height() < steady.shorter_than;
     };
     m_document_core.needs_media_query_list_evaluation |= !is_steady(m_steady_viewport_for_media_query_lists);
-    m_needs_media_rule_evaluation |= !is_steady(m_steady_viewport_for_media_rules);
+    if (!is_steady(m_steady_viewport_for_media_rules))
+        set_needs_media_rule_evaluation(true);
 }
 
 void Document::evaluate_media_rules()
 {
-    m_needs_media_rule_evaluation = false;
+    set_needs_media_rule_evaluation(false);
     m_steady_viewport_for_media_rules = every_viewport;
     CSS::Invalidation::evaluate_media_rules_and_publish_conditions(*this);
     invalidate_dark_color_scheme_query_cache();
@@ -3954,36 +3912,34 @@ void Document::for_each_shadow_root(Function<void(ShadowRoot&)> const& callback)
         callback(static_cast<ShadowRoot&>(*shadow_root));
 }
 
-void Document::note_element_assigned_slot_changed(Element& element)
+void Document::update_style()
 {
-    // NB: What is not connected has no animations to settle: it starts them as it connects, with its slot as it is then.
-    if (element.is_connected())
-        m_elements_whose_assigned_slot_changed.append(element);
+    CSS::StyleEngineFFI::rust_css_update_style(this);
 }
 
-void Document::forget_assigned_slot_change_note(Element& element)
+bool Document::has_style_work(Layout::BegunRead const& read) const
 {
-    auto is_element = [&](auto const& noted) { return noted.ptr() == &element; };
-    m_elements_whose_assigned_slot_changed.remove_all_matching(is_element);
-    m_elements_whose_assigned_slot_change_flew_past.remove_all_matching(is_element);
+    return CSS::StyleEngineFFI::rust_css_document_has_style_work(this, &read);
 }
 
-void Document::note_style_update_flew_past_assigned_slot_changes()
+bool Document::let_style_update_fly(Layout::RustFFI::FfiFlightBlocker blocker)
 {
-    m_elements_whose_assigned_slot_change_flew_past.extend(move(m_elements_whose_assigned_slot_changed));
-    m_elements_whose_assigned_slot_changed.clear();
+    if (blocker != Layout::RustFFI::FfiFlightBlocker::None || has_flown_style_update())
+        return false;
+    auto flies = CSS::StyleEngineFFI::rust_css_let_style_update_fly(this, blocker);
+    m_svg_paint_resource_changes_when_style_flew = m_svg_paint_resource_changes;
+    return flies;
 }
 
-void Document::settle_elements_whose_assigned_slot_changed(AssignedSlotChanges changes, Layout::BegunRead const& read)
+bool Document::update_style_for_element(AbstractElement const& abstract_element)
 {
-    auto& noted = changes == AssignedSlotChanges::FlewPast ? m_elements_whose_assigned_slot_change_flew_past : m_elements_whose_assigned_slot_changed;
-    GC::RootVector<GC::Ref<Element>> elements { move(noted) };
-    noted.clear();
-    for (auto& element : elements) {
-        // NB: Leaving took the animations of what left along.
-        if (element->is_connected())
-            RustFFI::rust_dom_element_settle_animations_of_flat_tree_subtree(element.ptr(), &read);
-    }
+    return update_style_for_element(abstract_element, StyleUpdateMode::Normal);
+}
+
+bool Document::update_style_for_element(AbstractElement const& abstract_element, StyleUpdateMode mode)
+{
+    auto pseudo_element = abstract_element.pseudo_element().map([](auto pseudo_element) { return to_underlying(pseudo_element); });
+    return CSS::StyleEngineFFI::rust_css_update_style_for_element(&abstract_element.element(), pseudo_element.value_or(NumericLimits<u8>::max()), mode);
 }
 
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots

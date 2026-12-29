@@ -30,7 +30,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastMap;
 use crate::render_state::{ArenaChange, BegunRead};
-use crate::stage::OnMainThread;
+use crate::stage::{MainThread, OnMainThread};
 
 /// https://drafts.css-houdini.org/css-properties-values-api/#custom-property-registration
 /// A registered custom property has a custom property registration that contains all the data necessary to treat it
@@ -236,17 +236,16 @@ fn did_change_custom_property_registrations(document: NodeRef) {
 
 /// Once the registrations changed, names again to the style engine what every environment an element holds hands down,
 /// before the transaction that derives records under them.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_republish_custom_property_environments_for_style_update(
-    document: EntryNode<'_>,
+pub(super) fn republish_custom_property_environments_if_needed(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
     read: &BegunRead,
 ) {
-    let (main_thread, document) = document.enter();
     if style_of(&document)
         .custom_property_environments_need_republishing
         .take()
     {
-        republish_element_custom_property_environments(&main_thread, document, read);
+        republish_element_custom_property_environments(main_thread, document, read);
     }
 }
 
@@ -333,9 +332,7 @@ fn update_registrations_of_property_rules(document: NodeRef) {
 
 /// Brings the registry that the style engine resolves substitutions against up to date with the registrations of
 /// `document`.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_update_custom_property_registry_for_style_update(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
+pub(super) fn update_custom_property_registry(document: NodeRef) {
     update_registrations_of_property_rules(document);
     // NB: The registry also gives substitutions the URLs they parse against, so a document without registrations makes
     //     one, too.

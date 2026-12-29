@@ -51,7 +51,6 @@ use crate::css::style::custom_property_environments::environment_identity;
 use crate::css::style::engine_calls::{
     held_environment, set_element_custom_property_data, set_pseudo_element_custom_property_data,
 };
-use crate::css::style::font_computer::has_flown_style_update;
 use crate::css::style::input_types::{STYLE_REACTION_PUBLISHED_STYLE, STYLE_REACTION_RECOMPUTE_STYLE};
 use crate::css::style::pipeline::Record;
 use crate::css::style::reaction_application::Application;
@@ -692,7 +691,7 @@ pub(super) fn invalidate_style_after_children_changed(main_thread: &MainThread<'
     // NB: The style update that flew counted the children as they were when it was sealed, and a child whose
     //     style it found to read its place among them is known to only once its drain installs that style.
     let document = element.document();
-    if has_flown_style_update(document)
+    if document.document_core().has_flown_style_update()
         && let Some(style_node) = element.style_node_id()
     {
         sheet_input::host_of(document)
@@ -1200,10 +1199,11 @@ pub(crate) fn cancel_animations_of_hidden_flat_tree_descendants(main_thread: &mu
 
 /// Terminates or resumes the animations of the element and of what is below it in the flat tree, for a subtree that may
 /// have entered the flat tree, whose animations a record that did not move has yet to plan.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_settle_animations_of_flat_tree_subtree(element: EntryNode<'_>, read: &BegunRead) {
-    let (mut main_thread, element) = element.enter();
-    let main_thread = &mut main_thread;
+pub(crate) fn settle_animations_of_flat_tree_subtree(
+    main_thread: &mut MainThread<'_>,
+    read: &BegunRead,
+    element: NodeRef,
+) {
     for_each_inclusive_descendant_element_in_flat_tree(element, &mut |element| {
         play_or_cancel_animations_after_display_property_change(main_thread, element);
         if AbstractElement::of_element(element)
