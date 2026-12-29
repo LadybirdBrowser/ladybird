@@ -18,8 +18,7 @@ use crate::demuxer_scan_state::DemuxerScanState;
 use crate::demuxer_scan_thread::DemuxerScanThread;
 use crate::frame_flags::FrameFlags;
 use crate::media_stream::{ByteRange, MediaStream, MediaStreamCursor};
-use crate::seek_mode::SeekMode;
-use crate::time_ranges::{BufferedRangesScan, TimeRanges};
+use crate::time_ranges::BufferedRangesScan;
 use crate::track::{self, AudioData, Track};
 use crate::track_type::TrackType;
 use ak::time::Duration;
@@ -206,14 +205,6 @@ impl Demuxer for WAVDemuxer {
         "WAV Demuxer".into()
     }
 
-    fn select_fast_seek_target_for_track(&self, _track: &Track, target: Duration, _: SeekMode) -> Duration {
-        target
-    }
-
-    fn duration_of_track(&self, _: &Track) -> DecoderErrorOr<Duration> {
-        self.total_duration()
-    }
-
     fn total_duration(&self) -> DecoderErrorOr<Duration> {
         Ok(self.reader.duration())
     }
@@ -223,14 +214,7 @@ impl Demuxer for WAVDemuxer {
     }
 
     fn set_scan_state_change_handler(&self, event_loop: EventLoopHandle, handler: Option<ScanStateChangeHandler>) {
-        self.buffered_scan_thread().set_change_handler(
-            event_loop,
-            Some(Box::new(move || {
-                if let Some(handler) = &handler {
-                    handler(&TimeRanges::default());
-                }
-            })),
-        );
+        self.buffered_scan_thread().set_change_handler(event_loop, handler);
     }
 }
 

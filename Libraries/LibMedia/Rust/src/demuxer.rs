@@ -133,9 +133,14 @@ pub trait Demuxer: Send + Sync {
     // Describes the demuxer and what it reads, for people diagnosing playback.
     fn name(&self) -> String;
 
-    fn select_fast_seek_target_for_track(&self, track: &Track, target: Duration, mode: SeekMode) -> Duration;
+    // A container without an index of its keyframes can't pick a better target than the one asked for.
+    fn select_fast_seek_target_for_track(&self, _track: &Track, target: Duration, _mode: SeekMode) -> Duration {
+        target
+    }
 
-    fn duration_of_track(&self, track: &Track) -> DecoderErrorOr<Duration>;
+    fn duration_of_track(&self, _track: &Track) -> DecoderErrorOr<Duration> {
+        self.total_duration()
+    }
     fn total_duration(&self) -> DecoderErrorOr<Duration>;
 
     // Returns the timeline offset if the media resource provides one.

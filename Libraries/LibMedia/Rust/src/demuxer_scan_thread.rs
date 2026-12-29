@@ -5,8 +5,10 @@
  */
 
 use crate::decoder_error::DecoderErrorOr;
+use crate::demuxer::ScanStateChangeHandler;
 use crate::demuxer_scan_state::DemuxerScanState;
 use crate::media_stream::{Availability, MediaStream};
+use crate::time_ranges::TimeRanges;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::ThreadId;
@@ -22,7 +24,7 @@ struct State {
 struct HandlerThreadState {
     handler_thread_id: Option<ThreadId>,
     main_thread_state: Arc<DemuxerScanState>,
-    on_change: Option<Arc<dyn Fn() + Send + Sync>>,
+    on_change: Option<Arc<ScanStateChangeHandler>>,
 }
 
 // Runs a demuxer's buffered scan on its own thread, rescanning whenever the stream's available data changes.
@@ -92,14 +94,14 @@ impl DemuxerScanThread {
         handler_thread_state.main_thread_state.clone()
     }
 
-    pub fn set_change_handler(&self, event_loop: EventLoopHandle, handler: Option<Box<dyn Fn() + Send + Sync>>) {
+    pub fn set_change_handler(&self, event_loop: EventLoopHandle, handler: Option<ScanStateChangeHandler>) {
         {
             let mut handler_thread_state = self.handler_thread_state.lock().unwrap();
             if let Some(handler_thread_id) = handler_thread_state.handler_thread_id {
                 assert!(handler_thread_id == std::thread::current().id());
             }
             handler_thread_state.handler_thread_id = Some(std::thread::current().id());
-            handler_thread_state.on_change = handler.map(Arc::from);
+            handler_thread_state.on_change = handler.map(Arc::new);
         }
 
         let mut state = self.mutex.lock().unwrap();
@@ -152,7 +154,8 @@ impl DemuxerScanThread {
                     handler_thread_state.on_change.clone()
                 };
                 if let Some(on_change) = on_change {
-                    on_change();
+                    // A scan only reports what is available. No data that was delivered is replaced by it.
+                    on_change(&TimeRanges::default());
                 }
             });
             if posted {
@@ -242,7 +245,7 @@ mod tests {
         let counted_changes = change_count.clone();
         scan_thread.set_change_handler(
             event_loop.handle(),
-            Some(Box::new(move || {
+            Some(Box::new(move |_| {
                 counted_changes.fetch_add(1, Ordering::SeqCst);
             })),
         );
@@ -303,7 +306,7 @@ mod tests {
         let gone_event_loop = Arc::new(GoneEventLoop {
             refused_post_count: AtomicUsize::new(0),
         });
-        scan_thread.set_change_handler(EventLoopHandle::new(gone_event_loop.clone()), Some(Box::new(|| {})));
+        scan_thread.set_change_handler(EventLoopHandle::new(gone_event_loop.clone()), Some(Box::new(|_| {})));
         let time_limit = TimeLimit::start();
         while gone_event_loop.refused_post_count.load(Ordering::SeqCst) == 0 {
             assert!(!time_limit.has_passed());
@@ -315,7 +318,7 @@ mod tests {
         let counted_changes = change_count.clone();
         scan_thread.set_change_handler(
             event_loop.handle(),
-            Some(Box::new(move || {
+            Some(Box::new(move |_| {
                 counted_changes.fetch_add(1, Ordering::SeqCst);
             })),
         );
