@@ -19,6 +19,7 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::intl::intl_object::{IntlObject, ResolutionOptionDescriptor};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::primitive_string::PrimitiveString;
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl::{self as unicode, Inclusive, SegmenterGranularity};
 use crate::utf16::Utf16View;
@@ -158,24 +159,21 @@ pub fn create_segment_data_object(
 
     // 5. Let result be OrdinaryObjectCreate(%Object.prototype%).
     let result = Object::create(vm, realm, Some(realm.object_prototype()));
+    let create_data_property = |property: &PropertyKey, value: Value| {
+        result.create_data_property_or_throw(vm, property, value).must();
+    };
 
     // 6. Let segment be the substring of string from startIndex to endIndex.
 
     // 7. Perform ! CreateDataPropertyOrThrow(result, "segment", segment).
     let segment = PrimitiveString::create_from_substring(vm, string_value, start_index, end_index - start_index);
-    result
-        .create_data_property_or_throw(vm, &names.segment, Value::from_string(segment))
-        .must();
+    create_data_property(&names.segment, Value::from_string(segment));
 
     // 8. Perform ! CreateDataPropertyOrThrow(result, "index", 𝔽(startIndex)).
-    result
-        .create_data_property_or_throw(vm, &names.index, Value::from_f64(start_index as f64))
-        .must();
+    create_data_property(&names.index, Value::from_f64(start_index as f64));
 
     // 9. Perform ! CreateDataPropertyOrThrow(result, "input", string).
-    result
-        .create_data_property_or_throw(vm, &names.input, Value::from_string(string_value))
-        .must();
+    create_data_property(&names.input, Value::from_string(string_value));
 
     // 10. Let granularity be segmenter.[[SegmenterGranularity]].
     let (granularity, is_current_boundary_word_like) = {
@@ -195,9 +193,7 @@ pub fn create_segment_data_object(
         let is_word_like = is_current_boundary_word_like;
 
         // b. Perform ! CreateDataPropertyOrThrow(result, "isWordLike", isWordLike).
-        result
-            .create_data_property_or_throw(vm, &names.isWordLike, Value::from_bool(is_word_like))
-            .must();
+        create_data_property(&names.isWordLike, Value::from_bool(is_word_like));
     }
 
     // 12. Return result.

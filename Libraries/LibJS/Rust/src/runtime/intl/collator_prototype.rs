@@ -15,6 +15,7 @@ use crate::runtime::intl::collator_compare_function::CollatorCompareFunction;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 
@@ -63,6 +64,9 @@ impl CollatorPrototype {
 
         // 3. Let options be OrdinaryObjectCreate(%Object.prototype%).
         let options = Object::create(vm, realm, Some(realm.object_prototype()));
+        let create_data_property = |property: &PropertyKey, value: Value| {
+            options.create_data_property_or_throw(vm, property, value).must();
+        };
 
         // 4. For each row of Table 3, except the header row, in table order, do
         //     a. Let p be the Property value of the current row.
@@ -74,31 +78,16 @@ impl CollatorPrototype {
         //     d. If v is not undefined, then
         //         i. Perform ! CreateDataPropertyOrThrow(options, p, v).
         let string = |string: &str| Value::from_utf8(vm, string);
-        options
-            .create_data_property_or_throw(vm, &names.locale, Value::from_utf16_string(vm, collator.locale()))
-            .must();
-        options
-            .create_data_property_or_throw(vm, &names.usage, string(collator.usage_string()))
-            .must();
-        options
-            .create_data_property_or_throw(vm, &names.sensitivity, string(collator.sensitivity_string()))
-            .must();
-        options
-            .create_data_property_or_throw(
-                vm,
-                &names.ignorePunctuation,
-                Value::from_bool(collator.ignore_punctuation()),
-            )
-            .must();
-        options
-            .create_data_property_or_throw(vm, &names.collation, Value::from_utf16_string(vm, collator.collation()))
-            .must();
-        options
-            .create_data_property_or_throw(vm, &names.numeric, Value::from_bool(collator.numeric()))
-            .must();
-        options
-            .create_data_property_or_throw(vm, &names.caseFirst, string(collator.case_first_string()))
-            .must();
+        create_data_property(&names.locale, Value::from_utf16_string(vm, collator.locale()));
+        create_data_property(&names.usage, string(collator.usage_string()));
+        create_data_property(&names.sensitivity, string(collator.sensitivity_string()));
+        create_data_property(
+            &names.ignorePunctuation,
+            Value::from_bool(collator.ignore_punctuation()),
+        );
+        create_data_property(&names.collation, Value::from_utf16_string(vm, collator.collation()));
+        create_data_property(&names.numeric, Value::from_bool(collator.numeric()));
+        create_data_property(&names.caseFirst, string(collator.case_first_string()));
 
         // 5. Return options.
         Ok(Value::from_object(options))

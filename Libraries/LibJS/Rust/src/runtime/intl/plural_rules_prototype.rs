@@ -82,56 +82,56 @@ impl PluralRulesPrototype {
         //         i. Let v be the value of pr's internal slot whose name is the Internal Slot value of the current row.
         //     d. If v is not undefined, then
         //         i. Perform ! CreateDataPropertyOrThrow(options, p, v).
-        let create = |property: &PropertyKey, value: Value| {
+        let create_data_property = |property: &PropertyKey, value: Value| {
             options.create_data_property_or_throw(vm, property, value).must();
         };
         let string = |string: &str| Value::from_utf8(vm, string);
 
-        create(&names.locale, Value::from_utf16_string(vm, plural_rules.locale()));
-        create(&names.type_, string(plural_rules.type_string()));
-        create(&names.notation, string(plural_rules.notation_string()));
+        create_data_property(&names.locale, Value::from_utf16_string(vm, plural_rules.locale()));
+        create_data_property(&names.type_, string(plural_rules.type_string()));
+        create_data_property(&names.notation, string(plural_rules.notation_string()));
         if plural_rules.has_compact_display() {
-            create(&names.compactDisplay, string(plural_rules.compact_display_string()));
+            create_data_property(&names.compactDisplay, string(plural_rules.compact_display_string()));
         }
-        create(
+        create_data_property(
             &names.minimumIntegerDigits,
             Value::from_i32(plural_rules.min_integer_digits()),
         );
         if plural_rules.has_min_fraction_digits() {
-            create(
+            create_data_property(
                 &names.minimumFractionDigits,
                 Value::from_i32(plural_rules.min_fraction_digits()),
             );
         }
         if plural_rules.has_max_fraction_digits() {
-            create(
+            create_data_property(
                 &names.maximumFractionDigits,
                 Value::from_i32(plural_rules.max_fraction_digits()),
             );
         }
         if plural_rules.has_min_significant_digits() {
-            create(
+            create_data_property(
                 &names.minimumSignificantDigits,
                 Value::from_i32(plural_rules.min_significant_digits()),
             );
         }
         if plural_rules.has_max_significant_digits() {
-            create(
+            create_data_property(
                 &names.maximumSignificantDigits,
                 Value::from_i32(plural_rules.max_significant_digits()),
             );
         }
-        create(&names.pluralCategories, Value::from_object(plural_categories));
-        create(
+        create_data_property(&names.pluralCategories, Value::from_object(plural_categories));
+        create_data_property(
             &names.roundingIncrement,
             Value::from_i32(plural_rules.rounding_increment()),
         );
-        create(&names.roundingMode, string(plural_rules.rounding_mode_string()));
-        create(
+        create_data_property(&names.roundingMode, string(plural_rules.rounding_mode_string()));
+        create_data_property(
             &names.roundingPriority,
             string(plural_rules.computed_rounding_priority_string()),
         );
-        create(
+        create_data_property(
             &names.trailingZeroDisplay,
             string(plural_rules.trailing_zero_display_string()),
         );

@@ -124,76 +124,76 @@ impl NumberFormatPrototype {
         //     b. Let v be the value of nf's internal slot whose name is the Internal Slot value of the current row.
         //     c. If v is not undefined, then
         //         i. Perform ! CreateDataPropertyOrThrow(options, p, v).
-        let create = |property: &PropertyKey, value: Value| {
+        let create_data_property = |property: &PropertyKey, value: Value| {
             options.create_data_property_or_throw(vm, property, value).must();
         };
         let string = |string: &str| Value::from_utf8(vm, string);
 
-        create(&names.locale, Value::from_utf16_string(vm, number_format.locale()));
-        create(
+        create_data_property(&names.locale, Value::from_utf16_string(vm, number_format.locale()));
+        create_data_property(
             &names.numberingSystem,
             Value::from_utf16_string(vm, number_format.numbering_system()),
         );
-        create(&names.style, string(number_format.style_string()));
+        create_data_property(&names.style, string(number_format.style_string()));
         if number_format.has_currency() {
-            create(&names.currency, Value::from_utf16_string(vm, number_format.currency()));
+            create_data_property(&names.currency, Value::from_utf16_string(vm, number_format.currency()));
         }
         if number_format.has_currency_display() {
-            create(&names.currencyDisplay, string(number_format.currency_display_string()));
+            create_data_property(&names.currencyDisplay, string(number_format.currency_display_string()));
         }
         if number_format.has_currency_sign() {
-            create(&names.currencySign, string(number_format.currency_sign_string()));
+            create_data_property(&names.currencySign, string(number_format.currency_sign_string()));
         }
         if number_format.has_unit() {
-            create(&names.unit, Value::from_utf16_string(vm, number_format.unit()));
+            create_data_property(&names.unit, Value::from_utf16_string(vm, number_format.unit()));
         }
         if number_format.has_unit_display() {
-            create(&names.unitDisplay, string(number_format.unit_display_string()));
+            create_data_property(&names.unitDisplay, string(number_format.unit_display_string()));
         }
-        create(
+        create_data_property(
             &names.minimumIntegerDigits,
             Value::from_i32(number_format.min_integer_digits()),
         );
         if number_format.has_min_fraction_digits() {
-            create(
+            create_data_property(
                 &names.minimumFractionDigits,
                 Value::from_i32(number_format.min_fraction_digits()),
             );
         }
         if number_format.has_max_fraction_digits() {
-            create(
+            create_data_property(
                 &names.maximumFractionDigits,
                 Value::from_i32(number_format.max_fraction_digits()),
             );
         }
         if number_format.has_min_significant_digits() {
-            create(
+            create_data_property(
                 &names.minimumSignificantDigits,
                 Value::from_i32(number_format.min_significant_digits()),
             );
         }
         if number_format.has_max_significant_digits() {
-            create(
+            create_data_property(
                 &names.maximumSignificantDigits,
                 Value::from_i32(number_format.max_significant_digits()),
             );
         }
-        create(&names.useGrouping, number_format.use_grouping_to_value(vm));
-        create(&names.notation, string(number_format.notation_string()));
+        create_data_property(&names.useGrouping, number_format.use_grouping_to_value(vm));
+        create_data_property(&names.notation, string(number_format.notation_string()));
         if number_format.has_compact_display() {
-            create(&names.compactDisplay, string(number_format.compact_display_string()));
+            create_data_property(&names.compactDisplay, string(number_format.compact_display_string()));
         }
-        create(&names.signDisplay, string(number_format.sign_display_string()));
-        create(
+        create_data_property(&names.signDisplay, string(number_format.sign_display_string()));
+        create_data_property(
             &names.roundingIncrement,
             Value::from_i32(number_format.rounding_increment()),
         );
-        create(&names.roundingMode, string(number_format.rounding_mode_string()));
-        create(
+        create_data_property(&names.roundingMode, string(number_format.rounding_mode_string()));
+        create_data_property(
             &names.roundingPriority,
             string(number_format.computed_rounding_priority_string()),
         );
-        create(
+        create_data_property(
             &names.trailingZeroDisplay,
             string(number_format.trailing_zero_display_string()),
         );

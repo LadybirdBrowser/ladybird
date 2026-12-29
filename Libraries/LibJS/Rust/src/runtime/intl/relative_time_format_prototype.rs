@@ -15,6 +15,7 @@ use crate::runtime::intl::relative_time_format::{
 };
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
+use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::utf16::Utf16View;
@@ -63,40 +64,28 @@ impl RelativeTimeFormatPrototype {
 
         // 3. Let options be OrdinaryObjectCreate(%Object.prototype%).
         let options = Object::create(vm, realm, Some(realm.object_prototype()));
+        let create_data_property = |property: &PropertyKey, value: Value| {
+            options.create_data_property_or_throw(vm, property, value).must();
+        };
 
         // 4. For each row of Table 33, except the header row, in table order, do
         //     a. Let p be the Property value of the current row.
         //     b. Let v be the value of relativeTimeFormat's internal slot whose name is the Internal Slot value of the current row.
         //     c. Assert: v is not undefined.
         //     d. Perform ! CreateDataPropertyOrThrow(options, p, v).
-        options
-            .create_data_property_or_throw(
-                vm,
-                &names.locale,
-                Value::from_utf16_string(vm, relative_time_format.locale()),
-            )
-            .must();
-        options
-            .create_data_property_or_throw(
-                vm,
-                &names.style,
-                Value::from_utf8(vm, relative_time_format.style_string()),
-            )
-            .must();
-        options
-            .create_data_property_or_throw(
-                vm,
-                &names.numeric,
-                Value::from_utf8(vm, relative_time_format.numeric_string()),
-            )
-            .must();
-        options
-            .create_data_property_or_throw(
-                vm,
-                &names.numberingSystem,
-                Value::from_utf16_string(vm, relative_time_format.numbering_system()),
-            )
-            .must();
+        create_data_property(
+            &names.locale,
+            Value::from_utf16_string(vm, relative_time_format.locale()),
+        );
+        create_data_property(&names.style, Value::from_utf8(vm, relative_time_format.style_string()));
+        create_data_property(
+            &names.numeric,
+            Value::from_utf8(vm, relative_time_format.numeric_string()),
+        );
+        create_data_property(
+            &names.numberingSystem,
+            Value::from_utf16_string(vm, relative_time_format.numbering_system()),
+        );
 
         // 5. Return options.
         Ok(Value::from_object(options))

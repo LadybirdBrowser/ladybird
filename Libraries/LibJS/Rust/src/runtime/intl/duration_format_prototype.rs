@@ -77,7 +77,7 @@ impl DurationFormatPrototype {
         //             1. Set v to 𝔽(v).
         // NOTE: This case is for fractionalDigits and is handled separately below.
         //         iv. Perform ! CreateDataPropertyOrThrow(options, p, v).
-        let create_string_option = |property: &PropertyKey, value: Value| {
+        let create_data_property = |property: &PropertyKey, value: Value| {
             options.create_data_property_or_throw(vm, property, value).must();
         };
 
@@ -99,24 +99,20 @@ impl DurationFormatPrototype {
 
                 // 5. Perform ! CreateDataPropertyOrThrow(options, p, style).
                 let style_string = DurationFormat::value_style_to_string(style);
-                options
-                    .create_data_property_or_throw(vm, property, Value::from_utf8(vm, style_string))
-                    .must();
+                create_data_property(property, Value::from_utf8(vm, style_string));
 
                 // 6. Set p to the string-concatenation of p and "Display".
                 // 7. Set v to v.[[Display]].
                 let display_string = DurationFormat::display_to_string(value.display);
-                options
-                    .create_data_property_or_throw(vm, display_property, Value::from_utf8(vm, display_string))
-                    .must();
+                create_data_property(display_property, Value::from_utf8(vm, display_string));
             };
 
-        create_string_option(&names.locale, Value::from_utf16_string(vm, duration_format.locale()));
-        create_string_option(
+        create_data_property(&names.locale, Value::from_utf16_string(vm, duration_format.locale()));
+        create_data_property(
             &names.numberingSystem,
             Value::from_utf16_string(vm, duration_format.numbering_system()),
         );
-        create_string_option(&names.style, Value::from_utf8(vm, duration_format.style_string()));
+        create_data_property(&names.style, Value::from_utf8(vm, duration_format.style_string()));
         create_unit_options_option(&names.years, &names.yearsDisplay, duration_format.years_options());
         create_unit_options_option(&names.months, &names.monthsDisplay, duration_format.months_options());
         create_unit_options_option(&names.weeks, &names.weeksDisplay, duration_format.weeks_options());
@@ -141,13 +137,10 @@ impl DurationFormatPrototype {
         );
 
         if duration_format.has_fractional_digits() {
-            options
-                .create_data_property_or_throw(
-                    vm,
-                    &names.fractionalDigits,
-                    Value::from_i32(i32::from(duration_format.fractional_digits())),
-                )
-                .must();
+            create_data_property(
+                &names.fractionalDigits,
+                Value::from_i32(i32::from(duration_format.fractional_digits())),
+            );
         }
 
         // 5. Return options.
