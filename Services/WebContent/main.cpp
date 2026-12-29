@@ -359,9 +359,11 @@ NEVER_INLINE NO_STACK_PROTECTOR static ErrorOr<ProcessState> initialize_process(
     auto webcontent_client = TRY(IPC::take_over_accepted_client_from_system_server<WebContent::ConnectionFromClient>(mach_server_name, enable_test_mode));
 
     auto& heap = GC::Heap::the();
-    webcontent_client->on_request_server_connection = [&heap](auto const& end, auto client_id, auto const& top_level_site) {
+    webcontent_client->on_request_server_connection = [&heap, client = webcontent_client.ptr()](auto const& end, auto client_id, auto const& top_level_site) {
         if (auto result = connect_to_resource_loader(heap, end, client_id, top_level_site); result.is_error())
             dbgln("Failed to connect to resource loader: {}", result.error());
+        else
+            Web::ResourceLoader::the().set_host_permission_connector([client](auto const& url) { return client->connect_for_host_permission(url); });
     };
     Web::Platform::set_image_decoder_host({
         .connect = [webcontent_client](auto end) { webcontent_client->async_request_image_decoder_connection(end); },

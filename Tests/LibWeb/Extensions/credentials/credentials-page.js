@@ -1,5 +1,5 @@
 // Requests each URL that the test which opened this page sends it, as a page of the extension, with fetch(),
-// XMLHttpRequest, an image or a frame, and answers with the cookies that the response says the request carried.
+// XMLHttpRequest, a worker, an image or a frame, and answers with the cookies that the response says the request carried.
 const cookiesOf = text => {
     const headers = JSON.parse(text);
     return (headers["Cookie"] ?? headers["cookie"] ?? ["(none)"]).join("; ");
@@ -17,6 +17,16 @@ const image = url =>
         const element = new Image();
         element.onload = element.onerror = () => resolve("{}");
         element.src = url;
+    });
+const inWorker = url =>
+    new Promise((resolve, reject) => {
+        const worker = new Worker("credentials-worker.js");
+        worker.onmessage = event => {
+            worker.terminate();
+            if (event.data.error) reject(new TypeError("The worker's fetch() failed"));
+            else resolve(event.data.text);
+        };
+        worker.postMessage(url);
     });
 // NB: Framed by a page of another site in a top-level page of the extension, it fetches the URL that it was given and
 //     answers that page.
@@ -42,6 +52,7 @@ addEventListener("message", async event => {
         if (kind === "xhr") text = await xhr(url);
         else if (kind === "image") text = await image(url);
         else if (kind === "frame") text = await framed(url);
+        else if (kind === "worker") text = await inWorker(url);
         else text = await (await fetch(url, { credentials })).text();
         answer = cookiesOf(text);
     } catch (error) {

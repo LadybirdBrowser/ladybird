@@ -14,8 +14,10 @@
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestControlClient.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebView/Export.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/HelperProcess.h>
 
 // The Hub's side of the webRequest API of extensions.
 //
@@ -86,7 +88,11 @@ RequestFrame frame_of_document(WebContentPage const&, Web::HTML::CrossProcessId 
 bool is_request_of_background_page(int client_id, Optional<u64> page_id);
 Optional<u64> child_id_of_client(int client_id);
 // The extension whose pages or workers the process of the RequestServer client runs, if any.
-RefPtr<Extension> extension_of_client(int client_id);
+WEBVIEW_API RefPtr<Extension> extension_of_client(int client_id);
+
+// Connects the process of an extension to the RequestServer of the URL's site, if the extension has a host permission for
+// the URL.
+WEBVIEW_API Optional<RequestServerClientConnection> connect_for_host_permission(RequestServerSiteBindings&, URL::URL const&);
 
 // A process of a session that is not private asks for the file of an extension that the request is for, which the
 // extension's own blocking listeners may cancel first. The requester is the page, worker or navigation that asks.
