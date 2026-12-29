@@ -66,6 +66,7 @@ public:
 
     static int toolbar_height(bool window_controls_visible);
     static QSize window_control_button_size();
+    static int field_overlap_in_sidebar();
 
     void bind(Tab*);
     QAction& zoom_level_action() const { return m_zoom_level_action.action(); }

@@ -11,6 +11,7 @@
 #include <UI/Qt/WindowControlButton.h>
 
 #include <AK/Assertions.h>
+#include <AK/TypeCasts.h>
 #include <AK/Vector.h>
 
 #include <QBoxLayout>
@@ -104,11 +105,16 @@ WindowControlButton::WindowControlButton(ControlButton type, QString const& tool
     setObjectName(object_name_for_type(type));
     setToolTip(tool_tip);
     setIconSize(icon_size);
-    setFixedSize(button_size);
+    set_button_size(button_size);
     setFocusPolicy(Qt::NoFocus);
     // NB: The window follows the pointer across a button to show its resize cursor over the edge of the window.
     setMouseTracking(true);
     setProperty(pressed_outside_property, false);
+}
+
+void WindowControlButton::set_button_size(QSize size)
+{
+    setFixedSize(m_is_round ? QSize(ROUND_BUTTON_SIZE + ROUND_BUTTON_LEADING_GAP, size.height()) : size);
 }
 
 // A style sheet's minimum size replaces the minimum of a fixed size, and a layout would then shrink the button to fit
@@ -437,6 +443,15 @@ void set_window_control_button_order(QWidget& container, bool on_left)
     auto* layout = static_cast<QBoxLayout*>(container.layout());
     layout->setDirection(on_left != window_controls_on_left() ? QBoxLayout::RightToLeft : QBoxLayout::LeftToRight);
     layout->activate();
+}
+
+void set_window_control_button_size(QWidget& container, QSize size)
+{
+    for (auto* child : container.children()) {
+        if (auto* button = as_if<WindowControlButton>(child))
+            button->set_button_size(size);
+    }
+    container.layout()->activate();
 }
 
 WindowControlButtons create_window_control_buttons(QWidget& parent, char const* object_name, QSize icon_size, QSize button_size)
