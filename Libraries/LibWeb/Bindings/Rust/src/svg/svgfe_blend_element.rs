@@ -7,10 +7,7 @@
 //! The members of SVGFEBlendElement that are implemented in Rust,
 //! https://drafts.fxtf.org/filter-effects/#InterfaceSVGFEBlendElement
 
-use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::Ref;
-use crate::bindings::world::BrandedCallContext;
+use crate::svg::reflection::reflecting_attributes;
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
 use crate::svg::svg_animated_string::SVGAnimatedString;
 
@@ -36,17 +33,11 @@ static MODE_KEYWORDS: [Keyword; 16] = [
     Keyword::new("luminosity", 16),
 ];
 
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfeblendelement-in1
-pub(crate) fn in1(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedString>> {
-    Ok(SVGAnimatedString::reflect(this, "in", false))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfeblendelement-in2
-pub(crate) fn in2(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedString>> {
-    Ok(SVGAnimatedString::reflect(this, "in2", false))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfeblendelement-mode
-pub(crate) fn mode(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
-    Ok(SVGAnimatedEnumeration::reflect(this, "mode", &MODE_KEYWORDS, 1))
+reflecting_attributes! {
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfeblendelement-in1
+    in1: SVGAnimatedString("in", false);
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfeblendelement-in2
+    in2: SVGAnimatedString("in2", false);
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfeblendelement-mode
+    mode: SVGAnimatedEnumeration("mode", &MODE_KEYWORDS, 1);
 }

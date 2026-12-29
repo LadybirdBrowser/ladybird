@@ -7,55 +7,20 @@
 //! The members of the SVGFilterPrimitiveStandardAttributes mixin, which the interfaces of the filter primitive elements
 //! include, https://drafts.fxtf.org/filter-effects/#InterfaceSVGFilterPrimitiveStandardAttributes
 
-use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::Ref;
-use crate::bindings::world::BrandedCallContext;
+use crate::svg::reflection::reflecting_attributes;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_animated_string::SVGAnimatedString;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-x
-pub(crate) fn x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "x",
-        Directionality::Horizontal,
-        LengthValue::Percentage(0.0),
-    ))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-y
-pub(crate) fn y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "y",
-        Directionality::Vertical,
-        LengthValue::Percentage(0.0),
-    ))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-width
-pub(crate) fn width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "width",
-        Directionality::Horizontal,
-        LengthValue::Percentage(100.0),
-    ))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-height
-pub(crate) fn height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "height",
-        Directionality::Vertical,
-        LengthValue::Percentage(100.0),
-    ))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-result
-pub(crate) fn result(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedString>> {
-    Ok(SVGAnimatedString::reflect(this, "result", false))
+reflecting_attributes! {
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-x
+    x: SVGAnimatedLength("x", Directionality::Horizontal, LengthValue::Percentage(0.0));
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-y
+    y: SVGAnimatedLength("y", Directionality::Vertical, LengthValue::Percentage(0.0));
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-width
+    width: SVGAnimatedLength("width", Directionality::Horizontal, LengthValue::Percentage(100.0));
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-height
+    height: SVGAnimatedLength("height", Directionality::Vertical, LengthValue::Percentage(100.0));
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterprimitivestandardattributes-result
+    result: SVGAnimatedString("result", false);
 }

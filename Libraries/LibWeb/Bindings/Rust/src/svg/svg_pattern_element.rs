@@ -11,6 +11,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
+use crate::svg::reflection::reflecting_attributes;
 use crate::svg::svg_animated_enumeration::SVGAnimatedEnumeration;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_animated_transform_list::SVGAnimatedTransformList;
@@ -22,67 +23,23 @@ use crate::svg::svg_unit_types::{
 pub(crate) use crate::svg::svg_fit_to_view_box::{preserve_aspect_ratio, view_box};
 pub(crate) use crate::svg::svg_uri_reference::href;
 
-/// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGPatternElement__patternUnits
-pub(crate) fn pattern_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
-    Ok(SVGAnimatedEnumeration::reflect(
-        this,
-        "patternUnits",
-        &SVG_UNIT_TYPE_KEYWORDS,
-        SVG_UNIT_TYPE_OBJECTBOUNDINGBOX,
-    ))
-}
-
-/// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGPatternElement__patternContentUnits
-pub(crate) fn pattern_content_units(
-    this: &DomNode,
-    _: &BrandedCallContext<'_>,
-) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
-    Ok(SVGAnimatedEnumeration::reflect(
-        this,
+reflecting_attributes! {
+    /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGPatternElement__patternUnits
+    pattern_units: SVGAnimatedEnumeration("patternUnits", &SVG_UNIT_TYPE_KEYWORDS, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX);
+    /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGPatternElement__patternContentUnits
+    pattern_content_units: SVGAnimatedEnumeration(
         "patternContentUnits",
         &SVG_UNIT_TYPE_KEYWORDS,
-        SVG_UNIT_TYPE_USERSPACEONUSE,
-    ))
-}
-
-/// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__x
-pub(crate) fn x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "x",
-        Directionality::Horizontal,
-        LengthValue::Number(0.0),
-    ))
-}
-
-/// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__y
-pub(crate) fn y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "y",
-        Directionality::Vertical,
-        LengthValue::Number(0.0),
-    ))
-}
-
-/// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__width
-pub(crate) fn width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "width",
-        Directionality::Horizontal,
-        LengthValue::Number(0.0),
-    ))
-}
-
-/// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__height
-pub(crate) fn height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "height",
-        Directionality::Vertical,
-        LengthValue::Number(0.0),
-    ))
+        SVG_UNIT_TYPE_USERSPACEONUSE
+    );
+    /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__x
+    x: SVGAnimatedLength("x", Directionality::Horizontal, LengthValue::Number(0.0));
+    /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__y
+    y: SVGAnimatedLength("y", Directionality::Vertical, LengthValue::Number(0.0));
+    /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__width
+    width: SVGAnimatedLength("width", Directionality::Horizontal, LengthValue::Number(0.0));
+    /// https://w3c.github.io/svgwg/svg2-draft/pservers.html#__svg__SVGPatternElement__height
+    height: SVGAnimatedLength("height", Directionality::Vertical, LengthValue::Number(0.0));
 }
 
 /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGPatternElement__patternTransform
