@@ -6,7 +6,7 @@
 
 use std::collections::HashMap;
 
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
 
 use crate::gc::class::{ExternalMemorySize, GcCell, define_cell};
@@ -124,17 +124,13 @@ impl Symbol {
     }
 }
 
-/// The global symbols by the code units of their keys.
-#[derive(Trace)]
-struct SymbolsByKey(HashMap<Vec<u16>, Gc<Symbol>>);
-
 /// The GlobalSymbolRegistry List, https://tc39.es/ecma262/#table-globalsymbolregistry-record-fields.
 /// The VM roots it, so the symbols it holds live as long as the VM.
 #[repr(C)]
 #[derive(Trace)]
 pub struct GlobalSymbolRegistry {
     header: CellHeader,
-    symbols: GcRefCell<SymbolsByKey>,
+    symbols: GcRefCell<HashMap<Utf16FlyString, Gc<Symbol>>>,
 }
 
 define_cell!(GlobalSymbolRegistry, Other);
@@ -143,17 +139,15 @@ impl GlobalSymbolRegistry {
     pub fn create(vm: &Vm) -> Gc<GlobalSymbolRegistry> {
         vm.heap().allocate(|_| GlobalSymbolRegistry {
             header: CellHeader::for_class(Self::CLASS),
-            symbols: GcRefCell::new(SymbolsByKey(HashMap::new())),
+            symbols: GcRefCell::default(),
         })
     }
 
-    pub fn get(&self, key: &Utf16String) -> Option<Gc<Symbol>> {
-        let key: Vec<u16> = Utf16View::of_string(key).code_units().collect();
-        self.symbols.borrow().0.get(&key).copied()
+    pub fn get(&self, key: &Utf16FlyString) -> Option<Gc<Symbol>> {
+        self.symbols.borrow().get(key).copied()
     }
 
-    pub fn set(&self, vm: &Vm, key: &Utf16String, symbol: Gc<Symbol>) {
-        let key = Utf16View::of_string(key).code_units().collect();
-        self.symbols.borrow_mut(vm).0.insert(key, symbol);
+    pub fn set(&self, vm: &Vm, key: Utf16FlyString, symbol: Gc<Symbol>) {
+        self.symbols.borrow_mut(vm).insert(key, symbol);
     }
 }
