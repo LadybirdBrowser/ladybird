@@ -1,0 +1,23 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        // The hue of each origin color is 0, or so close below 360 degrees that it becomes 360 in single precision.
+        const colors = [
+            "hsl(from color(srgb-linear 1 0 0) calc(h / 2) s l)",
+            "hsl(from color(srgb-linear 0.5 0 0) calc(h / 2) s l)",
+            "hsl(from color(srgb-linear 0.15 0.05 0.05) calc(h / 2) s l)",
+            "hwb(from color(srgb-linear 1 0 0) calc(h / 2) w b)",
+            "hwb(from color(srgb-linear 0.15 0.05 0.05) calc(h / 2) w b)",
+            "lch(from lab(50 40 -0.0000001) l c calc(h / 2))",
+            "oklch(from oklab(0.5 0.2 -0.000000001) l c calc(h / 2))",
+        ];
+        for (const color of colors) {
+            target.style.color = "";
+            target.style.color = color;
+            const computed = getComputedStyle(target).color;
+            println(`${color}: ${computed.replace(/-?\d+\.\d+(e-?\d+)?/g, number => Number(number).toFixed(2))}`);
+        }
+    });
+</script>
