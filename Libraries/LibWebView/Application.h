@@ -667,6 +667,7 @@ private:
     void run_platform_feature_callbacks();
     void reevaluate_platform_features();
     ErrorOr<void> launch_compositor_process();
+    void retry_compositor_launch_later(Error const&);
     void bring_up_compositor_process();
 #if defined(AK_OS_WINDOWS)
     bool is_window_of_compositor_process(u64 window_handle);
@@ -674,6 +675,7 @@ private:
     void compositor_reported_gpu_device(CompositorGpuDevice);
     void handle_compositor_process_death();
     void recover_compositor_process();
+    void relaunch_compositor_process_after_failure();
     void relaunch_compositor_process(bool counts_as_crash);
     ErrorOr<void> launch_request_server();
     ErrorOr<void> launch_devtools_server();
