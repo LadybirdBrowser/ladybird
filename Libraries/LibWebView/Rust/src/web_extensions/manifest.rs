@@ -31,11 +31,20 @@ pub const MAX_LOCALE_LENGTH: usize = 32;
 /// one is checked against the URL of every document the extension might touch.
 pub const MAX_MATCH_PATTERNS: usize = 4096;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ManifestErrorKind {
+    Invalid,
+    /// The manifest asks for what the browser does not have.
+    Unsupported,
+    TooLarge,
+}
+
 /// What is wrong with a manifest, and at which key, such as "content_scripts[1].matches".
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManifestError {
     pub key: String,
     pub message: String,
+    pub kind: ManifestErrorKind,
 }
 
 impl ManifestError {
@@ -43,6 +52,21 @@ impl ManifestError {
         Self {
             key: key.into(),
             message: message.into(),
+            kind: ManifestErrorKind::Invalid,
+        }
+    }
+
+    fn unsupported(key: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            kind: ManifestErrorKind::Unsupported,
+            ..Self::new(key, message)
+        }
+    }
+
+    fn too_large(message: impl Into<String>) -> Self {
+        Self {
+            kind: ManifestErrorKind::TooLarge,
+            ..Self::new("", message)
         }
     }
 }
@@ -552,10 +576,9 @@ const MODELED_KEYS: &[&str] = &[
 /// Parses the text of a manifest.json into its JSON object, which is to be localized before it is read.
 pub fn parse_json(text: &str) -> Result<Map<String, Value>> {
     if text.len() > MAX_MANIFEST_LENGTH {
-        return Err(ManifestError::new(
-            "",
-            format!("The manifest is longer than {MAX_MANIFEST_LENGTH} bytes"),
-        ));
+        return Err(ManifestError::too_large(format!(
+            "The manifest is longer than {MAX_MANIFEST_LENGTH} bytes"
+        )));
     }
     // A UTF-8 byte order mark may start the file.
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
@@ -634,10 +657,7 @@ pub fn localize(value: &mut Value, localize_string: &dyn Fn(&str) -> Option<Stri
         localize_string: &dyn Fn(&str) -> Option<String>,
         length: &mut usize,
     ) -> Result<()> {
-        let too_long = || ManifestError {
-            key: String::new(),
-            message: "The localized manifest is too long".to_owned(),
-        };
+        let too_long = || ManifestError::too_large("The localized manifest is too long");
         match value {
             Value::String(string) if string.contains("__MSG_") => {
                 *string = localize_string(string).ok_or_else(too_long)?;
@@ -797,7 +817,7 @@ impl Manifest {
                 .ok_or_else(|| ManifestError::new("manifest_version", "Expected an integer"))?,
         };
         if manifest_version != 2 && manifest_version != 3 {
-            return Err(ManifestError::new(
+            return Err(ManifestError::unsupported(
                 "manifest_version",
                 format!("Manifest version {manifest_version} is not supported, only versions 2 and 3 are"),
             ));
@@ -969,10 +989,9 @@ impl Manifest {
             + self.permissions.hosts.len()
             + self.optional_permissions.hosts.len();
         if count > MAX_MATCH_PATTERNS {
-            return Err(ManifestError::new(
-                "",
-                format!("The manifest has more than {MAX_MATCH_PATTERNS} match patterns and globs"),
-            ));
+            return Err(ManifestError::too_large(format!(
+                "The manifest has more than {MAX_MATCH_PATTERNS} match patterns and globs"
+            )));
         }
 
         fn strings(list: &[String]) -> Vec<&str> {
@@ -1105,10 +1124,13 @@ fn read_background(
             is_module,
             persistent,
         })),
-        (None, None) if has_service_worker => Err(ManifestError::new(
-            background.key_path("service_worker"),
-            "Background service workers are not supported: the background needs \"scripts\" or \"page\"",
-        )),
+        (None, None) if has_service_worker => {
+            background.string("service_worker")?;
+            Err(ManifestError::unsupported(
+                background.key_path("service_worker"),
+                "Background service workers are not supported: the background needs \"scripts\" or \"page\"",
+            ))
+        }
         (None, None) => Err(ManifestError::new("background", "Expected \"page\" or \"scripts\"")),
     }
 }

@@ -20,7 +20,7 @@ use super::browser_settings;
 use super::extension_files::{ExtensionFiles, FileReader, OpenError, ResolvedFile};
 use super::extension_uuids::{ExtensionUuids, UuidError, generate_uuid, is_valid_uuid};
 use super::installed::{self, InstallPrompt, InstalledExtension, InstalledExtensions};
-use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestError, Permissions};
+use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestError, ManifestErrorKind, Permissions};
 use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
 use super::permission_text::{Grants, PermissionGroup, describe_grants};
 use super::permissions;
@@ -145,7 +145,12 @@ impl LoadError {
             Self::Unsigned => "Turn on “Allow unsigned extensions” in Advanced settings to use this extension.",
             Self::NotFound(_) => "The file is missing.",
             Self::InvalidArchive(_) | Self::NoManifest => "This file isn\u{2019}t an extension.",
-            Self::CorruptFile(_) | Self::InvalidManifest(_) | Self::InvalidLocale { .. } => "The extension is damaged.",
+            Self::InvalidManifest(error) => match error.kind {
+                ManifestErrorKind::Invalid => "The extension is damaged.",
+                ManifestErrorKind::Unsupported => "Ladybird doesn\u{2019}t support this kind of extension.",
+                ManifestErrorKind::TooLarge => "The extension is too large.",
+            },
+            Self::CorruptFile(_) | Self::InvalidLocale { .. } => "The extension is damaged.",
             Self::MissingFile { .. } => "The extension is incomplete.",
             Self::FileTooLarge { .. } => "A file in the extension is too large.",
             Self::ContentScriptsTooLarge { .. } => "The extension is too large.",
@@ -418,18 +423,18 @@ fn load_messages(
     let has_locales = files.has_directory("_locales");
     let Some(default_locale) = default_locale else {
         if has_locales {
-            return Err(LoadError::InvalidManifest(ManifestError {
-                key: "default_locale".to_owned(),
-                message: "Required, as the extension has a _locales directory".to_owned(),
-            }));
+            return Err(LoadError::InvalidManifest(ManifestError::new(
+                "default_locale",
+                "Required, as the extension has a _locales directory",
+            )));
         }
         return Ok(LocalizedMessages::new(Vec::new(), ui_locale, uuid));
     };
     if !has_locales {
-        return Err(LoadError::InvalidManifest(ManifestError {
-            key: "default_locale".to_owned(),
-            message: "Given, but the extension has no _locales directory".to_owned(),
-        }));
+        return Err(LoadError::InvalidManifest(ManifestError::new(
+            "default_locale",
+            "Given, but the extension has no _locales directory",
+        )));
     }
 
     // NB: The names of locales do not tell case apart, so neither do the names of their directories, also on a file
@@ -518,12 +523,8 @@ impl ExtensionInput {
                 ResourcePathError::Corrupt => LoadError::CorruptFile("manifest.json".to_owned()),
                 _ => LoadError::NoManifest,
             })?;
-        let manifest_text = String::from_utf8(manifest_text).map_err(|_| {
-            LoadError::InvalidManifest(ManifestError {
-                key: String::new(),
-                message: "The manifest is not UTF-8".to_owned(),
-            })
-        })?;
+        let manifest_text = String::from_utf8(manifest_text)
+            .map_err(|_| LoadError::InvalidManifest(ManifestError::new("", "The manifest is not UTF-8")))?;
         let object = manifest::parse_json(&manifest_text).map_err(LoadError::InvalidManifest)?;
 
         // The ID is needed before the messages are, as @@extension_id names the UUID that the ID has.
@@ -5623,6 +5624,38 @@ mod tests {
             assert_is_user_message(error.user_message());
             assert!(!error.to_string().is_empty());
         }
+    }
+
+    #[test]
+    fn an_extension_that_the_browser_does_not_support_is_not_called_damaged() {
+        let message_of = |keys: &str| {
+            let directory = extension_directory(&format!(r#"{{ "name": "T", "version": "1", {keys} }}"#));
+            ExtensionRegistry::new(None, "en-US")
+                .load(&directory.path)
+                .unwrap_err()
+                .user_message()
+        };
+        let unsupported = "Ladybird doesn\u{2019}t support this kind of extension.";
+        for keys in [
+            r#""manifest_version": 3, "background": { "service_worker": "worker.js" }"#,
+            r#""manifest_version": 1"#,
+            r#""manifest_version": 4"#,
+        ] {
+            assert_eq!(message_of(keys), unsupported, "{keys}");
+        }
+        for keys in [
+            r#""manifest_version": "3""#,
+            r#""manifest_version": 3, "background": { "service_worker": "worker.js", "type": 1 }"#,
+            r#""manifest_version": 3, "background": {}"#,
+            r#""manifest_version": 3, "background": { "service_worker": 42 }"#,
+        ] {
+            assert_eq!(message_of(keys), "The extension is damaged.", "{keys}");
+        }
+        let padding = " ".repeat(manifest::MAX_MANIFEST_LENGTH);
+        assert_eq!(
+            message_of(&format!(r#""manifest_version": 3 {padding}"#)),
+            "The extension is too large."
+        );
     }
 
     #[test]
