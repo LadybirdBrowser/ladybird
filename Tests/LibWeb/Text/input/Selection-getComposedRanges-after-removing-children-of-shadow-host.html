@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="earlierHost"></div>
+<div id="host"></div>
+<script>
+    promiseTest(async () => {
+        const selection = getSelection();
+        const shadowRoot = host.attachShadow({ mode: "open" });
+        shadowRoot.innerHTML = "shadow<slot></slot>";
+        const shadowText = shadowRoot.firstChild;
+        const shadowRoots = [shadowRoot];
+        const describe = (node, offset) => `${node === host ? "host" : node.data} ${offset}`;
+        const report = when => {
+            const [range] = selection.getComposedRanges({ shadowRoots });
+            const start = describe(range.startContainer, range.startOffset);
+            const end = describe(range.endContainer, range.endOffset);
+            println(`${when}: ${start} to ${end}, ${selection.direction}`);
+        };
+
+        const removals = {
+            "remove()": () => host.firstChild.remove(),
+            "replaceChildren()": () => host.replaceChildren(),
+        };
+        for (const [name, remove] of Object.entries(removals)) {
+            for (const lightPoint of [() => [host.firstChild, 2], () => [host, 1]]) {
+                for (const isBackward of [false, true]) {
+                    host.replaceChildren("light");
+                    const points = [[shadowText, 1], lightPoint()];
+                    if (isBackward)
+                        points.reverse();
+                    selection.setBaseAndExtent(...points[0], ...points[1]);
+                    report("Selected");
+                    remove();
+                    report(name);
+                }
+            }
+        }
+
+        host.replaceChildren("light", "last");
+        selection.setBaseAndExtent(shadowText, 1, host, 2);
+        host.firstChild.remove();
+        report("One of two children removed");
+        host.firstChild.remove();
+        report("Both children removed");
+        selection.extend(shadowText, 3);
+        report("Extended");
+
+        const earlierShadowRoot = earlierHost.attachShadow({ mode: "open" });
+        earlierShadowRoot.innerHTML = "earlier";
+        shadowRoots.push(earlierShadowRoot);
+        const innerHost = document.createElement("div");
+        const innerShadowRoot = innerHost.attachShadow({ mode: "open" });
+        innerShadowRoot.innerHTML = "inner";
+        for (const [name, remove] of Object.entries(removals)) {
+            host.replaceChildren("light");
+            selection.setBaseAndExtent(earlierShadowRoot.firstChild, 1, host, 1);
+            remove();
+            report(`${name} with the start in an earlier host`);
+
+            host.replaceChildren(innerHost);
+            selection.setBaseAndExtent(host, 0, innerShadowRoot.firstChild, 2);
+            remove();
+            const [range] = selection.getComposedRanges({ shadowRoots: [innerShadowRoot] });
+            const isCollapsedInHost = range.collapsed && range.startContainer === host;
+            println(`${name} with the end in the removed host: ${isCollapsedInHost ? "collapsed" : "not collapsed"}`);
+        }
+
+        for (const [name, remove] of Object.entries(removals)) {
+            host.replaceChildren(document.createComment("light"));
+            const selected = new Promise(resolve => document.addEventListener("selectionchange", resolve, { once: true }));
+            selection.setBaseAndExtent(shadowText, 1, host, 1);
+            await selected;
+            let events = 0;
+            const countEvent = () => ++events;
+            document.addEventListener("selectionchange", countEvent);
+            remove();
+            await animationFrame();
+            await animationFrame();
+            document.removeEventListener("selectionchange", countEvent);
+            println(`${name} that swaps the start and end: ${events} selectionchange event`);
+        }
+    });
+</script>

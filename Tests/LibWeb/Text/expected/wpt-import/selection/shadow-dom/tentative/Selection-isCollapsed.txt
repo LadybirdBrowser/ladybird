@@ -2,9 +2,8 @@ Harness status: OK
 
 Found 4 tests
 
-3 Pass
-1 Fail
+4 Pass
 Pass	Selection in light tree is not collapsed
 Pass	Selection in shadow tree is not collapsed
-Fail	Selection between light and shadow tree is not valid and is collapsed. Composed range is not collapsed
+Pass	Selection between light and shadow tree is not valid and is collapsed. Composed range is not collapsed
 Pass	Selection between two shadow trees is not valid and is collapsed. Composed range is not collapsed
