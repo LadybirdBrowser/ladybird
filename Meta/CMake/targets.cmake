@@ -75,7 +75,32 @@ if (WIN32 AND BUILD_SHARED_LIBS)
     set_property(GLOBAL APPEND PROPERTY JOB_POOLS windows_dll_deployment=1)
 endif()
 
+# By default, vcpkg's toolchain file adds a post-build command to every target to deploy the DLLs it depends on, which
+# logs every copied file. Disable that in favor of our own command, which is only noisy upon failure.
+if (WIN32 AND VCPKG_APPLOCAL_DEPS)
+    set(LADYBIRD_DEPLOY_VCPKG_DLLS ON)
+    set(VCPKG_APPLOCAL_DEPS OFF)
+endif()
+
+function(ladybird_deploy_vcpkg_dlls target_name)
+    get_target_property(target_type ${target_name} TYPE)
+    if (LADYBIRD_DEPLOY_VCPKG_DLLS AND NOT target_type STREQUAL "STATIC_LIBRARY")
+        add_custom_command(TARGET ${target_name} POST_BUILD
+            COMMAND "${CMAKE_COMMAND}"
+                "-DLOG=${CMAKE_CURRENT_BINARY_DIR}/${target_name}-vcpkg-dlls.log"
+                -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/run_quiet.cmake"
+                --
+                "${Z_VCPKG_EXECUTABLE}" z-applocal
+                "--target-binary=$<TARGET_FILE:${target_name}>"
+                "--installed-bin-dir=${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}$<$<CONFIG:Debug>:/debug>/bin"
+            VERBATIM
+        )
+    endif()
+endfunction()
+
 function(ladybird_copy_runtime_dlls target_name)
+    ladybird_deploy_vcpkg_dlls(${target_name})
+
     if (WIN32 AND BUILD_SHARED_LIBS)
         set_property(TARGET ${target_name} PROPERTY JOB_POOL_LINK windows_dll_deployment)
         add_custom_command(TARGET ${target_name} POST_BUILD
@@ -176,6 +201,7 @@ function(ladybird_lib name fs_name)
         ladybird_generate_dsym(${name})
     endif()
 
+    ladybird_deploy_vcpkg_dlls(${name})
     ladybird_install_library_headers(${name} ${library})
     add_lagom_library_install_rules(${name} ALIAS_NAME ${library})
     ladybird_generated_sources(${name})
