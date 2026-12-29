@@ -210,7 +210,12 @@ static bool is_download_in_progress(FileDownloader const& file_downloader, u64 d
     return download.has_value() && download->status == FileDownloader::DownloadStatus::InProgress;
 }
 
-using DownloadBody = Variant<ReadonlyBytes, NavigationLoader::ResponseBodyForDownload, NonnullRefPtr<ServiceWorkerNavigationBody>>;
+struct ResponseBodyInRequestServer {
+    NavigationLoader::ResponseBodyForDownload body;
+    RefPtr<Requests::RequestClient> owner;
+};
+
+using DownloadBody = Variant<ReadonlyBytes, ResponseBodyInRequestServer, NonnullRefPtr<ServiceWorkerNavigationBody>>;
 
 // https://html.spec.whatwg.org/multipage/links.html#handle-as-a-download
 // Returns whether a download adopted the response body that RequestServer holds.
@@ -285,8 +290,8 @@ static bool handle_as_a_download(IsPrivate is_private, URL::URL const& response_
         (*service_worker_body)->read_to_end(move(on_bytes), move(on_end));
         return false;
     }
-    auto const& lease = body.get<NavigationLoader::ResponseBodyForDownload>();
-    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), lease.request_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, may_issue_own_requests, retry_credentials, move(report_download_finished));
+    auto const& [lease, owner] = body.get<ResponseBodyInRequestServer>();
+    auto download_id = file_downloader.adopt_download(is_private, response_url, destination.release_value(), Web::response_content_length(header_list), lease.request_context, lease.transfer_lease.source_client_id, lease.transfer_lease.source_request_id, lease.owner_client_id, owner, may_issue_own_requests, retry_credentials, move(report_download_finished));
     return is_download_in_progress(file_downloader, download_id);
 }
 
@@ -4884,7 +4889,7 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
                         auto retry_credentials = request->response_tainting() == Web::Fetch::Infrastructure::Request::ResponseTainting::Basic
                             ? FileDownloader::RequestCredentials::SameOrigin
                             : FileDownloader::RequestCredentials::Omit;
-                        if (!handle_as_a_download(is_private, response_url, *header_list, lease_body, proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, retry_credentials, move(stop_source_and_report))) {
+                        if (!handle_as_a_download(is_private, response_url, *header_list, ResponseBodyInRequestServer { move(lease_body), handle->request()->client() }, proposed_filename, interface_origin, FileDownloader::MayIssueOwnRequests::No, retry_credentials, move(stop_source_and_report))) {
                             handle->release_transfer_lease();
                             handle->stop();
                         }
@@ -4976,6 +4981,9 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         report_download_finished(0, nullptr, "Navigation response is no longer available for download"sv);
         return;
     }
+    RefPtr<Requests::RequestClient> owner;
+    if (auto source = loader.response_body_request().strong_ref())
+        owner = source->client();
     // RequestServer ignores the stop of a request it moved, and ends one whose adoption it rejected.
     FileDownloader::ResponseFinished stop_source_and_report = [weak_source = loader.response_body_request(), report = move(report_download_finished)](u64 decoded_size, Requests::RequestTimingInfo const* timing, Optional<StringView> error) {
         if (auto source = weak_source.strong_ref(); source && error.has_value()) {
@@ -4990,7 +4998,7 @@ void WebContentPage::handle_navigation_response_as_a_download(NavigationLoader& 
         retry_credentials = FileDownloader::RequestCredentials::Include;
 
     // NB: A download that failed before adopting the response body leaves the loader to stop it.
-    if (handle_as_a_download(client().is_private(), response_url, *header_list, body.release_value(), {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, retry_credentials, move(stop_source_and_report)))
+    if (handle_as_a_download(client().is_private(), response_url, *header_list, ResponseBodyInRequestServer { body.release_value(), move(owner) }, {}, loader.source_origin(), FileDownloader::MayIssueOwnRequests::Yes, retry_credentials, move(stop_source_and_report)))
         loader.did_hand_response_body_to_a_download();
 
     //       6. Set saveExtraDocumentState to false.
