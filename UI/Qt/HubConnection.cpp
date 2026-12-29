@@ -428,7 +428,7 @@ void HubConnection::extension_add_history_visit(WebView::ExtensionHistoryVisit v
 bool HubConnection::remove_history_entry(URL::URL const& url)
 {
     // NB: What was typed to reach a bookmarked page stays, so the omnibox keeps offering it.
-    auto remove_engagements = Application::bookmark_store().is_bookmarked(url) ? WebView::RemoveHistoryEntryEngagements::No : WebView::RemoveHistoryEntryEngagements::Yes;
+    auto remove_engagements = Application::bookmark_store().is_bookmarked(url, URL::ExcludeFragment::Yes) ? WebView::RemoveHistoryEntryEngagements::No : WebView::RemoveHistoryEntryEngagements::Yes;
     auto result = Application::history_store().remove_entry_for_url(url, remove_engagements);
     if (result == WebView::HistoryStore::Removal::Removed)
         async_history_pages_removed(false, Vector<String> { url.serialize(URL::ExcludeFragment::Yes) });
