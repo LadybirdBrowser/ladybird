@@ -556,26 +556,10 @@ fn preceding_owner_in_tree_order(
     engine: &RetainedState,
     owner: CounterOwner,
 ) -> Option<CounterOwner> {
-    let Some(mut current) = nearest_rendered_preceding_sibling(arena, engine, owner) else {
-        return parent_element(engine, owner).map(CounterOwner::element);
-    };
-    // A pseudo-element has no children of its own.
-    while current.generated_for == 0 {
-        let after = CounterOwner {
-            element: current.element,
-            generated_for: GENERATED_FOR_AFTER,
-        };
-        let last_child = if is_rendered(arena, engine, after) {
-            Some(after)
-        } else {
-            nearest_rendered_preceding_sibling(arena, engine, after)
-        };
-        let Some(last_child) = last_child else {
-            break;
-        };
-        current = last_child;
+    match nearest_rendered_preceding_sibling(arena, engine, owner) {
+        Some(sibling) => Some(last_owner_in_tree_order_within(arena, engine, sibling)),
+        None => parent_element(engine, owner).map(CounterOwner::element),
     }
-    Some(current)
 }
 
 /// Whether `owner` is in the sub-tree of `element`, and is not `element` itself.
@@ -984,14 +968,14 @@ pub(crate) fn retained_inherited_counters(
     (counters, parent_count, parent_set)
 }
 
-/// The owner last in tree order among `element` and the owners below it that take part in counter resolution, as the
+/// The owner last in tree order among `owner` and the owners below it that take part in counter resolution, as the
 /// boxes the builds before made have them.
 pub(crate) fn last_owner_in_tree_order_within(
     arena: &LayoutNodeArena,
     engine: &RetainedState,
-    element: StyleNodeID,
+    owner: CounterOwner,
 ) -> CounterOwner {
-    let mut current = CounterOwner::element(element);
+    let mut current = owner;
     // A pseudo-element has no children of its own.
     while current.generated_for == 0 {
         let after = CounterOwner {
