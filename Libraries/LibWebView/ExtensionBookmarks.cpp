@@ -6,9 +6,11 @@
 
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
+#include <AK/Random.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/BookmarkStore.h>
 #include <LibWebView/ExtensionPlaces.h>
+#include <RustFFI.h>
 
 namespace WebView::ExtensionPlaces {
 
@@ -109,13 +111,25 @@ static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject c
     }
     auto title = edit.get_string("title"sv).copy();
     auto index = edit.get_integer<size_t>("index"sv);
+    auto now = UnixDateTime::now();
+    BookmarkItem item {
+        .id = generate_random_uuid(),
+        .date_added = now,
+        .last_modified = now,
+        .data = BookmarkItem::Folder {},
+    };
     if (auto text = edit.get_string("url"sv); text.has_value()) {
         auto url = URL::Parser::basic_parse(*text);
         if (!url.has_value())
             return "Invalid bookmark URL"_string;
-        return edited_item(store, store.add_bookmark(url.release_value(), move(title), {}, parent, false, index));
+        item.data = BookmarkItem::Bookmark { .url = url.release_value(), .title = move(title) };
+    } else {
+        item.data = BookmarkItem::Folder { .title = move(title) };
     }
-    return edited_item(store, store.add_folder(move(title), parent, index));
+    auto id = store.try_insert_item(move(item), parent, index, FFI::MAX_TREE_JSON_LENGTH);
+    if (!id.has_value())
+        return "Bookmark store is too large"_string;
+    return edited_item(store, *id);
 }
 
 String edit_bookmarks(BookmarkStore& store, String const& edit_json)

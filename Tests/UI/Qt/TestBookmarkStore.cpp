@@ -67,6 +67,19 @@ TEST_CASE(loaded_and_imported_items_get_ids_of_their_own)
     EXPECT(!ids.contains(String {}));
     for (auto const& id : ids_before_import)
         EXPECT(ids.contains(id));
+
+    auto serialized_size = bookmarks.serialize_items().serialized().byte_count();
+    WebView::BookmarkItem candidate {
+        .id = "bounded"_string,
+        .date_added = UnixDateTime::now(),
+        .last_modified = UnixDateTime::now(),
+        .data = WebView::BookmarkItem::Folder { .title = "Bounded"_string },
+    };
+    EXPECT(!bookmarks.try_insert_item(candidate, {}, {}, serialized_size).has_value());
+    EXPECT(!bookmarks.find_item_by_id("bounded"sv).has_value());
+    EXPECT_EQ(bookmarks.serialize_items().serialized().byte_count(), serialized_size);
+    EXPECT(bookmarks.try_insert_item(move(candidate), {}, {}, serialized_size + 256).has_value());
+    EXPECT(bookmarks.find_item_by_id("bounded"sv).has_value());
 }
 
 TEST_CASE(editing_a_bookmark_replaces_the_favicon_for_a_new_page)
