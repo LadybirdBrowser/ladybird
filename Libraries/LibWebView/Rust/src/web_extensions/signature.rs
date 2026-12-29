@@ -10,7 +10,7 @@
 
 mod cose;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use ak::{Base64Alphabet, encode_base64};
 use libcrypto_rust::{ShaHashKind, XpiDigest, sha_digest, verify_detached_xpi_signature};
@@ -32,6 +32,12 @@ const MAX_MANIFEST: u64 = 32 * 1024 * 1024;
 const SIGNATURE: &str = "META-INF/mozilla.rsa";
 const SIGNED_FILE: &str = "META-INF/mozilla.sf";
 const MANIFEST: &str = "META-INF/manifest.mf";
+
+struct CoseFiles {
+    signature: cose::SignedManifest,
+    signature_bytes: Vec<u8>,
+    manifest: Vec<u8>,
+}
 
 fn to_base64(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&encode_base64(bytes, Base64Alphabet::Base64, false).to_utf16())
@@ -91,9 +97,13 @@ fn verify_with_root<'a>(
             .ok_or(LoadError::InvalidSignature)
     };
     let cose = if has_cose {
-        let bytes = read(COSE_SIGNATURE, MAX_SIGNATURE)?;
-        let signature = cose::SignedManifest::parse(&bytes).ok_or(LoadError::InvalidSignature)?;
-        Some((signature, read(COSE_MANIFEST, MAX_MANIFEST)?))
+        let signature_bytes = read(COSE_SIGNATURE, MAX_SIGNATURE)?;
+        let signature = cose::SignedManifest::parse(&signature_bytes).ok_or(LoadError::InvalidSignature)?;
+        Some(CoseFiles {
+            signature,
+            signature_bytes,
+            manifest: read(COSE_MANIFEST, MAX_MANIFEST)?,
+        })
     } else {
         None
     };
@@ -116,19 +126,19 @@ fn verify_with_root<'a>(
     {
         return Err(LoadError::InvalidSignature);
     }
-    verify_contents(archive, &manifest, algorithm, &[SIGNATURE, SIGNED_FILE, MANIFEST])
-        .ok_or(LoadError::InvalidSignature)?;
-    if let Some((signature, manifest)) = cose {
-        signature
-            .verify(&manifest, &signer, root, issuers)
+    let mut cose_digests =
+        verify_jar_manifest(archive, &manifest, algorithm, cose.as_ref()).ok_or(LoadError::InvalidSignature)?;
+    if let Some(cose) = cose {
+        cose.signature
+            .verify(&cose.manifest, &signer, root, issuers)
             .ok_or(LoadError::InvalidSignature)?;
-        verify_contents(
-            archive,
-            &manifest,
-            XpiDigest::Sha256,
-            &[SIGNATURE, SIGNED_FILE, MANIFEST, COSE_SIGNATURE, COSE_MANIFEST],
-        )
+        verify_manifest_entries(&cose.manifest, XpiDigest::Sha256, |name, expected| {
+            (cose_digests.remove(name)? == expected).then_some(())
+        })
         .ok_or(LoadError::InvalidSignature)?;
+        if !cose_digests.is_empty() {
+            return Err(LoadError::InvalidSignature);
+        }
     }
     Ok(Some(id))
 }
@@ -173,7 +183,47 @@ fn manifest_digest(algorithm: XpiDigest, bytes: &[u8]) -> Result<String, LoadErr
     }
 }
 
-fn verify_contents(archive: &ZipArchive, manifest: &[u8], algorithm: XpiDigest, excluded: &[&str]) -> Option<()> {
+fn verify_jar_manifest<'a>(
+    archive: &'a ZipArchive,
+    manifest: &[u8],
+    algorithm: XpiDigest,
+    cose: Option<&CoseFiles>,
+) -> Option<HashMap<&'a str, String>> {
+    let mut remaining: HashSet<_> = archive
+        .file_names()
+        .filter(|name| !matches!(*name, SIGNATURE | SIGNED_FILE | MANIFEST))
+        .collect();
+    let mut cose_digests = HashMap::new();
+    verify_manifest_entries(manifest, algorithm, |name, expected| {
+        let name = remaining.take(name)?;
+        let contents = match name {
+            COSE_SIGNATURE => &cose?.signature_bytes,
+            COSE_MANIFEST => &cose?.manifest,
+            _ => &archive.read(name)?.ok()?,
+        };
+        let actual = manifest_digest(algorithm, contents).ok()?;
+        if actual != expected {
+            return None;
+        }
+        // OPTIMIZATION: The COSE manifest covers the same files except the COSE metadata. Keep each file's
+        //               SHA-256 digest so we can check both manifests with one ZIP read, even when the JAR uses SHA-1.
+        if cose.is_some() && !matches!(name, COSE_SIGNATURE | COSE_MANIFEST) {
+            let sha256 = match algorithm {
+                XpiDigest::Sha256 => actual,
+                XpiDigest::Sha1 => digest(contents).ok()?,
+            };
+            cose_digests.insert(name, sha256);
+        }
+        Some(())
+    })?;
+    remaining.is_empty().then_some(cose_digests)
+}
+
+fn verify_manifest_entries(
+    manifest: &[u8],
+    algorithm: XpiDigest,
+    mut verify_entry: impl FnMut(&str, &str) -> Option<()>,
+) -> Option<()> {
     let digest_field = match algorithm {
         XpiDigest::Sha1 => "SHA1-Digest: ",
         XpiDigest::Sha256 => "SHA256-Digest: ",
@@ -195,16 +245,10 @@ fn verify_contents(archive: &ZipArchive, manifest: &[u8], algorithm: XpiDigest, 
     if sections.next()? != "Manifest-Version: 1.0" {
         return None;
     }
-    let mut remaining: HashSet<_> = archive.file_names().filter(|name| !excluded.contains(name)).collect();
     for section in sections {
-        let name = field(section, "Name: ")?;
-        if !remaining.remove(name)
-            || field(section, digest_field)? != manifest_digest(algorithm, &archive.read(name)?.ok()?).ok()?
-        {
-            return None;
-        }
+        verify_entry(field(section, "Name: ")?, field(section, digest_field)?)?;
     }
-    remaining.is_empty().then_some(())
+    Some(())
 }
 
 fn field<'a>(section: &'a str, prefix: &str) -> Option<&'a str> {
@@ -356,6 +400,23 @@ mod tests {
     check_package!(oversized_header, "sha256-oversized", INVALID);
     check_package!(trailing_data, "sha256-trailing", INVALID);
     check_package!(expired_issuer, "sha256-expired", INVALID);
+
+    #[test]
+    fn verifying_both_signatures_reads_each_file_once() {
+        for package in [
+            include_bytes!("testdata/cose/sha1-valid.xpi").as_slice(),
+            include_bytes!("testdata/cose/sha256-multiple.xpi").as_slice(),
+        ] {
+            let archive = ZipArchive::new(package.to_vec()).unwrap();
+            assert_eq!(
+                verify_with_root(&archive, None, COSE_ROOT, &[], std::iter::empty()),
+                Ok(Some("test@example.com".to_owned()))
+            );
+            for name in archive.file_names() {
+                assert_eq!(archive.read_count(name), 1, "{name}");
+            }
+        }
+    }
 
     #[test]
     fn replacement_issuer_for_both_signatures() {
