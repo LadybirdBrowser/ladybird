@@ -527,7 +527,7 @@ unreachable. Each one keeps the graph valid (`passes/verify.rs`), and IR tests i
 Every node declares what its lowering needs in `codegen::lowering_info()`, one exhaustive match next
 to the lowerings: where each input must be (a register, a register of the calling convention, a
 register or an immediate constant, the register the target shifts by
-(`RegisterSet::shift_amount_gpr`, RCX on x86-64, any register on AArch64) or an immediate constant,
+(`RegisterSet::shift_amount_gpr`, RCX on x86-64 without BMI2, any register otherwise) or an immediate constant,
 or anywhere, its stack slot included), where its output goes (a register or the return register),
 how many temps it takes (with a comment saying what each is for), what its code clobbers beyond
 those (nothing; the caller-saved registers that hold no value living across it, for nodes whose out

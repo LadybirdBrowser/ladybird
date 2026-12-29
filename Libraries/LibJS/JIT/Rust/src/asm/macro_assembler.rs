@@ -135,10 +135,13 @@ pub trait PortableMacroAssembler: Sized {
     /// What the register allocator may use.
     const ALLOCATABLE_GPRS: GprSet;
     const ALLOCATABLE_FPRS: FprSet;
-    /// The register shifts by a register amount take the amount in, on targets that shift by one register only.
-    const SHIFT_AMOUNT_GPR: Option<Gpr>;
     const STACK_POINTER: Gpr;
     const FRAME_POINTER: Gpr;
+
+    /// The register that must hold a shift count, if the target requires one.
+    fn shift_amount_gpr() -> Option<Gpr> {
+        None
+    }
 
     /// The macro assembler of the same target that writes into memory that lives for `'a`.
     type In<'a>: PortableMacroAssembler;
