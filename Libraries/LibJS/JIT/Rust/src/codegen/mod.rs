@@ -1737,6 +1737,70 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         self.block_labels[self.landing_blocks[block.index()].index()]
     }
 
+    fn emit_int32_switch(&mut self, node: NodeId, cases: &[i32], targets: &[BlockId]) {
+        let value = self.input(node, 0);
+        let (default, targets) = targets.split_last().expect("a switch has a default target");
+        self.emit_int32_cases(value, cases, targets, *default);
+        self.jump_to(*default);
+    }
+
+    /// Jumps to the one of `targets` for the one of `cases`, which are in ascending order, that `value` equals. Jumps
+    /// to `default` or falls through if it equals none.
+    fn emit_int32_cases(&mut self, value: Gpr, cases: &[i32], targets: &[BlockId], default: BlockId) {
+        /// Up to this many cases are compared with one after the other.
+        const MAX_COMPARED_CASES: usize = 4;
+
+        /// How many values a jump table may have for each case. A comparison and its branch take about 10 bytes, and a
+        /// table 4 bytes for each value and 25 for the code that uses it.
+        const MAX_VALUES_PER_CASE: i64 = 5;
+
+        /// Whether a jump table for `cases` is worth its size.
+        fn is_dense(cases: &[i32]) -> bool {
+            let [first, .., last] = cases else {
+                return false;
+            };
+            let range = i64::from(*last) - i64::from(*first) + 1;
+            cases.len() > MAX_COMPARED_CASES && range <= MAX_VALUES_PER_CASE * cases.len() as i64
+        }
+
+        if is_dense(cases) {
+            let first = cases[0];
+            let default = self.label(default);
+            let length = cases[cases.len() - 1].abs_diff(first) as usize + 1;
+            let mut labels = ZoneVec::from_elem_in(default, length, self.work);
+            for (case, target) in cases.iter().zip(targets) {
+                labels[case.abs_diff(first) as usize] = self.label(*target);
+            }
+            self.masm.jump_through_table(value, first, &labels, default);
+            return;
+        }
+        if cases.len() <= MAX_COMPARED_CASES {
+            for (case, target) in cases.iter().zip(targets) {
+                let label = self.label(*target);
+                self.masm.branch32_imm(Condition::Equal, value, *case, label);
+            }
+            return;
+        }
+        // NB: Cases without a wide gap between them are dense, so splitting at those gaps leaves tables where they can
+        //     be, and splitting at the one closest to the middle keeps the search short.
+        let middle = cases.len() / 2;
+        let split = (1..cases.len())
+            .filter(|index| i64::from(cases[*index]) - i64::from(cases[index - 1]) > MAX_VALUES_PER_CASE)
+            .min_by_key(|index| index.abs_diff(middle))
+            .expect("more cases than are compared, without a wide gap, are dense");
+        let upper = self.masm.new_label();
+        self.masm
+            .branch32_imm(Condition::GreaterThanOrEqual, value, cases[split], upper);
+        self.emit_int32_cases(value, &cases[..split], &targets[..split], default);
+        // NB: The code of a table does not fall through.
+        if !is_dense(&cases[..split]) {
+            let default = self.label(default);
+            self.masm.jump(default);
+        }
+        self.masm.bind(upper);
+        self.emit_int32_cases(value, &cases[split..], &targets[split..], default);
+    }
+
     fn emit_block(&mut self, block: BlockId) -> Result<(), CompileFailure> {
         self.block = block;
         self.annotate(CodeAnnotation::Block(block));
@@ -2271,6 +2335,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm.branch32_imm(Condition::Equal, input, *pc as i32, label);
                 self.jump_to(*if_false);
             }
+            Op::Int32Switch { cases, targets } => self.emit_int32_switch(node_id, cases, targets),
             Op::Return => {
                 debug_assert_eq!(self.input(node_id, 0), M::RETURN_GPRS[0]);
                 self.emit_return(JitStatus::Returned);

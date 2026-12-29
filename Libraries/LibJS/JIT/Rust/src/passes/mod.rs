@@ -34,6 +34,7 @@ mod loop_rotation;
 mod representation;
 pub(crate) mod simplify;
 pub(crate) use simplify::may_stand_for_result;
+mod switch_formation;
 mod truncation;
 mod uint32_conversions;
 pub mod verify;
@@ -300,6 +301,8 @@ fn run_passes(
     // NB: Refinements use the bounds of their index too, so they have to be gone.
     work.scope(|work| instruction_fusion::run(graph, work));
     check(graph, layout, verify, work, "instruction fusion");
+    work.scope(|work| switch_formation::run(graph, work));
+    check(graph, layout, verify, work, "switch formation");
     // NB: Only the final block order puts the cold code last; passes see
     //     every block after its predecessors (except over back edges).
     //     An on-stack replacement entry should not set the register state of

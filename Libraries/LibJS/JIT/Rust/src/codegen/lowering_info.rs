@@ -550,7 +550,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::AddNamed { .. } | Op::StoreNamed { .. } => plain.with_immediate(1).with_object_address(2).with_temps(1),
         Op::Jump { .. } => plain,
         Op::Branch { condition, .. } => branch_lowering_info(*condition, plain),
-        Op::BranchTruthy { .. } | Op::BranchOnPc { .. } => plain,
+        Op::BranchTruthy { .. } | Op::BranchOnPc { .. } | Op::Int32Switch { .. } => plain,
         Op::Return => LoweringInfo {
             inputs: InputConstraints::all(InputConstraint::Fixed(FixedRegister::Return), 1),
             ..plain

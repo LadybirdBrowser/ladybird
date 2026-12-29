@@ -29,6 +29,7 @@ pub(super) trait PoolAssembler {
     fn buffer(&self) -> &CodeBuffer<'_>;
     fn bind(&mut self, label: Label);
     fn align_data(&mut self, alignment: usize);
+    fn data_u32(&mut self, value: u32);
     fn data_u64(&mut self, value: u64);
 }
 
@@ -47,6 +48,9 @@ macro_rules! implement_pool_assembler {
             fn align_data(&mut self, alignment: usize) {
                 self.align_data(alignment);
             }
+            fn data_u32(&mut self, value: u32) {
+                self.data_u32(value);
+            }
             fn data_u64(&mut self, value: u64) {
                 self.data_u64(value);
             }
@@ -63,6 +67,8 @@ pub(super) struct ConstantPool<'a> {
     constants128: ZoneMap<'a, u128, Label>,
     /// The cells of `PortableMacroAssembler::move_cell()` and its kind.
     cell_constants: ZoneMap<'a, CellConstant, Label>,
+    /// The tables of `PortableMacroAssembler::jump_through_table()`: the label of each and its targets.
+    jump_tables: ZoneVec<'a, (Label, ZoneVec<'a, Label>)>,
     /// See `PortableMacroAssembler::forbid_untyped_cells()`: how cells are encoded, the addresses of the cells,
     /// sorted, and whether an immediate of plain bits was one of them.
     cell_encoding: Option<CellEncoding>,
@@ -80,6 +86,7 @@ impl<'a> ConstantPool<'a> {
             constants: ZoneMap::new_in(work),
             constants128: ZoneMap::new_in(work),
             cell_constants: ZoneMap::new_in(work),
+            jump_tables: ZoneVec::new_in(work),
             cell_encoding: None,
             forbidden_cells: ZoneVec::new_in(work),
             has_untyped_cell: false,
@@ -99,6 +106,14 @@ impl<'a> ConstantPool<'a> {
 
     pub fn cell_constant(&mut self, buffer: &mut CodeBuffer<'_>, cell: CellConstant) -> Label {
         *self.cell_constants.entry(cell).or_insert_with(|| buffer.new_label())
+    }
+
+    /// The label of a new table that has, for each of `targets`, how many bytes before the table it is, in 32 bits.
+    pub fn jump_table(&mut self, buffer: &mut CodeBuffer<'_>, targets: &[Label]) -> Label {
+        let label = buffer.new_label();
+        let zone = self.jump_tables.zone();
+        self.jump_tables.push((label, ZoneVec::from_slice_in(targets, zone)));
+        label
     }
 
     /// See `PortableMacroAssembler::forbid_untyped_cells()`.
@@ -171,6 +186,19 @@ impl<'a> ConstantPool<'a> {
                 assembler.bind(*label);
                 assembler.data_u64(*value);
             }
+        }
+        if !self.jump_tables.is_empty() {
+            assembler.align_data(4);
+            for (label, targets) in &self.jump_tables {
+                assembler.bind(*label);
+                let table = assembler.offset();
+                for target in targets {
+                    // NB: The code comes before the pool, so all of its labels are bound.
+                    let target = assembler.buffer().label_offset(*target).ok_or(AsmError::UnboundLabel)?;
+                    assembler.data_u32(u32::try_from(table - target).map_err(|_| AsmError::BranchOutOfRange)?);
+                }
+            }
+            assembler.align_data(8);
         }
         cells.extend(assembler.buffer().cell_places().iter().copied());
         if !self.cell_constants.is_empty() {

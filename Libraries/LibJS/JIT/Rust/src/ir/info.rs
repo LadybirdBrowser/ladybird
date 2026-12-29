@@ -610,7 +610,7 @@ impl Op<'_> {
             Op::Jump { .. } | Op::Unreachable => OpInfo::control(I::NONE),
             Op::Branch { condition, .. } => OpInfo::control(I::Exactly(condition.input_reprs())),
             Op::BranchTruthy { .. } | Op::Return => OpInfo::control(I::TAGGED),
-            Op::BranchOnPc { .. } => OpInfo::control(I::INT32),
+            Op::BranchOnPc { .. } | Op::Int32Switch { .. } => OpInfo::control(I::INT32),
             Op::ShapeSwitch { .. } => OpInfo::control(I::OBJECT)
                 .with_properties(P::reading(Locations::SHAPES))
                 .exiting(ExitKind::BadShape),

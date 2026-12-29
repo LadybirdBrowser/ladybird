@@ -1264,6 +1264,14 @@ define_ops! {
             shapes: &'z [ShapeCheck],
             targets: &'z [BlockId],
         },
+        /// Continues at the block of `targets` for the one of `cases` that the
+        /// `Repr::Int32` input 0 equals, or at the last block of `targets`,
+        /// which comes after those of the cases, if it equals none. The cases
+        /// are in ascending order, without duplicates.
+        Int32Switch {
+            cases: &'z [i32],
+            targets: &'z [BlockId],
+        },
         /// Returns input 0 from the function, as is: the `End` bytecode, and the
         /// `Return` bytecode of a value whose empty value became `undefined`.
         Return,
@@ -1828,7 +1836,7 @@ impl<'z> Op<'z> {
                 if_false,
                 fallback,
             } => inline(&[*if_true, *if_false, *fallback]),
-            Op::ShapeSwitch { targets, .. } => Successors::Cases(targets),
+            Op::ShapeSwitch { targets, .. } | Op::Int32Switch { targets, .. } => Successors::Cases(targets),
             _ => inline(&[]),
         }
     }
@@ -1851,7 +1859,7 @@ impl<'z> Op<'z> {
                 visit(*if_false);
                 visit(*fallback);
             }
-            Op::ShapeSwitch { targets, .. } => {
+            Op::ShapeSwitch { targets, .. } | Op::Int32Switch { targets, .. } => {
                 for block in *targets {
                     visit(*block);
                 }
@@ -1860,8 +1868,8 @@ impl<'z> Op<'z> {
         }
     }
 
-    /// Makes a control node continue at `map(block)` where it continued at `block`. A shape switch that changes
-    /// gets its new list of blocks from `zone`.
+    /// Makes a control node continue at `map(block)` where it continued at `block`. A switch that changes gets
+    /// its new list of blocks from `zone`.
     fn map_successors(&mut self, zone: &'z Zone, map: impl Fn(BlockId) -> BlockId) {
         match self {
             Op::Jump { target } => *target = map(*target),
@@ -1878,7 +1886,9 @@ impl<'z> Op<'z> {
                 *if_false = map(*if_false);
                 *fallback = map(*fallback);
             }
-            Op::ShapeSwitch { targets, .. } if targets.iter().any(|block| map(*block) != *block) => {
+            Op::ShapeSwitch { targets, .. } | Op::Int32Switch { targets, .. }
+                if targets.iter().any(|block| map(*block) != *block) =>
+            {
                 *targets = zone.alloc_slice_from_iter(targets.iter().map(|block| map(*block)));
             }
             _ => {}
@@ -1887,7 +1897,7 @@ impl<'z> Op<'z> {
 }
 
 /// The blocks a control node can continue at (see `Op::successors()`):
-/// those of jumps and branches inline, and the cases of shape switches.
+/// those of jumps and branches inline, and the cases of switches.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Successors<'z> {
     Inline { blocks: [BlockId; 3], count: u8 },

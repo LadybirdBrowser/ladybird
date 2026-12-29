@@ -1252,6 +1252,28 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.b_unless_next(target);
     }
 
+    fn jump_through_table(&mut self, value: Gpr, first: i32, targets: &[Label], otherwise: Label) {
+        let table = self.pool.jump_table(self.assembler.buffer_mut(), targets);
+        self.add32_imm(VALUE_SCRATCH, value, first.wrapping_neg());
+        self.assembler.mov_imm(W32, ADDRESS_SCRATCH, targets.len() as u64);
+        self.assembler.cmp(W32, VALUE_SCRATCH, ADDRESS_SCRATCH);
+        self.assembler.b_cond(Cond::Hs, otherwise);
+        self.assembler.adr(ADDRESS_SCRATCH, table);
+        self.assembler.ldr(
+            W32,
+            VALUE_SCRATCH,
+            MemOperand::Register {
+                base: ADDRESS_SCRATCH,
+                index: VALUE_SCRATCH,
+                extend: Extend::Uxtw,
+                shifted: true,
+            },
+        );
+        self.assembler
+            .sub(W64, ADDRESS_SCRATCH, ADDRESS_SCRATCH, VALUE_SCRATCH, Shift::Lsl, 0);
+        self.assembler.br(ADDRESS_SCRATCH);
+    }
+
     fn jump_passing_index(&mut self, index: u32, target: Label) {
         self.move_imm32(VALUE_SCRATCH, index);
         self.jump(target);
