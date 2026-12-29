@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face {
+        font-family: TestKana;
+        src: url("../wpt-import/fonts/mplus-1p-regular.woff");
+    }
+    #target {
+        font: 30px / 1 TestKana;
+        width: 185px;
+    }
+</style>
+<div id="target"></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("30px TestKana");
+        const target = document.getElementById("target");
+        const breaksBefore = (character, inSpan) => {
+            target.innerHTML = `文文文文文文${inSpan ? "<span>" : ""}${character}文文`;
+            const range = new Range();
+            const text = inSpan ? target.lastChild.firstChild : target.firstChild;
+            const offset = inSpan ? 0 : 6;
+            range.setStart(text, offset);
+            range.setEnd(text, offset + 1);
+            return range.getBoundingClientRect().left === target.getBoundingClientRect().left;
+        };
+        for (const lineBreak of ["strict", "normal", "loose"]) {
+            for (const lang of ["en", "ja", "zh"]) {
+                target.style.lineBreak = lineBreak;
+                target.lang = lang;
+                const results = ["\u301c", "\u30a0"].flatMap(character => [breaksBefore(character, false), breaksBefore(character, true)]);
+                println(`${lineBreak}, ${lang}: ${results.join(" ")}`);
+            }
+        }
+
+        target.style.lineBreak = "normal";
+        target.lang = "en";
+        target.innerHTML = "文文文文文文\u301c文<span>文</span>";
+        const before = target.lastChild.getBoundingClientRect().left;
+        target.lang = "ja";
+        println(`changing the language breaks lines again: ${target.lastChild.getBoundingClientRect().left !== before}`);
+        done();
+    });
+</script>

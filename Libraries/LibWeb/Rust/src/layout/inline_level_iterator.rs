@@ -2169,7 +2169,7 @@ impl<'pass> InlineContentPreparer<'pass> {
             return true;
         }
         let style = self.style(self.pass.parent(node));
-        let line_break_language = if style.line_break() == line_break::LOOSE {
+        let line_break_language = if text_chunker::LineBreakLanguage::matters_for(style.line_break()) {
             self.pass.arena().text_line_break_language(text_node)
         } else {
             text_chunker::LineBreakLanguage::Other
@@ -2780,7 +2780,7 @@ impl<'pass> InlineContentPreparer<'pass> {
                 can_break_before = text_chunker::soft_wrap_opportunity_after_atomic_inline(&full_text[chunk.start()..]);
             } else {
                 let style = text_context.style;
-                let line_break_language = if style.line_break() == line_break::LOOSE {
+                let line_break_language = if text_chunker::LineBreakLanguage::matters_for(style.line_break()) {
                     self.pass.arena().text_line_break_language(text_node)
                 } else {
                     text_chunker::LineBreakLanguage::Other

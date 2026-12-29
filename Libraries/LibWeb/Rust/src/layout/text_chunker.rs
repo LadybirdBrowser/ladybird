@@ -23,6 +23,7 @@ enum LineBreakMode {
     Loose,
     LooseJapanese,
     LooseChinese,
+    NormalJapaneseOrChinese,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,6 +34,11 @@ pub(crate) enum LineBreakLanguage {
 }
 
 impl LineBreakLanguage {
+    /// Whether the rules of a 'line-break' value depend on the language of the text.
+    pub(crate) fn matters_for(line_break: u8) -> bool {
+        matches!(line_break, line_break::NORMAL | line_break::LOOSE)
+    }
+
     pub(crate) fn from_tag(tag: &[u16]) -> Self {
         let is_alpha = |subtag: &[u16]| {
             subtag
@@ -876,7 +882,8 @@ impl<'text> LineSegmenter<'text> {
             (line_break::LOOSE, LineBreakLanguage::Japanese) => LineBreakMode::LooseJapanese,
             (line_break::LOOSE, LineBreakLanguage::Chinese) => LineBreakMode::LooseChinese,
             (line_break::LOOSE, LineBreakLanguage::Other) => LineBreakMode::Loose,
-            (line_break::NORMAL, _) => LineBreakMode::Normal,
+            (line_break::NORMAL, LineBreakLanguage::Other) => LineBreakMode::Normal,
+            (line_break::NORMAL, _) => LineBreakMode::NormalJapaneseOrChinese,
             _ => LineBreakMode::Strict,
         };
         Self {
@@ -910,9 +917,11 @@ impl<'text> LineSegmenter<'text> {
             return is_boundary;
         }
         // OPTIMIZATION: Asking ICU for one break makes it read all the text up to there.
-        // NB: The loose rules for Japanese and Chinese break around curly quotes.
-        if !matches!(self.mode, LineBreakMode::LooseJapanese | LineBreakMode::LooseChinese)
-            && let Some(is_boundary) = latin_line_break_at(self.text, index)
+        // NB: The rules for Japanese and Chinese break around curly quotes.
+        if !matches!(
+            self.mode,
+            LineBreakMode::NormalJapaneseOrChinese | LineBreakMode::LooseJapanese | LineBreakMode::LooseChinese
+        ) && let Some(is_boundary) = latin_line_break_at(self.text, index)
         {
             debug_assert_eq!(is_boundary, self.handle().next_boundary(index, true) == Some(index));
             return is_boundary;
@@ -2228,7 +2237,7 @@ impl TextChunkStyle {
             white_space_collapse: parent_style.white_space_collapse(),
             word_break: parent_style.word_break(),
             line_break: parent_style.line_break(),
-            line_break_language: if parent_style.line_break() == line_break::LOOSE {
+            line_break_language: if LineBreakLanguage::matters_for(parent_style.line_break()) {
                 pass.arena().text_line_break_language(node)
             } else {
                 LineBreakLanguage::Other
