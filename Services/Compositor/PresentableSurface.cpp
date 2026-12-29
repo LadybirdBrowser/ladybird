@@ -11,8 +11,10 @@
 #include <LibGfx/SharedImageBuffer.h>
 
 #ifdef USE_DIRECTX
+#    include <AK/Windows.h>
 #    include <LibGfx/D3DSharedTexture.h>
 #    include <LibGfx/Direct3DContext.h>
+#    include <d3d11.h>
 #    include <gpu/ganesh/GrDirectContext.h>
 #endif
 
@@ -73,14 +75,13 @@ ErrorOr<NonnullRefPtr<PresentableSurface>> PresentableSurface::try_create_over_n
 #endif
 
 #ifdef USE_DIRECTX
-NonnullRefPtr<PresentableSurface> PresentableSurface::create_over_d3d_shared_texture(NonnullRefPtr<Gfx::PaintingSurface> painting_surface, Gfx::PaintingSurface::Origin origin, NonnullRefPtr<Gfx::D3DSharedTexture> shared_texture)
+NonnullRefPtr<PresentableSurface> PresentableSurface::create_over_d3d_shared_texture(NonnullRefPtr<Gfx::PaintingSurface> painting_surface, Gfx::PaintingSurface::Origin origin, NonnullRefPtr<Gfx::D3DSharedTexture> shared_texture, ID3D11Texture2D& d3d11_texture)
 {
-    auto* handle = shared_texture->shared_handle();
     RustFFI::FfiCppObject owner {
         .object = &shared_texture.leak_ref(),
         .destroy = [](void* texture) { static_cast<Gfx::D3DSharedTexture*>(texture)->unref(); },
     };
-    return create_with_window_server_surface(move(painting_surface), origin, { .kind = RustFFI::WindowServerSurfaceKind::D3DSharedTexture, .handle = handle, .owner = owner });
+    return create_with_window_server_surface(move(painting_surface), origin, { .kind = RustFFI::WindowServerSurfaceKind::D3DSharedTexture, .handle = &d3d11_texture, .owner = owner });
 }
 
 NonnullRefPtr<PresentableSurface> PresentableSurface::create_copied_into_swap_chain(NonnullRefPtr<Gfx::PaintingSurface> painting_surface, Gfx::PaintingSurface::Origin origin)
@@ -93,11 +94,13 @@ NonnullRefPtr<PresentableSurface> PresentableSurface::create_copied_into_swap_ch
 static ErrorOr<NonnullRefPtr<PresentableSurface>> create_surface_shown_by_window_server(Gfx::IntSize size, Gfx::SkiaBackendContext& skia_backend_context)
 {
     auto main_thread_context = Gfx::SkiaBackendContext::the_main_thread_context();
-    if (!size.is_empty() && &skia_backend_context == main_thread_context.ptr() && skia_backend_context.sk_context() && skia_backend_context.sk_context()->backend() == GrBackendApi::kDirect3D
-        && RustFFI::compositor_window_server_can_show_surfaces_shared_with_it(skia_backend_context.direct3d_context().adapter())) {
-        auto shared_texture = TRY(Gfx::D3DSharedTexture::create(skia_backend_context.direct3d_context(), size));
-        auto painting_surface = TRY(Gfx::PaintingSurface::create_from_d3d_texture_also_drawn_from(skia_backend_context, shared_texture, Gfx::PaintingSurface::Origin::TopLeft, Gfx::PaintingSurface::TextAntialiasing::LCD));
-        return PresentableSurface::create_over_d3d_shared_texture(move(painting_surface), Gfx::PaintingSurface::Origin::TopLeft, move(shared_texture));
+    if (!size.is_empty() && &skia_backend_context == main_thread_context.ptr() && skia_backend_context.sk_context() && skia_backend_context.sk_context()->backend() == GrBackendApi::kDirect3D) {
+        if (auto* device = static_cast<ID3D11Device*>(RustFFI::compositor_window_server_d3d11_device(skia_backend_context.direct3d_context().adapter()))) {
+            auto d3d11_texture = TRY(Gfx::D3DSharedTexture::create_d3d11_texture(*device, size));
+            auto shared_texture = TRY(Gfx::D3DSharedTexture::open(skia_backend_context.direct3d_context(), *d3d11_texture.Get()));
+            auto painting_surface = TRY(Gfx::PaintingSurface::create_from_d3d_texture_also_drawn_from(skia_backend_context, shared_texture, Gfx::PaintingSurface::Origin::TopLeft, Gfx::PaintingSurface::TextAntialiasing::LCD));
+            return PresentableSurface::create_over_d3d_shared_texture(move(painting_surface), Gfx::PaintingSurface::Origin::TopLeft, move(shared_texture), *d3d11_texture.Get());
+        }
     }
     auto painting_surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, Gfx::PaintingSurface::TextAntialiasing::LCD));
     return PresentableSurface::create_copied_into_swap_chain(move(painting_surface), Gfx::PaintingSurface::Origin::TopLeft);
