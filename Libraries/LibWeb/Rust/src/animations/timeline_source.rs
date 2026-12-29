@@ -85,44 +85,42 @@ fn scroll_timeline_source(main_thread: &MainThread<'_>, source: ScrollTimelineSo
             // NB: The nearest ancestor scroll container is the nearest one along the containing block chain, so an
             //     absolutely positioned box skips the ancestors that don't establish its containing block, as in
             //     other engines.
-            let facts_of_row = |row: Option<NodeSlotId>| {
-                host.zip(row).map(|(host, row)| {
-                    host.read_rows(forced_read(), false, |rows| {
-                        // NB: The wrapper box of a table holds its positioning, which its table box resets. Either box
-                        //     may establish a containing block, as the table box keeps properties like perspective.
-                        let principal_box = principal_box(rows, row);
-                        let (table_absolute, table_fixed) =
-                            style_queries::establishes_positioning_containing_blocks(rows, row);
-                        let (wrapper_absolute, wrapper_fixed) =
-                            style_queries::establishes_positioning_containing_blocks(rows, principal_box);
-                        let (absolute_containing_block, fixed_containing_block) =
-                            (table_absolute || wrapper_absolute, table_fixed || wrapper_fixed);
-                        BoxFacts {
-                            is_scroll_container: style_queries::is_scroll_container(rows, row),
-                            position: style_queries::position(rows, principal_box),
-                            absolute_containing_block,
-                            fixed_containing_block,
-                        }
-                    })
+            let mut position = host
+                .and_then(|host| {
+                    let row = row_of(main_thread, host, target, pseudo_element)?;
+                    Some(host.read_rows(forced_read(), false, |rows| {
+                        style_queries::position(rows, principal_box(rows, row))
+                    }))
                 })
-            };
-            let mut position = facts_of_row(host.and_then(|host| row_of(main_thread, host, target, pseudo_element)))
-                .map_or(positioning::STATIC, |facts| facts.position);
+                .unwrap_or(positioning::STATIC);
             if pseudo_element.is_some() && position != positioning::ABSOLUTE && position != positioning::FIXED {
                 position = positioning::STATIC;
             }
             while let Some(element) = ancestor.filter(|&element| Some(element) != root) {
-                if let Some(facts) = facts_of_row(host.and_then(|host| layout_node(main_thread, host, element))) {
-                    let is_containing_block = match position {
-                        positioning::ABSOLUTE => facts.absolute_containing_block,
-                        positioning::FIXED => facts.fixed_containing_block,
-                        _ => true,
-                    };
-                    if is_containing_block {
-                        if facts.is_scroll_container {
-                            break;
+                if let Some(host) = host
+                    && let Some(row) = layout_node(main_thread, host, element)
+                {
+                    let found = host.read_rows(forced_read(), false, |rows| {
+                        // NB: The wrapper box of a table holds its positioning, which its table box resets. Either box
+                        //     may establish a containing block, as the table box keeps properties like perspective.
+                        let principal = principal_box(rows, row);
+                        let establishes = |slot| match position {
+                            positioning::ABSOLUTE => {
+                                style_queries::establishes_positioning_containing_blocks(rows, slot).0
+                            }
+                            positioning::FIXED => {
+                                style_queries::establishes_positioning_containing_blocks(rows, slot).1
+                            }
+                            _ => true,
+                        };
+                        if !establishes(row) && (principal == row || !establishes(principal)) {
+                            return false;
                         }
-                        position = facts.position;
+                        position = style_queries::position(rows, principal);
+                        style_queries::is_scroll_container(rows, row)
+                    });
+                    if found {
+                        break;
                     }
                 }
                 ancestor = flat_tree_parent_element(element);
@@ -136,16 +134,6 @@ fn scroll_timeline_source(main_thread: &MainThread<'_>, source: ScrollTimelineSo
         }
         _ => Some(target),
     }
-}
-
-/// What the search for the nearest scroll container of a scroll timeline needs to know of a box.
-struct BoxFacts {
-    is_scroll_container: bool,
-    position: u8,
-    /// Whether the box establishes the containing block of the absolutely positioned boxes inside it, and of the
-    /// fixed positioned ones.
-    absolute_containing_block: bool,
-    fixed_containing_block: bool,
 }
 
 /// The boxes a scroll timeline follows, in the render state of the document of `host`, and the style node by which a
