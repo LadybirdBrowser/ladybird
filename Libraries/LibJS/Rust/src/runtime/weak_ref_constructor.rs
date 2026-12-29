@@ -7,7 +7,6 @@
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
-use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, ordinary_create_from_constructor_of};
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
@@ -18,7 +17,7 @@ use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 use crate::runtime::weak_ref::WeakRef;
 
-define_constructor!(WeakRefConstructor, WeakRef);
+define_constructor!(WeakRefConstructor, WeakRef, requires_new: "WeakRef");
 
 impl WeakRefConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -29,13 +28,10 @@ impl WeakRefConstructor {
     }
 
     // 26.1.1.1 WeakRef ( target ), https://tc39.es/ecma262/#sec-weak-ref-target
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(ErrorKind::TypeError, ErrorType::ConstructorWithoutNew, &[&"WeakRef"])
-    }
-
-    // 26.1.1.1 WeakRef ( target ), https://tc39.es/ecma262/#sec-weak-ref-target
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let realm = vm.current_realm().expect("a constructor runs in a realm");
         let target = vm.argument(0);
 

@@ -11,8 +11,6 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{OptionDefault, OptionType, get_option, ordinary_create_from_constructor_of};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::error::ErrorKind;
-use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intl::abstract_operations::{
     LocaleKey, ResolvedOptions, SpecialBehaviors, canonicalize_locale_list, filter_locales, get_number_option,
@@ -27,7 +25,7 @@ use crate::runtime::realm::Realm;
 use crate::unicode::number_format as unicode;
 use crate::utf16::Utf16View;
 
-define_constructor!(DurationFormatConstructor, DurationFormat);
+define_constructor!(DurationFormatConstructor, DurationFormat, requires_new: "Intl.DurationFormat");
 
 impl DurationFormatConstructor {
     // 13.1 The Intl.DurationFormat Constructor, https://tc39.es/ecma402/#sec-intl-durationformat-constructor
@@ -48,17 +46,10 @@ impl DurationFormatConstructor {
     }
 
     // 13.1.1 Intl.DurationFormat ( [ locales [ , options ] ] ), https://tc39.es/ecma402/#sec-Intl.DurationFormat
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::ConstructorWithoutNew,
-            &[&"Intl.DurationFormat"],
-        )
-    }
-
-    // 13.1.1 Intl.DurationFormat ( [ locales [ , options ] ] ), https://tc39.es/ecma402/#sec-Intl.DurationFormat
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let realm = vm.current_realm().expect("a constructor runs in a realm");
         let names = &NAMES;
 

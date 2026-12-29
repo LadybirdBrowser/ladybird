@@ -20,7 +20,7 @@ use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 use crate::runtime::weak_set::WeakSet;
 
-define_constructor!(WeakSetConstructor, WeakSet);
+define_constructor!(WeakSetConstructor, WeakSet, requires_new: "WeakSet");
 
 impl WeakSetConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -28,12 +28,6 @@ impl WeakSetConstructor {
         object.define_constructor_prototype(vm, realm.intrinsics().weak_set_prototype(vm));
 
         object.define_function_length(vm, 0);
-    }
-
-    // 24.4.1.1 WeakSet ( [ iterable ] ), https://tc39.es/ecma262/#sec-weakset-iterable
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(ErrorKind::TypeError, ErrorType::ConstructorWithoutNew, &[&"WeakSet"])
     }
 
     /// Steps 2 and 3 of `new WeakSet(iterable)` with NewTarget, in the realm of the constructor.
@@ -55,6 +49,9 @@ impl WeakSetConstructor {
 
     // 24.4.1.1 WeakSet ( [ iterable ] ), https://tc39.es/ecma262/#sec-weakset-iterable
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let realm = vm.current_realm().expect("a constructor runs in a realm");
         let iterable = vm.argument(0);
 

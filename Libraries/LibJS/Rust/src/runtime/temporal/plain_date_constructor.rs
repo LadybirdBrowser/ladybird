@@ -25,7 +25,7 @@ use crate::runtime::temporal::plain_date::{
 use crate::utf16::Utf16View;
 
 // 3.1 The Temporal.PlainDate Constructor, https://tc39.es/proposal-temporal/#sec-temporal-plaindate-constructor
-define_constructor!(PlainDateConstructor, PlainDate);
+define_constructor!(PlainDateConstructor, PlainDate, requires_new: "Temporal.PlainDate");
 
 impl PlainDateConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -47,17 +47,10 @@ impl PlainDateConstructor {
     }
 
     // 3.1.1 Temporal.PlainDate ( isoYear, isoMonth, isoDay [ , calendar ] ), https://tc39.es/proposal-temporal/#sec-temporal.plaindate
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::ConstructorWithoutNew,
-            &[&"Temporal.PlainDate"],
-        )
-    }
-
-    // 3.1.1 Temporal.PlainDate ( isoYear, isoMonth, isoDay [ , calendar ] ), https://tc39.es/proposal-temporal/#sec-temporal.plaindate
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let iso_year = vm.argument(0);
         let iso_month = vm.argument(1);
         let iso_day = vm.argument(2);

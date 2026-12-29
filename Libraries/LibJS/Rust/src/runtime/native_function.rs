@@ -715,9 +715,9 @@ pub(crate) use define_native_function_class;
 
 /// Defines the type, the class and create() of a constructor with the name `NAMES.$name`, whose prototype is
 /// %Function.prototype%. The type has initialize(), which defines the properties of the constructor, call() and
-/// construct().
+/// construct(). `requires_new` defines a call() that throws a TypeError, which names the constructor as it says.
 macro_rules! define_constructor {
-    ($type:ident, $name:ident) => {
+    ($type:ident, $name:ident $(, requires_new: $name_in_error:literal)?) => {
         #[repr(C)]
         #[derive(libgc_api::Trace)]
         pub struct $type {
@@ -746,6 +746,19 @@ macro_rules! define_constructor {
                     ),
                 })
             }
+
+            $(
+                fn call(
+                    _: &$crate::runtime::native_function::NativeFunction,
+                    vm: &$crate::interpreter::vm::Vm,
+                ) -> $crate::runtime::completion::ThrowCompletionOr<$crate::layout::value::Value> {
+                    vm.throw_completion(
+                        $crate::runtime::error::ErrorKind::TypeError,
+                        $crate::runtime::error_types::ErrorType::ConstructorWithoutNew,
+                        &[&$name_in_error],
+                    )
+                }
+            )?
         }
     };
 }

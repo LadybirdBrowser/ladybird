@@ -54,7 +54,7 @@ pub(crate) fn proxy_create(vm: &Vm, target: Value, handler: Value) -> ThrowCompl
     Ok(ProxyObject::create(vm, realm, target.as_object(), handler.as_object()))
 }
 
-define_constructor!(ProxyConstructor, Proxy);
+define_constructor!(ProxyConstructor, Proxy, requires_new: "Proxy");
 
 impl ProxyConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -68,13 +68,10 @@ impl ProxyConstructor {
     }
 
     // 28.2.1.1 Proxy ( target, handler ), https://tc39.es/ecma262/#sec-proxy-target-handler
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(ErrorKind::TypeError, ErrorType::ConstructorWithoutNew, &[&NAMES.Proxy])
-    }
-
-    // 28.2.1.1 Proxy ( target, handler ), https://tc39.es/ecma262/#sec-proxy-target-handler
     fn construct(_: &NativeFunction, vm: &Vm, _new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let target = vm.argument(0);
         let handler = vm.argument(1);
 

@@ -609,7 +609,7 @@ fn promise_combinator(vm: &Vm, perform: PerformPromiseCombinator) -> ThrowComple
     result
 }
 
-define_constructor!(PromiseConstructor, Promise);
+define_constructor!(PromiseConstructor, Promise, requires_new: "Promise");
 
 impl PromiseConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -639,13 +639,10 @@ impl PromiseConstructor {
     }
 
     // 27.2.3.1 Promise ( executor ), https://tc39.es/ecma262/#sec-promise-executor
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(ErrorKind::TypeError, ErrorType::ConstructorWithoutNew, &[&"Promise"])
-    }
-
-    // 27.2.3.1 Promise ( executor ), https://tc39.es/ecma262/#sec-promise-executor
     fn construct(function: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let realm = vm.current_realm().expect("there is a current realm");
 
         let executor = vm.argument(0);

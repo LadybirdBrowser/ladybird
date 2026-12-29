@@ -21,7 +21,7 @@ use crate::runtime::realm::Realm;
 /// ArrayBuffer.isView, which JIT code calls through a runtime helper.
 pub(crate) static IS_VIEW_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayBufferConstructor::is_view);
 
-define_constructor!(ArrayBufferConstructor, ArrayBuffer);
+define_constructor!(ArrayBufferConstructor, ArrayBuffer, requires_new: "ArrayBuffer");
 
 impl ArrayBufferConstructor {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
@@ -37,17 +37,10 @@ impl ArrayBufferConstructor {
     }
 
     // 25.1.4.1 ArrayBuffer ( length [ , options ] ), https://tc39.es/ecma262/#sec-arraybuffer-length
-    fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
-        // 1. If NewTarget is undefined, throw a TypeError exception.
-        vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::ConstructorWithoutNew,
-            &[&NAMES.ArrayBuffer],
-        )
-    }
-
-    // 25.1.4.1 ArrayBuffer ( length [ , options ] ), https://tc39.es/ecma262/#sec-arraybuffer-length
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+        // 1. If NewTarget is undefined, throw a TypeError exception.
+        // NB: The call() of define_constructor! does this.
+
         let length = vm.argument(0);
         let options = vm.argument(1);
 
