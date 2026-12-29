@@ -365,6 +365,8 @@ fn clamp_to_single_precision_range(value: f64) -> f64 {
     value.clamp(f32::MIN as f64, f32::MAX as f64)
 }
 
+// https://drafts.csswg.org/css-values-4/#css-round-to-the-nearest-integer
+// Round toward +inf when the fractional portion is exactly 0.5.
 pub(crate) fn round_to_nearest_integer(value: f64) -> i32 {
     if value.is_nan() {
         return 0;
