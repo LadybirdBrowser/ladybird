@@ -8,6 +8,7 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <LibURL/Parser.h>
+#include <LibWebView/AutocompleteService.h>
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/HistoryStore.h>
 #include <UI/Qt/Application.h>
@@ -139,7 +140,7 @@ void HistoryPage::forget_history_site(JsonValue const& data)
     if (!parsed_url.has_value())
         return;
 
-    auto removed_urls = Application::history_store().remove_entries_for_same_site(*parsed_url);
+    auto removed_urls = Application::the().autocomplete_service().forget_history_site(Application::history_store(), *parsed_url);
     if (removed_urls.is_empty())
         return;
     if (removed_urls.size() > WebView::ExtensionPlaces::max_removed_history_urls)
