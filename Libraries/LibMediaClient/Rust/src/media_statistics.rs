@@ -16,6 +16,15 @@ pub struct MediaStatisticsRow {
     pub value: String,
 }
 
+impl MediaStatisticsRow {
+    pub fn new(label: &str, value: String) -> Self {
+        Self {
+            label: label.to_owned(),
+            value,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MediaStatisticsGroup {
     pub title: String,
@@ -30,13 +39,6 @@ pub struct MediaStatisticsSection {
     pub groups: Vec<MediaStatisticsGroup>,
 }
 
-fn row(label: &str, value: String) -> MediaStatisticsRow {
-    MediaStatisticsRow {
-        label: label.to_owned(),
-        value,
-    }
-}
-
 fn add_buffered_ranges(rows: &mut Vec<MediaStatisticsRow>, scan_state: &DemuxerScanState, track: &Track) {
     for ranges in &scan_state.track_buffered_ranges {
         if usize::try_from(ranges.track_identifier) != Ok(track.identifier()) {
@@ -46,22 +48,22 @@ fn add_buffered_ranges(rows: &mut Vec<MediaStatisticsRow>, scan_state: &DemuxerS
         if ranges.reached_end_of_stream {
             value = format!("{value}, at end");
         }
-        rows.push(row("Buffered", value));
+        rows.push(MediaStatisticsRow::new("Buffered", value));
         return;
     }
 }
 
 fn add_decoding(rows: &mut Vec<MediaStatisticsRow>, decoding: &TrackDecodingDebugInfo) {
     if let Some(codec) = &decoding.codec {
-        rows.push(row("Codec", codec_parameters_string(codec)));
+        rows.push(MediaStatisticsRow::new("Codec", codec_parameters_string(codec)));
     }
     let mut decoder_name = if decoding.is_suspended { "suspended" } else { "none" }.to_owned();
     if let Some(name) = &decoding.decoder_name {
         decoder_name = name.clone();
     }
-    rows.push(row("Decoder", decoder_name));
+    rows.push(MediaStatisticsRow::new("Decoder", decoder_name));
     for fallback in &decoding.fallbacks {
-        rows.push(row(
+        rows.push(MediaStatisticsRow::new(
             "Replaced decoder",
             format!("{}: {}", fallback.decoder_name, fallback.error),
         ));
@@ -70,7 +72,7 @@ fn add_decoding(rows: &mut Vec<MediaStatisticsRow>, decoding: &TrackDecodingDebu
 
 fn add_video_frame(rows: &mut Vec<MediaStatisticsRow>, frame: &VideoFrameDebugInfo) {
     let metadata = &frame.metadata;
-    rows.push(row(
+    rows.push(MediaStatisticsRow::new(
         "Frame",
         format!(
             "{}x{}, {}-bit {}",
@@ -82,7 +84,7 @@ fn add_video_frame(rows: &mut Vec<MediaStatisticsRow>, frame: &VideoFrameDebugIn
     ));
 
     let cicp = &metadata.color_metadata.cicp;
-    rows.push(row(
+    rows.push(MediaStatisticsRow::new(
         "Color",
         format!(
             "{} primaries, {} transfer, {} matrix, {} range",
@@ -93,19 +95,19 @@ fn add_video_frame(rows: &mut Vec<MediaStatisticsRow>, frame: &VideoFrameDebugIn
         ),
     ));
     if let Some(volume) = &metadata.color_metadata.mastering_display_color_volume {
-        rows.push(row("Mastering display", format!("{volume}")));
+        rows.push(MediaStatisticsRow::new("Mastering display", format!("{volume}")));
     }
     if let Some(light_levels) = &metadata.color_metadata.content_light_level_information {
-        rows.push(row("Light levels", format!("{light_levels}")));
+        rows.push(MediaStatisticsRow::new("Light levels", format!("{light_levels}")));
     }
     if let Some(scene_luminance) = metadata.color_metadata.maximum_scene_luminance {
-        rows.push(row(
+        rows.push(MediaStatisticsRow::new(
             "Scene peak",
             format!("{} cd/m²", format_f32_with_precision(scene_luminance, 1)),
         ));
     }
 
-    rows.push(row(
+    rows.push(MediaStatisticsRow::new(
         "Output",
         frame
             .surface_format
@@ -127,7 +129,7 @@ pub fn describe_audio_output(info: &PlaybackDebugInfo) -> Option<MediaStatistics
     } else {
         "Opening".to_owned()
     };
-    Some(row("Audio output", value))
+    Some(MediaStatisticsRow::new("Audio output", value))
 }
 
 // Describes each source of the media of a playback, with the tracks read from it.
@@ -159,9 +161,10 @@ pub fn describe_demuxers(info: &PlaybackDebugInfo) -> Vec<MediaStatisticsSection
             };
             add_decoding(&mut group.rows, &audio_track.decoding);
             if let Some(decoded_sample_specification) = &audio_track.decoded_sample_specification {
-                group
-                    .rows
-                    .push(row("Decoded", format!("{decoded_sample_specification}")));
+                group.rows.push(MediaStatisticsRow::new(
+                    "Decoded",
+                    format!("{decoded_sample_specification}"),
+                ));
             }
             add_buffered_ranges(&mut group.rows, &demuxer.scan_state, &audio_track.track);
             section.groups.push(group);
