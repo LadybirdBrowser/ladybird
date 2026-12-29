@@ -810,8 +810,10 @@ impl ContextState {
         true
     }
 
-    pub(crate) fn uniform_location_handle(&self, location: Ref<WebGLUniformLocation>) -> Option<i32> {
-        let handle = location.handle(self.current_program.get()).ok();
+    /// The handle of a uniform location, or None if there is none to set: silently where the location is null, and with
+    /// an error where it is not one of the current program.
+    pub(crate) fn uniform_location_handle(&self, location: Option<Ref<WebGLUniformLocation>>) -> Option<i32> {
+        let handle = location?.handle(self.current_program.get()).ok();
         if handle.is_none() {
             self.set_error(GL_INVALID_OPERATION);
         }
@@ -827,9 +829,6 @@ impl ContextState {
         group_size: usize,
         send: impl FnOnce(&Proxy<RemoteContext>, i32, i32, &[u8]),
     ) {
-        let Some(location) = location else {
-            return;
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return;
         };
