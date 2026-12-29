@@ -317,7 +317,13 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
             let block_id = BlockId::from_index(block);
             let runs_every_iteration = dominators.runs_every_iteration(block_id, &loop_.back_edge_sources);
             let is_cold = graph.block(block_id).is_cold;
+            let before = hoisted.len();
             body.assign(&graph.block(block_id).body);
+            let remove_hoisted = |graph: &mut Graph, block_of: &[Option<usize>]| {
+                graph.blocks[block]
+                    .body
+                    .retain(|node| block_of[node.index()] == Some(block));
+            };
             for node in body.iter().copied() {
                 // NB: Hoisting below unsets this for the guards that move.
                 let kept_guard_before = keeps_guard;
@@ -375,6 +381,10 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                         continue;
                     }
                     let state = *exit_state.get_or_insert_with(|| {
+                        // frame_state_entering checks for definitions still in the header.
+                        if block_id == loop_.header && hoisted.len() != before {
+                            remove_hoisted(graph, &block_of);
+                        }
                         let state = edit::frame_state_entering(graph, loop_.header, preheader, work)?;
                         Some(graph.add_frame_state(state))
                     });
@@ -386,13 +396,16 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                         graph.speculatively_hoisted.push(node);
                     }
                 }
-                graph.blocks[block].body.retain(|other| *other != node);
                 block_of[node.index()] = Some(preheader.index());
                 if let Some(object) = needs_guard {
                     guarded.push(object);
                 }
                 hoisted.push(node);
                 keeps_guard = kept_guard_before;
+            }
+            // Remove the hoisted nodes together so moving many nodes stays linear.
+            if hoisted.len() != before {
+                remove_hoisted(graph, &block_of);
             }
         }
         graph.blocks[preheader.index()].body.extend_from_slice(&hoisted);
