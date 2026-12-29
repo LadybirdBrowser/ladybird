@@ -1,0 +1,74 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const subtle = crypto.subtle;
+        const data = new Uint8Array([1, 2, 3]);
+        const bytes = new Uint8Array(16);
+
+        async function check(label, run) {
+            try {
+                println(`${label}: ${await run()}`);
+            } catch (error) {
+                println(`${label}: ${error.name}`);
+            }
+        }
+
+        // An optional member whose value is undefined is not present.
+        for (const name of ["AES-GCM", "AES-OCB"]) {
+            const key = await subtle.generateKey({ name, length: 128 }, false, ["encrypt"]);
+            const iv = new Uint8Array(12);
+            await check(name, async () => {
+                const algorithm = { name, iv, additionalData: undefined, tagLength: undefined };
+                return (await subtle.encrypt(algorithm, key, data)).byteLength;
+            });
+        }
+
+        await check("HMAC generateKey", async () => {
+            const algorithm = { name: "HMAC", hash: "SHA-256", length: undefined };
+            return (await subtle.generateKey(algorithm, false, ["sign"])).algorithm.length;
+        });
+        await check("HMAC importKey", async () => {
+            const algorithm = { name: "HMAC", hash: "SHA-256", length: undefined };
+            return (await subtle.importKey("raw", bytes, algorithm, false, ["sign"])).algorithm.length;
+        });
+        await check("KMAC128 generateKey", async () => {
+            const algorithm = { name: "KMAC128", length: undefined };
+            return (await subtle.generateKey(algorithm, false, ["sign"])).algorithm.length;
+        });
+        await check("cSHAKE128", async () => {
+            const algorithm = {
+                name: "cSHAKE128",
+                outputLength: 256,
+                functionName: undefined,
+                customization: undefined,
+            };
+            return (await subtle.digest(algorithm, data)).byteLength;
+        });
+        await check("Ed448", async () => {
+            const { privateKey } = await subtle.generateKey("Ed448", false, ["sign"]);
+            return (await subtle.sign({ name: "Ed448", context: undefined }, privateKey, data)).byteLength;
+        });
+        await check("Argon2id", async () => {
+            const key = await subtle.importKey("raw-secret", bytes, "Argon2id", false, ["deriveBits"]);
+            const algorithm = {
+                name: "Argon2id",
+                nonce: new Uint8Array(8),
+                parallelism: 1,
+                memory: 8,
+                passes: 1,
+                version: undefined,
+                secretValue: undefined,
+                associatedData: undefined,
+            };
+            return (await subtle.deriveBits(algorithm, key, 256)).byteLength;
+        });
+
+        // A required member is missing if its value is undefined, and null is a value.
+        const key = await subtle.generateKey({ name: "AES-GCM", length: 128 }, false, ["encrypt"]);
+        await check("AES-GCM with undefined iv", () => subtle.encrypt({ name: "AES-GCM", iv: undefined }, key, data));
+        await check("AES-GCM with null additionalData", () =>
+            subtle.encrypt({ name: "AES-GCM", iv: bytes, additionalData: null }, key, data)
+        );
+    });
+</script>

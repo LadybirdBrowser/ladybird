@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 128 }, false, ["encrypt"]);
+
+        async function check(label, handler) {
+            const algorithm = new Proxy({ name: "AES-GCM", iv: new Uint8Array(12) }, handler);
+            const result = await crypto.subtle.encrypt(algorithm, key, new Uint8Array(1)).then(
+                data => `${data.byteLength} bytes`,
+                error => error.message
+            );
+            println(`${label}: ${result}`);
+        }
+
+        await check("get", {
+            get(target, property) {
+                if (property === "additionalData") throw new Error("thrown by the trap");
+                return target[property];
+            },
+        });
+
+        // The conversion to a dictionary only gets the members, and does not ask whether the object has them.
+        await check("has", {
+            has() {
+                throw new Error("thrown by the trap");
+            },
+        });
+    });
+</script>

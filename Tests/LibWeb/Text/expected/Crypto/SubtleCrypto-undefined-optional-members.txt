@@ -1,0 +1,10 @@
+AES-GCM: 19
+AES-OCB: 19
+HMAC generateKey: 512
+HMAC importKey: 128
+KMAC128 generateKey: 128
+cSHAKE128: 32
+Ed448: 114
+Argon2id: 32
+AES-GCM with undefined iv: TypeError
+AES-GCM with null additionalData: TypeError
