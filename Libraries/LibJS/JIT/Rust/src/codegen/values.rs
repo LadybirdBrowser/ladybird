@@ -95,8 +95,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             value::tagged(value::CELL_TAG_BITS) as i64,
             fallback,
         );
-        self.masm.shl64_imm(scratch, value, 1);
-        self.masm.branch_test64(Condition::NonZero, scratch, u64::MAX, if_true);
+        self.masm.branch_test64(Condition::NonZero, value, !(1 << 63), if_true);
         self.masm.jump(if_false);
     }
 

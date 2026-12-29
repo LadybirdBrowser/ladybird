@@ -689,6 +689,19 @@ impl<'a> Assembler<'a> {
         self.emit_instruction(Prefix::None, true, &[0x3b], lhs.0, Rm::Rip(label), ByteRegisters::No, 0);
     }
 
+    /// `test qword [rip + label], value`.
+    pub fn test_label_r(&mut self, label: Label, value: Gpr) {
+        self.emit_instruction(
+            Prefix::None,
+            true,
+            &[0x85],
+            value.0,
+            Rm::Rip(label),
+            ByteRegisters::No,
+            0,
+        );
+    }
+
     /// `op lhs, qword [rip + label]`.
     pub fn alu_r_label(&mut self, op: AluOp, lhs: Gpr, label: Label) {
         self.emit_instruction(
