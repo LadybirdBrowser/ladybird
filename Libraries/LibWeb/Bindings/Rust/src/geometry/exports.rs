@@ -19,14 +19,14 @@ use super::dom_point_read_only::DOMPointReadOnly;
 use super::dom_rect::DOMRect;
 use super::dom_rect_read_only::DOMRectReadOnly;
 use super::matrix::ColumnMajor;
-use crate::bindings::interface::{Inherits, InterfaceCell, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, allocate, cell_into_abi};
 
 /// The matrix of a DOMMatrixReadOnly or a DOMMatrix whose cell C++ lends.
 fn matrix_from_abi(cell: &InterfaceCell) -> &DOMMatrixReadOnly {
     if let Some(matrix) = cell.implementation_if::<DOMMatrixReadOnly>() {
         return matrix;
     }
-    cell.implementation::<DOMMatrix>().parent()
+    cell.implementation::<DOMMatrix>()
 }
 
 #[unsafe(no_mangle)]

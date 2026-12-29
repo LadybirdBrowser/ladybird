@@ -15,7 +15,7 @@ use super::dom_point::DOMPoint;
 use super::dom_rect::DOMRect;
 use super::{nan_safe_maximum, nan_safe_minimum};
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
 
@@ -168,10 +168,10 @@ impl DOMQuad {
 
     /// https://drafts.fxtf.org/geometry/#dom-domquad-getbounds
     pub(crate) fn get_bounds(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMRect>> {
-        let [x1, y1, ..] = self.p1.parent().coordinates();
-        let [x2, y2, ..] = self.p2.parent().coordinates();
-        let [x3, y3, ..] = self.p3.parent().coordinates();
-        let [x4, y4, ..] = self.p4.parent().coordinates();
+        let [x1, y1, ..] = self.p1.coordinates();
+        let [x2, y2, ..] = self.p2.coordinates();
+        let [x3, y3, ..] = self.p3.coordinates();
+        let [x4, y4, ..] = self.p4.coordinates();
 
         // 1. Let bounds be a DOMRect object.
         // 2. Let left be the NaN-safe minimum of point 1’s x coordinate, point 2’s x coordinate, point 3’s x

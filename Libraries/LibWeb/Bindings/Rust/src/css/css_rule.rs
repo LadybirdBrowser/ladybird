@@ -71,7 +71,7 @@ macro_rules! impl_rule_wrappable {
             const OWNS_EXTERNAL_MEMORY: bool = true;
 
             fn external_memory_size(&self) -> usize {
-                self.rule().native_rule().cssom_external_memory_size()
+                self.native_rule().cssom_external_memory_size()
             }
         }
     };
@@ -264,7 +264,7 @@ impl Deref for AnyCSSRule {
     type Target = CSSRule;
 
     fn deref(&self) -> &CSSRule {
-        for_each_rule!(self, object => object.rule())
+        for_each_rule!(self, object => object)
     }
 }
 
@@ -315,15 +315,15 @@ impl AnyCSSRule {
     /// The object as a rule with child rules that it manages itself, if it is one.
     pub(crate) fn grouping_rule(&self) -> Option<&CSSGroupingRule> {
         match self {
-            Self::CSSContainerRule(object) => Some(object.grouping_rule()),
-            Self::CSSFunctionRule(object) => Some(object.grouping_rule()),
-            Self::CSSLayerBlockRule(object) => Some(object.grouping_rule()),
-            Self::CSSMediaRule(object) => Some(object.grouping_rule()),
-            Self::CSSPageRule(object) => Some(object.grouping_rule()),
-            Self::CSSScopeRule(object) => Some(object.grouping_rule()),
-            Self::CSSStartingStyleRule(object) => Some(object.grouping_rule()),
-            Self::CSSStyleRule(object) => Some(object.grouping_rule()),
-            Self::CSSSupportsRule(object) => Some(object.grouping_rule()),
+            Self::CSSContainerRule(object) => Some(object),
+            Self::CSSFunctionRule(object) => Some(object),
+            Self::CSSLayerBlockRule(object) => Some(object),
+            Self::CSSMediaRule(object) => Some(object),
+            Self::CSSPageRule(object) => Some(object),
+            Self::CSSScopeRule(object) => Some(object),
+            Self::CSSStartingStyleRule(object) => Some(object),
+            Self::CSSStyleRule(object) => Some(object),
+            Self::CSSSupportsRule(object) => Some(object),
             _ => None,
         }
     }

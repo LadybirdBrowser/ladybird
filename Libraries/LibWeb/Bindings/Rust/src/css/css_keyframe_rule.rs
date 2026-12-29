@@ -36,13 +36,9 @@ impl CSSKeyframeRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        &self.rule
-    }
-
     fn serialized_key_text(&self) -> Utf16String {
         let mut text = String::new();
-        for (index, key) in self.rule.native_rule().keyframe_keys().iter().enumerate() {
+        for (index, key) in self.native_rule().keyframe_keys().iter().enumerate() {
             if index != 0 {
                 text.push_str(", ");
             }
@@ -69,16 +65,14 @@ impl CSSKeyframeRule {
 
     // https://drafts.csswg.org/css-animations/#dom-csskeyframerule-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSStyleProperties>> {
-        Ok(self
-            .rule
-            .declarations_object(cx.vm(), CSSStyleProperties::create_for_rule))
+        Ok(self.declarations_object(cx.vm(), CSSStyleProperties::create_for_rule))
     }
 
     pub(crate) fn serialized(&self, _: &Vm) -> Utf16String {
         let mut text = RuleText::default();
         text.push(&self.serialized_key_text());
         text.push_str(" { ");
-        text.push(&self.rule.serialized_declarations());
+        text.push(&self.serialized_declarations());
         text.push_str(" }");
         text.finish()
     }

@@ -666,10 +666,10 @@ impl ContextState {
 
     pub(crate) fn set_current_program(&self, program: Option<Ref<WebGLProgram>>) {
         if let Some(program) = program {
-            program.parent().did_attach();
+            program.did_attach();
         }
         if let Some(previous_program) = self.current_program.replace(program)
-            && let Some(handle) = previous_program.parent().did_detach()
+            && let Some(handle) = previous_program.did_detach()
         {
             self.delete_program_in_gl(previous_program, handle);
         }
@@ -686,7 +686,7 @@ impl ContextState {
     }
 
     pub(crate) fn did_detach_shader(&self, shader: Ref<WebGLShader>) {
-        if let Some(handle) = shader.parent().did_detach() {
+        if let Some(handle) = shader.did_detach() {
             self.proxy.delete_shader(handle);
         }
     }

@@ -7,9 +7,8 @@
 //! CSSContainerRule, https://drafts.csswg.org/css-conditional-5/#the-csscontainerrule-interface
 
 use super::css_condition_rule::CSSConditionRule;
-use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
-use super::css_rule::{CSSRule, RuleText, serialize_block_of_rules};
+use super::css_rule::{RuleText, serialize_block_of_rules};
 use crate::bindings::WebIdlResult;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::FrozenArray;
@@ -43,21 +42,13 @@ impl CSSContainerRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        self.condition_rule.rule()
-    }
-
-    pub(crate) fn grouping_rule(&self) -> &CSSGroupingRule {
-        self.condition_rule.grouping_rule()
-    }
-
     // https://drafts.csswg.org/css-conditional-5/#the-csscontainerrule-interface
     pub(crate) fn serialized_condition_text(&self) -> Utf16String {
         // The conditionText attribute (defined on the CSSConditionRule parent rule), on getting, must return a value as
         // follows:
 
         // 1. Let conditions be the result of getting the conditions attribute.
-        let conditions = self.rule().native_rule().container_conditions();
+        let conditions = self.native_rule().container_conditions();
 
         // 2. Let first be true.
         let mut first = true;
@@ -99,7 +90,7 @@ impl CSSContainerRule {
         // AD-HOC: The spec does not define @container serialization, so this is based on CSSMediaRule::serialized().
         let mut text = RuleText::new("@container ");
         text.push(&self.serialized_condition_text());
-        serialize_block_of_rules(text, vm, self.grouping_rule().child_rules(vm))
+        serialize_block_of_rules(text, vm, self.child_rules(vm))
     }
 
     // https://drafts.csswg.org/css-conditional-5/#dom-csscontainerrule-containername
@@ -107,7 +98,7 @@ impl CSSContainerRule {
         // The containerName attribute, on getting, must return a value as follows:
 
         // 1. Let conditions be the result of getting the conditions attribute.
-        let mut conditions = self.rule().native_rule().container_conditions();
+        let mut conditions = self.native_rule().container_conditions();
 
         // 2. If the length of conditions is 1:
         if conditions.len() == 1 {
@@ -124,7 +115,7 @@ impl CSSContainerRule {
         // The containerQuery attribute, on getting, must return a value as follows:
 
         // 1. Let conditions be the result of getting the conditions attribute.
-        let mut conditions = self.rule().native_rule().container_conditions();
+        let mut conditions = self.native_rule().container_conditions();
 
         // 2. If the length of conditions is 1:
         if conditions.len() == 1 {
@@ -155,8 +146,7 @@ impl CSSContainerRule {
         // 3. Return result.
         FrozenArray::from_values(
             cx,
-            self.rule()
-                .native_rule()
+            self.native_rule()
                 .container_conditions()
                 .into_iter()
                 .map(|condition| CSSContainerCondition {

@@ -41,9 +41,7 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{
-    Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, interface_cell,
-};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, interface_cell};
 use crate::bindings::promise::{pending_steps, run_pending_steps};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -116,7 +114,7 @@ impl Deref for AnyMediaSource {
             Self::MediaSource(media_source) => media_source,
             Self::ManagedMediaSource(media_source) => {
                 let media_source: &ManagedMediaSource = media_source;
-                media_source.parent()
+                media_source
             }
         }
     }
@@ -1195,7 +1193,7 @@ fn media_source_of(media_source: &InterfaceObjectRef) -> &MediaSource {
     if let Some(media_source) = media_source.implementation_if::<MediaSource>() {
         return media_source;
     }
-    media_source.implementation::<ManagedMediaSource>().parent()
+    media_source.implementation::<ManagedMediaSource>()
 }
 
 pub(crate) fn media_source_ready_state_is_closed(media_source: InterfaceObjectRef) -> bool {

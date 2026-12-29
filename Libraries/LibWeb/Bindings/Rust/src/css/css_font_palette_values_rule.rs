@@ -35,35 +35,28 @@ impl CSSFontPaletteValuesRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        &self.rule
-    }
-
     // https://drafts.csswg.org/css-fonts-4/#dom-cssfontpalettevaluesrule-name
     pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.rule.native_rule().font_palette_values_name())
+        Ok(self.native_rule().font_palette_values_name())
     }
 
     // https://drafts.csswg.org/css-fonts-4/#dom-cssfontpalettevaluesrule-fontfamily
     pub(crate) fn font_family(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.rule.native_rule().font_palette_values_descriptor("font-family"))
+        Ok(self.native_rule().font_palette_values_descriptor("font-family"))
     }
 
     // https://drafts.csswg.org/css-fonts-4/#dom-cssfontpalettevaluesrule-basepalette
     pub(crate) fn base_palette(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self.rule.native_rule().font_palette_values_descriptor("base-palette"))
+        Ok(self.native_rule().font_palette_values_descriptor("base-palette"))
     }
 
     // https://drafts.csswg.org/css-fonts-4/#dom-cssfontpalettevaluesrule-overridecolors
     pub(crate) fn override_colors(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        Ok(self
-            .rule
-            .native_rule()
-            .font_palette_values_descriptor("override-colors"))
+        Ok(self.native_rule().font_palette_values_descriptor("override-colors"))
     }
 
     pub(crate) fn serialized(&self, _: &Vm) -> Utf16String {
-        let native_rule = self.rule.native_rule();
+        let native_rule = self.native_rule();
         let mut text = RuleText::new("@font-palette-values ");
         text.push(&serialize_identifier(&native_rule.font_palette_values_name()));
         text.push_str(" {");

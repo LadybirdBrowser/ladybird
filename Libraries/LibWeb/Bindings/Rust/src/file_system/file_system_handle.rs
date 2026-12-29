@@ -16,7 +16,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Value};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::global_object::relevant_global_object;
-use crate::bindings::interface::{Inherits, Ref, Wrappable};
+use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise};
@@ -97,11 +97,11 @@ impl Deref for AnyFileSystemHandle {
             Self::FileSystemHandle(handle) => handle,
             Self::FileSystemDirectoryHandle(handle) => {
                 let handle: &FileSystemDirectoryHandle = handle;
-                handle.parent()
+                handle
             }
             Self::FileSystemFileHandle(handle) => {
                 let handle: &FileSystemFileHandle = handle;
-                handle.parent()
+                handle
             }
         }
     }
@@ -214,7 +214,7 @@ impl FileSystemHandle {
         name: Option<UsvString>,
     ) -> WebIdlResult<world::Promise<'w>> {
         let parent: &FileSystemDirectoryHandle = &parent;
-        let destination = parent.parent().locator();
+        let destination = parent.locator();
         let promise = self.r#move(cx, Some(destination), name.map(|name| name.to_utf8()));
         Ok(promise.load(cx))
     }

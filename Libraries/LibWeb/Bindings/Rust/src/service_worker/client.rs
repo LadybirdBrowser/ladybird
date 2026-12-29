@@ -15,7 +15,7 @@ use libjs_rust::api::{Gc, MarkedVec, Realm, ThrowCompletionOr, Trace, Value, Vm}
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{ToJs, UsvString};
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::dom::document::DocumentVisibilityState;
 use crate::html::message_port::StructuredSerializeOptions;
@@ -104,7 +104,7 @@ impl Deref for AnyClient {
             Self::Client(client) => client,
             Self::WindowClient(window_client) => {
                 let window_client: &WindowClient = window_client;
-                window_client.parent()
+                window_client
             }
         }
     }

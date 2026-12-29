@@ -26,7 +26,7 @@ use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate, inherits};
+use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{Exception, WebIdlResult};
@@ -573,7 +573,7 @@ impl AudioContext {
         let playback_group = unsafe { web_audio_context_playback_group(self.context.global_event_target().as_ptr()) };
         let renderer = RealtimeAudioRenderer::new(
             Arc::clone(self.context.control_message_queue()),
-            self.context.destination_value().parent().node_id(),
+            self.context.destination_value().node_id(),
             self.context.sample_rate_value(),
             BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
             PlaybackGroupId::new(playback_group),

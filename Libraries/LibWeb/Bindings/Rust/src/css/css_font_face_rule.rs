@@ -40,19 +40,15 @@ impl CSSFontFaceRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        &self.rule
-    }
-
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfacerule-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSFontFaceDescriptors>> {
-        Ok(self.rule.declarations_object(cx.vm(), |vm, rule| {
+        Ok(self.declarations_object(cx.vm(), |vm, rule| {
             CSSFontFaceDescriptors::create(vm, rule, FONT_FACE_AT_RULE)
         }))
     }
 
     fn descriptor(&self, name: &str) -> Option<Utf16String> {
-        self.rule.native_rule().descriptor_text(FONT_FACE_AT_RULE, name)
+        self.native_rule().descriptor_text(FONT_FACE_AT_RULE, name)
     }
 
     // https://drafts.csswg.org/cssom/#ref-for-cssfontfacerule

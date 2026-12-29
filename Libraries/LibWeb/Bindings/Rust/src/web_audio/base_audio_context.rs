@@ -74,7 +74,7 @@ use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, Wrapped, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, cell_into_abi};
 use crate::bindings::promise::{exception_value, pending_steps, run_pending_steps};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -141,7 +141,7 @@ unsafe impl Trace for BaseAudioContext {
         //          reaches through its listener keeps producing audio.
         for node in &*self.script_processor_nodes.borrow() {
             if let Some(node) = node.get() {
-                if node.parent().event_target().has_event_listener("audioprocess") {
+                if node.event_target().has_event_listener("audioprocess") {
                     visitor.visit(node);
                 }
             }
@@ -702,8 +702,8 @@ impl Deref for AnyBaseAudioContext {
     fn deref(&self) -> &BaseAudioContext {
         match self {
             Self::BaseAudioContext(context) => context,
-            Self::AudioContext(context) => context.parent(),
-            Self::OfflineAudioContext(context) => context.parent(),
+            Self::AudioContext(context) => context,
+            Self::OfflineAudioContext(context) => context,
         }
     }
 }

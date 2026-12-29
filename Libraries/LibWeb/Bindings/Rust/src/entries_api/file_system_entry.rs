@@ -15,7 +15,7 @@ use libjs_rust::api::{Gc, Realm, ThrowCompletionOr, Trace, Value};
 use super::file_system_file_entry::FileSystemFileEntry;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, wrap};
+use crate::bindings::interface::{Ref, Wrappable, wrap};
 use crate::bindings::world::BrandedCallContext;
 
 /// Whether an entry is a file entry or a directory entry.
@@ -95,7 +95,7 @@ impl Deref for AnyFileSystemEntry {
         match self {
             Self::FileSystemFileEntry(entry) => {
                 let entry: &FileSystemFileEntry = entry;
-                entry.parent()
+                entry
             }
         }
     }

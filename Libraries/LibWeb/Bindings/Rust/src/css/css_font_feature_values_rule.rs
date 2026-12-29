@@ -47,17 +47,13 @@ impl CSSFontFeatureValuesRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        &self.rule
-    }
-
     /// Drops what the fonts of the document cached from the values of the rule.
     pub(crate) fn clear_caches(&self) {
         let vm = Vm::of_this_thread();
-        if let Some(sheet) = self.rule.parent_sheet()
+        if let Some(sheet) = self.parent_sheet()
             && let Some(font_computer) = font_computer_of_sheet(vm, sheet.native())
         {
-            font_computer.forget_font_feature_values_of(vm, &families_with_font_values(self.rule.native_rule()));
+            font_computer.forget_font_feature_values_of(vm, &families_with_font_values(self.native_rule()));
         }
     }
 
@@ -66,7 +62,7 @@ impl CSSFontFeatureValuesRule {
         if let Some(map) = self.maps.borrow()[index] {
             return map;
         }
-        let AnyCSSRule::CSSFontFeatureValuesRule(rule) = self.rule.object() else {
+        let AnyCSSRule::CSSFontFeatureValuesRule(rule) = self.object() else {
             unreachable!("this rule is a CSSFontFeatureValuesRule");
         };
         let map = CSSFontFeatureValuesMap::create(cx.vm(), kind, rule);
@@ -76,13 +72,7 @@ impl CSSFontFeatureValuesRule {
 
     fn serialized_font_family(&self) -> Utf16String {
         let mut text = RuleText::default();
-        for (index, family) in self
-            .rule
-            .native_rule()
-            .font_feature_values_families()
-            .iter()
-            .enumerate()
-        {
+        for (index, family) in self.native_rule().font_feature_values_families().iter().enumerate() {
             if index != 0 {
                 text.push_str(", ");
             }
@@ -119,7 +109,7 @@ impl CSSFontFeatureValuesRule {
                 Utf16String::from_utf16(&family[start..end])
             })
             .collect();
-        self.rule.native_rule().set_font_feature_values_families(families);
+        self.native_rule().set_font_feature_values_families(families);
         Ok(())
     }
 
@@ -163,7 +153,7 @@ impl CSSFontFeatureValuesRule {
         text.push(&self.serialized_font_family());
         text.push_str(" {");
         for (kind, at_rule_name) in FONT_FEATURE_VALUES_KINDS {
-            let entries = self.rule.native_rule().font_feature_values_entries(kind);
+            let entries = self.native_rule().font_feature_values_entries(kind);
             if entries.is_empty() {
                 continue;
             }

@@ -23,7 +23,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged};
-use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::{BrandedCallContext, StoredPromise, Value};
 use crate::dom::event::Event;
 use crate::html::html_canvas_element;
@@ -461,7 +461,7 @@ impl Deref for AnyMediaStreamTrack {
             Self::MediaStreamTrack(track) => track,
             Self::CanvasCaptureMediaStreamTrack(track) => {
                 let track: &CanvasCaptureMediaStreamTrack = track;
-                track.parent()
+                track
             }
         }
     }

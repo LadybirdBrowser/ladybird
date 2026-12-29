@@ -19,7 +19,7 @@ use libweb_webaudio::rendering::node_message::{NodeMessage, SetMediaStreamSource
 use super::audio_context::AudioContext;
 use super::audio_node::{AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::media_capture::media_stream::MediaStream;
@@ -133,7 +133,7 @@ impl MediaStreamAudioSourceNode {
             )
         });
         node.attach_input_track();
-        context.parent().add_media_stream_source(cx.vm(), node);
+        context.add_media_stream_source(cx.vm(), node);
         Ok(node)
     }
 

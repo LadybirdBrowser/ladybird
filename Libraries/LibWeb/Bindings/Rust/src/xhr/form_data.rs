@@ -16,7 +16,7 @@ use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, interface_cell};
+use crate::bindings::interface::{Ref, Wrappable, allocate, interface_cell};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::blob::{AnyBlob, BlobPropertyBag, EndingType};
@@ -62,9 +62,8 @@ pub(crate) fn create_an_entry(vm: &Vm, name: &Utf16String, value: StringOrBlob, 
             //    attribute is filename.
             let file = match filename {
                 Some(filename) => {
-                    let blob = file.parent();
-                    let options = file_property_bag(blob.type_string().clone(), Some(file.last_modified_value()));
-                    let file = File::create(blob.raw_bytes().to_vec(), filename.into_utf16_string(), &options);
+                    let options = file_property_bag(file.type_string().clone(), Some(file.last_modified_value()));
+                    let file = File::create(file.raw_bytes().to_vec(), filename.into_utf16_string(), &options);
                     allocate(vm, |_| file)
                 }
                 None => file,

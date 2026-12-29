@@ -18,7 +18,7 @@ use super::audio_context::AudioContext;
 use super::audio_node::{AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode};
 use super::base_audio_context::AnyBaseAudioContext;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi, inherits};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::media_capture::media_stream::MediaStream;
 use crate::media_capture::media_stream_constraints::MediaTrackSettings;
@@ -104,7 +104,7 @@ impl MediaStreamAudioDestinationNode {
             ..Default::default()
         };
         node.node.initialize_audio_node_options(cx, options, &default_options)?;
-        let sample_rate = context.parent().sample_rate_value() as u32;
+        let sample_rate = context.sample_rate_value() as u32;
         // Advertise the delivery format in the track's settings so downstream consumers (e.g. a
         // MediaStreamAudioSourceNode built on this track) can size their pipelines for it.
         // FIXME: Changing the node's channelCount after construction should change the track's

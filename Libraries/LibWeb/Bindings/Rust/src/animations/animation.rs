@@ -36,7 +36,7 @@ use crate::bindings::conversions::{ToJs, window_proxy_object};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{
-    Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
+    Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
@@ -288,8 +288,8 @@ impl Deref for AnyAnimation {
     fn deref(&self) -> &Animation {
         match self {
             Self::Animation(animation) => animation,
-            Self::CSSAnimation(animation) => animation.parent(),
-            Self::CSSTransition(animation) => animation.parent(),
+            Self::CSSAnimation(animation) => animation,
+            Self::CSSTransition(animation) => animation,
         }
     }
 }
@@ -316,8 +316,8 @@ impl AnyAnimation {
     fn event_target_owner(self) {
         match self {
             Self::Animation(animation) => animation.event_target.set_owner(animation),
-            Self::CSSAnimation(animation) => animation.parent().event_target.set_owner(animation),
-            Self::CSSTransition(animation) => animation.parent().event_target.set_owner(animation),
+            Self::CSSAnimation(animation) => animation.event_target.set_owner(animation),
+            Self::CSSTransition(animation) => animation.event_target.set_owner(animation),
         }
     }
 }

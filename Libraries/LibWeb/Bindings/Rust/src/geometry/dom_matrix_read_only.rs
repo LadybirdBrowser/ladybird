@@ -28,7 +28,7 @@ use super::dom_matrix::DOMMatrix;
 use super::dom_point::DOMPoint;
 use super::dom_point_read_only::{DOMPointInit, DOMPointReadOnly};
 use super::matrix::{ColumnMajor, Matrix4, to_radians};
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, realm_is_window};
+use crate::bindings::interface::{Ref, Wrappable, allocate, realm_is_window};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -61,7 +61,7 @@ impl Deref for AnyDOMMatrixReadOnly {
     fn deref(&self) -> &DOMMatrixReadOnly {
         match self {
             Self::DOMMatrixReadOnly(matrix) => matrix,
-            Self::DOMMatrix(matrix) => matrix.parent(),
+            Self::DOMMatrix(matrix) => matrix,
         }
     }
 }
@@ -440,7 +440,7 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Perform a translateSelf() transformation on result with the arguments tx, ty, tz.
-        result.parent().translate_self_steps(tx, ty, tz);
+        result.translate_self_steps(tx, ty, tz);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -466,9 +466,7 @@ impl DOMMatrixReadOnly {
 
         // 3. Perform a scaleSelf() transformation on result with the arguments scaleX, scaleY, scaleZ, originX,
         //    originY, originZ.
-        result
-            .parent()
-            .scale_self_steps(scale_x, Some(scale_y), scale_z, origin_x, origin_y, origin_z);
+        result.scale_self_steps(scale_x, Some(scale_y), scale_z, origin_x, origin_y, origin_z);
 
         // 4. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -485,9 +483,7 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Perform a scaleSelf() transformation on result with the arguments scaleX, scaleY, 1, 0, 0, 0.
-        result
-            .parent()
-            .scale_self_steps(scale_x, Some(scale_y), 1.0, 0.0, 0.0, 0.0);
+        result.scale_self_steps(scale_x, Some(scale_y), 1.0, 0.0, 0.0, 0.0);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -506,7 +502,7 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Perform a scale3dSelf() transformation on result with the arguments scale, originX, originY, originZ.
-        result.parent().scale3d_self_steps(scale, origin_x, origin_y, origin_z);
+        result.scale3d_self_steps(scale, origin_x, origin_y, origin_z);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -524,7 +520,7 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Perform a rotateSelf() transformation on result with the arguments rotX, rotY, rotZ.
-        result.parent().rotate_self_steps(rot_x, rot_y, rot_z);
+        result.rotate_self_steps(rot_x, rot_y, rot_z);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -541,7 +537,7 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Perform a rotateFromVectorSelf() transformation on result with the arguments x, y.
-        result.parent().rotate_from_vector_self_steps(x, y);
+        result.rotate_from_vector_self_steps(x, y);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -560,7 +556,7 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Perform a rotateAxisAngleSelf() transformation on result with the arguments x, y, z, angle.
-        result.parent().rotate_axis_angle_self_steps(x, y, z, angle);
+        result.rotate_axis_angle_self_steps(x, y, z, angle);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -572,7 +568,7 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Perform a skewXSelf() transformation on result with the argument sx.
-        result.parent().skew_x_self_steps(sx);
+        result.skew_x_self_steps(sx);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -584,7 +580,7 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Perform a skewYSelf() transformation on result with the argument sy.
-        result.parent().skew_y_self_steps(sy);
+        result.skew_y_self_steps(sy);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -597,7 +593,7 @@ impl DOMMatrixReadOnly {
 
         // 2. Perform a multiplySelf() transformation on result with the argument other.
         let other_object = DOMMatrix::from_dictionary(&other)?;
-        result.parent().multiply_self_steps(other_object.parent());
+        result.multiply_self_steps(&other_object);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -609,8 +605,8 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Post-multiply result with new DOMMatrix([-1, 0, 0, 1, 0, 0]).
-        let matrix = result.parent().matrix().scaled(-1.0, 1.0, 1.0);
-        result.parent().set_matrix(matrix);
+        let matrix = result.matrix().scaled(-1.0, 1.0, 1.0);
+        result.set_matrix(matrix);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -622,8 +618,8 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Post-multiply result with new DOMMatrix([1, 0, 0, -1, 0, 0]).
-        let matrix = result.parent().matrix().scaled(1.0, -1.0, 1.0);
-        result.parent().set_matrix(matrix);
+        let matrix = result.matrix().scaled(1.0, -1.0, 1.0);
+        result.set_matrix(matrix);
 
         // 3. Return result.
         Ok(allocate(cx.vm(), |_| result))
@@ -635,7 +631,7 @@ impl DOMMatrixReadOnly {
         let result = self.copy();
 
         // 2. Perform a invertSelf() transformation on result.
-        result.parent().invert_self_steps();
+        result.invert_self_steps();
 
         // 3. Return result.
         // The current matrix is not modified.

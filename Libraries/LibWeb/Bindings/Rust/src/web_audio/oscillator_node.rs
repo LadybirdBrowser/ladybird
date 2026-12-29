@@ -19,7 +19,7 @@ use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use super::periodic_wave::PeriodicWave;
-use crate::bindings::interface::{Inherits, Ref, allocate};
+use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -57,11 +57,10 @@ impl OscillatorNode {
     fn queue_waveform_update(&self) {
         let periodic_wave = self.periodic_wave.get().map(|wave| wave.render_data());
         self.node
-            .parent()
             .context_value()
             .queue_control_message(ControlMessage::NodeMessage(NodeMessage::SetOscillatorWaveform(
                 SetOscillatorWaveform {
-                    node_id: self.node.parent().node_id(),
+                    node_id: self.node.node_id(),
                     r#type: self.r#type.get(),
                     periodic_wave,
                 },
@@ -98,8 +97,8 @@ impl OscillatorNode {
             ),
             periodic_wave: RecordedCell::new(None),
         });
-        node.node.parent().set_this(AnyAudioNode::OscillatorNode(node));
-        node.node.parent().event_target().set_owner(node);
+        node.node.set_this(AnyAudioNode::OscillatorNode(node));
+        node.node.event_target().set_owner(node);
         node.frequency.set_owner(AnyAudioNode::OscillatorNode(node));
         node.detune.set_owner(AnyAudioNode::OscillatorNode(node));
         if options.r#type == OscillatorType::Custom {
@@ -110,16 +109,13 @@ impl OscillatorNode {
         // https://webaudio.github.io/web-audio-api/#OscillatorNode
         // FIXME: Set tail-time to no
         node.node
-            .parent()
             .initialize_audio_node_options(cx, &options.parent, &AudioNodeDefaultOptions::default())?;
-        node.node
-            .parent()
-            .queue_render_node_creation(create_oscillator_render_node(
-                node.node.parent().node_id(),
-                BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
-                Arc::clone(node.frequency.render_param()),
-                Arc::clone(node.detune.render_param()),
-            ));
+        node.node.queue_render_node_creation(create_oscillator_render_node(
+            node.node.node_id(),
+            BaseAudioContext::RENDER_QUANTUM_SIZE as usize,
+            Arc::clone(node.frequency.render_param()),
+            Arc::clone(node.detune.render_param()),
+        ));
         node.queue_waveform_update();
         Ok(node)
     }

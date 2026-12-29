@@ -64,10 +64,6 @@ impl CSSKeywordValue {
         Ok(Self::create(cx.vm(), value))
     }
 
-    pub(crate) fn style_value(&self) -> &CSSStyleValue {
-        &self.style_value
-    }
-
     pub(crate) fn raw_value(&self) -> Utf16String {
         self.value.borrow().clone()
     }

@@ -14,7 +14,6 @@ use libweb_webaudio::rendering::node_message::{NodeMessage, StartSource, StopSou
 
 use super::audio_node::{AudioNode, inherits_audio_node};
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState};
-use crate::bindings::interface::Inherits;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -81,14 +80,14 @@ impl AudioScheduledSourceNode {
         //    3. [[suspended by user]] flag is false.
         // AD-HOC: Sources in an OfflineAudioContext are scheduled by start() and rendered by startRendering().
         if let AnyBaseAudioContext::AudioContext(context) = self.node.context_value()
-            && context.parent().control_state() == AudioContextState::Suspended
+            && context.control_state() == AudioContextState::Suspended
             && context.allowed_to_start()
             && !context.suspended_by_user()
             // AD-HOC: As in resume(), only start rendering while the context's document is fully active.
-            && context.parent().document_is_fully_active()
+            && context.document_is_fully_active()
         {
             // AD-HOC: Record startup now so another source started in the same task cannot request it again.
-            context.parent().set_control_state(AudioContextState::Running);
+            context.set_control_state(AudioContextState::Running);
             context.run_control_message_to_resume(cx.vm(), None);
         }
         Ok(())

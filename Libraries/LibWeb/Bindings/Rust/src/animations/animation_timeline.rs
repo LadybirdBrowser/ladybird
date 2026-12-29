@@ -23,9 +23,7 @@ use core::ops::Deref;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{
-    Inherits, Interface, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi,
-};
+use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_numeric_value::CSSNumberish;
 use crate::internals::internal_animation_timeline::InternalAnimationTimeline;
@@ -179,10 +177,10 @@ impl Deref for AnyAnimationTimeline {
     fn deref(&self) -> &AnimationTimeline {
         match self {
             Self::AnimationTimeline(timeline) => timeline,
-            Self::DocumentTimeline(timeline) => timeline.parent(),
-            Self::ScrollTimeline(timeline) => timeline.parent(),
-            Self::ViewTimeline(timeline) => timeline.parent().parent(),
-            Self::InternalAnimationTimeline(timeline) => timeline.parent(),
+            Self::DocumentTimeline(timeline) => timeline,
+            Self::ScrollTimeline(timeline) => timeline,
+            Self::ViewTimeline(timeline) => timeline,
+            Self::InternalAnimationTimeline(timeline) => timeline,
         }
     }
 }

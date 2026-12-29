@@ -19,7 +19,7 @@ use libweb_rust::dom::strings::units_equal_ascii;
 
 use super::quota_exceeded_error::QuotaExceededError;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{Inherits, Interface, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, wrap};
+use crate::bindings::interface::{Interface, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, wrap};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::{BrandedCallContext, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
@@ -143,11 +143,11 @@ impl Deref for AnyDOMException {
             Self::DOMException(exception) => exception,
             Self::QuotaExceededError(error) => {
                 let error: &QuotaExceededError = error;
-                error.parent()
+                error
             }
             Self::RTCError(error) => {
                 let error: &RTCError = error;
-                error.parent()
+                error
             }
         }
     }

@@ -37,21 +37,16 @@ impl CSSLayerStatementRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        &self.rule
-    }
-
     // https://drafts.csswg.org/css-cascade-5/#dom-csslayerstatementrule-namelist
     pub(crate) fn name_list(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<FrozenArray> {
-        self.name_list_arrays.get_or_create(cx, || {
-            FrozenArray::from_values(cx, self.rule.native_rule().layer_names())
-        })
+        self.name_list_arrays
+            .get_or_create(cx, || FrozenArray::from_values(cx, self.native_rule().layer_names()))
     }
 
     pub(crate) fn serialized(&self, _: &Vm) -> Utf16String {
         // AD-HOC: No spec yet.
         let mut text = RuleText::new("@layer ");
-        for (index, name) in self.rule.native_rule().layer_names().iter().enumerate() {
+        for (index, name) in self.native_rule().layer_names().iter().enumerate() {
             if index != 0 {
                 text.push_str(", ");
             }

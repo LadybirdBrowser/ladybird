@@ -71,10 +71,6 @@ impl CSSMathProduct {
         Self::multiply_all_types_into_math_product(vm, &values)
     }
 
-    pub(crate) fn math_value(&self) -> &CSSMathValue {
-        &self.math_value
-    }
-
     pub(crate) fn numeric_array(&self) -> Ref<CSSNumericArray> {
         self.values
     }

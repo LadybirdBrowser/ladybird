@@ -8,7 +8,7 @@
 
 use super::css_grouping_rule::CSSGroupingRule;
 use super::css_rule::impl_rule_wrappable;
-use super::css_rule::{AnyCSSRule, CSSRule, RuleText};
+use super::css_rule::{AnyCSSRule, RuleText};
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
@@ -34,16 +34,8 @@ impl CSSLayerBlockRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        self.grouping_rule.rule()
-    }
-
-    pub(crate) fn grouping_rule(&self) -> &CSSGroupingRule {
-        &self.grouping_rule
-    }
-
     fn layer_name(&self) -> Utf16String {
-        self.rule().native_rule().layer_names().swap_remove(0)
+        self.native_rule().layer_names().swap_remove(0)
     }
 
     // https://drafts.csswg.org/css-cascade-5/#dom-csslayerblockrule-name
@@ -62,7 +54,7 @@ impl CSSLayerBlockRule {
         text.push_str(" {\n");
 
         // AD-HOC: All modern browsers omit the ending newline if there are no CSS rules, so let's do the same.
-        let rules = self.grouping_rule.child_rules(vm);
+        let rules = self.child_rules(vm);
         if rules.native_length() == 0 {
             text.push_str("}");
             return text.finish();

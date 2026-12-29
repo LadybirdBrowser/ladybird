@@ -17,7 +17,7 @@ use super::dom_matrix::DOMMatrix;
 use super::dom_matrix_read_only::DOMMatrixInit;
 use super::dom_point::DOMPoint;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
 
@@ -126,9 +126,7 @@ impl DOMPointReadOnly {
 
         // 2. Return the result of invoking transform a point with a matrix, given the current point and matrixObject.
         //    The current point does not get modified.
-        Ok(allocate(cx.vm(), |_| {
-            matrix_object.parent().transform_point_steps(self)
-        }))
+        Ok(allocate(cx.vm(), |_| matrix_object.transform_point_steps(self)))
     }
 }
 

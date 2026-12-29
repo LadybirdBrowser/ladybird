@@ -7,8 +7,8 @@
 //! CSSStyleRule, https://drafts.csswg.org/cssom/#the-cssstylerule-interface
 
 use super::css_grouping_rule::CSSGroupingRule;
+use super::css_rule::RuleText;
 use super::css_rule::impl_rule_wrappable;
-use super::css_rule::{CSSRule, RuleText};
 use super::css_style_properties::CSSStyleProperties;
 use super::style_property_map::StylePropertyMap;
 use crate::bindings::WebIdlResult;
@@ -40,19 +40,11 @@ impl CSSStyleRule {
         })
     }
 
-    pub(crate) fn rule(&self) -> &CSSRule {
-        self.grouping_rule.rule()
-    }
-
-    pub(crate) fn grouping_rule(&self) -> &CSSGroupingRule {
-        &self.grouping_rule
-    }
-
     fn serialized_selector_text(&self) -> Utf16String {
         // The selectorText attribute, on getting, must return the result of serializing the associated group of
         // selectors.
-        let sheet_rules = self.rule().rules_of_parent_sheet();
-        self.rule().native_rule().style_selector_text(sheet_rules.as_deref())
+        let sheet_rules = self.rules_of_parent_sheet();
+        self.native_rule().style_selector_text(sheet_rules.as_deref())
     }
 
     // https://drafts.csswg.org/cssom-1/#dom-cssstylerule-selectortext
@@ -69,13 +61,13 @@ impl CSSStyleRule {
     // https://drafts.csswg.org/cssom-1/#dom-cssstylerule-selectortext
     pub(crate) fn replace_selectors(&self, value: &Utf16String) {
         // 1. Run the parse a group of selectors algorithm on the given value.
-        let sheet_rules = self.rule().rules_of_parent_sheet();
+        let sheet_rules = self.rules_of_parent_sheet();
 
         // 2. If the algorithm returns a non-null value replace the associated group of selectors with the returned
         //    value.
-        let native_rule = self.rule().native_rule();
+        let native_rule = self.native_rule();
         if native_rule.cssom_set_selector_text(value, sheet_rules.as_deref())
-            && let Some(sheet) = self.rule().parent_sheet()
+            && let Some(sheet) = self.parent_sheet()
         {
             libweb_rust::sheet_input::style_rule_selector_changed(
                 super::css_rule::on_main_thread(),
@@ -89,9 +81,7 @@ impl CSSStyleRule {
 
     // https://drafts.csswg.org/cssom-1/#dom-cssstylerule-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSStyleProperties>> {
-        Ok(self
-            .rule()
-            .declarations_object(cx.vm(), CSSStyleProperties::create_for_rule))
+        Ok(self.declarations_object(cx.vm(), CSSStyleProperties::create_for_rule))
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssstylerule-stylemap
@@ -102,8 +92,7 @@ impl CSSStyleRule {
         let vm = cx.vm();
         let style_map = StylePropertyMap::create(
             vm,
-            self.rule()
-                .declarations_object(cx.vm(), CSSStyleProperties::create_for_rule),
+            self.declarations_object(cx.vm(), CSSStyleProperties::create_for_rule),
         );
         *self.style_map.borrow_mut(vm) = Some(style_map);
         Ok(style_map)
@@ -120,11 +109,11 @@ impl CSSStyleRule {
 
         // 2. Let decls be the result of performing serialize a CSS declaration block on the rule’s associated
         //    declarations, or null if there are no such declarations.
-        let decls = (!self.rule().native_rule().has_no_declarations()).then(|| self.rule().serialized_declarations());
+        let decls = (!self.native_rule().has_no_declarations()).then(|| self.serialized_declarations());
 
         // 3. Let rules be the result of performing serialize a CSS rule on each rule in the rule’s cssRules list,
         //    or null if there are no such rules.
-        let child_rules = self.grouping_rule.child_rules(vm);
+        let child_rules = self.child_rules(vm);
         let has_rules = child_rules.native_length() != 0;
         let mut rules = (0..child_rules.native_length())
             .map(|index| child_rules.rule_at(vm, index).serialized(vm))

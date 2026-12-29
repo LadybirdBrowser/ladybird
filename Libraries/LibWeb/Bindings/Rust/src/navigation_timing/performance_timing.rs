@@ -14,7 +14,7 @@ use libwebcommon_rust::high_resolution_time::clocks::coarsen_time;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::global_object::CppWindow;
-use crate::bindings::interface::{Inherits, Ref, Wrappable};
+use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::document::CppDocument;
 use crate::navigation_timing::performance_navigation_timing::PerformanceNavigationTiming;
@@ -202,7 +202,7 @@ impl PerformanceTiming {
             return Ok(0);
         };
 
-        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.parent().fetch_start(cx)?))
+        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.fetch_start(cx)?))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-domainlookupstart
@@ -212,7 +212,7 @@ impl PerformanceTiming {
         let Some(entry) = self.navigation_timing_entry() else {
             return Ok(0);
         };
-        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.parent().domain_lookup_start(cx)?))
+        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.domain_lookup_start(cx)?))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-domainlookupend
@@ -222,7 +222,7 @@ impl PerformanceTiming {
         let Some(entry) = self.navigation_timing_entry() else {
             return Ok(0);
         };
-        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.parent().domain_lookup_end(cx)?))
+        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.domain_lookup_end(cx)?))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-connectstart
@@ -232,7 +232,7 @@ impl PerformanceTiming {
         let Some(entry) = self.navigation_timing_entry() else {
             return Ok(0);
         };
-        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.parent().connect_start(cx)?))
+        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.connect_start(cx)?))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-connectend
@@ -242,7 +242,7 @@ impl PerformanceTiming {
         let Some(entry) = self.navigation_timing_entry() else {
             return Ok(0);
         };
-        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.parent().connect_end(cx)?))
+        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.connect_end(cx)?))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-secureconnectionstart
@@ -253,7 +253,7 @@ impl PerformanceTiming {
         let Some(entry) = self.navigation_timing_entry() else {
             return Ok(0);
         };
-        Ok(self.relative_timestamp_to_wall_time_milliseconds(entry.parent().secure_connection_start(cx)?))
+        Ok(self.relative_timestamp_to_wall_time_milliseconds(entry.secure_connection_start(cx)?))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-requeststart
@@ -263,7 +263,7 @@ impl PerformanceTiming {
         let Some(entry) = self.navigation_timing_entry() else {
             return Ok(0);
         };
-        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.parent().request_start(cx)?))
+        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.request_start(cx)?))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-responsestart
@@ -273,7 +273,7 @@ impl PerformanceTiming {
         let Some(entry) = self.navigation_timing_entry() else {
             return Ok(0);
         };
-        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.parent().response_start(cx)?))
+        Ok(self.fetch_phase_to_wall_time_milliseconds(entry.response_start(cx)?))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-responseend
@@ -283,7 +283,7 @@ impl PerformanceTiming {
         let Some(entry) = self.navigation_timing_entry() else {
             return Ok(0);
         };
-        Ok(self.relative_timestamp_to_wall_time_milliseconds(entry.parent().response_end(cx)?))
+        Ok(self.relative_timestamp_to_wall_time_milliseconds(entry.response_end(cx)?))
     }
 
     // https://w3c.github.io/navigation-timing/#dom-performancetiming-domloading

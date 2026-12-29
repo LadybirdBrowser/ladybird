@@ -16,9 +16,7 @@ use super::ceremony::is_user_verifying_platform_authenticator_available;
 use crate::bindings::conversions::{BufferSource, ToJs, record_to_js, sequence_to_js};
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::{
-    Inherits, Ref, Wrappable, create_dictionary_object, inherits, set_dictionary_member, wrap,
-};
+use crate::bindings::interface::{Ref, Wrappable, create_dictionary_object, inherits, set_dictionary_member, wrap};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::credential_management::credential::Credential;
@@ -358,7 +356,7 @@ impl PublicKeyCredential {
                     cx,
                     response,
                     "clientDataJSON",
-                    base64url_value(cx, attestation.parent().client_data_json_bytes())?,
+                    base64url_value(cx, attestation.client_data_json_bytes())?,
                 )?;
                 set_member(
                     cx,
@@ -399,7 +397,7 @@ impl PublicKeyCredential {
                     cx,
                     response,
                     "clientDataJSON",
-                    base64url_value(cx, assertion.parent().client_data_json_bytes())?,
+                    base64url_value(cx, assertion.client_data_json_bytes())?,
                 )?;
                 set_member(
                     cx,

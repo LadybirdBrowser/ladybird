@@ -27,7 +27,7 @@ use libweb_rust::dom::bindings::{
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Inherits, Ref, Wrapped, allocate, interface_cell, interface_object_ref};
+use crate::bindings::interface::{Ref, Wrapped, allocate, interface_cell, interface_object_ref};
 use crate::file_api::exports::any_blob_from_abi;
 use crate::file_api::file::File;
 use crate::xhr::exports::EntryAbi;
@@ -391,15 +391,14 @@ pub(crate) fn multipart_form_data_encode(entry_list: &[Entry], encoding: &'stati
                 // `Content-Type` header specified.
                 // RFC7578: If the contents of a file are to be sent, the file data SHOULD be labeled with an
                 //          appropriate media type, if known, or "application/octet-stream".
-                let blob = file.parent();
                 output.extend_from_slice(b"Content-Type: ");
-                if blob.type_string().is_empty() {
+                if file.type_string().is_empty() {
                     output.extend_from_slice(b"application/octet-stream");
                 } else {
-                    output.extend_from_slice(to_utf8(blob.type_string().as_units()).as_bytes());
+                    output.extend_from_slice(to_utf8(file.type_string().as_units()).as_bytes());
                 }
                 output.extend_from_slice(b"\r\n\r\n");
-                output.extend_from_slice(&blob.raw_bytes());
+                output.extend_from_slice(&file.raw_bytes());
                 output.extend_from_slice(b"\r\n");
             }
             FormDataEntryValue::USVString(string) => {

@@ -19,7 +19,7 @@ use libjs_rust::api::{EmbedderCell, GcRefCell, GcWeak, RecordedCell, Trace, Valu
 
 use crate::bindings::conversions::ToJs;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
+use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::indexed_db::idb_cursor::AnyIDBCursor;
@@ -251,7 +251,7 @@ impl Deref for AnyIDBRequest {
             Self::IDBRequest(request) => request,
             Self::IDBOpenDBRequest(request) => {
                 let request: &IDBOpenDBRequest = request;
-                request.parent()
+                request
             }
         }
     }
