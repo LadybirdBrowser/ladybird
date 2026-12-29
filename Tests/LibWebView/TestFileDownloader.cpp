@@ -631,12 +631,17 @@ URL::URL file_url(TestHttpServer const& server)
     return URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}/file", server.port())).release_value();
 }
 
-Vector<pid_t> request_server_processes()
+struct ProcessIDs {
+    u64 child_id { 0 };
+    pid_t pid { 0 };
+};
+
+Vector<ProcessIDs> request_server_processes()
 {
-    Vector<pid_t> processes;
+    Vector<ProcessIDs> processes;
     WebView::Application::process_manager().for_each_process([&](WebView::Process& process) {
         if (process.type() == WebView::ProcessType::RequestServer)
-            processes.append(process.pid());
+            processes.append({ .child_id = process.child_id(), .pid = process.pid() });
     });
     return processes;
 }
@@ -680,8 +685,8 @@ u64 adopt_download(TestHttpServer& server, LexicalPath const& destination, size_
 
     if (options.suspended_owner_of_response) {
         *options.suspended_owner_of_response = request_client.make_weak_ptr<Requests::RequestClient>();
-        for (auto pid : request_server_processes())
-            MUST(Core::System::kill(pid, SIGSTOP));
+        for (auto const& process : request_server_processes())
+            MUST(Core::System::kill(process.pid, SIGSTOP));
     }
 
     return WebView::Application::the().file_downloader().adopt_download(WebView::IsPrivate::No, url, destination, body_size, move(request_context), request_client.request_server_client_id(), request->id(), request_client.request_server_client_id(), request->client(), options.may_issue_own_requests, options.retry_credentials);
@@ -800,6 +805,7 @@ TEST_CASE(own_requests_of_a_download_use_the_cookies_of_its_context)
 enum class HandoverEnd {
     Answered,
     Canceled,
+    RequestServerLost,
 };
 
 TEST_CASE(owner_of_an_adopted_response_stays_connected_until_the_handover_ends)
@@ -809,7 +815,7 @@ TEST_CASE(owner_of_an_adopted_response_stays_connected_until_the_handover_ends)
     auto body = make_body(64 * KiB);
     auto site = "http://127.0.0.1"_utf16;
 
-    for (auto end : { HandoverEnd::Answered, HandoverEnd::Canceled }) {
+    for (auto end : { HandoverEnd::Answered, HandoverEnd::Canceled, HandoverEnd::RequestServerLost }) {
         TestHttpServer server { body, RangeSupport::No };
         WeakPtr<Requests::RequestClient> owner;
         AdoptedDownloadOptions options {
@@ -830,17 +836,23 @@ TEST_CASE(owner_of_an_adopted_response_stays_connected_until_the_handover_ends)
         auto suspended_request_servers = request_server_processes();
         switch (end) {
         case HandoverEnd::Answered:
-            for (auto pid : suspended_request_servers)
-                MUST(Core::System::kill(pid, SIGCONT));
+            for (auto const& process : suspended_request_servers)
+                MUST(Core::System::kill(process.pid, SIGCONT));
             break;
         case HandoverEnd::Canceled:
             WebView::Application::the().file_downloader().cancel_download(id);
             break;
+        case HandoverEnd::RequestServerLost:
+            for (auto const& process : suspended_request_servers) {
+                auto& processes = WebView::Application::process_manager();
+                processes.on_process_exited(processes.remove_process(process.child_id).release_value(), {});
+            }
+            break;
         }
         Core::EventLoop::current().spin_until([&] { return watcher.is_finished() && !owner; });
 
-        for (auto pid : suspended_request_servers)
-            MUST(Core::System::kill(pid, SIGCONT));
+        for (auto const& process : suspended_request_servers)
+            MUST(Core::System::kill(process.pid, end == HandoverEnd::RequestServerLost ? SIGKILL : SIGCONT));
         if (end == HandoverEnd::Answered)
             expect_file_matches(destination.string(), body.bytes());
     }

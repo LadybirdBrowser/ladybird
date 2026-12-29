@@ -118,6 +118,36 @@ TEST_CASE(known_hsts_host_lookups_made_after_request_server_dies_answer_that_the
     EXPECT_EQ(events, (Vector<StringView> { "died"sv, "known"sv }));
 }
 
+TEST_CASE(requests_made_after_request_server_dies_end)
+{
+    Core::EventLoop event_loop;
+
+    auto connected = connect_client(1);
+    auto died = false;
+    connected.client->on_request_server_died = [&] { died = true; };
+
+    (void)MUST(connected.request_server.create_transport());
+    event_loop.spin_until([&] { return died; });
+
+    Vector<NonnullRefPtr<Requests::Request>> requests {
+        start_request(*connected.client),
+        connected.client->adopt_request(2, 1).release_nonnull(),
+    };
+    Vector<Optional<Requests::NetworkError>> errors;
+    for (auto& request : requests) {
+        request->set_unbuffered_request_callbacks(
+            [](auto&&...) { },
+            [](auto&&...) { },
+            [](auto&&...) { },
+            [&](auto, auto const&, auto error) { errors.append(error); });
+    }
+    EXPECT(errors.is_empty());
+
+    event_loop.spin_until([&] { return errors.size() == requests.size(); });
+    for (auto const& error : errors)
+        EXPECT(error == Requests::NetworkError::RequestServerDied);
+}
+
 // LeakSanitizer reports what a joined thread allocated to read a response body and did not free.
 TEST_CASE(a_thread_that_read_a_response_body_can_exit)
 {
