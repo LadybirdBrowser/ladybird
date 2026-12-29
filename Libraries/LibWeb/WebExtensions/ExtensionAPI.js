@@ -4242,7 +4242,11 @@
                     })
                 ),
                 remove: bookmarksFunction("remove", atMostArguments("bookmarks.remove", 1, firstArgument), nothing),
-                removeTree: bookmarksFunction("removeTree", atMostArguments("bookmarks.removeTree", 1, firstArgument), nothing),
+                removeTree: bookmarksFunction(
+                    "removeTree",
+                    atMostArguments("bookmarks.removeTree", 1, firstArgument),
+                    nothing
+                ),
                 get: bookmarksFunction("get"),
                 getChildren: bookmarksFunction("getChildren"),
                 getRecent: bookmarksFunction("getRecent"),
