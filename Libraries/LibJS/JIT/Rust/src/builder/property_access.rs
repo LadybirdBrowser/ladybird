@@ -135,6 +135,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     /// `object`, refined: known to have one of `shapes`, or the code exits.
     pub(super) fn check_shapes(&mut self, object: NodeId, shapes: &[ShapeCheck]) -> NodeId {
+        if let Some(bits) = self.graph.constant_value(object)
+            && let Some(&known) = self.constant_shapes.get(&bits)
+            && shapes
+                .iter()
+                .any(|shape| shape.shape == known && shape.dictionary_generation.is_none())
+        {
+            self.embed(known);
+            self.assume(Dependency::StableShape(known));
+            return object;
+        }
         for shape in shapes {
             self.embed(shape.shape);
         }

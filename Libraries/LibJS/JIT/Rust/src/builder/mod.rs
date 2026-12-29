@@ -668,6 +668,8 @@ struct GraphBuilder<'a, 'z> {
     /// The functions among the constants that calls may inline, by value:
     /// their indices in `Snapshot::executables`.
     inlinable_functions: ZoneMap<'a, u64, u32>,
+    /// Stable shapes of object constants, by their tagged bits.
+    constant_shapes: ZoneMap<'a, u64, CellId>,
     /// The functions among the constants that calls may call directly, by
     /// value.
     direct_call_functions: ZoneMap<'a, u64, crate::snapshot::DirectCallTarget>,
@@ -748,6 +750,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             build_osr_entries,
             intrinsics: ZoneMap::new_in(work),
             inlinable_functions: ZoneMap::new_in(work),
+            constant_shapes: ZoneMap::new_in(work),
             direct_call_functions: ZoneMap::new_in(work),
             has_instance: ZoneMap::new_in(work),
             constant_storage_owners: ZoneMap::new_in(work),

@@ -468,6 +468,9 @@ a realm for the iterator protocol (`runtime/realm_watchpoints.rs`) or the one of
   path writing the watched state needs first. That place calls `invalidate_dependents()`: the code
   is discarded, so nothing enters it anymore, and invalidated, so frames still running it exit
   where they next rely on it.
+- The snapshot records the stable shapes of object constants from bindings. When the shape matches
+  a property cache entry, the builder can depend on the shape and emit an `AssumeValid` in place
+  of the shape check. Dictionary shapes change in place and are never stable.
 - Code that loses a stable shape was compiled before the objects it uses were complete, which tends
   to happen again. The runtime records that as an exit site (`ExitKind::UnstableShape`), which the
   JIT hints keep for later runs, and recompiles of the function rely on no stable shapes.

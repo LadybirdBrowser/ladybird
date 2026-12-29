@@ -30,8 +30,8 @@ if (Object.getPrototypeOf(createWithUndefined(1)) !== prototype) throw new Error
 // CHECK: CallIntrinsic ObjectCreate
 // CHECK-NOT: CallNative
 
-// Making an object may change the shape of its prototype, so a read of the prototype after the call checks its shape
-// again instead of trusting the check before the call.
+// Making an object may change the shape of its prototype. The second
+// load must check that the stable shape dependency still holds.
 const q = { m: 1 };
 function createAndRead() {
     const before = q.m;
@@ -64,11 +64,10 @@ if (createAndRead() !== 2 || createWithoutPrototype() !== null) throw new Error(
 
 // CHECK-FUNCTION: createAndRead
 // CHECK-PASS: dead code elimination
-// CHECK: CheckShape {{.*}} ([[Q:#0x[0-9a-f]+]],
-// CHECK: LoadNamed +0 ([[Q]],
+// CHECK-NOT: CheckShape
+// CHECK: LoadNamed +0 ([[Q:#0x[0-9a-f]+]],
 // CHECK: CallIntrinsic ObjectCreate ({{[^,]+}}, [[Q]], #empty)
-// CHECK: CheckShape {{.*}} ([[Q]],
-// CHECK-NEXT: CellAddress ([[Q]])
+// CHECK: AssumeValid
 // CHECK-NEXT: LoadNamed +0 ([[Q]],
 
 // CHECK-FUNCTION: createWithExtraArgument

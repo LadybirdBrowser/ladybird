@@ -46,8 +46,8 @@ if (boundFour() !== 5 || boundFour.length !== 0) throw new Error("wrong bound fu
 // CHECK: CallIntrinsic FunctionPrototypeBind ({{[^,]+}}, {{[^,]+}}, {{v[0-9]+}}, {{v[0-9]+}}, {{v[0-9]+}}, {{v[0-9]+}})
 // CHECK-COUNT-0: CallNative
 
-// Binding a target with another prototype may change the shape of that prototype, so a read of it after the call
-// checks that the code is still valid (its shape is stable) instead of trusting the check before the call.
+// Binding a target with another prototype may change the shape of that prototype.
+// The read after the call must check that the stable shape dependency still holds.
 const prototype = Object.setPrototypeOf({ x: 1 }, Function.prototype);
 const withPrototype = Object.setPrototypeOf(function () {}, prototype);
 function bindAndRead() {
@@ -62,8 +62,8 @@ if (bindAndRead() !== 2) throw new Error("wrong result");
 
 // CHECK-FUNCTION: bindAndRead
 // CHECK-PASS: dead code elimination
-// CHECK: CheckShape {{.*}} ([[P:#0x[0-9a-f]+]],
-// CHECK: LoadNamed +0 ([[P]],
+// CHECK-NOT: CheckShape
+// CHECK: LoadNamed +0 ([[P:#0x[0-9a-f]+]],
 // CHECK: CallIntrinsic FunctionPrototypeBind
 // CHECK: AssumeValid
 // CHECK-NEXT: LoadNamed +0 ([[P]],
