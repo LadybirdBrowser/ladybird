@@ -4202,7 +4202,7 @@ void TabWidget::float_sidebar_buttons_while_toggling()
 
         if (controls_float) {
             auto& controls = *m_floating_window_controls;
-            controls.move(width() - vertical_tabs_side_margin(true) - controls.width() - strip_left, center_y(controls));
+            controls.move(width() - controls.width() - strip_left, center_y(controls));
         }
 
         m_floating_buttons_strip->setGeometry(strip_left, 0, width() - strip_left, toolbar_height);
@@ -4236,7 +4236,7 @@ void TabWidget::float_sidebar_buttons_while_toggling()
     auto& toggle = *m_floating_sidebar_toggle;
 
     if (controls_float)
-        m_floating_window_controls->move(vertical_tabs_side_margin(true), center_y(*m_floating_window_controls));
+        m_floating_window_controls->move(0, center_y(*m_floating_window_controls));
 
     auto ladybird_x = sidebar_ladybird_button_inset(vertical_tabs_hold_window_controls()) - LADYBIRD_BUTTON_FOCUS_RING_ROOM;
     auto all_tabs_x = ladybird_x + ladybird.width() + m_ladybird_buttons->layout()->spacing();
@@ -4449,8 +4449,10 @@ bool TabWidget::eventFilter(QObject* watched, QEvent* event)
     if (watched == m_tab_bar && (event->type() == QEvent::Move || event->type() == QEvent::Resize))
         place_horizontal_new_tab_button();
 
-    if (watched == m_vertical_tab_bar_column && event->type() == QEvent::Resize)
+    if (watched == m_vertical_tab_bar_column && event->type() == QEvent::Resize) {
         place_sidebar_toggle_in_corner();
+        place_window_controls_in_sidebar();
+    }
 
     // NB: The toolbar is still being made while the window gives its first events to this filter.
     if (event->type() == QEvent::LayoutRequest && m_toolbar && watched == &m_toolbar->sidebar_footer()) {
@@ -4780,7 +4782,7 @@ int TabWidget::sidebar_ladybird_button_inset(bool after_window_controls) const
         return TOOLBAR_HORIZONTAL_MARGIN;
     if constexpr (use_native_macos_window_controls())
         return NATIVE_MACOS_WINDOW_CONTROLS_INSET + NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + LADYBIRD_BUTTON_TRAFFIC_LIGHTS_GAP;
-    return vertical_tabs_side_margin(true) + m_window_controls->sizeHint().width() + TOOLBAR_HORIZONTAL_MARGIN;
+    return m_window_controls->sizeHint().width() + TOOLBAR_HORIZONTAL_MARGIN;
 }
 
 // The open sidebar's top row is level with the toolbar, and the collapsed sidebar starts below the toolbar and the line
@@ -4881,8 +4883,12 @@ void TabWidget::rebuild_layout()
     m_tab_bar->set_vertical_tabs_position(m_vertical_tabs_position);
     m_tab_bar->set_pinned_tabs_in_rows(m_vertical_tabs_hover_expanded && !m_vertical_tabs_expanded);
     m_tab_bar->set_tab_layout(current_tab_layout());
-    if constexpr (!use_native_macos_window_controls())
+    if constexpr (!use_native_macos_window_controls()) {
+        // The sidebar's window controls match the toolbar's, as one replaces the other when the sidebar toggles.
+        set_window_control_button_size(*m_window_controls, m_vertical_tabs_enabled ? WindowToolbar::window_control_button_size() : QSize(HORIZONTAL_WINDOW_CONTROL_HEIGHT, HORIZONTAL_WINDOW_CONTROL_HEIGHT));
         set_window_control_button_order(*m_window_controls, window_controls_are_on_left());
+        m_window_controls->clearMask();
+    }
     m_vertical_tabs_expanded_width = clamp(m_vertical_tabs_expanded_width, minimum_vertical_tabs_expanded_width(), VERTICAL_TABS_MAX_EXPANDED_WIDTH);
     update_toolbar_window_controls_visibility();
     m_toolbar->set_arrangement(toolbar_is_in_sidebar() ? ToolbarArrangement::Sidebar : ToolbarArrangement::Row, window_controls_are_on_left(), SIDEBAR_CONTENT_INSET - vertical_tabs_side_margin(true));
@@ -5191,6 +5197,23 @@ int TabWidget::sidebar_footer_reserved_height() const
     return WindowToolbar::sidebar_footer_height() * (m_show_sidebar_button && !vertical_tabs_effectively_expanded() ? 2 : 1);
 }
 
+// The open sidebar's contents are inset from the window's edge, but the window controls it holds run to the edge.
+void TabWidget::place_window_controls_in_sidebar()
+{
+    if (m_window_controls->parentWidget() != m_vertical_tab_bar_column)
+        return;
+    auto size = m_window_controls->sizeHint();
+    auto x = vertical_tabs_are_on_right() ? m_vertical_tab_bar_column->width() - size.width() : 0;
+    m_window_controls->setGeometry(x, 0, size.width(), size.height());
+    // The address field's panel lies over the bottom of the row, but not over the sidebar's margin. Without this, a
+    // hovered button would reach further down in the margin than beside it.
+    if (toolbar_is_in_sidebar())
+        m_window_controls->setMask(QRect(0, 0, size.width(), size.height() - WindowToolbar::field_overlap_in_sidebar()));
+    else
+        m_window_controls->clearMask();
+    m_window_controls->raise();
+}
+
 void TabWidget::place_sidebar_toggle_in_corner()
 {
     m_bookmarks_menu_button->setVisible(m_tab_bar_visible && bookmarks_are_in_sidebar());
@@ -5375,10 +5398,16 @@ void TabWidget::rebuild_layout_for_vertical_tabs()
         //
         // On the right, the app button stays in the toolbar. The tab buttons keep the toolbar's inset from the window's
         // right edge, so neither moves when the sidebar toggles.
-        auto trailing_room = m_toolbar->trailing_sidebar_slot_right_inset(m_window_controls_visible) - vertical_tabs_side_margin(true);
-        if (vertical_tabs_hold_window_controls())
-            trailing_room -= m_window_controls->sizeHint().width();
-        auto trailing_margin = vertical_tabs_are_on_right() ? (vertical_tabs_hold_window_controls() ? 0 : trailing_room) : SIDEBAR_TOGGLE_PAGE_SIDE_MARGIN;
+        // The row only keeps room for the window controls, which place_window_controls_in_sidebar() puts at the window's
+        // edge. While the sidebar toggles, the floating strip shows them instead.
+        if (!use_native_macos_window_controls() && vertical_tabs_hold_window_controls()) {
+            if (m_window_controls->parentWidget() != m_vertical_tab_bar_column)
+                m_window_controls->setParent(m_vertical_tab_bar_column);
+            place_window_controls_in_sidebar();
+        }
+        auto trailing_margin = vertical_tabs_are_on_right()
+            ? m_toolbar->trailing_sidebar_slot_right_inset(m_window_controls_visible) - vertical_tabs_side_margin(true)
+            : SIDEBAR_TOGGLE_PAGE_SIDE_MARGIN;
         top_row_layout->setContentsMargins(vertical_tabs_are_on_right() ? SIDEBAR_TOGGLE_PAGE_SIDE_MARGIN : 0, 0, trailing_margin, 0);
         top_row_layout->addStrut(WindowToolbar::toolbar_height(should_show_window_controls_in_tab_toolbar()));
         if (!sidebar_toggle_stays_in_corner() && !vertical_tabs_are_on_right()) {
@@ -5391,24 +5420,8 @@ void TabWidget::rebuild_layout_for_vertical_tabs()
             top_row_layout->addStretch(1);
             auto& buttons = m_toolbar->trailing_sidebar_slot();
             top_row_layout->addWidget(&buttons, 0, Qt::AlignVCenter);
-            if (vertical_tabs_hold_window_controls()) {
-                top_row_layout->addSpacing(trailing_room);
-                if (m_vertical_tabs_toggling)
-                    top_row_layout->addSpacing(m_window_controls->sizeHint().width());
-                else
-                    top_row_layout->addWidget(m_window_controls, 0, Qt::AlignVCenter);
-            }
         } else {
             auto ladybird_leading_room = sidebar_ladybird_button_inset(vertical_tabs_hold_window_controls()) - vertical_tabs_side_margin(true) - LADYBIRD_BUTTON_FOCUS_RING_ROOM;
-
-            if (!use_native_macos_window_controls() && vertical_tabs_hold_window_controls()) {
-                // The floating strip shows the controls while the sidebar's layout narrows.
-                if (!m_vertical_tabs_toggling) {
-                    top_row_layout->addWidget(m_window_controls, 0, Qt::AlignVCenter);
-                    ladybird_leading_room -= m_window_controls->sizeHint().width();
-                }
-            }
-
             top_row_layout->addSpacing(ladybird_leading_room);
             top_row_layout->addWidget(m_ladybird_buttons, 0, Qt::AlignVCenter);
             top_row_layout->addStretch(1);
