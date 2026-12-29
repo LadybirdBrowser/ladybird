@@ -9,13 +9,13 @@ use crate::containers::audio_frames::reader::Reader;
 use crate::containers::mp3::MP3Demuxer;
 use crate::containers::mp3::frame_header::FrameHeader;
 use crate::decoder_error::DecoderErrorCategory;
-use crate::demuxer::{Demuxer, DemuxerSeekOptions, DemuxerSeekResult, DemuxerTrackReader};
+use crate::demuxer::Demuxer;
 use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
 use crate::media_stream::MediaStream;
 use crate::readonly_bytes_cursor::ReadonlyBytesCursor;
+use crate::test_support::demuxed_frames::{audio_track, expect_a_seek_to_find_the_frame_holding_a_timestamp};
 use crate::test_support::read_test_file;
 use crate::test_support::streams::load_test_file;
-use crate::track::Track;
 use crate::track_type::TrackType;
 use ak::time::Duration;
 use std::sync::Arc;
@@ -42,14 +42,6 @@ fn append_frames(bytes: &mut Vec<u8>, count: usize) {
 
 fn read(bytes: &[u8]) -> Option<Reader<FrameHeader>> {
     Reader::from_stream(&mut ReadonlyBytesCursor::new(bytes)).unwrap()
-}
-
-fn audio_track(demuxer: &dyn Demuxer) -> (Track, Box<dyn DemuxerTrackReader>) {
-    let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap();
-    assert!(track.is_some());
-    let track = track.unwrap();
-    let reader = demuxer.create_context_for_track(&track).unwrap();
-    (track, reader)
 }
 
 fn expect_durations_within(left: Duration, right: Duration, tolerance: Duration) {
@@ -248,31 +240,7 @@ fn demuxer_reads_every_frame_after_the_stream_info_frame() {
 #[test]
 fn demuxer_seeks_to_the_frame_holding_a_timestamp() {
     let demuxer = create_demuxer("buffered-ranges/tone.mp3");
-    let (_, mut reader) = audio_track(&*demuxer);
-
-    let target = Duration::from_milliseconds(4_000);
-    assert_eq!(
-        reader
-            .seek_to_most_recent_keyframe(target, DemuxerSeekOptions::None)
-            .unwrap(),
-        DemuxerSeekResult::MovedPosition
-    );
-
-    let frame = reader.get_next_sample_for_track().unwrap();
-    assert!(frame.presentation_timestamp() <= target);
-    assert!(frame.presentation_timestamp() + frame.duration() > target);
-
-    // Seeking back to the start returns the first frame of the stream.
-    assert_eq!(
-        reader
-            .seek_to_most_recent_keyframe(Duration::zero(), DemuxerSeekOptions::None)
-            .unwrap(),
-        DemuxerSeekResult::MovedPosition
-    );
-    assert_eq!(
-        reader.get_next_sample_for_track().unwrap().presentation_timestamp(),
-        Duration::zero()
-    );
+    expect_a_seek_to_find_the_frame_holding_a_timestamp(&*demuxer, Duration::from_milliseconds(4_000));
 }
 
 #[test]

@@ -6,11 +6,10 @@
 
 use super::*;
 use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
-use crate::media_stream::ReadBlocked;
+use crate::test_support::demuxed_frames::*;
 use crate::test_support::read_test_file;
 use libaudio_rust::channel_map::{Channel, ChannelMap};
 use libaudio_rust::limits::{MAX_AUDIO_SAMPLE_RATE, MIN_AUDIO_SAMPLE_RATE};
-use std::sync::atomic::{AtomicBool, Ordering};
 
 struct WaveLayout {
     format_tag: u16,
@@ -105,39 +104,6 @@ fn demuxer_for(data: &[u8]) -> DecoderErrorOr<Arc<dyn Demuxer>> {
     WAVDemuxer::from_stream(&stream)
 }
 
-fn audio_track(demuxer: &dyn Demuxer) -> (Track, Box<dyn DemuxerTrackReader>) {
-    let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap();
-    assert!(track.is_some());
-    let track = track.unwrap();
-    let reader = demuxer.create_context_for_track(&track).unwrap();
-    (track, reader)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct PacketIdentity {
-    timestamp: Duration,
-    byte_count: usize,
-}
-
-fn read_every_packet(reader: &mut dyn DemuxerTrackReader) -> Vec<PacketIdentity> {
-    let mut packets = Vec::new();
-    loop {
-        let packet = reader.get_next_sample_for_track();
-        let packet = match packet {
-            Ok(packet) => packet,
-            Err(error) => {
-                assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
-                break;
-            }
-        };
-        packets.push(PacketIdentity {
-            timestamp: packet.presentation_timestamp(),
-            byte_count: packet.data().len(),
-        });
-    }
-    packets
-}
-
 #[test]
 fn demuxer_describes_the_only_track_of_the_stream() {
     let demuxer = demuxer_for(&read_test_file("buffered-ranges/tone.wav")).unwrap();
@@ -227,81 +193,12 @@ fn demuxer_seeks_to_the_sample_frame_holding_a_timestamp() {
     assert!(packet.new_codec_configuration().is_some());
 }
 
-// An aborted read is retried by the next call, which delivers the packet the aborted read was after, so a pass
-// interrupted anywhere delivers the same packets as one that was not.
 #[test]
 fn demuxer_resumes_an_aborted_read_with_the_packet_it_was_reading() {
     let file_data = read_test_file("buffered-ranges/tone.wav");
-
-    let expected_packets = {
-        let demuxer = demuxer_for(&file_data).unwrap();
-        let (_, mut reader) = audio_track(&*demuxer);
-        read_every_packet(&mut *reader)
-    };
-
     // The data ends inside a packet, so the read that blocks has part of its packet.
-    let initial_chunk_size = (file_data.len() / 3) + 1000;
-    let stream = IncrementallyPopulatedStream::create_empty();
-    stream.set_expected_size(file_data.len() as u64);
-    stream.add_chunk_at(0, &file_data[..initial_chunk_size]);
-
-    let demuxer = WAVDemuxer::from_stream(&(stream.clone() as Arc<dyn MediaStream>)).unwrap();
-    let (_, mut reader) = audio_track(&*demuxer);
-    let control = reader.control();
-
-    let read_blocked = Arc::new(AtomicBool::new(false));
-    let read_was_aborted = Arc::new(AtomicBool::new(false));
-    {
-        let read_blocked = read_blocked.clone();
-        control.set_read_blocked_change_handler_for_track(Some(Box::new(move |blocked| {
-            read_blocked.store(blocked == ReadBlocked::Yes, Ordering::SeqCst);
-        })));
-    }
-
-    let reader_thread = {
-        let read_was_aborted = read_was_aborted.clone();
-        std::thread::spawn(move || {
-            let mut actual_packets = Vec::new();
-            loop {
-                let packet = match reader.get_next_sample_for_track() {
-                    Ok(packet) => packet,
-                    Err(error) => {
-                        assert_eq!(error.category(), DecoderErrorCategory::Aborted);
-                        break;
-                    }
-                };
-                actual_packets.push(PacketIdentity {
-                    timestamp: packet.presentation_timestamp(),
-                    byte_count: packet.data().len(),
-                });
-            }
-            // Like a producer, the reading thread allows reads again before it reads on.
-            reader.control().reset_blocking_reads_aborted_for_track();
-            read_was_aborted.store(true, Ordering::SeqCst);
-            actual_packets.extend(read_every_packet(&mut *reader));
-            actual_packets
-        })
-    };
-
-    while !read_blocked.load(Ordering::SeqCst) && !reader_thread.is_finished() {
-        std::hint::spin_loop();
-    }
-    control.set_blocking_reads_aborted_for_track();
-    while !read_was_aborted.load(Ordering::SeqCst) && !reader_thread.is_finished() {
-        std::hint::spin_loop();
-    }
-
-    stream.add_chunk_at(initial_chunk_size as u64, &file_data[initial_chunk_size..]);
-    stream.close();
-    let actual_packets = reader_thread.join().unwrap();
-
-    assert_eq!(actual_packets.len(), expected_packets.len());
-    for index in 0..min(actual_packets.len(), expected_packets.len()) {
-        assert_eq!(
-            actual_packets[index], expected_packets[index],
-            "Packet {index} differs after the abort"
-        );
-    }
+    let initial_byte_count = (file_data.len() / 3) + 1000;
+    expect_an_aborted_read_to_resume_with_its_frame(WAVDemuxer::from_stream, &file_data, initial_byte_count, None);
 }
 
 fn channel_map_of(layout: &WaveLayout) -> ChannelMap {
@@ -495,7 +392,7 @@ fn demuxer_reads_to_the_end_of_a_stream_whose_data_size_is_left_open() {
         Duration::from_time_units(i64::from(FRAME_COUNT), 1, 48000)
     );
 
-    let packets = read_every_packet(&mut *reader);
+    let packets = read_every_frame(&mut *reader);
     let mut byte_count: usize = 0;
     for packet in &packets {
         byte_count += packet.byte_count;

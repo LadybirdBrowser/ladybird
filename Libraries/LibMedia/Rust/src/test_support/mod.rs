@@ -24,6 +24,7 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+pub mod demuxed_frames;
 #[cfg(target_os = "macos")]
 pub mod io_surface;
 pub mod picture_feed;

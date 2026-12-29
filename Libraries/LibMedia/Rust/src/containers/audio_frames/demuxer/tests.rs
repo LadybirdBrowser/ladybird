@@ -7,9 +7,8 @@
 use super::*;
 use crate::containers::adts::ADTSDemuxer;
 use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
-use crate::media_stream::ReadBlocked;
-use crate::test_support::streams::{TransientlyAbortingStream, load_test_file};
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::test_support::demuxed_frames::*;
+use crate::test_support::streams::load_test_file;
 
 const FRAME_BYTE_SIZE: usize = 256;
 
@@ -38,124 +37,9 @@ fn create_demuxer(path: &str) -> Arc<dyn Demuxer> {
     ADTSDemuxer::from_stream(&stream).unwrap()
 }
 
-fn audio_track(demuxer: &dyn Demuxer) -> (Track, Box<dyn DemuxerTrackReader>) {
-    let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap();
-    assert!(track.is_some());
-    let track = track.unwrap();
-    let reader = demuxer.create_context_for_track(&track).unwrap();
-    (track, reader)
-}
-
 fn create_demuxer_for(bytes: &[u8]) -> Arc<dyn Demuxer> {
     let stream: Arc<dyn MediaStream> = IncrementallyPopulatedStream::create_from_data(bytes);
     ADTSDemuxer::from_stream(&stream).unwrap()
-}
-
-fn timestamps_of_every_frame(reader: &mut dyn DemuxerTrackReader) -> Vec<Duration> {
-    let mut timestamps = Vec::new();
-    loop {
-        let frame = match reader.get_next_sample_for_track() {
-            Ok(frame) => frame,
-            Err(error) => {
-                assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
-                break;
-            }
-        };
-        timestamps.push(frame.presentation_timestamp());
-    }
-    timestamps
-}
-
-fn expect_a_transient_abort_to_resume_with_its_frame(bytes: &[u8], aborted_read_position: usize) {
-    let expected_timestamps = {
-        let demuxer = create_demuxer_for(bytes);
-        let (_, mut reader) = audio_track(&*demuxer);
-        timestamps_of_every_frame(&mut *reader)
-    };
-
-    let stream = TransientlyAbortingStream::create(bytes.to_vec(), aborted_read_position, 0);
-    let demuxer = ADTSDemuxer::from_stream(&(stream.clone() as Arc<dyn MediaStream>)).unwrap();
-    let (_, mut reader) = audio_track(&*demuxer);
-
-    let mut actual_timestamps = Vec::new();
-    let mut aborted_read_count: usize = 0;
-    loop {
-        let frame = match reader.get_next_sample_for_track() {
-            Ok(frame) => frame,
-            Err(error) => {
-                if error.category() != DecoderErrorCategory::Aborted {
-                    assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
-                    break;
-                }
-                aborted_read_count += 1;
-                continue;
-            }
-        };
-        actual_timestamps.push(frame.presentation_timestamp());
-    }
-    assert!(stream.has_aborted_a_read());
-    assert_eq!(aborted_read_count, 1);
-    assert_eq!(actual_timestamps, expected_timestamps);
-}
-
-fn expect_an_aborted_read_to_resume_with_its_frame(bytes: &[u8], initial_byte_count: usize) {
-    let expected_timestamps = {
-        let demuxer = create_demuxer_for(bytes);
-        let (_, mut reader) = audio_track(&*demuxer);
-        timestamps_of_every_frame(&mut *reader)
-    };
-
-    let stream = IncrementallyPopulatedStream::create_empty();
-    stream.set_expected_size(bytes.len() as u64);
-    stream.add_chunk_at(0, &bytes[..initial_byte_count]);
-
-    let demuxer = ADTSDemuxer::from_stream(&(stream.clone() as Arc<dyn MediaStream>)).unwrap();
-    let (_, mut reader) = audio_track(&*demuxer);
-    let control = reader.control();
-
-    let read_blocked = Arc::new(AtomicBool::new(false));
-    let read_was_aborted = Arc::new(AtomicBool::new(false));
-    {
-        let read_blocked = read_blocked.clone();
-        control.set_read_blocked_change_handler_for_track(Some(Box::new(move |blocked| {
-            read_blocked.store(blocked == ReadBlocked::Yes, Ordering::SeqCst);
-        })));
-    }
-
-    let reader_thread = {
-        let read_was_aborted = read_was_aborted.clone();
-        std::thread::spawn(move || {
-            let mut actual_timestamps = Vec::new();
-            loop {
-                let frame = match reader.get_next_sample_for_track() {
-                    Ok(frame) => frame,
-                    Err(error) => {
-                        assert_eq!(error.category(), DecoderErrorCategory::Aborted);
-                        break;
-                    }
-                };
-                actual_timestamps.push(frame.presentation_timestamp());
-            }
-            reader.control().reset_blocking_reads_aborted_for_track();
-            read_was_aborted.store(true, Ordering::SeqCst);
-            actual_timestamps.extend(timestamps_of_every_frame(&mut *reader));
-            actual_timestamps
-        })
-    };
-
-    while !read_blocked.load(Ordering::SeqCst) && !reader_thread.is_finished() {
-        std::hint::spin_loop();
-    }
-    control.set_blocking_reads_aborted_for_track();
-    while !read_was_aborted.load(Ordering::SeqCst) && !reader_thread.is_finished() {
-        std::hint::spin_loop();
-    }
-
-    stream.add_chunk_at(initial_byte_count as u64, &bytes[initial_byte_count..]);
-    stream.close();
-    let actual_timestamps = reader_thread.join().unwrap();
-
-    assert_eq!(actual_timestamps, expected_timestamps);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -169,11 +53,7 @@ fn expect_an_interrupted_seek_to_keep_the_position(
     available_byte_count: usize,
     interruption: SeekInterruption,
 ) {
-    let expected_timestamps = {
-        let demuxer = create_demuxer_for(bytes);
-        let (_, mut reader) = audio_track(&*demuxer);
-        timestamps_of_every_frame(&mut *reader)
-    };
+    let expected_frames = read_every_audio_frame(ADTSDemuxer::from_stream, bytes);
 
     let stream = IncrementallyPopulatedStream::create_empty();
     stream.set_expected_size(bytes.len() as u64);
@@ -182,10 +62,10 @@ fn expect_an_interrupted_seek_to_keep_the_position(
     let (_, mut reader) = audio_track(&*demuxer);
 
     const FRAMES_READ_BEFORE_SEEKING: usize = 3;
-    for expected_timestamp in &expected_timestamps[..FRAMES_READ_BEFORE_SEEKING] {
+    for expected_frame in &expected_frames[..FRAMES_READ_BEFORE_SEEKING] {
         assert_eq!(
             reader.get_next_sample_for_track().unwrap().presentation_timestamp(),
-            *expected_timestamp
+            expected_frame.timestamp
         );
     }
 
@@ -199,7 +79,7 @@ fn expect_an_interrupted_seek_to_keep_the_position(
 
     // The target lies in data the stream does not have, so the seek has to read it.
     let seek_result =
-        reader.seek_to_most_recent_keyframe(*expected_timestamps.last().unwrap(), DemuxerSeekOptions::None);
+        reader.seek_to_most_recent_keyframe(expected_frames.last().unwrap().timestamp, DemuxerSeekOptions::None);
     assert!(seek_result.is_err());
     if let Err(error) = seek_result {
         assert_eq!(error.category(), expected_category);
@@ -212,7 +92,7 @@ fn expect_an_interrupted_seek_to_keep_the_position(
     stream.make_missing_data_permanently_unavailable();
     assert_eq!(
         reader.get_next_sample_for_track().unwrap().presentation_timestamp(),
-        expected_timestamps[FRAMES_READ_BEFORE_SEEKING]
+        expected_frames[FRAMES_READ_BEFORE_SEEKING].timestamp
     );
 }
 
@@ -392,31 +272,7 @@ fn demuxer_carries_the_audio_without_the_framing_around_it() {
 #[test]
 fn demuxer_seeks_to_the_frame_holding_a_timestamp() {
     let demuxer = create_demuxer("bbb.adts");
-    let (_, mut reader) = audio_track(&*demuxer);
-
-    let target = Duration::from_milliseconds(2_500);
-    assert_eq!(
-        reader
-            .seek_to_most_recent_keyframe(target, DemuxerSeekOptions::None)
-            .unwrap(),
-        DemuxerSeekResult::MovedPosition
-    );
-
-    let frame = reader.get_next_sample_for_track().unwrap();
-    assert!(frame.presentation_timestamp() <= target);
-    assert!(frame.presentation_timestamp() + frame.duration() > target);
-
-    // Seeking back to the start returns the first frame of the stream.
-    assert_eq!(
-        reader
-            .seek_to_most_recent_keyframe(Duration::zero(), DemuxerSeekOptions::None)
-            .unwrap(),
-        DemuxerSeekResult::MovedPosition
-    );
-    assert_eq!(
-        reader.get_next_sample_for_track().unwrap().presentation_timestamp(),
-        Duration::zero()
-    );
+    expect_a_seek_to_find_the_frame_holding_a_timestamp(&*demuxer, Duration::from_milliseconds(2_500));
 }
 
 #[test]
@@ -481,21 +337,31 @@ fn the_registry_hands_a_stream_of_adts_frames_to_this_demuxer() {
 fn demuxer_resumes_a_read_aborted_inside_a_frame_with_that_frame() {
     let mut bytes = Vec::new();
     append_frames(&mut bytes, 400);
-    expect_an_aborted_read_to_resume_with_its_frame(&bytes, (200 * FRAME_BYTE_SIZE) + 100);
+    expect_an_aborted_read_to_resume_with_its_frame(
+        ADTSDemuxer::from_stream,
+        &bytes,
+        (200 * FRAME_BYTE_SIZE) + 100,
+        None,
+    );
 }
 
 #[test]
 fn demuxer_resumes_a_read_aborted_inside_a_frame_header_with_that_frame() {
     let mut bytes = Vec::new();
     append_frames(&mut bytes, 400);
-    expect_an_aborted_read_to_resume_with_its_frame(&bytes, (200 * FRAME_BYTE_SIZE) + 3);
+    expect_an_aborted_read_to_resume_with_its_frame(
+        ADTSDemuxer::from_stream,
+        &bytes,
+        (200 * FRAME_BYTE_SIZE) + 3,
+        None,
+    );
 }
 
 #[test]
 fn demuxer_resumes_after_a_transient_abort() {
     let mut bytes = Vec::new();
     append_frames(&mut bytes, 400);
-    expect_a_transient_abort_to_resume_with_its_frame(&bytes, 200 * FRAME_BYTE_SIZE);
+    expect_a_transient_abort_to_resume_with_its_frame(ADTSDemuxer::from_stream, &bytes, 200 * FRAME_BYTE_SIZE);
 }
 
 #[test]

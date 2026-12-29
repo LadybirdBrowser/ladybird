@@ -7,7 +7,9 @@
 use super::super::reader::{self, PageHeader};
 use super::*;
 use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
-use crate::media_stream::ReadBlocked;
+use crate::test_support::demuxed_frames::{
+    expect_an_aborted_read_to_resume_with_its_frame, read_every_audio_frame, track_of_type,
+};
 use crate::test_support::*;
 use libaudio_rust::limits::{MAX_AUDIO_SAMPLE_RATE, MIN_AUDIO_SAMPLE_RATE};
 use libcore_rust::event_loop_handle::Timer;
@@ -36,22 +38,8 @@ fn demuxer_for_stream(stream: &Arc<IncrementallyPopulatedStream>) -> DecoderErro
     OggDemuxer::from_stream(&stream)
 }
 
-fn track_of_type(demuxer: &dyn Demuxer, r#type: TrackType) -> (Track, Box<dyn DemuxerTrackReader>) {
-    let track = demuxer.get_preferred_track_for_type(r#type).unwrap();
-    assert!(track.is_some());
-    let track = track.unwrap();
-    let reader = demuxer.create_context_for_track(&track).unwrap();
-    (track, reader)
-}
-
 fn time_of_sample(sample: i64, sample_rate: u32) -> Duration {
     Duration::from_time_units(sample, 1, sample_rate)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FrameIdentity {
-    timestamp: Duration,
-    byte_count: usize,
 }
 
 fn read_every_frame(reader: &mut dyn DemuxerTrackReader) -> Vec<CodedFrame> {
@@ -67,16 +55,6 @@ fn read_every_frame(reader: &mut dyn DemuxerTrackReader) -> Vec<CodedFrame> {
         }
     }
     frames
-}
-
-fn identities_of(frames: &[CodedFrame]) -> Vec<FrameIdentity> {
-    frames
-        .iter()
-        .map(|frame| FrameIdentity {
-            timestamp: frame.presentation_timestamp(),
-            byte_count: frame.data().len(),
-        })
-        .collect()
 }
 
 fn spin_until_or_deadline(event_loop: &ManuallyPumpedEventLoop, condition: impl FnMut() -> bool) -> bool {
@@ -675,90 +653,18 @@ fn demuxer_grows_buffered_ranges_and_seeks_across_a_chain() {
     assert!(frame.presentation_timestamp() <= Duration::from_milliseconds(500));
 }
 
-// An aborted read is retried by the next call, which delivers the frame the aborted read was after, so a pass
-// interrupted anywhere delivers the same frames as one that was not.
 #[test]
 fn demuxer_resumes_an_aborted_read_with_the_frame_it_was_reading() {
     let file_data = read_fixture("buffered-ranges/tone_vorbis.ogg");
-
-    let expected_frames;
-    {
-        let demuxer = demuxer_for(&file_data).unwrap();
-        let (_track, mut reader) = track_of_type(&*demuxer, TrackType::Audio);
-        expected_frames = identities_of(&read_every_frame(&mut *reader));
-    }
-
     // The data ends inside a page, so the read that blocks has part of its page. The tail is there for the duration.
-    let initial_chunk_size = (file_data.len() / 3) + 1000;
-    let tail_start = file_data.len() - (2 * reader::MAXIMUM_PAGE_SIZE);
-    let stream = IncrementallyPopulatedStream::create_empty();
-    stream.set_expected_size(file_data.len() as u64);
-    stream.add_chunk_at(0, &file_data[..initial_chunk_size]);
-    stream.add_chunk_at(tail_start as u64, &file_data[tail_start..]);
-
-    let demuxer = demuxer_for_stream(&stream).unwrap();
-    let (_track, mut reader) = track_of_type(&*demuxer, TrackType::Audio);
-    let control = reader.control();
-
-    let read_blocked = Arc::new(AtomicBool::new(false));
-    let read_was_aborted = Arc::new(AtomicBool::new(false));
-    {
-        let read_blocked = read_blocked.clone();
-        control.set_read_blocked_change_handler_for_track(Some(Box::new(move |blocked| {
-            read_blocked.store(blocked == ReadBlocked::Yes, Ordering::SeqCst);
-        })));
-    }
-
-    let reader_thread = {
-        let read_was_aborted = read_was_aborted.clone();
-        std::thread::spawn(move || {
-            let mut actual_frames = Vec::new();
-            loop {
-                let frame = reader.get_next_sample_for_track();
-                let frame = match frame {
-                    Err(error) => {
-                        assert_eq!(error.category(), DecoderErrorCategory::Aborted);
-                        break;
-                    }
-                    Ok(frame) => frame,
-                };
-                actual_frames.push(FrameIdentity {
-                    timestamp: frame.presentation_timestamp(),
-                    byte_count: frame.data().len(),
-                });
-            }
-            // Like a producer, the reading thread allows reads again before it reads on.
-            reader.control().reset_blocking_reads_aborted_for_track();
-            read_was_aborted.store(true, Ordering::SeqCst);
-            actual_frames.extend(identities_of(&read_every_frame(&mut *reader)));
-            actual_frames
-        })
-    };
-
-    while !read_blocked.load(Ordering::SeqCst) {
-        std::hint::spin_loop();
-    }
-    control.set_blocking_reads_aborted_for_track();
-    while !read_was_aborted.load(Ordering::SeqCst) {
-        std::hint::spin_loop();
-    }
-
-    stream.add_chunk_at(initial_chunk_size as u64, &file_data[initial_chunk_size..]);
-    stream.close();
-    let actual_frames = reader_thread.join().unwrap();
-
-    assert_eq!(actual_frames.len(), expected_frames.len());
-    for index in 0..actual_frames.len().min(expected_frames.len()) {
-        assert!(
-            actual_frames[index] == expected_frames[index],
-            "Frame {} differs after the abort: {}ms/{} bytes instead of {}ms/{} bytes",
-            index,
-            actual_frames[index].timestamp.to_milliseconds(),
-            actual_frames[index].byte_count,
-            expected_frames[index].timestamp.to_milliseconds(),
-            expected_frames[index].byte_count
-        );
-    }
+    let initial_byte_count = (file_data.len() / 3) + 1000;
+    let tail_byte_count = 2 * reader::MAXIMUM_PAGE_SIZE;
+    expect_an_aborted_read_to_resume_with_its_frame(
+        OggDemuxer::from_stream,
+        &file_data,
+        initial_byte_count,
+        Some(tail_byte_count),
+    );
 }
 
 // A page that fails its CRC is skipped, losing only the packets it completes, and the packets after it keep their
@@ -766,19 +672,12 @@ fn demuxer_resumes_an_aborted_read_with_the_frame_it_was_reading() {
 #[test]
 fn demuxer_reads_on_past_a_damaged_page() {
     let file_data = read_fixture("buffered-ranges/tone_opus.ogg");
-    let intact_frames;
-    {
-        let demuxer = demuxer_for(&file_data).unwrap();
-        let (_track, mut reader) = track_of_type(&*demuxer, TrackType::Audio);
-        intact_frames = identities_of(&read_every_frame(&mut *reader));
-    }
+    let intact_frames = read_every_audio_frame(OggDemuxer::from_stream, &file_data);
 
     let mut damaged_data = file_data;
     let damaged_position = damaged_data.len() / 2;
     damaged_data[damaged_position] ^= 0xFF;
-    let demuxer = demuxer_for(&damaged_data).unwrap();
-    let (_track, mut reader) = track_of_type(&*demuxer, TrackType::Audio);
-    let damaged_frames = identities_of(&read_every_frame(&mut *reader));
+    let damaged_frames = read_every_audio_frame(OggDemuxer::from_stream, &damaged_data);
 
     assert!(damaged_frames.len() < intact_frames.len());
     assert!(damaged_frames.len() > intact_frames.len() - 100);
