@@ -397,6 +397,10 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
         "KEYED_FEEDBACK_MULTIPLE_STRING_KEYS",
         keyed_feedback_bits::STRING_KEY | keyed_feedback_bits::MULTIPLE_KEYS | keyed_feedback_bits::OTHER_ELEMENTS,
     );
+    w.constant(
+        "KEYED_FEEDBACK_MULTIPLE_SYMBOL_KEYS",
+        keyed_feedback_bits::SYMBOL_KEY | keyed_feedback_bits::MULTIPLE_KEYS | keyed_feedback_bits::OTHER_ELEMENTS,
+    );
     w.constant("KEYED_FEEDBACK_TYPED_ARRAY_SHIFT", keyed_feedback_bits::TYPED_ARRAY_SHIFT);
 
     w.section("ExecutionContext layout");
@@ -709,6 +713,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.hex_constant("OBJECT_TAG", nan_box::OBJECT_TAG);
     w.hex_constant("STRING_TAG", nan_box::STRING_TAG);
     w.hex_constant("SYMBOL_TAG", nan_box::SYMBOL_TAG);
+    w.constant("PROPERTY_KEY_SYMBOL_FLAG", libjs_abi::PROPERTY_KEY_SYMBOL_FLAG);
     w.hex_constant("BIGINT_TAG", nan_box::BIGINT_TAG);
     w.hex_constant("ACCESSOR_TAG", nan_box::ACCESSOR_TAG);
     w.hex_constant("IS_CELL_PATTERN", nan_box::IS_CELL_PATTERN);

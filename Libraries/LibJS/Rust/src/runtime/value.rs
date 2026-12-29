@@ -736,6 +736,9 @@ impl Value {
         if self.is_string() {
             return Ok(self.as_string().property_key(vm));
         }
+        if self.is_symbol() {
+            return Ok(PropertyKey::from_symbol(self.as_symbol()));
+        }
         self.to_property_key_slow_case(vm)
     }
 

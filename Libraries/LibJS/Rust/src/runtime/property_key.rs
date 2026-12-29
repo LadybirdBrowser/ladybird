@@ -44,7 +44,7 @@ const _: () = assert!(size_of::<Utf16FlyString>() == size_of::<usize>());
 impl PropertyKey {
     pub const NORMAL_STRING_FLAG: usize = 0;
     pub const SHORT_STRING_FLAG: usize = 1;
-    pub const SYMBOL_FLAG: usize = 2;
+    pub const SYMBOL_FLAG: usize = libjs_abi::PROPERTY_KEY_SYMBOL_FLAG;
     pub const NUMBER_FLAG: usize = 3;
     const FLAG_MASK: usize = 3;
 

@@ -3421,12 +3421,21 @@ handler GetByValue(
 
     # Accesses that saw too many keys for their own cache look up own data properties in the VM's keyed property
     # lookup cache, like the runtime does: the entry is at the top bits of the Fibonacci hash of the shape and the
-    # identity of the name, the word of the storage of a fly string.
+    # identity of the name, the tagged word of a PropertyKey.
     let try_vm_keyed_property_lookup_cache = |keyed_object: Object| @cold {
-        guard let Value<PrimitiveString>(name_string) = load(property) else slow_without_cache;
-        let name_flags: u32 = alias(name_string.deferred_kind_and_flags);
-        guard (name_flags & PRIMITIVE_STRING_DEFERRED_KIND_MASK) == PRIMITIVE_STRING_DEFERRED_KIND_NONE else slow_without_cache;
-        let keyed_name: u64 = alias(name_string.utf16_data);
+        let name_key = load(property);
+        let mut keyed_name: u64 = 0;
+        let mut key_feedback: u32 = KEYED_FEEDBACK_MULTIPLE_STRING_KEYS;
+        if extract_tag(name_key) == SYMBOL_TAG {
+            let symbol: ptr<u8> = unbox_object(name_key);
+            keyed_name = alias(symbol) | PROPERTY_KEY_SYMBOL_FLAG;
+            key_feedback = KEYED_FEEDBACK_MULTIPLE_SYMBOL_KEYS;
+        } else {
+            guard let Value<PrimitiveString>(name_string) = name_key else slow_without_cache;
+            let name_flags: u32 = alias(name_string.deferred_kind_and_flags);
+            guard (name_flags & PRIMITIVE_STRING_DEFERRED_KIND_MASK) == PRIMITIVE_STRING_DEFERRED_KIND_NONE else slow_without_cache;
+            keyed_name = alias(name_string.utf16_data);
+        }
         let keyed_shape = keyed_object.shape;
         let keyed_shape_bits: u64 = alias(keyed_shape);
         let keyed_mixed = u32(keyed_shape_bits ^ keyed_name ^ (keyed_name >> 32));
@@ -3442,7 +3451,7 @@ handler GetByValue(
         let keyed_value = keyed_object.named_properties[keyed_entry.property_offset];
         guard keyed_value is not Value<Accessor> else slow_without_cache;
         # NB: The runtime recorded multiple keys before the access gave up on its own cache.
-        record_keyed_read_feedback(keyed_feedback, KEYED_FEEDBACK_MULTIPLE_STRING_KEYS, cache, keyed_value);
+        record_keyed_read_feedback(keyed_feedback, key_feedback, cache, keyed_value);
         store(dst, keyed_value);
         dispatch_next;
     };

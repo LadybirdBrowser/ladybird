@@ -3341,13 +3341,13 @@ pub struct RuntimeLayout {
     /// have them, or 0 if JIT code does not look in it. The primary slot
     /// uses the top `keyed_lookup_cache_index_bits` bits of the product of
     /// the hash multiplier and the shape address XORed with both halves of
-    /// the fly string identity. Each pair is aligned to twice the entry size,
+    /// the tagged property key. Each pair is aligned to twice the entry size,
     /// so XORing the slot address with the entry size selects the other slot.
     pub keyed_lookup_cache_entries: u64,
     /// The entries of the VM's keyed property store cache, laid out and
     /// found like those of its keyed property lookup cache, whose
     /// `ChangeOwnProperty` entries remember the writable own data properties
-    /// that string-keyed stores change, or 0 if JIT code does not look in it.
+    /// that keyed stores change, or 0 if JIT code does not look in it.
     pub keyed_store_cache_entries: u64,
     pub keyed_lookup_cache_index_bits: u32,
     /// The offset in an entry of its name identity (word). The other parts of

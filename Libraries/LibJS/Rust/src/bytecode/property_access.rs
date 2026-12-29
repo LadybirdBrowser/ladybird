@@ -143,7 +143,7 @@ pub fn remember_vm_cache_get(vm: &Vm, object: Gc<Object>, site_cache: &PropertyL
 }
 
 /// The value of the property that the VM's keyed property lookup cache knows for the shape of `base_object` and the
-/// string key `property_name`, without running code, with the entry: the value of its slot, which may be an accessor
+/// key `property_key`, without running code, with the entry: the value of its slot, which may be an accessor
 /// whose getter a get calls, or undefined for a missing property. None where the cache has no entry that applies.
 #[inline(always)]
 pub fn keyed_cache_property_value(
@@ -151,11 +151,10 @@ pub fn keyed_cache_property_value(
     base_object: Gc<Object>,
     property_key: &PropertyKey,
 ) -> Option<(Value, KeyedPropertyLookup)> {
-    let property_name = property_key.as_string();
     let shape = base_object.shape();
     let keyed_property_lookup_cache = vm.keyed_property_lookup_cache();
-    let entry_index = KeyedPropertyLookupCache::entry_index_for(shape, property_name);
-    let entry = keyed_property_lookup_cache.lookup(entry_index, shape, property_name)?;
+    let entry_index = KeyedPropertyLookupCache::entry_index_for(shape, property_key);
+    let entry = keyed_property_lookup_cache.lookup(entry_index, shape, property_key)?;
     if entry.shape_key() != Some(ShapeKey::of(shape)) {
         return None;
     }
@@ -190,7 +189,7 @@ pub fn keyed_cache_property_value(
 /// Whether `get_by_value_with_keyed_cache()` may look `property_key` up in the VM's keyed property lookup cache for
 /// `base_object`.
 pub fn keyed_cache_applies(base_object: &Object, property_key: &PropertyKey) -> bool {
-    property_key.is_string() && base_object.is_cacheable_across_realms()
+    !property_key.is_number() && base_object.is_cacheable_across_realms()
 }
 
 /// What a get or a put does with an accessor that a cache found for the property: it calls the getter or the setter
@@ -272,7 +271,7 @@ impl AccessorCalls for TakeAccessors {
     }
 }
 
-/// Gets a property by a key that is not known statically. Lookups of string keys are cached in the VM's keyed property
+/// Gets a property by a key that is not known statically. String and symbol keys are cached in the VM's keyed property
 /// lookup cache, and also in `site_cache` under its key if one is given, so that the instruction can find them again
 /// by the identity of its key Value.
 #[inline(always)]
@@ -301,10 +300,9 @@ pub fn get_by_value_with_keyed_cache_as<A: AccessorCalls>(
             .map(A::value);
     }
 
-    let property_name = property_key.as_string();
     let shape = base_object.shape();
     let keyed_property_lookup_cache = vm.keyed_property_lookup_cache();
-    let entry_index = KeyedPropertyLookupCache::entry_index_for(shape, property_name);
+    let entry_index = KeyedPropertyLookupCache::entry_index_for(shape, property_key);
     let remember = |entry: &KeyedPropertyLookup| {
         if let Some((site_cache, site_cache_key)) = site_cache {
             remember_keyed_lookup(site_cache, site_cache_key, entry);
@@ -371,7 +369,7 @@ pub fn get_by_value_with_keyed_cache_as<A: AccessorCalls>(
         CacheableGetPropertyMetadataType::NotCacheable => unreachable!("an uncacheable lookup returned above"),
     }
     remember(&entry);
-    keyed_property_lookup_cache.set_entry(entry_index, entry, property_name);
+    keyed_property_lookup_cache.set_entry(entry_index, entry, property_key);
     Ok(A::value(value))
 }
 

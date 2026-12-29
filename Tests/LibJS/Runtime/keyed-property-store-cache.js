@@ -211,3 +211,25 @@ describe("keyed property store cache", () => {
         expect(objects[3][symbol]).toBe(49);
     });
 });
+
+test("symbol stores honor changes to descriptor attributes and setters", () => {
+    const keys = Array.from({ length: 256 }, () => Symbol("key"));
+    const object = {};
+    for (let i = 0; i < keys.length; ++i) writeStrict(object, keys[i], i);
+    for (let i = 0; i < keys.length; ++i) writeStrict(object, keys[i], i + 1);
+    gc();
+    for (let i = 0; i < keys.length; ++i) expect(object[keys[i]]).toBe(i + 1);
+    Object.defineProperty(object, keys[0], { writable: false });
+    expect(() => writeStrict(object, keys[0], 42)).toThrow(TypeError);
+    expect(object[keys[0]]).toBe(1);
+
+    let received;
+    Object.defineProperty(object, keys[1], {
+        set(value) {
+            received = value;
+        },
+    });
+    writeStrict(object, keys[1], 42);
+    expect(received).toBe(42);
+    expect(object[keys[1]]).toBeUndefined();
+});
