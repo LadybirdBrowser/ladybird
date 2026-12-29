@@ -626,6 +626,16 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 Op::Int32Binary {
                     op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul,
                 } => arithmetic.push((*node, BlockId::from_index(index), position)),
+                // A byte store to a clamped array only needs to clamp once.
+                Op::StoreElementAt {
+                    kind: ElementsKind::TypedArray(TypedArrayElement::Uint8Clamped),
+                } if fixed_range(&graph.node(check.inputs[2]).op)
+                    .is_some_and(|range| range.min >= 0 && range.max <= 255) =>
+                {
+                    graph.nodes[node.index()].op = Op::StoreElementAt {
+                        kind: ElementsKind::TypedArray(TypedArrayElement::Uint8),
+                    };
+                }
                 _ => {}
             }
         }
