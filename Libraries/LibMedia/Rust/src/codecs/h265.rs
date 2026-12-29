@@ -12,6 +12,7 @@ use crate::codecs::nal_unit::{
     CONFIGURATION_RECORD_NAL_UNIT_LENGTH_SIZE, FrameNALUnitIterator, NALUnitFraming, NALUnitIterator,
     configuration_is_annex_b,
 };
+use crate::codecs::parameter_set_table::{ParameterSetTable, StoredParameterSet, copy_bytes};
 use crate::codecs::rbsp_bit_reader::RBSPBitReader;
 use crate::codecs::supplemental_enhancement_information::{
     alpha_type_of_sei_payload, high_dynamic_range_metadata_of_sei_payload,
@@ -239,12 +240,6 @@ pub struct PictureParameterSet {
     pub pps_seq_parameter_set_id: u8,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StoredParameterSet<Parameters> {
-    pub parameters: Parameters,
-    pub nal_unit: Vec<u8>,
-}
-
 pub type StoredVPS = StoredParameterSet<VideoParameterSet>;
 pub type StoredSPS = StoredParameterSet<SequenceParameterSet>;
 pub type StoredPPS = StoredParameterSet<PictureParameterSet>;
@@ -258,15 +253,12 @@ pub struct StoredEnhancementLayerSet {
 }
 
 // Latest definitions by ID, independently of which parameter sets are active (H.265, 7.4.2.4.1).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct ParameterSetStore {
     // ITU-T H.265 (07/2024), 7.4.3.1, 7.4.3.2.1 and 7.4.3.3.1: 16 VPS IDs, 16 SPS IDs and 64 PPS IDs.
-    video_indices: [Option<u16>; 16],
-    sequence_indices: [Option<u16>; 16],
-    picture_indices: [Option<u16>; 64],
-    video: Vec<StoredVPS>,
-    sequence: Vec<StoredSPS>,
-    picture: Vec<StoredPPS>,
+    video: ParameterSetTable<VideoParameterSet, 16>,
+    sequence: ParameterSetTable<SequenceParameterSet, 16>,
+    picture: ParameterSetTable<PictureParameterSet, 64>,
     enhancement_layer: Vec<StoredEnhancementLayerSet>,
 }
 
@@ -991,78 +983,18 @@ fn multi_layer_extension_sequence_parameter_set_id(nal_unit: &[u8]) -> Option<u8
     Some(id as u8)
 }
 
-fn copy_bytes(bytes: &[u8]) -> ErrorOr<Vec<u8>> {
-    let mut copy = Vec::new();
-    if copy.try_reserve_exact(bytes.len()).is_err() {
-        return Err(Error::from_errno(libc::ENOMEM));
-    }
-    copy.extend_from_slice(bytes);
-    Ok(copy)
-}
-
-// ITU-T H.265 (07/2024), 7.4.2.4.1: Replace only the matching ID; retain other definitions.
-// Append new IDs without removing or reordering entries, so indices survive vector growth.
-fn store<Parameters: Copy>(
-    entries: &mut Vec<StoredParameterSet<Parameters>>,
-    indices: &mut [Option<u16>],
-    id: u8,
-    parameters: &Parameters,
-    nal_unit: &[u8],
-) -> ErrorOr<bool> {
-    if let Some(index) = indices[usize::from(id)] {
-        let stored_data = &mut entries[usize::from(index)];
-        if stored_data.nal_unit == nal_unit {
-            return Ok(false);
-        }
-        let bytes = copy_bytes(nal_unit)?;
-        stored_data.parameters = *parameters;
-        stored_data.nal_unit = bytes;
-        return Ok(true);
-    }
-
-    let bytes = copy_bytes(nal_unit)?;
-    let index = entries.len() as u16;
-    if entries.try_reserve(1).is_err() {
-        return Err(Error::from_errno(libc::ENOMEM));
-    }
-    entries.push(StoredParameterSet {
-        parameters: *parameters,
-        nal_unit: bytes,
-    });
-    indices[usize::from(id)] = Some(index);
-    Ok(true)
-}
-
-impl Default for ParameterSetStore {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl ParameterSetStore {
-    pub fn new() -> Self {
-        Self {
-            video_indices: [None; 16],
-            sequence_indices: [None; 16],
-            picture_indices: [None; 64],
-            video: Vec::new(),
-            sequence: Vec::new(),
-            picture: Vec::new(),
-            enhancement_layer: Vec::new(),
-        }
-    }
-
     // Views and pointers must be reacquired after updates, which can grow the backing vectors.
     pub fn video_parameter_sets(&self) -> &[StoredVPS] {
-        &self.video
+        self.video.sets()
     }
 
     pub fn sequence_parameter_sets(&self) -> &[StoredSPS] {
-        &self.sequence
+        self.sequence.sets()
     }
 
     pub fn picture_parameter_sets(&self) -> &[StoredPPS] {
-        &self.picture
+        self.picture.sets()
     }
 
     // Not included in sequence_parameter_sets() or picture_parameter_sets().
@@ -1071,18 +1003,15 @@ impl ParameterSetStore {
     }
 
     pub fn video_parameter_set(&self, id: u8) -> Option<&StoredVPS> {
-        let index = (*self.video_indices.get(usize::from(id))?)?;
-        Some(&self.video[usize::from(index)])
+        self.video.get(id)
     }
 
     pub fn sequence_parameter_set(&self, id: u8) -> Option<&StoredSPS> {
-        let index = (*self.sequence_indices.get(usize::from(id))?)?;
-        Some(&self.sequence[usize::from(index)])
+        self.sequence.get(id)
     }
 
     pub fn picture_parameter_set(&self, id: u8) -> Option<&StoredPPS> {
-        let index = (*self.picture_indices.get(usize::from(id))?)?;
-        Some(&self.picture[usize::from(index)])
+        self.picture.get(id)
     }
 
     // Returns true for each set that defines something the store did not already hold. A repeated definition
@@ -1138,37 +1067,22 @@ impl ParameterSetStore {
                 let Some(parameters) = parse_video_parameter_set(nal_unit) else {
                     return Err(Error::from_string_literal("Invalid H.265 video parameter set"));
                 };
-                store(
-                    &mut self.video,
-                    &mut self.video_indices,
-                    parameters.vps_video_parameter_set_id,
-                    &parameters,
-                    nal_unit,
-                )
+                self.video
+                    .store(parameters.vps_video_parameter_set_id, parameters, nal_unit)
             }
             SEQUENCE_PARAMETER_SET_NAL_UNIT_TYPE => {
                 let Some(parameters) = parse_sequence_parameter_set(nal_unit) else {
                     return Err(Error::from_string_literal("Invalid H.265 sequence parameter set"));
                 };
-                store(
-                    &mut self.sequence,
-                    &mut self.sequence_indices,
-                    parameters.sps_seq_parameter_set_id,
-                    &parameters,
-                    nal_unit,
-                )
+                self.sequence
+                    .store(parameters.sps_seq_parameter_set_id, parameters, nal_unit)
             }
             PICTURE_PARAMETER_SET_NAL_UNIT_TYPE => {
                 let Some(parameters) = parse_picture_parameter_set(nal_unit) else {
                     return Err(Error::from_string_literal("Invalid H.265 picture parameter set"));
                 };
-                store(
-                    &mut self.picture,
-                    &mut self.picture_indices,
-                    parameters.pps_pic_parameter_set_id,
-                    &parameters,
-                    nal_unit,
-                )
+                self.picture
+                    .store(parameters.pps_pic_parameter_set_id, parameters, nal_unit)
             }
             _ => Ok(false),
         }

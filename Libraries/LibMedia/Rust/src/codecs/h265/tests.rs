@@ -447,7 +447,7 @@ fn h265_configuration_rejects_records_it_cannot_walk() {
 
 #[test]
 fn h265_parameter_store_keys_every_set_type_by_id() {
-    let mut store = ParameterSetStore::new();
+    let mut store = ParameterSetStore::default();
     assert!(store.apply_nal_unit(&HEVC_VIDEO_PARAMETER_SET).unwrap());
     assert!(store.apply_nal_unit(&HEVC_SEQUENCE_PARAMETER_SET).unwrap());
     assert!(store.apply_nal_unit(&HEVC_PICTURE_PARAMETER_SET).unwrap());
@@ -469,7 +469,7 @@ fn h265_parameter_store_keys_every_set_type_by_id() {
 
 #[test]
 fn h265_parameter_store_keeps_enhancement_layer_sets_apart() {
-    let mut store = ParameterSetStore::new();
+    let mut store = ParameterSetStore::default();
     let mut enhancement_layer_set = HEVC_SEQUENCE_PARAMETER_SET;
     enhancement_layer_set[1] |= 0x08; // nuh_layer_id of one
 
@@ -490,7 +490,7 @@ fn h265_parameter_store_keeps_enhancement_layer_sets_that_leave_their_format_to_
     let set_with_id_1: [u8; 5] = [0x42, 0x09, 0x0e, 0xa0, 0x80];
     let set_with_id_0: [u8; 4] = [0x42, 0x09, 0x0f, 0x80];
 
-    let mut store = ParameterSetStore::new();
+    let mut store = ParameterSetStore::default();
     assert!(store.apply_nal_unit(&set_with_id_1).unwrap());
     assert!(!store.apply_nal_unit(&set_with_id_1).unwrap());
     assert!(store.apply_nal_unit(&set_with_id_0).unwrap());
