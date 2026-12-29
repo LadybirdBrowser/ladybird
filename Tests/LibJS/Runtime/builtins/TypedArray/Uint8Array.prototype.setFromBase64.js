@@ -44,6 +44,14 @@ describe("errors", () => {
         }).toThrowWithMessage(TypeError, "3.14 is not a string");
     });
 
+    test("invalid character after a complete chunk", () => {
+        for (const input of ["Zm9v#", "Zm9v\u0141", "Zm9v\ud800"]) {
+            const target = new Uint8Array(6).fill(255);
+            expect(() => target.setFromBase64(input)).toThrow(SyntaxError);
+            expect(target).toEqual(new Uint8Array([102, 111, 111, 255, 255, 255]));
+        }
+    });
+
     test("invalid options object", () => {
         expect(() => {
             new Uint8Array(10).setFromBase64("", 3.14);
@@ -165,5 +173,13 @@ describe("correct behavior", () => {
         decodeEqual("Zm9v", "foo", options, 4);
         decodeEqual("Zm9va", "foo", options, 4);
         decodeEqual("Zm9vaa", "foo", options, 4);
+    });
+
+    test("input after filling the target", () => {
+        const target = new Uint8Array(3);
+        // FIXME: Stop after the last complete chunk that fits, before inspecting any more input.
+        expect(() => target.setFromBase64("Zm9v#")).toThrow(SyntaxError);
+        expect(target.setFromBase64("Zm9v ").read).toBe(5);
+        expect(target).toEqual(toUTF8Bytes("foo"));
     });
 });
