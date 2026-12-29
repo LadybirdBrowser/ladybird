@@ -17,13 +17,13 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::{Completion, Must, ThrowCompletionOr};
+use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::descriptor_array::PropertyMetadata;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::iterator::get_iterator_values;
+use crate::runtime::iterator::add_entries_from_iterable;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::object::{
     CopyPropertiesWith, IndexedStorageKind, IntegrityLevel, NewElements, PropertyKind, ShouldThrowExceptions,
@@ -34,7 +34,6 @@ use crate::runtime::property_descriptor::{from_property_descriptor, to_property_
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
-use crate::utf16::utf16_formatted;
 
 define_constructor!(ObjectConstructor, Object);
 
@@ -323,18 +322,7 @@ impl ObjectConstructor {
         // 4. Let closure be a new Abstract Closure with parameters (key, value) that captures obj and performs the following steps when called:
         // 5. Let adder be CreateBuiltinFunction(closure, 2, "", « »).
         // 6. Return ? AddEntriesFromIterable(obj, iterable, adder).
-        let add_entry = |iterator_value: Value| -> ThrowCompletionOr<()> {
-            if !iterator_value.is_object() {
-                return vm.throw_completion(
-                    ErrorKind::TypeError,
-                    ErrorType::NotAnObject,
-                    &[&utf16_formatted("Iterator value {}", &[&iterator_value])],
-                );
-            }
-
-            let key = iterator_value.as_object().get(vm, &PropertyKey::from(0))?;
-            let value = iterator_value.as_object().get(vm, &PropertyKey::from(1))?;
-
+        add_entries_from_iterable(vm, iterable, |key, value| {
             // a. Let propertyKey be ? ToPropertyKey(key).
             let property_key = key.to_property_key(vm)?;
 
@@ -343,11 +331,7 @@ impl ObjectConstructor {
 
             // c. Return undefined.
             Ok(())
-        };
-        get_iterator_values(vm, iterable, |iterator_value| {
-            add_entry(iterator_value).err().map(Completion::from)
-        })
-        .into_throw_completion_or()?;
+        })?;
 
         Ok(Value::from_object(object))
     }

@@ -35,6 +35,7 @@ use crate::runtime::object::{
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
+use crate::utf16::utf16_formatted;
 
 pub use libjs_abi::IteratorHint;
 
@@ -843,4 +844,44 @@ pub fn get_iterator_values(
             return iterator_close(vm, &iterator_record, completion);
         }
     }
+}
+
+// 24.1.1.2 AddEntriesFromIterable ( target, iterable, adder ), https://tc39.es/ecma262/#sec-add-entries-from-iterable
+/// `add_entry` is the adder, which knows its target.
+pub fn add_entries_from_iterable(
+    vm: &Vm,
+    iterable: Value,
+    add_entry: impl Fn(Value, Value) -> ThrowCompletionOr<()>,
+) -> ThrowCompletionOr<()> {
+    let add_next = |next: Value| -> ThrowCompletionOr<()> {
+        // c. If next is not an Object, then
+        if !next.is_object() {
+            // i. Let error be ThrowCompletion(a newly created TypeError object).
+            // ii. Return ? IteratorClose(iteratorRecord, error).
+            return vm.throw_completion(
+                ErrorKind::TypeError,
+                ErrorType::NotAnObject,
+                &[&utf16_formatted("Iterator value {}", &[&next])],
+            );
+        }
+
+        // d. Let key be Completion(Get(next, "0")).
+        // e. IfAbruptCloseIterator(key, iteratorRecord).
+        let key = next.as_object().get(vm, &PropertyKey::from(0))?;
+
+        // f. Let value be Completion(Get(next, "1")).
+        // g. IfAbruptCloseIterator(value, iteratorRecord).
+        let value = next.as_object().get(vm, &PropertyKey::from(1))?;
+
+        // h. Let status be Completion(Call(adder, target, « key, value »)).
+        // i. IfAbruptCloseIterator(status, iteratorRecord).
+        add_entry(key, value)
+    };
+
+    // 1. Let iteratorRecord be ? GetIterator(iterable, sync).
+    // 2. Repeat,
+    //     a. Let next be ? IteratorStepValue(iteratorRecord).
+    //     b. If next is done, return target.
+    get_iterator_values(vm, iterable, |next| add_next(next).err().map(Completion::from)).into_throw_completion_or()?;
+    Ok(())
 }
