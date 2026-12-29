@@ -808,6 +808,7 @@ fn abort(main_thread: &mut MainThread<'_>, document: NodeRef) {
     {
         run(main_thread, document, Operation::ReportContainerStateOfChildNavigables);
     }
+    the_end::stop_sharing_responses(document.cell());
 
     // SAFETY: The document is live.
     let canceled_other_fetches = unsafe { web_dom_document_cancel_other_fetches(document) };

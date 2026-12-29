@@ -42,6 +42,9 @@ void web_fetch_controller_retarget_for_sync_xhr(FetchController*);
 
 // Defined in Bindings/Rust/src/fetch/infrastructure/fetch_controller.rs.
 void web_rust_fetch_controller_abort(FetchController&, HTML::EnvironmentSettingsObject&);
+
+// Defined in Bindings/Rust/src/html/shared_responses.rs.
+void web_html_shared_response_did_stop_fetch(GC::Cell& entry);
 }
 
 GC_DEFINE_ALLOCATOR(FetchController);
@@ -70,6 +73,7 @@ void FetchController::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_task_destination);
     visitor.visit(m_create_body_stream_steps);
     visitor.visit(m_stop_steps);
+    visitor.visit(m_shared_response);
     visitor.visit(m_handle_fetch_cancel_steps);
 }
 
@@ -315,6 +319,9 @@ void FetchController::stop_request()
 
     if (auto cancel_steps = exchange(m_handle_fetch_cancel_steps, nullptr))
         cancel_steps->function()(m_serialized_abort_reason);
+
+    if (auto shared_response = exchange(m_shared_response, nullptr))
+        web_html_shared_response_did_stop_fetch(*shared_response);
 
     if (!m_started_fetch.has_value())
         return;

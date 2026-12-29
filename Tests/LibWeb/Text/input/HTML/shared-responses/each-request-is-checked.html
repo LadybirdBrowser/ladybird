@@ -1,0 +1,122 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script>
+    // Runs in a page of its own, whose load event waits for a script that the server holds back.
+    async function runInPage({ urls, countURLs, unblockGateURL, unblockStoppedURL, integrity }) {
+        const lines = [];
+        const insert = (tagName, name, attributes = {}) => {
+            const element = document.createElement(tagName);
+            const result = new Promise(resolve => {
+                element.onload = () => resolve("loaded");
+                element.onerror = () => resolve("failed");
+            });
+            if (tagName === "link") {
+                element.rel = "stylesheet";
+                element.href = urls[name];
+            } else {
+                element.src = urls[name];
+            }
+            Object.assign(element, attributes);
+            document.head.append(element);
+            return { element, result };
+        };
+        const requestCount = async name => (await fetch(countURLs[name])).json();
+        const report = async (what, name, result) =>
+            lines.push(`${what}: ${await result}, requests: ${await requestCount(name)}`);
+
+        insert("script", "gate");
+
+        await report("script", "checked", insert("script", "checked").result);
+        await report("with its integrity", "checked", insert("script", "checked", { integrity }).result);
+        const wrongIntegrity = { integrity: `sha256-${"A".repeat(43)}=` };
+        await report("with another integrity", "checked", insert("script", "checked", wrongIntegrity).result);
+
+        // The first link stops its fetch, which the second one waits for.
+        const stopped = insert("link", "stopped");
+        const waiting = insert("link", "stopped");
+        while ((await requestCount("stopped")) === 0) {}
+        stopped.element.href = urls.other;
+        await stopped.result;
+        await fetch(unblockStoppedURL);
+        await report("style sheet whose first fetch was stopped", "stopped", waiting.result);
+
+        // Neither request may learn the size of a cross-origin response that has no Timing-Allow-Origin.
+        await insert("script", "opaque").result;
+        await insert("script", "opaque").result;
+        let entries = [];
+        while (entries.length < 2) {
+            await new Promise(resolve => setTimeout(resolve, 10));
+            entries = performance.getEntriesByName(urls.opaque);
+        }
+        lines.push(`cross-origin script: requests: ${await requestCount("opaque")}, entries: ${entries.length}`);
+        lines.push(`sizes: ${entries.map(entry => entry.decodedBodySize).join(", ")}`);
+
+        const policy = document.createElement("meta");
+        policy.httpEquiv = "Content-Security-Policy";
+        policy.content = `script-src ${urls.redirected}`;
+        document.head.append(policy);
+        await report("script that a policy now blocks", "checked", insert("script", "checked").result);
+
+        // The policy allows the path that the script redirects to only for a request that was redirected.
+        await report("redirected script", "redirected", insert("script", "redirected").result);
+        await report("redirected script again", "redirected", insert("script", "redirected").result);
+
+        await fetch(unblockGateURL);
+        parent.postMessage(lines, "*");
+    }
+
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const run = crypto.randomUUID();
+        const urls = {};
+        const countURLs = {};
+        const create = async (name, headers, { hostname, ...options } = {}) => {
+            const url = new URL(
+                await server.createEcho("GET", `/shared-responses-checked-${name}`, {
+                    status: 200,
+                    // The response is stale by the time that it arrives, so the HTTP cache never answers with it.
+                    headers: {
+                        "Content-Type": "text/javascript",
+                        "Cache-Control": "max-age=60",
+                        Age: "100",
+                        ...headers,
+                    },
+                    body: "window.scriptRan = true;",
+                    ...options,
+                })
+            );
+            countURLs[name] = server.recordedRequestCountURL(url.href);
+            if (hostname) url.hostname = hostname;
+            urls[name] = url.href;
+        };
+        const css = { "Content-Type": "text/css" };
+        await create("gate", { "Cache-Control": "no-store" }, { wait_for_unblock: `${run}-gate` });
+        await create("checked");
+        await create("stopped", css, { body: "", wait_for_unblock: `${run}-stopped` });
+        await create("other", css, { body: "" });
+        await create("target");
+        await create("redirected", { Location: urls.target }, { status: 302 });
+        await create("opaque", {}, { hostname: uniqueLocalhostHostname("shared-responses-checked") });
+
+        const page = {
+            urls,
+            countURLs,
+            unblockGateURL: `${server.baseURL}/unblock/${run}-gate`,
+            unblockStoppedURL: `${server.baseURL}/unblock/${run}-stopped`,
+            integrity: "sha256-WXXE427Ilvw/gkFkKW03nH5DOAUqRzs0AiV95sCCwEA=",
+        };
+        const pageURL = await server.createEcho("GET", "/shared-responses-checked-page.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><head></head><script>(${runInPage})(${JSON.stringify(page)});</scr` + `ipt>`,
+        });
+
+        const frame = document.createElement("iframe");
+        const finished = new Promise(resolve => (window.onmessage = event => resolve(event.data)));
+        frame.src = pageURL;
+        document.body.appendChild(frame);
+        for (const line of await finished) println(line);
+        frame.remove();
+        done();
+    });
+</script>

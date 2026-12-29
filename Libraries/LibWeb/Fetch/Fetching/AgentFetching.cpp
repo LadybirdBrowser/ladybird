@@ -93,7 +93,13 @@ Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject
 // Defined in Bindings/Rust/src/html/preload_entry.rs.
 bool web_html_consume_a_preloaded_resource(DOM::Document&, Infrastructure::Request*, GC::Cell& on_response_available, bool consumer_is_sync_xhr, bool& preload_reports_timing);
 
-// Called by Bindings/Rust/src/html/preload_entry.rs.
+// Defined in Bindings/Rust/src/html/shared_responses.rs.
+bool web_html_use_shared_response(DOM::Document&, Infrastructure::Request*, GC::Cell& on_response_available);
+GC::Cell* web_html_share_response(DOM::Document&, Infrastructure::Request*);
+void web_html_shared_response_did_receive_headers(GC::Cell& entry, Infrastructure::ResponseView&);
+void web_html_shared_response_did_receive_body(GC::Cell& entry, Infrastructure::ResponseView&, Core::ImmutableBytes const* body_bytes);
+
+// Called by Bindings/Rust/src/html/preload_entry.rs and shared_responses.rs.
 void web_fetch_call_on_preloaded_response_available(GC::Function<void(RefPtr<Infrastructure::Response>)>& on_response_available, Infrastructure::Response* response);
 void web_fetch_request_fields_to_match_with_vary(Infrastructure::Request const&, void* fields, void (*on_field)(void* fields, ReadonlyBytes name, ReadonlyBytes value));
 }
@@ -196,6 +202,41 @@ Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject
     if (process_response_consume_body)
         fetch_algorithms_input.process_response_consume_body = create_process_response_consume_body(*process_response_consume_body);
     return fetch(settings_object, request, Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)), use_parallel_queue ? UseParallelQueue::Yes : UseParallelQueue::No).ptr();
+}
+
+// AD-HOC: Whether a document that is still loading fetches the resource only once for all of its equal requests, see
+//         Bindings/Rust/src/html/shared_responses.rs. A request that script makes with fetch() or XMLHttpRequest has no
+//         destination, so it always gets a response of its own.
+static bool document_may_share_response(Infrastructure::Request const& request, Infrastructure::FetchAlgorithms const& algorithms, UseParallelQueue use_parallel_queue)
+{
+    using Destination = Infrastructure::Request::Destination;
+    return request.destination().has_value()
+        && first_is_one_of(*request.destination(), Destination::Font, Destination::Script, Destination::Style)
+        && request.cache_mode() == HTTP::CacheMode::Default
+        && algorithms.body_intent() == Engine::BodyIntent::ConsumeForCallback
+        && algorithms.process_response_consume_body()
+        && use_parallel_queue == UseParallelQueue::No;
+}
+
+// The algorithms, which also hand the response over to the entry that shares it.
+static GC::Ref<Infrastructure::FetchAlgorithms> algorithms_sharing_response(Infrastructure::FetchAlgorithms const& algorithms, GC::Ref<GC::Cell> entry)
+{
+    Infrastructure::FetchAlgorithms::Input input { algorithms.body_intent() };
+    input.process_request_body_chunk_length = algorithms.process_request_body_chunk_length();
+    input.process_request_end_of_body = algorithms.process_request_end_of_body();
+    input.process_early_hints_response = algorithms.process_early_hints_response();
+    input.process_response = GC::create_function(GC::Heap::the(), GC::captures(entry, algorithms.process_response()), [](auto& entry, auto& process_response, GC::Ref<Infrastructure::ResponseView> response) {
+        web_html_shared_response_did_receive_headers(entry, response);
+        if (process_response)
+            process_response->function()(response);
+    });
+    input.process_response_end_of_body = algorithms.process_response_end_of_body();
+    input.process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(entry, algorithms.process_response_consume_body()), [](auto& entry, auto& process_response_consume_body, GC::Ref<Infrastructure::ResponseView> response, Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
+        web_html_shared_response_did_receive_body(entry, response, body_bytes.get_pointer<Core::ImmutableBytes>());
+        process_response_consume_body->function()(response, move(body_bytes));
+    });
+    input.request_body_reader = algorithms.request_body_reader();
+    return Infrastructure::FetchAlgorithms::create(move(input));
 }
 
 // https://fetch.spec.whatwg.org/#concept-fetch
@@ -332,11 +373,28 @@ static GC::Ref<Infrastructure::FetchController> fetch_with_body_streams(HTML::En
             preload_reports_timing);
         controller->set_preload_reports_timing(preload_reports_timing);
 
+        // AD-HOC: Without a preloaded resource, the response of an equal request of the document will do while it loads.
+        auto may_share_response = document_may_share_response(request, algorithms, use_parallel_queue);
+        if (!found_preloaded_resource && may_share_response) {
+            found_preloaded_resource = web_html_use_shared_response(
+                client_window->associated_document(),
+                &NonnullRefPtr { request }.leak_ref(),
+                on_preloaded_response_available);
+        }
+
         // 4. If foundPreloadedResource is true and fetchParams’s preloaded response candidate is null, then set
         //    fetchParams’s preloaded response candidate to "pending".
         if (found_preloaded_resource && fetch_params->preloaded_response_candidate().has<Empty>()) {
             fetch_params->set_preloaded_response_candidate(Infrastructure::FetchParams::PreloadedResponseCandidatePendingTag {});
             controller->set_waits_for_preloaded_response(true);
+        }
+
+        // AD-HOC: Share the response of this fetch, unless one for the same requests is shared already.
+        if (may_share_response) {
+            if (auto* entry = web_html_share_response(client_window->associated_document(), &NonnullRefPtr { request }.leak_ref())) {
+                controller->set_shared_response(*entry);
+                controller->set_algorithms(algorithms_sharing_response(algorithms, *entry));
+            }
         }
     }
 

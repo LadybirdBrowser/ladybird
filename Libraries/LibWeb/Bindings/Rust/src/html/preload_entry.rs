@@ -83,7 +83,7 @@ impl PreloadKey {
 
 /// An algorithm accepting a response or null, a GC::Function of LibWeb.
 #[derive(Trace)]
-pub(crate) struct OnResponseAvailable(CppCell);
+pub(crate) struct OnResponseAvailable(pub(super) CppCell);
 
 impl OnResponseAvailable {
     pub(crate) fn call(&self, response: Option<&CppResponse>) {
