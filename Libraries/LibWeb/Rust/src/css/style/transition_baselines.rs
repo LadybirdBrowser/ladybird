@@ -11,7 +11,7 @@ use super::computed::FinalStyleRecordID;
 use super::pipeline::Record;
 use super::tree::StyleNodeID;
 use super::{RetainedState, ViewLonghands};
-use crate::css::animated_overlay::FfiAnimatedOverlayEntry;
+use crate::css::animated_overlay::AnimatedOverlayEntry;
 use crate::css::style_value::StyleValueData;
 use smallvec::SmallVec;
 use std::sync::Arc;
@@ -124,7 +124,7 @@ impl TransitionBaselines {
 #[derive(Clone, Copy)]
 pub(crate) enum InheritedAnimatedValue<'a> {
     /// An ancestor's animation, other than a transition, sets the value.
-    Animation(&'a FfiAnimatedOverlayEntry),
+    Animation(&'a AnimatedOverlayEntry),
     /// Ancestors transition the value; this is the base value beneath their transitions.
     BeneathTransitions(&'a StyleValueData),
 }

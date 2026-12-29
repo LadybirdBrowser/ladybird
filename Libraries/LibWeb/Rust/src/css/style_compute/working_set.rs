@@ -294,7 +294,7 @@ pub extern "C" fn rust_animation_working_set_animated_value(
     working_set
         .overlay()
         .and_then(|overlay| overlay.get(property))
-        .map_or(std::ptr::null(), |entry| entry.value_pointer())
+        .map_or(std::ptr::null(), |entry| entry.value.pointer())
 }
 
 /// The value the working set's effects composed for the custom property `name_raw` names, or null, borrowed while the

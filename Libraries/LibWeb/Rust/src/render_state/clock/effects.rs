@@ -511,7 +511,7 @@ impl Lane {
             let mut inherited = AnimatedOverlay::default();
             for &property in properties {
                 if let Some(entry) = overlay.get(property) {
-                    inherited.set_owned(property, entry.clone_value(), true, false);
+                    inherited.set_owned(property, entry.value.clone(), true, false);
                 }
             }
             match state
@@ -617,7 +617,7 @@ impl Lane {
                 let mut inherited = AnimatedOverlay::default();
                 for &property in &inherited_properties {
                     if let Some(entry) = overlay.get(property) {
-                        inherited.set_owned(property, entry.clone_value(), true, false);
+                        inherited.set_owned(property, entry.value.clone(), true, false);
                     }
                 }
                 let host_record = state.engine_ref().host_record(host_record).ok_or(NeedsHost)?.clone();

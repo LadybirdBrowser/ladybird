@@ -1715,7 +1715,7 @@ impl<'a> ParentSnapshot<'a> {
             .and_then(|overlay| overlay.get(property_id))
             && overlay_wins(entry, self.is_important(property_id))
         {
-            return Some(entry.value_handle());
+            return Some(&entry.value);
         }
         if property_id != crate::css::property_metadata::property_id::COLOR {
             let value = self.longhands.effective_value(None, property_id);

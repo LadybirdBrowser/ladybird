@@ -689,7 +689,7 @@ impl StyleEngine {
             }
             result_of_transition |= entry.result_of_transition;
             animates_font |= !entry.inherited;
-            values.push((entry.property, entry.clone_value()));
+            values.push((entry.property, entry.value.clone()));
         }
         // NB: The style of an element computes against the animated font it inherits already.
         if !animates_font {
