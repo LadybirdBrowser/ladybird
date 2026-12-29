@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: "Ahem"; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    .container { width: 60px; font: 10px/1 "Ahem"; white-space: pre-wrap; }
+</style>
+<div id="root"></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("10px Ahem");
+        // Prints where each letter (X) and space (_) is on its line.
+        const contents = ["XX   XXXX", "X X XXXXX", "XXXXXX XX", "XX<i>   </i>XXXX", "XX<b> </b><i> </i>XXXX", "XX\tXXXX", "XXXXX   ", "XX   \nX"];
+        const styles = ["", "text-align: center", "text-align: right", "text-align: justify", "direction: rtl", "text-align: right; overflow: hidden; text-overflow: ellipsis"];
+        for (const content of contents) {
+            for (const style of styles) {
+                const container = document.createElement("div");
+                container.className = "container";
+                container.style = style;
+                container.innerHTML = content;
+                root.append(container);
+                const origin = container.getBoundingClientRect();
+                const lines = [];
+                const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+                while (walker.nextNode()) {
+                    const text = walker.currentNode;
+                    for (let i = 0; i < text.length; ++i) {
+                        if (text.data[i] === "\n")
+                            continue;
+                        const range = new Range();
+                        range.setStart(text, i);
+                        range.setEnd(text, i + 1);
+                        const rect = range.getBoundingClientRect();
+                        const line = (rect.y - origin.y) / 10;
+                        (lines[line] ??= []).push(`${text.data[i] === "X" ? "X" : "_"}${rect.x - origin.x}`);
+                    }
+                }
+                println(`${JSON.stringify(content)} ${style}: ${lines.map(line => line.join(" ")).join(" / ")}`);
+                container.remove();
+            }
+        }
+
+        const justified = document.createElement("div");
+        justified.className = "container";
+        justified.style.textAlign = "justify";
+        justified.innerHTML = "X X<span style='font-size: 0'> </span>XXXXX";
+        root.append(justified);
+        const secondWord = new Range();
+        secondWord.setStart(justified.firstChild, 2);
+        secondWord.setEnd(justified.firstChild, 3);
+        println(`justified before a space of no size: ${secondWord.getBoundingClientRect().x - justified.getBoundingClientRect().x}`);
+        justified.remove();
+
+        const container = document.createElement("div");
+        container.className = "container";
+        container.innerHTML = "XXXXXX<span style='padding-right: 5px'> </span>XX";
+        root.append(container);
+        const rect = container.querySelector("span").getBoundingClientRect();
+        println(`box of a span that holds the space: ${rect.x - container.getBoundingClientRect().x} ${rect.width}x${rect.height}`);
+        container.remove();
+        done();
+    });
+</script>
