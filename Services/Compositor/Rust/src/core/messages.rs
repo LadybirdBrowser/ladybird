@@ -13,7 +13,7 @@ use crate::async_scroll_update_outbox::FIRST_OPERATION_ID_THE_MAIN_THREAD_REQUES
 use crate::canvas_2d_contexts::ContextCreation;
 use crate::canvas_capture::CapturedContent;
 use crate::client_work_queues::Completed;
-use crate::context_state::ContextState;
+use crate::context_state::{ContextState, ParentLinkMaker};
 use crate::host::{PresentationId, WebContentClientId};
 use crate::prepared_web_content::{
     DisplayListReceptionFailure, ListConsistency, PreparedDisplayListUpdate, PreparedRasterization, PreparedSnapshot,
@@ -36,10 +36,11 @@ use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     BindPresentationResponse, CommitSynchronizedResize, CommitSynchronizedResizeResponse, ConnectRenderClock,
     ConnectVideoPresentation, ConnectWebContent, Crash, CreateContext, CreateContextResponse,
     CreatePresentationConnection, CreatePresentationConnectionResponse, CreateRemoteLayer, CreateRemoteLayerResponse,
-    DestroyRemoteLayer, DidRefreshDisplay, SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit,
-    SetContextVisibility, SetDisplayMetadata, SetFontService, SetRemoteLayerFit, SetRemoteLayerOfContext,
-    SetUiOverlays, SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer, TakeScreenshot,
-    TakeScreenshotResponse, WaitForEarlierMessages, WaitForEarlierMessagesResponse,
+    DestroyRemoteLayer, DidRefreshDisplay, NestContext, ParentContextForTesting, ParentContextForTestingResponse,
+    SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit, SetContextVisibility, SetDisplayMetadata,
+    SetFontService, SetRemoteLayerFit, SetRemoteLayerOfContext, SetUiOverlays, SetWindowServerMayShowHighDynamicRange,
+    ShowContextInRemoteLayer, TakeScreenshot, TakeScreenshotResponse, WaitForEarlierMessages,
+    WaitForEarlierMessagesResponse,
 };
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
@@ -1399,17 +1400,29 @@ impl compositor_web_content_server::Handler for MessagesFromWebContent<'_> {
         if !self.context_is_owned_by_sender(message.context_id)? {
             return Ok(());
         }
-        if let Some(parent_context_id) = message.parent_context_id
-            && !self
+        if let Some(parent_context_id) = message.parent_context_id {
+            if let ContextOwnerCheckResult::ConflictingOwner =
+                self.core.check_context_owner(parent_context_id, self.client_id)
+            {
+                return Err(Misbehavior(
+                    "WebContent nested a compositor context in one owned by another connection",
+                ));
+            }
+            if !self
                 .core
                 .context_can_be_nested_in(message.context_id, parent_context_id)
-        {
-            return Err(Misbehavior(
-                "WebContent nested a compositor context that cannot be nested",
-            ));
+            {
+                return Err(Misbehavior(
+                    "WebContent nested a compositor context that cannot be nested",
+                ));
+            }
         }
-        self.core
-            .set_parent_context(message.context_id, message.parent_context_id, self.now);
+        self.core.set_parent_context(
+            message.context_id,
+            message.parent_context_id,
+            ParentLinkMaker::ContextOwner,
+            self.now,
+        );
         Ok(())
     }
 
@@ -1682,6 +1695,39 @@ impl compositor_control_server::Handler for MessagesFromControl<'_> {
             .raster()
             .did_refresh_display(message.display_id, message.refresh_time, message.refresh_interval);
         Ok(())
+    }
+
+    // The browser's messages can come after the process owning either context has destroyed it, or presents one
+    // itself. Nothing is nested then.
+    fn nest_context(&mut self, message: NestContext) -> Result<(), Misbehavior> {
+        if self.core.context_if_present(message.context_id).is_none() {
+            return Ok(());
+        }
+        if let Some(parent_context_id) = message.parent_context_id
+            && !self
+                .core
+                .context_can_be_nested_in(message.context_id, parent_context_id)
+        {
+            return Ok(());
+        }
+        self.core.set_parent_context(
+            message.context_id,
+            message.parent_context_id,
+            ParentLinkMaker::Browser,
+            self.now,
+        );
+        Ok(())
+    }
+
+    fn parent_context_for_testing(
+        &mut self,
+        message: ParentContextForTesting,
+    ) -> Result<ParentContextForTestingResponse, Misbehavior> {
+        let context = self.core.context_if_present(message.context_id);
+        Ok(ParentContextForTestingResponse {
+            context_exists: context.is_some(),
+            parent_context_id: context.and_then(|context| context.borrow().parent_context_id()),
+        })
     }
 
     fn set_context_visibility(&mut self, message: SetContextVisibility) -> Result<(), Misbehavior> {

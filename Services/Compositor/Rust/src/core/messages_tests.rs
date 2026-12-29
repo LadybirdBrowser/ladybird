@@ -4,19 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Sends a core the testing messages directly.
+//! Sends a core the nesting and testing messages directly, also in the orders that two connections can bring about.
 
 use super::CompositorCore;
-use super::messages::MessagesFromWebContent;
+use super::messages::{MessagesFromControl, MessagesFromWebContent};
 use super::video_sinks::VideoSinks;
 use crate::host::{FfiCompositorCoreHost, FfiOverlayLabel, Host, WebContentClientId};
 use crate::raster_host::{FfiRasterHost, NativeHandle, RasterHost};
 use crate::resources::Resources;
 use ak::time::MonotonicTime;
 use libcompositing_rust::display_list::commands::CompositorContextId;
+use libcompositing_rust::ipc_types::compositor_control_server::{self, messages::NestContext};
 use libcompositing_rust::ipc_types::compositor_web_content_server::{
     self,
-    messages::{DragImageForTesting, SetDelayBeforeDecodingStillImagesSmallerForTesting},
+    messages::{DragImageForTesting, SetDelayBeforeDecodingStillImagesSmallerForTesting, SetParentContext},
 };
 use libcore_rust::test_support::ManuallyPumpedEventLoop;
 use libgfx_rust::font::FontFacts;
@@ -42,7 +43,13 @@ unsafe extern "C" fn shape_overlay_label(
 }
 
 const PAGE_PROCESS: WebContentClientId = WebContentClientId(1);
+const FRAME_PROCESS: WebContentClientId = WebContentClientId(2);
+
 const PAGE: CompositorContextId = CompositorContextId(1);
+const FRAME: CompositorContextId = CompositorContextId(2);
+const FRAME_OF_PAGE_PROCESS: CompositorContextId = CompositorContextId(3);
+const PAGE_OF_FRAME_PROCESS: CompositorContextId = CompositorContextId(4);
+const GONE: CompositorContextId = CompositorContextId(99);
 
 struct TestCore {
     core: *mut CompositorCore,
@@ -95,6 +102,11 @@ impl TestCore {
         unsafe { &mut *self.core }
     }
 
+    fn create_context(&mut self, context_id: CompositorContextId, owner: WebContentClientId) {
+        self.core()
+            .create_context(context_id, None, owner, MonotonicTime::default());
+    }
+
     fn create_page_context(&mut self, context_id: CompositorContextId, owner: WebContentClientId) {
         self.core()
             .create_context(context_id, Some(context_id.0), owner, MonotonicTime::default());
@@ -107,6 +119,21 @@ impl TestCore {
             now: MonotonicTime::default(),
         }
     }
+
+    fn from_browser(&mut self) -> MessagesFromControl<'_> {
+        MessagesFromControl {
+            core: self.core(),
+            now: MonotonicTime::default(),
+        }
+    }
+
+    fn parent_of(&mut self, context_id: CompositorContextId) -> Option<CompositorContextId> {
+        self.core()
+            .context_if_present(context_id)
+            .expect("context exists")
+            .borrow()
+            .parent_context_id()
+    }
 }
 
 impl Drop for TestCore {
@@ -114,6 +141,114 @@ impl Drop for TestCore {
         // SAFETY: The core was made by CompositorCore::create(), and nothing borrows it any more.
         drop(unsafe { Box::from_raw(self.core) });
     }
+}
+
+fn set_parent(context_id: CompositorContextId, parent_context_id: Option<CompositorContextId>) -> SetParentContext {
+    SetParentContext {
+        context_id,
+        parent_context_id,
+    }
+}
+
+fn nest(context_id: CompositorContextId, parent_context_id: Option<CompositorContextId>) -> NestContext {
+    NestContext {
+        context_id,
+        parent_context_id,
+    }
+}
+
+#[test]
+fn a_process_cannot_nest_its_context_in_one_of_another_process() {
+    use compositor_web_content_server::Handler;
+    let mut test = TestCore::new(false);
+    test.create_page_context(PAGE, PAGE_PROCESS);
+    test.create_context(FRAME, FRAME_PROCESS);
+
+    assert!(
+        test.from_process(FRAME_PROCESS)
+            .set_parent_context(set_parent(FRAME, Some(PAGE)))
+            .is_err()
+    );
+    assert_eq!(test.parent_of(FRAME), None);
+}
+
+#[test]
+fn a_process_nests_its_contexts_in_its_own() {
+    use compositor_web_content_server::Handler;
+    let mut test = TestCore::new(false);
+    test.create_page_context(PAGE, PAGE_PROCESS);
+    test.create_context(FRAME_OF_PAGE_PROCESS, PAGE_PROCESS);
+
+    assert!(
+        test.from_process(PAGE_PROCESS)
+            .set_parent_context(set_parent(FRAME_OF_PAGE_PROCESS, Some(PAGE)))
+            .is_ok()
+    );
+    assert_eq!(test.parent_of(FRAME_OF_PAGE_PROCESS), Some(PAGE));
+}
+
+#[test]
+fn the_browser_nests_a_context_in_one_of_another_process() {
+    use compositor_control_server::Handler as _;
+    use compositor_web_content_server::Handler as _;
+    let mut test = TestCore::new(false);
+    test.create_page_context(PAGE, PAGE_PROCESS);
+    test.create_context(FRAME, FRAME_PROCESS);
+
+    assert!(test.from_browser().nest_context(nest(FRAME, Some(PAGE))).is_ok());
+    assert_eq!(test.parent_of(FRAME), Some(PAGE));
+
+    assert!(
+        test.from_process(FRAME_PROCESS)
+            .set_parent_context(set_parent(FRAME, None))
+            .is_ok()
+    );
+    assert_eq!(test.parent_of(FRAME), Some(PAGE));
+    assert!(test.from_browser().nest_context(nest(FRAME, None)).is_ok());
+    assert_eq!(test.parent_of(FRAME), None);
+}
+
+#[test]
+fn a_late_message_from_the_browser_leaves_a_parent_the_process_gave() {
+    use compositor_control_server::Handler as _;
+    use compositor_web_content_server::Handler as _;
+    let mut test = TestCore::new(false);
+    test.create_page_context(PAGE, PAGE_PROCESS);
+    test.create_context(FRAME_OF_PAGE_PROCESS, PAGE_PROCESS);
+    assert!(
+        test.from_process(PAGE_PROCESS)
+            .set_parent_context(set_parent(FRAME_OF_PAGE_PROCESS, Some(PAGE)))
+            .is_ok()
+    );
+
+    assert!(
+        test.from_browser()
+            .nest_context(nest(FRAME_OF_PAGE_PROCESS, None))
+            .is_ok()
+    );
+    assert_eq!(test.parent_of(FRAME_OF_PAGE_PROCESS), Some(PAGE));
+}
+
+#[test]
+fn the_browser_nests_no_context_that_is_gone_or_presents_to_its_process() {
+    use compositor_control_server::Handler;
+    let mut test = TestCore::new(false);
+    test.create_page_context(PAGE, PAGE_PROCESS);
+    test.create_page_context(PAGE_OF_FRAME_PROCESS, FRAME_PROCESS);
+    test.create_context(FRAME, FRAME_PROCESS);
+
+    assert!(test.from_browser().nest_context(nest(GONE, Some(PAGE))).is_ok());
+    assert!(
+        test.from_browser()
+            .nest_context(nest(PAGE_OF_FRAME_PROCESS, Some(PAGE)))
+            .is_ok()
+    );
+    assert_eq!(test.parent_of(PAGE_OF_FRAME_PROCESS), None);
+    assert!(test.from_browser().nest_context(nest(FRAME, Some(FRAME))).is_ok());
+    assert_eq!(test.parent_of(FRAME), None);
+    assert!(test.from_browser().nest_context(nest(FRAME, Some(PAGE))).is_ok());
+    assert!(test.from_browser().nest_context(nest(FRAME, Some(GONE))).is_ok());
+    assert_eq!(test.parent_of(FRAME), None);
 }
 
 #[test]

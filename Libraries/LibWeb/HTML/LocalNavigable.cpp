@@ -2039,7 +2039,6 @@ GC::Ref<LocalNavigable> LocalNavigable::create_stand_in(Badge<Page>, RemoteNavig
         navigable->set_container(container);
     } else {
         navigable->m_root_container_state = remote_navigable.replicated_state().container;
-        navigable->set_parent_compositor_context(as<RemoteNavigable>(*parent_navigable).compositor_context_id());
         navigable->m_force_dark_enabled = page.force_dark_for_local_roots();
     }
 
@@ -2077,12 +2076,6 @@ void LocalNavigable::initialize_stand_in(RemoteNavigable& remote_navigable, Sess
     browsing_context->window_proxy()->set_remote_window_over_provisional_window(remote_navigable.active_window());
     m_provisional_for = remote_navigable;
     remote_navigable.set_provisional_navigable(*this);
-}
-
-void LocalNavigable::set_parent_compositor_context(Optional<Web::CompositorContextId> parent_context_id)
-{
-    if (has_compositor_context())
-        compositor_context().set_parent_context(parent_context_id);
 }
 
 CSSPixelRect LocalNavigable::to_page_rect(CSSPixelRect const& a_rect)
@@ -2709,21 +2702,13 @@ void LocalNavigable::stop_loading()
     document->abort_a_document_and_its_descendants();
 }
 
-void LocalNavigable::clear_parent_compositor_context()
-{
-    if (has_compositor_context())
-        compositor_context().set_parent_context({});
-}
-
 void LocalNavigable::destroy_compositor_context()
 {
-    clear_parent_compositor_context();
     m_compositor_context.clear();
 }
 
 OwnPtr<Compositor::CompositorContextHandle> LocalNavigable::take_compositor_context()
 {
-    clear_parent_compositor_context();
     return move(m_compositor_context);
 }
 
@@ -2734,12 +2719,8 @@ void LocalNavigable::repaint_after_compositor_process_reconnect()
 
     if (has_compositor_context()) {
         if (auto parent = this->parent()) {
-            if (auto* local_parent = as_if<LocalNavigable>(*parent)) {
-                if (local_parent->has_compositor_context())
-                    compositor_context().set_parent_context(local_parent->compositor_context().id());
-            } else {
-                compositor_context().set_parent_context(as<RemoteNavigable>(*parent).compositor_context_id());
-            }
+            if (auto* local_parent = as_if<LocalNavigable>(*parent); local_parent && local_parent->has_compositor_context())
+                compositor_context().set_parent_context(local_parent->compositor_context().id());
         }
         compositor_context().viewport_size_updated(
             viewport_size_in_device_pixels(),

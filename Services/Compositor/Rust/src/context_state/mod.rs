@@ -393,6 +393,13 @@ impl InputTraceRecorder {
     }
 }
 
+// Who nested a context in its parent: the process owning both, or the browser, for a parent in another process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParentLinkMaker {
+    ContextOwner,
+    Browser,
+}
+
 /// The latest drag of the pointer with the primary button held, as the mouse events from the UI tell of it.
 #[derive(Default)]
 struct PointerDrag {
@@ -410,6 +417,7 @@ pub struct ContextState {
     bound_presentation: Option<PresentationId>,
 
     parent_context_id: Option<CompositorContextId>,
+    parent_link_maker: ParentLinkMaker,
 
     scene: ContextScene,
     presents_to_client: bool,
@@ -543,6 +551,7 @@ impl ContextState {
             page_id,
             bound_presentation: Default::default(),
             parent_context_id: Default::default(),
+            parent_link_maker: ParentLinkMaker::ContextOwner,
             scene: Default::default(),
             presents_to_client: page_id.is_some(),
             viewport_size: Default::default(),
@@ -968,8 +977,13 @@ impl ContextState {
         self.presents_to_client = false;
     }
 
-    pub fn set_parent_context(&mut self, parent_context_id: Option<CompositorContextId>) {
+    pub fn parent_link_maker(&self) -> ParentLinkMaker {
+        self.parent_link_maker
+    }
+
+    pub fn set_parent_context(&mut self, parent_context_id: Option<CompositorContextId>, maker: ParentLinkMaker) {
         self.parent_context_id = parent_context_id;
+        self.parent_link_maker = maker;
     }
 
     /// Returns false, leaving everything as it was, for scrolling state with numbers no scroll can be calculated with.

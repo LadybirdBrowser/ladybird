@@ -5,6 +5,8 @@
  */
 
 #include "HeadlessTest.h"
+#include "PageServer.h"
+#include <AK/AllOf.h>
 #include <AK/LexicalPath.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
@@ -20,6 +22,7 @@
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/Utilities.h>
+#include <LibWebView/WebContentPage.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/resource.h>
@@ -185,6 +188,278 @@ TEST_CASE(an_iframe_with_a_pending_history_entry_paints_after_compositor_reconne
     });
     loop.spin_until([&] { return drained; });
     EXPECT_EQ(sample_iframe(), Gfx::Color(0, 255, 0));
+}
+
+struct NestingLog {
+    NestingLog(WebView::CompositorContextNesting& nesting)
+        : m_nesting(nesting)
+    {
+        m_nesting.on_nest_for_testing = [this](auto context_id, auto parent_context_id) {
+            entries.append({ context_id, parent_context_id });
+        };
+    }
+    ~NestingLog() { m_nesting.on_nest_for_testing = nullptr; }
+
+    Vector<Optional<Web::CompositorContextId>> parents_given_to(Web::CompositorContextId context_id) const
+    {
+        Vector<Optional<Web::CompositorContextId>> parents;
+        for (auto const& entry : entries) {
+            if (entry.context_id == context_id)
+                parents.append(entry.parent_context_id);
+        }
+        return parents;
+    }
+
+    struct Entry {
+        Web::CompositorContextId context_id;
+        Optional<Web::CompositorContextId> parent_context_id;
+    };
+    Vector<Entry> entries;
+
+private:
+    WebView::CompositorContextNesting& m_nesting;
+};
+
+static constexpr auto s_wait = AK::Duration::from_seconds(30);
+
+static String page_with_frame_of(Test::PageServer const& server, StringView host)
+{
+    return MUST(String::formatted("<!DOCTYPE html><iframe src='{}'></iframe>", server.url(host, "/frame"sv)));
+}
+
+TEST_CASE(a_removed_frame_of_another_process_is_no_longer_nested)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorRelaunchFailure"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/"sv)
+            return Test::PageResponse { .body = "<!DOCTYPE html><body>"sv };
+        return Test::PageResponse { .body = "<!DOCTYPE html><body style='background: lime'>"sv };
+    } };
+    auto frame_url = server.url("127.0.0.1"sv, "/frame"sv);
+
+    auto view = WebView::HeadlessWebView::create(theme, { 200, 200 });
+    bool loaded = false;
+    view->on_load_finish = [&](auto const& url) { loaded = url.path_segment_count() == 1 && url.serialize_path() == "/"sv; };
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return loaded && app->has_compositor_process(); }, s_wait));
+
+    auto& traversable = view->traversable();
+    auto& nesting = app->compositor_context_nesting();
+    auto add_frame = [&] {
+        view->run_javascript(MUST(String::formatted("document.body.append(Object.assign(document.createElement('iframe'), {{ src: '{}' }}))", frame_url)));
+        VERIFY(Test::spin_until([&] { return nesting.nesting_count() == 1; }, s_wait));
+    };
+    auto remove_frame = [&] {
+        view->run_javascript("document.querySelector('iframe').remove()"_string);
+        VERIFY(Test::spin_until([&] { return traversable.children().is_empty(); }, s_wait));
+    };
+
+    add_frame();
+    auto context_id = traversable.children()[0]->hosted_state()->compositor_context_id.value();
+    auto parent_context_id = traversable.hosted_state()->compositor_context_id.value();
+    EXPECT(TRY_OR_FAIL(app->parent_of_compositor_context_for_testing(context_id)) == parent_context_id);
+
+    NestingLog log { nesting };
+    remove_frame();
+    EXPECT_EQ(nesting.nesting_count(), 0u);
+    EXPECT(log.parents_given_to(context_id) == Vector<Optional<Web::CompositorContextId>> { OptionalNone {} });
+
+    auto generation = app->compositor_generation();
+    kill_compositor();
+    VERIFY(Test::spin_until([&] { return app->has_compositor_process() && app->compositor_generation() > generation; }, s_wait));
+    EXPECT_EQ(log.parents_given_to(context_id).size(), 1u);
+
+    for (size_t i = 0; i < 100; ++i) {
+        add_frame();
+        remove_frame();
+    }
+    EXPECT_EQ(nesting.nesting_count(), 0u);
+}
+
+TEST_CASE(frames_of_a_replaced_document_are_never_nested_in_the_new_one)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorRelaunchFailure"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    String page;
+    String next_page;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/"sv)
+            return Test::PageResponse { .body = page };
+        if (path == "/next"sv)
+            return Test::PageResponse { .body = next_page };
+        return Test::PageResponse { .body = "<!DOCTYPE html><body style='background: lime'>"sv };
+    } };
+    page = page_with_frame_of(server, "127.0.0.1"sv);
+    next_page = page_with_frame_of(server, "127.0.0.1"sv);
+
+    auto view = WebView::HeadlessWebView::create(theme, { 200, 200 });
+    auto& nesting = app->compositor_context_nesting();
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return nesting.nesting_count() == 1; }, s_wait));
+
+    auto& traversable = view->traversable();
+    auto old_context_id = traversable.children()[0]->hosted_state()->compositor_context_id.value();
+    auto old_parent_context_id = traversable.hosted_state()->compositor_context_id.value();
+
+    NestingLog log { nesting };
+
+    view->load_from_browser_ui(server.url("other.localhost"sv, "/next"sv));
+    auto new_frame_is_nested = [&] {
+        auto parent_context_id = traversable.hosted_state()->compositor_context_id;
+        if (parent_context_id == old_parent_context_id || traversable.children().size() != 1 || nesting.nesting_count() != 1)
+            return false;
+        auto context_id = traversable.children()[0]->hosted_state()->compositor_context_id;
+        return context_id.has_value() && context_id != old_context_id;
+    };
+    VERIFY(Test::spin_until([&] { return new_frame_is_nested(); }, s_wait));
+
+    EXPECT(log.parents_given_to(old_context_id) == Vector<Optional<Web::CompositorContextId>> { OptionalNone {} });
+
+    auto new_context_id = traversable.children()[0]->hosted_state()->compositor_context_id.value();
+    auto new_parent_context_id = traversable.hosted_state()->compositor_context_id.value();
+    EXPECT(all_of(log.parents_given_to(new_context_id), [&](auto const& parent) { return parent == new_parent_context_id; }));
+    EXPECT(TRY_OR_FAIL(app->parent_of_compositor_context_for_testing(new_context_id)) == new_parent_context_id);
+}
+
+TEST_CASE(a_tab_that_goes_away_leaves_no_frame_nested)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorRelaunchFailure"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    String page;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/"sv)
+            return Test::PageResponse { .body = page };
+        return Test::PageResponse { .body = "<!DOCTYPE html><body style='background: lime'>"sv };
+    } };
+    page = page_with_frame_of(server, "127.0.0.1"sv);
+
+    auto& nesting = app->compositor_context_nesting();
+    enum class Ending {
+        CloseRequest,
+        WindowClose,
+        PageProcessCrash,
+    };
+    for (auto ending : { Ending::CloseRequest, Ending::WindowClose, Ending::PageProcessCrash }) {
+        OwnPtr<WebView::HeadlessWebView> view = WebView::HeadlessWebView::create(theme, { 200, 200 });
+        bool closed = false;
+        view->on_close = [&] { closed = true; };
+        view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+        VERIFY(Test::spin_until([&] { return nesting.nesting_count() == 1; }, s_wait));
+
+        auto& traversable = view->traversable();
+        auto context_id = traversable.children()[0]->hosted_state()->compositor_context_id.value();
+        NestingLog log { nesting };
+        switch (ending) {
+        case Ending::CloseRequest:
+            view->request_close();
+            break;
+        case Ending::WindowClose:
+            view->run_javascript("window.close()"_string);
+            break;
+        case Ending::PageProcessCrash:
+            MUST(Core::System::kill(traversable.display_page()->client().pid(), SIGKILL));
+            break;
+        }
+        if (ending != Ending::PageProcessCrash) {
+            VERIFY(Test::spin_until([&] { return closed; }, s_wait));
+            view = nullptr;
+        }
+        EXPECT(Test::spin_until([&] { return nesting.nesting_count() == 0; }, s_wait));
+        EXPECT(log.parents_given_to(context_id) == Vector<Optional<Web::CompositorContextId>> { OptionalNone {} });
+    }
+}
+
+TEST_CASE(frames_paint_after_compositor_reconnect)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorRelaunchFailure"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    // The page and one of its frames are of one site, and nest a frame of the other site, which nests one of its own.
+    String page;
+    String frame_of_other_site;
+    Test::PageServer server { [&](StringView path) {
+        if (path == "/"sv)
+            return Test::PageResponse { .body = page };
+        if (path == "/other"sv)
+            return Test::PageResponse { .body = frame_of_other_site };
+        if (path == "/blue"sv)
+            return Test::PageResponse { .body = "<!DOCTYPE html><body style='background: blue'>"sv };
+        return Test::PageResponse { .body = "<!DOCTYPE html><body style='background: fuchsia'>"sv };
+    } };
+    constexpr auto frame_style = "position: absolute; top: 0; border: 0"sv;
+    page = MUST(String::formatted(
+        "<!DOCTYPE html><iframe src='/blue' style='{0}; left: 0; width: 150px; height: 150px'></iframe>"
+        "<iframe src='{1}' style='{0}; left: 160px; width: 300px; height: 200px'></iframe>",
+        frame_style, server.url("127.0.0.1"sv, "/other"sv)));
+    frame_of_other_site = MUST(String::formatted(
+        "<!DOCTYPE html><body style='background: lime'>"
+        "<iframe src='/fuchsia' style='{}; left: 110px; width: 100px; height: 100px'></iframe>",
+        frame_style));
+
+    auto view = WebView::HeadlessWebView::create(theme, { 480, 220 });
+    auto& loop = Core::EventLoop::current();
+    bool loaded = false;
+    view->on_load_finish = [&](auto const& url) { loaded = url.path_segment_count() == 1 && url.serialize_path() == "/"sv; };
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    loop.spin_until([&] { return loaded && app->has_compositor_process(); });
+
+    auto& traversable = view->traversable();
+    VERIFY(traversable.children().size() == 2);
+    auto& other_site = *traversable.children()[1];
+    VERIFY(other_site.children().size() == 1);
+    EXPECT(view->page().hosts_active_document_of(*traversable.children()[0]));
+    EXPECT(!view->page().hosts_active_document_of(other_site));
+    EXPECT(!view->page().hosts_active_document_of(*other_site.children()[0]));
+
+    struct Sample {
+        Gfx::IntPoint point;
+        Gfx::Color color;
+    };
+    Array const samples {
+        Sample { { 50, 50 }, Gfx::Color(0, 0, 255) },
+        Sample { { 300, 150 }, Gfx::Color(0, 255, 0) },
+        Sample { { 320, 50 }, Gfx::Color(255, 0, 255) },
+    };
+    // Frames of other processes paint once their own frames reach the compositor, so screenshots are taken until all of
+    // them are there, or the test gives up.
+    auto frames_painted = [&] {
+        bool painted = false;
+        Optional<Compositing::ScreenshotRequestId> pending_request;
+        auto done = Test::spin_until([&] {
+            if (painted || pending_request.has_value())
+                return painted;
+            pending_request = app->request_screenshot(view->page(), [&](auto screenshot) {
+                VERIFY(screenshot.has_value());
+                painted = all_of(samples, [&](auto const& sample) {
+                    return screenshot->bitmap()->get_pixel(sample.point.x(), sample.point.y()) == sample.color;
+                });
+                pending_request.clear();
+            });
+            view->page().async_take_document_screenshot(*pending_request, true);
+            return false;
+        });
+        if (pending_request.has_value())
+            app->cancel_screenshot(*pending_request);
+        return done;
+    };
+
+    EXPECT(frames_painted());
+    auto generation = app->compositor_generation();
+    kill_compositor();
+    loop.spin_until([&] { return app->has_compositor_process() && app->compositor_generation() > generation; });
+    EXPECT(frames_painted());
 }
 
 // The Compositor connections of macOS are Mach ports, which take no file descriptors.

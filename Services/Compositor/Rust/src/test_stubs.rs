@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Stand-ins for the LibGfx process-wide counters, which the unit tests link without the C++ runtime.
+//! Stand-ins for the C++ functions that the unit tests call, for the builds whose tests link without the C++ runtime.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -20,3 +20,6 @@ extern "C" fn ladybird_gfx_process_next_path_identity() -> u64 {
 extern "C" fn ladybird_gfx_process_next_structural_epoch() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn ladybird_release_unused_allocator_memory() {}

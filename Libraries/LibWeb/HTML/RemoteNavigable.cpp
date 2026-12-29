@@ -147,15 +147,6 @@ void RemoteNavigable::set_replicated_state(ReplicatedNavigableState state)
     m_replicated_state = move(state);
     DOM::Document::invalidate_full_activity();
 
-    // The documents of the navigable's children hosted here composite into the context its document is painted
-    // through, wherever that document is hosted.
-    if (previous_compositor_context_id != m_replicated_state.compositor_context_id) {
-        for (auto& child : m_children) {
-            if (auto* local_child = as_if<LocalNavigable>(*child))
-                local_child->set_parent_compositor_context(m_replicated_state.compositor_context_id);
-        }
-    }
-
     // A container here hears from the document through the replicated state what a document here tells it directly.
     auto container = this->container();
     if (!container)

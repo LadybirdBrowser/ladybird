@@ -2643,6 +2643,27 @@ void Application::update_compositor_context_visibility(Web::CompositorContextId 
     m_compositor_client->async_set_context_visibility(context_id, context_visibility);
 }
 
+void Application::nest_compositor_context(Web::CompositorContextId context_id, Optional<Web::CompositorContextId> parent_context_id)
+{
+    if (!can_send_compositor_process_ipc(m_compositor_client))
+        return;
+    VERIFY(m_compositor_client);
+
+    m_compositor_client->async_nest_context(context_id, parent_context_id);
+}
+
+ErrorOr<Optional<Web::CompositorContextId>> Application::parent_of_compositor_context_for_testing(Web::CompositorContextId context_id)
+{
+    if (!can_send_compositor_process_ipc(m_compositor_client))
+        return Error::from_string_literal("No Compositor process to ask");
+    auto response = m_compositor_client->try_parent_context_for_testing(context_id);
+    if (response.is_error())
+        return Error::from_string_literal("Compositor process disconnected");
+    if (!response.value().context_exists())
+        return Error::from_string_literal("No such compositor context");
+    return response.value().parent_context_id();
+}
+
 Optional<Application::RemoteLayer> Application::create_remote_layer()
 {
     if (!m_compositor_presentation_client || !can_send_compositor_process_ipc(m_compositor_client))
@@ -3835,6 +3856,7 @@ void Application::bring_up_compositor_process()
             unreachable_clients.append(client);
         }
     }
+    m_compositor_context_nesting.compositor_did_restart();
     // A Compositor that died while the pages reconnected has its own recovery queued, which reconnects them again.
     if (!can_send_compositor_process_ipc(m_compositor_client))
         return;

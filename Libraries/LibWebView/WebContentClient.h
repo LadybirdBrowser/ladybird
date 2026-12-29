@@ -296,6 +296,7 @@ public:
     Web::CompositorContextId compositor_context_id_for_page(WebContentPage const&);
     Web::CompositorContextId allocate_compositor_context(Web::PageId page_id, Web::PagePresentationRegistration);
     Optional<Web::PageId> page_id_for_compositor_context_id(Web::CompositorContextId) const;
+    bool owns_compositor_context(Web::CompositorContextId context_id) const { return m_compositor_contexts.contains(context_id); }
     bool has_requested_close() const { return m_requested_close; }
     void close_server_if_unused();
     void render_svg_icon(Core::AnonymousBuffer const&, Gfx::IntSize, Web::CSS::PreferredColorScheme, IPC::ReplyCallback<Optional<Gfx::ShareableBitmap>>);

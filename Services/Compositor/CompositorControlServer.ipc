@@ -31,6 +31,9 @@ endpoint CompositorControlServer
     commit_synchronized_resize(u64 remote_layer_id, u64 token) => async ()
 
     create_context(Web::CompositorContextId context_id, Optional<u64> page_id, i32 web_content_connection_id) => ()
+    // Without a parent, the context is no longer nested in one.
+    nest_context(Web::CompositorContextId context_id, Optional<Web::CompositorContextId> parent_context_id) =|
+    parent_context_for_testing(Web::CompositorContextId context_id) => (bool context_exists, Optional<Web::CompositorContextId> parent_context_id)
 
     viewport_size_updated(Web::CompositorContextId context_id, Gfx::IntSize viewport_size, double device_pixel_ratio, Compositing::WindowResizingInProgress window_resize_in_progress) =|
     set_ui_overlays(Web::CompositorContextId context_id, Compositing::UIOverlays overlays) =|

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/frames-of-other-processes-removed-paint-nothing-ref.html">
+<script src="wpt-import/common/reftest-wait.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+    iframe {
+        position: absolute;
+        top: 0;
+        width: 40px;
+        height: 40px;
+        border: 0;
+    }
+</style>
+<body>
+<!-- A sandboxed frame has an opaque origin, so another process hosts it. Every other frame is removed once all of them
+     have loaded, along with the frame nested in it. -->
+<script>
+    const animating = `<style>@keyframes pulse { to { background: orange } }</style>
+        <body style="margin: 0; background: red; animation: pulse 50ms infinite alternate">`;
+
+    function load(frame) {
+        return new Promise(resolve => {
+            frame.onload = resolve;
+            document.body.append(frame);
+        });
+    }
+
+    (async () => {
+        const frames = [];
+        for (let i = 0; i < 6; ++i) {
+            const frame = document.createElement("iframe");
+            frame.setAttribute("sandbox", "");
+            frame.style.left = `${i * 44}px`;
+            frame.srcdoc = i % 2 === 0
+                ? `<body style="margin: 0; background: green">`
+                : `${animating}<iframe srcdoc='${animating}' style="border: 0; width: 20px; height: 20px"></iframe>`;
+            frames.push(frame);
+        }
+        await Promise.all(frames.map(load));
+        frames.forEach((frame, i) => {
+            if (i % 2 !== 0)
+                frame.remove();
+        });
+        requestAnimationFrame(() => requestAnimationFrame(takeScreenshot));
+    })();
+</script>
+</body>
+</html>

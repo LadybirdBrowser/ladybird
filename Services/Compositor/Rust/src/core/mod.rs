@@ -29,7 +29,9 @@ mod wheel;
 
 use crate::client_work_queues::ClientWorkQueues;
 use crate::context_scene::PreparedVisualContextTree;
-use crate::context_state::{ContextState, ContextUpdateResult, FirstWheelStepRoute, PreparedDisplayListInstallation};
+use crate::context_state::{
+    ContextState, ContextUpdateResult, FirstWheelStepRoute, ParentLinkMaker, PreparedDisplayListInstallation,
+};
 use crate::display_list_chunk_stores::DisplayListChunkStores;
 use crate::host::{
     ContextTimer, DisplayTickInputs, DisplayTickResult, Host, PendingFrame, PresentRequest, PresentScheduling,
@@ -322,7 +324,9 @@ impl CompositorCore {
             }
             let parent_context_id = possible_child_context.borrow().parent_context_id();
             if parent_context_id == Some(context_id) {
-                possible_child_context.borrow_mut().set_parent_context(None);
+                possible_child_context
+                    .borrow_mut()
+                    .set_parent_context(None, ParentLinkMaker::ContextOwner);
             }
         }
         let client = self
@@ -411,11 +415,12 @@ impl CompositorCore {
         &self,
         context_id: CompositorContextId,
         parent_context_id: Option<CompositorContextId>,
+        maker: ParentLinkMaker,
         now: MonotonicTime,
     ) {
         let _entered = self.enter();
 
-        self.set_parent_context_inner(context_id, parent_context_id, now);
+        self.set_parent_context_inner(context_id, parent_context_id, maker, now);
         self.finish_entry(now);
     }
 
