@@ -90,7 +90,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             layout.property_iterator_prototype_chain_needs_enumeration_check,
         ] {
             self.masm
-                .branch_test8_memory(Condition::NonZero, &Address::new(keys, unusual as i32), slow);
+                .branch_test8_memory(Condition::NonZero, &Address::new(keys, unusual as i32), u8::MAX, slow);
         }
 
         // The prototype chain is unchanged, and still has no indexed properties, which do not change shapes.
@@ -144,6 +144,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch_test8_memory(
             Condition::Zero,
             &Address::new(keys, layout.property_iterator_shape_is_dictionary as i32),
+            u8::MAX,
             not_dictionary,
         );
         self.emit_decompress_cell(temp);

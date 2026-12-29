@@ -1440,7 +1440,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             ));
             let entered = self.masm.new_label();
             self.masm
-                .branch_test8_memory(Condition::Zero, &idle_collection_count, entered);
+                .branch_test8_memory(Condition::Zero, &idle_collection_count, u8::MAX, entered);
             self.masm.store_imm8(&idle_collection_count, 0);
             self.masm.bind(entered);
         }
@@ -2055,7 +2055,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let (proxy, output) = (self.input(node_id, 0), self.output(node_id));
                 let layout = self.runtime.layout;
                 let revoked = Address::new(proxy, layout.proxy_is_revoked as i32);
-                self.masm.branch_test8_memory(Condition::NonZero, &revoked, exit);
+                self.masm
+                    .branch_test8_memory(Condition::NonZero, &revoked, u8::MAX, exit);
                 self.emit_load_compressed_cell(output, &Address::new(proxy, layout.proxy_handler as i32));
                 self.box_object(output);
             }
@@ -2983,7 +2984,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
 
     fn branch_if_frame_initialized(&mut self, target: Label) {
         let flag = self.frame_field(self.runtime.offsets.execution_context_frame_initialized);
-        self.masm.branch_test8_memory(Condition::NonZero, &flag, target);
+        self.masm
+            .branch_test8_memory(Condition::NonZero, &flag, u8::MAX, target);
     }
 
     /// `PublishFrame`: makes the frame the running execution context, which

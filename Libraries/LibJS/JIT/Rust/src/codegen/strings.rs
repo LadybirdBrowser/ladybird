@@ -25,16 +25,11 @@ use crate::ir::value;
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Deferred strings use the storage word for their parts until they resolve.
     pub(in crate::codegen) fn branch_if_string_is_deferred(&mut self, string: Gpr, slow: Label) {
-        let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
-        self.masm.load8(
-            scratch,
-            &Address::new(string, layout.primitive_string_is_interned as i32),
-        );
-        self.masm.branch_test32(
+        self.masm.branch_test8_memory(
             Condition::NonZero,
-            scratch,
-            u32::from(layout.primitive_string_deferred_kind_mask),
+            &Address::new(string, layout.primitive_string_is_interned as i32),
+            layout.primitive_string_deferred_kind_mask,
             slow,
         );
     }
@@ -139,20 +134,26 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let is_interned = layout.primitive_string_is_interned as i32;
-        let interned_mask = u32::from(layout.primitive_string_interned_mask);
+        let interned_mask = layout.primitive_string_interned_mask;
         let contents = self.masm.new_label();
         if !lhs_is_interned {
             self.emit_unbox_cell(left, lhs);
         }
         self.emit_unbox_cell(right, rhs);
         if !lhs_is_interned {
-            self.masm.load8(scratch, &Address::new(left, is_interned));
-            self.masm
-                .branch_test32(Condition::Zero, scratch, interned_mask, contents);
+            self.masm.branch_test8_memory(
+                Condition::Zero,
+                &Address::new(left, is_interned),
+                interned_mask,
+                contents,
+            );
         }
-        self.masm.load8(scratch, &Address::new(right, is_interned));
-        self.masm
-            .branch_test32(Condition::NonZero, scratch, interned_mask, different);
+        self.masm.branch_test8_memory(
+            Condition::NonZero,
+            &Address::new(right, is_interned),
+            interned_mask,
+            different,
+        );
 
         self.masm.bind(contents);
         if lhs_is_interned {
@@ -171,7 +172,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let long = self.masm.new_label();
         let storage = layout.primitive_string_storage as i32;
         let short_flag = u32::from(layout.utf16_short_string_flag);
-        self.masm.load32(scratch, &Address::new(left, length));
         self.masm.load64(left, &Address::new(left, storage));
         self.masm.load64(right, &Address::new(right, storage));
         self.masm.branch_test32(Condition::Zero, left, short_flag, long);

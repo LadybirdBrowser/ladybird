@@ -145,12 +145,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .and32_imm(scratch, scratch, u32::from(flags | layout.object_flag_may_interfere));
         self.masm
             .branch32_imm(Condition::NotEqual, scratch, i32::from(flags), fail);
-        self.masm
-            .load8(scratch, &Address::new(array, layout.array_flags as i32));
-        self.masm.branch_test32(
+        self.masm.branch_test8_memory(
             Condition::NonZero,
-            scratch,
-            u32::from(layout.array_flag_is_proxy_target | other_flags),
+            &Address::new(array, layout.array_flags as i32),
+            layout.array_flag_is_proxy_target | other_flags,
             fail,
         );
         self.branch_unless_prototype(array, self.runtime.array_prototype, fail);

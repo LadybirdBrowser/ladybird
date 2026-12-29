@@ -1015,21 +1015,30 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         });
     }
 
-    fn branch_test8_memory(&mut self, condition: Condition, address: &Address, target: Label) {
+    fn branch_test8_memory(&mut self, condition: Condition, address: &Address, mask: u8, target: Label) {
         debug_assert!(matches!(condition, Condition::Zero | Condition::NonZero));
         self.branch_group(|m| {
-            m.assembler.test8_mi(address, u8::MAX);
+            m.assembler.test8_mi(address, mask);
             m.assembler.jcc(condition_code(condition), target);
         });
     }
 
     fn branch_test16_memory(&mut self, condition: Condition, address: &Address, mask: u16, target: Label) {
         debug_assert!(matches!(condition, Condition::Zero | Condition::NonZero));
-        self.branch_group(|m| {
-            match u8::try_from(mask) {
-                Ok(byte) => m.assembler.test8_mi(address, byte),
-                Err(_) => m.assembler.test16_mi(address, mask),
+        // NB: Instructions with a 16-bit immediate are slow to decode, so avoid them where one byte has all the bits.
+        match mask.to_le_bytes() {
+            [low, 0] => return self.branch_test8_memory(condition, address, low, target),
+            [0, high] => {
+                let high_byte = Address {
+                    displacement: address.displacement + 1,
+                    ..*address
+                };
+                return self.branch_test8_memory(condition, &high_byte, high, target);
             }
+            _ => {}
+        }
+        self.branch_group(|m| {
+            m.assembler.test16_mi(address, mask);
             m.assembler.jcc(condition_code(condition), target);
         });
     }
