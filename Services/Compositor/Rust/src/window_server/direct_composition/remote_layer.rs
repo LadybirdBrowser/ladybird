@@ -443,11 +443,11 @@ impl LayerState {
             self.window_is_shown = window_is_to_show;
         }
         if let Some(swap_chain) = &mut self.frame_swap_chain {
-            swap_chain.show_drawing();
+            swap_chain.show_drawing(&self.natives.shared);
         }
         self.sublayers.for_each_native_mut(|visuals| {
             if let Some(swap_chain) = &mut visuals.swap_chain {
-                swap_chain.show_drawing();
+                swap_chain.show_drawing(&self.natives.shared);
             }
         });
     }

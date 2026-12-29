@@ -113,6 +113,13 @@ pub(super) fn d3d11_device_for_composition_textures() -> Option<ID3D11Device1> {
     D3D11_DEVICE_FOR_COMPOSITION_TEXTURES.with(|device| device.get().cloned().flatten())
 }
 
+/// None while the device works, or where it was not made.
+pub(super) fn reason_d3d11_device_was_removed() -> Option<windows::core::Error> {
+    let device = d3d11_device_for_composition_textures()?;
+    // SAFETY: The device is live.
+    unsafe { device.GetDeviceRemovedReason() }.err()
+}
+
 /// Direct3D 11 puts off destroying a released object, and giving back its memory, until the context of its device is
 /// flushed, and this device draws nothing that would flush it. So whoever releases a texture that the device made
 /// says so here, and `destroy_released_textures_of_d3d11_device` flushes.

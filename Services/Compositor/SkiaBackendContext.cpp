@@ -10,6 +10,7 @@
 #include <AK/RefPtr.h>
 #include <AK/Time.h>
 #include <Compositor/PaintingSurface.h>
+#include <LibCore/Process.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/Font/RecentFonts.h>
 #ifdef USE_DIRECTX
@@ -134,31 +135,44 @@ static void flush_surface(SkiaBackendContext& backend_context, PaintingSurface& 
 }
 
 // A lost GPU context can't be recovered in place, so the Compositor exits and the Browser relaunches it.
-[[noreturn]] static void exit_for_lost_gpu_context()
+[[noreturn]] static void exit_for_lost_gpu_context(Optional<Error> const& reason)
 {
-    warnln("Compositor: The GPU context was lost, so the Compositor exits to be relaunched");
-    _Exit(1);
+    if (reason.has_value())
+        warnln("Compositor: The GPU context was lost, so the Compositor exits to be relaunched: {}", *reason);
+    else
+        warnln("Compositor: The GPU context was lost, so the Compositor exits to be relaunched");
+    // NB: _Exit() tells every DLL that the process is detaching on Windows, which can hang in a driver that lost its GPU.
+    Core::Process::terminate_immediately(1);
+}
+
+void SkiaBackendContext::submit(GrSyncCpu sync)
+{
+    if (!sk_context()->submit(sync))
+        exit_for_lost_gpu_context(reason_gpu_was_lost());
+    exit_if_gpu_was_lost();
+}
+
+void SkiaBackendContext::exit_if_gpu_was_lost() const
+{
+    if (auto reason = reason_gpu_was_lost(); reason.has_value())
+        exit_for_lost_gpu_context(reason);
 }
 
 void SkiaBackendContext::flush_and_submit(PaintingSurface& surface)
 {
-    auto& context = *sk_context();
     flush_surface(*this, surface, {});
-    if (!context.submit(GrSyncCpu::kYes))
-        exit_for_lost_gpu_context();
+    submit(GrSyncCpu::kYes);
 
     perform_post_flush_cleanup();
 }
 
 void SkiaBackendContext::flush_and_submit_async(PaintingSurface& surface, Function<void()>&& callback)
 {
-    auto& context = *sk_context();
     GrFlushInfo flush_info {};
     flush_info.fFinishedProc = invoke_async_flush_callback;
     flush_info.fFinishedContext = new Function<void()>(move(callback));
     flush_surface(*this, surface, flush_info);
-    if (!context.submit(GrSyncCpu::kNo))
-        exit_for_lost_gpu_context();
+    submit(GrSyncCpu::kNo);
 
     perform_post_flush_cleanup();
 }
@@ -167,8 +181,7 @@ void SkiaBackendContext::flush_and_submit_without_waiting()
 {
     auto& context = *sk_context();
     context.flush();
-    if (!context.submit(GrSyncCpu::kNo))
-        exit_for_lost_gpu_context();
+    submit(GrSyncCpu::kNo);
 
     perform_post_flush_cleanup();
 }
@@ -180,8 +193,7 @@ void SkiaBackendContext::flush_and_submit_async(Function<void()>&& callback)
     flush_info.fFinishedProc = invoke_async_flush_callback;
     flush_info.fFinishedContext = new Function<void()>(move(callback));
     context.flush(flush_info);
-    if (!context.submit(GrSyncCpu::kNo))
-        exit_for_lost_gpu_context();
+    submit(GrSyncCpu::kNo);
 
     perform_post_flush_cleanup();
 }
@@ -208,8 +220,7 @@ void SkiaBackendContext::submit_if_resource_cache_is_over_budget()
 
     context.flush();
     auto const sync = remaining_bytes >= resource_cache_critical_watermark(limit) ? GrSyncCpu::kYes : GrSyncCpu::kNo;
-    if (!context.submit(sync))
-        exit_for_lost_gpu_context();
+    submit(sync);
     perform_post_flush_cleanup();
     m_lowest_cache_usage_since_pressure_flush = resource_cache_bytes();
 }
@@ -399,6 +410,15 @@ public:
     Direct3DContext& direct3d_context() override { return m_direct3d_context; }
 
 private:
+    // Once the device is removed, Direct3D 12 still accepts command lists and reports every fence as completed, so
+    // Skia never sees a submission fail.
+    Optional<Error> reason_gpu_was_lost() const override
+    {
+        if (auto reason = m_direct3d_context->device()->GetDeviceRemovedReason(); FAILED(reason))
+            return Error::from_windows_error(reason);
+        return {};
+    }
+
     sk_sp<GrDirectContext> m_context;
     NonnullRefPtr<Direct3DContext> m_direct3d_context;
 };
