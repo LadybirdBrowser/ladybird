@@ -256,6 +256,39 @@ TEST_CASE(a_request_stopped_by_its_data_callback_reports_nothing_more)
     EXPECT(!finished);
 }
 
+TEST_CASE(a_request_stopped_before_its_whole_body_is_delivered_reports_the_stop_after_request_server_finished_it)
+{
+    Core::EventLoop event_loop;
+
+    auto connected = connect_client(1);
+    auto request_server = MUST(connected.request_server.create_transport());
+    auto request = start_request(*connected.client);
+    bool finished = false;
+    size_t stop_count = 0;
+    request->set_body_delivery_paused(true);
+    request->set_unbuffered_request_callbacks(
+        [](NonnullRefPtr<HTTP::HeaderList>, Optional<u32>, Optional<String> const&, Requests::CacheState) { },
+        [](Requests::ResponseData) { },
+        [](Core::ImmutableBytes) { },
+        [&](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError>) { finished = true; });
+    request->set_stop_callback([&] { ++stop_count; });
+
+    auto body = "body"sv;
+    auto pipe = response_pipe_holding(body);
+    auto send = [&](IPC::MessageBuffer message) { MUST(message.transfer_message(*request_server)); };
+    send(MUST(Messages::RequestClient::RequestStarted::static_encode(request->id(), move(pipe.reader))));
+    send(MUST(Messages::RequestClient::HeadersBecameAvailable::static_encode(request->id(), URL::about_blank(), Vector<HTTP::Header> {}, 200, Optional<String> {}, Requests::CacheState::NotCached, ByteString {}, false)));
+    send(MUST(Messages::RequestClient::RequestFinished::static_encode(request->id(), body.length(), Requests::RequestTimingInfo {}, Optional<Requests::NetworkError> {})));
+
+    event_loop.spin_until([&] { return request->is_finished(); });
+    EXPECT(!finished);
+
+    request->stop();
+    request->stop();
+    EXPECT_EQ(stop_count, 1u);
+    EXPECT(!finished);
+}
+
 TEST_CASE(a_buffered_request_finishes_once_its_body_is_read_while_its_pipe_stays_open)
 {
     Core::EventLoop event_loop;
