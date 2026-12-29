@@ -25,8 +25,8 @@ pub enum WindowServerSurfaceKind {
     None,
     /// An IOSurface, on macOS.
     IOSurface,
-    /// A Direct3D 12 texture shared by an NT handle, on Windows, which the window server reads as it is where it can,
-    /// and which is copied into a swap chain to be shown otherwise.
+    /// A Direct3D 11 texture shared with the Direct3D 12 device that paints it, on Windows, which the window server
+    /// reads as it is where it can, and which is copied into a swap chain to be shown otherwise.
     D3DSharedTexture,
     /// Memory on the GPU that the window server cannot read, on Windows, which is copied into a swap chain to be shown.
     CopiedIntoSwapChain,
@@ -36,8 +36,8 @@ pub enum WindowServerSurfaceKind {
 #[repr(C)]
 pub struct FfiWindowServerSurface {
     pub kind: WindowServerSurfaceKind,
-    /// The IOSurface, or the NT handle of the texture, which lives for as long as the owner does, or as the painting
-    /// surface does where there is no owner.
+    /// The IOSurface, which lives for as long as the owner does, or as the painting surface does where there is no owner,
+    /// or the `ID3D11Texture2D`, which the surface takes a reference of its own to.
     pub handle: *mut c_void,
     /// What keeps the handle alive where the surface owns that, or null.
     pub owner: FfiCppObject,
@@ -72,8 +72,8 @@ impl WindowServerSurface {
         #[cfg(windows)]
         match kind {
             WindowServerSurfaceKind::D3DSharedTexture => {
-                // SAFETY: The caller passes the NT handle of the texture that the owner owns.
-                let texture = unsafe { crate::window_server::SharedTexture::new(handle, owner?) };
+                // SAFETY: The caller passes a live texture.
+                let texture = unsafe { crate::window_server::SharedTexture::new(handle, owner?) }?;
                 return Some(WindowServerSurface::SharedTexture(texture));
             }
             WindowServerSurfaceKind::CopiedIntoSwapChain => return Some(WindowServerSurface::CopiedIntoSwapChain),
@@ -362,17 +362,17 @@ pub unsafe extern "C" fn compositor_presentable_surface_create(
     }))
 }
 
-/// Whether the window server can show the surfaces it is given shared with it as they are, as textures shared between
-/// the Skia context on the adapter, an `IDXGIAdapter1`, and itself.
+/// The `ID3D11Device` to make the textures on that the window server shows as they are, which are then shared with the
+/// Skia context on the adapter, an `IDXGIAdapter1`, or null where it cannot show any. The caller only borrows the device.
 ///
 /// # Safety
 ///
 /// `adapter` must be a live `IDXGIAdapter1`.
 #[cfg(windows)]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn compositor_window_server_can_show_surfaces_shared_with_it(adapter: *mut c_void) -> bool {
+pub unsafe extern "C" fn compositor_window_server_d3d11_device(adapter: *mut c_void) -> *mut c_void {
     // SAFETY: The caller passes a live adapter.
-    unsafe { crate::window_server::can_show_surfaces_shared_with_it(adapter) }
+    unsafe { crate::window_server::d3d11_device(adapter) }
 }
 
 /// # Safety
