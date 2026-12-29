@@ -1456,6 +1456,42 @@ mod tests {
     }
 
     #[test]
+    fn insertion_keeps_the_rule_order_that_the_parser_accepts() {
+        use crate::css::rule::RuleInsertionResult;
+        const RULES: [&str; 4] = [
+            "@layer a;",
+            "@import url(a);",
+            "@namespace a url(a);",
+            "a { color: red; }",
+        ];
+        let rule_count = |source: &str| sheet(source).rules().materialized_rules().len();
+        for length in 0..=4 {
+            for number in 0..RULES.len().pow(length) {
+                let mut rules: Vec<_> = (0..length)
+                    .map(|place| RULES[number / RULES.len().pow(place) % 4])
+                    .collect();
+                if rule_count(&rules.concat()) != rules.len() {
+                    continue;
+                }
+                for index in 0..=rules.len() {
+                    for rule in RULES {
+                        let target = sheet(&rules.concat());
+                        let inserted = sheet(rule).rules().materialized_rules()[0].clone();
+                        let result = target.rules().cssom_insert_rule(index, inserted, false);
+                        rules.insert(index, rule);
+                        assert_eq!(
+                            result != RuleInsertionResult::HierarchyRequestError,
+                            rule_count(&rules.concat()) == rules.len(),
+                            "{rules:?} at {index}"
+                        );
+                        rules.remove(index);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn native_cssom_insertion_validates_before_attaching_the_rule() {
         use crate::css::rule::RuleInsertionResult;
         let target = sheet("@namespace 色 url(urn:color);");

@@ -162,6 +162,7 @@ thread_local! {
 }
 
 pub struct NativeRuleList {
+    namespaces: RefCell<Option<Option<Arc<NativeNamespaceContext>>>>,
     rules: RefCell<Option<Vec<Rc<NativeRule>>>>,
     exposed_rules: RefCell<ExposedRules>,
     identity_base: Cell<u64>,
@@ -490,18 +491,6 @@ impl NativeRule {
     }
 }
 
-fn are_import_and_namespace_rules_in_order(types: impl Iterator<Item = NativeRuleType>) -> bool {
-    // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring @charset
-    // and @layer statement rules) and must not have any other valid at-rules or style rules between it and
-    // previous @import rules, or else the @import rule is invalid."
-    // https://drafts.csswg.org/css-cascade-5/#at-import
-    !types
-        .skip_while(|kind| *kind == NativeRuleType::LayerStatement)
-        .skip_while(|kind| *kind == NativeRuleType::Import)
-        .skip_while(|kind| *kind == NativeRuleType::Namespace)
-        .any(|kind| matches!(kind, NativeRuleType::Import | NativeRuleType::Namespace))
-}
-
 #[cfg(any(test, feature = "test-support"))]
 impl NativeRuleList {
     pub fn is_materialized(&self) -> bool {
@@ -570,6 +559,7 @@ impl NativeRuleList {
         if !has_imports {
             return;
         }
+        self.namespaces.take();
         self.materialized_rules_mut().retain(|rule| {
             if rule.rule_type == NativeRuleType::Import {
                 rule.set_parent(Weak::new());
@@ -598,6 +588,9 @@ impl NativeRuleList {
         if rule.nesting_parent().is_some() {
             rule.bind_nesting();
         }
+        if rule.rule_type == NativeRuleType::Namespace {
+            self.namespaces.take();
+        }
         self.materialized_rules_mut().insert(index, rule);
     }
 
@@ -620,35 +613,37 @@ impl NativeRuleList {
             if index > rules.len() {
                 return RuleInsertionResult::IndexSizeError;
             }
-            let is_import_or_namespace = matches!(rule_type, NativeRuleType::Import | NativeRuleType::Namespace);
-            let is_out_of_order = || {
-                // NB: No @import or @namespace rule comes after the first rule of any other type but an @layer
-                //     statement.
-                let leading = rules
-                    .iter()
-                    .position(|rule| {
-                        !matches!(
-                            rule.rule_type,
-                            NativeRuleType::Import | NativeRuleType::Namespace | NativeRuleType::LayerStatement
-                        )
-                    })
-                    .unwrap_or(rules.len());
-                if index > leading {
-                    return is_import_or_namespace;
+            use NativeRuleType::{Import, LayerStatement, Namespace};
+            // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring
+            // @charset and @layer statement rules) and must not have any other valid at-rules or style rules between it
+            // and previous @import rules, or else the @import rule is invalid."
+            // https://drafts.csswg.org/css-cascade-5/#at-import
+            // NB: Every list is in that order already, so the nearest rules on each side tell if it stays so.
+            let (before, after) = rules.split_at(index);
+            let previous = before.last().map(|rule| rule.rule_type);
+            let follows_only_layer_statements = || before.iter().rev().all(|rule| rule.rule_type == LayerStatement);
+            let next_ordered = after
+                .iter()
+                .map(|rule| rule.rule_type)
+                .find(|&kind| kind != LayerStatement)
+                .filter(|kind| matches!(kind, Import | Namespace));
+            let is_before_leading_layer_statement = next_ordered.is_some() && after[0].rule_type == LayerStatement;
+            let disallowed = match rule_type {
+                LayerStatement => next_ordered.is_some() && !follows_only_layer_statements(),
+                Import => {
+                    is_before_leading_layer_statement || (previous != Some(Import) && !follows_only_layer_statements())
                 }
-                let order = rules[..index]
-                    .iter()
-                    .map(|rule| rule.rule_type)
-                    .chain(std::iter::once(rule_type))
-                    .chain(rules[index..leading].iter().map(|rule| rule.rule_type));
-                !are_import_and_namespace_rules_in_order(order)
+                Namespace => {
+                    is_before_leading_layer_statement
+                        || next_ordered == Some(Import)
+                        || (!matches!(previous, Some(Import | Namespace)) && !follows_only_layer_statements())
+                }
+                _ => next_ordered.is_some(),
             };
-            // OPTIMIZATION: At the end, only an @import or @namespace rule can be out of order.
-            let disallowed = (index < rules.len() || is_import_or_namespace) && is_out_of_order();
             // If new rule cannot be inserted into list at the zero-indexed position index due to
             // constraints specified by CSS, then throw a HierarchyRequestError exception.
             if disallowed
-                || (nested && is_import_or_namespace)
+                || (nested && matches!(rule_type, Import | Namespace))
                 || (self.is_in_style_rule() && !rule_type_is_allowed_in_style_rules(rule_type))
             {
                 return RuleInsertionResult::HierarchyRequestError;
@@ -670,6 +665,9 @@ impl NativeRuleList {
 
     pub fn remove(&self, index: usize) {
         let rule = self.materialized_rules_mut().remove(index);
+        if rule.rule_type == NativeRuleType::Namespace {
+            self.namespaces.take();
+        }
         let was_nested = rule.nesting_parent().is_some();
         rule.set_parent(Weak::new());
         // NB: A rule taken out of a style rule or `@scope` names neither with `&` any more.
@@ -697,6 +695,7 @@ impl NativeRuleList {
     }
 
     pub fn clear(&self) {
+        self.namespaces.take();
         if let Some(rules) = self.rules.replace(Some(Vec::new())) {
             for rule in rules {
                 rule.set_parent(Weak::new());
@@ -715,6 +714,7 @@ impl NativeRuleList {
             media_results: Rc::default(),
             import_media: Rc::default(),
             rules: RefCell::new(None),
+            namespaces: RefCell::default(),
             exposed_rules: RefCell::default(),
             owner: RefCell::new(Weak::new()),
             parsed_source: RefCell::new(Some(ParsedRuleList::root(parsed))),
@@ -727,6 +727,7 @@ impl NativeRuleList {
             media_results: self.media_results.clone(),
             import_media: self.import_media.clone(),
             rules: RefCell::new(None),
+            namespaces: RefCell::default(),
             exposed_rules: RefCell::default(),
             owner: RefCell::new(Weak::new()),
             parsed_source: RefCell::new(Some(parsed)),
@@ -807,6 +808,7 @@ impl NativeRuleList {
     pub fn new(rules: Vec<Rc<NativeRule>>, parsed_source: Option<Arc<ParsedStyleSheet>>) -> Rc<Self> {
         Rc::new(Self {
             rules: RefCell::new(Some(rules)),
+            namespaces: RefCell::default(),
             exposed_rules: RefCell::default(),
             identity_base: Cell::new(0),
             media_results: Rc::default(),
@@ -891,17 +893,22 @@ impl NativeNamespaceContext {
 
 impl NativeRuleList {
     pub fn namespace_context(&self) -> Option<Arc<NativeNamespaceContext>> {
+        if let Some(context) = self.namespaces.borrow().as_ref() {
+            return context.clone();
+        }
         let (mut prefixes, mut uris) = (Vec::new(), Vec::new());
         self.for_each_namespace(|namespace| {
             prefixes.push(namespace.prefix.clone());
             uris.push(namespace.uri.clone());
         });
-        (!prefixes.is_empty()).then(|| {
+        let context = (!prefixes.is_empty()).then(|| {
             Arc::new(NativeNamespaceContext {
                 prefixes: prefixes.into(),
                 uris: uris.into(),
             })
-        })
+        });
+        self.namespaces.replace(Some(context.clone()));
+        context
     }
 }
 
