@@ -1,0 +1,32 @@
+== initial style
+X <b></b>: width 20, boxes 10+10
+X <b></b> : width 20, boxes 10+10
+X  <b>  </b>: width 20, boxes 10+10
+X<b> <b> </b> </b> : width 30, boxes 10+20 20+10
+X <b></b><b></b>: width 30, boxes 10+10 20+10
+X <b></b><br>X: width 20, boxes 10+10
+X <b></b><i style='position: absolute'></i>: width 20, boxes 10+10
+== direction: rtl
+X <b></b>: width 20, boxes 0+10
+X <b></b> : width 20, boxes 0+10
+X  <b>  </b>: width 20, boxes 0+10
+X<b> <b> </b> </b> : width 30, boxes 0+20 10+10
+X <b></b><b></b>: width 30, boxes 10+10 0+10
+X <b></b><br>X: width 20, boxes 0+10
+X <b></b><i style='position: absolute'></i>: width 20, boxes 0+10
+== white-space: nowrap
+X <b></b>: width 20, boxes 10+10
+X <b></b> : width 20, boxes 10+10
+X  <b>  </b>: width 20, boxes 10+10
+X<b> <b> </b> </b> : width 30, boxes 10+20 20+10
+X <b></b><b></b>: width 30, boxes 10+10 20+10
+X <b></b><br>X: width 20, boxes 10+10
+X <b></b><i style='position: absolute'></i>: width 20, boxes 10+10
+== white-space: pre-wrap
+X <b></b>: width 30, boxes 20+10
+X <b></b> : width 40, boxes 20+10
+X  <b>  </b>: width 60, boxes 30+30
+X<b> <b> </b> </b> : width 70, boxes 10+50 30+20
+X <b></b><b></b>: width 40, boxes 20+10 30+10
+X <b></b><br>X: width 30, boxes 20+10
+X <b></b><i style='position: absolute'></i>: width 30, boxes 20+10

@@ -396,7 +396,12 @@ impl LineBoxFragmentData {
     }
 
     pub(super) fn is_bidi_inline_edge(&self) -> bool {
-        self.bidi_position.is_some() && self.length_in_code_units() == 0 && !self.is_atomic_inline
+        self.bidi_position.is_some() && self.has_no_content()
+    }
+
+    /// Whether the fragment only stands for the edges of an inline box or for the caret of an empty text node.
+    pub(super) fn has_no_content(&self) -> bool {
+        self.length_in_code_units() == 0 && !self.is_atomic_inline
     }
 
     pub(crate) fn is_justifiable_whitespace(&self) -> bool {

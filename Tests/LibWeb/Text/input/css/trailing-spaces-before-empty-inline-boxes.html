@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<style>
+    @font-face { font-family: Ahem; src: url(../wpt-import/fonts/Ahem.ttf); }
+    #container { font: 10px/1 Ahem; }
+    b { font-weight: normal; border-left: 10px solid green; }
+</style>
+<div id="container"></div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        for (const style of ["", "direction: rtl", "white-space: nowrap", "white-space: pre-wrap"]) {
+            println(`== ${style || "initial style"}`);
+            for (const html of [
+                "X <b></b>",
+                "X <b></b> ",
+                "X  <b>  </b>",
+                "X<b> <b> </b> </b> ",
+                "X <b></b><b></b>",
+                "X <b></b><br>X",
+                "X <b></b><i style='position: absolute'></i>",
+            ]) {
+                container.innerHTML = `<div style="${style}; width: max-content"><span>${html}</span></div>`;
+                const block = container.firstChild;
+                const boxes = Array.from(block.querySelectorAll("b"), box => {
+                    const rect = box.getBoundingClientRect();
+                    return `${rect.left - block.getBoundingClientRect().left}+${rect.width}`;
+                });
+                println(`${html}: width ${block.offsetWidth}, boxes ${boxes.join(" ")}`);
+            }
+        }
+        container.remove();
+    });
+</script>
