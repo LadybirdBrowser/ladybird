@@ -423,7 +423,8 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 ### Focus
 
 - One focus ring everywhere (see [Color](#5-color)), drawn outside the control.
-- Only for keyboard focus. Never shown after a mouse click.
+- Only for keyboard focus. Never shown after a mouse click, except on the address field, which
+  shows it whenever it has focus.
 
 ---
 
@@ -449,7 +450,7 @@ Every floating surface has a 1 px hairline ring (`edge`). Shadows are added by l
 |---|---|
 | Idle | Registrable domain in `text`, the rest in `muted`. |
 | Hover | Black 11% in light mode, white 11% in dark mode and white 12% in private windows. |
-| Focused | White in light mode, `#3A3A3E` in dark mode and `#3B2E55` in private windows. Select the full URL and show the focus ring for keyboard focus. |
+| Focused | White in light mode, `#3A3A3E` in dark mode and `#3B2E55` in private windows. Select the full URL and show the focus ring, also after a mouse click. |
 | Typing | Inline completion only from addresses the person typed before |
 | Not secure | "Not secure" warning pill replaces the site settings icon |
 | Lookalike domain | "Not wikipedia.org" warning pill, and the odd character highlighted in `warning-fill` |
