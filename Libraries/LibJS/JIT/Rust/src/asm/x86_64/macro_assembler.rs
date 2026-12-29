@@ -89,7 +89,10 @@ fn double_flags(condition: DoubleCondition) -> DoubleFlags {
     // so they can use CF=0, which excludes unordered.
     match condition {
         DoubleCondition::Equal => Both(Cond::Equal, Cond::NotParity),
-        DoubleCondition::NotEqual => Both(Cond::NotEqual, Cond::NotParity),
+        DoubleCondition::NotEqual => Single {
+            swap: false,
+            cond: Cond::NotEqual,
+        },
         DoubleCondition::LessThan => Single {
             swap: true,
             cond: Cond::Above,
