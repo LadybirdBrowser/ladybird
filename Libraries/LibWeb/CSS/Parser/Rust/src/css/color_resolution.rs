@@ -73,12 +73,7 @@ pub fn srgb_color_in_predefined_color_space(color: [u8; 4], predefined_color_spa
 fn from_converted(color_type: u8, components: Components) -> Rgba {
     let srgb =
         color_conversion::convert(color_type, color_conversion::SRGB, components).expect("color type converts to sRGB");
-    Rgba {
-        r: quantize(srgb[0]),
-        g: quantize(srgb[1]),
-        b: quantize(srgb[2]),
-        a: quantize(srgb[3]),
-    }
+    Rgba::from_srgb(srgb)
 }
 
 impl Rgba {
@@ -111,58 +106,17 @@ impl Rgba {
             a as f32,
         ];
         let srgb = color_conversion::legacy_color_to_srgb(color_conversion::HSL, hsl).expect("HSL converts to sRGB");
-        Self {
-            r: quantize(srgb[0]),
-            g: quantize(srgb[1]),
-            b: quantize(srgb[2]),
-            a: quantize(srgb[3]),
-        }
+        Self::from_srgb(srgb)
     }
 
-    /// Preserve the original conversion's rounding by computing in f64 and storing
-    /// the components as f32. The input ranges keep each product inside 0..=255.
     pub fn from_hsv(hue: f64, saturation: f64, value: f64) -> Self {
-        debug_assert!((0.0..360.0).contains(&hue));
-        debug_assert!((0.0..=1.0).contains(&saturation));
-        debug_assert!((0.0..=1.0).contains(&value));
-
-        let hue = f64::from(hue as f32);
-        let saturation = f64::from(saturation as f32);
-        let value = f64::from(value as f32);
-
-        let high = ((hue / 60.0) as i32) % 6;
-        let f = hue / 60.0 - f64::from(high);
-        let c1 = value * (1.0 - saturation);
-        let c2 = value * (1.0 - saturation * f);
-        let c3 = value * (1.0 - saturation * (1.0 - f));
-
-        let (r, g, b) = match high {
-            0 => (value, c3, c1),
-            1 => (c2, value, c1),
-            2 => (c1, value, c3),
-            3 => (c1, c2, value),
-            4 => (c3, c1, value),
-            5 => (value, c1, c2),
-            _ => (0.0, 0.0, 0.0),
-        };
-
-        Self {
-            r: (r as f32 * 255.0).round() as u8,
-            g: (g as f32 * 255.0).round() as u8,
-            b: (b as f32 * 255.0).round() as u8,
-            a: 255,
-        }
+        Self::from_packed(libgfx_rust::color::Color::from_hsv(hue, saturation, value).0)
     }
 
     /// Port of Gfx::srgb_to_color().
-    #[cfg(test)]
-    pub(crate) fn from_srgb(r: f32, g: f32, b: f32, alpha: f32) -> Self {
-        Self {
-            r: quantize(r),
-            g: quantize(g),
-            b: quantize(b),
-            a: quantize(alpha),
-        }
+    fn from_srgb(components: Components) -> Self {
+        let [r, g, b, a] = components.map(quantize);
+        Self { r, g, b, a }
     }
 
     /// Port of Gfx::Color::from_linear_srgb().
@@ -2149,7 +2103,7 @@ mod tests {
 
     #[test]
     fn quantizes_wide_gamut_endpoints() {
-        assert_eq!(Rgba::from_srgb(0.5, 0.5, 0.5, 1.0), rgb(128, 128, 128));
+        assert_eq!(Rgba::from_srgb([0.5, 0.5, 0.5, 1.0]), rgb(128, 128, 128));
         assert_eq!(Rgba::from_linear_srgb(0.0, 0.0, 0.0, 1.0), Rgba::BLACK);
         assert_eq!(Rgba::from_linear_srgb(1.0, 1.0, 1.0, 1.0), Rgba::WHITE);
         assert_eq!(Rgba::from_display_p3(1.0, 1.0, 1.0, 1.0), Rgba::WHITE);
