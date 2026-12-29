@@ -884,9 +884,13 @@ impl Resolver {
                 return result;
             }
         }
-        let result = easy.set_long(CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
-        if result != CURLE_OK {
-            return result;
+        // NB: On Windows, our SSL context callback has the connection trust what the system trusts, and asking libcurl
+        //     for the same would only have it parse all those certificates again for every connection.
+        if !cfg!(windows) {
+            let result = easy.set_long(CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+            if result != CURLE_OK {
+                return result;
+            }
         }
         tls::configure_tls_without_certificate_verification(easy)
     }
