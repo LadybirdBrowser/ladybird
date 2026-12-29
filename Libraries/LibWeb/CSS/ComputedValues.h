@@ -18,7 +18,6 @@
 #include <AK/Utf16FlyString.h>
 #include <LibGfx/InterpolationColorSpace.h>
 #include <LibGfx/ScalingMode.h>
-#include <LibWeb/CSS/CountersSet.h>
 #include <LibWeb/CSS/Display.h>
 #include <LibWeb/CSS/EasingFunction.h>
 #include <LibWeb/CSS/Enums.h>
@@ -296,7 +295,6 @@ public:
 
     ContentVisibility content_visibility() const { return static_cast<ContentVisibility>(m_noninherited.misc_layout->content_visibility); }
     ReadonlySpan<ComputedValuesFFI::ComputedCursor> cursor() const { return m_inherited.ui->cursor_span(); }
-    bool content_is_normal() const { return m_noninherited.content_data->content_is_normal(); }
     Display display() const { return display_from_ffi_display(m_noninherited.box->display); }
     Display display_before_box_type_transformation() const { return display_from_ffi_display(m_noninherited.box->display_before_box_type_transformation); }
     Positioning position() const { return position_from_reset_bits(m_noninherited.reset_bits); }
@@ -368,8 +366,6 @@ private:
 public:
     struct InheritedListTableValues : ComputedValuesFFI::InheritedListTableValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::InheritedListTableValues);
-
-        bool has_list_style_image() const;
     };
 
     struct InheritedUIValues : ComputedValuesFFI::InheritedUIValues {
@@ -465,8 +461,6 @@ public:
 
     struct ContentValues : ComputedValuesFFI::ContentValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::ContentValues);
-
-        bool content_is_normal() const;
     };
 
     struct TransformValues : public ComputedValuesFFI::TransformValues {

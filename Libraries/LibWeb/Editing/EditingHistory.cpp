@@ -7,6 +7,7 @@
 #include <AK/ScopeGuard.h>
 #include <LibGfx/Color.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
+#include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Node.h>

@@ -1270,9 +1270,6 @@ public:
             CSS::Invalidation::invalidate_style_after_subtree_place_changed(element, element.flat_tree_parent());
             return false;
         }
-        case RustFFI::TopLayerStep::MembershipChanged:
-            node->document().append_pending_top_layer_membership_change(as<Element>(*node));
-            return false;
         case RustFFI::TopLayerStep::IsRendered:
             return node->is_rendered();
         }

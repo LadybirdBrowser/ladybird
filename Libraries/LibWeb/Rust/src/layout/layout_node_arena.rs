@@ -8308,18 +8308,6 @@ pub(crate) struct NodeAllocation {
     pub(crate) slot: NodeSlotId,
 }
 
-/// Whether an element whose installed style is `style` has an innermost `list-item` counter of its own that counts
-/// forward, as the counters a layout tree build resolves for it from that style have: appending a last list item to
-/// such an element leaves the items before it as they are numbered.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_resets_forward_list_item_counter(
-    style: &crate::css::computed_value_views::StyleRecordGroups,
-) -> bool {
-    super::counters::style_resets_forward_list_item_counter(
-        crate::css::computed_value_views::ComputedValuesView::of_record_groups(style),
-    )
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_set_node_needs_compositor_animation_frame(
     host: &DocumentHost,

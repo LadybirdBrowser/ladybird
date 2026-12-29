@@ -1,0 +1,31 @@
+<!doctype html>
+<script src="../include.js"></script>
+<iframe id="source"></iframe>
+<iframe id="destination"></iframe>
+<script>
+    // A list that waits to be numbered again when it moves to another document must not have the document it left look
+    // up the counter styles of the one it is in.
+    // NB: The documents are siblings, so that laying out one does not bring the style of the other up to date.
+    test(() => {
+        const source = document.getElementById("source").contentDocument;
+        const destination = document.getElementById("destination").contentDocument;
+        source.body.innerHTML = "<ol><li>one</li><li>two</li></ol>";
+        destination.head.innerHTML = "<style>@counter-style a { system: cyclic; symbols: 'a'; }</style>";
+        source.body.offsetHeight;
+        destination.body.offsetHeight;
+
+        // The source document now waits to number the list again.
+        const list = source.querySelector("ol");
+        list.prepend(source.createElement("li"));
+
+        // The list has style in the destination document, whose counter styles then change.
+        destination.body.append(list);
+        list.offsetHeight;
+        destination.styleSheets[0].insertRule("@counter-style b { system: cyclic; symbols: 'b'; }");
+
+        source.body.offsetHeight;
+        println(`List is in the destination document: ${list.ownerDocument === destination}`);
+        println(`List has a box: ${list.offsetHeight > 0}`);
+        println("PASS (did not crash)");
+    });
+</script>

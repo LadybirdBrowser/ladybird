@@ -1,0 +1,3 @@
+List is in the destination document: true
+List has a box: true
+PASS (did not crash)

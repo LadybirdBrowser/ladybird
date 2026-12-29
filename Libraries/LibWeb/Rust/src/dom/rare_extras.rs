@@ -13,7 +13,8 @@
 //! nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs), the explicitly set attr-elements and
 //! the internal content attribute map of elements (see html/attr_associated.rs), the state of popovers and the popover
 //! lists of documents (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top layers
-//! of documents (see top_layer.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and the
+//! of documents (see top_layer.rs), the lists whose items documents are to number again (see
+//! list_item_renumbering.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and the
 //! constraint validation state of submittable elements (see html/constraint_validation.rs), the submission value and
 //! the state of form-associated custom elements (see html/form_associated_custom_element.rs), the attached internals of
 //! custom elements, the DOMTokenLists of the reflected IDL attributes of elements (see html/reflected_token_lists.rs)
@@ -44,6 +45,7 @@ use super::cssom_view::ElementScrollState;
 use super::element::ElementStyleExtras;
 use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
+use super::list_item_renumbering::ListItemRenumbersField;
 use super::node_class::NodeClassId;
 use super::node_core::ElementMember;
 use super::node_core::TextCore;
@@ -172,8 +174,10 @@ pub(crate) struct RarerExtras {
     pub(crate) popover_lists: PopoverListsField,
     /// The open dialogs list and the dialog pointerdown target of a document.
     pub(crate) dialog_lists: DialogListsField,
-    /// The top layer and the pending top layer removals of a document.
+    /// The top layer, the pending top layer removals and the pending membership changes of a document.
     pub(crate) top_layer: TopLayerField,
+    /// The list owners of a document whose items wait to be numbered again, or hold stale numbers.
+    pub(super) list_item_renumbers: ListItemRenumbersField,
     /// The list of pending fullscreen events of a document.
     pub(crate) pending_fullscreen_events: PendingFullscreenEventsField,
     /// The custom validity error message of a submittable element, and the validity flags, the validation message and
@@ -265,6 +269,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.popover_lists.trace(visitor);
                 rarer.dialog_lists.trace(visitor);
                 rarer.top_layer.trace(visitor);
+                rarer.list_item_renumbers.trace(visitor);
                 rarer.pending_fullscreen_events.trace(visitor);
                 rarer.form_values.trace(visitor);
                 rarer.attached_internals.trace(visitor);

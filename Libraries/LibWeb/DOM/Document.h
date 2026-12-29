@@ -474,7 +474,6 @@ public:
     [[nodiscard]] RustFFI::DocumentPendingWork pending_work();
     // Answers what the step answers, or false where it answers nothing.
     bool take_layout_step(RustFFI::DocumentLayoutStep);
-    [[nodiscard]] bool pending_tree_build_may_reconcile_stale_list_above(ReadonlySpan<u32> inherited_from) const;
     void clear_devtools_layout_inspection_data();
     void sample_animation_effects_needing_style_update();
     void update_style_computer_viewport_rect();
@@ -1005,10 +1004,6 @@ public:
     void schedule_accumulated_visual_context_update(Layout::BegunRead const& read, Element&, AccumulatedVisualContextUpdateScope);
     void schedule_accumulated_visual_context_update(Layout::Node const&, AccumulatedVisualContextUpdateScope);
 
-    void schedule_list_item_renumber(Element& list_owner);
-    void did_render_list_item_counter_value(Element&);
-    void did_leave_list_item_counters_stale(Element&);
-
     void schedule_scroll_container_resnap() { m_needs_scroll_container_resnap = true; }
     void cancel_scheduled_scroll_container_resnap() { m_needs_scroll_container_resnap = false; }
     [[nodiscard]] bool needs_scroll_container_resnap() const { return m_needs_scroll_container_resnap; }
@@ -1048,9 +1043,6 @@ public:
     // NB: libweb_rust keeps the top layer, see Rust/src/dom/top_layer.rs.
     bool has_top_layer_elements() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_TOP_LAYER_ELEMENTS; }
     // NB: The removal of a node of the document then tells its event handler, see EventHandler::did_remove_nodes_from().
-
-    // Notes that the element joined or left the top layer, for the layout tree update to plan its box again.
-    void append_pending_top_layer_membership_change(Element& element) { m_elements_with_pending_top_layer_membership_change.append(element); }
 
     size_t transition_generation() const { return m_transition_generation; }
     void begin_style_stabilization_epoch();
@@ -1256,15 +1248,12 @@ private:
     // The layout node arena reports the presence of the viewport's box, the layout tree's root, as it builds it.
     [[nodiscard]] bool has_layout_root() const { return has_layout_box(); }
     void tear_down_layout_tree();
-    void process_pending_top_layer_layout_changes(Layout::BegunRead const& read);
 
     void update_active_element();
     bool needs_style_update_after_layout(Layout::BegunRead const& read);
     Layout::RustFFI::FfiLayoutUpdateHostCallbacks layout_update_host_callbacks();
     Layout::RustFFI::FfiPaintPreparationHostCallbacks paint_preparation_host_callbacks();
 
-    void process_pending_list_item_renumbers();
-    bool reconcile_stale_list_item_counters_after_tree_build(ReadonlySpan<Layout::RustFFI::FfiNodeIdentity> rebuilt_roots);
     enum class LayoutTreeChanged : u8 {
         No,
         Yes,
@@ -1506,9 +1495,6 @@ private:
     u64 m_wheel_event_listener_state_generation { 0 };
     bool m_may_have_dom_paint_facts { false };
 
-    HashTable<GC::Ref<Element>> m_list_owners_pending_item_renumber;
-    HashTable<GC::Ref<Element>> m_list_owners_with_stale_item_counters;
-    bool m_stale_list_item_counter_rendered { false };
     // The hit-test items of the frame the document adopted last: their generation as the frame landed, and the
     // structural epoch of the visual context tree the frame was recorded against. None once something that can be hit
     // changed, or where the boxes of the frame may be gone.
@@ -1532,8 +1518,6 @@ private:
     // Class/id tokens already covered by the cached content blocker stylesheet.
     HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_classes;
     HashTable<Utf16FlyString> m_content_blocker_style_sheet_checked_ids;
-
-    Vector<GC::Ref<Element>> m_elements_with_pending_top_layer_membership_change;
 
     GC::Ptr<GC::ForeignCell> m_devtools_console;
 
