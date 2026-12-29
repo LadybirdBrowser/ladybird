@@ -228,7 +228,6 @@ impl Class {
                 | ClassId::InlineString128
                 | ClassId::Shape
                 | ClassId::DescriptorArray
-                | ClassId::DictionaryPropertyTable
                 | ClassId::BigInt
                 | ClassId::Accessor
                 | ClassId::NativeAccessor

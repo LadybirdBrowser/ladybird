@@ -329,10 +329,12 @@ fn prototype_property_value(entry: &PropertyLookupCacheEntryData) -> Option<Valu
         return None;
     }
     let holder = entry.prototype?;
+    // NB: Changing a dictionary prototype in place invalidates its chain too, even when
+    //     deleting one property moves another into its slot.
     if !entry.prototype_chain_validity?.is_valid() {
         return None;
     }
-    if holder.shape().is_dictionary() || entry.property_offset >= holder.shape().property_count() {
+    if entry.property_offset >= holder.shape().property_count() {
         return None;
     }
     Some(holder.get_direct(entry.property_offset))

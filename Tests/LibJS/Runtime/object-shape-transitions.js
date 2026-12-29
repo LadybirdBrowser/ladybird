@@ -152,3 +152,31 @@ test("growing and shrinking a shared descriptor array preserves property order",
         for (const key of remaining) expect(object[key]).toBe(names.indexOf(key));
     }
 });
+
+test("replacing fields on a branch leaves shared property names and attributes intact", () => {
+    const names = Array.from({ length: 32 }, (_, i) => (i % 3 === 0 ? Symbol("key") : "key" + i));
+    function make(count) {
+        const object = {};
+        for (let i = 0; i < count; ++i) object[names[i]] = i;
+        return object;
+    }
+
+    const full = make(names.length);
+    for (const count of [4, 16, 17, 31]) {
+        const branch = make(count);
+        expect(Object.hasOwn(branch, names[count])).toBeFalse();
+        for (let i = 0; i < count; ++i) {
+            delete branch[names[i]];
+            Object.defineProperty(branch, names[i], { configurable: true, get: () => i + 1 });
+        }
+        delete branch[names[0]];
+        gc();
+        expect(Object.hasOwn(branch, names[0])).toBeFalse();
+        expect(Object.hasOwn(branch, names[count])).toBeFalse();
+        for (let i = 1; i < count; ++i) expect(branch[names[i]]).toBe(i + 1);
+    }
+    names.forEach((name, i) => {
+        expect(full[name]).toBe(i);
+        expect(full.propertyIsEnumerable(name)).toBeTrue();
+    });
+});
