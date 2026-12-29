@@ -21,3 +21,16 @@ test("symbol argument throws an error", () => {
         Symbol.for(Symbol());
     }).toThrowWithMessage(TypeError, "Cannot convert symbol to string");
 });
+
+test("the registry compares code units across string representations and collections", () => {
+    const keys = ["", "abc", "héllo", "a\0b", "雪", "🌿", "\ud800", "repeated description ".repeat(20)];
+    const symbols = keys.map(key => Symbol.for(key));
+    for (let i = 0; i < 500; ++i) Symbol.for("another-key-" + i);
+    gc();
+    keys.forEach((key, index) => {
+        const substring = ("\u2603" + key + "!").slice(1, -1);
+        expect(Symbol.for(substring)).toBe(symbols[index]);
+        expect(Symbol.keyFor(symbols[index])).toBe(key);
+        expect(Symbol.for(key + "\0")).not.toBe(symbols[index]);
+    });
+});

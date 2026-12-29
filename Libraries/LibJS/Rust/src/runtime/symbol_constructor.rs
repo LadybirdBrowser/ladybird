@@ -94,7 +94,7 @@ impl SymbolConstructor {
     // 20.4.2.2 Symbol.for ( key ), https://tc39.es/ecma262/#sec-symbol.for
     fn for_(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let stringKey be ? ToString(key).
-        let string_key = vm.argument(0).to_utf16_string(vm)?;
+        let string_key = vm.argument(0).to_primitive_string(vm)?.fly_string(vm);
 
         // 2. For each element e of the GlobalSymbolRegistry List, do
         let global_symbol_registry = vm.global_symbol_registry();
@@ -107,10 +107,10 @@ impl SymbolConstructor {
         // 3. Assert: GlobalSymbolRegistry does not currently contain an entry for stringKey.
 
         // 4. Let newSymbol be a new unique Symbol value whose [[Description]] value is stringKey.
-        let new_symbol = Symbol::create(vm, Some(string_key.clone()), Kind::Global);
+        let new_symbol = Symbol::create(vm, Some(Utf16String::from(&string_key)), Kind::Global);
 
         // 5. Append the Record { [[Key]]: stringKey, [[Symbol]]: newSymbol } to the GlobalSymbolRegistry List.
-        global_symbol_registry.set(vm, &string_key, new_symbol);
+        global_symbol_registry.set(vm, string_key, new_symbol);
 
         // 6. Return newSymbol.
         Ok(Value::from_symbol(new_symbol))
