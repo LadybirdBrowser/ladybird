@@ -1,20 +1,22 @@
-key="0" code=Numpad0
-key="1" code=Numpad1
-key="2" code=Numpad2
-key="3" code=Numpad3
-key="4" code=Numpad4
-key="5" code=Numpad5
-key="6" code=Numpad6
-key="7" code=Numpad7
-key="8" code=Numpad8
-key="9" code=Numpad9
-key="+" code=NumpadAdd
-key="," code=NumpadComma
-key="." code=NumpadDecimal
-key="/" code=NumpadDivide
-key="*" code=NumpadMultiply
-key="-" code=NumpadSubtract
-key="=" code=NumpadEqual
-key="#" code=NumpadHash
-key="(" code=NumpadParenLeft
-key=")" code=NumpadParenRight
+key="0" code=Numpad0 keyCode=96
+key="1" code=Numpad1 keyCode=97
+key="2" code=Numpad2 keyCode=98
+key="3" code=Numpad3 keyCode=99
+key="4" code=Numpad4 keyCode=100
+key="5" code=Numpad5 keyCode=101
+key="6" code=Numpad6 keyCode=102
+key="7" code=Numpad7 keyCode=103
+key="8" code=Numpad8 keyCode=104
+key="9" code=Numpad9 keyCode=105
+key="+" code=NumpadAdd keyCode=107
+key="," code=NumpadComma keyCode=108
+key="." code=NumpadDecimal keyCode=110
+key="/" code=NumpadDivide keyCode=111
+key="*" code=NumpadMultiply keyCode=106
+key="-" code=NumpadSubtract keyCode=109
+key="=" code=NumpadEqual keyCode=187
+key="#" code=NumpadHash keyCode=51
+key="(" code=NumpadParenLeft keyCode=57
+key=")" code=NumpadParenRight keyCode=48
+key="Insert" code=Insert keyCode=45
+key="ArrowLeft" code=ArrowLeft keyCode=37

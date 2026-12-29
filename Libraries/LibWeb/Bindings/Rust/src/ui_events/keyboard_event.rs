@@ -106,8 +106,36 @@ fn optionally_fixed_key_code(key: KeyCode) -> Option<u32> {
     }
 }
 
+/// The virtual key code of a key that the numeric keypad has a code of its own for.
+fn numpad_key_code(key: KeyCode) -> Option<u32> {
+    if key_in_range(key, KeyCode::Key_0, KeyCode::Key_9) {
+        return Some(96 + u32::from(key as u8 - KeyCode::Key_0 as u8));
+    }
+    match key {
+        KeyCode::Key_Asterisk => Some(106),
+        KeyCode::Key_Plus => Some(107),
+        KeyCode::Key_Comma => Some(108),
+        KeyCode::Key_Minus => Some(109),
+        KeyCode::Key_Period => Some(110),
+        KeyCode::Key_Slash => Some(111),
+        _ => None,
+    }
+}
+
 // https://www.w3.org/TR/uievents/#determine-keydown-keyup-keyCode
-fn determine_key_code(platform_key: KeyCode, physical_key: KeyCode, unmodified_key: KeyCode, code_point: u32) -> u32 {
+fn determine_key_code(
+    platform_key: KeyCode,
+    physical_key: KeyCode,
+    unmodified_key: KeyCode,
+    code_point: u32,
+    modifiers: u32,
+) -> u32 {
+    if modifiers & MOD_KEYPAD != 0
+        && let Some(key_code) = numpad_key_code(platform_key)
+    {
+        return key_code;
+    }
+
     // If input key when pressed without modifiers would insert a numerical character (0-9), return the ASCII code of that numerical character.
     if is_ascii_digit(code_point) {
         return code_point;
@@ -995,7 +1023,7 @@ fn create_keyboard_event_from_platform_event(
         },
         modifiers,
     );
-    let mut key_code = determine_key_code(platform_key, physical_key, unmodified_key, code_point);
+    let mut key_code = determine_key_code(platform_key, physical_key, unmodified_key, code_point, modifiers);
     let char_code = determine_char_code(is_keypress, code_point);
 
     // For character-producing keypress events, browsers report the character code
