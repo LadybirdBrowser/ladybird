@@ -365,7 +365,7 @@ private:
     bool supports_vertical_tabs() const { return true; }
     bool supports_client_side_window_decorations() const
     {
-#if defined(AK_OS_MACOS)
+#if defined(AK_OS_MACOS) || defined(AK_OS_WINDOWS)
         return false;
 #else
         return true;
