@@ -373,25 +373,30 @@ impl<'a> MacroAssembler<'a> {
             self.assembler.new_label(),
             self.assembler.new_label(),
         );
-        self.assembler.movapd_rr(FP_SCRATCH, lhs);
+        // UCOMISD sets ZF for unordered operands too. A single JNE takes
+        // the common path where MINSD and MAXSD already have JS semantics.
         self.assembler.ucomisd(lhs, rhs);
-        self.assembler.jcc(Cond::Parity, unordered);
         self.assembler.jcc(Cond::NotEqual, differ);
+        self.assembler.jcc(Cond::Parity, unordered);
+        // Keep the other operand intact if the destination aliases the right input.
+        let (first, second) = if dst == rhs { (rhs, lhs) } else { (lhs, rhs) };
+        self.move_double(dst, first);
         match extreme {
-            Extreme::Min => self.assembler.orpd(FP_SCRATCH, rhs),
-            Extreme::Max => self.assembler.andpd(FP_SCRATCH, rhs),
+            Extreme::Min => self.assembler.orpd(dst, second),
+            Extreme::Max => self.assembler.andpd(dst, second),
         }
         self.assembler.jmp(done);
         self.assembler.bind(unordered);
-        self.assembler.addsd(FP_SCRATCH, rhs);
+        self.assembler
+            .vfloat_rrr(FloatOp::Add, Precision::Double, dst, first, second);
         self.assembler.jmp(done);
         self.assembler.bind(differ);
-        match extreme {
-            Extreme::Min => self.assembler.minsd(FP_SCRATCH, rhs),
-            Extreme::Max => self.assembler.maxsd(FP_SCRATCH, rhs),
-        }
+        let op = match extreme {
+            Extreme::Min => FloatOp::Min,
+            Extreme::Max => FloatOp::Max,
+        };
+        self.assembler.vfloat_rrr(op, Precision::Double, dst, first, second);
         self.assembler.bind(done);
-        self.assembler.movapd_rr(dst, FP_SCRATCH);
     }
 
     /// `dst = lhs op rhs` for an SSE operation where `dst` must be the left operand.
