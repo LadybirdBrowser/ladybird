@@ -320,17 +320,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let source = self.input(node, 2);
         match element {
             TypedArrayElement::Uint8Clamped => {
-                let (clamp_low, clamp_high, store) =
-                    (self.masm.new_label(), self.masm.new_label(), self.masm.new_label());
+                let store = self.masm.new_label();
                 self.masm.move32(scratch, source);
-                self.masm.branch32_imm(Condition::LessThan, scratch, 0, clamp_low);
-                self.masm.branch32_imm(Condition::GreaterThan, scratch, 255, clamp_high);
-                self.masm.jump(store);
-                self.masm.bind(clamp_low);
-                self.masm.move_imm32(scratch, 0);
-                self.masm.jump(store);
-                self.masm.bind(clamp_high);
-                self.masm.move_imm32(scratch, 255);
+                self.masm.branch32_imm(Condition::BelowOrEqual, scratch, 255, store);
+                // Out of range, a negative value stores zero. A positive
+                // value stores 255, the low byte of -1.
+                self.masm.shr32_imm(scratch, scratch, 31);
+                self.masm.sub32_imm(scratch, scratch, 1);
                 self.masm.bind(store);
                 self.masm.store8(&address, scratch);
             }

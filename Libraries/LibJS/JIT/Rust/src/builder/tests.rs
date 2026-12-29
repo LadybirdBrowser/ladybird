@@ -1659,10 +1659,16 @@ pub(crate) mod property_access {
             (10, TypedArrayElement::Float32),
             (11, TypedArrayElement::Float64),
         ] {
+            let store = match element {
+                TypedArrayElement::Uint8Clamped => TypedArrayElement::Uint8,
+                _ => element,
+            };
+            let store = format!("StoreElementAt TypedArray({store:?})");
             assert!(
-                unprofiled.contains(&format!("StoreElementAt TypedArray({element:?})")),
+                unprofiled.contains(&format!("BranchElementsKind TypedArray({element:?})")),
                 "{unprofiled}"
             );
+            assert!(unprofiled.contains(&store), "{unprofiled}");
             snapshot.executables[0].feedback.keyed = snapshot.add(&[crate::snapshot::KeyedFeedbackSnapshot {
                 bits: 1 | (1 << (9 + kind)),
             }]);
@@ -1672,9 +1678,10 @@ pub(crate) mod property_access {
                 assert!(text.contains(name), "{text}");
             }
             assert!(
-                text.contains(&format!("StoreElementAt TypedArray({element:?})")),
+                text.contains(&format!("CheckElements TypedArray({element:?})")),
                 "{text}"
             );
+            assert!(text.contains(&store), "{text}");
             match element {
                 TypedArrayElement::Uint8Clamped => assert!(text.contains("Float64ToUint8Clamped"), "{text}"),
                 TypedArrayElement::Float32 | TypedArrayElement::Float64 => {
