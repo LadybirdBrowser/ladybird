@@ -843,8 +843,8 @@ ErrorOr<ExtensionHistorySearch, String> Extension::history_search(StringView arg
         [](void* context, FFI::FfiBytes text, i64 start_time, i64 end_time, u32 max_results) {
             static_cast<Context*>(context)->search = ExtensionHistorySearch {
                 .text = string_of(text),
-                .visited_since = UnixDateTime::from_milliseconds_since_epoch(start_time),
-                .visited_until = UnixDateTime::from_milliseconds_since_epoch(end_time),
+                .visited_since_in_milliseconds = start_time,
+                .visited_until_in_milliseconds = end_time,
                 .max_results = max_results,
             };
         },
@@ -888,7 +888,7 @@ ErrorOr<ExtensionHistoryVisit, String> Extension::history_visit(StringView argum
             static_cast<Context*>(context)->visit = ExtensionHistoryVisit {
                 .url = url.release_value(),
                 .title = title.length ? Optional<String> { string_of(title) } : OptionalNone {},
-                .time = UnixDateTime::from_milliseconds_since_epoch(time),
+                .time_in_milliseconds = time,
                 .transition = history_transition(transition),
             };
         },

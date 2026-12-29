@@ -13,6 +13,8 @@ rejected visitTime
 rejected extra
 visits after invalid calls: 4
 unexpected visit: false
+ancient time: true
+ancient search: true
 invalid deletion rejected
 invalid deletion rejected
 invalid deletion rejected

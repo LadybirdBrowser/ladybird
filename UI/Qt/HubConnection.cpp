@@ -406,14 +406,14 @@ void HubConnection::extension_history_search(WebView::ExtensionHistorySearch sea
     // NB: Without a database connection of its own, the omnibox thread does not see the history of the UI's store.
     Application::the().autocomplete_service().search_history(search, [search = search, answer = move(answer)](auto entries) mutable {
         if (!entries.has_value())
-            entries = Application::history_store().list_entries(search.text, 0, search.max_results, { .visited_since = search.visited_since, .visited_until = search.visited_until, .with_favicons = false, .match_each_word = true });
+            entries = Application::history_store().list_entries(search.text, 0, search.max_results, { .visited_since = UnixDateTime::from_milliseconds_since_epoch(search.visited_since_in_milliseconds), .visited_until = UnixDateTime::from_milliseconds_since_epoch(search.visited_until_in_milliseconds), .with_favicons = false, .match_each_word = true });
         answer(entries.release_value());
     });
 }
 
 bool HubConnection::record_history_visit(WebView::ExtensionHistoryVisit const& visit)
 {
-    auto recorded = Application::history_store().record_visit(visit.url, visit.title, visit.time, visit.transition);
+    auto recorded = Application::history_store().record_visit(visit.url, visit.title, UnixDateTime::from_milliseconds_since_epoch(visit.time_in_milliseconds), visit.transition);
     if (!recorded.entry.has_value())
         return false;
     async_history_page_visited(WebView::ExtensionPlaces::history_page(*recorded.entry), recorded.title_changed);
