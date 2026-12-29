@@ -14,7 +14,6 @@ use crate::css::calc::{
     resolve_calculated_number_without_context, resolve_calculated_percentage_without_context,
     simplify_parsed_calculation,
 };
-use crate::css::math_functions::math_function_from_name;
 use crate::css::style_compute::px_length_unit;
 use crate::css::style_value::{
     ConicGradientPayload, ImagePayload, ImageSetPayload, LightDarkPayload, LinearGradientPayload,
@@ -40,11 +39,12 @@ use crate::css::style_value::{
 
 use super::value_parser::{
     NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, parse_angle_from_stream,
-    parse_angle_percentage_from_stream, parse_calculated_numeric_value_with_ranges,
-    parse_length_percentage_from_stream, parse_number_from_stream, parse_percentage_value,
-    parse_resolution_from_stream, parse_url_value,
+    parse_length_percentage_from_stream, parse_number_from_stream, parse_numeric_from_stream,
+    parse_numeric_or_percentage_from_stream, parse_url_value,
 };
-use crate::css::value_codes::{COLOR_SYNTAX_LEGACY, VALUE_TYPE_LENGTH, VALUE_TYPE_PERCENTAGE};
+use crate::css::value_codes::{
+    COLOR_SYNTAX_LEGACY, VALUE_TYPE_ANGLE, VALUE_TYPE_LENGTH, VALUE_TYPE_PERCENTAGE, VALUE_TYPE_RESOLUTION,
+};
 
 fn retained(value: StyleValueData) -> RetainedStyleValueData {
     RetainedStyleValueData::from_owned(value)
@@ -134,8 +134,13 @@ fn parse_image_set(context: &ParseContext, property: u16, arguments: &[Component
             }
             let mut resolution_tokens = tokens.clone();
             if resolution.is_none()
-                && let Some(parsed) =
-                    parse_resolution_from_stream(context, property, &mut resolution_tokens, NumericRange::NON_NEGATIVE)
+                && let Some(parsed) = parse_numeric_from_stream(
+                    context,
+                    property,
+                    &mut resolution_tokens,
+                    VALUE_TYPE_RESOLUTION,
+                    NumericRange::NON_NEGATIVE,
+                )
             {
                 tokens = resolution_tokens;
                 resolution = Some(parsed);
@@ -195,10 +200,11 @@ fn parse_color_stop_element(
                 tokens.discard_a_token();
                 return Some(StyleValueData::Angle { value: 0.0, unit: 0 });
             }
-            parse_angle_percentage_from_stream(
+            parse_numeric_or_percentage_from_stream(
                 context,
                 property,
                 tokens,
+                VALUE_TYPE_ANGLE,
                 NumericRange::INFINITE,
                 NumericRange::INFINITE,
             )
@@ -797,32 +803,6 @@ fn resolve_percentage(value: &StyleValueData) -> Option<f64> {
     }
 }
 
-fn parse_percentage_from_stream(
-    context: &ParseContext,
-    property: u16,
-    tokens: &mut TokenStream<'_>,
-) -> Option<StyleValueData> {
-    tokens.discard_whitespace();
-    let value = tokens.next_token();
-    let parsed = if let Some((name, values)) = value.function()
-        && math_function_from_name(name).is_some()
-    {
-        parse_calculated_numeric_value_with_ranges(
-            context,
-            property,
-            VALUE_TYPE_PERCENTAGE,
-            None,
-            NumericRange::INFINITE,
-            name,
-            values,
-        )
-    } else {
-        parse_percentage_value(value, NumericRange::INFINITE)
-    }?;
-    tokens.discard_a_token();
-    Some(parsed)
-}
-
 /// One coordinate of a -webkit-gradient() point. Keywords become percentages, and numbers are pixels.
 #[derive(Clone, Copy)]
 enum WebKitGradientCoordinate {
@@ -890,7 +870,13 @@ fn parse_webkit_gradient_coordinate(
         *tokens = number_tokens;
         return Some(WebKitGradientCoordinate::Number(resolve_number(&number)?));
     }
-    let percentage = resolve_percentage(&parse_percentage_from_stream(context, property, tokens)?)?;
+    let percentage = resolve_percentage(&parse_numeric_from_stream(
+        context,
+        property,
+        tokens,
+        VALUE_TYPE_PERCENTAGE,
+        NumericRange::INFINITE,
+    )?)?;
     Some(WebKitGradientCoordinate::Percentage(percentage))
 }
 
@@ -1036,7 +1022,8 @@ fn parse_webkit_gradient_stop_offset(
             ]),
         )));
     }
-    let percentage = parse_percentage_from_stream(context, property, tokens)?;
+    let percentage =
+        parse_numeric_from_stream(context, property, tokens, VALUE_TYPE_PERCENTAGE, NumericRange::INFINITE)?;
     if let Some(value) = resolve_percentage(&percentage) {
         return Some(WebKitGradientStopOffset::Fraction(value / 100.0));
     }

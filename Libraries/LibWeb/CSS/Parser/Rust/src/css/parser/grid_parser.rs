@@ -15,8 +15,7 @@ use std::collections::HashMap;
 
 use super::value_parser::{
     NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, is_arbitrary_substitution_function,
-    is_valid_custom_ident, parse_calculated_numeric_value_with_ranges, parse_flex_value, parse_integer_from_stream,
-    parse_length_percentage_from_stream,
+    is_valid_custom_ident, parse_integer_from_stream, parse_length_percentage_from_stream, parse_numeric_from_stream,
 };
 use crate::css::css_enums::{keyword, keyword_from_ascii_case_insensitive};
 use crate::css::css_string::CssString;
@@ -97,25 +96,7 @@ fn parse_grid_track_breadth(
         return Some(value);
     }
     tokens.position = start;
-    tokens.discard_whitespace();
-    let value = tokens.next_token();
-    let parsed = if let Some((name, values)) = value.function()
-        && math_function_from_name(name).is_some()
-    {
-        parse_calculated_numeric_value_with_ranges(
-            context,
-            property,
-            VALUE_TYPE_FLEX,
-            None,
-            NumericRange::NON_NEGATIVE,
-            name,
-            values,
-        )
-    } else {
-        parse_flex_value(value, NumericRange::NON_NEGATIVE)
-    }?;
-    tokens.discard_a_token();
-    Some(parsed)
+    parse_numeric_from_stream(context, property, tokens, VALUE_TYPE_FLEX, NumericRange::NON_NEGATIVE)
 }
 
 // https://drafts.csswg.org/css-grid-2/#typedef-line-names

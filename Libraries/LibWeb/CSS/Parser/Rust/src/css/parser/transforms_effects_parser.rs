@@ -9,10 +9,9 @@
 use super::component_value::{ComponentKind, ComponentValue};
 use super::token_stream::TokenStream;
 use super::value_parser::{
-    NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, parse_angle_value,
-    parse_calculated_numeric_value_with_ranges, parse_legacy_perspective_length, parse_length_from_stream,
-    parse_length_percentage_from_stream, parse_non_negative_number_or_percentage, parse_number_from_stream,
-    parse_numeric_component, parse_url_value,
+    NumericRange, ParseContext, ParseOutcome, equals_ascii_case_insensitive, parse_legacy_perspective_length,
+    parse_length_from_stream, parse_length_percentage_from_stream, parse_non_negative_number_or_percentage,
+    parse_number_from_stream, parse_numeric_component, parse_url_value,
 };
 use crate::css::css_enums::{keyword_from_ascii_case_insensitive, keyword_to_step_position, step_position};
 use crate::css::css_tokenizer::ParserTokenKind;
@@ -87,37 +86,13 @@ pub(crate) fn is_transform_effect_function_name(name: &[u16]) -> bool {
         .any(|expected| equals_ascii_case_insensitive(name, expected.as_bytes()))
 }
 
-fn parse_calculated_argument(
-    context: &ParseContext,
-    property: u16,
-    value_type: u8,
-    percentages_resolve_as: Option<u8>,
-    name: &[u16],
-    values: &[ComponentValue],
-) -> Option<StyleValueData> {
-    parse_calculated_numeric_value_with_ranges(
-        context,
-        property,
-        value_type,
-        percentages_resolve_as,
-        NumericRange::INFINITE,
-        name,
-        values,
-    )
-}
-
 fn parse_angle_argument(
     context: &ParseContext,
     property: u16,
     value: &ComponentValue,
     allow_unitless_zero: bool,
 ) -> Option<StyleValueData> {
-    if let Some((name, values)) = value.function()
-        && math_function_from_name(name).is_some()
-    {
-        return parse_calculated_argument(context, property, VALUE_TYPE_ANGLE, None, name, values);
-    }
-    parse_angle_value(context, value, NumericRange::INFINITE).or_else(|| {
+    parse_numeric_component(context, property, value, VALUE_TYPE_ANGLE, NumericRange::INFINITE).or_else(|| {
         (allow_unitless_zero
             && matches!(
                 &value.kind,
