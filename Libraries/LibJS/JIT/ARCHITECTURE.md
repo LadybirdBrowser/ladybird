@@ -104,7 +104,8 @@ therefore compute with doubles, unless their feedback also saw operands that are
 Equality feedback records comparisons of two objects separately from other non-numeric operands.
 Loose equality that only saw pairs of objects checks both operands with `CheckObject` and compares
 their identities with `TaggedEquals`. A non-object operand exits before any coercion. Strict
-equality also treats this feedback as identity comparable.
+equality with the same feedback needs only one object. The builder prefers checking the earlier
+definition so a search loop can check its key once on entry.
 
 `GetLength` records whether its receivers have an array's magical length property in a keyed
 feedback slot. A site that only saw arrays uses `CheckArray`, `LoadElementsLength` and
