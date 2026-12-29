@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: "Ahem"; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    text { font: 10px/1 "Ahem"; }
+</style>
+<svg id="svg" width="400" height="300"></svg>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("10px Ahem");
+        const point = ({ x, y }) => `${x.toFixed(1)},${y.toFixed(1)}`;
+        for (const content of [
+            `<textPath path="M 10 50 V 90 H 200">XXXXXX</textPath>`,
+            `<textPath path="M 10 50 H 90" side="right">XXX</textPath>`,
+            `XX<textPath path="M 10 50 V 90">XX</textPath>`,
+            `<textPath path="M 10 50 V 90">X<tspan dy="5">X</tspan>X</textPath>`,
+            `<textPath path="M 10 50 H 20 M 100 50 H 200">XXX</textPath>`,
+        ]) {
+            svg.innerHTML = `<text>${content}</text>`;
+            println(content);
+            const text = svg.firstChild;
+            for (let i = 0; i < text.getNumberOfChars(); ++i) {
+                const extent = text.getExtentOfChar(i);
+                const middle = { x: extent.x + extent.width / 2, y: extent.y + extent.height / 2 };
+                println(`  ${point(text.getStartPositionOfChar(i))} to ${point(text.getEndPositionOfChar(i))}, ${Math.abs(text.getRotationOfChar(i)).toFixed(1)} degrees, extent ${point(extent)} ${extent.width.toFixed(1)}x${extent.height.toFixed(1)}, found ${text.getCharNumAtPosition(middle)}`);
+            }
+        }
+        svg.remove();
+        done();
+    });
+</script>

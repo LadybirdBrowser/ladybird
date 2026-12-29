@@ -45,9 +45,32 @@ pub struct FfiSvgTextCharacterCell {
     /// Where the alignment point of the typographic character is along the block axis: The current text position the
     /// character was placed at, which the dominant baseline of its font is aligned to.
     pub alignment_point_y: f32,
+    /// How far the cell is turned around its alignment point, in radians, as text on a path is.
+    pub rotation: f32,
     /// Whether this code unit is the first, in document order, of the typographic character whose
     /// cell this is. A later code unit of the same character carries the same cell, unmarked.
     pub starts_typographic_character: bool,
+    /// Whether the middle of the cell is off either end of the path its text is on, so that its glyph isn't rendered.
+    pub is_off_path: bool,
+}
+
+impl FfiSvgTextCharacterCell {
+    /// Moves the cell, which is where it would be if the path were the x axis, onto the path that it follows from the
+    /// distance `offset` on: The middle of its advance is on the path, whose direction there it is turned to.
+    fn place_along(&mut self, path: &libgfx_rust::path::MeasuredPath, offset: f32) {
+        let half_advance = self.width / 2.0;
+        let midpoint_distance = offset + self.x + half_advance;
+        self.is_off_path = !path.reaches(midpoint_distance);
+        // NB: A cell off either end of the path is at that end.
+        let Some((midpoint, tangent)) = path.position_and_tangent(midpoint_distance) else {
+            return;
+        };
+        let (shift_off_path, top) = (self.alignment_point_y, self.y - self.alignment_point_y);
+        self.x = midpoint.x - tangent.x * half_advance - tangent.y * shift_off_path;
+        self.alignment_point_y = midpoint.y - tangent.y * half_advance + tangent.x * shift_off_path;
+        self.y = self.alignment_point_y + top;
+        self.rotation = ak::math::atan2(tangent.y, tangent.x);
+    }
 }
 
 /// Appends the cell of each character the edits map the given cells back to: Where an edit turned characters into
@@ -214,7 +237,9 @@ fn append_svg_text_character_cells(
             width: end_x - first.x - spacing_after_each_character,
             height,
             alignment_point_y: 0.0,
+            rotation: 0.0,
             starts_typographic_character: true,
+            is_off_path: false,
         };
         cells.push(cell);
         cells.extend(std::iter::repeat_n(
@@ -236,7 +261,9 @@ fn append_svg_text_character_cells(
             width: 0.0,
             height,
             alignment_point_y: 0.0,
+            rotation: 0.0,
             starts_typographic_character: false,
+            is_off_path: false,
         },
         length_in_code_units - covered,
     ));
@@ -3152,8 +3179,6 @@ impl<'pass> SvgFormattingContext<'pass> {
     /// and then laid along the path its `path` describes or the shape its `href` names. Each run of text is shaped in the style of
     /// the element it's in. Also returns the glyph cell of each of its characters.
     /// https://svgwg.org/svg2-draft/text.html#TextPathElement
-    /// FIXME: The character cells are those of the text shaped from the origin; they aren't moved
-    ///        onto the path or rotated along it, so only their advances are meaningful.
     /// Where some of its own text follows a child element, also returns the parts its path paints in.
     fn svg_text_path_box_path(
         &self,
@@ -3240,6 +3265,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                 shifts.push(shift);
                 cell.x += shift.x;
                 cell.y += shift.y;
+                cell.alignment_point_y = shift_off_path + shift.y;
                 let end = cell.x + cell.width;
                 extent_start = extent_start.min(cell.x).min(end);
                 extent_end = extent_end.max(cell.x).max(end);
@@ -3296,7 +3322,8 @@ impl<'pass> SvgFormattingContext<'pass> {
 
         // https://svgwg.org/svg2-draft/text.html#TextPathElementStartOffsetAttribute
         let start_offset = self.svg_attributes(text_path_box).rarer().text_path_start_offset;
-        let path_length = shape_path.length();
+        let measured_path = libgfx_rust::path::MeasuredPath::new(&shape_path);
+        let path_length = measured_path.length();
         let mut start_offset = match author_path_length {
             // https://svgwg.org/svg2-draft/text.html#TextLayoutPath
             // "Let offset be the value of the 'textPath' element's 'startOffset' attribute, adjusted due to any
@@ -3317,6 +3344,13 @@ impl<'pass> SvgFormattingContext<'pass> {
             }
         }
 
+        for cell in character_cells
+            .iter_mut()
+            .chain(cells_of_elements.values_mut().flatten())
+        {
+            cell.place_along(&measured_path, start_offset);
+        }
+
         let start_offset = start_offset + scale_origin * (1.0 - glyph_scale);
 
         let mut text_on_path_glyphs = self.text_on_path_glyphs.borrow_mut();
@@ -3326,7 +3360,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             text_on_path_glyphs.insert(
                 element,
                 (
-                    shape_path.place_glyph_runs_along(&element_runs, start_offset, glyph_scale),
+                    measured_path.place_glyph_runs_along(&element_runs, start_offset, glyph_scale),
                     cells,
                 ),
             );
@@ -3338,7 +3372,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         let mut segments = Vec::new();
         let paints_as_one_path = runs.iter().all(|(after_child, _)| after_child.is_invalid());
         for (after_child, own_runs) in runs {
-            let part = shape_path.place_glyph_runs_along(&own_runs, start_offset, glyph_scale);
+            let part = measured_path.place_glyph_runs_along(&own_runs, start_offset, glyph_scale);
             path.append_path(&part);
             if !paints_as_one_path {
                 segments.push(fragment_tree::SvgTextSegment {

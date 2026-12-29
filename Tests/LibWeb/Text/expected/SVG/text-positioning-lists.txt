@@ -10,8 +10,8 @@ y list with spacing: 10,14 50,14 90,14 130,14
 commas and units: 10,14 50,14 90,14 110,14
 y list after a middle anchor: 90,14 110,44
 x list over a surrogate pair: 10,14 50,11.45 50,11.45 90,14
-textPath dx list: 0,-8 30,-8 40,-8
-textPath dy list: 0,-8 10,12 20,12
+textPath dx list: 0,92 30,92 40,92
+textPath dy list: 0,92 10,112 20,112
 combining mark dx: 0,142 0,142 28.92,142
 combining mark dy: 0,142 0,142 8.92,162
 combining mark dx with middle anchor: 82.62,142 82.62,142 111.54,142
@@ -21,5 +21,5 @@ combining mark dx across runs: 0,142 0,142 28.92,142
 scaled dx at a y-only chunk: 0,12 40,32
 anchor after a scaled span: 90,12 115,32
 anchor entering a scaled span: 95,12 100,32
-textPath absolute x: 0,-8 100,-8 110,-8
-textPath x with dx and ignored y: 0,-8 105,-8 60,-8 70,-8
+textPath absolute x: 0,192 100,192 110,192
+textPath x with dx and ignored y: 0,192 105,192 60,192 70,192

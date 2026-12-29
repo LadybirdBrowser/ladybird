@@ -520,8 +520,8 @@ impl<'a, R: PaintRead, S: HitTestItemSink> HitTestItems<'a, R, S> {
     }
 
     /// The character cells of a text element, as one path, which it's hit-tested by rather than by its glyphs.
-    /// FIXME: The cells of text on a path aren't laid along the path, so text on a path, a <text> with a <textPath> in
-    ///        it, and a <tspan> in a <textPath> are still hit-tested by their glyphs.
+    /// FIXME: Text on a path, a <text> with a <textPath> in it, and a <tspan> in a <textPath> are still hit-tested by
+    ///        their glyphs.
     fn svg_text_character_cells_path(&self, paintable: NodeSlotId) -> Option<libgfx_rust::path::Path> {
         if self.rows.node_kind_if_live(paintable) != Some(NodeKind::SVGTextBox)
             || self

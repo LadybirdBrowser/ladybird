@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<style>
+    @font-face {
+        font-family: Ahem;
+        src: url("../../../Ref/data/fonts/Ahem.ttf");
+    }
+    text {
+        font: 10px Ahem;
+    }
+</style>
+<svg width="400" height="400">
+    <path id="short" d="M0 0H20" />
+    <path id="diagonal" d="M0 0L100 100" />
+    <path id="contours" d="M0 0H10M0 100H10.2M200 200V300" />
+    <text id="off-path"><textPath href="#short">XXX</textPath></text>
+    <text id="negative-advance" letter-spacing="-20"><textPath href="#diagonal" startOffset="50">X</textPath></text>
+    <text id="end-of-contour" style="font-size: 20px"><textPath href="#contours" startOffset="10.2">X</textPath></text>
+</svg>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        await document.fonts.load("10px Ahem");
+        const round = value => Math.round(value * 100) / 100;
+
+        const offPath = document.getElementById("off-path");
+        println(`character at (17, -3): ${offPath.getCharNumAtPosition({ x: 17, y: -3 })}`);
+
+        const extent = document.getElementById("negative-advance").getExtentOfChar(0);
+        println(`extent of a character with a negative advance: ${round(extent.width)}x${round(extent.height)}`);
+
+        const endOfContour = document.getElementById("end-of-contour");
+        println(`rotation at the end of a contour: ${round(endOfContour.getRotationOfChar(0))}`);
+    });
+</script>

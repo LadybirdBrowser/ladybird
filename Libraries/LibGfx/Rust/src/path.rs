@@ -650,25 +650,81 @@ impl Path {
         reversed
     }
 
-    /// The outlines of the given glyphs, laid along this path, as SVG lays out text on a path: Each glyph is centered on the point at the distance of the middle of its advance (its x position
-    /// plus the offset, plus half its advance), turned to the direction of the path there, and moved off the path, at
-    /// a right angle to it, by as much as its baseline is shifted. A glyph whose middle is off either end isn't drawn.
-    /// The x positions and the glyphs are scaled along the path by `x_scale` first.
-    /// https://svgwg.org/svg2-draft/text.html#TextLayoutPath
-    pub fn place_glyph_runs_along(&self, runs: &[GlyphRun], offset: f32, x_scale: f32) -> Path {
-        let mut geometry = PathGeometry::new();
-        // The contours, each with the distance along the path that it starts at.
-        let mut path_length = 0.0;
-        let contours: Vec<_> = measure::ContourMeasure::contours_of(&self.geometry)
+    /// The verbs of the contours of the path, each of which takes as many of the points as it stores.
+    pub fn verbs(&self) -> &[PathVerb] {
+        self.geometry.verbs()
+    }
+
+    pub fn points(&self) -> &[FloatPoint] {
+        self.geometry.points()
+    }
+
+    /// The weight of each conic of the contours, in order.
+    pub fn conic_weights(&self) -> &[f32] {
+        self.geometry.conic_weights()
+    }
+
+    /// The contours of the path, as C++ reads them, valid until the path changes or is dropped.
+    pub fn geometry_data(&self) -> ffi::PathGeometryData {
+        ffi::PathGeometryData::of(&self.geometry)
+    }
+}
+
+/// A path that is measured once, to find the points at many distances along it.
+pub struct MeasuredPath {
+    /// The contours that have length, each with the distance along the path that it starts at.
+    contours: Vec<(f32, measure::ContourMeasure)>,
+    length: f32,
+    start: Option<FloatPoint>,
+}
+
+impl MeasuredPath {
+    pub fn new(path: &Path) -> Self {
+        let mut length = 0.0;
+        let contours = measure::ContourMeasure::contours_of(&path.geometry)
             .map(|contour| {
-                let start = path_length;
-                path_length += contour.length();
+                let start = length;
+                length += contour.length();
                 (start, contour)
             })
             .collect();
-        if contours.is_empty() {
-            return Self::from_geometry(geometry);
+        Self {
+            contours,
+            length,
+            start: path.geometry.points().first().copied(),
         }
+    }
+
+    pub fn length(&self) -> f32 {
+        self.length
+    }
+
+    /// Whether the distance is on the path, rather than off either end of it. Nothing is on a path without length.
+    pub fn reaches(&self, distance: f32) -> bool {
+        !self.contours.is_empty() && (0.0..=self.length).contains(&distance)
+    }
+
+    /// The point at the distance along the path, clamped to its ends, and the unit tangent of the path there. A path
+    /// without length is only its start point, where it has no tangent.
+    pub fn position_and_tangent(&self, distance: f32) -> Option<(FloatPoint, FloatPoint)> {
+        // NB: The end of a contour is on that contour, rather than at the start of the next.
+        let index = self
+            .contours
+            .partition_point(|(start, contour)| start + contour.length() < distance);
+        match self.contours.get(index).or(self.contours.last()) {
+            Some((start, contour)) => Some(contour.position_and_tangent(distance - start)),
+            None => self.start.map(|start| (start, FloatPoint::default())),
+        }
+    }
+
+    /// The outlines of the given glyphs, laid along this path, as SVG lays out text on a path: Each glyph is centered on
+    /// the point at the distance of the middle of its advance (its x position plus the offset, plus half its advance),
+    /// turned to the direction of the path there, and moved off the path, at a right angle to it, by as much as its
+    /// baseline is shifted. A glyph whose middle is off either end isn't drawn. The x positions and the glyphs are scaled
+    /// along the path by `x_scale` first.
+    /// https://svgwg.org/svg2-draft/text.html#TextLayoutPath
+    pub fn place_glyph_runs_along(&self, runs: &[GlyphRun], offset: f32, x_scale: f32) -> Path {
+        let mut geometry = PathGeometry::new();
         for run in runs {
             if run.font.is_invisible() {
                 continue;
@@ -680,16 +736,14 @@ impl Path {
                 let half_advance = placed.glyph.advance * x_scale / 2.0;
                 let midpoint_distance = offset + placed.x * x_scale + half_advance;
                 // "Glyphs whose midpoint-on-the-path are off the path are not rendered."
-                if !(0.0..=path_length).contains(&midpoint_distance) {
+                if !self.reaches(midpoint_distance) {
                     continue;
                 }
                 // AD-HOC: The spec turns each glyph to the line through the start and the end of its advance on the
                 //         path. Like other engines, this turns it to the direction of the path at its midpoint.
-                let (contour_start, contour) = contours
-                    .iter()
-                    .find(|(start, contour)| midpoint_distance <= start + contour.length())
-                    .unwrap_or(&contours[contours.len() - 1]);
-                let (midpoint, tangent) = contour.position_and_tangent(midpoint_distance - contour_start);
+                let Some((midpoint, tangent)) = self.position_and_tangent(midpoint_distance) else {
+                    continue;
+                };
                 // A glyph's y is the top of its em box, an ascent above its baseline.
                 let baseline_shift = placed.y + ascent;
                 let normal = (-tangent.y, tangent.x);
@@ -708,26 +762,7 @@ impl Path {
             append_glyph_outlines(&mut geometry, &run.font, &glyphs, &transforms);
         }
         geometry.update_state_from_contours();
-        Self::from_geometry(geometry)
-    }
-
-    /// The verbs of the contours of the path, each of which takes as many of the points as it stores.
-    pub fn verbs(&self) -> &[PathVerb] {
-        self.geometry.verbs()
-    }
-
-    pub fn points(&self) -> &[FloatPoint] {
-        self.geometry.points()
-    }
-
-    /// The weight of each conic of the contours, in order.
-    pub fn conic_weights(&self) -> &[f32] {
-        self.geometry.conic_weights()
-    }
-
-    /// The contours of the path, as C++ reads them, valid until the path changes or is dropped.
-    pub fn geometry_data(&self) -> ffi::PathGeometryData {
-        ffi::PathGeometryData::of(&self.geometry)
+        Path::from_geometry(geometry)
     }
 }
 
