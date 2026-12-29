@@ -16,6 +16,19 @@ use std::sync::Arc;
 pub struct ContainerConditionData {
     pub name: Option<CssString>,
     pub query: Option<Arc<FfiQueryHandle>>,
+    /// The CONTAINER_QUERY_* bits of what the query asks of its container.
+    pub requirements: u8,
+}
+
+impl ContainerConditionData {
+    pub fn new(name: Option<CssString>, query: Option<Arc<FfiQueryHandle>>) -> Self {
+        let requirements = query.as_ref().map_or(0, |query| query.container_requirements());
+        Self {
+            name,
+            query,
+            requirements,
+        }
+    }
 }
 
 // Names remain independent of the document's atom table, including when a
@@ -37,8 +50,7 @@ impl ContainerConditionsData {
     pub fn contains_size_feature(&self) -> bool {
         self.conditions.iter().any(|condition| {
             condition.query.as_ref().is_some_and(|query| {
-                let requirements = query.container_requirements();
-                if requirements
+                if condition.requirements
                     & (CONTAINER_QUERY_REQUIRES_WIDTH
                         | CONTAINER_QUERY_REQUIRES_HEIGHT
                         | CONTAINER_QUERY_REQUIRES_INLINE_SIZE

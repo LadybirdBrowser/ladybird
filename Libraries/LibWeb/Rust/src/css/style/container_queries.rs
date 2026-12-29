@@ -16,8 +16,8 @@ use crate::css::computed_longhand_table::FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS
 use crate::css::parser::query_parser::{
     CONTAINER_QUERY_HAS_UNKNOWN_FEATURE, CONTAINER_QUERY_REQUIRES_BLOCK_SIZE, CONTAINER_QUERY_REQUIRES_HEIGHT,
     CONTAINER_QUERY_REQUIRES_INLINE_SIZE, CONTAINER_QUERY_REQUIRES_SCROLL_STATE, CONTAINER_QUERY_REQUIRES_STYLE,
-    CONTAINER_QUERY_REQUIRES_WIDTH, ContainerFacts, FfiQueryHandle, MatchResult, SCROLL_STATE_SIDE_BOTTOM,
-    SCROLL_STATE_SIDE_LEFT, SCROLL_STATE_SIDE_RIGHT, SCROLL_STATE_SIDE_TOP,
+    CONTAINER_QUERY_REQUIRES_WIDTH, ContainerFacts, MatchResult, SCROLL_STATE_SIDE_BOTTOM, SCROLL_STATE_SIDE_LEFT,
+    SCROLL_STATE_SIDE_RIGHT, SCROLL_STATE_SIDE_TOP,
 };
 use crate::css::style_compute::FfiLengthResolutionContext;
 
@@ -221,12 +221,10 @@ pub(super) fn conditions_ask_container_style(
     containers: &[std::sync::Arc<crate::css::container_conditions::ContainerConditionsData>],
 ) -> bool {
     containers.iter().any(|conditions| {
-        conditions.conditions.iter().any(|condition| {
-            condition
-                .query
-                .as_ref()
-                .is_some_and(|query| query.container_requirements() & CONTAINER_QUERY_REQUIRES_STYLE != 0)
-        })
+        conditions
+            .conditions
+            .iter()
+            .any(|condition| condition.requirements & CONTAINER_QUERY_REQUIRES_STYLE != 0)
     })
 }
 
@@ -463,13 +461,11 @@ impl RetainedState {
         for conditions in containers {
             let mut group_matches = false;
             for condition in &conditions.conditions {
-                let name = condition.name.as_ref().map_or(&[][..], |name| name.units());
                 if self.container_condition_matches(
                     records,
                     subject,
                     subject_is_pseudo_element,
-                    condition.query.as_deref(),
-                    name,
+                    condition,
                     &mut verdict,
                 )? {
                     group_matches = true;
@@ -492,11 +488,11 @@ impl RetainedState {
         records: &impl ContainerRecords,
         subject: StyleNodeID,
         subject_is_pseudo_element: bool,
-        query: Option<&FfiQueryHandle>,
-        name: &[u16],
+        condition: &crate::css::container_conditions::ContainerConditionData,
         verdict: &mut ContainerVerdict,
     ) -> Option<bool> {
-        let requirements = query.map_or(0, FfiQueryHandle::container_requirements);
+        let name = condition.name.as_ref().map_or(&[][..], |name| name.units());
+        let requirements = condition.requirements;
         if requirements & CONTAINER_QUERY_HAS_UNKNOWN_FEATURE != 0 {
             return Some(false);
         }
@@ -546,7 +542,7 @@ impl RetainedState {
             {
                 continue;
             }
-            let Some(query) = query else {
+            let Some(query) = condition.query.as_deref() else {
                 return Some(true);
             };
             // A `rem` in the query resolves against the root element's font, and an `ex`, `cap`,
