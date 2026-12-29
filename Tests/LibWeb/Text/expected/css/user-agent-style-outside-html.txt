@@ -1,0 +1,17 @@
+xhtml p{}: block, 16px
+xhtml s{}: line-through
+xhtml h1{}: block, 700
+xhtml td{}: table-cell
+xhtml script{}: none
+xhtml q{}::before: open-quote
+xhtml b{"hidden":""}: none
+other p{}: inline, 0px
+other s{}: none
+other h1{}: inline, 400
+other td{}: inline
+other script{}: inline
+other q{}::before: none
+other b{"hidden":""}: inline
+svg title{"hidden":"","href":"#a"}: inline, none
+svg a{"hidden":"","href":"#a"}: inline, none
+focused svg: auto
