@@ -2,5 +2,5 @@ Harness status: OK
 
 Found 1 tests
 
-1 Fail
-Fail	offsetX is correctly adjusted
+1 Pass
+Pass	offsetX is correctly adjusted

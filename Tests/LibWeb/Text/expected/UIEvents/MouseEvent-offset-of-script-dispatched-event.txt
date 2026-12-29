@@ -1,0 +1,23 @@
+Before dispatch: 100, 120
+In a listener of the target: 55, 55
+After dispatch: 55, 55
+Dispatched again to another target: -220, 50
+In a listener of an ancestor: 55, 55
+After the listener moved the target: 45, 55
+In a scrolled container: 20, 90
+In a shadow tree: 10, 10
+At the host of the shadow tree: 20, 20
+Target at a fractional position: 20, 20
+Fractional pointermove: 55.25, 55.25
+Fractional click: 55, 55
+WheelEvent: 55, 55
+Target without a box: 100, 120
+Disconnected target: 100, 120
+Window as the target: 100, 120
+initMouseEvent() before dispatch: 100, 120
+initMouseEvent() page position: 100, 120
+initMouseEvent() in a listener: 55, 55
+click() call: 0, 0
+Click of the user: 55, 55
+Click of the user, dispatched again to another target: -220, 50
+In a scrolled page: 55, 85

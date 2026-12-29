@@ -69,6 +69,8 @@ struct MouseEventData {
     u16 modifiers { 0 };
     // Whether script of a world other than the main one created the event.
     bool created_in_isolated_world { false };
+    // Whether the event occurred at a position, unlike one that a click() call makes.
+    bool has_position { false };
 
     bool ctrl_key() const { return modifiers & Ctrl; }
     bool meta_key() const { return modifiers & Meta; }

@@ -16,7 +16,7 @@ use ak::Utf16String;
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell};
-use libweb_rust::dom::cssom_view::with_mouse_event_geometry;
+use libweb_rust::dom::cssom_view::{mouse_event_position_in_target, with_mouse_event_geometry};
 use libweb_rust::dom::direct_getters::{Field, FieldKind, flag16};
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
@@ -73,6 +73,29 @@ pub(crate) struct MouseEventData {
     pub(super) modifiers: u16,
     /// Whether script of a world other than the main one created the event.
     pub(super) created_in_isolated_world: bool,
+    /// Whether the event occurred at a position, unlike one that a click() call makes.
+    pub(super) has_position: bool,
+}
+
+impl MouseEventData {
+    /// Puts the event, which has no target, at a position in the viewport.
+    fn set_position(&mut self, client_x: f64, client_y: f64) {
+        self.client_x = client_x;
+        self.client_y = client_y;
+        // https://drafts.csswg.org/cssom-view/#dom-mouseevent-pagex
+        // For a newly constructed event, pageX/pageY default to clientX/clientY (scrollX/scrollY are 0).
+        self.page_x = client_x;
+        self.page_y = client_y;
+        // https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
+        // For a newly constructed event with no target, offsetX/offsetY default to clientX/clientY.
+        self.offset_x = client_x;
+        self.offset_y = client_y;
+        // https://w3c.github.io/pointerevents/#dom-mouseevent-layerx
+        // NB: An event with no target is in no layer but the page, so layerX/layerY are pageX/pageY.
+        self.layer_x = client_x.floor() as i32;
+        self.layer_y = client_y.floor() as i32;
+        self.has_position = true;
+    }
 }
 
 /// The dictionary MouseEventInit of UIEvents/MouseEvent.idl.
@@ -109,33 +132,21 @@ impl MouseEventInit {
             (modifiers.modifier_symbol, MODIFIER_SYMBOL),
             (modifiers.modifier_symbol_lock, MODIFIER_SYMBOL_LOCK),
         ];
-        // https://drafts.csswg.org/cssom-view/#dom-mouseevent-pagex
-        // For a newly constructed event, pageX/pageY default to clientX/clientY (scrollX/scrollY are 0).
-        // https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
-        // For a newly constructed event with no target, offsetX/offsetY default to clientX/clientY.
-        // https://w3c.github.io/pointerevents/#dom-mouseevent-layerx
-        // NB: An event with no target is in no layer but the page, so layerX/layerY are pageX/pageY.
-        MouseEventData {
+        let mut data = MouseEventData {
             screen_x: self.screen_x,
             screen_y: self.screen_y,
-            page_x: self.client_x,
-            page_y: self.client_y,
-            client_x: self.client_x,
-            client_y: self.client_y,
-            offset_x: self.client_x,
-            offset_y: self.client_y,
             movement_x: self.movement_x,
             movement_y: self.movement_y,
-            layer_x: self.client_x.floor() as i32,
-            layer_y: self.client_y.floor() as i32,
             button: self.button,
             buttons: self.buttons,
             modifiers: flags
                 .iter()
                 .filter(|(set, _)| *set)
                 .fold(0, |flags, (_, flag)| flags | flag),
-            created_in_isolated_world: false,
-        }
+            ..MouseEventData::default()
+        };
+        data.set_position(self.client_x, self.client_y);
+        data
     }
 
     /// The caller sets the related target once the object is allocated.
@@ -279,6 +290,43 @@ impl MouseEvent {
         }
     }
 
+    /// The values of offsetX and offsetY.
+    /// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
+    fn offset(&self, cx: &BrandedCallContext<'_>) -> (f64, f64) {
+        let data = self.data.get();
+        // NB: An event of the user agent keeps the offset from the layout that its target was found in.
+        if self.event().core().is_trusted() || !data.has_position {
+            return (self.coordinate(data.offset_x), self.coordinate(data.offset_y));
+        }
+
+        // 1. If the event's dispatch flag is set, return the x-coordinate of the position where the event occurred
+        //    relative to the origin of the padding edge of the target node, ignoring the transforms that apply to the
+        //    element and its ancestors, and terminate these steps.
+        // INTEROP: The offset stays relative to the target after the dispatch.
+        let target = dom_bindings::target_of_event(cx, self.event().core())
+            // SAFETY: The event keeps its target alive.
+            .filter(|target| unsafe { dom_bindings::event_target_is_node(cx, target.as_ref()) });
+        let position = target.and_then(|target| {
+            let viewport_position = CssPixelPoint::new(
+                CssPixels::nearest_value_for(self.coordinate(data.client_x)),
+                CssPixels::nearest_value_for(self.coordinate(data.client_y)),
+            );
+            // SAFETY: As above, and a node starts with its EventTarget.
+            mouse_event_position_in_target(cx, unsafe { target.cast::<NodeCell>().as_ref() }, viewport_position)
+        });
+        if let Some(position) = position {
+            let offset = position.offset;
+            return if self.floors_coordinates() {
+                (offset.x.round().to_double(), offset.y.round().to_double())
+            } else {
+                (offset.x.to_double(), offset.y.to_double())
+            };
+        }
+
+        // 2. Return the value of the event's pageX attribute.
+        (self.coordinate(data.page_x), self.coordinate(data.page_y))
+    }
+
     fn has_modifier(&self, modifier: u16) -> bool {
         self.data.get().modifiers & modifier != 0
     }
@@ -315,12 +363,12 @@ impl MouseEvent {
         self.client_y(cx)
     }
 
-    pub(crate) fn offset_x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
-        Ok(self.coordinate(self.data.get().offset_x))
+    pub(crate) fn offset_x(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
+        Ok(self.offset(cx).0)
     }
 
-    pub(crate) fn offset_y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
-        Ok(self.coordinate(self.data.get().offset_y))
+    pub(crate) fn offset_y(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
+        Ok(self.offset(cx).1)
     }
 
     pub(crate) fn ctrl_key(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
@@ -479,8 +527,7 @@ impl MouseEvent {
         let mut data = self.data.get();
         data.screen_x = f64::from(screen_x_arg);
         data.screen_y = f64::from(screen_y_arg);
-        data.client_x = f64::from(client_x_arg);
-        data.client_y = f64::from(client_y_arg);
+        data.set_position(f64::from(client_x_arg), f64::from(client_y_arg));
         let keys = MODIFIER_CTRL | MODIFIER_SHIFT | MODIFIER_ALT | MODIFIER_META;
         data.modifiers &= !keys;
         for (set, flag) in [
