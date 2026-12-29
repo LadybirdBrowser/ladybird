@@ -148,6 +148,17 @@ impl Document {
         BoundaryPlace::of_boundary_point(self, a).compare(self, &BoundaryPlace::of_boundary_point(self, b))
     }
 
+    /// Whether `a` and `b` are in the same flat tree, or among nodes that no slot shows in it.
+    pub(crate) fn has_both(self, a: NodeRef, b: NodeRef) -> bool {
+        let place_of = |node| BoundaryPlace::of_boundary_point(self, (node, 0));
+        place_of(a).is_in_tree_of(&place_of(b))
+    }
+
+    /// Whether `ancestor` is `node` or an ancestor of it.
+    pub(crate) fn is_inclusive_ancestor(self, ancestor: NodeRef, node: NodeRef) -> bool {
+        self.inclusive_ancestors(node).any(|node| node == ancestor)
+    }
+
     /// The slot that has `node` among its assigned nodes in this tree.
     fn slot_around(self, node: NodeRef) -> Option<NodeRef> {
         node.assigned_slot().filter(|&slot| self.parent(node) == Some(slot))
@@ -169,15 +180,29 @@ impl Document {
         })
     }
 
-    /// Whether `a` and `b` are in the same flat tree, or among nodes that no slot shows in it.
-    pub(crate) fn has_both(self, a: NodeRef, b: NodeRef) -> bool {
-        let place_of = |node| BoundaryPlace::of_boundary_point(self, (node, 0));
-        place_of(a).is_in_tree_of(&place_of(b))
+    /// The node after `node` in tree order, within `stay_within`.
+    pub(crate) fn next(self, node: NodeRef, stay_within: Option<NodeRef>) -> Option<NodeRef> {
+        let next_sibling = |node| match self.slot_around(node) {
+            Some(slot) => self.children(slot).skip_while(|&sibling| sibling != node).nth(1),
+            None => node.next_sibling(),
+        };
+        self.children(node).next().or_else(|| {
+            core::iter::successors(Some(node), |&node| self.parent(node))
+                .take_while(|&node| Some(node) != stay_within)
+                .find_map(next_sibling)
+        })
     }
 
-    /// Whether `ancestor` is `node` or an ancestor of it.
-    pub(crate) fn is_inclusive_ancestor(self, ancestor: NodeRef, node: NodeRef) -> bool {
-        self.inclusive_ancestors(node).any(|node| node == ancestor)
+    /// The node before `node` in tree order.
+    pub(crate) fn previous(self, node: NodeRef) -> Option<NodeRef> {
+        let parent = self.parent(node)?;
+        let previous_sibling = match self.slot_around(node) {
+            Some(slot) => self.children(slot).take_while(|&sibling| sibling != node).last(),
+            None => node.previous_sibling(),
+        };
+        core::iter::successors(previous_sibling, |&node| self.children(node).last())
+            .last()
+            .or(Some(parent))
     }
 }
 

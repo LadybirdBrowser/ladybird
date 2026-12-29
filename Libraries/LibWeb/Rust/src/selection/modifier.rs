@@ -6,10 +6,13 @@
 
 //! Moving and extending the selection of a document as the user asks for it, by a character, a word, a line and so on.
 
+use core::cmp::Ordering;
+
 use crate::css::css_enums::keyword;
 use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::property_id;
 use crate::dom::editability::{editing_host, is_editable_or_editing_host};
+use crate::dom::flat_tree::Document;
 use crate::dom::hooks;
 use crate::dom::hooks::{DIRECTIONALITY_LTR, DIRECTIONALITY_RTL};
 use crate::dom::node_class::NodeClassId;
@@ -45,12 +48,12 @@ pub fn modify_character_visually(
     left: bool,
 ) {
     let mut main_thread = MainThread::of(cx);
-    let Some((focus, offset)) = selection.focus_point(&main_thread) else {
+    let Some((focus, offset)) = selection.composed_focus_point(&main_thread) else {
         return;
     };
     let downstream = selection.focus_affinity() == DOWNSTREAM;
     let mut caret = (focus, offset_usize(offset), downstream);
-    let move_caret = alteration == SelectionAlteration::Move && selection.is_collapsed_steps(&main_thread);
+    let move_caret = alteration == SelectionAlteration::Move && selection.is_composed_collapsed(&main_thread);
     if move_caret {
         caret = character_arrow_origin(&mut main_thread, caret);
     }
@@ -64,7 +67,7 @@ pub fn modify_character_visually(
     let step = if move_caret {
         character_arrow_step(&mut main_thread, caret, rtl, forward)
     } else if alteration == SelectionAlteration::Move
-        && let Some((start, end)) = selection.points(&main_thread)
+        && let Some((start, end)) = selection.composed_points(&main_thread)
         && selection_runs_opposite(&mut main_thread, start, end, rtl, false)
     {
         Some(CharacterArrowStep::Reverse)
@@ -117,7 +120,7 @@ pub(crate) fn modify(
     if selection.range().is_none() {
         return;
     }
-    let Some((focus, focus_offset)) = selection.focus_point(main_thread) else {
+    let Some((focus, focus_offset)) = selection.composed_focus_point(main_thread) else {
         return;
     };
     let focus_affinity = selection.focus_affinity();
@@ -136,17 +139,20 @@ pub(crate) fn modify(
         preferred_inline_coordinate = origin.inline_coordinate(main_thread);
     }
 
-    let is_collapsed = selection.is_collapsed_steps(main_thread);
+    let is_collapsed = selection.is_composed_collapsed(main_thread);
     let mut canonical_anchor = None;
     let destination =
         if alteration == SelectionAlteration::Move && granularity == SelectionGranularity::Character && !is_collapsed {
-            let Some((start, end)) = selection.points(main_thread) else {
+            let Some((start, end)) = selection.composed_points(main_thread) else {
                 return;
             };
-            let (node, offset) = if direction == SelectionDirection::Forward {
-                end
-            } else {
+            let end_is_shown_first = Document::ordering_selection_between(main_thread, start.0, end.0)
+                .compare(start, end)
+                == Some(Ordering::Greater);
+            let (node, offset) = if (direction == SelectionDirection::Forward) == end_is_shown_first {
                 start
+            } else {
+                end
             };
             Some(VisiblePosition::create_in_document(
                 main_thread,
@@ -186,7 +192,7 @@ pub(crate) fn modify(
             return;
         };
     } else {
-        let Some(anchor) = canonical_anchor.or_else(|| selection.anchor_point(main_thread)) else {
+        let Some(anchor) = canonical_anchor.or_else(|| selection.composed_anchor_point(main_thread)) else {
             return;
         };
         let Ok(()) = selection.set_base_and_extent(main_thread, anchor, destination_boundary) else {
@@ -402,7 +408,9 @@ pub fn modify_by_granularity(
     granularity: u8,
 ) {
     let mut main_thread = MainThread::of(cx);
-    let (focus, _) = selection.focus_point(&main_thread).expect("the selection is not empty");
+    let (focus, _) = selection
+        .composed_focus_point(&main_thread)
+        .expect("the selection is not empty");
 
     // 5. Let effectiveDirection be backwards.
     let mut effective_direction = SelectionDirection::Backward;

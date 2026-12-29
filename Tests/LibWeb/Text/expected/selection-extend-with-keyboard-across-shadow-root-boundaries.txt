@@ -1,0 +1,16 @@
+Right: ab
+Right: abc
+Right: abcd
+Right: abcde
+Left: ef
+Left: def
+Left: cdef
+Left: bcdef
+Right by word: "one"
+Right by word: "one two"
+Right by word: "one two three"
+Right by word: "one two three four"
+Left by word: "four"
+Left by word: "three four"
+Left by word: "two three four"
+Left by word: "one two three four"

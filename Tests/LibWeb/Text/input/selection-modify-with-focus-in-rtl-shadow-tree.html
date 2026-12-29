@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div><span id="host"><template shadowrootmode="open"><span dir="rtl">שלום</span></template></span> <span id="after">after</span></div>
+<script>
+    test(() => {
+        const text = host.shadowRoot.querySelector("span").firstChild;
+        const selection = getSelection();
+        for (const [alter, granularity] of [["extend", "character"], ["extend", "word"], ["move", "character"]]) {
+            for (const direction of ["left", "right"]) {
+                selection.setBaseAndExtent(after.firstChild, 1, text, 2);
+                selection.modify(alter, direction, granularity);
+                const [range] = selection.getComposedRanges({ shadowRoots: [host.shadowRoot] });
+                println(`${alter} ${direction} by ${granularity}: ${range.startContainer.data} ${range.startOffset}`);
+            }
+        }
+    });
+</script>

@@ -1,0 +1,4 @@
+bb 1
+forward from a selection: bb 2
+backward from a selection: aa 0
+forward from non-editable content: bb 2

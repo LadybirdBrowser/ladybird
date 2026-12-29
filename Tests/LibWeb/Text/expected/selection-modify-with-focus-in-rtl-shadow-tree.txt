@@ -1,0 +1,6 @@
+extend left by character: שלום 3
+extend right by character: שלום 1
+extend left by word: שלום 4
+extend right by word: שלום 0
+move left by character: after 1
+move right by character: שלום 2
