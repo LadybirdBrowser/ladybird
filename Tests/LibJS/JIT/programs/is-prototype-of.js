@@ -16,6 +16,11 @@ function call(f, ...args) {
 
 const isPrototypeOf = (object, value) => object.isPrototypeOf(value);
 const isPrototypeOfCall = (object, value) => Object.prototype.isPrototypeOf.call(object, value);
+const branch = (object, value) => (object.isPrototypeOf(value) ? 1 : 2);
+const reuse = (object, value) => {
+    const result = object.isPrototypeOf(value);
+    return result ? result : 2;
+};
 
 const objects = () => [A.prototype, B.prototype, C.prototype, Object.prototype, Array.prototype, Function.prototype];
 const values = () => [
@@ -38,6 +43,8 @@ const values = () => [
 for (const [name, f] of [
     ["method", isPrototypeOf],
     ["call", isPrototypeOfCall],
+    ["branch", branch],
+    ["reuse", reuse],
 ]) {
     let warm = 0;
     for (let i = 0; i < 2000; ++i) warm += call(f, objects()[i % 3], values()[i % 6]).length;
