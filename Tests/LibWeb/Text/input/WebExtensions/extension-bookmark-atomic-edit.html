@@ -37,6 +37,15 @@
             await event("onChanged", subtree);
             println(`after concurrent move: ${first.title} in ${first.parentId} at ${first.index}`);
             println(`moved again: ${messages.some(message => message.event === "onMoved" && message.id === subtree)}`);
+
+            // The picker remains on the original folder while an extension moves the item away.
+            await call("move", subtree, { parentId: "destination", index: 0 });
+            await event("onMoved", subtree);
+            const kept = await editFolder("source", "source", "Kept");
+            if (kept) throw new Error(kept);
+            const [unchangedPicker] = await call("get", subtree);
+            await event("onChanged", subtree);
+            println(`unchanged picker keeps move: ${unchangedPicker.title} in ${unchangedPicker.parentId} at ${unchangedPicker.index}`);
         } finally {
             await internals.unloadExtension(id);
         }
