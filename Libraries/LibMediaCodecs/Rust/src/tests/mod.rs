@@ -17,3 +17,10 @@ pub mod streams;
     any(windows, target_os = "linux")
 ))]
 pub mod hardware_decode_test_harness;
+
+#[cfg(all(
+    feature = "platform-decoders",
+    cpp_media_libraries,
+    any(windows, target_os = "macos")
+))]
+pub mod platform_aac_decoding;
