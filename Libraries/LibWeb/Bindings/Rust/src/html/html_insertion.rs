@@ -480,6 +480,10 @@ pub(crate) fn get_trusted_type_compliant_input_for_legacy_sink(
     Ok((compliant_string, trusted_options))
 }
 
+/// AD-HOC: The spec has the innerHTML and outerHTML getters pass true for require well-formed, and so throw for a node of
+///         an XML document whose markup wouldn't be well-formed — but sites depend on getting the markup anyway.
+pub(crate) const GETTERS_REQUIRE_WELL_FORMED: bool = false;
+
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-serializing-algorithm-steps
 /// NB: With outer, LibWeb serializes node itself, which outerHTML returns, rather than a fictional node whose only child
 ///     is node.
