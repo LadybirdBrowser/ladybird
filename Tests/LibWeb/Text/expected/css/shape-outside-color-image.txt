@@ -1,0 +1,4 @@
+image(red) above 0: text at 50
+image(transparent) above 0: text at 0
+image(rgb(255 0 0 / 0.5)) above 0.4: text at 50
+image(rgb(255 0 0 / 0.5)) above 0.6: text at 0

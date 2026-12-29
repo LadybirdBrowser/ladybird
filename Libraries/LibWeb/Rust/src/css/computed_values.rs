@@ -729,17 +729,11 @@ unsafe fn payload_layout_inputs_equal(group: usize, a: *const c_void, b: *const 
     })
 }
 
-/// Whether `style` gives a float a shape-outside that is a gradient.
+/// Whether `style` gives a float a shape-outside that is a gradient or an image() of a color.
 pub(crate) fn has_gradient_float_shape(style: crate::css::computed_value_views::ComputedValuesView<'_>) -> bool {
     style.float_() != crate::css::css_enums::float::NONE
-        && crate::painting::style_queries::handle_value(&style.misc_layout().shape_outside).is_some_and(|value| {
-            matches!(
-                value,
-                crate::css::style_value::StyleValueData::LinearGradient(_)
-                    | crate::css::style_value::StyleValueData::ConicGradient(_)
-                    | crate::css::style_value::StyleValueData::RadialGradient(_)
-            )
-        })
+        && crate::painting::style_queries::handle_value(&style.misc_layout().shape_outside)
+            .is_some_and(crate::css::style_value::StyleValueData::is_generated_image)
 }
 
 /// Whether two records' group payloads hold the same values that layout reads (see [`StyleGroupLayoutInputs`]), so a

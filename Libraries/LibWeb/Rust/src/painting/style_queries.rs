@@ -52,14 +52,7 @@ pub(crate) fn comma_items(value: &StyleValueData) -> SmallVec<[&StyleValueData; 
 }
 
 pub(crate) fn is_abstract_image(value: &StyleValueData) -> bool {
-    matches!(
-        value,
-        StyleValueData::Image { .. }
-            | StyleValueData::ImageSet { .. }
-            | StyleValueData::LinearGradient { .. }
-            | StyleValueData::ConicGradient { .. }
-            | StyleValueData::RadialGradient { .. }
-    )
+    value.is_image()
 }
 
 pub(crate) fn has_css_borders(style: ComputedValuesView<'_>) -> bool {

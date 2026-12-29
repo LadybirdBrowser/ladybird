@@ -1048,6 +1048,11 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
             serialize_style_value(sink, color.data(), mode);
             sink.push_ascii(")");
         }
+        StyleValueData::ColorImage { color } => {
+            sink.push_ascii("image(");
+            serialize_style_value(sink, color.data(), mode);
+            sink.push_ascii(")");
+        }
         StyleValueData::Easing(easing_payload) => {
             let EasingPayload {
                 kind,

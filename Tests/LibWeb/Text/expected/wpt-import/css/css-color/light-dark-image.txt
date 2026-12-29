@@ -2,23 +2,23 @@ Harness status: OK
 
 Found 35 tests
 
-26 Pass
-9 Fail
+33 Pass
+2 Fail
 Pass	background-image: light-dark(url('light.png'), url('dark.png'))
-Fail	background-image: light-dark(none, url('dark.png'))
-Fail	background-image: light-dark(url('light.png'), none)
-Fail	background-image: light-dark(none, none)
+Pass	background-image: light-dark(none, url('dark.png'))
+Pass	background-image: light-dark(url('light.png'), none)
+Pass	background-image: light-dark(none, none)
 Pass	background-image: light-dark(linear-gradient(red, blue), linear-gradient(green, yellow))
 Pass	background-image: light-dark(radial-gradient(red, blue), radial-gradient(green, yellow))
 Pass	background-image: light-dark(conic-gradient(red, blue), conic-gradient(green, yellow))
 Pass	background-image: light-dark(repeating-linear-gradient(red, blue 50px), repeating-linear-gradient(green, yellow 50px))
 Pass	background-image: light-dark(url('light.png'), linear-gradient(red, blue))
 Pass	background-image: light-dark(linear-gradient(red, blue), url('dark.png'))
-Fail	background-image: light-dark(none, linear-gradient(red, blue))
-Fail	background-image: light-dark(linear-gradient(red, blue), none)
+Pass	background-image: light-dark(none, linear-gradient(red, blue))
+Pass	background-image: light-dark(linear-gradient(red, blue), none)
 Pass	list-style-image: light-dark(url('light.png'), url('dark.png'))
-Fail	list-style-image: light-dark(none, url('dark.png'))
-Fail	list-style-image: light-dark(url('light.png'), none)
+Pass	list-style-image: light-dark(none, url('dark.png'))
+Pass	list-style-image: light-dark(url('light.png'), none)
 Pass	border-image-source: light-dark(url('light.png'), url('dark.png'))
 Pass	border-image-source: light-dark(linear-gradient(red, blue), linear-gradient(green, yellow))
 Pass	content: light-dark(url('light.png'), url('dark.png'))

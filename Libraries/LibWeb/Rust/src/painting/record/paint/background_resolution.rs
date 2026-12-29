@@ -972,9 +972,7 @@ fn layer_image_intrinsics<'a, O: Observer>(
     image: &LayerImageSource<'a>,
 ) -> LayerImageIntrinsics<'a> {
     match image.value {
-        StyleValueData::LinearGradient { .. }
-        | StyleValueData::ConicGradient { .. }
-        | StyleValueData::RadialGradient { .. } => LayerImageIntrinsics {
+        generated if generated.is_generated_image() => LayerImageIntrinsics {
             is_paintable: true,
             natural: SizeWithAspectRatio {
                 width: None,

@@ -1031,17 +1031,7 @@ impl<'a> ComputedValuesView<'a> {
             return false;
         };
         let values = values.as_slice();
-        values.len() == 1
-            && matches!(
-                values[0].optional_data(),
-                Some(
-                    StyleValueData::Image { .. }
-                        | StyleValueData::ImageSet { .. }
-                        | StyleValueData::LinearGradient { .. }
-                        | StyleValueData::ConicGradient { .. }
-                        | StyleValueData::RadialGradient { .. }
-                )
-            )
+        values.len() == 1 && values[0].optional_data().is_some_and(StyleValueData::is_image)
     }
 
     #[inline]
@@ -1288,22 +1278,16 @@ impl<'a> ComputedValuesView<'a> {
     }
 
     /// Whether the style names an image its box paints only once the host loads it: one in its background, mask, border
-    /// image or list marker, but a gradient, which paints from the style alone.
+    /// image or list marker, but a gradient or a color, which paint from the style alone.
     pub(crate) fn names_loaded_images(self) -> bool {
         fn names_loaded_image(value: Option<&StyleValueData>) -> bool {
             match value {
-                None
-                | Some(
-                    StyleValueData::Keyword { .. }
-                    | StyleValueData::LinearGradient { .. }
-                    | StyleValueData::ConicGradient { .. }
-                    | StyleValueData::RadialGradient { .. },
-                ) => false,
+                None | Some(StyleValueData::Keyword { .. }) => false,
                 Some(StyleValueData::ValueList { values, .. }) => values
                     .as_slice()
                     .iter()
                     .any(|value| names_loaded_image(value.optional_data())),
-                Some(_) => true,
+                Some(value) => !value.is_generated_image(),
             }
         }
         [
@@ -1320,16 +1304,10 @@ impl<'a> ComputedValuesView<'a> {
     /// Whether `list-style-image` names an image, which a list marker then shows instead of its
     /// marker string.
     pub(crate) fn list_style_image_is_set(self) -> bool {
-        matches!(
-            self.inherited_list().list_style_image.data(),
-            Some(
-                StyleValueData::Image { .. }
-                    | StyleValueData::ImageSet { .. }
-                    | StyleValueData::LinearGradient { .. }
-                    | StyleValueData::ConicGradient { .. }
-                    | StyleValueData::RadialGradient { .. }
-            )
-        )
+        self.inherited_list()
+            .list_style_image
+            .data()
+            .is_some_and(StyleValueData::is_image)
     }
 
     #[inline]

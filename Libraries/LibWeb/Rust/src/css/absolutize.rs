@@ -2206,9 +2206,23 @@ pub(crate) fn absolutize(value: &StyleValueData, context: &AbsolutizationContext
             } else {
                 light
             };
+            // https://drafts.csswg.org/css-color-5/#valdef-light-dark-none
+            // NB: A none in a light-dark() of images computes to image(transparent).
+            if matches!(branch.data(), StyleValueData::Keyword { keyword } if *keyword == crate::css::css_enums::keyword::NONE)
+            {
+                return Some(Absolutized::Changed(retain_new(StyleValueData::ColorImage {
+                    color: retain_new(rgb_color_function(0.0, 0.0, 0.0, 0.0, COLOR_SYNTAX_LEGACY)),
+                })));
+            }
             let mut changed = false;
             let absolutized = absolutize_child(branch, context, &mut changed)?;
             Some(Absolutized::Changed(absolutized))
+        }
+
+        StyleValueData::ColorImage { color } => {
+            let mut changed = false;
+            let color = absolutize_child(color, context, &mut changed)?;
+            rebuild!(changed, StyleValueData::ColorImage { color })
         }
 
         StyleValueData::OpacityValue { value } => {

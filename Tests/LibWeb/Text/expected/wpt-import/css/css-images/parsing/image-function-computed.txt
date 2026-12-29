@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Property background-image value 'image(red)'
+Pass	Property background-image value 'image(rgba(0, 128, 255, 0.5))'
+Pass	Property background-image value 'image(transparent)'

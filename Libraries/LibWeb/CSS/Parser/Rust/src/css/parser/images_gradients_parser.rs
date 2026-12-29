@@ -1231,7 +1231,8 @@ fn parse_webkit_gradient(
     )))
 }
 
-pub(crate) fn parse_gradient(
+/// Parses a gradient function or image(), an image that needs no fetching.
+pub(crate) fn parse_generated_image(
     context: &ParseContext,
     property: u16,
     name: &[u16],
@@ -1239,6 +1240,9 @@ pub(crate) fn parse_gradient(
 ) -> Option<StyleValueData> {
     if equals_ascii_case_insensitive(name, b"-webkit-gradient") {
         return parse_webkit_gradient(context, property, arguments);
+    }
+    if equals_ascii_case_insensitive(name, b"image") {
+        return parse_color_image(context, property, arguments);
     }
     parse_linear_gradient(context, property, name, arguments)
         .or_else(|| parse_conic_gradient(context, property, name, arguments))
@@ -1266,7 +1270,7 @@ pub(crate) fn parse_image_value(
         return Some(parsed);
     }
     if let Some((name, arguments)) = tokens.next_token().function()
-        && let Some(parsed) = parse_gradient(context, property, name, arguments)
+        && let Some(parsed) = parse_generated_image(context, property, name, arguments)
     {
         tokens.discard_a_token();
         return Some(parsed);
@@ -1281,6 +1285,16 @@ pub(crate) fn parse_image_value(
     None
 }
 
+// https://drafts.csswg.org/css-images-4/#image-notation
+fn parse_color_image(context: &ParseContext, property: u16, arguments: &[ComponentValue]) -> Option<StyleValueData> {
+    // image() = image( <image-tags>? [ <image-src>? , <color>? ]! )
+    // NB: Like other engines, this only supports a color, without a source or a comma.
+    let mut tokens = TokenStream::new(arguments);
+    let color = parse_color_value(context, property, &mut tokens, false)?;
+    tokens.discard_whitespace();
+    (!tokens.has_next_token()).then(|| StyleValueData::ColorImage { color: retained(color) })
+}
+
 // https://drafts.csswg.org/css-color-5/#light-dark
 fn parse_light_dark_image(
     context: &ParseContext,
@@ -1289,15 +1303,29 @@ fn parse_light_dark_image(
     allow_image_set: bool,
 ) -> Option<StyleValueData> {
     // <light-dark-image> = light-dark( [ <image> | none ] , [ <image> | none ] )
-    // FIXME: Support none, which computes to image(transparent).
+    // NB: none computes to image(transparent), see absolutize_a_style_value().
+    let parse_branch = |tokens: &mut TokenStream<'_>| {
+        tokens.discard_whitespace();
+        if tokens
+            .next_token()
+            .ident()
+            .is_some_and(|identifier| equals_ascii_case_insensitive(identifier, b"none"))
+        {
+            tokens.discard_a_token();
+            return Some(StyleValueData::Keyword {
+                keyword: crate::css::css_enums::keyword::NONE,
+            });
+        }
+        parse_image_value(context, property, tokens, allow_image_set)
+    };
     let mut tokens = TokenStream::new(arguments);
-    let light = parse_image_value(context, property, &mut tokens, allow_image_set)?;
+    let light = parse_branch(&mut tokens)?;
     tokens.discard_whitespace();
     if !tokens.next_token().is_comma() {
         return None;
     }
     tokens.discard_a_token();
-    let dark = parse_image_value(context, property, &mut tokens, allow_image_set)?;
+    let dark = parse_branch(&mut tokens)?;
     tokens.discard_whitespace();
     if tokens.has_next_token() {
         return None;
@@ -1315,6 +1343,7 @@ fn parse_light_dark_image(
 
 pub(crate) fn is_image_function_name(name: &[u16]) -> bool {
     [
+        "image",
         "image-set",
         "-webkit-image-set",
         "linear-gradient",
