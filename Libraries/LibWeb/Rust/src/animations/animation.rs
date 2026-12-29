@@ -655,6 +655,10 @@ impl AnimationRecordRef {
         Self(animation)
     }
 
+    pub(crate) fn into_handle(self) -> AnimationHandle {
+        self.0
+    }
+
     /// Takes a reference of its own to an animation the host holds a reference to.
     ///
     /// # Safety

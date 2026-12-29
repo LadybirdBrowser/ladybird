@@ -18,6 +18,7 @@
 //! conservative stack scan recognizes, so the listeners it holds stay alive and in place while their callbacks run
 //! script, also where script removes them from the list.
 
+use crate::animations::ffi::prepare_to_observe_css_animation_events;
 use crate::dom::entry_node::EntryEventTarget;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
@@ -451,7 +452,6 @@ pub(super) fn default_passive_value_of_type(event_type: usize, event_target: Eve
 }
 
 unsafe extern "C" {
-    fn web_dom_document_prepare_to_observe_css_animation_events(document: RawNodeRef);
     fn web_page_keyboard_scroll_event_path_changed(document: RawNodeRef, target: RawEventTargetRef);
     fn web_page_invalidate_compositor_wheel_event_listener_state(document: RawNodeRef);
     fn web_page_request_rendering_update(document: RawNodeRef);
@@ -529,8 +529,7 @@ pub(super) fn event_listener_list_changed(
         | fly_string_raw!("webkitAnimationStart")
             if added =>
         {
-            // SAFETY: The document is live.
-            unsafe { web_dom_document_prepare_to_observe_css_animation_events(document) };
+            prepare_to_observe_css_animation_events(document);
             request_rendering_update(main_thread, document);
         }
         fly_string_raw!("beforeunload") if is_window => {

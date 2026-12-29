@@ -21,15 +21,13 @@ use crate::dom::cssom_view::forced_read;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
-/// The now timestamp of a document, the task generation of its event loop, and the time a new document timeline of
-/// the document starts at: the timestamp of its last animation frame, or before it has one, the time navigation to it
-/// started.
+/// The now timestamp of a document, the task generation of its event loop, and the time navigation to it started.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FfiDocumentClock {
     pub now: f64,
     pub task_generation: u64,
-    pub timeline_start_time: f64,
+    pub navigation_start_time: f64,
 }
 
 unsafe extern "C" {
@@ -281,7 +279,11 @@ pub(crate) fn associate_new_timeline(timeline: &TimelineHandle) {
     let timestamp = match timeline.borrow().kind {
         // NB: The document hasn't processed an animation frame yet, we use the navigation start time, which is either
         //     the time that the previous document started to be unloaded or the creation time of the current document.
-        TimelineKind::Document { .. } => document_clock(timeline.document()).timeline_start_time,
+        TimelineKind::Document { .. } => {
+            // SAFETY: As above.
+            let last_frame_timestamp = unsafe { document_animations(timeline.document()) }.last_frame_timestamp;
+            last_frame_timestamp.unwrap_or_else(|| document_clock(timeline.document()).navigation_start_time)
+        }
         // NB: The passed timestamp is ignored for ScrollTimelines so we can just pass 0 here.
         TimelineKind::Scroll(_) => 0.0,
         TimelineKind::Internal { .. } => return,
@@ -362,8 +364,6 @@ impl DocumentAnimations {
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FfiTimelinesUpdate {
-    /// All of them, to the timestamp.
-    All,
     /// The scroll timelines, from the layout of their scrollers.
     ScrollTimelines,
     /// The scroll timelines whose scrollers' layout changed them since their last update.
@@ -371,8 +371,7 @@ pub enum FfiTimelinesUpdate {
 }
 
 /// Updates the current time of the timelines associated with a document whose animations are `animations`, as `update`
-/// has it, a document timeline's to the now timestamp `timestamp`, updating their associated animations through
-/// `host`, and answers whether that updated any.
+/// has it, updating their associated animations through `host`, and answers whether that updated any.
 ///
 /// # Safety
 /// `animations` must be what a live document knows of animations, which the update may reach.
@@ -380,7 +379,6 @@ pub enum FfiTimelinesUpdate {
 pub unsafe extern "C" fn animations_document_update_timelines(
     animations: *mut DocumentAnimations,
     update: FfiTimelinesUpdate,
-    timestamp: f64,
     host: &FfiTimelineAnimationsHost,
 ) -> bool {
     // NB: Updating a timeline can run script, which can associate new timelines with the document.
@@ -391,7 +389,6 @@ pub unsafe extern "C" fn animations_document_update_timelines(
         for timeline in &timelines {
             let is_scroll = timeline.borrow().scroll().is_some();
             updated |= match update {
-                FfiTimelinesUpdate::All => update_current_time(timeline, timestamp, false, host),
                 FfiTimelinesUpdate::ScrollTimelines if is_scroll => {
                     update_current_time_from_layout(timeline, false, host)
                 }
@@ -413,14 +410,28 @@ pub(crate) fn update_timelines_to_now(
     perform: HostEffectPerformer,
 ) {
     // SAFETY: The caller passes what a live document knows of animations, and the borrow ends here.
-    let timelines = unsafe { &*animations }.timelines.clone();
-    let Some(first) = timelines.first() else {
+    let Some(document) = unsafe { &*animations }
+        .timelines
+        .first()
+        .map(|timeline| timeline.document())
+    else {
         return;
     };
-    let now = document_clock(first.document()).now;
+    update_timelines_to(animations, document_clock(document).now, keep_alive, perform);
+}
+
+pub(crate) fn update_timelines_to(
+    animations: *mut DocumentAnimations,
+    timestamp: f64,
+    keep_alive: &dyn Fn(&AnimationCell),
+    perform: HostEffectPerformer,
+) {
+    // NB: Updating a timeline can run script, which can associate new timelines with the document.
+    // SAFETY: The caller passes what a live document knows of animations, and the borrow ends here.
+    let timelines = unsafe { &*animations }.timelines.clone();
     let host = TimelineUpdateHost { keep_alive, perform };
     for timeline in &timelines {
-        update_current_time(timeline, now, false, &host);
+        update_current_time(timeline, timestamp, false, &host);
     }
 }
 

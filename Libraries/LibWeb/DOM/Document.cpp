@@ -193,17 +193,7 @@
 
 namespace Web::DOM {
 
-// What dispatching the events of the pending animation event queue of a document asks of the document.
-struct PendingAnimationEventHost {
-    void* context;
-    void (*keep_alive)(void* context, Animations::RustFFI::AnimationCell const*);
-    void (*dispatch_at_element)(void* context, void* element, void* event);
-};
-
 extern "C" {
-
-// Defined in Bindings/Rust/src/animations/animation.rs.
-void web_animation_dispatch_pending_animation_events(Animations::RustFFI::DocumentAnimations*, PendingAnimationEventHost const*);
 
 // Defined in Rust/src/dom/document_loading.rs.
 void rust_dom_document_populate_with_html_head_and_body(Document&);
@@ -2291,11 +2281,6 @@ void RustFFI::web_dom_document_set_needs_to_record_display_list_and_hit_test(Nod
     as<Document>(*document).set_needs_to_record_display_list();
 }
 
-void RustFFI::web_dom_document_prepare_to_observe_css_animation_events(Node* document)
-{
-    as<Document>(*document).prepare_to_observe_css_animation_events();
-}
-
 // https://drafts.csswg.org/cssom-view-1/#scroll-to-the-beginning-of-the-document
 void RustFFI::web_dom_document_scroll_to_the_beginning(Node* document)
 {
@@ -3816,18 +3801,8 @@ void Document::schedule_compositor_animation_wakeup(double delay_ms)
 
 void Document::service_compositor_animation_wakeup(double timestamp)
 {
-    auto outcome = Animations::RustFFI::animations_document_service_compositor_animation_wakeup(m_animations, timestamp);
-    if (outcome.has_next_wakeup_delay)
-        schedule_compositor_animation_wakeup(outcome.next_wakeup_delay);
-    if (outcome.reached_wakeup) {
-        if (outcome.reached_compositor_active_start) {
-            Layout::ForcedReadScope read { *this };
-            Layout::RustFFI::render_state_republish_visual_animations(layout_node_arena().host(), read);
-        }
-        HTML::note_rendering_trace_event("animation frame pump request"sv);
-        set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-        page().client().request_frame_for(*this);
-    }
+    Layout::ForcedReadScope read { *this };
+    Animations::RustFFI::animations_document_service_compositor_animation_wakeup(this, timestamp, read);
 }
 
 void Document::fire_compositor_animation_wakeup_for_testing(double frame_time_ms)
@@ -3853,7 +3828,6 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
     // background color is sampled at play time instead, and would paint as authored. While force-dark applies,
     // background-color animations stay on the main thread, where every tick re-records the darkened color.
     auto navigable = this->navigable();
-    auto last_animation_frame_timestamp = this->last_animation_frame_timestamp();
     Animations::RustFFI::FfiCompositorUpdateHost host {
         .context = &pass,
         .document_host = layout_node_arena().host(),
@@ -3862,8 +3836,6 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
         .viewport_mapping = &pass.viewport_mapping,
         .force_dark_applies = navigable && navigable->force_dark_applies_to_active_document(),
         .time_origin = relevant_settings_object().time_origin(),
-        .has_last_animation_frame_timestamp = last_animation_frame_timestamp.has_value(),
-        .last_animation_frame_timestamp = last_animation_frame_timestamp.value_or(0),
         .keep_alive = CompositorAnimationUpdatePass::keep_alive,
         .layout_node = CompositorAnimationUpdatePass::layout_node,
         .set_retains_animated_content = CompositorAnimationUpdatePass::set_retains_animated_content,
@@ -3911,119 +3883,6 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
 
     if (outcome.requested_withdrawn_effect_sample)
         HTML::note_rendering_trace_event("animation frame pump request"sv);
-}
-
-void Document::append_pending_animation_event(Animations::AnimationRef const& animation, Animations::RustFFI::FfiPendingAnimationEvent const& event)
-{
-    auto provisional = CSS::StyleEngineFFI::style_engine_is_in_style_stabilization_epoch(this);
-    Animations::RustFFI::animations_document_animations_append_event(m_animations, &animation.record(), &event, provisional);
-    HTML::note_rendering_trace_event(provisional ? "provisional animation events"sv : "animation events committed"sv);
-}
-
-// What preparing to observe the CSS animation events of a document asks of it.
-struct PrepareToObserveCssAnimationEventsContext {
-    GC::Ref<Document> document;
-    // NB: The animations stay alive while the timelines update, which can run script.
-    GC::RootVector<Animations::AnimationRef> animations;
-};
-
-static void keep_animation_alive_to_prepare_to_observe_css_animation_events(void* context, Animations::RustFFI::AnimationCell const* animation)
-{
-    Animations::web_animation_keep_alive_in(&static_cast<PrepareToObserveCssAnimationEventsContext*>(context)->animations, animation);
-}
-
-void Document::prepare_to_observe_css_animation_events()
-{
-    PrepareToObserveCssAnimationEventsContext context { *this, {} };
-    Animations::RustFFI::FfiObserveCssAnimationEventsHost host {
-        .context = &context,
-        .keep_alive = keep_animation_alive_to_prepare_to_observe_css_animation_events,
-        .perform = Animations::web_animation_perform_host_effect,
-    };
-    Animations::RustFFI::animations_document_animations_prepare_to_observe_css_animation_events(m_animations, &host);
-}
-
-// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
-void Document::update_animations_and_send_events(double timestamp)
-{
-    m_last_animation_frame_timestamp = timestamp;
-
-    // AD-HOC: Take the motion paths of animateMotion elements from the elements their mpath children refer to.
-    Layout::RustFFI::rust_svg_update_referenced_motion_paths(this);
-
-    {
-        HTML::TemporaryExecutionContext temporary_execution_context { relevant_settings_object() };
-        // 1. Update the current time of all timelines associated with doc passing now as the timestamp.
-        {
-            // NB: The animations the timelines update stay alive through it, which can run script.
-            GC::RootVector<Animations::AnimationRef> updated_animations;
-            Animations::RustFFI::FfiTimelineAnimationsHost timelines_host {
-                .context = &updated_animations,
-                .keep_alive = Animations::web_animation_keep_alive_in,
-                .perform = Animations::web_animation_perform_host_effect,
-            };
-            Animations::RustFFI::animations_document_update_timelines(m_animations, Animations::RustFFI::FfiTimelinesUpdate::All, timestamp, &timelines_host);
-        }
-
-        // NB: We dispatch events for all animations regardless of whether they have a timeline. The core queues the events
-        //     the animation frame established for each CSS animation or transition, each with the time stamp of when it is
-        //     queued.
-        GC::RootVector<Animations::AnimationRef> animations;
-        Animations::RustFFI::FfiQueueAnimationEventsHost host {
-            .context = &animations,
-            .keep_alive = Animations::web_animation_keep_alive_in,
-            .perform = Animations::web_animation_perform_host_effect,
-        };
-        auto provisional = CSS::StyleEngineFFI::style_engine_is_in_style_stabilization_epoch(this);
-        auto queued = Animations::RustFFI::animations_document_animations_queue_events(m_animations, provisional, &host);
-        for (; queued > 0; --queued)
-            HTML::note_rendering_trace_event(provisional ? "provisional animation events"sv : "animation events committed"sv);
-
-        // 2. Remove replaced animations for doc.
-        remove_replaced_animations();
-
-        // 3. Perform a microtask checkpoint.
-        // NB: This is executed by the destructor of the TemporaryExecutionContext above.
-    }
-
-    // 4. Let events to dispatch be a copy of doc’s pending animation event queue.
-    // 5. Clear doc’s pending animation event queue.
-    // 6. Perform a stable sort of the animation events in events to dispatch as follows:
-    // 7. Dispatch each of the events in events to dispatch at their corresponding target using the order established in
-    //    the previous step.
-    // NB: Bindings/Rust runs these steps over the queue the core holds, creating each event as it dispatches it. The
-    //     animation of each event stays rooted until all are dispatched.
-    GC::RootVector<Animations::AnimationRef> animations_of_events;
-    PendingAnimationEventHost host {
-        .context = &animations_of_events,
-        .keep_alive = [](void* context, Animations::RustFFI::AnimationCell const* animation) { Animations::web_animation_keep_alive_in(context, animation); },
-        .dispatch_at_element = [](void*, void* element, void* event) { static_cast<Element*>(element)->dispatch_event(*static_cast<Event*>(event)); },
-    };
-    web_animation_dispatch_pending_animation_events(m_animations, &host);
-
-    // AD-HOC: Nothing else re-requests a rendering update while time-driven animations are running, since
-    //         Document::set_needs_animated_style_update() only requests a frame when its flag flips from
-    //         false to true, and the flag is both set and cleared within the same rendering update.
-    //         Without this, animations only advance when unrelated tasks happen to schedule rendering
-    //         updates. Keep the frame pump going as long as some animation attached to a monotonically
-    //         increasing timeline needs main-thread painting or observable animation events.
-    auto pump = Animations::RustFFI::animations_document_animations_frame_pump(m_animations);
-    if (pump.wakeup_delay.has_value)
-        schedule_compositor_animation_wakeup(pump.wakeup_delay.value);
-    if (!pump.request_frame)
-        return;
-    HTML::note_rendering_trace_event("animation frame pump request"sv);
-    set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    page().client().request_frame_for(*this);
-}
-
-// https://www.w3.org/TR/web-animations-1/#remove-replaced-animations
-void Document::remove_replaced_animations()
-{
-    // NB: What the procedure performs for an animation it removes can run the GC, which must not collect the animation.
-    GC::RootVector<Animations::AnimationRef> removed_animations;
-    Animations::RustFFI::animations_remove_replaced_animations(
-        m_animations, this, Animations::web_animation_keep_alive_in, &removed_animations, Animations::web_animation_perform_host_effect);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute

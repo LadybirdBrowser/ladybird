@@ -14,13 +14,15 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 pub(crate) use libcompositing_rust::animation_timing::{AnimationPlayState, AnimationReplaceState};
-use libcompositing_rust::animation_timing::{OptionalNumber, OptionalTimeValue, TimeValue, TimeValueType};
+use libcompositing_rust::animation_timing::{TimeValue, TimeValueType};
 use libjs_rust::api::{Gc, Realm, RecordedCell, ThrowCompletionOr, Trace, Value, Visitor, Vm};
 use libweb_rust::AnimationRecordRef;
+use libweb_rust::dom::bindings::EventTargetCell;
 use libweb_rust::web_animations::{
     AnimationException, AnimationInterfaceKind, AnimationProcedure, AttachmentRangeEdgeValue, CssAnimationFlag,
-    EffectRecordRef, HostEffect, HostEffectKind, PROPERTY_ID_ANIMATION_RANGE_END, PROPERTY_ID_ANIMATION_RANGE_START,
-    PendingAnimationEvent, PlaybackEventType, absolutize_style_value, attachment_range_edge_from_computed_value,
+    CssEventType, EffectRecordRef, HostEffect, HostEffectKind, PROPERTY_ID_ANIMATION_RANGE_END,
+    PROPERTY_ID_ANIMATION_RANGE_START, PendingAnimationEvent, PendingAnimationEventKind, PlaybackEventType,
+    TimeEventType, absolutize_style_value, append_pending_animation_event, attachment_range_edge_from_computed_value,
     numeric_type_matches_time, parse_property_value, style_value_has_relative_length,
 };
 
@@ -48,6 +50,7 @@ use crate::css::css_numeric_value::{AnyCSSNumericValue, CSSNumberish};
 use crate::css::css_transition::CSSTransition;
 use crate::css::typed_om::reify_a_numeric_value;
 use crate::dom::event::{AnyEvent, EventInit};
+use crate::dom::event_target::dispatch;
 
 unsafe extern "C" {
     fn web_animation_perform_host_effect(effect: *const c_void);
@@ -58,15 +61,6 @@ unsafe extern "C" {
         has_pseudo_element: bool,
         pseudo_element: u8,
         scope: StyleUpdateScope,
-    );
-    fn web_animation_append_pending_playback_event(
-        document: *mut c_void,
-        animation: *const c_void,
-        r#type: PlaybackEventType,
-        current_time: OptionalTimeValue,
-        timeline_time: OptionalTimeValue,
-        scheduled_event_time: OptionalNumber,
-        unsafe_creation_time: f64,
     );
     fn web_animation_commit_styles(animation: *const c_void) -> CommitStylesResult;
 }
@@ -815,16 +809,23 @@ impl Animation {
                 .and_then(|time| timeline.convert_a_timeline_time_to_an_origin_relative_time(time));
             // NB: The queue holds what the event is, which the document creates as it dispatches it, with the time
             //     stamp of now, when the event is created in the spec.
-            // SAFETY: The document and the animation are live.
+            // SAFETY: The document is live.
             unsafe {
-                web_animation_append_pending_playback_event(
-                    document.as_ptr(),
-                    self.record.as_host_ptr(),
-                    r#type,
-                    effect.current_time,
-                    effect.timeline_time,
-                    scheduled_event_time.into(),
-                    unsafe_creation_time,
+                append_pending_animation_event(
+                    document,
+                    self.record.clone(),
+                    PendingAnimationEvent {
+                        kind: PendingAnimationEventKind::Playback,
+                        css_event_type: CssEventType::AnimationStart,
+                        playback_event_type: r#type,
+                        time_event_type: TimeEventType::Begin,
+                        detail: 0,
+                        elapsed_time: 0.0,
+                        current_time: effect.current_time,
+                        timeline_time: effect.timeline_time,
+                        scheduled_event_time: scheduled_event_time.into(),
+                        unsafe_creation_time,
+                    },
                 );
             }
             return;
@@ -1082,16 +1083,11 @@ fn dispatch_pending_playback_event(vm: &Vm, animation: &AnimationRecordRef, even
 }
 
 /// Creates the event of a CSS animation or transition the pending animation event queue held, and dispatches it at the
-/// owning element of the animation through `host`.
-fn dispatch_pending_css_event(
-    vm: &Vm,
-    animation: &AnimationRecordRef,
-    event: &PendingAnimationEvent,
-    host: &PendingAnimationEventHost,
-) {
+/// owning element of the animation.
+fn dispatch_pending_css_event(vm: &Vm, animation: &AnimationRecordRef, event: &PendingAnimationEvent) {
     use crate::css::animation_event::{AnimationEvent, AnimationEventInit, EventAnimation};
     use crate::css::transition_event::{TransitionEvent, TransitionEventInit};
-    use libweb_rust::web_animations::{CssEventType, pseudo_element_name};
+    use libweb_rust::web_animations::pseudo_element_name;
 
     let (owning_element, pseudo_element) = animation
         .owning_element()
@@ -1134,21 +1130,19 @@ fn dispatch_pending_css_event(
         };
         AnimationEvent::create_for_animation(vm, event.unsafe_creation_time, &event_name, init, event_animation).into()
     };
-    // SAFETY: The owning element is live, as the animation keeps it alive, and so is the event.
-    unsafe { (host.dispatch_at_element)(host.context, owning_element, css_event.as_ptr()) };
+    // SAFETY: The owning element is live, as the animation keeps it alive.
+    dispatch(
+        vm,
+        unsafe { owning_element.cast::<EventTargetCell>().as_ref() },
+        css_event,
+    );
 }
 
 /// Creates the time event of the animation of an SVG animation element the pending animation event queue held, and
-/// dispatches it at the element through `host`.
-fn dispatch_pending_time_event(
-    vm: &Vm,
-    animation: &AnimationRecordRef,
-    event: &PendingAnimationEvent,
-    host: &PendingAnimationEventHost,
-) {
+/// dispatches it at the element.
+fn dispatch_pending_time_event(vm: &Vm, animation: &AnimationRecordRef, event: &PendingAnimationEvent) {
     use crate::dom::document::CppDocument;
     use crate::svg::time_event::TimeEvent;
-    use libweb_rust::web_animations::TimeEventType;
 
     let element = animation
         .smil_animation_element()
@@ -1176,52 +1170,21 @@ fn dispatch_pending_time_event(
         })
         .flatten();
     let time_event = TimeEvent::create(vm, event.unsafe_creation_time, &r#type, view, event.detail);
-    // SAFETY: The animation keeps its animation element alive, and the event is live.
-    unsafe { (host.dispatch_at_element)(host.context, element, cell_into_abi(time_event)) };
+    // SAFETY: The animation keeps its animation element alive.
+    dispatch(
+        vm,
+        unsafe { element.cast::<EventTargetCell>().as_ref() },
+        time_event.into(),
+    );
 }
 
-/// What dispatching the events of the pending animation event queue of a document asks of the host, which hands each
-/// function `context`.
-#[repr(C)]
-pub struct PendingAnimationEventHost {
-    pub context: *mut c_void,
-    /// Keeps the animation, which the host holds a reference to, alive until the call that handed it the function
-    /// returns, since dispatching an event runs script, which can run the GC.
-    pub keep_alive: unsafe extern "C" fn(context: *mut c_void, animation: *const c_void),
-    /// Dispatches the host's `DOM::Event` `event` at the host's `DOM::Element` `element`.
-    pub dispatch_at_element: unsafe extern "C" fn(context: *mut c_void, element: NonNull<c_void>, event: *mut c_void),
-}
-
-/// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
-/// Steps 4 to 7 for the document whose animations are in the host's DocumentAnimations.
-///
-/// # Safety
-/// `animations` must be the animations of a live document, which only dispatching an event may reach again.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_animation_dispatch_pending_animation_events(
-    animations: NonNull<c_void>,
-    host: &PendingAnimationEventHost,
-) {
+/// Creates the event `event` that the pending animation event queue held for `animation`, and dispatches it.
+/// See [`libweb_rust::dom::dispatch::EventHooks`].
+pub(crate) fn dispatch_pending_animation_event(animation: &AnimationRecordRef, event: &PendingAnimationEvent) {
     let vm = Vm::of_this_thread();
-    use libweb_rust::web_animations::{PendingAnimationEventKind, take_pending_animation_events_to_dispatch};
-    // 4. Let events to dispatch be a copy of doc’s pending animation event queue.
-    // 5. Clear doc’s pending animation event queue.
-    // 6. Perform a stable sort of the animation events in events to dispatch as follows:
-    // SAFETY: Guaranteed by the caller; nothing else reaches the queue until the events are taken.
-    let events_to_dispatch = unsafe { take_pending_animation_events_to_dispatch(animations) };
-    // NB: Dispatching an event runs script, which can run the GC, which must not collect the animation of an event yet to
-    //     be dispatched.
-    for (animation, _) in &events_to_dispatch {
-        // SAFETY: The host keeps alive an animation it holds a reference to.
-        unsafe { (host.keep_alive)(host.context, animation.as_host_ptr()) };
-    }
-    // 7. Dispatch each of the events in events to dispatch at their corresponding target using the order established in
-    //    the previous step.
-    for (animation, event) in &events_to_dispatch {
-        match event.kind {
-            PendingAnimationEventKind::Css => dispatch_pending_css_event(vm, animation, event, host),
-            PendingAnimationEventKind::Playback => dispatch_pending_playback_event(vm, animation, event),
-            PendingAnimationEventKind::Time => dispatch_pending_time_event(vm, animation, event, host),
-        }
+    match event.kind {
+        PendingAnimationEventKind::Css => dispatch_pending_css_event(vm, animation, event),
+        PendingAnimationEventKind::Playback => dispatch_pending_playback_event(vm, animation, event),
+        PendingAnimationEventKind::Time => dispatch_pending_time_event(vm, animation, event),
     }
 }

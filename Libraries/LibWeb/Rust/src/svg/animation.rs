@@ -7,7 +7,6 @@
 //! The animation elements of SVG, the timelines of SVG document fragments, and the time events of the animations.
 //! https://svgwg.org/specs/animations/
 
-use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -2218,13 +2217,7 @@ pub(crate) fn begin_timelines_once_loaded(document: NodeRef) {
 
 /// Takes the motion paths of the animateMotion elements of `document` from the elements their mpath children refer to,
 /// as their references changed since the animations were last updated.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_update_referenced_motion_paths(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    update_animation_references(&mut main_thread, document);
-}
-
-fn update_animation_references(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn update_animation_references(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let Some(Smil::Document(state)) = smil(document) else {
         return;
     };

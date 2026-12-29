@@ -164,8 +164,6 @@ pub struct FfiCompositorUpdateHost {
     pub viewport_mapping: *const FfiViewportMapping<'static>,
     pub force_dark_applies: bool,
     pub time_origin: f64,
-    pub has_last_animation_frame_timestamp: bool,
-    pub last_animation_frame_timestamp: f64,
     pub keep_alive: FfiKeepAlive,
     pub layout_node: unsafe extern "C" fn(context: *mut c_void, target: FfiCompositorTarget) -> NodeSlotId,
     /// Has the box retain content that its compositor animations may show, or stop retaining it.
@@ -199,14 +197,12 @@ pub struct FfiCompositorUpdateOutcome {
     pub wakeup_delay: f64,
 }
 
-/// What a wakeup of the compositor animations of a document leaves the host to do.
-#[repr(C)]
+/// What a wakeup of the compositor animations of a document found.
 #[derive(Default)]
-pub struct FfiCompositorWakeupOutcome {
-    pub has_next_wakeup_delay: bool,
-    pub next_wakeup_delay: f64,
-    pub reached_wakeup: bool,
-    pub reached_compositor_active_start: bool,
+pub(super) struct CompositorWakeupOutcome {
+    pub(super) next_wakeup_delay: Option<f64>,
+    pub(super) reached_wakeup: bool,
+    pub(super) reached_compositor_active_start: bool,
 }
 
 /// What a keyframe value of `target` computes to for the compositor, which offloads an animation only where the value is
@@ -488,6 +484,7 @@ impl ForcedCompositorFrames {
 /// What a pass knows as it goes, which the host's queries read back through its callbacks.
 struct Pass<'a> {
     host: &'a FfiCompositorUpdateHost,
+    last_frame_timestamp: Option<f64>,
     document_host: &'a DocumentHost,
     main_thread: RefCell<MainThread<'a>>,
     read: &'a BegunRead,
@@ -758,8 +755,8 @@ impl Pass<'_> {
         };
         let monotonic_time_at_anchor = if state.compositor_anchor == FfiCompositorAnchorKind::OriginRelativeTime {
             state.compositor_anchor_origin_relative_time + self.host.time_origin
-        } else if self.host.has_last_animation_frame_timestamp {
-            self.host.last_animation_frame_timestamp + self.host.time_origin
+        } else if let Some(last_frame_timestamp) = self.last_frame_timestamp {
+            last_frame_timestamp + self.host.time_origin
         } else {
             return FfiCompositorAnimationBuildOutcome::default();
         };
@@ -1420,6 +1417,8 @@ unsafe fn update_compositor_animations<'a>(
     let document_host = unsafe { &*host.document_host };
     let mut pass = Pass {
         host,
+        // SAFETY: Guaranteed by the caller.
+        last_frame_timestamp: unsafe { &*animations }.last_frame_timestamp,
         document_host,
         // SAFETY: Guaranteed by the caller.
         main_thread: RefCell::new(unsafe { main_thread(document_host) }),
@@ -1902,13 +1901,12 @@ pub(crate) fn next_throttled_animation_iteration_event_time(
 ///
 /// # Safety
 /// `animations` must be what a live document knows of animations, which asking for a sample reaches.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_service_compositor_animation_wakeup(
+pub(super) unsafe fn service_compositor_animation_wakeup(
     animations: *mut DocumentAnimations,
     timestamp: f64,
-) -> FfiCompositorWakeupOutcome {
+) -> CompositorWakeupOutcome {
     let mut next_wakeup_delay = None;
-    let mut outcome = FfiCompositorWakeupOutcome::default();
+    let mut outcome = CompositorWakeupOutcome::default();
     // SAFETY: Guaranteed by the caller, and the borrow ends before any sample is asked for.
     let candidates = candidates_of(unsafe { &mut *animations }, None);
     for (animation, effect) in candidates {
@@ -1976,9 +1974,6 @@ pub unsafe extern "C" fn animations_document_service_compositor_animation_wakeup
         request_observation_sample(&effect);
         outcome.reached_wakeup = true;
     }
-    if let Some(delay) = next_wakeup_delay {
-        outcome.has_next_wakeup_delay = true;
-        outcome.next_wakeup_delay = delay;
-    }
+    outcome.next_wakeup_delay = next_wakeup_delay;
     outcome
 }

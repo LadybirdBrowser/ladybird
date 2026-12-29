@@ -46,6 +46,8 @@ use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use super::trace::InterfaceObjectRef;
+use crate::animations::animation::AnimationRecordRef;
+use crate::animations::pending_animation_events::FfiPendingAnimationEvent;
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
@@ -183,6 +185,8 @@ pub struct EventHooks {
     pub add_event_handler_listener: AddEventHandlerListener,
     pub connect_storage_for_storage_event_listener: fn(window: &EventTargetCell),
     pub notify_page_that_window_listens_for_gamepad_events: fn(window: &EventTargetCell),
+    /// Creates the event that the pending animation event queue held for the animation, and dispatches it at its target.
+    pub dispatch_pending_animation_event: fn(animation: &AnimationRecordRef, event: &FfiPendingAnimationEvent),
 }
 
 /// See [`add_event_handler_listener`].
@@ -633,6 +637,17 @@ pub(super) fn dispatch_event_at(
         target,
         &mut legacy_output_did_listeners_throw,
     )
+}
+
+/// Creates `event`, which the pending animation event queue held for `animation`, and dispatches it at its target.
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn dispatch_pending_animation_event(
+    main_thread: &mut MainThread<'_>,
+    animation: &AnimationRecordRef,
+    event: &FfiPendingAnimationEvent,
+) {
+    (hooks(main_thread).dispatch_pending_animation_event)(animation, event);
 }
 
 fn hooks(_main_thread: &mut MainThread<'_>) -> &'static EventHooks {

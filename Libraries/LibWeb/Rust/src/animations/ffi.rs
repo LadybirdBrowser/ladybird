@@ -7,6 +7,7 @@
 //! The C ABI through which LibWeb's C++ (the DOM, style computation, SVG and the event loop) reaches the animation
 //! records, and the host functions the records call back into.
 
+use super::animated_style_updates::animations_of;
 use super::animation::{
     AnimationCell, AnimationHandle, AnimationKind, AnimationRecord, AttachmentRangeEdge, AttachmentRangeEdgeOffset,
     CSS_ANIMATION_PLAY_STATE_PAUSED, CSS_ANIMATION_PLAY_STATE_RUNNING, CssAnimationFlag, CssAnimationState,
@@ -49,6 +50,7 @@ use crate::css::transition::{
     FfiExistingTransition, FfiLaneTransition, FfiTransitionAction, FfiTransitionActionKind, HostTransitionsSeen,
 };
 use crate::dom::element_tree_positions::compare_elements_in_tree_order_for_composite_order;
+use crate::dom::node_ref::NodeRef;
 use crate::render_state::{ArenaChange, DocumentHost};
 use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 use smallvec::SmallVec;
@@ -556,38 +558,20 @@ pub extern "C" fn animations_animation_playback_rate(animation: &AnimationCell) 
 /// that handed it the function returns, since what it performs for the animation can run the GC.
 pub type FfiKeepAlive = unsafe extern "C" fn(context: *mut c_void, animation: &AnimationCell);
 
-/// Has the host keep alive, through `keep_alive` with `context`, every animation `effects` names.
-fn keep_alive_for_host_effects(effects: &HostEffects, keep_alive: FfiKeepAlive, context: *mut c_void) {
-    let mut previous: Option<&AnimationHandle> = None;
-    for (animation, _) in effects.iter() {
-        if previous.is_some_and(|previous| previous.ptr_eq(animation)) {
-            continue;
-        }
-        // SAFETY: The host keeps alive an animation it is handed for as long as the call that handed it lasts.
-        unsafe { keep_alive(context, animation) };
-        previous = Some(animation);
-    }
-}
-
 /// https://www.w3.org/TR/web-animations-1/#remove-replaced-animations
-/// For the host's `DOM::Document` `document`, whose animations are `animations`, and has the host keep each animation
-/// it removes alive through `keep_alive` with `context` and perform what that asks of it through `perform`.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_remove_replaced_animations(
-    animations: &DocumentAnimations,
-    document: NonNull<c_void>,
-    keep_alive: FfiKeepAlive,
-    context: *mut c_void,
-    perform: HostEffectPerformer,
-) {
-    let timelines = animations.timelines.clone();
+pub(super) fn remove_replaced_animations(document: NodeRef, roots: AnimationRoots) {
+    // SAFETY: The document is live, and the borrow ends here.
+    let timelines = unsafe { &*animations_of(document) }.timelines.clone();
     let effects = procedures::remove_replaced_animations(
         timelines.iter().map(|timeline| &**timeline),
-        |element| element_node_document(element) == document,
+        |element| element_node_document(element) == document.as_host_pointer(),
         &mut element_tree_order(),
     );
-    keep_alive_for_host_effects(&effects, keep_alive, context);
-    perform_host_effects(effects, perform);
+    // NB: What the procedure performs for an animation it removes can run the GC, which must not collect the animation.
+    for (animation, _) in effects.iter() {
+        roots.keep_alive(animation);
+    }
+    perform_host_effects(effects, web_animation_perform_host_effect);
 }
 
 /// What the render clock's plan makes of `animation`: its play is pending and a tick holds its element still, a tick
@@ -1242,27 +1226,11 @@ pub(crate) unsafe fn apply_css_animation_definitions(
     unsafe { &mut *animations }.set_css_animations(slot, new_animations.into_iter(), style_engine);
 }
 
-/// What preparing to observe the CSS animation events of a document asks of the host, which hands each function
-/// `context`.
-#[repr(C)]
-pub struct FfiObserveCssAnimationEventsHost {
-    pub context: *mut c_void,
-    pub keep_alive: FfiKeepAlive,
-    pub perform: HostEffectPerformer,
-}
-
-/// Has the CSS animations of a document whose animations are `animations`, whose effects skipped per-frame animation
-/// ticks, take their current phase and iteration as those they last dispatched events for, as the host updates the
-/// timelines of the document to now first, keeping alive and performing through `host`.
-///
-/// # Safety
-/// `animations` must be what a live document knows of animations, which the host may reach as it performs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_animations_prepare_to_observe_css_animation_events(
-    animations: *mut DocumentAnimations,
-    host: &FfiObserveCssAnimationEventsHost,
-) {
-    // SAFETY: Guaranteed by the caller, and the borrow ends before the host performs anything.
+/// Has the CSS animations of `document` whose effects skipped per-frame animation ticks take their current phase and
+/// iteration as those they last dispatched events for, once its timelines are updated to now.
+pub(crate) fn prepare_to_observe_css_animation_events(document: NodeRef) {
+    let animations = animations_of(document);
+    // SAFETY: The document is live, and the borrow ends before the host performs anything.
     let document = unsafe { &mut *animations };
     let associated = document.associated_animations();
     let effects_to_synchronize: Vec<(AnimationHandle, EffectHandle)> = associated
@@ -1285,16 +1253,17 @@ pub unsafe extern "C" fn animations_document_animations_prepare_to_observe_css_a
     if effects_to_synchronize.is_empty() {
         return;
     }
-    for (animation, _) in &effects_to_synchronize {
-        // SAFETY: The host keeps alive an animation it is handed for as long as this call lasts.
-        unsafe { (host.keep_alive)(host.context, animation) };
-    }
-    // NB: The timelines of the document take their current time as of now first.
-    super::timeline_host::update_timelines_to_now(
-        animations,
-        &super::timeline_host::keep_alive_with(host.keep_alive, host.context),
-        host.perform,
-    );
+    // NB: The animations stay alive while the timelines update, which can run script.
+    AnimationRoots::scope(|roots| {
+        for (animation, _) in &effects_to_synchronize {
+            roots.keep_alive(animation);
+        }
+        super::timeline_host::update_timelines_to_now(
+            animations,
+            &|animation| roots.keep_alive(animation),
+            web_animation_perform_host_effect,
+        );
+    });
 
     // OPTIMIZATION: Events which occurred while there were no listeners were intentionally not sampled. Establish
     //               the current phase as the baseline so a newly added listener only observes future events.
@@ -2172,35 +2141,6 @@ pub extern "C" fn animations_document_animations_commit_provisional_events(
     animations.commit_provisional_events()
 }
 
-/// Appends `event` of `animation` to the pending animation event queue of a document, or, where `provisional`, to the
-/// events it queues during its style stabilization epoch.
-/// https://www.w3.org/TR/web-animations-1/#pending-animation-event-queue
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_animations_append_event(
-    animations: &mut DocumentAnimations,
-    animation: RcRef<'_, AnimationCell>,
-    event: &FfiPendingAnimationEvent,
-    provisional: bool,
-) {
-    let animation = AnimationHandle::retained_from_lent(animation);
-    animations.pending_events.append(
-        PendingAnimationEvent {
-            animation,
-            event: *event,
-        },
-        provisional,
-    );
-}
-
-/// What queueing the events of the animations of a document an animation frame established asks of the host, which
-/// hands each function `context`.
-#[repr(C)]
-pub struct FfiQueueAnimationEventsHost {
-    pub context: *mut c_void,
-    pub keep_alive: FfiKeepAlive,
-    pub perform: HostEffectPerformer,
-}
-
 /// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
 /// https://drafts.csswg.org/css-transitions-2/#event-dispatch
 /// https://www.w3.org/TR/css-animations-2/#event-dispatch
@@ -2212,19 +2152,17 @@ pub struct FfiQueueAnimationEventsHost {
 ///
 /// # Safety
 /// `animations` must be what a live document knows of animations, which the host may reach as it performs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_animations_queue_events(
+pub(super) unsafe fn queue_animation_events(
     animations: *mut DocumentAnimations,
     provisional: bool,
-    host: &FfiQueueAnimationEventsHost,
+    roots: AnimationRoots,
 ) -> usize {
     // SAFETY: Guaranteed by the caller, and the borrow ends before the host performs anything.
     let associated = unsafe { &mut *animations }
         .set_mut(DocumentAnimationSetKind::Associated)
         .alive();
     for animation in &associated {
-        // SAFETY: The host keeps alive an animation it is handed for as long as this call lasts.
-        unsafe { (host.keep_alive)(host.context, animation) };
+        roots.keep_alive(animation);
     }
     let mut queued_count = 0;
     for animation in &associated {
@@ -2302,7 +2240,7 @@ pub unsafe extern "C" fn animations_document_animations_queue_events(
             queued_count += events.as_slice().len();
         }
         if animation.borrow().disassociation_from_target_pending {
-            run_procedure(animation, host.perform, |procedures| {
+            run_procedure(animation, web_animation_perform_host_effect, |procedures| {
                 procedures.disassociate_from_target_if_inert();
             });
         }

@@ -1427,28 +1427,24 @@ pub use super::pending_animation_events::{
     FfiPendingAnimationEvent as PendingAnimationEvent, PendingAnimationEventKind, TimeEventType,
 };
 
-/// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
-/// Takes the events of the pending animation event queue of a document, whose animations the host's
-/// `DocumentAnimations` `animations` are, in the order to dispatch them in, each with the animation it is of.
+/// Appends `event` of `animation` to the pending animation event queue of the host's `DOM::Document` `document`.
 ///
 /// # Safety
-/// `animations` must be what a live document knows of animations, which nothing else reaches for the call.
-pub unsafe fn take_pending_animation_events_to_dispatch(
-    animations: NonNull<c_void>,
-) -> Vec<(AnimationRecordRef, PendingAnimationEvent)> {
+/// `document` must be live.
+pub unsafe fn append_pending_animation_event(
+    document: NonNull<c_void>,
+    animation: AnimationRecordRef,
+    event: PendingAnimationEvent,
+) {
     // SAFETY: Guaranteed by the caller.
-    let animations = unsafe {
-        animations
-            .cast::<super::document_animations::DocumentAnimations>()
-            .as_mut()
-    };
-    // NB: Steps 4 to 6 take and sort the events.
-    animations
-        .pending_events
-        .take_events_to_dispatch(&mut element_tree_order())
-        .into_iter()
-        .map(|event| (AnimationRecordRef::from_handle(event.animation), event.event))
-        .collect()
+    let document = unsafe { NodeRef::from_cell_unchecked(document.cast()) };
+    super::animation_frame::append_pending_animation_event(
+        document,
+        super::pending_animation_events::PendingAnimationEvent {
+            animation: animation.into_handle(),
+            event,
+        },
+    );
 }
 
 /// The name of the host's `CSS::PseudoElement` `kind`, without its colons.

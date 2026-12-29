@@ -206,7 +206,6 @@ StyleEngineFFI::FfiTransitionStepFacts StyleEngineFFI::web_css_transition_step_f
     auto const& event_loop = HTML::main_thread_event_loop();
     return {
         .transition_generation = document.transition_generation(),
-        .has_last_animation_frame_timestamp = document.last_animation_frame_timestamp().has_value(),
         .is_in_rendering_update = event_loop.running_rendering_task() || event_loop.has_rendering_update_in_flight_of(document),
     };
 }
