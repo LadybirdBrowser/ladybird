@@ -2250,6 +2250,22 @@ TEST_CASE(reload_while_the_page_unloads_for_a_back)
     EXPECT_EQ(test.requests_for("/b"sv), requests + 1);
 }
 
+TEST_CASE(reloads_in_a_row_while_the_page_unloads_for_a_back)
+{
+    // Both are queued while /c unloads. The second is the last thing that the user does, so the page reloads once.
+    HistoryTest test;
+    serve_page_that_unloads_slowly(test, "127.0.0.1"sv);
+    test.press_and_wait_for_request(-1, "/wait"sv);
+    auto requests = test.requests_for("/b"sv);
+    test.view().reload();
+    test.view().reload();
+    test.release();
+    test.settle();
+    EXPECT_EQ(test.displayed(), "/b"sv);
+    EXPECT_EQ(test.controls(), "/b 2/3 back forward"sv);
+    EXPECT_EQ(test.requests_for("/b"sv), requests + 1);
+}
+
 TEST_CASE(stop_during_a_slow_back_of_script)
 {
     for (auto [host_of_b, script] : script_backs) {
