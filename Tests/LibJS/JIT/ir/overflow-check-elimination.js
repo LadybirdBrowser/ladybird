@@ -172,3 +172,30 @@ jit.compile(signedProducts);
 
 if (signedProducts(-2147483648, -2147483648) !== 1073512448 || !Object.is(signedProducts(0, 0), 0))
     throw new Error("Wrong signed product");
+
+// After a checked subtraction of 4, adding 2 cannot overflow. A wrapping
+// subtraction can wrap all the way around to INT32_MAX.
+function checkedOffset(x) {
+    return (x | 0) - 4 + 2;
+}
+function wrappingOffset(x) {
+    return ((x - 4) | 0) + 2;
+}
+for (const f of [checkedOffset, wrappingOffset]) {
+    jit.prepare(f);
+    for (let i = 0; i < 10; ++i) f(i);
+    jit.compile(f);
+}
+
+// CHECK-FUNCTION: checkedOffset
+// CHECK-PASS: bounds check elimination
+// CHECK: Int32Sub
+// CHECK: Int32WrappingAdd
+
+// CHECK-FUNCTION: wrappingOffset
+// CHECK-PASS: bounds check elimination
+// CHECK: Int32WrappingSub
+// CHECK: Int32Add
+
+if (checkedOffset(-2147483648) !== -2147483650 || wrappingOffset(-2147483646) !== 2147483648)
+    throw new Error("Wrong offset near overflow");

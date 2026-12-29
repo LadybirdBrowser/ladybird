@@ -14,8 +14,8 @@
 //! constant bound, like the counters of loops that test at their bottom
 //! (`do { ... } while (++i != 1024)`). Its values then lie between its
 //! start and the bound. Arithmetic on values of known ranges has a known
-//! range where it cannot overflow: additions, subtractions, shifts by
-//! constants and masks with constants.
+//! range where it cannot overflow. The results of checked arithmetic
+//! also exclude overflowing values, since they exit.
 //!
 //! The pass runs after loop invariant code motion, which gives every loop
 //! one entry: a header phi's first input comes from outside the loop, and
@@ -90,28 +90,23 @@ impl Range {
         self.min <= value && value <= self.max
     }
 
-    /// The range of the sum of values of `self` and `other`, if it is
-    /// within the int32 range.
-    fn sum(self, other: Self) -> Option<Self> {
-        Self::new(self.min + other.min, self.max + other.max)
-    }
-
-    /// The range of the difference of values of `self` and `other`, if it
-    /// is within the int32 range.
-    fn difference(self, other: Self) -> Option<Self> {
-        Self::new(self.min - other.max, self.max - other.min)
-    }
-
-    /// The range of the product of values of `self` and `other`, if it is
-    /// within the int32 range.
-    fn product(self, other: Self) -> Option<Self> {
-        let products = [
-            self.min * other.min,
-            self.min * other.max,
-            self.max * other.min,
-            self.max * other.max,
-        ];
-        Self::new(*products.iter().min()?, *products.iter().max()?)
+    /// Mathematical bounds before checking for overflow. Even a product
+    /// of two int32s fits in i64.
+    fn arithmetic(self, op: BinaryOp, rhs: Self) -> (i64, i64) {
+        match op {
+            BinaryOp::Add => (self.min + rhs.min, self.max + rhs.max),
+            BinaryOp::Sub => (self.min - rhs.max, self.max - rhs.min),
+            BinaryOp::Mul => {
+                let products = [
+                    self.min * rhs.min,
+                    self.min * rhs.max,
+                    self.max * rhs.min,
+                    self.max * rhs.max,
+                ];
+                (*products.iter().min().unwrap(), *products.iter().max().unwrap())
+            }
+            _ => unreachable!("only additions, subtractions and multiplications have arithmetic bounds"),
+        }
     }
 }
 
@@ -212,8 +207,18 @@ impl Ranges<'_, '_> {
             Op::Int32Binary { op } | Op::Int32WrappingBinary { op } => {
                 let (lhs, rhs) = (node.inputs[0], node.inputs[1]);
                 match op {
-                    BinaryOp::Add => self.of(lhs)?.sum(self.of(rhs)?),
-                    BinaryOp::Sub => self.of(lhs)?.difference(self.of(rhs)?),
+                    BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul => {
+                        let lhs = self.of(lhs).unwrap_or(Range::INT32);
+                        let rhs = self.of(rhs).unwrap_or(Range::INT32);
+                        let (min, max) = lhs.arithmetic(op, rhs);
+                        // Checked operations exit on overflow. For example, x - 4
+                        // can produce at most INT32_MAX - 4, even for an unknown x.
+                        if matches!(node.op, Op::Int32Binary { .. }) {
+                            Range::new(min.max(Range::INT32.min), max.min(Range::INT32.max))
+                        } else {
+                            Range::new(min, max)
+                        }
+                    }
                     BinaryOp::LeftShift => {
                         let (lhs, shift) = (self.of(lhs)?, self.constant(rhs)? & 31);
                         Range::new(lhs.min << shift, lhs.max << shift)
@@ -223,7 +228,6 @@ impl Ranges<'_, '_> {
                         let lhs = self.of(lhs).unwrap_or(Range::INT32);
                         Range::new(lhs.min >> shift, lhs.max >> shift)
                     }
-                    BinaryOp::Mul => self.of(lhs)?.product(self.of(rhs)?),
                     // NB: Shifting any int32 right as an unsigned number by
                     //     at least one leaves a non-negative int32.
                     BinaryOp::UnsignedRightShift => {
@@ -305,10 +309,11 @@ impl Ranges<'_, '_> {
         if !is_left_shift || self.constant(scaled_node.inputs[1])? & 31 != amount {
             return None;
         }
-        // NB: Known ranges of the shifted value and the sum mean neither
-        //     overflowed.
-        self.of(scaled)?;
-        self.of(node.inputs[0])?;
+        // NB: The range of a checked sum says nothing about overflow, as it
+        //     leaves out the sums that exit. The rewritten shift doesn't use
+        //     the sum, so that nothing may be left that exits.
+        let scaled_range = self.of(scaled)?;
+        Range::new(scaled_range.min + offset, scaled_range.max + offset)?;
         Some((scaled_node.inputs[0], offset >> amount))
     }
 
@@ -730,16 +735,13 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
             range
         };
         let operands = operand(node_data.inputs[0]).and_then(|lhs| Some((lhs, operand(node_data.inputs[1])?)));
-        let is_exact = operands.is_some_and(|(lhs, rhs)| match op {
-            BinaryOp::Add => lhs.sum(rhs).is_some(),
-            BinaryOp::Sub => lhs.difference(rhs).is_some(),
-            BinaryOp::Mul => {
-                // Only zero times a negative number produces -0. This rules out squares, too.
-                let can_be_negative_zero = node_data.inputs[0] != node_data.inputs[1]
-                    && ((lhs.min < 0 && rhs.contains(0)) || (rhs.min < 0 && lhs.contains(0)));
-                !can_be_negative_zero && lhs.product(rhs).is_some()
-            }
-            _ => unreachable!("only additions, subtractions and multiplications are collected"),
+        let is_exact = operands.is_some_and(|(lhs, rhs)| {
+            // Only zero times a negative number produces -0. This rules out squares, too.
+            let can_be_negative_zero = op == BinaryOp::Mul
+                && node_data.inputs[0] != node_data.inputs[1]
+                && ((lhs.min < 0 && rhs.contains(0)) || (rhs.min < 0 && lhs.contains(0)));
+            let (min, max) = lhs.arithmetic(op, rhs);
+            !can_be_negative_zero && Range::new(min, max).is_some()
         });
         if is_exact {
             exact.push((node, start, exact_counts.len()));
