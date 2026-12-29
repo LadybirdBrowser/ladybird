@@ -106,3 +106,53 @@ jit.compile(mix);
 // CHECK-PASS: bounds check elimination
 // CHECK: Int32WrappingMul ({{v[0-9]+}}, #i32:3)
 // CHECK: Int32WrappingAdd
+
+// These operands have fixed ranges even without a check on the value.
+function incrementByte(xs) {
+    return xs[0] + 1;
+}
+function clzPlusOne(x) {
+    return Math.clz32(x) + 1;
+}
+function multiplyWords(xs) {
+    return xs[0] * xs[1];
+}
+function negateByte(xs) {
+    return xs[0] * -1;
+}
+const bytes = new Uint8Array([5]);
+const words = new Uint16Array([5, 2]);
+for (const [f, x] of [
+    [incrementByte, bytes],
+    [clzPlusOne, 8],
+    [multiplyWords, words],
+    [negateByte, bytes],
+]) {
+    jit.prepare(f);
+    for (let i = 0; i < 10; ++i) f(x);
+    jit.compile(f);
+}
+
+// CHECK-FUNCTION: incrementByte
+// CHECK-PASS: bounds check elimination
+// CHECK: Int32WrappingAdd
+
+// CHECK-FUNCTION: clzPlusOne
+// CHECK-PASS: bounds check elimination
+// CHECK: Int32WrappingAdd
+
+// Two unsigned words can overflow, and negating a byte can make -0.
+// CHECK-FUNCTION: multiplyWords
+// CHECK-PASS: bounds check elimination
+// CHECK: Int32Mul
+
+// CHECK-FUNCTION: negateByte
+// CHECK-PASS: bounds check elimination
+// CHECK: Int32Mul
+
+bytes[0] = 255;
+words.fill(65535);
+if (incrementByte(bytes) !== 256 || clzPlusOne(0) !== 33 || multiplyWords(words) !== 4294836225)
+    throw new Error("Wrong arithmetic on bounded integers");
+bytes[0] = 0;
+if (!Object.is(negateByte(bytes), -0)) throw new Error("Lost negative zero");

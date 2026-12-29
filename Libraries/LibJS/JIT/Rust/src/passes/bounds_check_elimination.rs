@@ -115,6 +115,28 @@ impl Range {
     }
 }
 
+/// Ranges that follow from the operation alone. The filter for arithmetic
+/// worth analyzing must recognize the same inputs as the range analysis.
+fn fixed_range(op: &Op) -> Option<Range> {
+    match op {
+        Op::LoadElementAt {
+            kind: ElementsKind::TypedArray(element),
+        }
+        | Op::LoadDataViewValue { element } => match element {
+            TypedArrayElement::Uint8 | TypedArrayElement::Uint8Clamped => Range::new(0, 0xff),
+            TypedArrayElement::Int8 => Range::new(-0x80, 0x7f),
+            TypedArrayElement::Uint16 => Range::new(0, 0xffff),
+            TypedArrayElement::Int16 => Range::new(-0x8000, 0x7fff),
+            _ => None,
+        },
+        Op::LoadElementsCapacity => Range::new(0, Range::INT32.max),
+        Op::BoolToInt32 => Range::new(0, 1),
+        Op::Int32CountLeadingZeros => Range::new(0, 32),
+        Op::Float64ToUint8Clamped => Range::new(0, 0xff),
+        _ => None,
+    }
+}
+
 struct Ranges<'a, 'd> {
     graph: &'a Graph<'a>,
     dominators: &'a Dominators<'d>,
@@ -211,19 +233,6 @@ impl Ranges<'_, '_> {
                     _ => None,
                 }
             }
-            Op::LoadElementAt {
-                kind: ElementsKind::TypedArray(element),
-            }
-            | Op::LoadDataViewValue { element } => match element {
-                TypedArrayElement::Uint8 | TypedArrayElement::Uint8Clamped => Range::new(0, 0xff),
-                TypedArrayElement::Int8 => Range::new(-0x80, 0x7f),
-                TypedArrayElement::Uint16 => Range::new(0, 0xffff),
-                TypedArrayElement::Int16 => Range::new(-0x8000, 0x7fff),
-                _ => None,
-            },
-            // NB: Storage capacities are int32 values (see
-            //     `Op::LoadElementsCapacity`), which are never negative.
-            Op::LoadElementsCapacity => Range::new(0, Range::INT32.max),
             // NB: The smaller of two values as unsigned numbers is at most
             //     the one that is not negative.
             Op::Uint32Min => {
@@ -236,7 +245,7 @@ impl Ranges<'_, '_> {
                     .min()
                     .and_then(|max| Range::new(0, max))
             }
-            _ => None,
+            _ => fixed_range(&node.op),
         }
     }
 
@@ -579,14 +588,10 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
         graph.int32_constant(value).is_some()
             || bounded.contains_key(&value)
             || match graph.node(value).op {
-                Op::Phi
-                | Op::Int32Binary { .. }
-                | Op::Int32WrappingBinary { .. }
-                | Op::LoadElementsCapacity
-                | Op::Uint32Min => true,
+                Op::Phi | Op::Int32Binary { .. } | Op::Int32WrappingBinary { .. } | Op::Uint32Min => true,
                 // NB: The counters that on-stack replacement entries check.
                 Op::CheckInt32 => !graph.osr_entries.is_empty(),
-                _ => false,
+                _ => fixed_range(&graph.node(value).op).is_some(),
             }
     };
     checks.retain(|check| graph.int32_constant(graph.node(*check).inputs[1]).is_some());
