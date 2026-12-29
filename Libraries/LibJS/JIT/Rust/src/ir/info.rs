@@ -812,6 +812,23 @@ impl Op<'_> {
         self.info().refined_input
     }
 
+    /// Whether input 0 is known to be an object after this check or refinement.
+    pub fn checks_object(&self) -> bool {
+        matches!(
+            self,
+            Op::CheckObject
+                | Op::CheckElements { .. }
+                | Op::CheckTypedArray
+                | Op::CheckAppendableArray
+                | Op::CheckArray
+                | Op::CheckDate
+                | Op::Refine {
+                    condition: BranchCondition::Object | BranchCondition::ElementsKind(_),
+                    holds: true,
+                }
+        )
+    }
+
     pub fn is_control(&self) -> bool {
         self.info().is_control
     }

@@ -2662,15 +2662,8 @@ impl<'z> Graph<'z> {
     /// Whether `id` is a refinement of a value to one that is an object.
     pub fn is_refined_to_object(&self, mut id: NodeId) -> bool {
         while let Some(index) = self.node(id).op.refined_input() {
-            if matches!(
-                self.node(id).op,
-                Op::CheckObject
-                    | Op::CheckShape { .. }
-                    | Op::Refine {
-                        condition: BranchCondition::Object,
-                        holds: true,
-                    }
-            ) {
+            let op = &self.node(id).op;
+            if op.checks_object() || matches!(op, Op::CheckShape { .. }) {
                 return true;
             }
             id = self.node(id).inputs[index];

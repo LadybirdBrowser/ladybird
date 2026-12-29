@@ -883,12 +883,7 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
                 facts.set_anchor(node_id, Established::ElementsKind, node_id);
             }
         }
-        Op::CheckAppendableArray | Op::CheckArray => {
-            // It exits for anything but arrays.
-            facts.set_object(checked_input());
-        }
-        Op::CheckDate => {
-            // It exits for anything but Date objects.
+        Op::CheckAppendableArray | Op::CheckArray | Op::CheckDate | Op::CheckTypedArray => {
             facts.set_object(checked_input());
         }
         ref op => {
@@ -937,22 +932,11 @@ fn set_anchors(op: &Op, node: NodeId, value: NodeId, facts: &mut Facts) {
 
 /// Whether a value that passed a node with `op`, or that it made, is an object.
 fn establishes_object(op: &Op) -> bool {
-    matches!(
-        op,
-        Op::CheckObject
-            | Op::CheckElements { .. }
-            | Op::CheckAppendableArray
-            | Op::CheckArray
-            | Op::CheckDate
-            | Op::AllocateObject { .. }
-            | Op::AllocateFunction { .. }
-            | Op::AllocateArray { .. }
-            | Op::SliceArguments
-            | Op::Refine {
-                condition: BranchCondition::Object | BranchCondition::ElementsKind(_),
-                holds: true,
-            }
-    )
+    op.checks_object()
+        || matches!(
+            op,
+            Op::AllocateObject { .. } | Op::AllocateFunction { .. } | Op::AllocateArray { .. } | Op::SliceArguments
+        )
 }
 
 /// Whether what passed a node with `op` passes the check (or the refinement) `test` of the same value too.
