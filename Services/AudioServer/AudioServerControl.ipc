@@ -7,13 +7,14 @@ endpoint AudioServerControl
     connect_new_client(u64 tab_id, IPC::ChannelEnd<AudioServerEndpoint> client) => async ()
 
     // Whether the tab's pages hold the microphone permission: without it the tab's clients learn of the devices by their
-    // existence alone, and the capture streams they have are closed. Synchronous, so it is in place before the page
-    // hears of it.
-    set_capture_permission(u64 tab_id, bool granted) => ()
+    // existence alone, and the capture streams they have are closed. The Browser waits for the answer before the page
+    // hears of a change, unless the tab has no client yet.
+    set_capture_permission(u64 tab_id, bool granted) => async ()
 
     // The playback groups whose streams the tab's clients may play: a stream of any other plays into nothing.
-    // Authorizing is synchronous, so a group may play before a document of its page runs.
-    authorize_playback_group(u64 tab_id, Audio::PlaybackGroupId group) => ()
+    // The Browser waits for the answer, unless the tab has no client yet, so a group may play before a document of its
+    // page runs.
+    authorize_playback_group(u64 tab_id, Audio::PlaybackGroupId group) => async ()
     revoke_playback_group(u64 tab_id, Audio::PlaybackGroupId group) =|
 
     // The playback groups the user has muted: their streams play into nothing, whether or not they are authorized.

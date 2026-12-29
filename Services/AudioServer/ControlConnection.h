@@ -30,8 +30,8 @@ private:
     explicit ControlConnection(NonnullOwnPtr<IPC::Transport>);
 
     virtual void connect_new_client(u64 tab_id, IPC::ChannelEnd<AudioServerEndpoint> client, IPC::Reply<> reply) override;
-    virtual void set_capture_permission(u64 tab_id, bool granted) override;
-    virtual void authorize_playback_group(u64 tab_id, Audio::PlaybackGroupId group) override;
+    virtual void set_capture_permission(u64 tab_id, bool granted, IPC::Reply<> reply) override;
+    virtual void authorize_playback_group(u64 tab_id, Audio::PlaybackGroupId group, IPC::Reply<> reply) override;
     virtual void revoke_playback_group(u64 tab_id, Audio::PlaybackGroupId group) override;
     virtual void mute_playback_group(u64 tab_id, Audio::PlaybackGroupId group) override;
     virtual void unmute_playback_group(u64 tab_id, Audio::PlaybackGroupId group) override;
