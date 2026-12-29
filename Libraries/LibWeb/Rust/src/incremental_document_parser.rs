@@ -714,6 +714,12 @@ impl IncrementalDocumentParser {
             return;
         }
 
+        // The parser goes on once the script that blocks it has run. Until then, look for resources to fetch in the input
+        // that has just arrived.
+        if parser.is_paused() {
+            parser.continue_the_speculative_html_parser();
+        }
+
         if parser.is_input_stream_closed() {
             parser.run_until_completion(false);
             return;

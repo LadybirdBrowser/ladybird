@@ -1,0 +1,2 @@
+The speculative parser fetched a script from input that arrived while the parser was blocked
+The page loaded
