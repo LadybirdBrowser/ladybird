@@ -80,6 +80,18 @@ fn primitive_string_from(vm: &Vm) -> ThrowCompletionOr<Gc<PrimitiveString>> {
     this_value.to_primitive_string(vm)
 }
 
+/// ToString(searchString) for the functions that throw a TypeError if IsRegExp(searchString) is true.
+fn search_string_that_is_no_regexp(vm: &Vm, search_string: Value) -> ThrowCompletionOr<Gc<PrimitiveString>> {
+    if search_string.is_regexp(vm)? {
+        return vm.throw_completion(
+            ErrorKind::TypeError,
+            ErrorType::IsNotA,
+            &[&"searchString", &"string, but a regular expression"],
+        );
+    }
+    search_string.to_primitive_string(vm)
+}
+
 fn string_value(vm: &Vm, string: Utf16String) -> Value {
     Value::from_string(PrimitiveString::create(vm, string))
 }
@@ -619,20 +631,10 @@ impl StringPrototype {
         // 2. Let S be ? ToString(O).
         let string = primitive_string_from(vm)?;
 
-        // Let isRegExp be ? IsRegExp(searchString).
-        let is_regexp = search_string_value.is_regexp(vm)?;
-
+        // 3. Let isRegExp be ? IsRegExp(searchString).
         // 4. If isRegExp is true, throw a TypeError exception.
-        if is_regexp {
-            return vm.throw_completion(
-                ErrorKind::TypeError,
-                ErrorType::IsNotA,
-                &[&"searchString", &"string, but a regular expression"],
-            );
-        }
-
         // 5. Let searchStr be ? ToString(searchString).
-        let search_string = search_string_value.to_primitive_string(vm)?;
+        let search_string = search_string_that_is_no_regexp(vm, search_string_value)?;
 
         // 6. Let len be the length of S.
         // 7. If endPosition is undefined, let pos be len; else let pos be ? ToIntegerOrInfinity(endPosition).
@@ -692,19 +694,9 @@ impl StringPrototype {
         let string = primitive_string_from(vm)?;
 
         // 3. Let isRegExp be ? IsRegExp(searchString).
-        let is_regexp = search_string_value.is_regexp(vm)?;
-
         // 4. If isRegExp is true, throw a TypeError exception.
-        if is_regexp {
-            return vm.throw_completion(
-                ErrorKind::TypeError,
-                ErrorType::IsNotA,
-                &[&"searchString", &"string, but a regular expression"],
-            );
-        }
-
         // 5. Let searchStr be ? ToString(searchString).
-        let search_string = search_string_value.to_primitive_string(vm)?;
+        let search_string = search_string_that_is_no_regexp(vm, search_string_value)?;
 
         // 6. Let pos be ? ToIntegerOrInfinity(position).
         // 7. Assert: If position is undefined, then pos is 0.
@@ -2036,19 +2028,9 @@ impl StringPrototype {
         let string = primitive_string_from(vm)?;
 
         // 3. Let isRegExp be ? IsRegExp(searchString).
-        let is_regexp = search_string_value.is_regexp(vm)?;
-
         // 4. If isRegExp is true, throw a TypeError exception.
-        if is_regexp {
-            return vm.throw_completion(
-                ErrorKind::TypeError,
-                ErrorType::IsNotA,
-                &[&"searchString", &"string, but a regular expression"],
-            );
-        }
-
         // 5. Let searchStr be ? ToString(searchString).
-        let search_string = search_string_value.to_primitive_string(vm)?;
+        let search_string = search_string_that_is_no_regexp(vm, search_string_value)?;
 
         // 7. If position is undefined, let pos be 0; else let pos be ? ToIntegerOrInfinity(position).
         let position = to_string_index(vm, position)?;
