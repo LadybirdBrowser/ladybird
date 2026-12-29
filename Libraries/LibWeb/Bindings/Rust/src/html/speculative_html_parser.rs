@@ -13,10 +13,9 @@ use encoding_rs::{Encoding, UTF_8};
 use libjs_rust::api::{Trace, Vm};
 use libtextcodec_rust::encoding_for_label;
 use liburl_rust::Url;
-use libweb_html_tokenizer::preload_scanner::{
-    PreloadScannerAction, PreloadScannerCorsSetting, PreloadScannerDestination, PreloadScannerEntry,
-};
+use libweb_html_tokenizer::preload_scanner::{PreloadScannerAction, PreloadScannerCorsSetting, PreloadScannerEntry};
 use libweb_rust::dom::hooks::SpeculativeFetch;
+use libweb_rust::html::speculative_html_parser::destination_from_preload_scanner;
 
 use libfetch_rust::infrastructure::http::request::Mode;
 use libhttp_rust::cache::vary_field_names;
@@ -28,7 +27,7 @@ use crate::fetch::fetching::{
     ProcessResponseSteps, UseParallelQueue, fetch,
 };
 use crate::fetch::infrastructure::http::requests::{
-    CppRequest, Destination, InfrastructureRequest, ParserMetadata, destination_to_record, materialize,
+    CppRequest, Destination, InfrastructureRequest, Initiator, ParserMetadata, destination_to_record, materialize,
 };
 use crate::fetch::infrastructure::http::response_view::{CppResponseView, ResponseFields};
 use crate::fetch::infrastructure::http::responses::{BodyBytes, CppResponse};
@@ -45,24 +44,6 @@ use crate::html::preload_entry::{
 };
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::loader::resource_loader;
-
-fn destination_from_preload_scanner(destination: PreloadScannerDestination) -> Option<Destination> {
-    match destination {
-        PreloadScannerDestination::None => None,
-        PreloadScannerDestination::Font => Some(Destination::Font),
-        PreloadScannerDestination::Image => Some(Destination::Image),
-        PreloadScannerDestination::Script => Some(Destination::Script),
-        PreloadScannerDestination::Style => Some(Destination::Style),
-        PreloadScannerDestination::Track => Some(Destination::Track),
-        PreloadScannerDestination::AudioWorklet => Some(Destination::AudioWorklet),
-        PreloadScannerDestination::JSON => Some(Destination::Json),
-        PreloadScannerDestination::PaintWorklet => Some(Destination::PaintWorklet),
-        PreloadScannerDestination::ServiceWorker => Some(Destination::ServiceWorker),
-        PreloadScannerDestination::SharedWorker => Some(Destination::SharedWorker),
-        PreloadScannerDestination::Worker => Some(Destination::Worker),
-        PreloadScannerDestination::Text => Some(Destination::Text),
-    }
-}
 
 fn cors_setting_from_preload_scanner(cors_setting: PreloadScannerCorsSetting) -> CORSSettingAttribute {
     match cors_setting {
@@ -95,6 +76,13 @@ fn issue_speculative_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &P
     );
     request.client = Some(FetchClient::SettingsObject(document.relevant_settings_object()));
     request.referrer_policy = referrer_policy_state(Some(&entry.referrer_policy.into())).to_record();
+    request.priority = fetch_priority_state(Some(&entry.fetch_priority.into())).to_record();
+
+    // https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
+    // 24. If element uses srcset or picture, set request's initiator to "imageset".
+    if entry.action == PreloadScannerAction::Image && !(entry.srcset.is_empty() && entry.picture_sources.is_empty()) {
+        request.initiator = Some(Initiator::ImageSet);
+    }
 
     // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
     // 23. If el has a charset attribute, then let encoding be the result of getting an encoding from the value of the
@@ -355,7 +343,7 @@ pub extern "C" fn web_html_issue_speculative_fetch(
         }
         PreloadScannerAction::ModulePreload => issue_speculative_modulepreload_fetch(vm, &document, url, entry),
         PreloadScannerAction::ModuleScript => issue_speculative_module_script_fetch(vm, &document, url, entry),
-        PreloadScannerAction::Fetch | PreloadScannerAction::ClassicScript => {
+        PreloadScannerAction::Fetch | PreloadScannerAction::Image | PreloadScannerAction::ClassicScript => {
             issue_speculative_fetch(vm, &document, url, entry);
         }
     }

@@ -563,6 +563,97 @@ fn empty_string() -> ak::Utf16String {
     ak::Utf16String::default()
 }
 
+/// The attributes that a source element has a say in the image of an img element with.
+pub(crate) struct SourceElementAttributes {
+    pub(crate) srcset: Option<ak::Utf16String>,
+    pub(crate) sizes: Option<ak::Utf16String>,
+    pub(crate) media: Option<ak::Utf16String>,
+    pub(crate) type_: Option<ak::Utf16String>,
+}
+
+/// The source set that a source element with `attributes` gives `img`, or None where the next child has a say. Without
+/// an img element, this is for one that does not allow auto-sizes, in the node document of `node`.
+/// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
+fn source_set_of_source_element(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    attributes: SourceElementAttributes,
+    img: Option<NodeRef>,
+) -> Option<SourceSet> {
+    // 3. If child does not have a srcset attribute, continue to the next child.
+    // 4. Parse child's srcset attribute and let source set be the returned source set.
+    let srcset = attributes.srcset?;
+    let mut sources = parse_a_srcset_attribute(srcset.as_units());
+
+    // 5. If source set has zero image sources, continue to the next child.
+    if sources.is_empty() {
+        return None;
+    }
+
+    // 6. If child has a media attribute, and its value does not match the environment, continue to the next child.
+    if let Some(media) = attributes.media
+        && !media_matches_the_environment(main_thread, node, &media)
+    {
+        return None;
+    }
+
+    // 7. Parse child's sizes attribute with img, and let source set's source size be the returned value.
+    let mut sizes = attributes.sizes;
+    // AD-HOC: Parsing a sizes attribute treats an absent attribute as the empty string, but the source element's
+    //         sizes attribute definition says:
+    //         https://html.spec.whatwg.org/multipage/embedded-content.html#attr-source-sizes
+    //         "If the img element allows auto-sizes, then the sizes attribute can be omitted on previous sibling
+    //         source elements. In such cases, it is equivalent to specifying auto."
+    if sizes.is_none() && img.is_some_and(|img| image::allows_auto_sizes(main_thread, img)) {
+        sizes = Some(ak::Utf16String::from_ascii(b"auto"));
+    }
+    let source_size = parse_a_sizes_attribute(main_thread, node, &sizes.unwrap_or_else(empty_string), img, &sources);
+
+    // 8. If child has a type attribute, and its value is an unknown or unsupported MIME type, continue to the next
+    //    child.
+    if let Some(mime_type) = attributes.type_
+        && !is_supported_image_type(mime_type.as_units())
+    {
+        return None;
+    }
+
+    // NB: The caller runs step 9.
+
+    // 10. Normalize the source densities of source set.
+    normalize_the_source_densities(&mut sources, source_size);
+
+    // 11. Set el's source set to source set.
+    // 12. Return.
+    Some(SourceSet {
+        srcset,
+        default_source: empty_string(),
+        sources,
+    })
+}
+
+/// The URL that selecting an image source gives for an img element that is not in `document` yet, whose src, srcset
+/// and sizes attributes are `src`, `srcset` and `sizes`, and which comes after `source_elements` in a picture element.
+/// The element must not allow auto-sizes. This is also for a link element, with its href, imagesrcset and imagesizes
+/// attributes.
+/// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
+pub(crate) fn select_an_image_source_ahead_of_its_element(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    source_elements: impl IntoIterator<Item = SourceElementAttributes>,
+    src: ak::Utf16String,
+    srcset: ak::Utf16String,
+    sizes: &ak::Utf16String,
+) -> Option<ak::Utf16String> {
+    let source_set = source_elements
+        .into_iter()
+        .find_map(|attributes| source_set_of_source_element(main_thread, document, attributes, None))
+        .unwrap_or_else(|| create_a_source_set(main_thread, document, src, srcset, sizes, None));
+    let device_pixel_ratio = hooks::image_step(main_thread, document, ImageStep::DevicePixelRatio, 0, None);
+    source_set
+        .select_an_image_source(device_pixel_ratio)
+        .map(|(url, _)| url)
+}
+
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
 pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: NodeRef) -> SourceSet {
     // When asked to update the source set for a given img or link element el, user agents must do the following:
@@ -656,45 +747,17 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
             continue;
         }
 
-        // 3. If child does not have a srcset attribute, continue to the next child.
-        // 4. Parse child's srcset attribute and let source set be the returned source set.
-        let Some(srcset) = attribute_value(main_thread, current, ak::fly_string_raw!("srcset")) else {
+        // 3-8, 10-12.
+        // NB: source_set_of_source_element() runs these steps.
+        let attributes = SourceElementAttributes {
+            srcset: attribute_value(main_thread, current, ak::fly_string_raw!("srcset")),
+            sizes: attribute_value(main_thread, current, ak::fly_string_raw!("sizes")),
+            media: attribute_value(main_thread, current, ak::fly_string_raw!("media")),
+            type_: attribute_value(main_thread, current, ak::fly_string_raw!("type")),
+        };
+        let Some(source_set) = source_set_of_source_element(main_thread, element, attributes, img) else {
             continue;
         };
-        let mut sources = parse_a_srcset_attribute(srcset.as_units());
-
-        // 5. If source set has zero image sources, continue to the next child.
-        if sources.is_empty() {
-            continue;
-        }
-
-        // 6. If child has a media attribute, and its value does not match the environment, continue to the next child.
-        if let Some(media) = attribute_value(main_thread, current, ak::fly_string_raw!("media"))
-            && !media_matches_the_environment(main_thread, element, &media)
-        {
-            continue;
-        }
-
-        // 7. Parse child's sizes attribute with img, and let source set's source size be the returned value.
-        let mut sizes = attribute_value(main_thread, current, ak::fly_string_raw!("sizes"));
-        // AD-HOC: Parsing a sizes attribute treats an absent attribute as the empty string, but the source element's
-        //         sizes attribute definition says:
-        //         https://html.spec.whatwg.org/multipage/embedded-content.html#attr-source-sizes
-        //         "If the img element allows auto-sizes, then the sizes attribute can be omitted on previous sibling
-        //         source elements. In such cases, it is equivalent to specifying auto."
-        if sizes.is_none() && image::allows_auto_sizes(main_thread, element) {
-            sizes = Some(ak::Utf16String::from_ascii(b"auto"));
-        }
-        let source_size =
-            parse_a_sizes_attribute(main_thread, element, &sizes.unwrap_or_else(empty_string), img, &sources);
-
-        // 8. If child has a type attribute, and its value is an unknown or unsupported MIME type, continue to the next
-        //    child.
-        if let Some(mime_type) = attribute_value(main_thread, current, ak::fly_string_raw!("type"))
-            && !is_supported_image_type(mime_type.as_units())
-        {
-            continue;
-        }
 
         // 9. If child has width or height attributes, set el's dimension attribute source to child.
         let dimension_attribute_source = (has_attribute(main_thread, current, ak::fly_string_raw!("width"))
@@ -702,16 +765,7 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
         .then_some(current);
         set_dimension_attribute_source(main_thread, element, dimension_attribute_source);
 
-        // 10. Normalize the source densities of source set.
-        normalize_the_source_densities(&mut sources, source_size);
-
-        // 11. Set el's source set to source set.
-        // 12. Return.
-        return SourceSet {
-            srcset,
-            default_source: empty_string(),
-            sources,
-        };
+        return source_set;
     }
     SourceSet::empty()
 }

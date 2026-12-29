@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::code_units::CodeUnits;
 use crate::known_names::attribute_name;
 use crate::known_names::tag_name;
 use crate::token::Attribute;
@@ -26,6 +27,7 @@ pub enum PreloadScannerAction {
     Preconnect = 4,
     DnsPrefetch = 5,
     ClassicScript = 6,
+    Image = 7,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -62,8 +64,50 @@ pub struct PreloadScannerEntry<'a> {
     pub referrer_policy: Utf16View<'a>,
     pub fetch_priority: Utf16View<'a>,
     pub media: Utf16View<'a>,
+    /// The type attribute.
+    pub mime_type: Option<Utf16View<'a>>,
+    /// The srcset and sizes attributes of an img element, or the imagesrcset and imagesizes attributes of a link.
+    pub srcset: Utf16View<'a>,
+    pub sizes: Utf16View<'a>,
+    /// The source elements in front of an img element in its picture element.
+    pub picture_sources: &'a [PictureSource],
     /// The charset attribute, which only a classic script has a use for.
     pub charset: Option<Utf16View<'a>>,
+}
+
+/// The attributes of a source element with a srcset attribute in a picture element.
+pub struct PictureSource {
+    srcset: CodeUnits,
+    sizes: Option<CodeUnits>,
+    media: Option<CodeUnits>,
+    mime_type: Option<CodeUnits>,
+}
+
+impl PictureSource {
+    pub fn srcset(&self) -> Utf16View<'_> {
+        self.srcset.as_slice()
+    }
+
+    pub fn sizes(&self) -> Option<Utf16View<'_>> {
+        self.sizes.as_ref().map(CodeUnits::as_slice)
+    }
+
+    pub fn media(&self) -> Option<Utf16View<'_>> {
+        self.media.as_ref().map(CodeUnits::as_slice)
+    }
+
+    pub fn mime_type(&self) -> Option<Utf16View<'_>> {
+        self.mime_type.as_ref().map(CodeUnits::as_slice)
+    }
+}
+
+/// A picture element that the scanner is in.
+#[derive(Default)]
+struct OpenPicture {
+    sources: Vec<PictureSource>,
+    /// Whether there may be an element between the picture element and what comes next. Only the source elements that
+    /// are children of the parent of an img element have a say in its image.
+    may_have_other_open_element: bool,
 }
 
 /// A preload scanner that keeps its place in the parser's input from one run to the next, so that a speculative HTML
@@ -73,6 +117,8 @@ pub struct PreloadScanner {
     tokenizer: HtmlTokenizer,
     template_depth: u64,
     foreign_depth: u64,
+    /// The picture elements that the scanner is in, with the innermost one last.
+    pictures: Vec<OpenPicture>,
     scripting_enabled: bool,
 }
 
@@ -86,6 +132,7 @@ impl PreloadScanner {
             tokenizer,
             template_depth: 0,
             foreign_depth: 0,
+            pictures: Vec::new(),
             scripting_enabled,
         }
     }
@@ -113,14 +160,28 @@ impl PreloadScanner {
         continues
     }
 
+    /// Tells the scanner that its input may start inside another picture element, whose source elements it hasn't seen.
+    pub fn start_in_unknown_picture(&mut self) {
+        self.pictures.push(OpenPicture {
+            sources: Vec::new(),
+            may_have_other_open_element: true,
+        });
+    }
+
     /// Scans the input the scanner has for resources the speculative HTML parser can fetch, stopping at the end of it or
     /// once `callback` returns false.
     pub fn scan(&mut self, callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool) {
         while let Some(token) = self.tokenizer.next_token(false, false) {
             let should_continue = match token.token_type {
                 TokenType::StartTag => {
-                    let should_continue =
-                        process_start_tag(&token, &mut self.template_depth, &mut self.foreign_depth, callback);
+                    let should_continue = process_start_tag(
+                        &token,
+                        &mut self.template_depth,
+                        &mut self.foreign_depth,
+                        &mut self.pictures,
+                        self.scripting_enabled,
+                        callback,
+                    );
 
                     // The tree builder switches the tokenizer out of the data state for these elements, so their
                     // contents are text rather than markup. It never does so for foreign content.
@@ -132,7 +193,12 @@ impl PreloadScanner {
                     should_continue
                 }
                 TokenType::EndTag => {
-                    process_end_tag(&token, &mut self.template_depth, &mut self.foreign_depth);
+                    process_end_tag(
+                        &token,
+                        &mut self.template_depth,
+                        &mut self.foreign_depth,
+                        &mut self.pictures,
+                    );
                     true
                 }
                 TokenType::EndOfFile => false,
@@ -171,6 +237,8 @@ fn process_start_tag(
     token: &Token,
     template_depth: &mut u64,
     foreign_depth: &mut u64,
+    pictures: &mut Vec<OpenPicture>,
+    scripting_enabled: bool,
     callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool,
 ) -> bool {
     let tag_name = token.tag_name();
@@ -196,6 +264,22 @@ fn process_start_tag(
         return true;
     };
 
+    if *tag_name == tag_name!("picture") {
+        pictures.push(OpenPicture::default());
+        return true;
+    }
+
+    if let Some(picture) = pictures.last_mut() {
+        if *tag_name == tag_name!("source") {
+            picture.sources.extend(picture_source_from_attributes(attributes));
+        } else if *tag_name != tag_name!("img")
+            && *tag_name != tag_name!("script")
+            && (*tag_name != tag_name!("noscript") || !scripting_enabled)
+        {
+            picture.may_have_other_open_element = true;
+        }
+    }
+
     if *tag_name == tag_name!("base") {
         process_base(attributes, callback)
     } else if *tag_name == tag_name!("script") {
@@ -203,14 +287,32 @@ fn process_start_tag(
     } else if *tag_name == tag_name!("link") {
         process_link(attributes, callback)
     } else if *tag_name == tag_name!("img") {
-        process_img(attributes, callback)
+        process_img(attributes, pictures.last(), scripting_enabled, callback)
     } else {
         true
     }
 }
 
-fn process_end_tag(token: &Token, template_depth: &mut u64, foreign_depth: &mut u64) {
+fn process_end_tag(token: &Token, template_depth: &mut u64, foreign_depth: &mut u64, pictures: &mut Vec<OpenPicture>) {
     let tag_name = token.tag_name();
+    if *template_depth == 0
+        && *foreign_depth == 0
+        && let Some(open_picture) = pictures.last_mut()
+    {
+        if *tag_name == tag_name!("picture") {
+            // NB: An element that is still open in this picture element keeps it open as well, and so is in the outer
+            //     one.
+            let may_have_other_open_element = open_picture.may_have_other_open_element;
+            pictures.pop();
+            if let Some(outer_picture) = pictures.last_mut() {
+                outer_picture.may_have_other_open_element |= may_have_other_open_element;
+            }
+        } else if *tag_name != tag_name!("script") && *tag_name != tag_name!("noscript") {
+            // NB: This may be the end of an element that the picture element is in, which ends that too.
+            open_picture.may_have_other_open_element = true;
+        }
+    }
+
     if *tag_name == tag_name!("template") && *template_depth > 0 {
         *template_depth -= 1;
     } else if (*tag_name == tag_name!("svg") || *tag_name == tag_name!("math")) && *foreign_depth > 0 {
@@ -372,12 +474,8 @@ fn script_type_from_attributes(attributes: &[Attribute]) -> Option<ScriptType> {
 }
 
 fn process_link(attributes: &[Attribute], callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool) -> bool {
-    let Some(href) = attribute_value(attributes, attribute_name!("href")) else {
-        return true;
-    };
-    if href.is_empty() {
-        return true;
-    }
+    // NB: A link that preloads an image needs no href attribute if it has an imagesrcset attribute.
+    let href = attribute_value(attributes, attribute_name!("href")).unwrap_or(EMPTY_VALUE);
 
     let Some(rel) = attribute_value(attributes, attribute_name!("rel")) else {
         return true;
@@ -393,6 +491,7 @@ fn process_link(attributes: &[Attribute], callback: &mut impl FnMut(&PreloadScan
         None
     };
     if let Some(action) = connection_action
+        && !href.is_empty()
         && !emit_entry(
             callback,
             action,
@@ -405,7 +504,15 @@ fn process_link(attributes: &[Attribute], callback: &mut impl FnMut(&PreloadScan
         return false;
     }
 
+    let mut srcset = EMPTY_VALUE;
+    let mut sizes = EMPTY_VALUE;
     let (action, destination) = if rel_contains_keyword(&rel, b"stylesheet") {
+        // NB: A disabled style sheet is not fetched, nor is one with a type attribute that is empty, unlike a preload.
+        if attribute_value(attributes, attribute_name!("disabled")).is_some()
+            || attribute_value(attributes, attribute_name!("type")).is_some_and(|mime_type| mime_type.is_empty())
+        {
+            return true;
+        }
         (PreloadScannerAction::Fetch, PreloadScannerDestination::Style)
     } else if rel_contains_keyword(&rel, b"modulepreload") {
         let Some(destination) = translate_modulepreload_destination(attribute_value(attributes, attribute_name!("as")))
@@ -418,38 +525,82 @@ fn process_link(attributes: &[Attribute], callback: &mut impl FnMut(&PreloadScan
         else {
             return true;
         };
+        if destination == PreloadScannerDestination::Image {
+            srcset = attribute_value(attributes, attribute_name!("imagesrcset")).unwrap_or(EMPTY_VALUE);
+            sizes = attribute_value(attributes, attribute_name!("imagesizes")).unwrap_or(EMPTY_VALUE);
+        }
         (PreloadScannerAction::Fetch, destination)
     } else {
         return true;
     };
-
-    emit_entry(
-        callback,
-        action,
-        href,
-        destination,
-        cors_setting_from_attribute(attributes),
-        Some(attributes),
-    )
-}
-
-fn process_img(attributes: &[Attribute], callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool) -> bool {
-    let Some(src) = attribute_value(attributes, attribute_name!("src")) else {
-        return true;
-    };
-    if src.is_empty() {
+    if href.is_empty() && srcset.is_empty() {
         return true;
     }
 
-    emit_entry(
-        callback,
-        PreloadScannerAction::Fetch,
-        src,
-        PreloadScannerDestination::Image,
-        cors_setting_from_attribute(attributes),
-        Some(attributes),
-    )
+    callback(&PreloadScannerEntry {
+        srcset,
+        sizes,
+        ..entry_from_attributes(
+            action,
+            href,
+            destination,
+            cors_setting_from_attribute(attributes),
+            Some(attributes),
+        )
+    })
 }
+
+fn picture_source_from_attributes(attributes: &[Attribute]) -> Option<PictureSource> {
+    let value = |name| attribute_value(attributes, name).map(CodeUnits::from);
+    Some(PictureSource {
+        srcset: value(attribute_name!("srcset"))?,
+        sizes: value(attribute_name!("sizes")),
+        media: value(attribute_name!("media")),
+        mime_type: value(attribute_name!("type")),
+    })
+}
+
+fn process_img(
+    attributes: &[Attribute],
+    picture: Option<&OpenPicture>,
+    scripting_enabled: bool,
+    callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool,
+) -> bool {
+    // NB: An image that loads lazily is fetched once it is close to the viewport, if ever. Without scripting, none does.
+    if scripting_enabled
+        && attribute_value(attributes, attribute_name!("loading"))
+            .is_some_and(|loading| loading.eq_ignore_ascii_case("lazy"))
+    {
+        return true;
+    }
+
+    let picture_sources = match picture {
+        // NB: The img element may be no child of the picture element, so which image it chooses is not known.
+        Some(picture) if picture.may_have_other_open_element => return true,
+        Some(picture) => picture.sources.as_slice(),
+        None => &[],
+    };
+    let src = attribute_value(attributes, attribute_name!("src")).unwrap_or(EMPTY_VALUE);
+    let srcset = attribute_value(attributes, attribute_name!("srcset")).unwrap_or(EMPTY_VALUE);
+    if src.is_empty() && srcset.is_empty() && picture_sources.is_empty() {
+        return true;
+    }
+
+    callback(&PreloadScannerEntry {
+        srcset,
+        sizes: attribute_value(attributes, attribute_name!("sizes")).unwrap_or(EMPTY_VALUE),
+        picture_sources,
+        ..entry_from_attributes(
+            PreloadScannerAction::Image,
+            src,
+            PreloadScannerDestination::Image,
+            cors_setting_from_attribute(attributes),
+            Some(attributes),
+        )
+    })
+}
+
+const EMPTY_VALUE: Utf16View<'static> = Utf16View::Latin1(&[]);
 
 fn emit_entry(
     callback: &mut impl FnMut(&PreloadScannerEntry<'_>) -> bool,
@@ -459,9 +610,25 @@ fn emit_entry(
     cors_setting: PreloadScannerCorsSetting,
     attributes: Option<&[Attribute]>,
 ) -> bool {
+    callback(&entry_from_attributes(
+        action,
+        url,
+        destination,
+        cors_setting,
+        attributes,
+    ))
+}
+
+fn entry_from_attributes<'a>(
+    action: PreloadScannerAction,
+    url: Utf16View<'a>,
+    destination: PreloadScannerDestination,
+    cors_setting: PreloadScannerCorsSetting,
+    attributes: Option<&'a [Attribute]>,
+) -> PreloadScannerEntry<'a> {
     let attribute = |name| attribute_value(attributes.unwrap_or_default(), name);
-    let attribute_or_empty = |name| attribute(name).unwrap_or(Utf16View::Latin1(&[]));
-    let entry = PreloadScannerEntry {
+    let attribute_or_empty = |name| attribute(name).unwrap_or(EMPTY_VALUE);
+    PreloadScannerEntry {
         action,
         url,
         destination,
@@ -471,9 +638,12 @@ fn emit_entry(
         referrer_policy: attribute_or_empty(attribute_name!("referrerpolicy")),
         fetch_priority: attribute_or_empty(attribute_name!("fetchpriority")),
         media: attribute_or_empty(attribute_name!("media")),
+        mime_type: attribute(attribute_name!("type")),
+        srcset: EMPTY_VALUE,
+        sizes: EMPTY_VALUE,
+        picture_sources: &[],
         charset: attribute(attribute_name!("charset")),
-    };
-    callback(&entry)
+    }
 }
 
 fn attribute_value(attributes: &[Attribute], name: KnownName) -> Option<Utf16View<'_>> {
@@ -653,7 +823,7 @@ mod tests {
                     cors_setting: PreloadScannerCorsSetting::NoCors,
                 },
                 ScannedEntry {
-                    action: PreloadScannerAction::Fetch,
+                    action: PreloadScannerAction::Image,
                     url: "./photo.png".to_string(),
                     destination: PreloadScannerDestination::Image,
                     cors_setting: PreloadScannerCorsSetting::NoCors,
@@ -698,7 +868,7 @@ mod tests {
                     cors_setting: PreloadScannerCorsSetting::NoCors,
                 },
                 ScannedEntry {
-                    action: PreloadScannerAction::Fetch,
+                    action: PreloadScannerAction::Image,
                     url: "./photo.png".to_string(),
                     destination: PreloadScannerDestination::Image,
                     cors_setting: PreloadScannerCorsSetting::NoCors,
@@ -955,6 +1125,137 @@ mod tests {
                 "screen".to_string(),
             ))
         );
+    }
+
+    /// What the scanner tells about each image: the src, srcset and sizes attributes, and the srcset, sizes, media and
+    /// type attributes of each source element.
+    fn collect_images(input: &str, scripting_enabled: bool) -> Vec<String> {
+        let mut images = Vec::new();
+        scan(input.as_bytes(), scripting_enabled, |entry| {
+            let mut image = format!("{}|{}|{}", text(entry.url), text(entry.srcset), text(entry.sizes));
+            for source in entry.picture_sources {
+                let value = |value: Option<Utf16View<'_>>| value.map_or("-".to_string(), text);
+                image += &format!(
+                    " <{}|{}|{}|{}>",
+                    text(source.srcset()),
+                    value(source.sizes()),
+                    value(source.media()),
+                    value(source.mime_type()),
+                );
+            }
+            images.push(image);
+            true
+        });
+        images
+    }
+
+    #[test]
+    fn preserves_what_selects_the_image_of_an_img_element() {
+        let images = collect_images(
+            r#"
+                <img src="a.png">
+                <img srcset="b.png 2x" sizes="50vw">
+                <img src="" srcset="">
+                <picture>
+                    <source srcset="c.avif" type="image/avif" media="(width > 1px)">
+                    <source src="ignored.png">
+                    <script>"<source srcset=trap.png>"</script>
+                    <source srcset="c.webp 100w" sizes="100px">
+                    <img src="c.png">
+                </picture>
+                <img src="d.png">
+                <link rel="preload" as="image" imagesrcset="e.png 2x" imagesizes="10px">
+                <link rel="preload" as="font" imagesrcset="f.woff2">
+                <link rel="preload" as="image">
+            "#,
+            true,
+        );
+
+        assert_eq!(
+            images,
+            vec![
+                "a.png||",
+                "|b.png 2x|50vw",
+                "c.png|| <c.avif|-|(width > 1px)|image/avif> <c.webp 100w|100px|-|->",
+                "d.png||",
+                "|e.png 2x|10px",
+            ]
+        );
+    }
+
+    #[test]
+    fn skips_an_image_that_may_be_no_child_of_its_picture_element() {
+        let images = collect_images(
+            r#"
+                <picture><source srcset="trap.png"><a href="/"><img src="trap.png"></a></picture>
+                <picture><source srcset="trap.png"></div><img src="trap.png"></picture>
+                <picture><template><source srcset="trap.png"></template><img src="a.png"></picture>
+                <picture><source srcset="b.webp"></picture>
+                <img src="b.png">
+            "#,
+            true,
+        );
+
+        assert_eq!(images, vec!["a.png||", "b.png||"]);
+    }
+
+    #[test]
+    fn keeps_the_source_elements_ahead_of_a_nested_picture_element() {
+        let images = collect_images(
+            r#"
+                <picture>
+                    <source srcset="a.webp">
+                    <picture><source srcset="b.webp"><img src="b.png"></picture>
+                    <img src="a.png">
+                </picture>
+                <picture><source srcset="trap.png"><picture><div></picture><img src="trap.png"></picture>
+                <img src="c.png">
+            "#,
+            true,
+        );
+
+        assert_eq!(
+            images,
+            vec!["b.png|| <b.webp|-|-|->", "a.png|| <a.webp|-|-|->", "c.png||"]
+        );
+    }
+
+    #[test]
+    fn skips_the_image_of_a_picture_element_that_the_input_starts_in() {
+        let mut scanner = PreloadScanner::new(true);
+        scanner.append_input(Utf16View::Latin1(br#"<img src="trap.png"></picture><img src="a.png">"#));
+        scanner.start_in_unknown_picture();
+
+        let mut urls = Vec::new();
+        scanner.scan(&mut |entry| {
+            urls.push(text(entry.url));
+            true
+        });
+
+        assert_eq!(urls, vec!["a.png".to_string()]);
+    }
+
+    #[test]
+    fn skips_images_that_load_lazily_unless_scripting_is_disabled() {
+        let input = r#"<img src="a.png" loading="LAZY"><img src="b.png" loading="eager">"#;
+
+        assert_eq!(collect_images(input, true), vec!["b.png||"]);
+        assert_eq!(collect_images(input, false), vec!["a.png||", "b.png||"]);
+    }
+
+    #[test]
+    fn skips_style_sheets_that_are_not_fetched() {
+        let urls = collect_urls(
+            r#"
+                <link rel="stylesheet" href="disabled.css" disabled>
+                <link rel="stylesheet" href="empty-type.css" type="">
+                <link rel="stylesheet" href="a.css" type="text/css">
+                <link rel="preload" as="style" href="b.css" type="">
+            "#,
+            true,
+        );
+
+        assert_eq!(urls, vec!["a.css".to_string(), "b.css".to_string()]);
     }
 
     #[test]
