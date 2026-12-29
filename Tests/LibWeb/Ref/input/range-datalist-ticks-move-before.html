@@ -1,0 +1,14 @@
+<!doctype html>
+<link rel="match" href="../expected/range-datalist-ticks-move-before-ref.html" />
+<datalist id="marks">
+    <option value="25"></option>
+</datalist>
+<input type="range" list="marks" />
+<div></div>
+<script>
+    const input = document.querySelector("input");
+    const shadowRoot = document.querySelector("div").attachShadow({ mode: "open" });
+    // Lay out the tick mark before moving the slider away from its datalist.
+    input.offsetWidth;
+    shadowRoot.moveBefore(input, null);
+</script>
