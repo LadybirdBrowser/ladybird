@@ -959,19 +959,12 @@ impl<'w> Allocator<'_, 'w> {
 
         // NB: Two-address instructions (like those of x86) write their output
         //     over an input, which then needs no copy where it dies here.
-        //     Nodes that may exit keep their inputs for the exit.
-        let reusable_inputs = if node.frame_state.is_none() {
-            constrained_inputs.min(constraints.in_place.input_count())
-        } else {
-            0
-        };
+        let reusable_inputs = constrained_inputs.min(constraints.in_place.input_count());
         let reused_register = (0..reusable_inputs).find_map(|index| {
-            let input = node.inputs[index];
             let Location::Register(register) = self.allocation.locations[inputs_start + index] else {
                 return None;
             };
-            let is_reusable = is_allocated_value(self.graph, input)
-                && self.liveness.dies_at(node_id).contains(&input)
+            let is_reusable = self.liveness.can_overwrite_input(node_id, index)
                 && RegisterClass::of_register(register) == RegisterClass::of(node.repr)
                 && !temps[..temp_count].contains(&register);
             is_reusable.then_some(register)
