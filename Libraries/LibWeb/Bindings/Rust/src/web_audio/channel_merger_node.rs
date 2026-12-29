@@ -9,8 +9,7 @@ use libjs_rust::api::Trace;
 use libweb_webaudio::rendering::render_nodes::create_channel_merger_render_node;
 
 use super::audio_node::{
-    AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
-    inherits_audio_node,
+    AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, inherits_audio_node,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::interface::{Ref, allocate};
@@ -69,7 +68,7 @@ impl ChannelMergerNode {
         let default_options = AudioNodeDefaultOptions {
             channel_count: 1,
             channel_count_mode: ChannelCountMode::Explicit,
-            channel_interpretation: ChannelInterpretation::Speakers,
+            ..Default::default()
         };
 
         // FIXME: Set tail-time to no

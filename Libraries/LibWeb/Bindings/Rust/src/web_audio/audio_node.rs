@@ -63,6 +63,17 @@ pub(crate) struct AudioNodeDefaultOptions {
     pub channel_interpretation: ChannelInterpretation,
 }
 
+/// The defaults of most nodes. The others state what they have different.
+impl Default for AudioNodeDefaultOptions {
+    fn default() -> Self {
+        Self {
+            channel_count: 2,
+            channel_count_mode: ChannelCountMode::Max,
+            channel_interpretation: ChannelInterpretation::Speakers,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Trace)]
 struct AudioNodeConnection {
     destination_node: AnyAudioNode,
@@ -228,27 +239,19 @@ impl AudioNode {
         given_options: &AudioNodeOptions,
         default_options: &AudioNodeDefaultOptions,
     ) -> WebIdlResult<()> {
-        // Set channel count, fallback to default if not provided
-        if let Some(channel_count) = given_options.channel_count {
-            self.set_channel_count(cx, channel_count)?;
-        } else {
-            self.set_channel_count(cx, default_options.channel_count)?;
-        }
-
-        // Set channel count mode, fallback to default if not provided
-        if let Some(channel_count_mode) = given_options.channel_count_mode {
-            self.set_channel_count_mode(cx, channel_count_mode)?;
-        } else {
-            self.set_channel_count_mode(cx, default_options.channel_count_mode)?;
-        }
-
-        // Set channel interpretation, fallback to default if not provided
-        if let Some(channel_interpretation) = given_options.channel_interpretation {
-            self.set_channel_interpretation(cx, channel_interpretation)?;
-        } else {
-            self.set_channel_interpretation(cx, default_options.channel_interpretation)?;
-        }
-        Ok(())
+        self.set_channel_count(cx, given_options.channel_count.unwrap_or(default_options.channel_count))?;
+        self.set_channel_count_mode(
+            cx,
+            given_options
+                .channel_count_mode
+                .unwrap_or(default_options.channel_count_mode),
+        )?;
+        self.set_channel_interpretation(
+            cx,
+            given_options
+                .channel_interpretation
+                .unwrap_or(default_options.channel_interpretation),
+        )
     }
 
     fn check_output_index(&self, output: u32) -> WebIdlResult<()> {

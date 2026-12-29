@@ -14,10 +14,7 @@ use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::node_message::{NodeMessage, SetOscillatorWaveform};
 use libweb_webaudio::rendering::render_nodes::create_oscillator_render_node;
 
-use super::audio_node::{
-    AnyAudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
-    inherits_audio_node,
-};
+use super::audio_node::{AnyAudioNode, AudioNodeDefaultOptions, AudioNodeOptions, inherits_audio_node};
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
@@ -111,16 +108,10 @@ impl OscillatorNode {
 
         // Default options for channel count and interpretation
         // https://webaudio.github.io/web-audio-api/#OscillatorNode
-        let default_options = AudioNodeDefaultOptions {
-            channel_count: 2,
-            channel_count_mode: ChannelCountMode::Max,
-            channel_interpretation: ChannelInterpretation::Speakers,
-        };
-
         // FIXME: Set tail-time to no
         node.node
             .parent()
-            .initialize_audio_node_options(cx, &options.parent, &default_options)?;
+            .initialize_audio_node_options(cx, &options.parent, &AudioNodeDefaultOptions::default())?;
         node.node
             .parent()
             .queue_render_node_creation(create_oscillator_render_node(
