@@ -682,6 +682,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch_test8_memory(
             Condition::Zero,
             &Address::new(entry, layout.property_lookup_cache_entry_writes_data_property as i32),
+            u8::MAX,
             no_data_write,
         );
         // NB: The address uses the scratch register, so the tag check must not.

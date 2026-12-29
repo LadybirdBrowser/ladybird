@@ -105,16 +105,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Puts the index of the global declarative environment binding the
     /// cache is for in `temp`, or branches to `slow` if it is for none.
     fn load_global_binding_index(&mut self, registers: &GlobalRegisters, slow: Label) {
-        let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
-        self.masm.load8(
-            scratch,
+        self.masm.branch_test8_memory(
+            Condition::Zero,
             &Address::new(
                 registers.cache,
                 layout.global_variable_cache_has_environment_binding as i32,
             ),
+            u8::MAX,
+            slow,
         );
-        self.masm.branch_test32(Condition::Zero, scratch, 0xFF, slow);
         self.masm.load32(
             registers.temp,
             &Address::new(
@@ -187,11 +187,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // NB: The address uses `temp` and the scratch register; `object` is free.
         self.masm.load64(object, &property);
         self.branch_on_tag(Condition::Equal, object, value::ACCESSOR_TAG, object, slow);
-        self.masm.load8(
-            object,
+        self.masm.branch_test8_memory(
+            Condition::Zero,
             &Address::new(cache, layout.global_variable_cache_writes_data_property as i32),
+            u8::MAX,
+            slow,
         );
-        self.masm.branch_test32(Condition::Zero, object, 0xFF, slow);
         self.store_value_in_cell(&property, source);
         self.masm.jump(stored);
 

@@ -191,12 +191,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load32(capacity, &Address::new(shape, layout.shape_property_count as i32));
         let have_needed_capacity = self.masm.new_label();
-        self.masm
-            .load8(scratch, &Address::new(shape, layout.shape_flags as i32));
-        self.masm.branch_test32(
+        self.masm.branch_test8_memory(
             Condition::Zero,
-            scratch,
-            layout.shape_flag_objects_outgrow_storage.into(),
+            &Address::new(shape, layout.shape_flags as i32),
+            layout.shape_flag_objects_outgrow_storage,
             have_needed_capacity,
         );
         self.masm

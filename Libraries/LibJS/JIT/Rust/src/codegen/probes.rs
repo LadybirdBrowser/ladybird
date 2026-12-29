@@ -48,6 +48,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch_test8_memory(
             Condition::Zero,
             &Address::new(validity, self.runtime.offsets.prototype_chain_validity_valid as i32),
+            u8::MAX,
             miss,
         );
     }

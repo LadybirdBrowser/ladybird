@@ -346,8 +346,8 @@ pub trait PortableMacroAssembler: Sized {
     /// Compares `lhs` with `compressed`, the compressed pointer of a cell, which the code holds where `finish()` lists
     /// it.
     fn branch32_cell(&mut self, condition: Condition, lhs: Gpr, compressed: CompressedCell, target: Label);
-    /// Branches if the byte at `address` is zero or nonzero.
-    fn branch_test8_memory(&mut self, condition: Condition, address: &Address, target: Label);
+    /// Branches if the masked byte at `address` is zero or nonzero.
+    fn branch_test8_memory(&mut self, condition: Condition, address: &Address, mask: u8, target: Label);
     /// Branches if the masked 16-bit value at `address` is zero or nonzero.
     fn branch_test16_memory(&mut self, condition: Condition, address: &Address, mask: u16, target: Label);
     /// Compares the 16-bit value at `address`, zero-extended, with `imm`.

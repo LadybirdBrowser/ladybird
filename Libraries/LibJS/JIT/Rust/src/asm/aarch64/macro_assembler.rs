@@ -1166,10 +1166,14 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.b_cond(condition_code(condition), target);
     }
 
-    fn branch_test8_memory(&mut self, condition: Condition, address: &Address, target: Label) {
+    fn branch_test8_memory(&mut self, condition: Condition, address: &Address, mask: u8, target: Label) {
         debug_assert!(matches!(condition, Condition::Zero | Condition::NonZero));
         self.load8(ADDRESS_SCRATCH, address);
-        self.branch32_imm(condition, ADDRESS_SCRATCH, 0, target);
+        if mask == u8::MAX {
+            self.branch32_imm(condition, ADDRESS_SCRATCH, 0, target);
+        } else {
+            self.branch_test32(condition, ADDRESS_SCRATCH, u32::from(mask), target);
+        }
     }
 
     fn branch_test16_memory(&mut self, condition: Condition, address: &Address, mask: u16, target: Label) {

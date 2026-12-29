@@ -625,24 +625,26 @@ fn compares_and_branches() {
 fn byte_tests_in_memory() {
     type Test = extern "sysv64" fn(*const u8) -> u64;
     for condition in [Condition::Zero, Condition::NonZero] {
-        let code = assemble(|masm| {
-            let taken = masm.new_label();
-            masm.branch_test8_memory(condition, &Address::new(RDI, 1), taken);
-            masm.move_imm32(RAX, 0);
-            masm.ret();
-            masm.bind(taken);
-            masm.move_imm32(RAX, 1);
-            masm.ret();
-        });
-        // SAFETY: The code implements `Test` and reads the second byte of the array.
-        let test: Test = unsafe { code.function() };
-        for byte in [0, 1, 0x80, 0xff] {
-            let mut bytes = [0xff; 9];
-            bytes[1] = byte;
-            assert_eq!(
-                test(bytes.as_ptr()),
-                u64::from((byte == 0) == (condition == Condition::Zero))
-            );
+        for mask in [0, 1, 0x18, 0x80, u8::MAX] {
+            let code = assemble(|masm| {
+                let taken = masm.new_label();
+                masm.branch_test8_memory(condition, &Address::new(RDI, 1), mask, taken);
+                masm.move_imm32(RAX, 0);
+                masm.ret();
+                masm.bind(taken);
+                masm.move_imm32(RAX, 1);
+                masm.ret();
+            });
+            // SAFETY: The code implements `Test` and reads the second byte of the array.
+            let test: Test = unsafe { code.function() };
+            for byte in 0..=u8::MAX {
+                let mut bytes = [0xff; 9];
+                bytes[1] = byte;
+                assert_eq!(
+                    test(bytes.as_ptr()),
+                    u64::from((byte & mask == 0) == (condition == Condition::Zero))
+                );
+            }
         }
     }
 }
