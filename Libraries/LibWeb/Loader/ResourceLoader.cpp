@@ -28,6 +28,7 @@
 #include <LibRequests/RequestClient.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/Parser.h>
+#include <LibURL/Site.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Loader/ResourceLoader.h>
@@ -127,6 +128,7 @@ void ResourceLoader::stop_all_requests()
 
     // Releasing a client queues its unanswered lookups. Drain those callbacks while the agent's heap is alive.
     m_site_request_clients.clear();
+    m_host_permission_clients.clear();
     m_request_client = nullptr;
 }
 
@@ -700,10 +702,59 @@ RefPtr<Fetch::Engine::NetworkTransportHandle> ResourceLoader::load(Fetch::Engine
     return network_transport;
 }
 
+static constexpr auto HOST_PERMISSION_CLIENT_IDLE_TIMEOUT = AK::Duration::from_seconds(5);
+
+RefPtr<Requests::RequestClient> ResourceLoader::ensure_host_permission_client(URL::URL const& url, Utf16String const& site)
+{
+    if (auto it = m_host_permission_clients.find(site); it != m_host_permission_clients.end())
+        return it->value.client;
+    if (!m_host_permission_connector)
+        return {};
+    auto client = m_host_permission_connector(url);
+    if (!client)
+        return {};
+    client->on_request_server_died = [this, site, dead_client = client->make_weak_ptr<Requests::RequestClient>()] {
+        if (auto it = m_host_permission_clients.find(site); it != m_host_permission_clients.end() && it->value.client.ptr() == dead_client.ptr())
+            m_host_permission_clients.remove(it);
+    };
+    m_host_permission_clients.set(site, { .client = client, .active_requests = {}, .idle_timer = {} });
+    return client;
+}
+
+// NB: The RequestServer of a site that nothing else uses can end once this client is closed.
+void ResourceLoader::close_host_permission_client_when_idle(Utf16String const& site)
+{
+    auto it = m_host_permission_clients.find(site);
+    if (it == m_host_permission_clients.end() || !it->value.active_requests.is_empty())
+        return;
+    it->value.idle_timer = Core::Timer::create_single_shot(HOST_PERMISSION_CLIENT_IDLE_TIMEOUT, [this, site] {
+        // NB: This also releases the timer, which must outlive its own callback.
+        Core::deferred_invoke([client = m_host_permission_clients.take(site)] { });
+    });
+    it->value.idle_timer->start();
+}
+
 RefPtr<Requests::Request> ResourceLoader::start_network_request(Fetch::Engine::NetworkLoadRequest const& request, Requests::RequestClient::TransferLease transfer_lease)
 {
+    auto network_isolation_key = request.network_isolation_key();
+    auto same_site_context = request.same_site_context();
+    RefPtr<Requests::RequestClient> request_client;
+    Optional<Utf16String> host_permission_site;
+    if (request.uses_host_permission()) {
+        auto site = URL::Site::serialize_for_partitioning(request.url()->origin());
+        if (site.has_value())
+            request_client = ensure_host_permission_client(*request.url(), *site);
+        if (request_client) {
+            host_permission_site = site;
+            network_isolation_key->top_level_site = site.release_value();
+            network_isolation_key->has_cross_site_ancestor = true;
+            same_site_context.status = HTTP::Cookie::SameSiteStatus::SameSite;
+        }
+    }
+
     // FIXME: We could put this request in a queue until the client connection is re-established.
-    auto request_client = request_client_for(request.network_isolation_key());
+    if (!request_client)
+        request_client = request_client_for(network_isolation_key);
     if (!request_client) {
         log_failure(request, "RequestServer is currently unavailable"sv);
         return nullptr;
@@ -714,12 +765,17 @@ RefPtr<Requests::Request> ResourceLoader::start_network_request(Fetch::Engine::N
         : Requests::RequestClient::CacheMissNotification::No;
     auto originating_page_id = request.originating_page_id().map([](auto page_id) { return page_id.value(); }).value_or(0);
     auto headers = request.headers().with_normalized_values();
-    auto protocol_request = request_client->start_request(request.method(), request.url().value(), request.same_site_context(), *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, cache_miss_notification, originating_page_id, request.network_isolation_key(), request.web_request_type(), request.web_request_document_url(), request.client_document_id().map([](auto id) { return id.namespace_id; }), request.client_document_id().map([](auto id) { return id.local_id; }), request.redirect_chain_id(), request.allows_http_authentication(), request.authentication_entry_id());
+    auto protocol_request = request_client->start_request(request.method(), request.url().value(), same_site_context, *headers, request.body(), request.cache_mode(), request.include_credentials(), transfer_lease, {}, cache_miss_notification, originating_page_id, network_isolation_key, request.web_request_type(), request.web_request_document_url(), request.client_document_id().map([](auto id) { return id.namespace_id; }), request.client_document_id().map([](auto id) { return id.local_id; }), request.redirect_chain_id(), request.allows_http_authentication(), request.authentication_entry_id());
     if (!protocol_request) {
         log_failure(request, "Failed to initiate load"sv);
         return nullptr;
     }
 
+    if (host_permission_site.has_value()) {
+        auto& client = m_host_permission_clients.find(*host_permission_site)->value;
+        client.active_requests.set(protocol_request.ptr());
+        client.idle_timer = nullptr;
+    }
     m_active_requests.set(*protocol_request);
     return protocol_request;
 }
@@ -728,6 +784,13 @@ void ResourceLoader::finish_network_request(NonnullRefPtr<Requests::Request> pro
 {
     if (!m_active_requests.remove(protocol_request))
         warnln("ResourceLoader: finish_network_request() called for request {}, which is not active", protocol_request->id());
+
+    for (auto& [site, client] : m_host_permission_clients) {
+        if (client.active_requests.remove(protocol_request.ptr())) {
+            close_host_permission_client_when_idle(site);
+            break;
+        }
+    }
 }
 
 NonnullRefPtr<PageNetworkLoader> PageNetworkLoader::create(Page& page)

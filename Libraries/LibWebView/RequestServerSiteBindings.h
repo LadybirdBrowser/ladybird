@@ -11,6 +11,7 @@
 #include <AK/HashTable.h>
 #include <AK/Optional.h>
 #include <AK/Utf16String.h>
+#include <AK/Vector.h>
 #include <AK/WeakPtr.h>
 #include <LibURL/Forward.h>
 #include <LibWebView/Export.h>
@@ -63,6 +64,19 @@ public:
     // Binds the process to every site that another process is bound to, as for a worker that process starts.
     void bind_sites_of(RequestServerSiteBindings const&);
 
+    // Whether the process hosts a document or a worker of the site that has no cross-site ancestor.
+    bool is_bound_as_first_party(Utf16String const& site) const;
+
+    // The caller checks that the extension has a host permission.
+    ErrorOr<RequestServerClientConnection> connect_for_host_permission(Utf16String const& site, Utf16String extension_site);
+
+    struct HostPermissionClient {
+        int client_id { 0 };
+        Utf16String site;
+        Utf16String extension_site;
+    };
+    Optional<HostPermissionClient const&> host_permission_client(int client_id) const;
+
     // Whether the client may use the cookies of top_level_site's partition, which only that site's client may.
     bool may_use_cookies_under(int client_id, Utf16String const& top_level_site) const;
 
@@ -102,6 +116,7 @@ private:
     WeakPtr<BrowsingSession> m_session;
     Optional<int> m_client_id;
     HashMap<Utf16String, int> m_site_client_ids;
+    Vector<HostPermissionClient> m_host_permission_clients;
     HashTable<Site, SiteTraits> m_sites;
 };
 

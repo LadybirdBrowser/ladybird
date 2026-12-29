@@ -1767,6 +1767,14 @@ Messages::WebContentClient::DidLoseRequestServerConnectionResponse WebContentCli
     return { move(connection.value().end), connection.value().client_id };
 }
 
+Messages::WebContentClient::DidRequestConnectionForHostPermissionResponse WebContentClient::did_request_connection_for_host_permission(URL::URL url)
+{
+    auto connection = ExtensionWebRequests::connect_for_host_permission(m_request_server_site_bindings, url);
+    if (!connection.has_value())
+        return { OptionalNone {}, -1 };
+    return { move(connection->end), connection->client_id };
+}
+
 void WebContentClient::request_media_server_connection(IPC::ChannelEnd<MediaServerEndpoint> client)
 {
     // A MediaServer cannot take in new platform features once it is running, so it is not launched without them.
