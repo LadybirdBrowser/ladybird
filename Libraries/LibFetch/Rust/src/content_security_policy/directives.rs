@@ -9,7 +9,7 @@
 use ak::Utf16StringUnits;
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
-use liburl_rust::url::{HostKind, default_port_for_scheme, percent_decode_bytes};
+use liburl_rust::url::{HostKind, default_port_for_scheme, is_extension_scheme, percent_decode_bytes};
 
 use crate::content_security_policy::source_expression::{
     Part, Production, equals, equals_ignoring_ascii_case, parse_source_expression, units_of,
@@ -339,7 +339,8 @@ fn host_part_matches(pattern: Utf16StringUnits<'_>, url: &Url) -> MatchResult {
     // INTEROP: All major engines match IP addresses as well, comparing the pattern against the serialized host as a
     //          plain string, including "*." suffix matching. IPv6 addresses serialize with brackets, which a host-part
     //          cannot contain, so only "*" matches them.
-    if url.host_kind() == HostKind::Opaque || host.is_empty() {
+    // AD-HOC: The host of an extension, its UUID, matches as a string as well, so that frame-ancestors can name one.
+    if (url.host_kind() == HostKind::Opaque && !is_extension_scheme(url.scheme())) || host.is_empty() {
         return MatchResult::DoesNotMatch;
     }
 
@@ -1341,6 +1342,32 @@ mod tests {
         assert!(matches("http://[::1]/", &["http://*"], ORIGIN, 0));
         assert!(!matches("foo://opaque/", &["foo://opaque"], ORIGIN, 0));
         assert!(!matches("foo:///", &["foo://*"], ORIGIN, 0));
+    }
+
+    #[test]
+    fn host_sources_that_name_an_extension() {
+        const EXTENSION: &str = "moz-extension://c0ffee00-0000-4000-8000-000000000001";
+        for expression in [
+            EXTENSION,
+            "MOZ-EXTENSION://C0FFEE00-0000-4000-8000-000000000001",
+            "moz-extension://c0ffee00-0000-4000-8000-000000000001/",
+            "moz-extension://c0ffee00-0000-4000-8000-000000000001:*",
+            "moz-extension://*",
+            "moz-extension:",
+        ] {
+            assert!(matches(EXTENSION, &[expression], ORIGIN, 0), "{expression}");
+        }
+        for expression in [
+            "moz-extension://c0ffee00-0000-4000-8000-000000000002",
+            "moz-extension://*.c0ffee00-0000-4000-8000-000000000001",
+            "moz-extension://c0ffee00-0000-4000-8000-000000000001:1",
+            "https://c0ffee00-0000-4000-8000-000000000001",
+            "c0ffee00-0000-4000-8000-000000000001",
+            "https://*",
+            "*",
+        ] {
+            assert!(!matches(EXTENSION, &[expression], ORIGIN, 0), "{expression}");
+        }
     }
 
     #[test]
