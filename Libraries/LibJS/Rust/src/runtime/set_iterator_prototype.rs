@@ -12,7 +12,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::iterator::create_iterator_result_object;
+use crate::runtime::iterator::create_iterator_result_of_step;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
@@ -42,13 +42,6 @@ impl SetIteratorPrototype {
     fn next(vm: &Vm) -> ThrowCompletionOr<Value> {
         let iterator = typed_this_value::<SetIterator>(vm, "SetIterator")?;
 
-        let mut value = Value::UNDEFINED;
-        let mut done = false;
-        iterator.next(vm, &mut done, &mut value)?;
-
-        let realm = vm.current_realm().expect("a builtin runs in a realm");
-        Ok(Value::from_object(create_iterator_result_object(
-            vm, realm, value, done,
-        )))
+        Ok(create_iterator_result_of_step(vm, iterator.step(vm)))
     }
 }

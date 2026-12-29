@@ -162,17 +162,15 @@ impl ArrayIterator {
     }
 
     fn builtin_next(object: &Object, vm: &Vm) -> ThrowCompletionOr<BuiltinIteratorStep> {
-        let mut done = false;
-        let mut value = Value::UNDEFINED;
-        object
+        let iterator = object
             .as_gc()
             .downcast::<ArrayIterator>()
-            .expect("the builtin step of an ArrayIterator steps an ArrayIterator")
-            .next(vm, &mut done, &mut value)?;
-        Ok(BuiltinIteratorStep::from_done_and_value(done, value))
+            .expect("the builtin step of an ArrayIterator steps an ArrayIterator");
+        Ok(iterator.step(vm)?.into())
     }
 
-    pub fn next(&self, vm: &Vm, done: &mut bool, value: &mut Value) -> ThrowCompletionOr<()> {
+    /// The value of the next step of %ArrayIteratorPrototype%.next ( ), or None where the iterator is done.
+    pub fn step(&self, vm: &Vm) -> ThrowCompletionOr<Option<Value>> {
         // 1. Let O be the this value.
         // 2. If O is not an Object, throw a TypeError exception.
         // 3. If O does not have all of the internal slots of an Array Iterator Instance (23.1.5.3), throw a TypeError exception.
@@ -182,9 +180,7 @@ impl ArrayIterator {
 
         // 5. If array is undefined, return CreateIteratorResultObject(undefined, true).
         if target_array.is_undefined() {
-            *value = Value::UNDEFINED;
-            *done = true;
-            return Ok(());
+            return Ok(None);
         }
 
         assert!(target_array.is_object());
@@ -206,9 +202,7 @@ impl ArrayIterator {
             self.array.set(Value::UNDEFINED);
 
             // b. Return CreateIteratorResultObject(undefined, true).
-            *value = Value::UNDEFINED;
-            *done = true;
-            return Ok(());
+            return Ok(None);
         }
 
         // 11. Set O.[[ArrayLikeNextIndex]] to index + 1.
@@ -245,8 +239,7 @@ impl ArrayIterator {
         };
 
         // 15. Return CreateIteratorResultObject(result, false).
-        *value = result;
-        Ok(())
+        Ok(Some(result))
     }
 }
 

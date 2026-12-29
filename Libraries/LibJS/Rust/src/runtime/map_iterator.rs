@@ -17,9 +17,8 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
-use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::iterator::{BuiltinIteratorNext, BuiltinIteratorStep};
+use crate::runtime::iterator::BuiltinIteratorNext;
 use crate::runtime::map::{ConstIterator, Map};
 use crate::runtime::map_prototype::MapPrototype;
 use crate::runtime::object::{
@@ -119,35 +118,16 @@ impl MapIterator {
         if next_method.is_function() {
             let next_function = next_method.as_function();
             if next_function.as_native_function().is_some() && next_function.is_map_prototype_next_builtin() {
-                return Some(MapIterator::builtin_next);
+                return Some(|object, vm| {
+                    let iterator = object
+                        .as_gc()
+                        .downcast::<MapIterator>()
+                        .expect("the builtin step of a MapIterator steps a MapIterator");
+                    Ok(iterator.step(vm).into())
+                });
             }
         }
         None
-    }
-
-    fn builtin_next(object: &Object, vm: &Vm) -> ThrowCompletionOr<BuiltinIteratorStep> {
-        let mut done = false;
-        let mut value = Value::UNDEFINED;
-        object
-            .as_gc()
-            .downcast::<MapIterator>()
-            .expect("the builtin step of a MapIterator steps a MapIterator")
-            .next(vm, &mut done, &mut value)?;
-        Ok(BuiltinIteratorStep::from_done_and_value(done, value))
-    }
-
-    #[allow(
-        clippy::unnecessary_wraps,
-        reason = "the step of a builtin iterator can throw for other iterators"
-    )]
-    pub fn next(&self, vm: &Vm, done: &mut bool, value: &mut Value) -> ThrowCompletionOr<()> {
-        let Some(step) = self.step(vm) else {
-            *done = true;
-            *value = Value::UNDEFINED;
-            return Ok(());
-        };
-        *value = step;
-        Ok(())
     }
 
     /// The value of the next step, or None where the iterator is done or has no entry left, which makes it done. JIT

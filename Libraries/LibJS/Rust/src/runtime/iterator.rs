@@ -154,9 +154,9 @@ pub enum BuiltinIteratorStep {
     IteratorResult(Gc<Object>),
 }
 
-impl BuiltinIteratorStep {
-    pub fn from_done_and_value(done: bool, value: Value) -> Self {
-        if done { Self::Done } else { Self::Value(value) }
+impl From<Option<Value>> for BuiltinIteratorStep {
+    fn from(step: Option<Value>) -> Self {
+        step.map_or(Self::Done, Self::Value)
     }
 }
 
@@ -695,6 +695,13 @@ pub fn create_iterator_result_object(vm: &Vm, realm: Gc<Realm>, value: Value, do
 
     // 4. Return obj.
     object
+}
+
+/// The iterator result object that the builtin `next` of an iterator makes of its next value, or of None at the end.
+pub(crate) fn create_iterator_result_of_step(vm: &Vm, step: Option<Value>) -> Value {
+    let realm = vm.current_realm().expect("a builtin runs in a realm");
+    let result = create_iterator_result_object(vm, realm, step.unwrap_or(Value::UNDEFINED), step.is_none());
+    Value::from_object(result)
 }
 
 // 7.4.17 IteratorToList ( iteratorRecord ), https://tc39.es/ecma262/#sec-iteratortolist

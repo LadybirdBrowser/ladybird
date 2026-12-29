@@ -14,8 +14,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::completion::ThrowCompletionOr;
-use crate::runtime::iterator::{BuiltinIteratorNext, BuiltinIteratorStep};
+use crate::runtime::iterator::BuiltinIteratorNext;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
@@ -60,31 +59,14 @@ impl StringIterator {
             && native_function.is_string_prototype_next_builtin()
         {
             return Some(|object, vm| {
-                let mut done = false;
-                let mut value = Value::UNDEFINED;
-                object
+                let iterator = object
                     .as_gc()
                     .downcast::<StringIterator>()
-                    .expect("the builtin step of a string iterator is taken on a string iterator")
-                    .next(vm, &mut done, &mut value)?;
-                Ok(BuiltinIteratorStep::from_done_and_value(done, value))
+                    .expect("the builtin step of a string iterator is taken on a string iterator");
+                Ok(iterator.step(vm).into())
             });
         }
         None
-    }
-
-    #[allow(
-        clippy::unnecessary_wraps,
-        reason = "the step of a builtin iterator can throw for other iterators"
-    )]
-    pub fn next(&self, vm: &Vm, done: &mut bool, value: &mut Value) -> ThrowCompletionOr<()> {
-        let Some(step) = self.step(vm) else {
-            *done = true;
-            *value = Value::UNDEFINED;
-            return Ok(());
-        };
-        *value = step;
-        Ok(())
     }
 
     /// The string of the next code point, or None where the iterator is done or at the end of the string, which makes
