@@ -8,10 +8,10 @@ set(SYSTEM_FFMPEG_HEADERS_CACHE_PATH "${LADYBIRD_CACHE_DIR}/FFmpegHeaders" CACHE
 
 # The libavcodec major version, the release whose headers stand for it, and the SHA-256 of that release's archive.
 set(system_ffmpeg_releases
-    "60|6.1.6|d4fcb164028dd3beee5d92c0ac72e46aac6973c75ea12dc14de07bf8f407370a"
-    "61|7.1.5|de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f"
-    "62|8.1.3|7138d28c96d9d3e3af4ee3d8cad72741f8ffb40da90c1112235dea3ecd3178a3"
-    "63|9.1|1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
+    "60|6.1.6|7481306bddb81f4d4b42bfde4b39ea4fa097d7fa5b8cdba377142c88172b4af9"
+    "61|7.1.5|e3963a50831c985933e1a625ed566ec4c7adb5c012c34fa9f84438e1d61bdacc"
+    "62|8.1.3|09f990289327d3ebfedf4fc15cae3f884a65dab7a5aac7bbb5b01ff83900efd9"
+    "63|9.1|0ac7c9b9806b58eda00a528dcba316a2f33d291d949438900efa811d04b051bd"
 )
 
 # pkg-config's answer for the version is cached from the first configuration, so the headers themselves say which
@@ -31,22 +31,22 @@ foreach(release IN LISTS system_ffmpeg_releases)
         continue()
     endif()
 
-    set(archive "${SYSTEM_FFMPEG_HEADERS_CACHE_PATH}/ffmpeg-${version}.tar.xz")
-    if (NOT EXISTS "${archive}" AND NOT ENABLE_NETWORK_DOWNLOADS)
-        list(APPEND system_ffmpeg_missing_releases "${version}")
-        continue()
-    endif()
-    download_file("https://ffmpeg.org/releases/ffmpeg-${version}.tar.xz" "${archive}" SHA256 "${sha256}")
-
     set(include_directory "${CMAKE_BINARY_DIR}/SystemFFmpegHeaders/${version}")
     if (NOT EXISTS "${include_directory}/libavutil/avconfig.h")
+        set(archive "${SYSTEM_FFMPEG_HEADERS_CACHE_PATH}/ffmpeg-${version}.tar.gz")
+        if (NOT EXISTS "${archive}" AND NOT ENABLE_NETWORK_DOWNLOADS)
+            list(APPEND system_ffmpeg_missing_releases "${version}")
+            continue()
+        endif()
+        download_file("https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n${version}.tar.gz" "${archive}" SHA256 "${sha256}")
+
         file(REMOVE_RECURSE "${include_directory}" "${include_directory}.tmp")
         file(ARCHIVE_EXTRACT
             INPUT "${archive}"
             DESTINATION "${include_directory}.tmp"
-            PATTERNS "ffmpeg-${version}/libavcodec/*.h" "ffmpeg-${version}/libavutil/*.h"
+            PATTERNS "FFmpeg-n${version}/libavcodec/*.h" "FFmpeg-n${version}/libavutil/*.h"
         )
-        file(RENAME "${include_directory}.tmp/ffmpeg-${version}" "${include_directory}")
+        file(RENAME "${include_directory}.tmp/FFmpeg-n${version}" "${include_directory}")
         file(REMOVE_RECURSE "${include_directory}.tmp")
         # FFmpeg's build generates this header, which only describes the machine.
         if (CMAKE_CXX_BYTE_ORDER STREQUAL "BIG_ENDIAN")
