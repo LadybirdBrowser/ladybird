@@ -83,6 +83,7 @@ pub use super::element::{
     note_intersection_observer_root, registered_intersection_observers, registered_resize_observers,
     set_registered_intersection_observers, set_registered_resize_observers,
 };
+use super::element_factory;
 use super::element_factory::create_element_in_html_namespace;
 use super::element_factory::with_qualified_name;
 pub use super::element_interface::valid_local_names_for_given_html_element_interface;
@@ -109,6 +110,7 @@ use super::hooks;
 pub use super::hooks::HookException;
 pub use super::hooks::TokenListAttribute;
 use super::id_map::get_an_element_by_id;
+use super::insert;
 use super::insert::parser_insert;
 use super::insert::with_nodes_to_insert;
 pub use super::move_node::MoveValidity;
@@ -3887,6 +3889,22 @@ pub fn set_attr_value(
     set_an_existing_attribute_value(&mut main_thread, exception, attr, value)
 }
 
+/// Whether the node document of `this` is an HTML document.
+/// https://dom.spec.whatwg.org/#html-document
+pub fn is_in_html_document(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    node(cx, this).document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0
+}
+
+/// https://dom.spec.whatwg.org/#concept-node-insert
+pub fn insert(cx: impl OnMainThread, node: &NodeCell, parent: &NodeCell, child: Option<&NodeCell>) {
+    let mut main_thread = main_thread(cx);
+    let reference = |cell| self::node(cx, cell);
+    let (node, parent, child) = (reference(node), reference(parent), child.map(reference));
+    with_nodes_to_insert(&mut main_thread, node, None, |main_thread, nodes| {
+        insert::insert(main_thread, node, nodes, parent, child, false);
+    });
+}
+
 /// https://dom.spec.whatwg.org/#concept-node-pre-insert
 ///
 /// Answers which DOMException to throw, if it throws one.
@@ -5445,6 +5463,16 @@ pub fn finish_html_element_constructor(
         definition,
         is_value,
     );
+}
+
+/// See [`element_factory::create_body_element`].
+pub fn create_body_element(cx: impl OnMainThread, node: &NodeCell, registry_node: Option<&NodeCell>) -> NodeRef {
+    let (mut main_thread, node) = main_thread_and_node(cx, node);
+    element_factory::create_body_element(
+        &mut main_thread,
+        node.document(),
+        registry_node.map(|node| self::node(cx, node)),
+    )
 }
 
 /// Steps 9.1 to 9.5 of https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors, for an element of the

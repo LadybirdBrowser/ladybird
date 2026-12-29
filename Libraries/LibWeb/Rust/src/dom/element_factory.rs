@@ -411,6 +411,28 @@ pub(crate) fn create_html_element(
     )
 }
 
+/// The result of creating an element given `document`, "body" and the HTML namespace, with the custom element registry
+/// looked up given `registry_node`, if there is one, rather than the default one. Runs no script, as no custom element
+/// definition has that name.
+/// https://dom.spec.whatwg.org/#concept-create-element
+pub(crate) fn create_body_element(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    registry_node: Option<NodeRef>,
+) -> NodeRef {
+    let registry = match registry_node {
+        Some(node) => ElementRegistry::look_up(document, node),
+        None => ElementRegistry::of_document(document),
+    };
+    with_qualified_name(
+        main_thread,
+        &ak::Utf16FlyString::from_utf8("body"),
+        None,
+        Some(&namespace::HTML),
+        |main_thread, name| create_an_element(main_thread, document, name, None, false, registry),
+    )
+}
+
 /// The result of creating an element given `document`, `local_name` and the HTML namespace.
 /// https://dom.spec.whatwg.org/#concept-create-element
 ///

@@ -20,7 +20,7 @@ use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, check_validity, hook_exception_in_realm};
 use crate::bindings::interface::Ref;
 use crate::bindings::{Exception, WebIdlResult};
-use crate::dom::element::relevant_global_object_of_node_document;
+use crate::dom::element::{relevant_global_object_of_node_document, relevant_realm_of_node_document};
 use crate::dom::node::node_of;
 use crate::html::sanitizer::{SetHTMLOptions, SetHTMLUnsafeOptions};
 use crate::html::sanitizer_configuration::{SanitizerOptions, get_a_sanitizer_config_from_options};
@@ -38,14 +38,6 @@ unsafe extern "C" {
         markup: usize,
         result: *mut *const NodeCell,
     ) -> bool;
-    fn web_html_insertion_node_document_is_xml_document(node: &NodeCell) -> bool;
-    fn web_html_insertion_create_body_element(
-        exception: *mut HookException,
-        node: &NodeCell,
-        registry_node: Option<&NodeCell>,
-        result: *mut *const NodeCell,
-    ) -> bool;
-    fn web_html_insertion_insert(parent: &NodeCell, node: &NodeCell, child: Option<&NodeCell>);
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-parser-mode
@@ -397,8 +389,7 @@ pub(crate) fn fragment_parsing_algorithm_steps(
 }
 
 pub(crate) fn is_in_xml_document(node: &DomNode) -> bool {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    unsafe { web_html_insertion_node_document_is_xml_document(node.cell()) }
+    !dom_bindings::is_in_html_document(node.on_main_thread(), node.cell())
 }
 
 /// The realm that an exception of C++ is thrown in: the current realm of a call of the bindings, or else, for C++ that
@@ -406,41 +397,28 @@ pub(crate) fn is_in_xml_document(node: &DomNode) -> bool {
 fn realm_for_exceptions(node: &DomNode) -> Gc<Realm> {
     Vm::of_this_thread()
         .current_realm()
-        .unwrap_or_else(|| relevant_global_object_of_node_document(node).shape().realm())
+        .unwrap_or_else(|| relevant_realm_of_node_document(node))
 }
 
 /// The result of creating an element given node's node document, "body", and the HTML namespace.
-pub(crate) fn create_body_element(node: &DomNode) -> WebIdlResult<DomNode> {
+pub(crate) fn create_body_element(node: &DomNode) -> DomNode {
     create_body_element_with_registry_of(node, None)
 }
 
 /// The result of creating an element given node's node document, "body", and the HTML namespace, with the custom
 /// element registry looked up given `registry_node`, if any, rather than the default one.
-pub(crate) fn create_body_element_with_registry_of(
-    node: &DomNode,
-    registry_node: Option<&DomNode>,
-) -> WebIdlResult<DomNode> {
-    let mut exception = HookException::new();
-    let mut element = core::ptr::null();
-    // SAFETY: The nodes are live, the slot holds no exception, and the bindings run on the main thread.
-    if !unsafe {
-        web_html_insertion_create_body_element(
-            &raw mut exception,
-            node.cell(),
-            registry_node.map(DomNode::cell),
-            &raw mut element,
-        )
-    } {
-        return Err(hook_exception_in_realm(realm_for_exceptions(node), &mut exception));
-    }
-    // SAFETY: C++ gives a live element.
-    Ok(node_of(unsafe { &*element }))
+pub(crate) fn create_body_element_with_registry_of(node: &DomNode, registry_node: Option<&DomNode>) -> DomNode {
+    dom_bindings::create_body_element(node.on_main_thread(), node.cell(), registry_node.map(DomNode::cell)).into()
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-insert
 pub(crate) fn insert(node: &DomNode, parent: &DomNode, child: Option<&DomNode>) {
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    unsafe { web_html_insertion_insert(parent.cell(), node.cell(), child.map(DomNode::cell)) }
+    dom_bindings::insert(
+        node.on_main_thread(),
+        node.cell(),
+        parent.cell(),
+        child.map(DomNode::cell),
+    );
 }
 
 /// The compliantString and compliantOptions of a legacy HTML sink: the result of invoking the get trusted type

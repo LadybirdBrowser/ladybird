@@ -42,8 +42,8 @@ use crate::bindings::world::StoredPromise;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::long_layout_metric;
+use crate::dom::element::relevant_realm_of_node_document;
 use crate::dom::node::node_of;
-use crate::html::custom_element_algorithms::document_relevant_realm;
 use crate::html::shared_resource_request::{PixelUse, RequestRef, add_callbacks, request_from_cell};
 use crate::streams::cpp::CppSteps;
 
@@ -260,8 +260,7 @@ pub(crate) fn decode(this: &DomNode, _: &BrandedCallContext<'_>, promise: Stored
         // 1. Let global be this's relevant global object.
         // NB: The relevant settings object of the node document only names the global object that tasks are queued
         //     for, and the promise settles in its own realm.
-        let document = node_of(dom_bindings::node_document(on_main_thread(vm), image.cell()));
-        let global_realm = document_relevant_realm(document.as_ptr());
+        let global_realm = relevant_realm_of_node_document(&image);
 
         // 2. If any of the following are true:
         //    - this's node document is not fully active;

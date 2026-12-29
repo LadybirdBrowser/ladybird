@@ -10,7 +10,6 @@
 //! steps that only change the state of the elements are in Rust/src/html/custom_element_algorithms.rs.
 
 use core::cell::OnceCell;
-use core::ffi::c_void;
 use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 
@@ -26,25 +25,17 @@ use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::{DomNode, wrap_wrappable};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, report_an_exception_to_global_object};
 use crate::bindings::promise::exception_value;
 use crate::bindings::world;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::world::with_call_context;
+use crate::dom::element::relevant_realm_of_node_document;
 use crate::html::custom_element_registry::{
     CustomElementRegistry, DefinitionRef, definition_of, handle_of_definition, registry_of,
 };
 
-unsafe extern "C" {
-    /// The relevant settings object of the document.
-    fn web_html_document_relevant_settings_object(document: *mut c_void) -> *mut c_void;
-
-    /// The node document of the node.
-    fn web_html_node_document(node: *mut c_void) -> *mut c_void;
-}
-
-/// An entry of the active custom element constructor map: a constructor and its CustomElementRegistry, if any.
+/// An entry of the active custom element constructor map: a constructor and its CustomElementRegistry.
 #[derive(Trace)]
 struct ActiveCustomElementConstructor {
     constructor: CallbackFunction,
@@ -128,12 +119,6 @@ pub(crate) fn active_custom_element_constructor_registry(new_target: Gc<Object>)
     })
 }
 
-/// The realm of the relevant settings object of the document.
-pub(crate) fn document_relevant_realm(document: *mut c_void) -> Gc<Realm> {
-    // SAFETY: The caller passes a live document, whose relevant settings object is live.
-    unsafe { CppEnvironmentSettingsObject::from_raw(web_html_document_relevant_settings_object(document)) }.realm()
-}
-
 /// A "NotSupportedError" DOMException with the message, created in the realm.
 fn not_supported_error(vm: &Vm, realm: Gc<Realm>, message: &str) -> Throw {
     with_call_context(vm, realm, |cx| Exception::dom("NotSupportedError", message).throw(cx))
@@ -185,8 +170,7 @@ fn upgrade_an_element(vm: &Vm, element: DomNode, definition: DefinitionRef) -> T
         // 1. If definition's disable shadow is true and element's shadow root is non-null, then throw a
         //    "NotSupportedError" DOMException.
         if definition.disable_shadow() && dom_bindings::shadow_root(cx, element.cell()).is_some() {
-            // SAFETY: The element is a live node.
-            let realm = document_relevant_realm(unsafe { web_html_node_document(element.as_ptr()) });
+            let realm = relevant_realm_of_node_document(&element);
             return Err(not_supported_error(
                 vm,
                 realm,
@@ -295,7 +279,7 @@ pub(crate) fn construct_autonomous_custom_element_and_report(
         else {
             return Err(Throw::new(exception_value(
                 vm,
-                document_relevant_realm(document.as_ptr()),
+                relevant_realm_of_node_document(&document),
                 Exception::type_error("Custom element constructor must return an object that implements HTMLElement"),
             )));
         };
@@ -336,7 +320,7 @@ pub(crate) fn construct_autonomous_custom_element_and_report(
         };
         Err(not_supported_error(
             vm,
-            document_relevant_realm(document.as_ptr()),
+            relevant_realm_of_node_document(&document),
             message,
         ))
     })();

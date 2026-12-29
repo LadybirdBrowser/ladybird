@@ -11,7 +11,7 @@ use core::ptr::NonNull;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
-use libjs_rust::api::{Gc, MarkedVec, Object, Trace, Utf16View};
+use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Utf16View};
 use libweb_rust::dom::cssom_view::{self, ElementScroll, LayoutMetric, ScrollLayoutUpdate, element_scroll};
 
 use super::document::CppDocument;
@@ -393,8 +393,13 @@ impl From<TrustedTypeOrDOMString> for TrustedTypeOrString {
     }
 }
 
-/// The relevant global object of the element's node document.
+/// The relevant global object of the node's node document.
 pub(crate) fn relevant_global_object_of_node_document(this: &DomNode) -> Gc<Object> {
+    relevant_realm_of_node_document(this).global_object()
+}
+
+/// The relevant realm of the node's node document.
+pub(crate) fn relevant_realm_of_node_document(this: &DomNode) -> Gc<Realm> {
     // SAFETY: The node is live.
     let settings_object = unsafe {
         web_bindings_relevant_settings_object_of_node_document(core::ptr::from_ref(this.cell()).cast_mut().cast())
@@ -403,7 +408,6 @@ pub(crate) fn relevant_global_object_of_node_document(this: &DomNode) -> Gc<Obje
     unsafe { realm_execution_context_of_raw_settings_object(settings_object).as_ref() }
         .realm()
         .expect("a settings object has a realm")
-        .global_object()
 }
 
 /// Whether the CSP list of the relevant global object of the element's node document requires Trusted Types for the
@@ -1397,7 +1401,7 @@ fn set_outer_html_to_compliant_input(
     // 5. If parent is a DocumentFragment, set parent to the result of creating an element given this's node document,
     //    "body", and the HTML namespace.
     if node_is_a(&parent, cx, NodeClassId::DocumentFragment) {
-        parent = create_body_element(this)?;
+        parent = create_body_element(this);
     }
 
     // 6. Let fragment be the result of invoking the fragment parsing algorithm steps given parent, compliantString,
@@ -1498,7 +1502,7 @@ pub(crate) fn insert_adjacent_html(
         //         the fragment's elements use the registry of the tree they are inserted into. This matches other
         //         engines.
         let registry_node = node_is_a(&context, cx, NodeClassId::ShadowRoot).then_some(context);
-        context = create_body_element_with_registry_of(this, registry_node.as_ref())?;
+        context = create_body_element_with_registry_of(this, registry_node.as_ref());
     }
 
     // 5. Let fragment be the result of invoking the fragment parsing algorithm steps given context, compliantString,
