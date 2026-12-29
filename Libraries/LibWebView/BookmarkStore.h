@@ -145,6 +145,7 @@ private:
     struct EditedFields {
         bool title { false };
         bool url { false };
+        bool persist_unchanged { false };
     };
     bool commit_edit(Vector<BookmarkItem>, BookmarkItem const&, EditedFields, BookmarkPosition const&, FolderChange const&);
     bool commit_move(Vector<BookmarkItem>, ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index, EditedFields, Optional<size_t> maximum_serialized_bytes = {});
