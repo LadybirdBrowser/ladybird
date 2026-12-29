@@ -89,6 +89,7 @@ impl PlatformPointerInput {
             buttons: self.buttons as u16,
             modifiers: mouse_event_modifiers(self.modifiers),
             created_in_isolated_world: false,
+            has_position: true,
         }
     }
 
