@@ -18,7 +18,6 @@ use crate::runtime::abstract_operations::{
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
-use crate::runtime::descriptor_array::PropertyMetadata;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
@@ -859,52 +858,31 @@ pub(crate) fn try_keys_from_shape(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>)
 /// (for `PropertyKind::KeyAndValue`) when the shape supplies all own keys and the storage their values, none of which is
 /// an accessor, so that Get of each of them reads its slot. Returns None, having done nothing, otherwise. This path can
 /// also run without a native frame in JIT code since it never calls user code.
-// NB: Inlined, so that the builtins that try it first decline at the cheapest tests without a call.
-#[inline]
 pub(crate) fn try_values_from_shape(vm: &Vm, object: Gc<Object>, kind: PropertyKind) -> Option<Value> {
-    // NB: Only data properties are read without running code. Cheapest tests first: arrays and other objects with
-    //     indexed properties fail the first, and objects with an accessor in a slot or a dictionary shape the second,
-    //     as for the bulk copy of Object.assign.
-    if object.indexed_storage_kind() != IndexedStorageKind::None || object.named_properties_may_have_accessor() {
-        return None;
-    }
-    values_from_shape(vm, object, kind)
-}
-
-#[inline(never)]
-fn values_from_shape(vm: &Vm, object: Gc<Object>, kind: PropertyKind) -> Option<Value> {
     debug_assert!(kind != PropertyKind::Key);
-    if !object.own_property_values_are_in_storage() {
+    if !object.can_read_own_properties_directly() {
         return None;
     }
     let shape = object.shape();
     let realm = vm.current_realm().expect("a native function runs in a realm");
-    let is_enumerable_string_key = |property_key: &PropertyKey, metadata: PropertyMetadata| {
-        property_key.is_string() && metadata.attributes.is_enumerable()
-    };
-
-    // NB: Room for the values, and for Object.entries also for the keys after them.
-    let capacity = shape.property_count() as usize * if kind == PropertyKind::KeyAndValue { 2 } else { 1 };
-    let values = MarkedVec::with_capacity(vm, capacity);
-    shape.for_each_property_in_insertion_order(|property_key, metadata| {
-        if is_enumerable_string_key(property_key, metadata) {
-            values.push(object.get_direct(metadata.offset));
+    let array = Array::create_with_elements(vm, realm, |defer_gc| {
+        let mut values = Vec::with_capacity(shape.property_count() as usize);
+        shape.for_each_property_in_insertion_order(|key, metadata| {
+            if key.is_string() && metadata.attributes.is_enumerable() {
+                values.push(object.get_direct(metadata.offset));
+            }
+            ControlFlow::Continue(())
+        });
+        if kind == PropertyKind::KeyAndValue {
+            // The shape lends its enumerable string keys in the same order. Copy them out
+            // before allocating the pairs, while the array constructor defers collection.
+            let keys = shape.with_own_keys(vm, |_, enumerable_keys, _| enumerable_keys.to_vec());
+            debug_assert_eq!(keys.len(), values.len());
+            for (key, value) in keys.into_iter().zip(&mut values) {
+                *value = Value::from_object(Array::create_from(vm, realm, &[key, *value]));
+            }
         }
-        ControlFlow::Continue(())
+        NewElements::packed(vm, defer_gc, &[&values])
     });
-    if kind == PropertyKind::KeyAndValue {
-        // NB: The shape keeps its enumerable string keys in the same order. Its callback must not allocate cells, so
-        //     copy the keys out first, after the values in the same list, which the collector visits and which has
-        //     room for them, and make the entries after it returns.
-        let count = values.len();
-        shape.with_own_keys(vm, |_, enumerable_keys, _| values.extend_from_slice(enumerable_keys));
-        assert_eq!(values.len(), 2 * count, "there is a value for every enumerable key");
-        for index in 0..count {
-            let key = values.get(count + index).expect("the keys follow the values");
-            let value = values.get(index).expect("the index is within the values");
-            values.set(index, Value::from_object(Array::create_from(vm, realm, &[key, value])));
-        }
-        values.resize(count, Value::UNDEFINED);
-    }
-    Some(Value::from_object(Array::create_from_list(vm, realm, &values)))
+    Some(Value::from_object(array))
 }

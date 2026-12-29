@@ -821,10 +821,28 @@ impl Shape {
         callback(rare_data.get_or_insert_with(Box::default))
     }
 
+    /// A copy can keep all slots and attributes if no keys are private and all attributes are the defaults.
+    pub(crate) fn has_only_default_properties(&self) -> bool {
+        let mut all_default = true;
+        self.for_each_property_in_insertion_order(|key, metadata| {
+            if key.is_private() || metadata.attributes != DEFAULT_ATTRIBUTES {
+                all_default = false;
+                return ControlFlow::Break(());
+            }
+            ControlFlow::Continue(())
+        });
+        all_default
+    }
+
     pub fn create_dictionary_transition(&self, vm: &Vm) -> Gc<Shape> {
+        self.create_dictionary_transition_with_properties_of(vm, self)
+    }
+
+    /// Keep this shape's realm and prototype and give the new shape a private copy of the source's properties.
+    pub(crate) fn create_dictionary_transition_with_properties_of(&self, vm: &Vm, source: &Shape) -> Gc<Shape> {
         self.mark_unstable(vm);
         let new_shape = Self::create(vm, self.realm());
-        new_shape.set_dictionary_properties(self.copy_descriptors(vm));
+        new_shape.set_dictionary_properties(source.copy_descriptors(vm));
         new_shape
             .flags
             .set(new_shape.flags.get() | (self.flags.get() & shape_flag::INHERITED));
