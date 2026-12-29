@@ -6,3 +6,12 @@ XX XXX<b></b>: XXXXX
 XX <b></b>XXXXX: XX / XXXXX
 XX<b></b> XXXXX: XX / XXXXX
 XXXXXXX<b></b>XX: XXXXXXXXX
+XX XX<i></i>XX: XX / XXXX floats on lines 1
+XXX-XX<i></i>X: XXX- / XXX floats on lines 1
+XX XX<i></i>X<i></i>X: XX / XXXX floats on lines 1,1
+XX <i></i>XXXX: XX / XXXX floats on lines 0
+XX<i></i> XXXX: XX / XXXX floats on lines 0
+XX XX<i></i> XX: XXXX / XX floats on lines 0
+XX <u>XXX </u><b></b>: XXXXX
+XX <u>XXX </u><i></i>: XXXXX floats on lines 1
+XX <u>XXX </u><i></i>X: XX / XXXX floats on lines 1
