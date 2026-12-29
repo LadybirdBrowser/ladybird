@@ -321,6 +321,9 @@ int TestSuite::run(Vector<NonnullRefPtr<TestCase>> const& tests)
         default:
             break;
         }
+
+        if (m_cleanup_after_each_test)
+            m_cleanup_after_each_test();
     }
 
     auto const elapsed = global_timer.elapsed();
