@@ -575,8 +575,8 @@ impl AnimationCell {
     /// only as the host sweeps it.
     /// NB: A CSS animation or transition gets an object only once script asks for one. Until then it is alive while it
     ///     has its owning element, which whatever holds the record keeps alive. The animation of an SVG animation
-    ///     element never has an object. It is alive while a holder its record notes holds it, each of which keeps the
-    ///     elements the record names alive while it does.
+    ///     element never has an object. It is alive while a holder its record notes holds it, each of which keeps what
+    ///     the record names alive while it does.
     pub(crate) fn is_alive(&self) -> bool {
         if self.object_cell().is_some() {
             return true;
@@ -600,22 +600,16 @@ impl AnimationCell {
         }
     }
 
-    /// Calls `visit` with each GC cell of the host that keeps alive the elements the record names: the animation's
-    /// object, or, for an animation without one, the cells the record names.
+    /// Calls `visit` with each GC cell of the host that keeps alive what the record names: the animation's object, or,
+    /// for an animation without one, the cells the record names.
     pub(crate) fn for_each_host_cell(&self, mut visit: impl FnMut(NonNull<c_void>, HostCellKind)) {
         if let Some(object_cell) = self.object_cell() {
             visit(object_cell, HostCellKind::Cell);
             return;
         }
-        let record = self.borrow();
-        if let AnimationKind::Smil { animation_element, .. } = record.kind() {
-            visit(*animation_element, HostCellKind::Element);
-            if let Some(target) = record.effect().and_then(|effect| effect.borrow().target_element()) {
-                visit(target, HostCellKind::Element);
-            }
-            return;
+        if let AnimationKind::Smil { animation_element, .. } = *self.borrow().kind() {
+            visit(animation_element, HostCellKind::Element);
         }
-        drop(record);
         self.for_each_named_cell(visit);
     }
 

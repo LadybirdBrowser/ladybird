@@ -1,0 +1,5 @@
+documents counted: 10
+offscreen width: 10
+adopted SVGs: 10
+documents counted: 0
+opacity: 0.5

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @keyframes slide {
+        to { transform: translateX(100px); }
+    }
+    #offscreen {
+        position: absolute;
+        top: 9000px;
+        width: 10px;
+        height: 10px;
+        animation: slide 100s infinite;
+    }
+</style>
+<div id="offscreen"></div>
+<div id="container"></div>
+<script>
+    promiseTest(async () => {
+        const svgCount = 10;
+        const documentCount = () => internals.documentsInThisProcess().filter(url => url === location.href).length;
+        const adoptAnimatedSvgs = () => {
+            for (let i = 0; i < svgCount; ++i) {
+                const parsed = new DOMParser().parseFromString(
+                    `<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10">
+                        <animate attributeName="opacity" values="0.5;0.5" dur="100s"/>
+                    </rect></svg>`,
+                    "image/svg+xml"
+                );
+                container.append(parsed.documentElement);
+            }
+        };
+
+        await animationFrame();
+        await animationFrame();
+        internals.gc();
+        const documentCountBefore = documentCount();
+
+        adoptAnimatedSvgs();
+        internals.gc();
+        println(`documents counted: ${documentCount() - documentCountBefore}`);
+        println(`offscreen width: ${offscreen.getBoundingClientRect().width}`);
+        println(`adopted SVGs: ${container.querySelectorAll("svg").length}`);
+
+        for (let attempt = 0; attempt < 100 && documentCount() > documentCountBefore; ++attempt) {
+            await animationFrame();
+            await internals.gcAsync();
+        }
+        println(`documents counted: ${documentCount() - documentCountBefore}`);
+        println(`opacity: ${getComputedStyle(container.querySelector("rect")).opacity}`);
+    });
+</script>
