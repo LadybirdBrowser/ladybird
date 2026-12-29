@@ -1,0 +1,11 @@
+the extension: loads
+the extension in uppercase: loads
+the extension with any port: loads
+every extension: loads
+the scheme of extensions: loads
+another extension: blocked
+a subdomain of the extension: blocked
+the host of the extension: blocked
+every site: blocked
+no extension: blocked
+unload: ""

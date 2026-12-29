@@ -1,0 +1,52 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A document can name the extensions whose pages may frame it, in its frame-ancestors directive.
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("frame-ancestors"));
+        const server = httpTestServer();
+        const nextMessage = source =>
+            new Promise(resolve => {
+                addEventListener("message", function listener(event) {
+                    if (event.source !== source) return;
+                    removeEventListener("message", listener);
+                    resolve(event.data);
+                });
+            });
+
+        const page = document.createElement("iframe");
+        const pageLoaded = new Promise(resolve => (page.onload = resolve));
+        page.src = `moz-extension://${uuid}/war/page.html`;
+        document.body.append(page);
+        await pageLoaded;
+
+        const sources = {
+            "the extension": `moz-extension://${uuid}`,
+            "the extension in uppercase": `MOZ-EXTENSION://${uuid.toUpperCase()}`,
+            "the extension with any port": `moz-extension://${uuid}:*`,
+            "every extension": "moz-extension://*",
+            "the scheme of extensions": "moz-extension:",
+            "another extension": `moz-extension://${crypto.randomUUID()}`,
+            "a subdomain of the extension": `moz-extension://*.${uuid}`,
+            "the host of the extension": uuid,
+            "every site": "*",
+            "no extension": "",
+        };
+        for (const [name, source] of Object.entries(sources)) {
+            // NB: This test page is an ancestor too.
+            const url = await server.createEcho("GET", `/extension-frame-ancestors-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: {
+                    "Content-Type": "text/html",
+                    "Content-Security-Policy": `frame-ancestors ${location.origin} ${source}`,
+                },
+                body: `<!DOCTYPE html><script>parent.postMessage("loaded", "*");<\/script>`,
+            });
+            const answer = nextMessage(page.contentWindow);
+            page.contentWindow.postMessage(url, "*");
+            println(`${name}: ${(await answer) ? "loads" : "blocked"}`);
+        }
+        page.remove();
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+    });
+</script>
