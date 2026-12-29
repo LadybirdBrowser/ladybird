@@ -22,5 +22,6 @@ pub(crate) mod idb_request;
 pub(crate) mod idb_transaction;
 pub(crate) mod idb_version_change_event;
 pub(crate) mod internal;
+pub(crate) mod record_operations;
 pub(crate) mod remote;
 pub(crate) mod remote_ops;

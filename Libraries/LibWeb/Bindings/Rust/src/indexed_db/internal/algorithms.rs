@@ -35,7 +35,7 @@ use crate::file_api::blob::{AnyBlob, Blob};
 use crate::file_api::file::File;
 use crate::html::dom_string_list::DOMStringList;
 use crate::html::structured_serialize::{structured_deserialize_for_storage, structured_serialize_for_storage};
-use crate::indexed_db::idb_cursor::IDBCursorDirection;
+use crate::indexed_db::idb_cursor::{CursorSourceHandle, IDBCursorDirection};
 use crate::indexed_db::idb_database::{ConnectionState, IDBDatabase, IDBTransactionDurability};
 use crate::indexed_db::idb_key_range::{IDBKeyRange, key_range_from_value};
 use crate::indexed_db::idb_object_store::{IDBGetAllOptions, IDBObjectStore};
@@ -53,6 +53,7 @@ use crate::indexed_db::remote;
 use crate::indexed_db::remote_ops;
 use crate::storage_api::storage_key::StorageKey;
 use crate::webidl::dom_exception::AnyDOMException;
+use libwebcommon_rust::indexed_db::backend::cursor::Source as BackendSource;
 use libwebcommon_rust::indexed_db::backend::{Error as BackendError, Operation as BackendOperation, OperationResult};
 
 /// A key path, https://w3c.github.io/IndexedDB/#key-path-construct: a string or a list of strings.
@@ -1750,6 +1751,31 @@ pub(crate) enum RecordSource {
     Index(IndexRef),
 }
 
+impl RecordSource {
+    /// The object store, or that of the index.
+    pub(crate) fn object_store(self) -> ObjectStoreRef {
+        match self {
+            Self::ObjectStore(object_store) => object_store,
+            Self::Index(index) => index.object_store(),
+        }
+    }
+
+    /// Whether the object store has been deleted, or for an index either it or its object store.
+    pub(crate) fn is_deleted(self) -> bool {
+        match self {
+            Self::ObjectStore(object_store) => object_store.is_deleted(),
+            Self::Index(index) => index.is_deleted() || index.object_store().is_deleted(),
+        }
+    }
+
+    pub(crate) fn backend_source(self) -> BackendSource {
+        match self {
+            Self::ObjectStore(object_store) => remote_ops::store_source(object_store),
+            Self::Index(index) => remote_ops::index_source(index),
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RecordKind {
     Key,
@@ -1822,23 +1848,6 @@ pub(crate) fn is_a_potentially_valid_key_range(cx: &BrandedCallContext<'_>, valu
     false
 }
 
-fn source_of_source_handle(source_handle: IDBRequestSource) -> (RecordSource, Ref<IDBTransaction>) {
-    // 1. Let source be an index or an object store from sourceHandle.
-    //    If sourceHandle is an index handle, then source is the index handle’s associated index.
-    //    Otherwise, source is the object store handle’s associated object store.
-    // 4. Let transaction be sourceHandle’s transaction.
-    match source_handle {
-        IDBRequestSource::Index(index) => (RecordSource::Index(index.index()), index.transaction_object()),
-        IDBRequestSource::ObjectStore(object_store) => (
-            RecordSource::ObjectStore(object_store.store()),
-            object_store.transaction_object(),
-        ),
-        IDBRequestSource::Empty | IDBRequestSource::Cursor(_) => {
-            unreachable!("the source handle is an index handle or an object store handle")
-        }
-    }
-}
-
 fn retrieve_multiple_items_remote_operation(
     vm: &Vm,
     realm: Gc<Realm>,
@@ -1848,27 +1857,24 @@ fn retrieve_multiple_items_remote_operation(
     direction: IDBCursorDirection,
     count: Option<u32>,
 ) -> (BackendOperation, Conversion) {
-    let (store, from_index, backend_source) = match source {
-        RecordSource::ObjectStore(store) => (store, false, remote_ops::store_source(store)),
-        RecordSource::Index(index) => (index.object_store(), true, remote_ops::index_source(index)),
-    };
     let operation = BackendOperation::GetAll {
-        source: backend_source,
+        source: source.backend_source(),
         range: remote_ops::backend_range(range),
         count,
         direction: remote_ops::backend_direction(direction),
         retrieve: remote_ops::backend_retrieve(kind),
     };
+    let from_index = matches!(source, RecordSource::Index(_));
     (
         operation,
-        remote_ops::records_conversion(vm, realm, store, kind, from_index),
+        remote_ops::records_conversion(vm, realm, source.object_store(), kind, from_index),
     )
 }
 
 // https://w3c.github.io/IndexedDB/#create-a-request-to-retrieve-multiple-items
 pub(crate) fn create_a_request_to_retrieve_multiple_items(
     cx: &BrandedCallContext<'_>,
-    source_handle: IDBRequestSource,
+    source_handle: CursorSourceHandle,
     kind: RecordKind,
     query_or_options: Value,
     mut count: Option<u32>,
@@ -1878,31 +1884,13 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items(
     // 1. Let source be an index or an object store from sourceHandle.
     //    If sourceHandle is an index handle, then source is the index handle’s associated index.
     //    Otherwise, source is the object store handle’s associated object store.
-    let (source, transaction) = source_of_source_handle(source_handle);
+    let source = source_handle.source();
 
     // 2. If source has been deleted, throw an "InvalidStateError" DOMException.
     // 3. If source is an index and source’s object store has been deleted, throw an "InvalidStateError" DOMException.
-    let is_source_or_object_store_deleted = match source {
-        RecordSource::ObjectStore(object_store) => object_store.is_deleted(),
-        RecordSource::Index(index) => index.is_deleted() || index.object_store().is_deleted(),
-    };
-    if is_source_or_object_store_deleted {
-        return Err(Exception::Dom(
-            "InvalidStateError",
-            Utf16String::from_utf8("Source or its object store has been deleted"),
-        ));
-    }
-
     // 4. Let transaction be sourceHandle’s transaction.
-    // NB: source_of_source_handle() found the transaction with the source.
-
     // 5. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-    if !transaction.is_active() {
-        return Err(Exception::Dom(
-            "TransactionInactiveError",
-            Utf16String::from_utf8("Transaction is not active while creating retrieve multiple items request"),
-        ));
-    }
+    source_handle.check_that_records_can_be_read("creating retrieve multiple items request")?;
 
     // 6. Let range be a key range.
     let range;
@@ -1961,7 +1949,7 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items(
     // 13. Return the result (an IDBRequest) of running asynchronously execute a request with sourceHandle and operation.
     Ok(asynchronously_execute_a_remote_request(
         vm,
-        source_handle,
+        source_handle.into(),
         operation,
         conversion,
         None,
@@ -1971,7 +1959,7 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items(
 // https://w3c.github.io/IndexedDB/#create-a-request-to-retrieve-multiple-items
 pub(crate) fn create_a_request_to_retrieve_multiple_items_with_options(
     cx: &BrandedCallContext<'_>,
-    source_handle: IDBRequestSource,
+    source_handle: CursorSourceHandle,
     kind: RecordKind,
     options: &IDBGetAllOptions,
 ) -> WebIdlResult<AnyIDBRequest> {
@@ -1980,31 +1968,13 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items_with_options(
     // 1. Let source be an index or an object store from sourceHandle.
     //    If sourceHandle is an index handle, then source is the index handle’s associated index.
     //    Otherwise, source is the object store handle’s associated object store.
-    let (source, transaction) = source_of_source_handle(source_handle);
+    let source = source_handle.source();
 
     // 2. If source has been deleted, throw an "InvalidStateError" DOMException.
     // 3. If source is an index and source’s object store has been deleted, throw an "InvalidStateError" DOMException.
-    let is_source_or_object_store_deleted = match source {
-        RecordSource::ObjectStore(object_store) => object_store.is_deleted(),
-        RecordSource::Index(index) => index.is_deleted() || index.object_store().is_deleted(),
-    };
-    if is_source_or_object_store_deleted {
-        return Err(Exception::Dom(
-            "InvalidStateError",
-            Utf16String::from_utf8("Source or its object store has been deleted"),
-        ));
-    }
-
     // 4. Let transaction be sourceHandle’s transaction.
-    // NB: source_of_source_handle() found the transaction with the source.
-
     // 5. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-    if !transaction.is_active() {
-        return Err(Exception::Dom(
-            "TransactionInactiveError",
-            Utf16String::from_utf8("Transaction is not active while creating retrieve multiple items request"),
-        ));
-    }
+    source_handle.check_that_records_can_be_read("creating retrieve multiple items request")?;
 
     // 6. Let range be a key range.
     let range = convert_a_value_to_a_key_range(cx, Some(options.query.raw()), false)?;
@@ -2023,7 +1993,7 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items_with_options(
     // 13. Return the result (an IDBRequest) of running asynchronously execute a request with sourceHandle and operation.
     Ok(asynchronously_execute_a_remote_request(
         vm,
-        source_handle,
+        source_handle.into(),
         operation,
         conversion,
         None,

@@ -221,10 +221,7 @@ impl IDBCursor {
     }
 
     pub(crate) fn realm(&self) -> Gc<Realm> {
-        match self.source_handle {
-            CursorSourceHandle::ObjectStore(object_store) => object_store.realm(),
-            CursorSourceHandle::Index(index) => index.realm(),
-        }
+        self.source_handle.realm()
     }
 
     pub(crate) fn position(&self) -> Option<Rc<Key>> {
@@ -404,28 +401,19 @@ impl IDBCursor {
     }
 
     pub(crate) fn is_source_or_object_store_deleted(&self) -> bool {
-        match self.source_handle {
-            CursorSourceHandle::ObjectStore(object_store) => object_store.store().is_deleted(),
-            CursorSourceHandle::Index(index) => index.index().is_deleted() || index.index().object_store().is_deleted(),
-        }
+        self.source_handle.source().is_deleted()
     }
 
     // https://w3c.github.io/IndexedDB/#cursor-transaction
     pub(crate) fn transaction_object(&self) -> Ref<IDBTransaction> {
         // A cursor has a transaction, which is the transaction from the cursor’s source handle.
-        match self.source_handle {
-            CursorSourceHandle::ObjectStore(object_store) => object_store.transaction_object(),
-            CursorSourceHandle::Index(index) => index.transaction_object(),
-        }
+        self.source_handle.transaction()
     }
 
     // https://w3c.github.io/IndexedDB/#cursor-source
     pub(crate) fn internal_source(&self) -> RecordSource {
         // A cursor has a source, which is an index or an object store from the cursor’s source handle.
-        match self.source_handle {
-            CursorSourceHandle::ObjectStore(object_store) => RecordSource::ObjectStore(object_store.store()),
-            CursorSourceHandle::Index(index) => RecordSource::Index(index.index()),
-        }
+        self.source_handle.source()
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbcursor-continue
