@@ -647,7 +647,10 @@ impl LineBoxData {
             }
             fragment_index -= 1;
             let fragment = &self.fragments[fragment_index];
-            if fragment.is_bidi_inline_edge() {
+            // https://drafts.csswg.org/css-text-3/#white-space-phase-2
+            // A sequence of collapsible spaces at the end of a line is removed
+            // NB: Inline boxes without content after the spaces don't keep them from being at the end.
+            if fragment.has_no_content() {
                 if should_remove {
                     whitespace_at_or_after_retained_fragments.push(whitespace_inline_size);
                 }

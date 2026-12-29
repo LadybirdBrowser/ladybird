@@ -7033,11 +7033,7 @@ impl<const MIN_CONTENT: bool> ContentSizingLines<MIN_CONTENT> {
                 self.lines.force_break();
             }
             inline_level_iterator::ItemType::InlineEdge => {
-                if prepared.empty_inline_bidi_position(item.node).is_some() {
-                    self.lines.append_unattached_inline_edge(border_box_inline_size);
-                } else {
-                    self.lines.append(border_box_inline_size, false, CssPixels::default());
-                }
+                self.lines.append_unattached_inline_edge(border_box_inline_size);
             }
             inline_level_iterator::ItemType::Element | inline_level_iterator::ItemType::Ruby => {
                 self.lines
