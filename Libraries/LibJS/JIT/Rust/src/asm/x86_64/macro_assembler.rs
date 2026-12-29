@@ -1380,8 +1380,9 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
 
     fn branch_convert_double_to_int32_or_nan(&mut self, dst: Gpr, src: Fpr, fail: Label, nan: Label) {
         self.assembler.cvttsd2si(W32, dst, src);
-        self.assembler.xorpd(FP_SCRATCH, FP_SCRATCH);
-        self.assembler.cvtsi2sd(W32, FP_SCRATCH, dst);
+        // CVTSI2SD preserves the upper half of the destination. Take it from the original
+        // double, which the integer already depends on, to avoid a dependency on FP_SCRATCH.
+        self.assembler.vcvtsi2s(Precision::Double, W32, FP_SCRATCH, src, dst);
         self.assembler.ucomisd(FP_SCRATCH, src);
         // Unordered operands set the zero flag too, so only ordered ones are not equal.
         self.assembler.jcc(Cond::NotEqual, fail);
