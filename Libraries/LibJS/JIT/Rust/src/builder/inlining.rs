@@ -2613,8 +2613,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         ) else {
             return false;
         };
-        self.inlined_instructions + decoded.instructions.len()
-            <= self.snapshot.options.inlining.budget_instructions as usize
+        let instruction_count = crate::bytecode::inlined_instruction_count(
+            decoded.instructions,
+            &callee_executable.layout,
+            &self.snapshot[callee_executable.feedback.arith],
+        );
+        self.inlined_instructions + instruction_count <= self.snapshot.options.inlining.budget_instructions as usize
     }
 
     /// The snapshot executable `index`, if a call of the
@@ -2649,8 +2653,11 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
         let decoded =
             super::decoded_function(snapshot, callee_executable, &self.decoded[index as usize], self.work).ok()?;
-        let instruction_count =
-            crate::bytecode::inlined_instruction_count(decoded.instructions, &callee_executable.layout);
+        let instruction_count = crate::bytecode::inlined_instruction_count(
+            decoded.instructions,
+            &callee_executable.layout,
+            &self.snapshot[callee_executable.feedback.arith],
+        );
         let limits = snapshot.options.inlining;
         // NB: Builtins are always inlined (see the snapshot's inlining rules).
         // A call of a freshly allocated closure can eliminate the allocation as well as the call.
@@ -2763,8 +2770,11 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return Ok(None);
         }
         let function = callee_executable.function.expect("inlined callees have a function");
-        let instruction_count =
-            crate::bytecode::inlined_instruction_count(callee_function.instructions, &callee_executable.layout);
+        let instruction_count = crate::bytecode::inlined_instruction_count(
+            callee_function.instructions,
+            &callee_executable.layout,
+            &self.snapshot[callee_executable.feedback.arith],
+        );
 
         // NB: Bind `this` like the interpreter's inline calls do.
         let receiver = if construct.is_some() {

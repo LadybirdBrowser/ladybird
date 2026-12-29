@@ -13,6 +13,7 @@
 
 use super::FrameLayout;
 use super::SlotKind;
+use crate::snapshot::arith_feedback;
 use ak::Zone;
 use ak::ZoneVec;
 
@@ -194,17 +195,96 @@ pub fn inlining_size(instructions: &[DecodedInstruction]) -> usize {
         .count()
 }
 
-/// How many of the instructions of a callee with frames of `layout` count
-/// for the limits on inlining it: all but the definitions of fields with
-/// constant values, which are little more than a store each.
-pub fn inlined_instruction_count(instructions: &[DecodedInstruction], layout: &FrameLayout) -> usize {
-    instructions
-        .iter()
-        .filter(|decoded| match decoded.instruction {
-            Instruction::DefineField { value, .. } => !matches!(layout.slot_kind(value), SlotKind::Constant(_)),
-            _ => true,
-        })
-        .count()
+/// How much of the limits on inlining a callee takes, in instructions.
+///
+/// The limits are there to bound the size of the code, which most instructions take a few machine instructions of. Those
+/// that compute with int32 values take one, and between them, conversions to int32 values and moves take none. So
+/// callees that mostly do that count for less than their number of instructions, unless they got other values than
+/// numbers, whose conversions take calls.
+#[derive(Clone, Copy, Default)]
+pub struct InliningCost {
+    instructions: u32,
+    /// Those that compute with int32 values, or convert to them.
+    int32_instructions: u32,
+    /// Those that neither do that nor are free between them.
+    other_instructions: u32,
+    /// The cost of the instructions if the callee mostly computes with int32 values, in quarters of an instruction.
+    quarters: u32,
+}
+
+impl InliningCost {
+    pub fn add(&mut self, opcode: OpCode) {
+        self.instructions += 1;
+        let (is_int32, quarters) = match opcode {
+            OpCode::ToInt32 => (true, 0),
+            OpCode::BitwiseAnd
+            | OpCode::BitwiseAndRhsInt32
+            | OpCode::BitwiseNot
+            | OpCode::BitwiseOr
+            | OpCode::BitwiseOrRhsInt32
+            | OpCode::BitwiseXor
+            | OpCode::BitwiseXorRhsInt32
+            | OpCode::LeftShift
+            | OpCode::LeftShiftRhsInt32
+            | OpCode::RightShift
+            | OpCode::RightShiftRhsInt32
+            | OpCode::UnsignedRightShift
+            | OpCode::UnsignedRightShiftRhsInt32 => (true, 1),
+            OpCode::AddRhsInt32
+            | OpCode::SubRhsInt32
+            | OpCode::JumpGreaterThanEqualsRhsInt32
+            | OpCode::JumpGreaterThanRhsInt32
+            | OpCode::JumpLessThanEqualsRhsInt32
+            | OpCode::JumpLessThanRhsInt32
+            | OpCode::JumpLooselyEqualsRhsInt32
+            | OpCode::JumpStrictlyEqualsRhsInt32 => (true, 2),
+            // NB: Such code keeps its typed arrays in variables that never change, which are constants.
+            OpCode::GetInitializedBinding | OpCode::GetImmutableBinding => (false, 0),
+            _ if opcode.is_free_when_inlined() => (false, 0),
+            _ => {
+                self.other_instructions += 1;
+                (false, 4)
+            }
+        };
+        self.int32_instructions += u32::from(is_int32);
+        self.quarters += quarters;
+    }
+
+    /// The cost for a callee with the arithmetic feedback `arith_feedback`.
+    pub fn in_instructions(self, arith_feedback: impl IntoIterator<Item = u8>) -> u32 {
+        /// Not everything that counts for nothing is free, so this many instructions count for one at least.
+        const MAX_INSTRUCTIONS_FOR_ONE: u32 = 8;
+
+        let mostly_computes_with_int32 = self.int32_instructions >= self.other_instructions
+            && arith_feedback
+                .into_iter()
+                .all(|feedback| feedback & arith_feedback::NON_NUMERIC == 0);
+        if mostly_computes_with_int32 {
+            self.quarters
+                .div_ceil(4)
+                .max(self.instructions / MAX_INSTRUCTIONS_FOR_ONE)
+        } else {
+            self.instructions
+        }
+    }
+}
+
+/// How much of the limits on inlining a callee with frames of `layout` and the arithmetic feedback `arith_feedback`
+/// takes, in instructions. Definitions of fields with constant values do not count, as they are little more than a store
+/// each.
+pub fn inlined_instruction_count(
+    instructions: &[DecodedInstruction],
+    layout: &FrameLayout,
+    arith_feedback: &[u8],
+) -> usize {
+    let mut cost = InliningCost::default();
+    for decoded in instructions {
+        match decoded.instruction {
+            Instruction::DefineField { value, .. } if matches!(layout.slot_kind(value), SlotKind::Constant(_)) => {}
+            instruction => cost.add(instruction.opcode()),
+        }
+    }
+    cost.in_instructions(arith_feedback.iter().copied()) as usize
 }
 
 impl DecodedInstruction<'_> {
@@ -565,5 +645,29 @@ mod tests {
                 kind: DecodeErrorKind::TruncatedInstruction
             }
         );
+    }
+
+    #[test]
+    fn inlining_cost_of_callees_that_compute_with_int32_values() {
+        let cost_with = |opcodes: &[(OpCode, usize)], feedback: &[u8]| {
+            let mut cost = InliningCost::default();
+            for (opcode, count) in opcodes {
+                (0..*count).for_each(|_| cost.add(*opcode));
+            }
+            cost.in_instructions(feedback.iter().copied())
+        };
+        let numbers = [arith_feedback::INT32, arith_feedback::DOUBLE, arith_feedback::NONE];
+        let cost = |opcodes: &[(OpCode, usize)]| cost_with(opcodes, &numbers);
+        let computes = [(OpCode::ToInt32, 8), (OpCode::BitwiseAnd, 8), (OpCode::GetById, 4)];
+        assert_eq!(cost(&computes), 2 + 4);
+        // Every instruction counts if more of them do something else, or if something else than numbers was converted.
+        assert_eq!(cost(&[(OpCode::ToInt32, 8), (OpCode::GetById, 9)]), 17);
+        assert_eq!(
+            cost_with(&computes, &[arith_feedback::INT32, arith_feedback::STRING]),
+            20
+        );
+        // Instructions that count for nothing still add up.
+        assert_eq!(cost(&[(OpCode::ToInt32, 80)]), 10);
+        assert_eq!(cost(&[(OpCode::ToInt32, 1), (OpCode::GetInitializedBinding, 240)]), 30);
     }
 }
