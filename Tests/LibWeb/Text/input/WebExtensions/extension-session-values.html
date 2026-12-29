@@ -48,6 +48,7 @@
         println(`undefined value: ${await rejected("setTabValue", id, "key", undefined)}`);
         println(`tab: ${JSON.stringify(await otherPage("getTabValue", id, "key"))}`);
         println(`get with optional slot: ${JSON.stringify(await call("getTabValue", id, "key", undefined))}`);
+        println(`without slice: ${JSON.stringify(await call("optionalValueCallsWithoutSlice", id))}`);
         println(`window with optional slot: ${await call("getWindowValue", windowId, "key", null)}`);
         println(`window: ${await otherPage("getWindowValue", -2, "key")}`);
         println(`other extension: ${await otherExtension("getTabValue", id, "key")}`);
@@ -77,7 +78,10 @@
 
         // Stand in for the UI, which keeps the values while a tab is on the recently closed list.
         const change = async (action, source, destination, window = false) => {
-            const error = await internals.changeHistoryForTesting(action, JSON.stringify({ source, destination, window }));
+            const error = await internals.changeHistoryForTesting(
+                action,
+                JSON.stringify({ source, destination, window })
+            );
             if (error) throw new Error(error);
         };
         await change("sessions-keep-values", tab.id);
@@ -94,7 +98,9 @@
         println(`removed before closing: ${await otherPage("getTabValue", reopened.id, "")}`);
         println(`added before closing: ${await otherPage("getTabValue", reopened.id, "late")}`);
         await call("setTabValue", reopened.id, "", 123);
-        println(`other extension after reopening: ${JSON.stringify(await otherExtension("getTabValue", reopened.id, ""))}`);
+        println(
+            `other extension after reopening: ${JSON.stringify(await otherExtension("getTabValue", reopened.id, ""))}`
+        );
 
         // When unloading a background tab, the UI can create its replacement while the old view
         // is still waiting for deletion. Closing that view must leave the reloaded tab's values alone.
@@ -105,7 +111,9 @@
         // The tab menu can duplicate a tab whose values the UI has already put aside.
         const duplicate = await call("tabs.duplicate", reopened.id, { active: false });
         println(`duplicate while saved: ${await call("getTabValue", duplicate.id, "")}`);
-        println(`muted by same extension: ${duplicate.mutedInfo.muted && duplicate.mutedInfo.extensionId === muted.mutedInfo.extensionId}`);
+        println(
+            `muted by same extension: ${duplicate.mutedInfo.muted && duplicate.mutedInfo.extensionId === muted.mutedInfo.extensionId}`
+        );
         await call("setTabValue", duplicate.id, "", 789);
         await call("tabs.remove", duplicate.id);
         await change("sessions-release-values", reopened.id, replacement.id);
