@@ -9,7 +9,10 @@
         const parserBlockerURL = await server.createEcho("GET", path("parser-blocker.js"), {
             status: 200,
             headers: { "Content-Type": "text/javascript", "Cache-Control": "no-store" },
-            body: "",
+            // The speculative parser has fetched the scripts after this one by the time that it runs.
+            body: `
+                document.cookie = "changed=1; path=" + location.pathname.split("/").slice(0, 3).join("/");
+                history.replaceState(null, "", "?changed");`,
             wait_for_unblock: parserGate,
         });
         const createScript = (name, vary) =>
@@ -18,11 +21,17 @@
                 headers: { "Content-Type": "text/javascript", "Cache-Control": "no-store", Vary: vary },
                 body: `window.scriptsRan = (window.scriptsRan || "") + "${name} ";`,
             });
-        // A script may set a cookie between the speculative fetch and the parser's fetch, and the response for the
-        // other cookies may differ. Nothing changes the encodings that a request accepts.
+        // The script that blocks the parser sets a cookie and changes the URL of the document, which is the referrer,
+        // between the speculative fetch and the parser's fetch, and the response for the others may differ. Nothing
+        // changes the other headers that a request sends.
         const cookieURL = await createScript("cookie", "Cookie");
         const anyURL = await createScript("any", "*");
+        const refererURL = await createScript("referer", "Referer");
+        const originOnlyRefererURL = await createScript("origin-only-referer", "Referer");
         const encodingURL = await createScript("encoding", "Accept-Encoding");
+        const originURL = await createScript("origin", "Origin");
+        const corsOriginURL = await createScript("cors-origin", "Origin, Access-Control-Request-Headers");
+        const userAgentURL = await createScript("user-agent", "User-Agent, Accept-Language, Accept-Encoding");
 
         const scriptStartTag = "<scr" + "ipt";
         const scriptEndTag = "</scr" + "ipt>";
@@ -30,7 +39,12 @@
             ${scriptStartTag} src="${parserBlockerURL}">${scriptEndTag}
             ${scriptStartTag} src="${cookieURL}">${scriptEndTag}
             ${scriptStartTag} src="${anyURL}">${scriptEndTag}
+            ${scriptStartTag} src="${refererURL}">${scriptEndTag}
+            ${scriptStartTag} src="${originOnlyRefererURL}" referrerpolicy="origin">${scriptEndTag}
             ${scriptStartTag} src="${encodingURL}">${scriptEndTag}
+            ${scriptStartTag} src="${originURL}">${scriptEndTag}
+            ${scriptStartTag} src="${corsOriginURL}" crossorigin>${scriptEndTag}
+            ${scriptStartTag} src="${userAgentURL}">${scriptEndTag}
             <body>text</body>
             ${scriptStartTag}>
                 onload = () => parent.postMessage(window.scriptsRan.trim(), "*");
@@ -49,7 +63,17 @@
         frame.src = pageURL;
         document.body.appendChild(frame);
 
-        for (const url of [cookieURL, anyURL, encodingURL]) await server.waitForRequest(url);
+        const urls = [
+            cookieURL,
+            anyURL,
+            refererURL,
+            originOnlyRefererURL,
+            encodingURL,
+            originURL,
+            corsOriginURL,
+            userAgentURL,
+        ];
+        for (const url of urls) await server.waitForRequest(url);
         println("speculative parser fetched the scripts while the parser was blocked");
 
         await fetch(`${server.baseURL}/unblock/${parserGate}`);
@@ -57,7 +81,12 @@
 
         println(`requests for the script that varies on Cookie: ${await requestCount(cookieURL)}`);
         println(`requests for the script that varies on *: ${await requestCount(anyURL)}`);
+        println(`requests for the script that varies on Referer: ${await requestCount(refererURL)}`);
+        println(`requests for the one that sends its origin as Referer: ${await requestCount(originOnlyRefererURL)}`);
         println(`requests for the script that varies on Accept-Encoding: ${await requestCount(encodingURL)}`);
+        println(`requests for the script that varies on Origin: ${await requestCount(originURL)}`);
+        println(`requests for the CORS script that varies on Origin: ${await requestCount(corsOriginURL)}`);
+        println(`requests for the script that varies on User-Agent: ${await requestCount(userAgentURL)}`);
         println(`scripts ran: ${scriptsRan}`);
         frame.remove();
         done();

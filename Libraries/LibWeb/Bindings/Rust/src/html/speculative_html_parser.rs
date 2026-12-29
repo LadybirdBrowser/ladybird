@@ -41,7 +41,7 @@ use crate::html::fetching::{
 };
 use crate::html::html_link_element::{fetch_priority_state, referrer_policy_state};
 use crate::html::preload_entry::{
-    PreloadEntry, PreloadEntryRef, PreloadKey, has_preloaded_resource, set_preloaded_resource,
+    PreloadEntry, PreloadEntryRef, PreloadKey, RequestFields, has_preloaded_resource, set_preloaded_resource,
 };
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::loader::resource_loader;
@@ -94,6 +94,7 @@ fn issue_speculative_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &P
         cors_setting_from_preload_scanner(entry.cors_setting),
     );
     request.client = Some(FetchClient::SettingsObject(document.relevant_settings_object()));
+    request.referrer_policy = referrer_policy_state(Some(&entry.referrer_policy.into())).to_record();
 
     // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
     // 23. If el has a charset attribute, then let encoding be the result of getting an encoding from the value of the
@@ -135,7 +136,7 @@ fn start_speculative_fetch(
     //         the way a preload is, through the document's map of preloaded resources, from the moment the speculative
     //         fetch starts: the normal parser's fetch then waits for this one instead of starting its own. That fetch
     //         still runs main fetch's checks before using the response.
-    let preload_entry = PreloadEntry::create_speculative(vm);
+    let preload_entry = PreloadEntry::create_speculative(vm, RequestFields::of(&request));
     let steps = SpeculativeResourceFetch {
         entry: preload_entry,
         classic_script: classic_script_encoding.map(|character_encoding| SpeculativeClassicScript {
@@ -164,8 +165,8 @@ fn start_speculative_fetch(
     set_preloaded_resource(vm, document, key, preload_entry);
 }
 
-/// Whether the normal parser's fetch may use `response`, the response of a speculative fetch.
-fn normal_parser_may_use(response: &ResponseFields) -> bool {
+/// Whether the normal parser's fetch may use `response`, the response of the speculative fetch that `entry` is for.
+fn normal_parser_may_use(response: &ResponseFields, entry: &PreloadEntry) -> bool {
     // NB: A failed response may differ the next time, for example when a script before the element is what makes the
     //     resource available.
     if response.is_network_error() {
@@ -177,16 +178,25 @@ fn normal_parser_may_use(response: &ResponseFields) -> bool {
     }
 
     // NB: The preload key doesn't hold the request headers a response varies on, and the normal parser's request
-    //     may send others (e.g. a script may have set a cookie since). Accept-Encoding doesn't change in between.
-    vary_field_names(&*response.header_list.borrow())
-        .is_some_and(|names| names.iter().all(|name| name == b"accept-encoding"))
+    //     may send others. The entry compares them, except for cookies, which a script may have set since: They are not
+    //     known here, so a response that varies on them has no field names, as one that varies on everything.
+    let Some(varied_names) = vary_field_names(&*response.header_list.borrow()) else {
+        return false;
+    };
+
+    // NB: The entry compares what the requests send to the first server. A redirect can change the referrer on the way,
+    //     by the referrer policy of the document, which may be another one by the time of the normal parser's request.
+    if response.url_list.len() > 1 && varied_names.iter().any(|name| name == b"referer") {
+        return false;
+    }
+    entry.set_varied_names(varied_names)
 }
 
 impl ProcessResponse for SpeculativeResourceFetch {
     fn process_response(&self, _vm: &Vm, response: &CppResponseView) {
         // NB: The normal parser's fetch gets no response it may not use, and fetches on its own. The headers tell, so it
         //     doesn't wait for the body. The speculative fetch goes on, as the HTTP cache may store its response.
-        if !normal_parser_may_use(&response.describe_without_body()) {
+        if !normal_parser_may_use(&response.describe_without_body(), &self.entry) {
             self.entry.cancel();
         }
     }

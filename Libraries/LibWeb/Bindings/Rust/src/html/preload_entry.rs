@@ -14,6 +14,8 @@ use std::collections::HashMap;
 use ak::Utf16String;
 use ak::time::Duration;
 use libfetch_rust::infrastructure::http::request::{CredentialsMode, Destination as RecordDestination, Mode};
+use libhttp_rust::header::Header;
+use libhttp_rust::header_list::HeaderList;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
 use liburl_rust::Url;
 use libweb_rust::dom::bindings::{self as dom_bindings, KeptObject, OnMainThreadByContract};
@@ -24,9 +26,18 @@ use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::requests::{CppRequest, Destination, InfrastructureRequest, describe};
 use crate::fetch::infrastructure::http::responses::CppResponse;
 use crate::html::fetching::SpeculativeCompilation;
+pub(crate) use crate::html::request_fields::RequestFields;
 use crate::platform::timer::CppTimer;
 
 unsafe extern "C" {
+    /// Calls `on_field` with the name and the value of each header field that fetching the request now would send, as far
+    /// as it can differ from that of an earlier request of the same client that has the same preload key.
+    fn web_fetch_request_fields_to_match_with_vary(
+        request: *mut c_void,
+        fields: *mut c_void,
+        on_field: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, u8>),
+    );
+
     /// Calls a GC::Function<void(RefPtr<Fetch::Infrastructure::Response>)> with the response, or null.
     fn web_fetch_call_on_preloaded_response_available(on_response_available: *mut c_void, response: *mut c_void);
 }
@@ -82,6 +93,35 @@ impl OnResponseAvailable {
     }
 }
 
+impl RequestFields {
+    /// Those that `request` would send if it was fetched now.
+    pub(crate) fn of(request: &CppRequest) -> Self {
+        unsafe extern "C" fn on_field(fields: *mut c_void, name: ak::Span<'_, u8>, value: ak::Span<'_, u8>) {
+            // SAFETY: fields is the header list of the caller, and LibWeb lends the name and the value for the call.
+            unsafe { &mut *fields.cast::<HeaderList>() }.append(Header::new(name.as_slice(), value.as_slice()));
+        }
+        let mut fields = HeaderList::new();
+        // SAFETY: The request is live, and the header list outlives the call.
+        unsafe {
+            web_fetch_request_fields_to_match_with_vary(request.as_ptr(), (&raw mut fields).cast(), on_field);
+        }
+        Self(fields)
+    }
+}
+
+/// AD-HOC: What a speculative entry needs to tell whether its response is one for the request of a consumer, as the
+///         preload key does not hold the header fields that the response may vary on.
+struct VaryMatching {
+    /// The fields of the request of the speculative fetch.
+    fields: RequestFields,
+
+    /// The names of the fields that the response varies on, once its headers arrived.
+    varied_names: RefCell<Option<Vec<Vec<u8>>>>,
+
+    /// The fields of the request of a consumer that waits for the response.
+    consumer_fields: RefCell<Option<RequestFields>>,
+}
+
 /// https://html.spec.whatwg.org/multipage/links.html#preload-entry
 #[derive(Trace)]
 pub(crate) struct PreloadEntry {
@@ -110,8 +150,9 @@ pub(crate) struct PreloadEntry {
     ///         consume_a_preloaded_resource().
     controller: GcRefCell<Option<CppFetchController>>,
 
-    /// AD-HOC: Whether this entry offers a speculative fetch's response to the normal parser's fetch.
-    is_speculative: bool,
+    /// AD-HOC: Not null if this entry offers a speculative fetch's response to the normal parser's fetch.
+    #[gc(untraced)]
+    vary_matching: Option<VaryMatching>,
 
     /// AD-HOC: Whether the parser that a speculative entry was for ended before anything consumed it.
     discarded: Cell<bool>,
@@ -134,26 +175,67 @@ impl EmbedderValue for PreloadEntry {
 impl PreloadEntry {
     /// A new preload entry whose integrity metadata is `integrity_metadata`.
     pub(crate) fn create(vm: &Vm, integrity_metadata: Utf16String) -> PreloadEntryRef {
-        Self::allocate(vm, integrity_metadata, false)
+        Self::allocate(vm, integrity_metadata, None)
     }
 
-    /// A new preload entry that offers the response of a speculative fetch to the normal parser's fetch.
-    pub(crate) fn create_speculative(vm: &Vm) -> PreloadEntryRef {
-        Self::allocate(vm, Utf16String::default(), true)
+    /// A new preload entry that offers the response of a speculative fetch, whose request sends `fields`, to the normal
+    /// parser's fetch.
+    pub(crate) fn create_speculative(vm: &Vm, fields: RequestFields) -> PreloadEntryRef {
+        let vary_matching = VaryMatching {
+            fields,
+            varied_names: RefCell::new(None),
+            consumer_fields: RefCell::new(None),
+        };
+        Self::allocate(vm, Utf16String::default(), Some(vary_matching))
     }
 
-    fn allocate(vm: &Vm, integrity_metadata: Utf16String, is_speculative: bool) -> PreloadEntryRef {
+    fn allocate(vm: &Vm, integrity_metadata: Utf16String, vary_matching: Option<VaryMatching>) -> PreloadEntryRef {
         PRELOAD_ENTRY_CLASS.allocate(vm, |_| Self {
             integrity_metadata,
             response: RefCell::new(None),
             on_response_available: GcRefCell::default(),
             cancelled: Cell::new(false),
             controller: GcRefCell::default(),
-            is_speculative,
+            vary_matching,
             discarded: Cell::new(false),
             compilation: GcRefCell::default(),
             times_found_unused: Cell::new(0),
         })
+    }
+
+    fn is_speculative(&self) -> bool {
+        self.vary_matching.is_some()
+    }
+
+    /// Tells a speculative entry the names of the fields that its response varies on. Returns false if the response is
+    /// not one for the request of the consumer that waits for it.
+    pub(crate) fn set_varied_names(&self, varied_names: Vec<Vec<u8>>) -> bool {
+        let Some(vary_matching) = &self.vary_matching else {
+            return true;
+        };
+        let matches = vary_matching
+            .consumer_fields
+            .take()
+            .is_none_or(|fields| fields.match_for(&vary_matching.fields, &varied_names));
+        vary_matching.varied_names.replace(Some(varied_names));
+        matches
+    }
+
+    /// Whether the response is one for `request`, that of a consumer. If a speculative entry can't tell yet, the
+    /// consumer has to wait for the response, and set_varied_names() tells.
+    fn may_answer(&self, request: &CppRequest) -> bool {
+        let Some(vary_matching) = &self.vary_matching else {
+            return true;
+        };
+        match &*vary_matching.varied_names.borrow() {
+            Some(varied_names) => {
+                varied_names.is_empty() || RequestFields::of(request).match_for(&vary_matching.fields, varied_names)
+            }
+            None => {
+                vary_matching.consumer_fields.replace(Some(RequestFields::of(request)));
+                true
+            }
+        }
     }
 
     pub(crate) fn controller(&self) -> Option<CppFetchController> {
@@ -302,7 +384,7 @@ pub(crate) fn speculative_preload_entry(document: &CppDocument, key: &PreloadKey
         .borrow()
         .get(key)
         .copied()?;
-    entry.is_speculative.then_some(entry)
+    entry.is_speculative().then_some(entry)
 }
 
 pub(crate) fn set_preloaded_resource(vm: &Vm, document: &CppDocument, key: PreloadKey, entry: PreloadEntryRef) {
@@ -336,7 +418,7 @@ pub(crate) fn set_preloaded_resource(vm: &Vm, document: &CppDocument, key: Prelo
 pub extern "C" fn web_html_discard_speculative_preloads(document: &LentCppCell<cpp_class::Document>) {
     if let Some(preloads) = map_of_preloaded_resources(&CppDocument::from_lent(document)) {
         preloads.entries.borrow_mut(document.vm()).retain(|_, entry| {
-            if !entry.is_speculative {
+            if !entry.is_speculative() {
                 return true;
             }
             entry.discarded.set(true);
@@ -351,14 +433,15 @@ pub extern "C" fn web_html_discard_speculative_preloads(document: &LentCppCell<c
 fn consume_a_preloaded_resource(
     vm: &Vm,
     document: &CppDocument,
-    request: &InfrastructureRequest,
+    request: &CppRequest,
     on_response_available: OnResponseAvailable,
     consumer_is_sync_xhr: bool,
     preload_reports_timing: &mut bool,
 ) -> bool {
     // 1. Let key be a preload key whose URL is url, destination is destination, mode is mode, and credentials mode is
     //    credentialsMode.
-    let key = PreloadKey::create(request);
+    // SAFETY: The request is live.
+    let key = PreloadKey::create(&unsafe { describe(request.as_ptr(), None) });
 
     // 2. Let preloads be window's associated Document's map of preloaded resources.
     let Some(preloads) = map_of_preloaded_resources(document) else {
@@ -399,9 +482,15 @@ fn consume_a_preloaded_resource(
         return false;
     }
 
+    // AD-HOC: The response of a speculative fetch may be another than the one for the consumer's request, for example
+    //         when a script before the element changed the URL of the document, which the request sends as its referrer.
+    if !entry.may_answer(request) {
+        return false;
+    }
+
     // AD-HOC: A preload reports its own timing to Resource Timing, but a speculative fetch does not. Let the consumer
     //         know, so that it only reports timing when the preload does not.
-    *preload_reports_timing = !entry.is_speculative;
+    *preload_reports_timing = !entry.is_speculative();
 
     // 7. If entry's response is null, then set entry's on response available to onResponseAvailable.
     if !entry.has_response() {
@@ -440,8 +529,6 @@ pub unsafe extern "C" fn web_html_consume_a_preloaded_resource(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let request = unsafe { CppRequest::adopt(request) };
-    // SAFETY: The request is live.
-    let request = unsafe { describe(request.as_ptr(), None) };
     consume_a_preloaded_resource(
         document.vm(),
         &CppDocument::from_lent(document),

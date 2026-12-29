@@ -374,14 +374,11 @@ static void update_headers(Infrastructure::Request& request, Vector<HTTP::Header
 }
 
 // https://w3c.github.io/webdriver-bidi/#update-request-headers
-void update_request_headers_for_webdriver_bidi(Infrastructure::FetchParams const& fetch_params)
+void update_request_headers_for_webdriver_bidi(Engine::NetworkActivityObservers const& observers, Infrastructure::Request& request)
 {
-    auto const* engine_record = fetch_params.engine_record();
-    VERIFY(engine_record);
-    auto configuration = engine_record->network_activity_observers().network_configuration();
+    auto configuration = observers.network_configuration();
     if (!configuration)
         return;
-    auto request = fetch_params.request();
 
     auto top_level_traversable = top_level_traversable_for_network_configuration(request);
 
