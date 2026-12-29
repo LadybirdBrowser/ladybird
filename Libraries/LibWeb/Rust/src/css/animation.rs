@@ -26,7 +26,7 @@ use crate::animations::keyframes::KeyframeValue;
 use crate::css::color_interpolation::{carry_forward_missing_components, substitute_missing_components};
 use crate::css::custom_properties::CustomPropertyValueToFinalize;
 use crate::css::easing::{Easing, FfiEasingDescriptor, FfiLinearEasingPoint};
-use crate::css::property_metadata::{property_animation_type, property_numeric_ranges};
+use crate::css::property_metadata::{property_animation_type, property_id, property_numeric_ranges};
 use crate::css::style::effect_descriptions::PublishedEffect;
 pub(crate) use crate::css::style_compute::FontMetricReads;
 use crate::css::style_value::{
@@ -249,7 +249,7 @@ pub(crate) fn allows_keyword_size_interpolation(
 ) -> bool {
     matches!(
         longhands
-            .effective_value(overlay, crate::css::property_metadata::property_id::INTERPOLATE_SIZE)
+            .effective_value(overlay, property_id::INTERPOLATE_SIZE)
             .optional_data(),
         Some(StyleValueData::Keyword {
             keyword: crate::css::css_enums::keyword::ALLOW_KEYWORDS
@@ -788,8 +788,8 @@ fn resolve_animation_declarations(
         //     `normal` one takes from the parent's font. Any other length reads the element's own font.
         if dependencies.font_metric_relative_length {
             match property.physical_property_id {
-                crate::css::property_metadata::property_id::FONT_SIZE => font_metric_reads.parent = true,
-                crate::css::property_metadata::property_id::LINE_HEIGHT => {
+                property_id::FONT_SIZE => font_metric_reads.parent = true,
+                property_id::LINE_HEIGHT => {
                     let (line_height_reads, glyph_metric_reads) =
                         crate::css::style_compute::font_metric_length_reads(value);
                     font_metric_reads.parent |= line_height_reads;
@@ -885,7 +885,7 @@ fn accepted_range(property_id: u16, value_type: u8, range_overrides: &[NumericRa
     if let Some(range) = range_overrides.iter().find(|range| range.value_type == value_type) {
         return Some((range.min, range.max));
     }
-    if property_id == crate::css::property_metadata::property_id::CUSTOM {
+    if property_id == property_id::CUSTOM {
         return None;
     }
     property_numeric_ranges(property_id)
@@ -1212,7 +1212,7 @@ fn interpolate_scale(from: &StyleValueData, to: &StyleValueData, delta: f64) -> 
         .collect();
     Some(RetainedStyleValueData::from_owned(StyleValueData::Transformation(
         StyleValueBox::new(TransformationPayload {
-            property: crate::css::property_metadata::property_id::SCALE,
+            property: property_id::SCALE,
             transform_function: if is_3d {
                 TRANSFORM_FUNCTION_SCALE_3D
             } else {
@@ -1226,7 +1226,6 @@ fn interpolate_scale(from: &StyleValueData, to: &StyleValueData, delta: f64) -> 
 
 /// https://drafts.csswg.org/css-values-5/#sizing-property
 fn is_sizing_property(property_id: u16) -> bool {
-    use crate::css::property_metadata::property_id;
     matches!(
         property_id,
         property_id::WIDTH
@@ -1596,18 +1595,11 @@ fn interpolate_translate(from: &StyleValueData, to: &StyleValueData, delta: f64)
     let values = from
         .iter()
         .zip(to.iter())
-        .map(|(from, to)| {
-            interpolate_translate_component(
-                crate::css::property_metadata::property_id::TRANSLATE,
-                from.data(),
-                to.data(),
-                delta,
-            )
-        })
+        .map(|(from, to)| interpolate_translate_component(property_id::TRANSLATE, from.data(), to.data(), delta))
         .collect::<Option<Vec<_>>>()?;
     Some(RetainedStyleValueData::from_owned(StyleValueData::Transformation(
         StyleValueBox::new(TransformationPayload {
-            property: crate::css::property_metadata::property_id::TRANSLATE,
+            property: property_id::TRANSLATE,
             transform_function: if is_3d {
                 TRANSFORM_FUNCTION_TRANSLATE_3D
             } else {
@@ -1816,7 +1808,7 @@ fn interpolate_individual_rotate_impl(
         }));
         return Some(RetainedStyleValueData::from_owned(StyleValueData::Transformation(
             StyleValueBox::new(TransformationPayload {
-                property: crate::css::property_metadata::property_id::ROTATE,
+                property: property_id::ROTATE,
                 transform_function: TRANSFORM_FUNCTION_ROTATE,
                 values: RetainedStyleValueDataList::from_retained_values(vec![angle]),
                 matrix_values: crate::css::style_value::RetainedStyleValueDataList::from_retained_values(Vec::new()),
@@ -1873,7 +1865,7 @@ fn interpolate_individual_rotate_impl(
     };
     interpolate_rotate_3d_with_phases(
         context,
-        crate::css::property_metadata::property_id::ROTATE,
+        property_id::ROTATE,
         TRANSFORM_FUNCTION_ROTATE_3D,
         from.as_slice(),
         to.as_slice(),
@@ -3347,9 +3339,7 @@ fn composite_offset_rotate(underlying: &StyleValueData, animated: &StyleValueDat
 fn is_individual_transform_property(property: u16) -> bool {
     matches!(
         property,
-        crate::css::property_metadata::property_id::ROTATE
-            | crate::css::property_metadata::property_id::SCALE
-            | crate::css::property_metadata::property_id::TRANSLATE
+        property_id::ROTATE | property_id::SCALE | property_id::TRANSLATE
     )
 }
 
@@ -3435,14 +3425,14 @@ fn individual_rotation_value(axis: [f64; 3], angle_degrees: f64) -> StyleValueDa
     }));
     if axis == [0.0, 0.0, 1.0] {
         return StyleValueData::Transformation(StyleValueBox::new(TransformationPayload {
-            property: crate::css::property_metadata::property_id::ROTATE,
+            property: property_id::ROTATE,
             transform_function: TRANSFORM_FUNCTION_ROTATE,
             values: RetainedStyleValueDataList::from_retained_values(vec![angle]),
             matrix_values: crate::css::style_value::RetainedStyleValueDataList::from_retained_values(Vec::new()),
         }));
     }
     StyleValueData::Transformation(StyleValueBox::new(TransformationPayload {
-        property: crate::css::property_metadata::property_id::ROTATE,
+        property: property_id::ROTATE,
         transform_function: TRANSFORM_FUNCTION_ROTATE_3D,
         values: RetainedStyleValueDataList::from_retained_values(vec![
             retained_number(axis[0]),
@@ -3544,7 +3534,7 @@ fn composite_scale(
         .collect();
     Some(StyleValueData::Transformation(StyleValueBox::new(
         TransformationPayload {
-            property: crate::css::property_metadata::property_id::SCALE,
+            property: property_id::SCALE,
             transform_function: if is_3d {
                 TRANSFORM_FUNCTION_SCALE_3D
             } else {
@@ -3579,7 +3569,7 @@ fn composite_translate(
         .collect::<Option<Vec<_>>>()?;
     Some(StyleValueData::Transformation(StyleValueBox::new(
         TransformationPayload {
-            property: crate::css::property_metadata::property_id::TRANSLATE,
+            property: property_id::TRANSLATE,
             transform_function: if is_3d {
                 TRANSFORM_FUNCTION_TRANSLATE_3D
             } else {
@@ -3597,13 +3587,13 @@ fn composite_individual_transform(
     animated: &StyleValueData,
     operation: FfiCompositeOperation,
 ) -> Option<StyleValueData> {
-    if property == crate::css::property_metadata::property_id::ROTATE {
+    if property == property_id::ROTATE {
         return composite_rotate(underlying, animated);
     }
-    if property == crate::css::property_metadata::property_id::SCALE {
+    if property == property_id::SCALE {
         return composite_scale(underlying, animated, operation);
     }
-    if property == crate::css::property_metadata::property_id::TRANSLATE {
+    if property == property_id::TRANSLATE {
         return composite_translate(underlying, animated, operation);
     }
     None
@@ -3704,7 +3694,7 @@ fn add_dash_arrays(base: &StyleValueData, delta: &StyleValueData, implicit_start
 
 pub(crate) fn add_animation_values(from: &StyleValueData, by: &StyleValueData) -> Option<StyleValueArc> {
     if let StyleValueData::Transformation(transform) = from
-        && transform.property == crate::css::property_metadata::property_id::TRANSLATE
+        && transform.property == property_id::TRANSLATE
     {
         return composite_translate(from, by, FfiCompositeOperation::Add).map(StyleValueArc::new);
     }
@@ -3754,9 +3744,7 @@ fn scaled_smil_value(value: &StyleValueData, count: f64) -> Option<StyleValueDat
             scaled.rust_calculation = CalcNodeHandle::from_arc(Arc::new(product));
             StyleValueData::Calculated(scaled)
         }
-        StyleValueData::Transformation(ref transform)
-            if transform.property == crate::css::property_metadata::property_id::TRANSLATE =>
-        {
+        StyleValueData::Transformation(ref transform) if transform.property == property_id::TRANSLATE => {
             let values = transform
                 .values
                 .as_slice()
@@ -7807,10 +7795,10 @@ fn interpolate_filter_list(
 fn is_four_sided_property(property_id: u16) -> bool {
     matches!(
         property_id,
-        crate::css::property_metadata::property_id::BORDER_IMAGE_OUTSET
-            | crate::css::property_metadata::property_id::BORDER_IMAGE_WIDTH
-            | crate::css::property_metadata::property_id::MASK_BORDER_OUTSET
-            | crate::css::property_metadata::property_id::MASK_BORDER_WIDTH
+        property_id::BORDER_IMAGE_OUTSET
+            | property_id::BORDER_IMAGE_WIDTH
+            | property_id::MASK_BORDER_OUTSET
+            | property_id::MASK_BORDER_WIDTH
     )
 }
 
@@ -7923,10 +7911,10 @@ fn combine_scrollbar_color(
 fn is_gap_decoration_list_property(property_id: u16) -> bool {
     matches!(
         property_id,
-        crate::css::property_metadata::property_id::COLUMN_RULE_COLOR
-            | crate::css::property_metadata::property_id::COLUMN_RULE_WIDTH
-            | crate::css::property_metadata::property_id::ROW_RULE_COLOR
-            | crate::css::property_metadata::property_id::ROW_RULE_WIDTH
+        property_id::COLUMN_RULE_COLOR
+            | property_id::COLUMN_RULE_WIDTH
+            | property_id::ROW_RULE_COLOR
+            | property_id::ROW_RULE_WIDTH
     )
 }
 
@@ -8166,7 +8154,7 @@ pub(crate) fn interpolate_value(
     to: &StyleValueData,
     delta: f64,
 ) -> Option<RetainedStyleValueData> {
-    if property_id == crate::css::property_metadata::property_id::CUSTOM {
+    if property_id == property_id::CUSTOM {
         // https://drafts.css-houdini.org/css-properties-values-api/#animation-behavior-of-custom-properties
         // When referenced by animations and transitions, custom property values interpolate by computed value, in accordance with the type that they parsed as.
         if let (Some(from_list), Some(to_list)) =
@@ -8214,27 +8202,18 @@ pub(crate) fn interpolate_value(
         }
     }
     if animation_type == ANIMATION_TYPE_CUSTOM
-        && matches!(
-            property_id,
-            crate::css::property_metadata::property_id::FILTER
-                | crate::css::property_metadata::property_id::BACKDROP_FILTER
-        )
+        && matches!(property_id, property_id::FILTER | property_id::BACKDROP_FILTER)
     {
         return interpolate_filter_list(context, property_id, from, to, delta)
             .or_else(|| discrete_value(context, from, to, delta));
     }
     if animation_type == ANIMATION_TYPE_CUSTOM
-        && matches!(
-            property_id,
-            crate::css::property_metadata::property_id::BOX_SHADOW
-                | crate::css::property_metadata::property_id::TEXT_SHADOW
-        )
+        && matches!(property_id, property_id::BOX_SHADOW | property_id::TEXT_SHADOW)
     {
         return interpolate_shadow_list(context, property_id, from, to, delta)
             .or_else(|| discrete_value(context, from, to, delta));
     }
-    let is_stroke_dasharray = animation_type == ANIMATION_TYPE_CUSTOM
-        && property_id == crate::css::property_metadata::property_id::STROKE_DASHARRAY;
+    let is_stroke_dasharray = animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::STROKE_DASHARRAY;
     if is_stroke_dasharray
         && (!matches!(from, StyleValueData::ValueList { .. }) || !matches!(to, StyleValueData::ValueList { .. }))
     {
@@ -8322,7 +8301,7 @@ pub(crate) fn interpolate_value(
         }));
     }
     if animation_type == ANIMATION_TYPE_CUSTOM
-        && property_id == crate::css::property_metadata::property_id::FONT_STYLE
+        && property_id == property_id::FONT_STYLE
         && let (
             StyleValueData::FontStyle {
                 font_style: from_font_style,
@@ -8377,50 +8356,42 @@ pub(crate) fn interpolate_value(
             angle_value,
         }));
     }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == crate::css::property_metadata::property_id::VISIBILITY
-    {
+    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::VISIBILITY {
         return interpolate_visibility(context, from, to, delta).or_else(|| discrete_value(context, from, to, delta));
     }
-    if animation_type == ANIMATION_TYPE_CUSTOM
-        && property_id == crate::css::property_metadata::property_id::CONTENT_VISIBILITY
-    {
+    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::CONTENT_VISIBILITY {
         return interpolate_content_visibility(context, from, to, delta)
             .or_else(|| discrete_value(context, from, to, delta));
     }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == crate::css::property_metadata::property_id::DISPLAY {
+    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::DISPLAY {
         return interpolate_display(context, from, to, delta).or_else(|| discrete_value(context, from, to, delta));
     }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == crate::css::property_metadata::property_id::OFFSET_PATH
-    {
+    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::OFFSET_PATH {
         return interpolate_offset_path(property_id, from, to, delta)
             .map(RetainedStyleValueData::from_owned)
             .or_else(|| discrete_value(context, from, to, delta));
     }
-    if animation_type == ANIMATION_TYPE_CUSTOM
-        && property_id == crate::css::property_metadata::property_id::OFFSET_ROTATE
-    {
+    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::OFFSET_ROTATE {
         return interpolate_offset_rotate(from, to, delta)
             .map(RetainedStyleValueData::from_owned)
             .or_else(|| discrete_value(context, from, to, delta));
     }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == crate::css::property_metadata::property_id::SCALE {
+    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::SCALE {
         return interpolate_scale(from, to, delta).or_else(|| discrete_value(context, from, to, delta));
     }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == crate::css::property_metadata::property_id::TRANSLATE {
+    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::TRANSLATE {
         return interpolate_translate(from, to, delta).or_else(|| discrete_value(context, from, to, delta));
     }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == crate::css::property_metadata::property_id::ROTATE {
+    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::ROTATE {
         return interpolate_individual_rotate(context, from, to, delta)
             .or_else(|| discrete_value(context, from, to, delta));
     }
-    if animation_type == ANIMATION_TYPE_CUSTOM
-        && property_id == crate::css::property_metadata::property_id::FONT_VARIATION_SETTINGS
-    {
+    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::FONT_VARIATION_SETTINGS {
         return interpolate_font_variation_settings(context, property_id, from, to, delta)
             .or_else(|| discrete_value(context, from, to, delta));
     }
     if animation_type == ANIMATION_TYPE_CUSTOM
-        && property_id == crate::css::property_metadata::property_id::TRANSFORM
+        && property_id == property_id::TRANSFORM
         && let Some(value) = interpolate_transform_list(context, property_id, from, to, delta)
     {
         return value
@@ -8430,8 +8401,7 @@ pub(crate) fn interpolate_value(
     if animation_type == ANIMATION_TYPE_CUSTOM
         && matches!(
             property_id,
-            crate::css::property_metadata::property_id::GRID_TEMPLATE_COLUMNS
-                | crate::css::property_metadata::property_id::GRID_TEMPLATE_ROWS
+            property_id::GRID_TEMPLATE_COLUMNS | property_id::GRID_TEMPLATE_ROWS
         )
         && let (
             StyleValueData::GridTrackSizeList(grid_track_size_list_payload_1),
@@ -8471,7 +8441,7 @@ pub(crate) fn interpolate_value(
         return discrete_value(context, from, to, delta);
     }
     assert_eq!(animation_type, ANIMATION_TYPE_BY_COMPUTED_VALUE);
-    if property_id == crate::css::property_metadata::property_id::SCROLLBAR_COLOR
+    if property_id == property_id::SCROLLBAR_COLOR
         && let Some(value) = combine_scrollbar_color(context, from, to, |from, to| {
             interpolate_scalar_value(property_id, from, to, delta, &[])
         })
@@ -8565,21 +8535,13 @@ fn composite_batch_value<'a>(
     animated: &'a StyleValueData,
     operation: FfiCompositeOperation,
 ) -> BatchAnimationValue<'a> {
-    let combined = if matches!(
-        property_id,
-        crate::css::property_metadata::property_id::FILTER
-            | crate::css::property_metadata::property_id::BACKDROP_FILTER
-    ) {
+    let combined = if matches!(property_id, property_id::FILTER | property_id::BACKDROP_FILTER) {
         composite_filter_list(context, underlying, animated, operation)
     } else if matches!(operation, FfiCompositeOperation::Replace) {
         None
-    } else if matches!(
-        property_id,
-        crate::css::property_metadata::property_id::BOX_SHADOW
-            | crate::css::property_metadata::property_id::TEXT_SHADOW
-    ) {
+    } else if matches!(property_id, property_id::BOX_SHADOW | property_id::TEXT_SHADOW) {
         composite_shadow_list(context, underlying, animated, operation)
-    } else if property_id == crate::css::property_metadata::property_id::SCROLLBAR_COLOR {
+    } else if property_id == property_id::SCROLLBAR_COLOR {
         combine_scrollbar_color(Some(context), underlying, animated, |underlying, animated| {
             composite_scalar_value(underlying, animated, operation)
         })
@@ -8589,7 +8551,7 @@ fn composite_batch_value<'a>(
             composite_scalar_value(underlying, animated, operation)
         })
         .map(RetainedStyleValueData::from_owned)
-    } else if property_id != crate::css::property_metadata::property_id::CUSTOM
+    } else if property_id != property_id::CUSTOM
         && let (Some(underlying), Some(animated)) = (
             resolve_root_animation_color(Some(context), underlying),
             resolve_root_animation_color(Some(context), animated),
@@ -8597,15 +8559,15 @@ fn composite_batch_value<'a>(
     {
         // NB: A custom property keeps currentcolor, which stands for the color of the element that uses the property.
         composite_scalar_value(underlying.data(), animated.data(), operation)
-    } else if property_id == crate::css::property_metadata::property_id::STROKE_DASHARRAY {
+    } else if property_id == property_id::STROKE_DASHARRAY {
         // https://svgwg.org/svg2-draft/painting.html#StrokeDashing
         // stroke-dasharray values are not additive.
         None
-    } else if property_id == crate::css::property_metadata::property_id::OFFSET_PATH {
+    } else if property_id == property_id::OFFSET_PATH {
         composite_offset_path(underlying, animated, operation).map(RetainedStyleValueData::from_owned)
-    } else if property_id == crate::css::property_metadata::property_id::OFFSET_ROTATE {
+    } else if property_id == property_id::OFFSET_ROTATE {
         composite_offset_rotate(underlying, animated).map(RetainedStyleValueData::from_owned)
-    } else if property_id == crate::css::property_metadata::property_id::CUSTOM
+    } else if property_id == property_id::CUSTOM
         && let (Some(underlying_list), Some(animated_list)) = (
             custom_property_transform_list(underlying),
             custom_property_transform_list(animated),
@@ -8620,7 +8582,7 @@ fn composite_batch_value<'a>(
         composite_transform_list(context, &underlying_list, &animated_list, operation)
             .and_then(|list| custom_property_transform_like(underlying, animated, list))
             .map(RetainedStyleValueData::from_owned)
-    } else if property_id == crate::css::property_metadata::property_id::TRANSFORM {
+    } else if property_id == property_id::TRANSFORM {
         composite_transform_list(context, underlying, animated, operation).map(RetainedStyleValueData::from_owned)
     } else if is_gap_decoration_list_property(property_id) {
         combine_gap_decoration_lists(underlying, animated, &|underlying, animated| {
@@ -8642,7 +8604,7 @@ fn composite_batch_value<'a>(
         )
         .map(RetainedStyleValueData::from_owned)
         .or_else(|| composite_scalar_value(underlying, animated, operation))
-    } else if property_id != crate::css::property_metadata::property_id::CUSTOM
+    } else if property_id != property_id::CUSTOM
         && property_animation_type(property_id) == ANIMATION_TYPE_REPEATABLE_LIST
         && let Some((underlying, animated)) = repeat_lists_to_same_length(underlying, animated)
     {
@@ -8688,9 +8650,8 @@ fn accumulate_iterations<'a>(
     count: f64,
     value: BatchAnimationValue<'a>,
 ) -> BatchAnimationValue<'a> {
-    let is_transform = property_id == crate::css::property_metadata::property_id::TRANSFORM
-        || property_id == crate::css::property_metadata::property_id::CUSTOM
-            && custom_property_transform_list(last).is_some();
+    let is_transform = property_id == property_id::TRANSFORM
+        || property_id == property_id::CUSTOM && custom_property_transform_list(last).is_some();
     if (is_transform || matches!(last, StyleValueData::Integer { .. }))
         && count <= MAX_ITERATIONS_ACCUMULATED_ONE_BY_ONE
     {
@@ -8705,7 +8666,7 @@ fn accumulate_iterations<'a>(
     let once = accumulate_onto(context, property_id, last, value);
     // NB: Where the functions of the two lists didn't match, the rest of the list is now a matrix, and each further
     //     iteration accumulates the matrix of what `last` holds there.
-    let collapsed = if property_id == crate::css::property_metadata::property_id::CUSTOM {
+    let collapsed = if property_id == property_id::CUSTOM {
         // NB: A custom property may hold a function that is in no list, and keeps 2D matrices as such.
         custom_property_transform_list(last)
             .zip(custom_property_transform_list(once.data()))
@@ -8840,8 +8801,7 @@ fn evaluate_animation_value(
 ) -> AnimatedProperty {
     // NB: What the percentages of a custom property's transform refer to isn't known until another property uses it.
     let context = &FfiAnimationContext {
-        has_transform_reference_box: context.has_transform_reference_box
-            && input.property_id != crate::css::property_metadata::property_id::CUSTOM,
+        has_transform_reference_box: context.has_transform_reference_box && input.property_id != property_id::CUSTOM,
         ..*context
     };
     let keyframes = input.keyframes;
@@ -8892,8 +8852,7 @@ fn evaluate_animation_value(
     // NB: Steps 8 and 9 generate implicit endpoints with "a property value set to underlying value, a
     //     keyframe-specific composite operation of replace". Take the current underlying value, including
     //     the effects already composed beneath this one, rather than the value captured during preparation.
-    let smil_dashes =
-        input.smil_additive && input.property_id == crate::css::property_metadata::property_id::STROKE_DASHARRAY;
+    let smil_dashes = input.smil_additive && input.property_id == property_id::STROKE_DASHARRAY;
     let composite = |value, operation| {
         if input.smil_additive && matches!(operation, FfiCompositeOperation::Add) {
             if smil_dashes {
@@ -8935,10 +8894,8 @@ fn evaluate_animation_value(
     // NB: Accumulating onto the interpolated value comes to the same as onto both endpoints, and doesn't clamp the
     //     endpoints to the range of the property before they are interpolated. It doesn't come to the same for rotations,
     //     nor where the interpolated value itself may be out of the range of the property.
-    let accumulates_endpoints = matches!(
-        input.property_id,
-        crate::css::property_metadata::property_id::TRANSFORM | crate::css::property_metadata::property_id::ROTATE
-    ) || custom_property_transform_list(last).is_some()
+    let accumulates_endpoints = matches!(input.property_id, property_id::TRANSFORM | property_id::ROTATE)
+        || custom_property_transform_list(last).is_some()
         || !(0.0..=1.0).contains(&progress)
         || !is_replace(start_plan)
         || !is_replace(end_plan);
@@ -9555,11 +9512,7 @@ pub(crate) fn resolve_published_animation_declarations(
                 let substituted;
                 let mut value = written.data();
                 if matches!(value, StyleValueData::Unresolved { .. }) {
-                    substituted = substitute(
-                        crate::css::property_metadata::property_id::ANIMATION_TIMING_FUNCTION,
-                        &[],
-                        written,
-                    );
+                    substituted = substitute(property_id::ANIMATION_TIMING_FUNCTION, &[], written);
                     value = substituted.data();
                 }
                 if let StyleValueData::ValueList { values, .. } = value {
@@ -9690,7 +9643,7 @@ pub(crate) fn resolve_published_animation_declarations(
                     // A custom property's value is a token stream; only the substitution functions
                     // in it resolve against the element.
                     KeyframeValue::Declared(value) if holds_arbitrary_substitution(value.data()) => {
-                        substitute(crate::css::property_metadata::property_id::CUSTOM, name, value)
+                        substitute(property_id::CUSTOM, name, value)
                     }
                     KeyframeValue::Declared(value) => value.clone_retained(),
                 }
@@ -9717,7 +9670,7 @@ pub(crate) fn resolve_published_animation_declarations(
                 let declaration = effect.custom_declaration_at(lookup.declaration_index);
                 declarations.push(AnimationDeclaration {
                     keyframe_index: first_keyframe_index + lookup.keyframe_index,
-                    property_id: crate::css::property_metadata::property_id::CUSTOM,
+                    property_id: property_id::CUSTOM,
                     custom_name_id: name_id,
                     custom_is_inherited,
                     value,
@@ -10162,12 +10115,7 @@ pub(crate) fn evaluate_prepared_animations(
             let value = RetainedStyleValueData::from_owned(StyleValueData::Keyword {
                 keyword: crate::css::css_enums::keyword::HIDDEN,
             });
-            overlay.set_owned(
-                crate::css::property_metadata::property_id::VISIBILITY,
-                value,
-                false,
-                input.result_of_transition,
-            );
+            overlay.set_owned(property_id::VISIBILITY, value, false, input.result_of_transition);
         }
     }
     custom_final_values.into_iter().collect()
@@ -10244,7 +10192,6 @@ mod tests {
 
     #[test]
     fn resolves_keyframe_property_conflicts_as_one_batch() {
-        use crate::css::property_metadata::property_id;
         let value = || RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number { value: 1.0 }));
         let candidates = [
             AnimationPropertyConflictCandidate {
@@ -10321,7 +10268,6 @@ mod tests {
 
     #[test]
     fn resolves_animation_css_wide_keywords() {
-        use crate::css::property_metadata::property_id;
         use crate::css::style_compute::keyword;
         let keyword_value = |keyword| StyleValueData::Keyword { keyword };
 
@@ -10371,8 +10317,6 @@ mod tests {
 
     #[test]
     fn builds_property_specific_animation_plans() {
-        use crate::css::property_metadata::property_id;
-
         let values = [
             StyleValueArc::new(StyleValueData::Number { value: 0.0 }),
             StyleValueArc::new(StyleValueData::Number { value: 0.5 }),
@@ -10437,12 +10381,12 @@ mod tests {
     fn retains_synthesized_pending_substitution_values() {
         let original = RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number { value: 1.0 }));
         let pending = StyleValueArc::new(StyleValueData::PendingSubstitution {
-            original_shorthand: crate::css::property_metadata::property_id::BORDER,
+            original_shorthand: property_id::BORDER,
             original_shorthand_value: original,
         });
         let declaration = AnimationDeclaration {
             keyframe_index: 0,
-            property_id: crate::css::property_metadata::property_id::BORDER,
+            property_id: property_id::BORDER,
             custom_name_id: 0,
             custom_is_inherited: false,
             value: RetainedStyleValueData::from_arc(pending),
@@ -10472,7 +10416,7 @@ mod tests {
 
     #[test]
     fn reads_important_property_snapshot() {
-        use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, property_id};
+        use crate::css::property_metadata::FIRST_LONGHAND_PROPERTY_ID;
         let important_index = usize::from(property_id::COLOR - FIRST_LONGHAND_PROPERTY_ID);
         let mut bitmap = vec![0; important_index / 8 + 1];
         bitmap[important_index / 8] |= 1 << (important_index % 8);
@@ -10578,7 +10522,7 @@ mod tests {
         let input = AnimationValueInput {
             smil_additive: false,
             accumulated_iterations: 0.0,
-            property_id: crate::css::property_metadata::property_id::FLEX_GROW,
+            property_id: property_id::FLEX_GROW,
             custom_name_id: 0,
             result_of_transition: false,
             underlying: Some(&underlying),
@@ -10617,7 +10561,7 @@ mod tests {
             let input = AnimationValueInput {
                 smil_additive: false,
                 accumulated_iterations: 0.0,
-                property_id: crate::css::property_metadata::property_id::FLEX_GROW,
+                property_id: property_id::FLEX_GROW,
                 custom_name_id: 0,
                 result_of_transition: false,
                 underlying: Some(&underlying),
@@ -10674,7 +10618,7 @@ mod tests {
             let input = AnimationValueInput {
                 smil_additive: false,
                 accumulated_iterations: 0.0,
-                property_id: crate::css::property_metadata::property_id::FLEX_GROW,
+                property_id: property_id::FLEX_GROW,
                 custom_name_id: 0,
                 result_of_transition: false,
                 underlying: Some(&underlying),
@@ -10705,7 +10649,7 @@ mod tests {
     fn evaluates_discrete_animation_values() {
         let from = StyleValueArc::new(StyleValueData::Keyword { keyword: 1 });
         let to = StyleValueArc::new(StyleValueData::Keyword { keyword: 2 });
-        let property_id = crate::css::property_metadata::property_id::ALIGN_CONTENT;
+        let property_id = property_id::ALIGN_CONTENT;
 
         let result = interpolate_value(Some(&animation_context(true)), property_id, &from, &to, 0.25);
         let value = result.unwrap().into_arc();
@@ -10721,7 +10665,7 @@ mod tests {
 
     #[test]
     fn evaluates_incompatible_by_computed_values_as_discrete() {
-        let property_id = crate::css::property_metadata::property_id::FLEX_GROW;
+        let property_id = property_id::FLEX_GROW;
         let from = StyleValueArc::new(StyleValueData::Keyword { keyword: 1 });
         let to = StyleValueArc::new(StyleValueData::Keyword { keyword: 2 });
 
@@ -10747,7 +10691,7 @@ mod tests {
         let to = StyleValueArc::new(StyleValueData::Keyword { keyword: 2 });
         let result = interpolate_value(
             Some(&animation_context(true)),
-            crate::css::property_metadata::property_id::ANIMATION_DURATION,
+            property_id::ANIMATION_DURATION,
             &from,
             &to,
             0.25,
@@ -10760,7 +10704,7 @@ mod tests {
     fn evaluates_declined_custom_animation_values_as_discrete() {
         let from = StyleValueArc::new(StyleValueData::Keyword { keyword: 1 });
         let to = StyleValueArc::new(StyleValueData::Keyword { keyword: 2 });
-        let property_id = crate::css::property_metadata::property_id::SCALE;
+        let property_id = property_id::SCALE;
 
         let result = interpolate_value(Some(&animation_context(true)), property_id, &from, &to, 0.75);
         let value = result.unwrap().into_arc();
@@ -10772,7 +10716,7 @@ mod tests {
 
     #[test]
     fn normalizes_repeatable_scalar_and_list_values() {
-        let property_id = crate::css::property_metadata::property_id::OBJECT_POSITION;
+        let property_id = property_id::OBJECT_POSITION;
         let from = StyleValueArc::new(StyleValueData::Number { value: 10.0 });
         let to = StyleValueArc::new(StyleValueData::ValueList {
             values: RetainedStyleValueDataList::from_retained_values(vec![
@@ -10798,7 +10742,7 @@ mod tests {
         let to = StyleValueArc::new(StyleValueData::Number { value: 20.0 });
         let result = interpolate_value(
             Some(&animation_context(true)),
-            crate::css::property_metadata::property_id::OBJECT_POSITION,
+            property_id::OBJECT_POSITION,
             &from,
             &to,
             0.5,
@@ -10811,13 +10755,7 @@ mod tests {
     fn interpolates_mixed_length_percentage_values() {
         let from = StyleValueArc::new(StyleValueData::Length { value: 10.0, unit: 0 });
         let to = StyleValueArc::new(StyleValueData::Percentage { value: 50.0 });
-        let result = interpolate_value(
-            Some(&animation_context(true)),
-            crate::css::property_metadata::property_id::WIDTH,
-            &from,
-            &to,
-            0.5,
-        );
+        let result = interpolate_value(Some(&animation_context(true)), property_id::WIDTH, &from, &to, 0.5);
         let value = result.unwrap().into_arc();
         assert!(matches!(&*value, StyleValueData::Calculated { .. }));
     }
@@ -10826,13 +10764,7 @@ mod tests {
     fn combines_lengths_with_different_units_discretely() {
         let from = StyleValueArc::new(StyleValueData::Length { value: 10.0, unit: 0 });
         let to = StyleValueArc::new(StyleValueData::Length { value: 20.0, unit: 1 });
-        let result = interpolate_value(
-            Some(&animation_context(true)),
-            crate::css::property_metadata::property_id::WIDTH,
-            &from,
-            &to,
-            0.75,
-        );
+        let result = interpolate_value(Some(&animation_context(true)), property_id::WIDTH, &from, &to, 0.75);
         let value = result.unwrap().into_arc();
         assert!(matches!(&*value, StyleValueData::Length { value, unit } if *value == 20.0 && *unit == 1));
     }
@@ -10853,15 +10785,8 @@ mod tests {
             retained_number(0.0),
             retained_angle(180.0),
         ]);
-        let result = interpolate_rotate_3d(
-            None,
-            crate::css::property_metadata::property_id::TRANSFORM,
-            0,
-            &from,
-            &to,
-            0.5,
-        )
-        .expect("rotate3d values should interpolate");
+        let result = interpolate_rotate_3d(None, property_id::TRANSFORM, 0, &from, &to, 0.5)
+            .expect("rotate3d values should interpolate");
         let StyleValueData::Transformation(transformation_payload) = result else {
             panic!("expected a transform function");
         };
@@ -10895,13 +10820,7 @@ mod tests {
     fn combines_general_calculated_numeric_values() {
         let from = StyleValueArc::new(calculated_number(2.0));
         let to = StyleValueArc::new(StyleValueData::Number { value: 4.0 });
-        let result = interpolate_value(
-            Some(&animation_context(true)),
-            crate::css::property_metadata::property_id::FLEX_GROW,
-            &from,
-            &to,
-            0.5,
-        );
+        let result = interpolate_value(Some(&animation_context(true)), property_id::FLEX_GROW, &from, &to, 0.5);
         let value = result.unwrap().into_arc();
         assert!(matches!(&*value, StyleValueData::Calculated { .. }));
 
@@ -10995,7 +10914,6 @@ mod tests {
 
     #[test]
     fn unchanged_transform_angles_retain_precision_through_animation() {
-        use crate::css::property_metadata::property_id;
         for (property, source) in [
             (property_id::TRANSFORM, "rotate(1e30turn)"),
             (property_id::TRANSFORM, "rotate3d(0,0,1,1e30turn)"),
@@ -11086,7 +11004,6 @@ mod tests {
 
     #[test]
     fn transform_accumulation_retains_unchanged_angle_precision() {
-        use crate::css::property_metadata::property_id;
         let value = computed_transform_value(property_id::TRANSFORM, "rotate(1e30turn)");
         let zero = computed_transform_value(property_id::TRANSFORM, "rotate(0deg)");
         let context = animation_context(false);
@@ -11100,7 +11017,6 @@ mod tests {
 
     #[test]
     fn changed_animation_angles_do_not_reuse_literal_precision() {
-        use crate::css::property_metadata::property_id;
         let from = computed_transform_value(property_id::TRANSFORM, "rotate(1e30turn)");
         let to = computed_transform_value(property_id::TRANSFORM, "rotate(90deg)");
         let value = interpolate_value(None, property_id::TRANSFORM, from.data(), to.data(), 0.5).unwrap();
@@ -11115,7 +11031,6 @@ mod tests {
 
     #[test]
     fn different_axis_quaternions_use_precise_literal_angles() {
-        use crate::css::property_metadata::property_id;
         let from = computed_transform_value(property_id::TRANSFORM, "rotate3d(1,0,0,1e30turn)");
         let to = computed_transform_value(property_id::TRANSFORM, "rotate3d(0,1,0,1e30turn)");
         let result = interpolate_value(None, property_id::TRANSFORM, from.data(), to.data(), 0.5).unwrap();
@@ -11144,7 +11059,6 @@ mod tests {
 
     #[test]
     fn interpolates_and_adds_structured_values() {
-        use crate::css::property_metadata::property_id;
         for (property, from, to, halfway, sum) in [
             (
                 property_id::TEXT_INDENT,
@@ -11211,7 +11125,6 @@ mod tests {
 
     #[test]
     fn composing_a_transform_property_with_none_copies_its_value() {
-        use crate::css::property_metadata::property_id;
         // The word before a shared value is its reference count. This value isn't shared, so nothing may change the word.
         #[repr(C)]
         struct Unshared {
@@ -11246,7 +11159,6 @@ mod tests {
 
     #[test]
     fn accumulating_onto_none_returns_a_value_of_its_own() {
-        use crate::css::property_metadata::property_id;
         let none = StyleValueData::Keyword {
             keyword: crate::css::style_compute::none_keyword(),
         };
@@ -11262,7 +11174,6 @@ mod tests {
 
     #[test]
     fn declines_to_interpolate_unlike_structured_values() {
-        use crate::css::property_metadata::property_id;
         for (property, from, to) in [
             (property_id::BORDER_IMAGE_SLICE, "1 2 3 4 fill", "3 6 9 12"),
             (property_id::FONT_VARIATION_SETTINGS, "\"wght\" 100", "\"slnt\" 300"),
@@ -11274,7 +11185,6 @@ mod tests {
 
     #[test]
     fn clamps_extrapolated_structured_values() {
-        use crate::css::property_metadata::property_id;
         let property = property_id::BORDER_IMAGE_SLICE;
         let (from, to) = (parsed(property, "1 2 3 4 fill"), parsed(property, "3 6 9 12 fill"));
         assert_eq!(
@@ -11321,7 +11231,7 @@ mod tests {
     fn interpolates_and_adds_border_radius_rects() {
         let from = border_radius_rect([(1.0, 2.0), (2.0, 3.0), (3.0, 4.0), (4.0, 5.0)]);
         let to = border_radius_rect([(3.0, 4.0), (4.0, 5.0), (5.0, 6.0), (6.0, 7.0)]);
-        let property = crate::css::property_metadata::property_id::MARGIN_TOP;
+        let property = property_id::MARGIN_TOP;
         assert_eq!(
             serialized(interpolate_value(None, property, &from, &to, 0.5)).as_deref(),
             Some("2px 3px 4px 5px / 3px 4px 5px 6px")
@@ -11350,7 +11260,7 @@ mod tests {
 
     #[test]
     fn resolves_halfway_superellipses_to_superellipse_zero() {
-        let property = crate::css::property_metadata::property_id::CORNER_TOP_LEFT_SHAPE;
+        let property = property_id::CORNER_TOP_LEFT_SHAPE;
         let (from, to) = (
             parsed(property, "superellipse(-infinity)"),
             parsed(property, "superellipse(infinity)"),
