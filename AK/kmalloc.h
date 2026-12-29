@@ -125,8 +125,7 @@ inline constexpr HeapPartition ArrayHeapPartition = [] {
     if constexpr (IsSpecializationOf<U, Function> || (IsPointer<U> && IsFunction<RemovePointer<U>>))
         return HeapPartition::Callable;
     if constexpr (IsPointer<U> || IsSpecializationOf<U, RefPtr> || IsSpecializationOf<U, NonnullRefPtr>
-        || IsSpecializationOf<U, OwnPtr> || IsSpecializationOf<U, NonnullOwnPtr> || IsSpecializationOf<U, WeakPtr>
-        || IsSpecializationOf<U, ValueComparingRefPtr> || IsSpecializationOf<U, ValueComparingNonnullRefPtr>)
+        || IsSpecializationOf<U, OwnPtr> || IsSpecializationOf<U, NonnullOwnPtr> || IsSpecializationOf<U, WeakPtr>)
         return HeapPartition::PointerArray;
     return HeapPartition::Container;
 }();
