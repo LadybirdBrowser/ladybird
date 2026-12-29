@@ -8,7 +8,7 @@ use super::*;
 use crate::sinks::audio_output_factory::test_support::*;
 use crate::tests::*;
 use libmedia_rust::media_time::MediaTimeProgression;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::Ordering;
 
 // A live sink playing the producer's blocks on the clock, whose output is played by hand once it has data.
 struct LiveSinkFixture {
@@ -285,13 +285,7 @@ fn live_audio_sink_can_be_started_again_after_its_output_failed_to_open() {
         FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
     )
     .unwrap();
-    let error_count = Arc::new(AtomicUsize::new(0));
-    sink.set_on_audio_output_error(Some(Box::new({
-        let error_count = error_count.clone();
-        move |_| {
-            error_count.fetch_add(1, Ordering::SeqCst);
-        }
-    })));
+    let error_count = count_output_errors(&*sink);
 
     outputs.fail_to_open.store(true, Ordering::SeqCst);
     sink.start();
@@ -316,13 +310,7 @@ fn live_audio_sink_drops_an_output_whose_format_its_input_refused() {
         FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
     )
     .unwrap();
-    let error_count = Arc::new(AtomicUsize::new(0));
-    sink.set_on_audio_output_error(Some(Box::new({
-        let error_count = error_count.clone();
-        move |_| {
-            error_count.fetch_add(1, Ordering::SeqCst);
-        }
-    })));
+    let error_count = count_output_errors(&*sink);
     let producer = RecordingAudioProducer::create();
     let input: Arc<dyn AudioProducer> = producer.clone();
     sink.connect_input(&input).unwrap();

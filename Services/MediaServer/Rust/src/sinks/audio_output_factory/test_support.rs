@@ -17,6 +17,7 @@ use libmedia_rust::audio_block::AudioBlock;
 use libmedia_rust::media_pipeline_node::MediaPipelineNode;
 use libmedia_rust::pipeline_status::{PipelineStatus, PipelineWakeHandler};
 use libmedia_rust::producers::audio_producer::{AudioProducer, AudioProducerOutput};
+use libmedia_rust::sinks::audio_output_sink::AudioOutputSink;
 use libmedia_rust::synchronized_wake_handler::SynchronizedWakeHandler;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -221,6 +222,18 @@ impl FakeOutputs {
     pub fn stream(&self) -> Arc<FakeDeviceStream> {
         self.streams.lock().unwrap().last().unwrap().clone()
     }
+}
+
+/// Counts the errors that `sink` reports about its output.
+pub fn count_output_errors(sink: &dyn AudioOutputSink) -> Arc<AtomicUsize> {
+    let error_count = Arc::new(AtomicUsize::new(0));
+    sink.set_on_audio_output_error(Some(Box::new({
+        let error_count = error_count.clone();
+        move |_| {
+            error_count.fetch_add(1, Ordering::SeqCst);
+        }
+    })));
+    error_count
 }
 
 pub fn first_channel_at(samples: &[f32], frame: usize) -> f32 {
