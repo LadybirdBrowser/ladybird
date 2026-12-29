@@ -3700,7 +3700,8 @@ impl<'a> Follower<'a> {
                         anchors
                             .chain_keys_carried
                             .entry(reached)
-                            .or_insert_with(|| self.chain_keys_carried(row))[word]
+                            .or_insert_with(|| self.map.queries_with_chain_keys_among(&unordered_triggers_of(row)))
+                            [word]
                             & bit
                             != 0
                     }
@@ -3711,25 +3712,6 @@ impl<'a> Follower<'a> {
                 }
             }
         }
-    }
-
-    /// The queries an element with the facts `row` carries a key of the argument chain of, or that
-    /// name no keys, as bits by query.
-    fn chain_keys_carried(&self, row: ProjectionRow<'_>) -> SmallVec<[u64; 1]> {
-        let triggers = unordered_triggers_of(row);
-        let mut carried: SmallVec<[u64; 1]> = smallvec::smallvec![0; self.map.query_count().div_ceil(64)];
-        for query in self.map.queries() {
-            let entry = self.map.relative(query);
-            let query = self.map.query_slot(query);
-            if entry
-                .chain_keys
-                .as_ref()
-                .is_none_or(|keys| keys.iter().any(|key| triggers.contains(key)))
-            {
-                carried[query / 64] |= 1 << (query % 64);
-            }
-        }
-        carried
     }
 
     /// Test the anchors of the relative query `query` that `element`, on `side`, stands to as the

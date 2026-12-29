@@ -34,7 +34,7 @@ use crate::css::selector::{
 };
 use crate::css::selector_arena::{ComponentOffset, Nesting};
 use smallvec::SmallVec;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// A fact of one element that selectors test.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1022,6 +1022,16 @@ pub(super) struct InvalidationMap {
     arrival_bits: u64,
     /// See [`Self::every_query_needs_an_arrival_key`].
     every_query_needs_an_arrival_key: bool,
+    /// The queries by the keys of their argument chains, made when a change first needs them.
+    queries_by_chain_key: OnceLock<QueriesByChainKey>,
+}
+
+/// The `:has()` queries by [`RelativeEntry::chain_keys`], as their slots.
+#[derive(Clone)]
+struct QueriesByChainKey {
+    by_key: HashMap<Trigger, SmallVec<[u32; 2]>>,
+    /// The queries whose chain can carry anything, as bits by slot.
+    naming_no_keys: SmallVec<[u64; 1]>,
 }
 
 impl InvalidationMap {
@@ -1122,6 +1132,7 @@ impl InvalidationMap {
         self.reads_positions = reads_positions;
         self.query_slots = query_slots;
         (self.arrival_bits, self.every_query_needs_an_arrival_key) = (arrival_bits, every_query_needs_an_arrival_key);
+        self.queries_by_chain_key = OnceLock::new();
     }
 
     /// The map of `part`, with the number its entries start from in the index.
@@ -1144,8 +1155,13 @@ impl InvalidationMap {
 
     /// The bytes of the map's own part, the segments' being the process's.
     pub(super) fn heap_size(&self) -> usize {
-        use crate::heap_size::{small_vec_bytes, vec_bytes};
-        self.base.heap_size() + vec_bytes(&self.segments) + small_vec_bytes(&self.query_slots)
+        use crate::heap_size::{map_bytes, small_vec_bytes, vec_bytes};
+        let queries_by_chain_key = self.queries_by_chain_key.get().map_or(0, |queries| {
+            map_bytes(&queries.by_key)
+                + queries.by_key.values().map(small_vec_bytes).sum::<usize>()
+                + small_vec_bytes(&queries.naming_no_keys)
+        });
+        self.base.heap_size() + vec_bytes(&self.segments) + small_vec_bytes(&self.query_slots) + queries_by_chain_key
     }
 
     /// The map of the user agent's entries and the document's own.
@@ -1425,6 +1441,38 @@ impl InvalidationMap {
     pub(super) fn query_slot(&self, query: u32) -> usize {
         let (part, local) = split(query);
         (self.query_slots[part] + local) as usize
+    }
+
+    /// The queries whose argument chain an element carrying `triggers` can be of, as bits by slot:
+    /// those with one of them among their [`RelativeEntry::chain_keys`], or that name no keys.
+    pub(super) fn queries_with_chain_keys_among(&self, triggers: &[Trigger]) -> SmallVec<[u64; 1]> {
+        // OPTIMIZATION: Pages have hundreds of queries, and a walk asks this of every element it reaches, so the
+        //               queries are found by the element's facts rather than each compared with them.
+        let queries = self.queries_by_chain_key.get_or_init(|| {
+            let mut by_key: HashMap<Trigger, SmallVec<[u32; 2]>> = HashMap::default();
+            let mut naming_no_keys: SmallVec<[u64; 1]> = smallvec::smallvec![0; self.query_count().div_ceil(64)];
+            for query in self.queries() {
+                let slot = self.query_slot(query);
+                match &self.relative(query).chain_keys {
+                    Some(keys) => {
+                        for &key in keys {
+                            by_key.entry(key).or_default().push(slot as u32);
+                        }
+                    }
+                    None => naming_no_keys[slot / 64] |= 1 << (slot % 64),
+                }
+            }
+            QueriesByChainKey { by_key, naming_no_keys }
+        });
+        let mut found = queries.naming_no_keys.clone();
+        for &slot in triggers
+            .iter()
+            .filter_map(|trigger| queries.by_key.get(trigger))
+            .flatten()
+        {
+            found[slot as usize / 64] |= 1 << (slot % 64);
+        }
+        found
     }
 
     /// The union of the queries' [`RelativeEntry::arrival_bits`].
