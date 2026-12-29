@@ -1,0 +1,4 @@
+Off-screen: 75.0, nested: 75.0
+First shown frame: 80px
+Shown: 40.0, nested: 10.0
+Skipped again: 75.0, nested: 75.0

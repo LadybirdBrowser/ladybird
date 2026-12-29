@@ -1,0 +1,7 @@
+Closed details: 75.0, scroller inside: null
+Outside: 0.75
+Subject laid out: false
+Geometry read laid out subject: true
+Height: 100, same task: 75.0, new timeline: 75.0
+Scroller inside after read: null
+Later: 75.0
