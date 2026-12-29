@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::ffi::CString;
 use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use tokio::io::Interest;
@@ -365,6 +366,28 @@ impl Drop for Easy {
 pub fn version_info() -> &'static curl_version_info_data {
     // SAFETY: libcurl returns a description of itself that lives as long as the process.
     unsafe { &*curl_version_info(CURLVERSION_NOW) }
+}
+
+/// The Accept-Encoding header field that names what libcurl can decode.
+///
+/// NB: The order matters, even though it means nothing. Some servers know the header fields of other browsers, and send
+///     their responses uncompressed if the codings are in the order that libcurl lists them in.
+pub fn accept_encoding() -> &'static str {
+    static ACCEPT_ENCODING: OnceLock<String> = OnceLock::new();
+    ACCEPT_ENCODING.get_or_init(|| {
+        let features = version_info().features;
+        let codings: Vec<&str> = [
+            ("gzip", CURL_VERSION_LIBZ),
+            ("deflate", CURL_VERSION_LIBZ),
+            ("br", CURL_VERSION_BROTLI),
+            ("zstd", CURL_VERSION_ZSTD),
+        ]
+        .into_iter()
+        .filter(|(_, feature)| features & feature != 0)
+        .map(|(coding, _)| coding)
+        .collect();
+        codings.join(", ")
+    })
 }
 
 impl Multi {

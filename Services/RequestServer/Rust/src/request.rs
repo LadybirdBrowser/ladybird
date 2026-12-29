@@ -3752,8 +3752,7 @@ impl Request {
             return;
         }
 
-        // Empty string lets curl define the accepted encodings.
-        self.set_string_option(CURLOPT_ACCEPT_ENCODING, b"");
+        self.set_string_option(CURLOPT_ACCEPT_ENCODING, curl::accept_encoding().as_bytes());
 
         self.set_url_options();
 

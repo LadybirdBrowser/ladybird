@@ -959,7 +959,7 @@ impl Resolver {
             // Share the pending connection instead of opening one per query.
             set_long(CURLOPT_PIPEWAIT, 1)?;
         }
-        set_string(CURLOPT_ACCEPT_ENCODING, "")?;
+        set_string(CURLOPT_ACCEPT_ENCODING, curl::accept_encoding())?;
 
         // RFC 8484, 4.1. The HTTP Request.
         // When using the POST method, the DNS query is included as the message body of the HTTP request, and the
