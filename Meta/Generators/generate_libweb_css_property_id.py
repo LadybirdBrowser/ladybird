@@ -83,16 +83,6 @@ def populate_all_property_longhands(properties: dict) -> None:
         all_entry["longhands"].append(name)
 
 
-def format_numeric_range(type_name: str, min_val: str, max_val: str) -> tuple[str, str]:
-    if type_name == "integer":
-        min_str = "AK::NumericLimits<i32>::min()" if min_val == "-∞" else min_val
-        max_str = "AK::NumericLimits<i32>::max()" if max_val == "∞" else max_val
-    else:
-        min_str = "AK::NumericLimits<float>::lowest()" if min_val == "-∞" else min_val
-        max_str = "AK::NumericLimits<float>::max()" if max_val == "∞" else max_val
-    return min_str, max_str
-
-
 def property_ids_in_enum_order(properties: dict) -> tuple[list, list, list]:
     shorthand_property_ids = []
     inherited_longhand_property_ids = []
@@ -161,8 +151,7 @@ static constexpr PropertyListEntry s_property_list[] = {
         (inherited_longhand_property_ids, True),
         (noninherited_longhand_property_ids, False),
     ):
-        for name in ids:
-            out.write(f'    {{ "{name}"sv, {"true" if is_inherited else "false"} }},\n')
+        out.writelines(f'    {{ "{name}"sv, {"true" if is_inherited else "false"} }},\n' for name in ids)
 
     out.write("""};
 
@@ -181,13 +170,8 @@ def write_header_file(out: TextIO, properties: dict) -> None:
     out.write(f"""
 #pragma once
 
-#include <AK/NonnullRefPtr.h>
-#include <AK/Traits.h>
 #include <AK/Utf16FlyString.h>
 #include <AK/Utf16View.h>
-#include <AK/Variant.h>
-#include <LibWeb/CSS/NumericRange.h>
-#include <LibWeb/CSS/ValueType.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 
@@ -209,10 +193,12 @@ enum class PropertyID : {property_id_underlying_type} {{
     last_inherited_property_id = inherited_longhand_property_ids[-1]
 
     for ids in (shorthand_property_ids, inherited_longhand_property_ids, noninherited_longhand_property_ids):
-        for name in ids:
-            out.write(f"""
+        out.writelines(
+            f"""
         {title_casify(name)},
-""")
+"""
+            for name in ids
+        )
 
     out.write(f"""
 }};
@@ -220,14 +206,6 @@ enum class PropertyID : {property_id_underlying_type} {{
 WEB_API Optional<PropertyID> property_id_from_string(StringView);
 WEB_API Optional<PropertyID> property_id_from_string(Utf16View);
 [[nodiscard]] WEB_API Utf16FlyString const& string_from_property_id(PropertyID);
-WEB_API bool is_inherited_property(PropertyID);
-WEB_API NonnullRefPtr<StyleValue const> property_initial_value(PropertyID);
-
-WEB_API NumericRangesByValueType property_accepted_ranges_by_value_type(PropertyID);
-
-WEB_API bool property_is_shorthand(PropertyID);
-WEB_API Vector<PropertyID> const& longhands_for_shorthand(PropertyID);
-Vector<PropertyID> const& expanded_longhands_for_shorthand(PropertyID);
 
 constexpr PropertyID first_property_id = PropertyID::{title_casify(first_property_id)};
 constexpr PropertyID last_property_id = PropertyID::{title_casify(last_property_id)};
@@ -235,15 +213,6 @@ constexpr PropertyID first_inherited_property_id = PropertyID::{title_casify(fir
 constexpr PropertyID last_inherited_property_id = PropertyID::{title_casify(last_inherited_property_id)};
 constexpr PropertyID first_longhand_property_id = PropertyID::{title_casify(first_longhand_property_id)};
 constexpr PropertyID last_longhand_property_id = PropertyID::{title_casify(last_longhand_property_id)};
-constexpr size_t number_of_longhand_properties = to_underlying(last_longhand_property_id) - to_underlying(first_longhand_property_id) + 1;
-
-struct LogicalAliasMappingContext {{
-    WritingMode writing_mode;
-    Direction direction;
-    // TODO: text-orientation
-}};
-WEB_API bool property_is_logical_alias(PropertyID);
-WEB_API PropertyID map_logical_alias_to_physical_property(PropertyID logical_property_id, LogicalAliasMappingContext const&);
 """)
 
     out.write("""
@@ -262,18 +231,12 @@ struct Formatter<Web::CSS::PropertyID> : Formatter<Utf16FlyString> {
 """)
 
 
-def write_implementation_file(out: TextIO, properties: dict, logical_property_groups: dict) -> None:
+def write_implementation_file(out: TextIO, properties: dict) -> None:
     out.write("""
 #include <AK/Assertions.h>
 #include <AK/CharacterTypes.h>
-#include <AK/NeverDestroyed.h>
-#include <LibWeb/CSS/Enums.h>
-#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PropertyName.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
-#include <LibWeb/ComputedValuesRustFFI.h>
-#include <LibWeb/StyleValueRustFFI.h>
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::CSS {
@@ -328,418 +291,6 @@ Utf16FlyString const& string_from_property_id(PropertyID property_id) {
     }
 }
 
-bool is_inherited_property(PropertyID property_id)
-{
-    if (property_id >= first_inherited_property_id && property_id <= last_inherited_property_id)
-        return true;
-    return false;
-}
-
-NonnullRefPtr<StyleValue const> property_initial_value(PropertyID property_id)
-{
-    static Array<Atomic<StyleValue const*>, to_underlying(last_property_id) + 1> initial_values;
-    auto& slot = initial_values[to_underlying(property_id)];
-    if (auto const* initial_value = slot.load(AK::MemoryOrder::memory_order_acquire))
-        return *initial_value;
-
-    // A longhand's initial value is the one style computation selects, which Rust parses.
-    if (property_id >= first_longhand_property_id && property_id <= last_longhand_property_id) {
-        auto const* data = static_cast<StyleValueFFI::StyleValueData const*>(ComputedValuesFFI::rust_style_metadata_initial_value(to_underlying(property_id)));
-        return StyleValue::intern(slot, StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(data)));
-    }
-
-    // Lazily parse shorthand initial values as needed.
-    Parser::ParsingParams parsing_params;
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        if "initial" not in value:
-            print(f"No initial value specified for property '{name}'", file=sys.stderr)
-            sys.exit(1)
-        if "longhands" not in value:
-            continue
-        initial_value_string = value["initial"]
-        title = title_casify(name)
-        out.write(f"""        case PropertyID::{title}:
-        {{
-            auto parsed_value = parse_css_value(parsing_params, "{initial_value_string}"sv, PropertyID::{title});
-            VERIFY(!parsed_value.is_null());
-            return StyleValue::intern(slot, parsed_value.release_nonnull());
-        }}
-""")
-
-    out.write("""        default: VERIFY_NOT_REACHED();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-NumericRangesByValueType property_accepted_ranges_by_value_type(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        valid_types = value.get("valid-types")
-        if not valid_types:
-            continue
-
-        ranges_parts = []
-        for type_entry in valid_types:
-            type_parts = type_entry.split(" ")
-            if len(type_parts) < 2:
-                continue
-            type_name = type_parts[0]
-            if type_name == "custom-ident":
-                continue
-            # Drop brackets: "[-∞,∞]" -> "-∞,∞"
-            type_range = type_parts[1][1:-1]
-            limits = type_range.split(",")
-            if len(limits) != 2:
-                raise ValueError(f"Bad range: {type_parts[1]}")
-            min_str, max_str = format_numeric_range(type_name, limits[0], limits[1])
-            ranges_parts.append(f"{{ ValueType::{title_casify(type_name)}, {{ {min_str}, {max_str} }} }}")
-
-        ranges = ", ".join(ranges_parts)
-        out.write(f"""
-    case PropertyID::{title_casify(name)}: {{
-        return {{ {ranges} }};
-    }}""")
-
-    out.write("""
-    default: {
-        return { };
-    }
-    }
-}
-""")
-
-    out.write("""
-bool property_is_shorthand(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        if "longhands" in value:
-            out.write(f"        case PropertyID::{title_casify(name)}:\n")
-
-    out.write("""
-            return true;
-        default:
-            return false;
-        }
-}
-""")
-
-    def get_longhands(property_id: str) -> list:
-        return list(properties[property_id]["longhands"])
-
-    out.write("""
-Vector<PropertyID> const& longhands_for_shorthand(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        if "longhands" in value:
-            longhands = ", ".join(f"PropertyID::{title_casify(lh)}" for lh in get_longhands(name))
-            out.write(f"""
-        case PropertyID::{title_casify(name)}: {{
-            static auto const& longhands = *new Vector<PropertyID> {{ {longhands} }};
-            return longhands;
-        }}""")
-
-    out.write("""
-        default:
-            static auto const& empty_longhands = *new Vector<PropertyID>;
-            return empty_longhands;
-        }
-}
-
-Vector<PropertyID> const& expanded_longhands_for_shorthand(PropertyID property_id)
-{
-    switch (property_id) {
-""")
-
-    def get_expanded_longhands(property_id: str) -> list:
-        expanded = []
-        for longhand_id in get_longhands(property_id):
-            prop = properties[longhand_id]
-            if "longhands" in prop:
-                expanded.extend(get_expanded_longhands(longhand_id))
-            else:
-                expanded.append(longhand_id)
-        return expanded
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        if "longhands" in value:
-            longhands = ", ".join(f"PropertyID::{title_casify(lh)}" for lh in get_expanded_longhands(name))
-            out.write(f"""
-    case PropertyID::{title_casify(name)}: {{
-        static auto const& longhands = *new Vector<PropertyID> {{ {longhands} }};
-        return longhands;
-    }}""")
-
-    out.write("""
-    default: {
-        static auto const& empty_longhands = *new Vector<PropertyID>;
-        return empty_longhands;
-    }
-    }
-}
-""")
-
-    out.write("""
-bool property_is_logical_alias(PropertyID property_id)
-{
-    switch(property_id) {
-""")
-
-    for name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        if "logical-alias-for" in value:
-            out.write(f"    case PropertyID::{title_casify(name)}:\n")
-
-    out.write("""
-        return true;
-    default:
-        return false;
-    }
-}
-
-PropertyID map_logical_alias_to_physical_property(PropertyID property_id, LogicalAliasMappingContext const& mapping_context)
-{
-    // https://drafts.csswg.org/css-writing-modes-4/#logical-to-physical
-    // FIXME: Note: The used direction depends on the computed writing-mode and text-orientation: in vertical writing
-    //              modes, a text-orientation value of upright forces the used direction to ltr.
-    auto used_direction = mapping_context.direction;
-    switch(property_id) {
-""")
-
-    for property_name, value in properties.items():
-        if is_legacy_alias(value):
-            continue
-        logical_alias_for = value.get("logical-alias-for")
-        if logical_alias_for is None:
-            continue
-        group_name = logical_alias_for.get("group")
-        mapping = logical_alias_for.get("mapping")
-        if group_name is None or mapping is None:
-            print(f"Logical alias '{property_name}' is missing either its group or its mapping!", file=sys.stderr)
-            sys.exit(1)
-        group = logical_property_groups.get(group_name)
-        if group is None:
-            print(f"Logical alias '{property_name}' has unrecognized group '{group_name}'", file=sys.stderr)
-            sys.exit(1)
-
-        def mapped_property(entry_name: str, group=group, group_name=group_name, property_name=property_name) -> str:
-            physical = group["physical"]
-            if entry_name not in physical:
-                print(
-                    f"Logical property group '{group_name}' is missing entry for '{entry_name}', "
-                    f"requested by property '{property_name}'.",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
-            return title_casify(physical[entry_name])
-
-        name_titlecase = title_casify(property_name)
-        out.write(f"    case PropertyID::{name_titlecase}:\n")
-
-        if mapping == "block-end":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb)
-            return PropertyID::{mapped_property("bottom")};
-        if (first_is_one_of(mapping_context.writing_mode, WritingMode::VerticalRl, WritingMode::SidewaysRl))
-            return PropertyID::{mapped_property("left")};
-        return PropertyID::{mapped_property("right")};
-""")
-        elif mapping == "block-size":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb)
-            return PropertyID::{mapped_property("height")};
-        return PropertyID::{mapped_property("width")};
-""")
-        elif mapping == "block-start":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb)
-            return PropertyID::{mapped_property("top")};
-        if (first_is_one_of(mapping_context.writing_mode, WritingMode::VerticalRl, WritingMode::SidewaysRl))
-            return PropertyID::{mapped_property("right")};
-        return PropertyID::{mapped_property("left")};
-""")
-        elif mapping == "end-end":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("bottom-right")};
-            return PropertyID::{mapped_property("bottom-left")};
-        }}
-
-        if (first_is_one_of(mapping_context.writing_mode, WritingMode::VerticalRl, WritingMode::SidewaysRl)) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("bottom-left")};
-            return PropertyID::{mapped_property("top-left")};
-        }}
-
-        if (mapping_context.writing_mode == WritingMode::VerticalLr) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("bottom-right")};
-            return PropertyID::{mapped_property("top-right")};
-        }}
-
-        if (used_direction == Direction::Ltr)
-            return PropertyID::{mapped_property("top-right")};
-        return PropertyID::{mapped_property("bottom-right")};
-""")
-        elif mapping == "end-start":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("bottom-left")};
-            return PropertyID::{mapped_property("bottom-right")};
-        }}
-
-        if (first_is_one_of(mapping_context.writing_mode, WritingMode::VerticalRl, WritingMode::SidewaysRl)) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("top-left")};
-            return PropertyID::{mapped_property("bottom-left")};
-        }}
-
-        if (mapping_context.writing_mode == WritingMode::VerticalLr) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("top-right")};
-            return PropertyID::{mapped_property("bottom-right")};
-        }}
-
-        if (used_direction == Direction::Ltr)
-            return PropertyID::{mapped_property("bottom-right")};
-        return PropertyID::{mapped_property("top-right")};
-""")
-        elif mapping == "inline-end":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("right")};
-            return PropertyID::{mapped_property("left")};
-        }}
-
-        if (first_is_one_of(mapping_context.writing_mode, WritingMode::VerticalRl, WritingMode::SidewaysRl, WritingMode::VerticalLr)) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("bottom")};
-            return PropertyID::{mapped_property("top")};
-        }}
-
-        if (used_direction == Direction::Ltr)
-            return PropertyID::{mapped_property("top")};
-        return PropertyID::{mapped_property("bottom")};
-""")
-        elif mapping == "inline-size":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb)
-            return PropertyID::{mapped_property("width")};
-        return PropertyID::{mapped_property("height")};
-""")
-        elif mapping == "inline-start":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("left")};
-            return PropertyID::{mapped_property("right")};
-        }}
-
-        if (first_is_one_of(mapping_context.writing_mode, WritingMode::VerticalRl, WritingMode::SidewaysRl, WritingMode::VerticalLr)) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("top")};
-            return PropertyID::{mapped_property("bottom")};
-        }}
-
-        if (used_direction == Direction::Ltr)
-            return PropertyID::{mapped_property("bottom")};
-        return PropertyID::{mapped_property("top")};
-""")
-        elif mapping == "start-end":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("top-right")};
-            return PropertyID::{mapped_property("top-left")};
-        }}
-
-        if (first_is_one_of(mapping_context.writing_mode, WritingMode::VerticalRl, WritingMode::SidewaysRl)) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("bottom-right")};
-            return PropertyID::{mapped_property("top-right")};
-        }}
-
-        if (mapping_context.writing_mode == WritingMode::VerticalLr) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("bottom-left")};
-            return PropertyID::{mapped_property("top-left")};
-        }}
-
-        if (used_direction == Direction::Ltr)
-            return PropertyID::{mapped_property("top-left")};
-        return PropertyID::{mapped_property("bottom-left")};
-""")
-        elif mapping == "start-start":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("top-left")};
-            return PropertyID::{mapped_property("top-right")};
-        }}
-
-        if (first_is_one_of(mapping_context.writing_mode, WritingMode::VerticalRl, WritingMode::SidewaysRl)) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("top-right")};
-            return PropertyID::{mapped_property("bottom-right")};
-        }}
-
-        if (mapping_context.writing_mode == WritingMode::VerticalLr) {{
-            if (used_direction == Direction::Ltr)
-                return PropertyID::{mapped_property("top-left")};
-            return PropertyID::{mapped_property("bottom-left")};
-        }}
-        if (used_direction == Direction::Ltr)
-            return PropertyID::{mapped_property("bottom-left")};
-        return PropertyID::{mapped_property("top-left")};
-""")
-        elif mapping == "block-xy":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb)
-            return PropertyID::{mapped_property("y")};
-        return PropertyID::{mapped_property("x")};
-""")
-        elif mapping == "inline-xy":
-            out.write(f"""
-        if (mapping_context.writing_mode == WritingMode::HorizontalTb)
-            return PropertyID::{mapped_property("x")};
-        return PropertyID::{mapped_property("y")};
-""")
-        else:
-            print(f"Logical alias '{property_name}' has unrecognized mapping '{mapping}'", file=sys.stderr)
-            sys.exit(1)
-
-    out.write("""
-    default:
-        VERIFY(!property_is_logical_alias(property_id));
-        return property_id;
-    }
-}
-
 } // namespace Web::CSS
 """)
 
@@ -786,7 +337,7 @@ def main():
         write_header_file(f, properties)
 
     with open(args.implementation, "w", encoding="utf-8") as f:
-        write_implementation_file(f, properties, logical_property_groups)
+        write_implementation_file(f, properties)
 
 
 if __name__ == "__main__":

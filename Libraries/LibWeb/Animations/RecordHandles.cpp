@@ -14,6 +14,7 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/Zoom.h>
+#include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -547,21 +548,20 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
         // 4. Let targeted properties be the set of physical longhand properties that are a target property for at
         //    least one animation effect associated with animation whose effect target is target.
         HashTable<CSS::PropertyNameAndID> targeted_properties;
-        auto add_longhand = [&](CSS::PropertyID property) {
-            auto physical_property = CSS::map_logical_alias_to_physical_property(property, { computed_style->writing_mode(), computed_style->direction() });
-            targeted_properties.set(CSS::PropertyNameAndID::from_id(physical_property));
+        auto add_longhand = [&](u16 property) {
+            auto physical_property = CSS::ComputedValuesFFI::rust_map_logical_alias_to_physical(property, to_underlying(computed_style->writing_mode()), to_underlying(computed_style->direction()));
+            targeted_properties.set(CSS::PropertyNameAndID::from_id(static_cast<CSS::PropertyID>(physical_property)));
         };
         RustFFI::FfiKeyframeSetFacts facts {};
         if (auto const* keyframe_set = effect->keyframe_set())
             facts = RustFFI::animations_keyframe_set_facts(keyframe_set);
-        for (auto raw_property : ReadonlySpan<u16> { facts.target_properties, facts.target_property_count }) {
-            auto property = static_cast<CSS::PropertyID>(raw_property);
-            if (CSS::property_is_shorthand(property)) {
-                for (auto longhand : CSS::expanded_longhands_for_shorthand(property))
-                    add_longhand(longhand);
-            } else {
+        for (auto property : ReadonlySpan<u16> { facts.target_properties, facts.target_property_count }) {
+            size_t longhand_count = 0;
+            auto const* longhands = CSS::ComputedValuesFFI::rust_expanded_longhands_for_shorthand(property, &longhand_count);
+            if (longhand_count == 0)
                 add_longhand(property);
-            }
+            for (auto longhand : ReadonlySpan<u16> { longhands, longhand_count })
+                add_longhand(longhand);
         }
         for (auto name : ReadonlySpan<FlatPtr> { reinterpret_cast<FlatPtr const*>(facts.target_custom_properties), facts.target_custom_property_count })
             targeted_properties.set(CSS::PropertyNameAndID::from_name(Utf16FlyString::from_raw(name)).release_value());

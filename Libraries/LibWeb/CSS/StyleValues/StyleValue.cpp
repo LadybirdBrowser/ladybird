@@ -231,16 +231,6 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::create_guaranteed_inva
     return instance;
 }
 
-NonnullRefPtr<StyleValue const> StyleValue::intern(Atomic<StyleValue const*>& slot, NonnullRefPtr<StyleValue const> value)
-{
-    // NB: Two threads can get here for the same slot. The one that loses has built a value that nothing will free.
-    auto const* candidate = make_immortal(value.ptr());
-    StyleValue const* winner = nullptr;
-    if (slot.compare_exchange_strong(winner, candidate, AK::MemoryOrder::memory_order_acq_rel))
-        return *candidate;
-    return *winner;
-}
-
 bool StyleValue::color_depends_on_context() const
 {
     return ComputedValuesFFI::rust_style_value_color_depends_on_context(m_value.operator->());

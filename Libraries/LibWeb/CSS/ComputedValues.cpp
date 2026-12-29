@@ -346,11 +346,10 @@ RefPtr<StyleValue const> ComputedValues::computed_style_value(PropertyID propert
     if (with_animations_applied == WithAnimationsApplied::No && has_animated_values())
         return base_values().computed_style_value(property_id);
 
-    if (property_is_logical_alias(property_id))
-        property_id = map_logical_alias_to_physical_property(property_id, LogicalAliasMappingContext { writing_mode(), direction() });
-
     if (property_id < first_longhand_property_id || property_id > last_longhand_property_id)
         return {};
+
+    property_id = static_cast<PropertyID>(ComputedValuesFFI::rust_map_logical_alias_to_physical(to_underlying(property_id), to_underlying(writing_mode()), to_underlying(direction())));
 
     if (auto inset = anchor_inset(property_id))
         return inset;

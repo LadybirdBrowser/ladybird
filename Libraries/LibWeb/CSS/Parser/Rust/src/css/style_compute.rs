@@ -973,12 +973,6 @@ pub fn longhand_index(property_id: u16) -> usize {
     usize::from(property_id - crate::css::property_metadata::FIRST_LONGHAND_PROPERTY_ID)
 }
 
-/// A longhand's initial value, which C++ property_initial_value() shares.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_metadata_initial_value(property_id: u16) -> *const c_void {
-    initial_value_data(property_id).cast()
-}
-
 /// Whether a keyword resolves as a color during computed-value processing.
 pub fn keyword_is_color(keyword: u16) -> bool {
     keyword == keyword::CURRENTCOLOR || crate::css::color_resolution::system_color_for_keyword(keyword, false).is_some()
@@ -1007,7 +1001,7 @@ pub fn map_logical_alias_to_physical(property_id: u16, writing_mode: u8, directi
     }
 }
 
-/// FFI accessor for the parity test on the C++ side.
+/// FFI accessor for map_logical_alias_to_physical().
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_map_logical_alias_to_physical(property_id: u16, writing_mode: u8, direction: u8) -> u16 {
     map_logical_alias_to_physical(property_id, writing_mode, direction)

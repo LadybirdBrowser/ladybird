@@ -143,10 +143,6 @@ public:
         return RefCounted::unref();
     }
 
-    // Puts value into slot, unless another value got there first, and returns the one that is there. This is how a table
-    // of values that fills on demand can be shared between threads.
-    static NonnullRefPtr<StyleValue const> intern(Atomic<StyleValue const*>& slot, NonnullRefPtr<StyleValue const> value);
-
     enum class Type {
 #define __ENUMERATE_CSS_STYLE_VALUE_TYPE(title_case, snake_case, style_value_class_name) title_case,
         ENUMERATE_CSS_STYLE_VALUE_TYPES

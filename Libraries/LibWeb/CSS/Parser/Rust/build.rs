@@ -755,8 +755,8 @@ pub fn generate_selector_pseudo_types(manifest_dir: &Path, out_dir: &Path) -> Re
 // Generates the property metadata tables for the Rust style computation core from
 // Properties.json, replicating the C++ generator's identifier assignment exactly:
 // Custom is 0, then shorthands, inherited longhands and non-inherited longhands in
-// JSON order, skipping legacy aliases. A C++ unit test compares the tables against
-// the C++-generated equivalents so the two generators cannot drift.
+// JSON order, skipping legacy aliases. C++ passes these identifiers, so both
+// generators have to assign the same ones.
 fn generate_property_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let properties_path = manifest_dir.join("../../Properties.json");
     println!("cargo:rerun-if-changed={}", properties_path.display());
@@ -1182,6 +1182,9 @@ fn generate_property_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(),
         let physical = groups[group_name]["physical"].as_object().unwrap();
         for writing_mode in 0..WRITING_MODE_COUNT {
             for direction in 0..DIRECTION_COUNT {
+                // https://drafts.csswg.org/css-writing-modes-4/#logical-to-physical
+                // FIXME: Note: The used direction depends on the computed writing-mode and text-orientation: in vertical
+                //              writing modes, a text-orientation value of upright forces the used direction to ltr.
                 let ltr = direction == 0;
                 let physical_name = match mapping {
                     "block-end" => match writing_mode {
@@ -1709,7 +1712,7 @@ fn generate_property_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(),
                     _ => format!("{bound}.0"),
                 };
                 ranges.push(format!(
-                    "FfiPropertyNumericRange {{ value_type: {value_type}, min: {}, max: {} }}",
+                    "PropertyNumericRange {{ value_type: {value_type}, min: {}, max: {} }}",
                     format_bound(min),
                     format_bound(max)
                 ));
@@ -1942,7 +1945,7 @@ fn generate_property_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(),
         initial_values
     ));
     output.push_str(&format!(
-        "pub static PROPERTY_NUMERIC_RANGES: [&[FfiPropertyNumericRange]; {}] = [\n{}\n];\n",
+        "pub static PROPERTY_NUMERIC_RANGES: [&[PropertyNumericRange]; {}] = [\n{}\n];\n",
         numeric_range_rows.len(),
         numeric_range_rows
             .iter()

@@ -25,7 +25,6 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Testing.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -900,7 +899,6 @@ TEST_CASE(interned_style_values_are_shared_between_threads)
     run_on_agent_threads(8, [](size_t) {
         for (size_t i = 0; i < 200'000; ++i) {
             auto keyword = Web::CSS::KeywordStyleValue::create(Web::CSS::Keyword::Auto);
-            auto initial_value = Web::CSS::property_initial_value(Web::CSS::PropertyID::FontWeight);
             EXPECT(keyword->is_keyword());
         }
     });
