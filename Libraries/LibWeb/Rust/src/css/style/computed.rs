@@ -242,7 +242,7 @@ impl<'a> ViewLonghands<'a> {
         overlay?
             .get(property)
             .filter(|entry| crate::css::animated_overlay::overlay_wins(entry, self.is_important(property)))
-            .map(crate::css::animated_overlay::FfiAnimatedOverlayEntry::value_handle)
+            .map(|entry| &entry.value)
     }
 
     /// The packed values a group build reads, with the winning entries of the overlay applied.
@@ -261,7 +261,7 @@ impl<'a> ViewLonghands<'a> {
                 if let Some(field) = StyleBitField::of(entry.property)
                     && crate::css::animated_overlay::overlay_wins(entry, self.is_important(entry.property))
                 {
-                    let value = entry.value_handle();
+                    let value = &entry.value;
                     bits = match value.optional_data() {
                         Some(_) => bits.with_value(field, value),
                         None => bits.with(field, StyleBits::INITIAL.get(field)),
@@ -408,7 +408,7 @@ impl<'a> ViewLonghands<'a> {
                 crate::css::property_metadata::property_is_inherited(entry.property)
                     && crate::css::animated_overlay::overlay_wins(entry, self.is_important(entry.property))
             })
-            .map(|entry| (entry.property, entry.clone_value()))
+            .map(|entry| (entry.property, entry.value.clone()))
     }
 
     /// The groups the base style resolved against the element's color, excluding values

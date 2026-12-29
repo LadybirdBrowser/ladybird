@@ -436,9 +436,9 @@ fn prepare_transition_values(
             _ => None,
         })
     {
-        property.before_change_value = entry.value_pointer();
-        property.after_change_value = entry.value_pointer();
-        let originates_from_current_color = value_is_current_color(entry.value_pointer());
+        property.before_change_value = entry.value.pointer();
+        property.after_change_value = entry.value.pointer();
+        let originates_from_current_color = value_is_current_color(entry.value.pointer());
         if property.has_running_transition {
             property.current_value = computed_value(after_longhands, after_overlay, property.property_id);
         }

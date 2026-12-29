@@ -927,7 +927,7 @@ fn effective_value<'a>(
     if let Some(entry) = view.animated_overlay.and_then(|overlay| overlay.get(property))
         && overlay_wins(entry, longhands.is_important(property))
     {
-        return Some(entry.value());
+        return Some(entry.value.data());
     }
     longhands.value(property)
 }
