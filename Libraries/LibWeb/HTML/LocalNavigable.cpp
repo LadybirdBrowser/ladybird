@@ -2836,7 +2836,7 @@ static bool lists_a_dark_scheme(ReadonlySpan<Utf16FlyString> schemes)
 static bool visible_page_background_is_dark(DOM::Document const& document, Layout::BegunRead const& read)
 {
     auto is_dark = [](Color color) {
-        return Compositing::RustFFI::ladybird_web_force_dark_canvas_is_already_dark(color.red(), color.green(), color.blue());
+        return Compositing::RustFFI::ladybird_web_force_dark_canvas_is_already_dark(color.value());
     };
     auto canvas = document.canvas_background_color(read);
     auto const* viewport = document.layout_node(read);
