@@ -446,36 +446,4 @@ impl PannerNode {
         AudioParam::set_value(&self.orientation_z, cx, z)?;
         Ok(())
     }
-
-    // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcount
-    pub(crate) fn set_channel_count_override(
-        &self,
-        _: &BrandedCallContext<'_>,
-        channel_count: u32,
-    ) -> WebIdlResult<()> {
-        if channel_count > 2 {
-            return Err(Exception::dom(
-                "NotSupportedError",
-                "PannerNode does not support channel count greater than 2",
-            ));
-        }
-
-        self.node.set_channel_count_impl(channel_count)
-    }
-
-    // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcountmode
-    pub(crate) fn set_channel_count_mode_override(
-        &self,
-        _: &BrandedCallContext<'_>,
-        mode: ChannelCountMode,
-    ) -> WebIdlResult<()> {
-        if mode == ChannelCountMode::Max {
-            return Err(Exception::dom(
-                "NotSupportedError",
-                "PannerNode does not support 'max' as channelCountMode.",
-            ));
-        }
-
-        self.node.set_channel_count_mode_impl(mode)
-    }
 }

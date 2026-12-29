@@ -16,10 +16,10 @@ use super::audio_node::{
 };
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
+use crate::bindings::WebIdlResult;
 use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#DynamicsCompressorNode
 #[derive(Trace)]
@@ -191,39 +191,5 @@ impl DynamicsCompressorNode {
 
     pub(crate) fn reduction(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
         Ok(self.reduction)
-    }
-
-    // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcount
-    pub(crate) fn set_channel_count_override(
-        &self,
-        _: &BrandedCallContext<'_>,
-        channel_count: u32,
-    ) -> WebIdlResult<()> {
-        if channel_count > 2 {
-            return Err(Exception::dom(
-                "NotSupportedError",
-                "DynamicsCompressorNode does not support channel count greater than 2",
-            ));
-        }
-
-        self.node.set_channel_count_impl(channel_count)
-    }
-
-    // https://webaudio.github.io/web-audio-api/#dom-audionode-channelcountmode
-    pub(crate) fn set_channel_count_mode_override(
-        &self,
-        _: &BrandedCallContext<'_>,
-        mode: ChannelCountMode,
-    ) -> WebIdlResult<()> {
-        if mode == ChannelCountMode::Max {
-            // Return a NotSupportedError if 'max' is used
-            return Err(Exception::dom(
-                "NotSupportedError",
-                "DynamicsCompressorNode does not support 'max' as channelCountMode.",
-            ));
-        }
-
-        // If the mode is valid, call the base class implementation
-        self.node.set_channel_count_mode_impl(mode)
     }
 }
