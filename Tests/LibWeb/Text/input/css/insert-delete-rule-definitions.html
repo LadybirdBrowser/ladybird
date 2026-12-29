@@ -1,0 +1,73 @@
+<!doctype html>
+<style>
+    #box {
+        position: relative;
+        width: 400px;
+        height: 400px;
+    }
+    #target {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        left: 999999px;
+        position-try-fallbacks: --move;
+        animation: fade 1s paused;
+    }
+</style>
+<div id="box"><div id="target"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const definitions = [
+            n => "@property --number { syntax: '<integer>'; inherits: false; initial-value: " + n + " }",
+            n => "@position-try --move { left: " + n + "px }",
+            n => "@keyframes fade { from, to { opacity: " + n / 100 + " } }",
+            n => "@font-face { font-family: EditFace; src: local(missing); font-weight: " + n * 10 + " }",
+        ];
+        function sample() {
+            const style = getComputedStyle(target);
+            const fonts = Array.from(document.fonts)
+                .filter(face => face.family === "EditFace")
+                .map(face => face.weight);
+            return [style.getPropertyValue("--number"), target.offsetLeft, style.opacity, fonts.join(",")].join("/");
+        }
+        for (const define of definitions) {
+            const style = document.createElement("style");
+            document.head.append(style);
+            const rules = [];
+            const actual = [];
+            const expected = [];
+            const edits = [];
+            for (let n = 10; n <= 30; n++) {
+                const position = [0, rules.length, rules.length >> 1][n % 3];
+                style.sheet.insertRule(define(n), position);
+                rules.splice(position, 0, define(n));
+                actual.push(sample());
+                edits.push(rules.join("\n"));
+            }
+            while (rules.length) {
+                const position = [rules.length - 1, 0, rules.length >> 1][rules.length % 3];
+                style.sheet.deleteRule(position);
+                rules.splice(position, 1);
+                actual.push(sample());
+                edits.push(rules.join("\n"));
+            }
+            style.remove();
+            for (const text of edits) {
+                const reference = document.createElement("style");
+                reference.textContent = text;
+                document.head.append(reference);
+                expected.push(sample());
+                reference.remove();
+            }
+            const mismatch = actual.findIndex((value, i) => value !== expected[i]);
+            if (mismatch !== -1)
+                throw Error(
+                    define(10) + " edit " + mismatch + " expected " + expected[mismatch] + ", got " + actual[mismatch]
+                );
+            if (new Set(expected).size < 2) throw Error("No effect from " + define(10));
+            println(define(10).split(" ")[0]);
+        }
+    });
+</script>

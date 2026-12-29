@@ -465,7 +465,8 @@ pub(crate) fn stage_element_declaration_delta(host: &DocumentHost, delta: &FfiEl
     unpublished.declarations.push(*delta);
 }
 
-/// Whether the host has arrivals, changes to placeholder visibility, unpublished writes or deferred validity states.
+/// Whether the host has arrivals, changes to placeholder visibility, unpublished writes, deferred validity states or
+/// changes to style sheets.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_has_recorded_input(host: &DocumentHost) -> bool {
     let memo = host.engine_memo();
@@ -473,6 +474,14 @@ pub extern "C" fn style_engine_has_recorded_input(host: &DocumentHost) -> bool {
         || memo.has_unpublished_element_writes()
         || memo.initial_features.pending_placeholder_styles.get()
         || !memo.nodes_with_deferred_validity_states.borrow().is_empty()
+        || memo.has_sheet_input.get()
+}
+
+/// Publishes the rule caches of the document's style scopes that changed since they were last published.
+pub(super) fn publish_stale_rule_caches(document: NodeRef) {
+    if host_of(document).engine_memo().has_sheet_input.get() {
+        super::scope_sheets::publish_rule_caches_of_document(document);
+    }
 }
 
 pub(super) fn record_deferred_validity_states(main_thread: &mut MainThread<'_>, document: NodeRef) {
@@ -661,6 +670,9 @@ pub(crate) struct EngineMemo {
     /// The nodes that wait to arrive in the document's style engine.
     pub(crate) arrivals: super::arrivals::Arrivals,
     pub(crate) initial_features: super::arrival_walk::InitialFeatures,
+    /// Whether a style sheet of the document changed. Layout and animations read what style scopes publish of their
+    /// rules, so this is recorded input, even if no element's style depends on what changed.
+    pub(super) has_sheet_input: std::cell::Cell<bool>,
     /// The host's writer of the projection rows of its document's elements, which nothing else writes.
     pub(in crate::css::style) projection: std::cell::RefCell<super::pipeline::projection::ProjectionWriter>,
     /// What the host wrote beside the rows since its last barrier.
@@ -704,6 +716,16 @@ pub(crate) struct EngineMemo {
 }
 
 impl EngineMemo {
+    /// Has the next style update or geometry read of `document` take in a change of its style sheets.
+    pub(super) fn note_sheet_input(&self, document: NodeRef) {
+        if self.has_sheet_input.get() {
+            return;
+        }
+        // SAFETY: The document is live.
+        unsafe { super::arrivals::web_css_request_frame_for_first_recorded_input(document.cell(), false) };
+        self.has_sheet_input.set(true);
+    }
+
     pub(super) fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
         self.style_nodes.trace(visitor);
         self.scratch_trim_timer.trace(visitor);
@@ -831,6 +853,7 @@ impl Default for EngineMemo {
             style_nodes: Default::default(),
             arrivals: Default::default(),
             initial_features: Default::default(),
+            has_sheet_input: Default::default(),
             projection: Default::default(),
             unpublished: Default::default(),
             style_self_check: super::pipeline::SelfCheckSettings::from_environment(),

@@ -1,0 +1,11 @@
+at first: false
+rule inserted: true
+declaration changed: false
+group inserted: true
+rule in a group deleted: false
+rule in a group inserted: true
+media changed: false
+rule of an adopted sheet inserted: true
+rule of an adopted sheet deleted: false
+@position-try rule inserted: true
+@position-try rule deleted: false

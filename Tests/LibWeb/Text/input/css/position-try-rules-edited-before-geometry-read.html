@@ -1,0 +1,79 @@
+<!doctype html>
+<style>
+    #box {
+        position: relative;
+        width: 400px;
+        height: 400px;
+    }
+    #target {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        left: 999999px;
+        position-try-fallbacks: --move;
+    }
+</style>
+<div id="box"><div id="target"></div></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const rule = left => `@position-try --move { left: ${left}px }`;
+        function check(name, ...edits) {
+            const style = document.createElement("style");
+            document.head.append(style);
+            const offsets = [target.offsetLeft];
+            for (const edit of edits) {
+                edit(style.sheet, style);
+                offsets.push(target.offsetLeft);
+            }
+            style.remove();
+            offsets.push(target.offsetLeft);
+            println(`${name}: ${offsets.join(" ")}`);
+        }
+
+        check(
+            "in the sheet",
+            sheet => sheet.insertRule(rule(10), 0),
+            sheet => sheet.insertRule(rule(20), 1),
+            sheet => sheet.deleteRule(1),
+            sheet => sheet.deleteRule(0)
+        );
+        check(
+            "in a group",
+            sheet => sheet.insertRule("@media all {}", 0),
+            sheet => sheet.cssRules[0].insertRule(rule(10), 0),
+            sheet => sheet.cssRules[0].insertRule(rule(20), 1),
+            sheet => sheet.cssRules[0].deleteRule(1),
+            sheet => sheet.deleteRule(0)
+        );
+        check(
+            "with its group",
+            sheet => sheet.insertRule(rule(10), 0),
+            sheet => sheet.insertRule(`@media all { ${rule(20)} }`, 1),
+            sheet => sheet.deleteRule(1)
+        );
+        check(
+            "media of its group",
+            sheet => sheet.insertRule(`@media all { ${rule(10)} }`, 0),
+            sheet => (sheet.cssRules[0].media.mediaText = "not all"),
+            sheet => (sheet.cssRules[0].media.mediaText = "all")
+        );
+        check(
+            "new text",
+            (_, style) => (style.textContent = rule(10)),
+            (_, style) => (style.textContent = rule(20)),
+            (_, style) => (style.disabled = true),
+            (_, style) => (style.disabled = false)
+        );
+        const constructed = new CSSStyleSheet();
+        document.adoptedStyleSheets = [constructed];
+        check(
+            "constructed sheet",
+            () => constructed.replaceSync(rule(10)),
+            () => constructed.replaceSync(rule(20)),
+            () => constructed.insertRule(rule(30), 1),
+            () => constructed.replaceSync("")
+        );
+    });
+</script>

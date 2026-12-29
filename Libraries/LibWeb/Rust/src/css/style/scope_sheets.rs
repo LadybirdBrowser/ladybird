@@ -1281,7 +1281,7 @@ fn publish_position_try_rules(scope: NodeRef, data: &StyleScopeData) {
     }
 }
 
-pub(super) fn build_rule_cache_if_needed(scope: NodeRef) {
+fn build_rule_cache_if_needed(scope: NodeRef) {
     // NB: Only build_rule_cache() sets this, and whatever makes what it built stale clears it.
     if !has_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_RULE_CACHE) {
         build_rule_cache(scope);
@@ -1304,6 +1304,10 @@ pub(super) fn invalidate_style_cache(scope: NodeRef) {
         drop(data.rule_cache.take());
     }
     set_flag(scope, STYLE_SCOPE_HAS_PUBLISHED_RULE_CACHE, false);
+    // The first style update of a document publishes the rule caches of all of its scopes.
+    if let Some(host) = document.document_core().style_engine_host() {
+        host.engine_memo().note_sheet_input(document);
+    }
     // The registered custom properties cache is built from the document's active stylesheets, so it only needs a
     // rebuild when the document scope's rule set changes.
     if scope.is_document() {
@@ -1698,10 +1702,11 @@ pub(crate) fn shadow_root_left_document(document: NodeRef, shadow_root: NodeRef)
 }
 
 /// Brings what the style engine holds of the rule caches of the scopes of `document` up to date, for a style update to
-/// look up `@keyframes` in. Gives up what the shadow roots that left published, and builds the rule cache of every
-/// scope.
+/// look up `@keyframes` in, and for layout to look up `@position-try` in. Gives up what the shadow roots that left
+/// published, and builds the rule cache of every scope.
 pub(super) fn publish_rule_caches_of_document(document: NodeRef) {
     let data = data_of(document);
+    sheet_input::host_of(document).engine_memo().has_sheet_input.set(false);
     // OPTIMIZATION: Only a change of the style sheet set invalidates a rule cache, and a shadow root that leaves changes
     //               it too.
     // NB: The generation is read before the walk, so that a change the walk itself makes walks again next time.

@@ -485,6 +485,16 @@ pub(super) fn flush_deferred_style_change_events_for_sheet(sheet: &NativeStyleSh
     for_each_document_with_engine_copy(sheet, flush_deferred_style_change_event);
 }
 
+/// Has the next style update of each document that uses `sheet` take in an edit of its rules.
+fn note_rule_edit(sheet: &NativeStyleSheet) {
+    if sheet.constructed() && sheet.engine.owners.is_empty() {
+        return;
+    }
+    for_each_document_with_engine_copy(sheet, |document| {
+        host_of(document).engine_memo().note_sheet_input(document);
+    });
+}
+
 fn sheet_can_share_compiled_style_sheet(sheet: &NativeStyleSheet) -> bool {
     if sheet.constructed() || sheet.engine.flag(SHEET_ENGINE_COMPILED_STYLE_SHEET_IS_UNSHAREABLE) {
         return false;
@@ -597,6 +607,7 @@ fn stop_sharing_compiled_style_sheet(main_thread: &mut crate::stage::MainThread<
 /// Stops `sheet` sharing a program, which compiles it anew, or else calls `change` with the host of each document whose
 /// engine holds a copy of it and its sheet number there, once the document flushed what it defers.
 fn for_each_engine_copy(sheet: &NativeStyleSheet, mut change: impl FnMut(&DocumentHost, NodeRef, u32)) {
+    note_rule_edit(sheet);
     // SAFETY: Sheets are recorded on the main thread.
     if stop_sharing_compiled_style_sheet(&mut unsafe { main_thread() }, sheet) {
         return;
@@ -1018,6 +1029,7 @@ fn record_rule_removed(
     let compiled_sheet = sheet_it_left.compiled_sheet();
     // SAFETY: Sheets are recorded on the main thread.
     let mut main_thread = unsafe { main_thread() };
+    note_rule_edit(sheet_it_left);
     if stop_sharing_compiled_style_sheet(&mut main_thread, sheet_it_left) {
         return;
     }
@@ -1086,6 +1098,7 @@ fn record_rule_declarations_changed(sheet: &NativeStyleSheet, rule: &NativeRule)
         return;
     };
     let sheet = &*sheet;
+    note_rule_edit(sheet);
     if stop_sharing_compiled_style_sheet(&mut main_thread, sheet) {
         return;
     }
@@ -1136,15 +1149,6 @@ pub fn rule_declarations_changed(_: impl OnMainThread, sheet: &NativeStyleSheet,
     invalidate_owners(sheet);
     if rule_type == NativeRuleType::FontFace {
         sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
-    }
-    // NB: The position options of boxes are made from the @position-try rules a scope publishes as it builds its rule
-    //     cache, and a change to a rule's declarations leaves no other style work that would build it.
-    if rule_type == NativeRuleType::PositionTry {
-        let mut index = 0;
-        while index < sheet.engine.owners.len() {
-            super::scope_sheets::build_rule_cache_if_needed(sheet.engine.owners.get(index));
-            index += 1;
-        }
     }
 }
 
