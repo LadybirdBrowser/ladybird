@@ -24,6 +24,7 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::sweep::Sweep;
 use crate::gc::visitor::{EdgeStores, Visitor};
 use crate::interpreter::vm::Vm;
+use crate::jit::dependencies::{CellId, Dependency};
 use crate::layout::cell::{CellHeaderTail, Gc};
 use crate::layout::environment::Environment;
 use crate::layout::execution_context::{ScriptOrModule, ScriptOrModuleSlot};
@@ -766,8 +767,9 @@ impl SharedFunctionInstanceData {
         }
     }
 
-    /// Counts a new closure of the function.
-    pub fn note_closure_created(&self) {
+    /// Counts a new closure of the function, which invalidates JIT code that depends on there being only one.
+    pub fn note_closure_created(&self, vm: &Vm) {
+        let had_one_closure = self.closure_count() == ClosureCount::One;
         let count = match self.closure_count() {
             ClosureCount::None => ClosureCount::One,
             ClosureCount::One | ClosureCount::Many => ClosureCount::Many,
@@ -776,6 +778,12 @@ impl SharedFunctionInstanceData {
             & !(asm_call_metadata::CLOSURE_COUNT_MASK << asm_call_metadata::CLOSURE_COUNT_SHIFT);
         self.asm_call_metadata
             .set(metadata | (count as u64) << asm_call_metadata::CLOSURE_COUNT_SHIFT);
+        if had_one_closure {
+            crate::jit::dependencies::invalidate_dependents(
+                vm,
+                Dependency::OnlyClosure(CellId::from_address(core::ptr::from_ref(self) as u64)),
+            );
+        }
     }
 
     /// The reserve of the last construct_reserve(), without asking for it.

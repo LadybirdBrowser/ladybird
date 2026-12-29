@@ -16,6 +16,7 @@ use super::GraphBuilder;
 use crate::CompileFailure;
 use crate::bytecode::EnvironmentCoordinate;
 use crate::bytecode::Operand;
+use crate::code::Dependency;
 use crate::code::Repr;
 use crate::ir::BranchCondition;
 use crate::ir::FrameField;
@@ -125,6 +126,22 @@ impl GraphBuilder<'_, '_> {
         coordinate: EnvironmentCoordinate,
         read: BindingRead,
     ) -> Result<Flow, CompileFailure> {
+        let final_binding = self.snapshot[self.function.executable.final_bindings]
+            .iter()
+            .find(|binding| binding.coordinate == coordinate)
+            .copied();
+        if let Some(binding) = final_binding {
+            if !binding.is_immutable {
+                self.graph.depend_on(Dependency::CapturedBindingUnassigned {
+                    environment: binding.environment,
+                    index: coordinate.index,
+                });
+            }
+            self.assume(Dependency::OnlyClosure(binding.shared_data));
+            let value = self.global_constant(binding.value);
+            self.write(dst, value)?;
+            return Ok(Flow::Continue);
+        }
         let environment = self.coordinate_environment(coordinate)?;
         let index = coordinate.index;
         let load = match read {

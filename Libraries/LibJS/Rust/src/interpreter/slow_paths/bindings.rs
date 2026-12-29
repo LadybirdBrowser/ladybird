@@ -321,6 +321,7 @@ fn initialize_or_set_dynamic_binding(
         let index = cache.get().get().index as usize;
         match initialization_mode {
             BindingInitializationMode::Initialize => {
+                cached_environment.note_layout_binding_assignment(vm, index);
                 cached_environment.initialize_binding_direct(vm, index, value, InitializeBindingHint::Normal)?;
             }
             BindingInitializationMode::Set => {

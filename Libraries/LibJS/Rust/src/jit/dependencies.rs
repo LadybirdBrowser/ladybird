@@ -21,6 +21,7 @@ pub use libjs_jit::snapshot::CellId;
 
 use super::code::CompileState;
 use crate::bytecode::executable::Executable;
+use crate::bytecode::executable_data::{EnvironmentLayout, OuterBindingStore};
 use crate::fast_hash::HashMap;
 use crate::gc::sweep::Sweep;
 use crate::gc::weak::{GcWeak, SweptAfterCollection};
@@ -30,6 +31,7 @@ use crate::layout::environment::DeclarativeEnvironment;
 use crate::layout::object::Object;
 use crate::layout::shape::WatchpointSet;
 use crate::runtime::shape::Shape;
+use crate::runtime::shared_function_instance_data::{ClosureCount, SharedFunctionInstanceData};
 use crate::runtime::typed_array::typed_array_of_object;
 
 /// Installed code that depends on something, as its executable and its id. Once the executable died or has other
@@ -68,6 +70,29 @@ pub struct Dependents {
     /// object once it has a dictionary shape, which belongs to it alone, as do the shapes it gets from that one, so
     /// that writes the caches made for other objects never apply to it.
     assigned_global_object_slots: RefCell<HashMap<Gc<Object>, Vec<u64>>>,
+    captured_bindings: RefCell<CapturedBindings>,
+}
+
+/// The environments that code depends on some binding of staying unassigned, by the address of their layout and the
+/// index of the binding. Programs assign the variables around their functions one after the other, and many functions
+/// may depend on such variables, so finding them must not take looking at all dependencies.
+#[derive(Default)]
+struct CapturedBindings {
+    environments: HashMap<(usize, u32), Vec<CellId>>,
+    /// Whether environments may have died or moved since, so that this has to be made again from the dependencies.
+    is_stale: bool,
+}
+
+impl CapturedBindings {
+    fn add(&mut self, dependency: &Dependency) {
+        if let Dependency::CapturedBindingUnassigned { environment, index } = dependency {
+            let layout = layout_of(declarative_environment(*environment));
+            self.environments
+                .entry((core::ptr::from_ref(layout).addr(), *index))
+                .or_default()
+                .push(*environment);
+        }
+    }
 }
 
 // SAFETY: The VM's sweep callback calls remove_dead_entries() after each collection, which forgets the global objects
@@ -89,17 +114,24 @@ impl Dependents {
                     declarative_environment(*environment).set_has_dependent_code();
                 }
                 Dependency::StableShape(shape) => shape_of(*shape).set_has_dependent_code(),
+                Dependency::CapturedBindingUnassigned { environment, .. } => {
+                    layout_of(declarative_environment(*environment)).set_has_dependent_code();
+                }
                 Dependency::WatchpointSetValid(_)
                 | Dependency::GlobalPropertyUnassigned { .. }
                 | Dependency::TypedArrayStorage { .. }
+                | Dependency::OnlyClosure(_)
                 | Dependency::NoHtmlDdaObjects => {}
             }
             code.entry(*dependency)
-                .or_insert_with(|| DependentEntry {
-                    // SAFETY: Code that is being installed depends only on live cells, which its compile job keeps
-                    //         alive.
-                    cell: cell_of(dependency).map(|cell| unsafe { gc_of(cell) }),
-                    code: Vec::new(),
+                .or_insert_with(|| {
+                    self.captured_bindings.borrow_mut().add(dependency);
+                    DependentEntry {
+                        // SAFETY: Code that is being installed depends only on live cells, which its compile job keeps
+                        //         alive.
+                        cell: cell_of(dependency).map(|cell| unsafe { gc_of(cell) }),
+                        code: Vec::new(),
+                    }
                 })
                 .code
                 .push(DependentCode {
@@ -109,6 +141,22 @@ impl Dependents {
         }
     }
 
+    /// Forgets and returns the environments with `layout` that code depends on binding `index` of staying unassigned.
+    fn take_environments(&self, layout: &EnvironmentLayout, index: usize) -> Vec<CellId> {
+        let mut bindings = self.captured_bindings.borrow_mut();
+        if bindings.is_stale {
+            *bindings = CapturedBindings::default();
+            for dependency in self.code.borrow().keys() {
+                bindings.add(dependency);
+            }
+        }
+        let index = u32::try_from(index).expect("binding indices fit in 32 bits");
+        bindings
+            .environments
+            .remove(&(core::ptr::from_ref(layout).addr(), index))
+            .unwrap_or_default()
+    }
+
     /// Forgets the entries of code that is gone, the dependencies on cells that died, and the slots of global objects
     /// that died.
     ///
@@ -116,6 +164,7 @@ impl Dependents {
     ///     their realms are alive (see `JitCode::embedded_cells`). Such code is dropped earlier in this callback, so
     ///     its entries go with it, before another cell can take the cell's address.
     pub fn remove_dead_entries(&self, vm: &Vm, sweep: &Sweep<'_>) {
+        self.captured_bindings.borrow_mut().is_stale = true;
         let mut code = self.code.borrow_mut();
         code.retain(|_, entry| {
             entry.code.retain(|dependent| {
@@ -178,6 +227,11 @@ fn with_cell(dependency: Dependency, cell: CellId) -> Dependency {
     match dependency {
         Dependency::WatchpointSetValid(_) => Dependency::WatchpointSetValid(cell),
         Dependency::StableShape(_) => Dependency::StableShape(cell),
+        Dependency::OnlyClosure(_) => Dependency::OnlyClosure(cell),
+        Dependency::CapturedBindingUnassigned { index, .. } => Dependency::CapturedBindingUnassigned {
+            environment: cell,
+            index,
+        },
         Dependency::GlobalDeclarations { serial, .. } => Dependency::GlobalDeclarations {
             environment: cell,
             serial,
@@ -249,16 +303,19 @@ pub fn note_global_object_slot_assignments(vm: &Vm, object: &Object, offsets: Ra
 /// The cell a dependency names, if it names one.
 fn cell_of(dependency: &Dependency) -> Option<CellId> {
     match *dependency {
-        Dependency::WatchpointSetValid(cell) | Dependency::StableShape(cell) => Some(cell),
+        Dependency::WatchpointSetValid(cell) | Dependency::StableShape(cell) | Dependency::OnlyClosure(cell) => {
+            Some(cell)
+        }
         Dependency::GlobalDeclarations { environment, .. }
-        | Dependency::GlobalBindingUnassigned { environment, .. } => Some(environment),
+        | Dependency::GlobalBindingUnassigned { environment, .. }
+        | Dependency::CapturedBindingUnassigned { environment, .. } => Some(environment),
         Dependency::GlobalPropertyUnassigned { object, .. } => Some(object),
         Dependency::TypedArrayStorage { array, .. } => Some(array),
         Dependency::NoHtmlDdaObjects => None,
     }
 }
 
-/// The global declarative environment a dependency names.
+/// The declarative environment a dependency names.
 fn declarative_environment(environment: CellId) -> &'static DeclarativeEnvironment {
     // SAFETY: Only code that is being installed asks, and its compile job keeps the cells it depends on alive.
     unsafe { &*(environment.address() as *const DeclarativeEnvironment) }
@@ -288,6 +345,14 @@ pub fn holds(vm: &Vm, dependency: &Dependency) -> bool {
         }
         Dependency::NoHtmlDdaObjects => !vm.jit.htmldda_objects_exist(),
         Dependency::StableShape(shape) => shape_of(*shape).is_stable(),
+        Dependency::OnlyClosure(shared_data) => {
+            // SAFETY: As in declarative_environment().
+            let shared_data = unsafe { &*(shared_data.address() as *const SharedFunctionInstanceData) };
+            shared_data.closure_count() == ClosureCount::One
+        }
+        Dependency::CapturedBindingUnassigned { environment, index } => {
+            !layout_of(declarative_environment(*environment)).binding_may_be_assigned(vm, *index as usize)
+        }
     }
 }
 
@@ -295,6 +360,55 @@ pub fn holds(vm: &Vm, dependency: &Dependency) -> bool {
 fn shape_of(shape: CellId) -> &'static Shape {
     // SAFETY: As in declarative_environment().
     unsafe { &*(shape.address() as *const Shape) }
+}
+
+/// The layout of an environment whose bindings code depends on.
+fn layout_of(environment: &DeclarativeEnvironment) -> &EnvironmentLayout {
+    let shape = environment
+        .shape
+        .get()
+        .expect("only bindings that a shape has are known to stay unassigned");
+    // SAFETY: The environment keeps its shape alive.
+    unsafe { &(*shape.as_ptr()).storage }
+}
+
+/// Notes that binding `index` of the environments with `layout` may be assigned from now on, which invalidates the code
+/// that depends on it staying unassigned in one of them.
+pub fn note_layout_binding_assignment(vm: &Vm, layout: &EnvironmentLayout, index: usize) {
+    if layout.note_binding_assignment(vm, index) {
+        invalidate_dependents_on_binding(vm, layout, index);
+    }
+}
+
+/// Notes that code with these stores to bindings of the environments around it can run from now on.
+pub fn note_outer_binding_stores(vm: &Vm, stores: &[OuterBindingStore]) {
+    for (layout, index) in stores {
+        note_layout_binding_assignment(vm, layout, *index as usize);
+    }
+}
+
+/// Notes that all bindings of the environments with these layouts may be assigned from now on.
+pub fn note_all_binding_assignments<'l>(vm: &Vm, layouts: impl Iterator<Item = &'l std::sync::Arc<EnvironmentLayout>>) {
+    for layout in layouts {
+        if layout.note_all_binding_assignments(vm) {
+            for index in 0..layout.names.len() {
+                invalidate_dependents_on_binding(vm, layout, index);
+            }
+        }
+    }
+}
+
+/// Invalidates the code that depends on binding `index` staying unassigned in an environment with `layout`.
+fn invalidate_dependents_on_binding(vm: &Vm, layout: &EnvironmentLayout, index: usize) {
+    for environment in vm.jit.dependents.take_environments(layout, index) {
+        invalidate_dependents(
+            vm,
+            Dependency::CapturedBindingUnassigned {
+                environment,
+                index: u32::try_from(index).expect("binding indices fit in 32 bits"),
+            },
+        );
+    }
 }
 
 /// Notes that the data of the view `view` is no longer at `offset` in the primitive storage cage, which invalidates the
@@ -368,6 +482,15 @@ pub fn invalidate_dependents(vm: &Vm, dependency: Dependency) {
             executable.note_unstable_shape();
         }
         if executable.jit_compile_state() == CompileState::Installed {
+            // NB: Both stop holding for good, and a recompile does without them.
+            match dependency {
+                Dependency::OnlyClosure(_) => executable.note_learned_jit_exit_site(),
+                Dependency::CapturedBindingUnassigned { .. } => {
+                    executable.note_learned_jit_exit_site();
+                    executable.note_assigned_captured_binding();
+                }
+                _ => {}
+            }
             executable.discard_jit_code(vm);
         }
     }

@@ -1,3 +1,6 @@
+// Whether the counts of exits and discards say something about the code.
+const codeStays = jit.enabled && !jit.forcesExits && !jit.forcesDiscards;
+
 function compileCaptured(f, warmUp = f => f()) {
     jit.prepare(f);
     for (let i = 0; i < 10; ++i) warmUp(f);
@@ -133,12 +136,13 @@ function exitKinds(f) {
 }
 
 test("the only closure of a function speculates on its captured objects once", () => {
-    const closure = readerFactory()(5);
+    const closure = readerFactory()(4);
+    closure.replace(new Int32Array([5]));
     compileCaptured(closure.read);
     expect(closure.read()).toBe(5);
     closure.replace(new Int32Array([6]));
     for (let i = 0; i < 20; ++i) expect(closure.read()).toBe(6);
-    if (!jit.enabled || jit.forcesExits) return;
+    if (!codeStays) return;
     expect(exitKinds(closure.read)).toContain("UnexpectedValue");
     expect(jit.discardCount(closure.read)).toBeLessThanOrEqual(1);
     expect(jit.compile(closure.read)).toBeTrue();
@@ -150,18 +154,54 @@ test("a captured object that changed is not speculated on at any of its loads", 
     const closure = new Function(
         "var object = { value: 1 }; return { read: first => (first ? object.value : object.value * 2), replace: value => { object = value; } };"
     )();
+    closure.replace({ value: 2 });
     compileCaptured(closure.read, f => {
         f(true);
         f(false);
     });
     closure.replace({ value: 3 });
     expect(closure.read(true)).toBe(3);
-    if (!jit.enabled || jit.forcesExits) return;
+    if (!codeStays) return;
     expect(exitKinds(closure.read)).toContain("UnexpectedValue");
     jit.discard(closure.read);
     expect(jit.compile(closure.read)).toBeTrue();
     expect(closure.read(false)).toBe(6);
     expect(jit.exitCount(closure.read)).toBe(0);
+});
+
+test("captured values that nothing assigned yet are constants until something does", () => {
+    const closure = readerFactory()(5);
+    compileCaptured(closure.read);
+    for (let i = 0; i < 20; ++i) expect(closure.read()).toBe(5);
+    if (codeStays) {
+        expect(jit.exitCount(closure.read)).toBe(0);
+        expect(jit.discardCount(closure.read)).toBe(0);
+    }
+    closure.replace(new Int32Array([6]));
+    expect(closure.read()).toBe(6);
+    if (!codeStays) return;
+    expect(jit.discardCount(closure.read)).toBe(1);
+    expect(exitKinds(closure.read)).not.toContain("UnexpectedValue");
+});
+
+test("a function stays compiled although its captured variables are assigned one after the other", () => {
+    const names = Array.from({ length: 100 }, (_, i) => `v${i}`);
+    const { read, setters } = new Function(
+        `${names.map((name, i) => `var ${name} = ${i};`).join(" ")}
+        return { read: () => ${names.join(" + ")}, setters: [${names.map(name => `() => { ${name} += 100; }`)}] };`
+    )();
+    compileCaptured(read);
+    let sum = (99 * 100) / 2;
+    expect(read()).toBe(sum);
+    for (const setter of setters) {
+        setter();
+        sum += 100;
+        expect(read()).toBe(sum);
+        if (jit.enabled) expect(jit.compile(read)).toBeTrue();
+        expect(read()).toBe(sum);
+    }
+    // The code gives up on constants after the first few.
+    if (codeStays) expect(jit.discardCount(read)).toBeLessThan(12);
 });
 
 test("closures of one function do not speculate on each other's captured objects", () => {
@@ -172,7 +212,7 @@ test("closures of one function do not speculate on each other's captured objects
     let sum = 0;
     for (let round = 0; round < 20; ++round) for (const read of readers) sum += read();
     expect(sum).toBe(20 * ((31 * 32) / 2));
-    if (!jit.enabled || jit.forcesExits) return;
+    if (!codeStays) return;
     expect(jit.exitCount(readers[0])).toBe(0);
     expect(jit.discardCount(readers[0])).toBe(0);
     expect(exitKinds(readers[0])).not.toContain("UnexpectedValue");
@@ -187,9 +227,38 @@ test("closures created after a compile stop the speculation on captured objects"
     let sum = 0;
     for (let round = 0; round < 20; ++round) for (const read of readers) sum += read();
     expect(sum).toBe(20 * ((31 * 32) / 2));
-    if (!jit.enabled || jit.forcesExits) return;
+    if (!codeStays) return;
     expect(jit.discardCount(first)).toBeLessThanOrEqual(1);
     expect(jit.compile(first)).toBeTrue();
     for (let round = 0; round < 20; ++round) for (const read of readers) sum += read();
     expect(jit.exitCount(first)).toBe(0);
+});
+
+test("scripts that share their code do not share what is known about their captured variables", () => {
+    globalThis.makersOfSharedCode = [];
+    evaluateSourceTwice(`makersOfSharedCode.push(function outer(name, use) {
+        {
+            let captured = name;
+            use(callback => { callback(); return captured; }, value => { captured = value; });
+        }
+    });`);
+    const [first, second] = globalThis.makersOfSharedCode;
+    delete globalThis.makersOfSharedCode;
+    const nothing = () => {};
+    first("first", nothing);
+    second("second", (read, assign) => {
+        const callbacks = [nothing, () => {}, () => {}, () => {}, () => {}, () => {}];
+        compileCaptured(read, () => callbacks.forEach(callback => read(callback)));
+        expect(read(nothing)).toBe("second");
+        // The code of the first function goes away, but not that of the ones that run, and then the first function gets
+        // the code of the second one again.
+        expect(read(() => flushCode("bytecode"))).toBe("second");
+        expect(isCodeFlushed(first)).toBeTrue();
+        expect(isCodeFlushed(second)).toBeFalse();
+        if (codeStays) expect(jit.isCompiled(read)).toBeTrue();
+        first("first again", nothing);
+        expect(read(nothing)).toBe("second");
+        assign("changed");
+        for (let i = 0; i < 3; ++i) expect(read(nothing)).toBe("changed");
+    });
 });

@@ -253,7 +253,7 @@ impl EcmascriptFunctionObject {
         if shared_data.closure_count() == ClosureCount::None {
             shared_data.script_or_module.set(vm.get_active_script_or_module());
         }
-        shared_data.note_closure_created();
+        shared_data.note_closure_created(vm);
         let is_method = home_object.is_some();
         let function = if private_environment.is_some() || is_method || shared_data.is_class_constructor() {
             let function = allocate_object(vm, |defer_gc| EcmascriptFunctionObjectWithRareData {

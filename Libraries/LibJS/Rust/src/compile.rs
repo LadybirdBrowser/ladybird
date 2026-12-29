@@ -820,6 +820,8 @@ fn collect_module_declarations(
         }
     }
 
+    // NB: The code of the module itself notes its stores like that of its functions does, as it links.
+    layout.track_assignments(&[]);
     declarations.environment_layout = (!layout.names.is_empty()).then(|| Arc::new(layout));
     let module_environment_scope = bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(&declarations);
     let enclosing_code = EnclosingCode::of_program();

@@ -452,6 +452,26 @@ impl DeclarativeEnvironment {
         }
     }
 
+    /// Notes that the runtime stores to binding `index`, which no store that the bytecode compiler emitted accounts for
+    /// (see `EnvironmentLayout::binding_may_be_assigned()`).
+    pub fn note_layout_binding_assignment(&self, vm: &Vm, index: usize) {
+        if let Some(shape) = self.shape.get()
+            && index < shape.size()
+        {
+            crate::jit::dependencies::note_layout_binding_assignment(vm, &shape.storage, index);
+        }
+    }
+
+    /// The value of binding `index`, if it has the last value it ever gets, unless its layout says otherwise later on.
+    pub fn final_binding_value(&self, vm: &Vm, index: usize) -> Option<Value> {
+        let shape = self.shape.get().filter(|shape| index < shape.size())?;
+        let value = self.get_initialized_binding_value_direct(index);
+        let is_final = !value.is_empty()
+            && (shape.binding_flags(index) & BINDING_FLAG_MUTABLE == 0
+                || (!value.is_undefined() && !shape.storage.binding_may_be_assigned(vm, index)));
+        is_final.then_some(value)
+    }
+
     fn has_dependent_code(&self) -> bool {
         self.rare_data()
             .is_some_and(|rare_data| rare_data.storage.has_dependent_code.get())
@@ -642,6 +662,7 @@ impl DeclarativeEnvironment {
         let index = self
             .binding_index(name)
             .expect("InitializeBinding is only performed on a binding of the environment itself");
+        self.note_layout_binding_assignment(vm, index);
         self.initialize_binding_direct(vm, index, value, hint)
     }
 
@@ -717,6 +738,7 @@ impl DeclarativeEnvironment {
         strict: bool,
     ) -> ThrowCompletionOr<()> {
         self.note_binding_assignment(vm, index);
+        self.note_layout_binding_assignment(vm, index);
         let strict = strict || self.binding_is_strict(index);
 
         if !self.binding_is_initialized(index) {

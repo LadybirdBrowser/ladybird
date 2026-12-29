@@ -126,6 +126,10 @@ pub struct ExecutableSnapshot {
     /// check the value before using it as a constant, since bindings and
     /// the environments of other closures sharing the executable may differ.
     pub captured_bindings: List<(EnvironmentCoordinate, GlobalValueSnapshot)>,
+    /// The captured bindings that keep the value they had at compile time,
+    /// in all frames of the executable. None of them is in
+    /// `captured_bindings`.
+    pub final_bindings: List<FinalBindingSnapshot>,
     /// What the imports that the `GetImport` instructions read give, as far as it is known.
     pub imports: List<ImportSnapshot>,
     /// What the exports give that `GetById` instructions read from imported module namespace objects.
@@ -262,6 +266,22 @@ pub enum ModuleBindingSnapshot {
         index: u32,
         value: GlobalValueSnapshot,
     },
+}
+
+/// A captured binding that keeps its value while the dependencies
+/// `OnlyClosure(shared_data)` and `CapturedBindingUnassigned { environment,
+/// index }` hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FinalBindingSnapshot {
+    pub coordinate: EnvironmentCoordinate,
+    pub value: GlobalValueSnapshot,
+    /// The shared data of the function whose frames find the binding at
+    /// `coordinate`.
+    pub shared_data: CellId,
+    /// The environment the binding is in.
+    pub environment: CellId,
+    /// Whether the binding can never be assigned.
+    pub is_immutable: bool,
 }
 
 /// The value of a global variable when the snapshot was taken.
@@ -2783,6 +2803,7 @@ rows! {
     proxy_gets: ProxyGetSnapshot,
     keyed_feedback: KeyedFeedbackSnapshot,
     captured_bindings: (EnvironmentCoordinate, GlobalValueSnapshot),
+    final_bindings: FinalBindingSnapshot,
     imports: ImportSnapshot,
     namespace_exports: NamespaceExportSnapshot,
     object_shape_caches: Option<ShapeSnapshot>,
