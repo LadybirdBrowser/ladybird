@@ -40,7 +40,6 @@ define_class_ids! {
     SpecialPropertyCache,
     DeclarativeEnvironmentRareData,
     DescriptorArray,
-    DictionaryPropertyTable,
     ValueStorage,
     IndexedDictionary,
     PrivateEnvironment,

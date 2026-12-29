@@ -68,7 +68,6 @@ use libjs_rust::runtime::primitive_string::RopeString;
 use libjs_rust::runtime::primitive_string::Substring;
 use libjs_rust::runtime::private_environment::PrivateEnvironment;
 use libjs_rust::runtime::set::Set;
-use libjs_rust::runtime::shape::DictionaryPropertyTable;
 use libjs_rust::runtime::special_property_cache::SpecialPropertyCache;
 use libjs_rust::runtime::symbol::{GlobalSymbolRegistry, Symbol};
 use libjs_rust::runtime::typed_array::{Uint8Array, typed_array_from};
@@ -299,7 +298,6 @@ fn classes_that_miss_stores(vm: &Vm) -> ThrowCompletionOr<Value> {
         BoundFunction::CLASS,
         DeclarativeEnvironment::CLASS,
         DescriptorArray::CLASS,
-        DictionaryPropertyTable::CLASS,
         EcmascriptFunctionObject::CLASS,
         EnvironmentShape::CLASS,
         Executable::CLASS,

@@ -75,3 +75,25 @@ if (settable.value !== 20) throw new Error("the setter ran after its replacement
 // CHECK-FUNCTION: store
 // CHECK-PASS: graph building
 // CHECK-COUNT-0: CheckAccessorFunction
+
+// A dictionary prototype can hold a known getter too. Deleting another property can move the getter to a new slot.
+const widePrototype = {};
+for (let i = 0; i < 256; ++i) widePrototype["p" + i] = i;
+Object.defineProperty(widePrototype, "size", Object.getOwnPropertyDescriptor(Map.prototype, "size"));
+const map = Object.setPrototypeOf(new Map([[0, "zero"]]), widePrototype);
+
+function readSize(object) {
+    return object.size;
+}
+jit.prepare(readSize);
+for (let i = 0; i < 10; ++i) readSize(map);
+jit.compile(readSize);
+if (readSize(map) !== 1) throw new Error("wrong size");
+delete widePrototype.p0;
+if (readSize(map) !== 1) throw new Error("lost the getter after a deletion");
+Object.defineProperty(widePrototype, "size", { value: 42 });
+if (readSize(map) !== 42) throw new Error("called a replaced getter");
+
+// CHECK-FUNCTION: readSize
+// CHECK-PASS: graph building
+// CHECK: CallIntrinsic MapPrototypeSize

@@ -3941,7 +3941,7 @@ impl Object {
 
         let metadata = self.shape().lookup(property_key).expect("the object has the property");
 
-        // NB: Deleting the property moves those after it to the slots before them.
+        // NB: Removing a property can also move later properties into earlier slots.
         if self.has_global_object_flag() {
             crate::jit::dependencies::note_global_object_slot_assignments(
                 vm,
@@ -3951,28 +3951,34 @@ impl Object {
         }
 
         let shape = self.shape();
-        if shape.is_dictionary() {
-            self.dictionary_shape_to_change_in_place(vm)
-                .remove_property_without_transition(vm, property_key, metadata.offset);
+        let last = shape.property_count() - 1;
+        if !shape.is_dictionary()
+            && let Some(target) = shape.create_delete_transition(vm, metadata.offset)
+        {
+            self.shape.set(target);
+            // Shared shapes keep their slots in insertion order.
+            let remaining = last - metadata.offset;
+            if remaining > 0 {
+                assert!(last < self.named_storage_capacity());
+                let slot = self.named_properties.get().wrapping_add(metadata.offset as usize);
+                // SAFETY: Both ranges lie within the named storage, whose capacity was checked above.
+                unsafe {
+                    core::ptr::copy(slot.add(1), slot, remaining as usize);
+                    value_storage::remember_range(slot, remaining as usize);
+                }
+            }
         } else {
-            self.shape.set(shape.create_delete_transition(vm, property_key));
-        }
-        // Shift remaining properties down to fill the gap.
-        let remaining = self.shape().property_count() - metadata.offset;
-        if remaining > 0 {
-            assert!(metadata.offset + remaining < self.named_storage_capacity());
-            let named_properties = self.named_properties.get();
-            // SAFETY: Both ranges lie within the named storage, whose capacity was checked above.
-            unsafe {
-                core::ptr::copy(
-                    named_properties.add(metadata.offset as usize + 1),
-                    named_properties.add(metadata.offset as usize),
-                    remaining as usize,
-                );
-                value_storage::remember_range(named_properties.add(metadata.offset as usize), remaining as usize);
+            if !shape.is_dictionary() {
+                self.shape.set(shape.create_dictionary_transition(vm));
+            }
+            self.dictionary_shape_to_change_in_place(vm)
+                .remove_property_without_transition(vm, metadata.offset);
+            // The dictionary moved the last key to the vacated slot. Move its value with it.
+            if metadata.offset != last {
+                self.write_direct(metadata.offset, self.get_direct(last));
             }
         }
-        self.write_direct(self.shape().property_count(), Value::UNDEFINED);
+        self.write_direct(last, Value::UNDEFINED);
     }
 
     pub fn set_prototype(&self, vm: &Vm, new_prototype: Option<Gc<Object>>) {
@@ -4778,8 +4784,8 @@ impl Object {
         unsafe { self.named_property_slot(index).read() }
     }
 
-    /// Whether a named property of this object may be an accessor: whether the slot of one of them holds one, and for
-    /// dictionary shapes, which may have slots of deleted properties, always.
+    /// Whether a named property of this object may be an accessor. Assume it may for dictionaries,
+    /// whose properties can change without a shape transition.
     #[inline]
     pub(crate) fn named_properties_may_have_accessor(&self) -> bool {
         let shape = self.shape();

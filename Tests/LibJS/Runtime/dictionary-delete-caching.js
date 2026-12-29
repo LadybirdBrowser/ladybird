@@ -164,6 +164,55 @@ describe("dictionary mode objects remain cacheable after property deletion", () 
         expect(Object.getOwnPropertyDescriptor(obj, "prop26").value).toBe(26);
     });
 
+    test("a moved accessor keeps its attributes and insertion order across prototype changes", () => {
+        const object = makeDictionaryObject();
+        const symbol = Symbol();
+        object[symbol] = 123;
+        Object.defineProperty(object, "last", {
+            configurable: true,
+            get() {
+                return this.prop42;
+            },
+        });
+
+        const read = () => [object.prop1, object.last, object[symbol]];
+        expect(read()).toEqual([1, 42, 123]);
+        delete object.prop1;
+        delete object.prop2;
+        expect(read()).toEqual([undefined, 42, 123]);
+        expect(Object.getOwnPropertyNames(object).at(-1)).toBe("last");
+        expect(Object.keys(object).at(-1)).toBe("prop199");
+        Object.setPrototypeOf(object, null);
+        const child = Object.create(object);
+        child.prop42 = 99;
+        gc();
+        expect(child.last).toBe(99);
+        expect(child[symbol]).toBe(123);
+        expect(Reflect.ownKeys(object).slice(-3)).toEqual(["prop199", "last", symbol]);
+        Object.freeze(object);
+        expect(Reflect.set(object, symbol, 0)).toBeFalse();
+    });
+
+    test("repeated deletions and insertions preserve the order of strings and symbols", () => {
+        const object = makeDictionaryObject();
+        const symbols = [Symbol("key"), Symbol("key")];
+        for (const symbol of symbols) object[symbol] = symbol;
+        const names = Object.keys(object);
+        for (let i = 0; i < 3; ++i) {
+            for (const name of names) {
+                delete object[name];
+                object[name] = name;
+            }
+            delete object[symbols[0]];
+            object[symbols[0]] = symbols[0];
+            symbols.reverse();
+            expect(Reflect.ownKeys(object)).toEqual([...names, ...symbols]);
+            expect(Object.values(object)).toEqual(names);
+            const copy = { ...object };
+            for (const symbol of symbols) expect(copy[symbol]).toBe(symbol);
+        }
+    });
+
     test("delete after the dictionary generation reaches its limit", () => {
         let obj = makeDictionaryObject();
         obj.last = "value";

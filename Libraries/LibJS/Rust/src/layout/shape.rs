@@ -33,8 +33,7 @@ pub struct Shape {
     /// collection.
     pub previous: NullableMember<Shape>,
     pub dictionary_generation: Cell<u32>,
-    /// The descriptor array, or the DictionaryPropertyTable of a dictionary shape.
-    pub property_storage: NullableMember<DescriptorArray>,
+    pub descriptors: NullableMember<DescriptorArray>,
     pub storage: ShapeStorage,
 }
 
