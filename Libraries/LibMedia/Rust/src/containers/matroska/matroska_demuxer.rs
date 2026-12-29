@@ -25,7 +25,6 @@ use crate::demuxer_scan_thread::DemuxerScanThread;
 use crate::frame_flags::FrameFlags;
 use crate::media_stream::{Availability, MediaStream, MediaStreamCursor};
 use crate::seek_mode::SeekMode;
-use crate::time_ranges::TimeRanges;
 use crate::track::Track;
 use crate::track_type::TrackType;
 use ak::time::Duration;
@@ -202,10 +201,6 @@ impl Demuxer for MatroskaDemuxer {
         points[after_index].timestamp
     }
 
-    fn duration_of_track(&self, _track: &Track) -> DecoderErrorOr<Duration> {
-        self.total_duration()
-    }
-
     fn total_duration(&self) -> DecoderErrorOr<Duration> {
         let duration = self.reader.duration();
         Ok(duration.unwrap_or(Duration::zero()))
@@ -220,14 +215,7 @@ impl Demuxer for MatroskaDemuxer {
     }
 
     fn set_scan_state_change_handler(&self, event_loop: EventLoopHandle, handler: Option<ScanStateChangeHandler>) {
-        self.scan_thread().set_change_handler(
-            event_loop,
-            Some(Box::new(move || {
-                if let Some(handler) = &handler {
-                    handler(&TimeRanges::new());
-                }
-            })),
-        );
+        self.scan_thread().set_change_handler(event_loop, handler);
     }
 }
 

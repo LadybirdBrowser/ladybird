@@ -104,7 +104,7 @@ fn buffered_scan_reports_completeness_even_if_time_ranges_do_not_change() {
         }),
     )
     .unwrap();
-    scan.set_change_handler(event_loop.handle(), Some(Box::new(|| {})));
+    scan.set_change_handler(event_loop.handle(), Some(Box::new(|_| {})));
     pump_until_deadline(&event_loop, || scan.main_thread_state().duration == Duration::zero());
     assert_eq!(scan.main_thread_state().duration, Duration::from_seconds(1));
     assert!(!scan.main_thread_state().resource_is_complete);
@@ -145,7 +145,7 @@ fn close_during_buffered_scan_requires_another_pass() {
         }),
     )
     .unwrap();
-    scan.set_change_handler(event_loop.handle(), Some(Box::new(|| {})));
+    scan.set_change_handler(event_loop.handle(), Some(Box::new(|_| {})));
     pump_until_deadline(&event_loop, || !scan.main_thread_state().resource_is_complete);
     assert!(scan.main_thread_state().resource_is_complete);
     assert!(scan.main_thread_state().duration >= Duration::from_seconds(2));
@@ -172,7 +172,7 @@ fn expected_size_changes_request_buffered_scans() {
         }),
     )
     .unwrap();
-    scan.set_change_handler(event_loop.handle(), Some(Box::new(|| {})));
+    scan.set_change_handler(event_loop.handle(), Some(Box::new(|_| {})));
     let await_size = |size: u64| {
         let duration = Duration::from_seconds(size as i64);
         pump_until_deadline(&event_loop, || scan.main_thread_state().duration != duration);
@@ -232,7 +232,7 @@ fn eviction_during_scan_does_not_change_its_availability_snapshot() {
         }),
     )
     .unwrap();
-    scan.set_change_handler(event_loop.handle(), Some(Box::new(|| {})));
+    scan.set_change_handler(event_loop.handle(), Some(Box::new(|_| {})));
     pump_until_deadline(&event_loop, || {
         scan.main_thread_state().duration < Duration::from_seconds(2)
     });

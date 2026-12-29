@@ -24,7 +24,6 @@ use libmedia_rust::frame_flags::{FrameFlags, has_flag};
 use libmedia_rust::gfx::IntSize;
 use libmedia_rust::media_stream::{ReadBlocked, ReadBlockedChangeHandler};
 use libmedia_rust::media_time::{MediaTimeReader, TimeState};
-use libmedia_rust::seek_mode::SeekMode;
 use libmedia_rust::time_ranges::{TimeRanges, TrackBufferedRanges};
 use libmedia_rust::track::{AudioData, Kind, Track, VideoData};
 use libmedia_rust::track_type::TrackType;
@@ -1084,14 +1083,6 @@ impl Demuxer for LiveDemuxer {
 
     fn name(&self) -> String {
         "Live Source".to_string()
-    }
-
-    fn select_fast_seek_target_for_track(&self, _track: &Track, target: Duration, _mode: SeekMode) -> Duration {
-        target
-    }
-
-    fn duration_of_track(&self, _track: &Track) -> DecoderErrorOr<Duration> {
-        self.total_duration()
     }
 
     fn total_duration(&self) -> DecoderErrorOr<Duration> {

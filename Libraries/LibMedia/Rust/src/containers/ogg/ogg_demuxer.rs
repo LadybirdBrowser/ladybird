@@ -23,7 +23,6 @@ use crate::demuxer_scan_state::DemuxerScanState;
 use crate::demuxer_scan_thread::DemuxerScanThread;
 use crate::frame_flags::FrameFlags;
 use crate::media_stream::{Availability, MediaStream, MediaStreamCursor, SharedCursor};
-use crate::seek_mode::SeekMode;
 use crate::time_ranges::{BufferedRangesScan, TimeRanges};
 use crate::track::Track;
 use crate::track_type::TrackType;
@@ -1445,16 +1444,8 @@ impl Demuxer for OggDemuxer {
         "Ogg Demuxer".into()
     }
 
-    fn select_fast_seek_target_for_track(&self, _track: &Track, target: Duration, _mode: SeekMode) -> Duration {
-        target
-    }
-
     fn total_duration(&self) -> DecoderErrorOr<Duration> {
         Ok(self.duration)
-    }
-
-    fn duration_of_track(&self, _track: &Track) -> DecoderErrorOr<Duration> {
-        self.total_duration()
     }
 
     fn scan_state(&self) -> Arc<DemuxerScanState> {
@@ -1462,14 +1453,7 @@ impl Demuxer for OggDemuxer {
     }
 
     fn set_scan_state_change_handler(&self, event_loop: EventLoopHandle, handler: Option<ScanStateChangeHandler>) {
-        self.buffered_scan_thread.set_change_handler(
-            event_loop,
-            Some(Box::new(move || {
-                if let Some(handler) = &handler {
-                    handler(&TimeRanges::new());
-                }
-            })),
-        );
+        self.buffered_scan_thread.set_change_handler(event_loop, handler);
     }
 }
 

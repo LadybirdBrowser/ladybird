@@ -509,14 +509,7 @@ impl Demuxer for ISOBMFFDemuxer {
     }
 
     fn set_scan_state_change_handler(&self, event_loop: EventLoopHandle, handler: Option<ScanStateChangeHandler>) {
-        self.scan.as_ref().unwrap().set_change_handler(
-            event_loop,
-            Some(Box::new(move || {
-                if let Some(handler) = &handler {
-                    handler(&TimeRanges::default());
-                }
-            })),
-        );
+        self.scan.as_ref().unwrap().set_change_handler(event_loop, handler);
     }
 }
 
