@@ -111,7 +111,7 @@ static bool was_created_recently(Cookie const& cookie)
     return age >= AK::Duration::zero() && age <= LAX_ALLOWING_UNSAFE_MAXIMUM_COOKIE_AGE;
 }
 
-bool cookie_matches_url(Cookie const& cookie, URL::URL const& url, String const& retrieval_host_canonical, Source source, SameSiteContext same_site_context)
+bool cookie_matches_url(Cookie const& cookie, URL::URL const& url, String const& retrieval_host_canonical, Source source, SameSiteContext same_site_context, LaxAllowingUnsafe lax_allowing_unsafe)
 {
     // * Either:
     //     - The cookie's host-only-flag is true and retrieval-host-canonical is identical to the cookie's domain.
@@ -155,7 +155,8 @@ bool cookie_matches_url(Cookie const& cookie, URL::URL const& url, String const&
         //     1. The HTTP request associated with the retrieval uses a "safe" method.
         //     2. The cookie's same-site-flag is "Default" and the amount of time elapsed since the cookie's
         //        creation-time is at most a duration of the user agent's choosing.
-        if (!same_site_context.is_safe_method && !(cookie.same_site == SameSite::Default && was_created_recently(cookie)))
+        auto may_use_unsafe_method = lax_allowing_unsafe == LaxAllowingUnsafe::Yes && cookie.same_site == SameSite::Default && was_created_recently(cookie);
+        if (!same_site_context.is_safe_method && !may_use_unsafe_method)
             return false;
 
         // * The target browsing context of the HTTP request associated with the retrieval is the active browsing
