@@ -694,9 +694,11 @@ void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favic
         root_site = favicon_site_key(page_url);
 
     bool favicon_is_referenced = false;
-    bool bookmarks_changed = false;
-    for_each_bookmark(m_items, [&](BookmarkItem& item) {
-        auto& bookmark = item.bookmark();
+    bool had_favicon_reference = false;
+    HashMap<String, bool> changed_bookmarks;
+    for_each_bookmark(m_items, [&](BookmarkItem const& item) {
+        auto const& bookmark = item.bookmark();
+        had_favicon_reference |= bookmark.favicon_hash == favicon_hash;
         favicon_is_referenced |= bookmark.favicon_hash == favicon_hash;
 
         auto normalized_bookmark_url = favicon_page_url(bookmark.url);
@@ -716,20 +718,28 @@ void BookmarkStore::update_favicon(URL::URL const& page_url, String const& favic
         if (bookmark.favicon_hash == favicon_hash && bookmark.favicon_is_site_fallback == matches_site)
             return;
 
-        bookmark.favicon_hash = favicon_hash;
-        bookmark.favicon_is_site_fallback = matches_site;
-        item.last_modified = UnixDateTime::now();
-        bookmarks_changed = true;
+        changed_bookmarks.set(item.id, matches_site);
     });
 
     if (!favicon_is_referenced)
         return;
 
     auto favicon_became_available = cache_favicon(favicon_hash);
-    if (bookmarks_changed)
-        persist_bookmarks();
+    bool bookmarks_changed = false;
+    if (!changed_bookmarks.is_empty()) {
+        auto items = m_items;
+        auto now = UnixDateTime::now();
+        for_each_bookmark(items, [&](BookmarkItem& item) {
+            if (auto matches_site = changed_bookmarks.get(item.id); matches_site.has_value()) {
+                item.bookmark().favicon_hash = favicon_hash;
+                item.bookmark().favicon_is_site_fallback = *matches_site;
+                item.last_modified = now;
+            }
+        });
+        bookmarks_changed = commit_items(move(items));
+    }
 
-    if (bookmarks_changed || favicon_became_available)
+    if (bookmarks_changed || (favicon_became_available && had_favicon_reference))
         notify_observers();
 }
 
