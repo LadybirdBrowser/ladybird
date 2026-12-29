@@ -5,3 +5,4 @@ saved folder: Renamed in destination
 edit events: Renamed, source to destination
 after concurrent move: First in source at 0
 moved again: false
+unchanged picker keeps move: Kept in destination at 0
