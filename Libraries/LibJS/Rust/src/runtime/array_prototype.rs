@@ -696,7 +696,7 @@ impl ArrayPrototype {
         // FWIW: engine262, a "100% spec compliant" ECMA-262 impl, aborts with "too much recursion".
         // Same applies to Array.prototype.toLocaleString().
         let Some(_unsee_object_guard) = see_object_unless_seen(this_object) else {
-            return Ok(Value::from_string(PrimitiveString::create(vm, Utf16String::default())));
+            return Ok(Value::from_utf16_string(vm, Utf16String::default()));
         };
 
         // 2. Let length be ? LengthOfArrayLike(obj).
@@ -712,7 +712,7 @@ impl ArrayPrototype {
         let separator = separator.as_ref().map_or(Utf16View::Ascii(b","), Utf16View::of_string);
 
         if let Some(result) = join_elements_without_running_code(vm, this_object, length, separator) {
-            return Ok(Value::from_string(PrimitiveString::create(vm, result)));
+            return Ok(Value::from_utf16_string(vm, result));
         }
 
         // 5. Let result be the empty String.
@@ -1368,7 +1368,7 @@ impl ArrayPrototype {
         let this_object = vm.this_value().to_object(vm)?;
 
         let Some(_unsee_object_guard) = see_object_unless_seen(this_object) else {
-            return Ok(Value::from_string(PrimitiveString::create(vm, Utf16String::default())));
+            return Ok(Value::from_utf16_string(vm, Utf16String::default()));
         };
 
         // 2. Let len be ? ToLength(? Get(array, "length")).
@@ -2188,7 +2188,7 @@ pub(crate) fn try_join_array(vm: &Vm, object: Gc<Object>, separator: Value) -> O
         return None;
     }
     let result = join_elements_without_running_code(vm, object, length, separator)?;
-    Some(Value::from_string(PrimitiveString::create(vm, result)))
+    Some(Value::from_utf16_string(vm, result))
 }
 
 /// What ToPrimitive of `object` gives, if it is an array that the special property cache knows to have the builtin

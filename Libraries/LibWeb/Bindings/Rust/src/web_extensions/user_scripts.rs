@@ -43,9 +43,8 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{
     Array, BoundFunction, EcmascriptFunctionObject, ErrorKind, FunctionObject, Gc, MarkedVec, NativeFunction, Object,
-    PrimitiveString, Promise, PropertyDescriptor, PropertyKey, PropertyLookupPhase, ProxyObject, Realm, Throw,
-    ThrowCompletionOr, Trace, Value, Vm, WeakMap, call, construct, create_list_from_array_like,
-    from_property_descriptor, to_property_descriptor,
+    Promise, PropertyDescriptor, PropertyKey, PropertyLookupPhase, ProxyObject, Realm, Throw, ThrowCompletionOr, Trace,
+    Value, Vm, WeakMap, call, construct, create_list_from_array_like, from_property_descriptor, to_property_descriptor,
 };
 
 use crate::bindings::callback::CallbackFunction;
@@ -1180,9 +1179,9 @@ pub unsafe extern "C" fn web_extensions_call_handler_before_user_script(
     let user_script_realm: Gc<Realm> = unsafe { Gc::from_non_null(user_script_realm.cast()) };
     let (membrane, handle) = Membrane::new(vm, realm, user_script_realm, None);
     let arguments = [
-        Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8("userScript"))),
+        Value::from_utf8(vm, "userScript"),
         Value::from_f64(0.0),
-        Value::from_string(PrimitiveString::create(vm, metadata_json)),
+        Value::from_utf16_string(vm, metadata_json),
         Value::NULL,
         Value::from_object(handle),
         native_function(vm, realm, membrane, define_globals, "defineGlobals", 1),

@@ -16,7 +16,7 @@ use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, DeferGc, ErrorKind, ErrorType, FunctionObject, Gc, MarkedVec, Must, NativeFunction, Object,
-    PrimitiveString, PropertyAttributes, PropertyKey, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, call,
+    PropertyAttributes, PropertyKey, Realm, Throw, ThrowCompletionOr, Trace, Value, Visitor, Vm, call,
     get_iterator_from_method_impl, iterator_to_list,
 };
 use libwasm_engine::runtime::heap::Visitor as StoreVisitor;
@@ -109,7 +109,7 @@ pub(crate) fn create_exported_function(vm: &Vm, realm: Gc<Realm>, function: Func
     );
     let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
     object.define_direct_property(vm, &NAMES.length, Value::from_i32(arity), configurable);
-    let name_value = Value::from_string(PrimitiveString::create(vm, Utf16String::from(&name)));
+    let name_value = Value::from_utf16_string(vm, Utf16String::from(&name));
     object.define_direct_property(vm, &NAMES.name, name_value, configurable);
     object.set_initial_name(name);
 

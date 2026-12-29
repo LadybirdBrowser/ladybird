@@ -25,7 +25,6 @@ use crate::runtime::intl::intl_object::{IntlObject, ResolutionOptionDescriptor};
 use crate::runtime::intl::mathematical_value::{MathematicalValue, MathematicalValueSymbol, bigint_to_base_10};
 use crate::runtime::intl::number_format_function::NumberFormatFunction;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::PreferredType;
 use crate::runtime::value_conversions::{
@@ -497,9 +496,9 @@ impl NumberFormat {
 
     pub fn use_grouping_to_value(&self, vm: &Vm) -> Value {
         match self.use_grouping.get() {
-            Grouping::Always | Grouping::Auto | Grouping::Min2 => Value::from_string(
-                PrimitiveString::create_from_utf8(vm, unicode::grouping_to_string(self.use_grouping.get())),
-            ),
+            Grouping::Always | Grouping::Auto | Grouping::Min2 => {
+                Value::from_utf8(vm, unicode::grouping_to_string(self.use_grouping.get()))
+            }
             Grouping::False => Value::from_bool(false),
         }
     }

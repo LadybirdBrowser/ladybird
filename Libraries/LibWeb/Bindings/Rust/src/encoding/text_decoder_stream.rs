@@ -10,7 +10,7 @@ use core::cell::RefCell;
 
 use ak::Utf16String;
 use encoding_rs::Encoding;
-use libjs_rust::api::{EmbedderClass, EmbedderValue, PrimitiveString, Trace, Value};
+use libjs_rust::api::{EmbedderClass, EmbedderValue, Trace, Value};
 use libtextcodec_rust::{DecodingFailed, StreamingDecoder, encoding_for_label};
 
 use crate::bindings::conversions::{BufferSourceRules, UsvString, to_buffer_source};
@@ -157,11 +157,7 @@ fn enqueue_output_chunk(
 ) -> WebIdlResult<()> {
     let output_chunk = UsvString::from_utf16_replacing_lone_surrogates(output).into_utf16_string();
     if !output_chunk.is_empty() {
-        TransformStream::enqueue(
-            transform,
-            cx.vm(),
-            Value::from_string(PrimitiveString::create(cx.vm(), output_chunk)),
-        )?;
+        TransformStream::enqueue(transform, cx.vm(), Value::from_utf16_string(cx.vm(), output_chunk))?;
     }
     Ok(())
 }

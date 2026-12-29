@@ -1185,7 +1185,7 @@ impl JSONObject {
             return Ok(Value::UNDEFINED);
         };
 
-        Ok(Value::from_string(PrimitiveString::create(vm, string)))
+        Ok(Value::from_utf16_string(vm, string))
     }
 
     /// Throws the TypeError of a cycle if one of the objects that were pushed without a cycle check is being
@@ -1346,7 +1346,7 @@ impl JSONObject {
             // c. Else if value has a [[StringData]] internal slot, then
             else if value_object.is::<StringObject>() {
                 // i. Set value to ? ToString(value).
-                value = Value::from_string(PrimitiveString::create(vm, value.to_utf16_string(vm)?));
+                value = Value::from_utf16_string(vm, value.to_utf16_string(vm)?);
             }
             // d. Else if value has a [[BooleanData]] internal slot, then
             else if let Some(boolean) = value_object.downcast::<BooleanObject>() {

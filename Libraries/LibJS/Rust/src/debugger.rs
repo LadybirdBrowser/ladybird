@@ -31,7 +31,6 @@ use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{CallerMode, new_declarative_environment, perform_eval};
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::environment::InitializeBindingHint;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::source_code::SourceCode;
 use crate::source_range::{Position, SourceRange};
 use crate::utf16::Utf16View;
@@ -343,7 +342,7 @@ impl Debugger {
         };
         let result = perform_eval(
             vm,
-            Value::from_string(PrimitiveString::create(vm, source_text.to_utf16_string())),
+            Value::from_utf16_string(vm, source_text.to_utf16_string()),
             strict_caller,
             EvalMode::Direct,
         );

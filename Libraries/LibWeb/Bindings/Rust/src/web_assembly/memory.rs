@@ -21,8 +21,8 @@ use ak::Utf16String;
 
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, DataBlock, DataBlockStorage, ExternalPrimitiveStorage, ForeignCellSlot, Gc,
-    GcRefCell, HandledByHost, IntegrityLevel, MarkedVec, Must, PrimitiveString, Realm, ThrowCompletionOr, Trace, Value,
-    Vm, default_host_grow_shared_array_buffer, default_host_resize_array_buffer, detach_array_buffer, same_value,
+    GcRefCell, HandledByHost, IntegrityLevel, MarkedVec, Must, Realm, ThrowCompletionOr, Trace, Value, Vm,
+    default_host_grow_shared_array_buffer, default_host_resize_array_buffer, detach_array_buffer, same_value,
 };
 use libwasm_engine::runtime::MemoryAddress;
 use libwasm_engine::runtime::memory::{MemoryInstance, SharedMemory};
@@ -56,7 +56,7 @@ pub(crate) struct Memory {
 impl Wrappable for Memory {}
 
 fn detach_key(vm: &Vm) -> Value {
-    Value::from_string(PrimitiveString::create_from_utf8(vm, "WebAssembly.Memory"))
+    Value::from_utf8(vm, "WebAssembly.Memory")
 }
 
 impl Memory {

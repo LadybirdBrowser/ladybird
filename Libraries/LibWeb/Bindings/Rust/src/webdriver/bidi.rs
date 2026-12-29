@@ -18,9 +18,9 @@ use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Array, ArrayBuffer, AsyncGenerator, BigInt, CellRoot, Console, ConsoleClient, ConsoleClientMethods,
     ConsoleLogLevel, ConsolePrinterArguments, Date, EmbedderCell, EmbedderClass, EmbedderValue, ErrorData, ErrorKind,
-    Gc, GeneratorObject, Map, MarkedVec, NativeFunction, Object, PrimitiveString, Promise, PropertyKey, PropertyKind,
-    ProxyObject, Realm, RegExpObject, Root, Set, ThrowCompletionOr, Trace, Utf16View, Value, Vm, WeakMap, WeakSet,
-    call, make_date, make_day, make_time, regexp_create, string_to_bigint, time_clip,
+    Gc, GeneratorObject, Map, MarkedVec, NativeFunction, Object, Promise, PropertyKey, PropertyKind, ProxyObject,
+    Realm, RegExpObject, Root, Set, ThrowCompletionOr, Trace, Utf16View, Value, Vm, WeakMap, WeakSet, call, make_date,
+    make_day, make_time, regexp_create, string_to_bigint, time_clip,
 };
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::crypto::crypto::generate_random_uuid;
@@ -3279,10 +3279,7 @@ impl<'a> Deserializer<'a> {
     }
 
     fn string(&self, string: &[u8]) -> Value {
-        Value::from_string(PrimitiveString::create(
-            self.vm,
-            utf16_string_of_utf8(Span::new(string)),
-        ))
+        Value::from_utf16_string(self.vm, utf16_string_of_utf8(Span::new(string)))
     }
 
     /// https://w3c.github.io/webdriver-bidi/#deserialize-primitive-protocol-value
@@ -3857,11 +3854,11 @@ pub(crate) fn console_steps(
     let mut trace_stack = None;
     match arguments {
         ConsolePrinterArguments::Group(group) => {
-            args.push(Value::from_string(PrimitiveString::create(vm, group.label.clone())));
+            args.push(Value::from_utf16_string(vm, group.label.clone()));
         }
         ConsolePrinterArguments::Trace(trace) => {
             if !trace.label.is_empty() {
-                args.push(Value::from_string(PrimitiveString::create(vm, trace.label.clone())));
+                args.push(Value::from_utf16_string(vm, trace.label.clone()));
             }
 
             let call_frames = trace

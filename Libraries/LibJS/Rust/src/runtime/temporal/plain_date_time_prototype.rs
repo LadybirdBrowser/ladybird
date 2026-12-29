@@ -6,8 +6,6 @@
 
 //! %Temporal.PlainDateTime.prototype%.
 
-use ak::Utf16String;
-
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -25,7 +23,6 @@ use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_ti
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
@@ -67,10 +64,6 @@ define_prototype!(PlainDateTimePrototype);
 
 fn typed_this_plain_date_time(vm: &Vm) -> ThrowCompletionOr<Gc<PlainDateTime>> {
     typed_this_object::<PlainDateTime>(vm, "Temporal.PlainDateTime")
-}
-
-fn string_value(vm: &Vm, string: &str) -> Value {
-    Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(string)))
 }
 
 /// CalendarISOToDate(plainDateTime.[[Calendar]], plainDateTime.[[ISODateTime]].[[ISODate]]).
@@ -205,10 +198,7 @@ impl PlainDateTimePrototype {
         let plain_date_time = typed_this_plain_date_time(vm)?;
 
         // 3. Return plainDateTime.[[Calendar]].
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            plain_date_time.calendar(),
-        )))
+        Ok(Value::from_utf16_string(vm, plain_date_time.calendar()))
     }
 
     // 5.3.4 get Temporal.PlainDateTime.prototype.era, https://tc39.es/proposal-temporal/#sec-get-temporal.plaindatetime.prototype.era
@@ -224,7 +214,7 @@ impl PlainDateTimePrototype {
             return Ok(Value::UNDEFINED);
         };
 
-        Ok(Value::from_string(PrimitiveString::create(vm, result)))
+        Ok(Value::from_utf16_string(vm, result))
     }
 
     // 5.3.5 get Temporal.PlainDateTime.prototype.eraYear, https://tc39.es/proposal-temporal/#sec-get-temporal.plaindatetime.prototype.erayear
@@ -272,10 +262,10 @@ impl PlainDateTimePrototype {
         let plain_date_time = typed_this_plain_date_time(vm)?;
 
         // 3. Return CalendarISOToDate(plainDateTime.[[Calendar]], plainDateTime.[[ISODateTime]].[[ISODate]]).[[MonthCode]].
-        Ok(Value::from_string(PrimitiveString::create(
+        Ok(Value::from_utf16_string(
             vm,
             calendar_date_of(&plain_date_time).month_code,
-        )))
+        ))
     }
 
     // 5.3.9 get Temporal.PlainDateTime.prototype.day, https://tc39.es/proposal-temporal/#sec-get-temporal.plaindatetime.prototype.monthcode
@@ -843,7 +833,7 @@ impl PlainDateTimePrototype {
         }
 
         // 14. Return ISODateTimeToString(result, plainDateTime.[[Calendar]], precision.[[Precision]], showCalendar).
-        Ok(string_value(
+        Ok(Value::from_utf8(
             vm,
             &iso_date_time_to_string(
                 &result,
@@ -879,7 +869,7 @@ impl PlainDateTimePrototype {
 
         // 4. Return ? FormatDateTime(dateFormat, plainDateTime).
         let formatted = format_date_time(vm, &date_format, &FormattableDateTime::PlainDateTime(plain_date_time))?;
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 
     // 5.3.36 Temporal.PlainDateTime.prototype.toJSON ( ), https://tc39.es/proposal-temporal/#sec-temporal.plaindatetime.prototype.tojson
@@ -889,7 +879,7 @@ impl PlainDateTimePrototype {
         let plain_date_time = typed_this_plain_date_time(vm)?;
 
         // 3. Return ISODateTimeToString(plainDateTime.[[ISODateTime]], plainDateTime.[[Calendar]], AUTO, AUTO).
-        Ok(string_value(
+        Ok(Value::from_utf8(
             vm,
             &iso_date_time_to_string(
                 &plain_date_time.iso_date_time(),

@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 use ak::Utf16String;
 use libhttp_rust::cache::CacheMode;
 use libhttp_rust::header::Header;
-use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, PrimitiveString, Realm, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, Realm, Trace, Value, Vm};
 use liburl_rust::Url;
 use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
@@ -698,7 +698,7 @@ impl EventSource {
             .as_ref()
             .expect("Interpreting the event stream follows its response");
         let mut event_init = MessageEventInit::new(vm);
-        event_init.data = Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(data_buffer))).into();
+        event_init.data = Value::from_utf8(vm, data_buffer).into();
         event_init.last_event_id = Utf16String::from_utf8(&last_event_id);
         let event = MessageEvent::create(vm, &Utf16String::from_utf8(r#type), event_init, Some(origin.clone()));
 

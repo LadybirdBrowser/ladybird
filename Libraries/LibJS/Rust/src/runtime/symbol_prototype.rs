@@ -16,7 +16,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -68,7 +67,7 @@ impl SymbolPrototype {
         // 3. Return sym.[[Description]].
         let description = symbol.description().cloned();
         Ok(description.map_or(Value::UNDEFINED, |description| {
-            Value::from_string(PrimitiveString::create(vm, description))
+            Value::from_utf16_string(vm, description)
         }))
     }
 
@@ -91,10 +90,7 @@ impl SymbolPrototype {
                 ErrorType::StringSizeMustNotOverflow,
             )?;
         }
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            symbol.descriptive_string(),
-        )))
+        Ok(Value::from_utf16_string(vm, symbol.descriptive_string()))
     }
 
     // 20.4.3.4 Symbol.prototype.valueOf ( ), https://tc39.es/ecma262/#sec-symbol.prototype.valueof

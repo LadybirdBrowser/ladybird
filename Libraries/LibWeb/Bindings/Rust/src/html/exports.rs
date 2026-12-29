@@ -15,7 +15,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libjs_rust::api::{PrimitiveString, RawDescriptor, Value, Vm};
+use libjs_rust::api::{RawDescriptor, Value, Vm};
 use liburl_rust::FfiOrigin;
 
 use super::broadcast_channel::{BROADCAST_CHANNEL_MESSAGE_CLASS, BroadcastChannel, BroadcastChannelMessage};
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn web_rust_html_create_message_event(
     let mut event_init = MessageEventInit::new(vm);
     // SAFETY: C++ gives up the string.
     let data = unsafe { Utf16String::from_raw_owned(data) };
-    event_init.data = Value::from_string(PrimitiveString::create(vm, data)).into();
+    event_init.data = Value::from_utf16_string(vm, data).into();
     // SAFETY: The caller lends the ports for the call.
     for &port in unsafe { ak::slice_from_raw_parts(ports, count) } {
         // SAFETY: Each port is a live MessagePort.

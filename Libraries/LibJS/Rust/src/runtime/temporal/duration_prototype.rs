@@ -6,8 +6,6 @@
 
 //! %Temporal.Duration.prototype%.
 
-use ak::Utf16String;
-
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -71,10 +69,6 @@ define_prototype!(DurationPrototype);
 
 fn typed_this_duration(vm: &Vm) -> ThrowCompletionOr<Gc<Duration>> {
     typed_this_object::<Duration>(vm, "Temporal.Duration")
-}
-
-fn string_value(vm: &Vm, string: &str) -> Value {
-    Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(string)))
 }
 
 impl DurationPrototype {
@@ -882,7 +876,7 @@ impl DurationPrototype {
         // 11. If precision.[[Unit]] is NANOSECOND and precision.[[Increment]] = 1, then
         if precision.unit == Unit::Nanosecond && precision.increment == 1 {
             // a. Return TemporalDurationToString(duration, precision.[[Precision]]).
-            return Ok(string_value(
+            return Ok(Value::from_utf8(
                 vm,
                 &temporal_duration_to_string(&duration, precision.precision.to_precision()),
             ));
@@ -913,7 +907,7 @@ impl DurationPrototype {
         let rounded_duration = temporal_duration_from_internal(vm, &internal_duration, rounded_largest_unit)?;
 
         // 18. Return TemporalDurationToString(roundedDuration, precision.[[Precision]]).
-        Ok(string_value(
+        Ok(Value::from_utf8(
             vm,
             &temporal_duration_to_string(&rounded_duration, precision.precision.to_precision()),
         ))
@@ -926,7 +920,7 @@ impl DurationPrototype {
         let duration = typed_this_duration(vm)?;
 
         // 3. Return TemporalDurationToString(duration, AUTO).
-        Ok(string_value(
+        Ok(Value::from_utf8(
             vm,
             &temporal_duration_to_string(&duration, Precision::Auto),
         ))

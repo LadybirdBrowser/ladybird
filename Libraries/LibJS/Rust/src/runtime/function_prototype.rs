@@ -220,7 +220,7 @@ impl FunctionPrototype {
         object.define_direct_property(
             vm,
             &names.name,
-            Value::from_string(PrimitiveString::create(vm, Utf16String::default())),
+            Value::from_utf16_string(vm, Utf16String::default()),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
 

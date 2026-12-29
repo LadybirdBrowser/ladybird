@@ -483,7 +483,7 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         // 6. Return contentAttributeValue.
         ReflectedType::String | ReflectedType::StringTreatingNullAsEmpty => {
             let value = dom_bindings::reflected_attribute(cx, element, content_attribute);
-            Value::from_string(PrimitiveString::create(vm, value))
+            Value::from_utf16_string(vm, value)
         }
         // If a reflected IDL attribute has the type USVString:
         // 1. Let element be the result of running this's get the element.
@@ -492,7 +492,7 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         // NB: The empty string stands for a missing content attribute, as in the C++ bindings.
         ReflectedType::UsvString => {
             let value = dom_bindings::reflected_attribute(cx, element, content_attribute);
-            Value::from_string(PrimitiveString::create(vm, UsvString::from_utf16_string(&value).into()))
+            Value::from_utf16_string(vm, UsvString::from_utf16_string(&value).into())
         }
         // If a reflected IDL attribute has the type USVString, optionally treated as a URL:
         ReflectedType::Url => {
@@ -518,7 +518,7 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
                     })
                 }
             };
-            Value::from_string(PrimitiveString::create(vm, value.unwrap_or_default()))
+            Value::from_utf16_string(vm, value.unwrap_or_default())
         }
         // If a reflected IDL attribute has the type DOMString?:
         // 1. Let element be the result of running this's get the element.
@@ -536,9 +536,7 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
                     value.map(|value| value.to_utf16_string())
                 })
             };
-            value.map_or(Value::NULL, |value| {
-                Value::from_string(PrimitiveString::create(vm, value))
-            })
+            value.map_or(Value::NULL, |value| Value::from_utf16_string(vm, value))
         }
         // If a reflected IDL attribute has the type boolean:
         // 1. Let contentAttributeValue be the result of running this's get the content attribute.
@@ -780,9 +778,7 @@ fn element_internals_reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowComp
         //     for.
         ReflectedType::NullableString => {
             dom_bindings::internal_content_attribute(on_main_thread(vm), element.cell(), content_attribute::<NUMBER>())
-                .map_or(Value::NULL, |value| {
-                    Value::from_string(PrimitiveString::create(vm, value))
-                })
+                .map_or(Value::NULL, |value| Value::from_utf16_string(vm, value))
         }
         _ => attr_associated_value::<NUMBER>(&cx, element, AttrTarget::ElementInternals, || {
             internals.cached_attr_associated_elements_objects()

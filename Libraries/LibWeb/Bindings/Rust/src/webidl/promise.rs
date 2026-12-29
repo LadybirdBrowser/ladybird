@@ -12,8 +12,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, Object, PrimitiveString, PromiseState, Realm, Trace,
-    Value, Vm,
+    EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, Object, PromiseState, Realm, Trace, Value, Vm,
 };
 
 use crate::bindings::WebIdlResult;
@@ -103,7 +102,7 @@ pub extern "C" fn web_webidl_resolve_promise_with_string(promise: *mut c_void, v
     let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live promise.
     let promise = unsafe { promise_from_abi(promise) };
-    resolve_promise(vm, promise, Value::from_string(PrimitiveString::create(vm, value)));
+    resolve_promise(vm, promise, Value::from_utf16_string(vm, value));
 }
 
 /// reject_promise() with a string, for C++, which gives up the string: https://webidl.spec.whatwg.org/#reject
@@ -112,7 +111,7 @@ pub extern "C" fn web_webidl_reject_promise_with_string(promise: *mut c_void, re
     let vm = Vm::of_this_thread();
     // SAFETY: C++ lends a live promise.
     let promise = unsafe { promise_from_abi(promise) };
-    reject_promise(vm, promise, Value::from_string(PrimitiveString::create(vm, reason)));
+    reject_promise(vm, promise, Value::from_utf16_string(vm, reason));
 }
 
 /// resolve_promise(), for C++, with the wrapper of an object of an interface implemented in Rust, whose

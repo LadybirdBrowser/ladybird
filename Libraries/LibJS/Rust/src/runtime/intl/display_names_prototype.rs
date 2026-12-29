@@ -13,7 +13,6 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::intl::display_names::{DisplayNames, Fallback, Type, canonical_code_for_display_names};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl as unicode;
@@ -64,13 +63,9 @@ impl DisplayNamesPrototype {
         //     b. Let v be the value of displayNames's internal slot whose name is the Internal Slot value of the current row.
         //     c. If v is not undefined, then
         //         i. Perform ! CreateDataPropertyOrThrow(options, p, v).
-        let string = |string: &str| Value::from_string(PrimitiveString::create_from_utf8(vm, string));
+        let string = |string: &str| Value::from_utf8(vm, string);
         options
-            .create_data_property_or_throw(
-                vm,
-                &names.locale,
-                Value::from_string(PrimitiveString::create(vm, display_names.locale())),
-            )
+            .create_data_property_or_throw(vm, &names.locale, Value::from_utf16_string(vm, display_names.locale()))
             .must();
         options
             .create_data_property_or_throw(vm, &names.style, string(display_names.style_string()))
@@ -130,7 +125,7 @@ impl DisplayNamesPrototype {
         };
 
         if let Some(result) = result {
-            return Ok(Value::from_string(PrimitiveString::create(vm, result)));
+            return Ok(Value::from_utf16_string(vm, result));
         }
 
         // 7. If displayNames.[[Fallback]] is "code", return code.

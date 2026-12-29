@@ -28,7 +28,7 @@ use libhttp_rust::http::{
 };
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, JSONObject, Object,
-    PrimitiveString, Realm, Trace, Utf16View, Value, Visitor, Vm,
+    Realm, Trace, Utf16View, Value, Visitor, Vm,
 };
 use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
@@ -808,11 +808,11 @@ impl XMLHttpRequest {
         if response_type == XMLHttpRequestResponseType::Empty || response_type == XMLHttpRequestResponseType::Text {
             // 1. If this’s state is not loading or done, then return the empty string.
             if self.state.get() != State::Loading && self.state.get() != State::Done {
-                return Ok(Value::from_string(PrimitiveString::create(vm, Utf16String::default())));
+                return Ok(Value::from_utf16_string(vm, Utf16String::default()));
             }
 
             // 2. Return the result of getting a text response for this.
-            return Ok(Value::from_string(PrimitiveString::create(vm, self.text_response())));
+            return Ok(Value::from_utf16_string(vm, self.text_response()));
         }
 
         // 2. If this’s state is not done, then return null.

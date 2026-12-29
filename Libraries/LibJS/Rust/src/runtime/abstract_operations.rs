@@ -3020,7 +3020,7 @@ pub fn get_option(
             }
         }
 
-        value = Value::from_string(PrimitiveString::create(vm, value_string));
+        value = Value::from_utf16_string(vm, value_string);
     }
 
     // 6. Return value.

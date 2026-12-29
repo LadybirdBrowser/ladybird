@@ -6,8 +6,6 @@
 
 //! %Temporal.PlainYearMonth.prototype%.
 
-use ak::Utf16String;
-
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -21,7 +19,6 @@ use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_ti
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
@@ -58,10 +55,6 @@ fn calendar_date_of_this_plain_year_month(vm: &Vm) -> ThrowCompletionOr<Calendar
         Utf16View::of_string(&plain_year_month.calendar()),
         plain_year_month.iso_date(),
     ))
-}
-
-fn string_value(vm: &Vm, string: &str) -> Value {
-    Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(string)))
 }
 
 impl PlainYearMonthPrototype {
@@ -142,10 +135,7 @@ impl PlainYearMonthPrototype {
         let plain_year_month = typed_this_plain_year_month(vm)?;
 
         // 3. Return plainYearMonth.[[Calendar]].
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            plain_year_month.calendar(),
-        )))
+        Ok(Value::from_utf16_string(vm, plain_year_month.calendar()))
     }
 
     // 9.3.4 get Temporal.PlainYearMonth.prototype.era, https://tc39.es/proposal-temporal/#sec-get-temporal.plainyearmonth.prototype.era
@@ -156,7 +146,7 @@ impl PlainYearMonthPrototype {
         let result = calendar_date_of_this_plain_year_month(vm)?.era;
 
         Ok(match result {
-            Some(era) => Value::from_string(PrimitiveString::create(vm, era)),
+            Some(era) => Value::from_utf16_string(vm, era),
             None => Value::UNDEFINED,
         })
     }
@@ -197,7 +187,7 @@ impl PlainYearMonthPrototype {
         // 2. Perform ? RequireInternalSlot(plainYearMonth, [[InitializedTemporalYearMonth]]).
         // 3. Return CalendarISOToDate(plainYearMonth.[[Calendar]], plainYearMonth.[[ISODate]]).[[MonthCode]].
         let month_code = calendar_date_of_this_plain_year_month(vm)?.month_code;
-        Ok(Value::from_string(PrimitiveString::create(vm, month_code)))
+        Ok(Value::from_utf16_string(vm, month_code))
     }
 
     // 9.3.9 get Temporal.PlainYearMonth.prototype.daysInYear, https://tc39.es/proposal-temporal/#sec-get-temporal.plainyearmonth.prototype.daysinyear
@@ -403,7 +393,7 @@ impl PlainYearMonthPrototype {
         let show_calendar = get_temporal_show_calendar_name_option(vm, &resolved_options)?;
 
         // 5. Return TemporalYearMonthToString(plainYearMonth, showCalendar).
-        Ok(string_value(
+        Ok(Value::from_utf8(
             vm,
             &temporal_year_month_to_string(&plain_year_month, show_calendar),
         ))
@@ -434,7 +424,7 @@ impl PlainYearMonthPrototype {
 
         // 4. Return ? FormatDateTime(dateFormat, plainYearMonth).
         let formatted = format_date_time(vm, &date_format, &FormattableDateTime::PlainYearMonth(plain_year_month))?;
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 
     // 9.3.21 Temporal.PlainYearMonth.prototype.toJSON ( ), https://tc39.es/proposal-temporal/#sec-temporal.plainyearmonth.prototype.tojson
@@ -444,7 +434,7 @@ impl PlainYearMonthPrototype {
         let plain_year_month = typed_this_plain_year_month(vm)?;
 
         // 3. Return TemporalYearMonthToString(plainYearMonth, AUTO).
-        Ok(string_value(
+        Ok(Value::from_utf8(
             vm,
             &temporal_year_month_to_string(&plain_year_month, ShowCalendar::Auto),
         ))

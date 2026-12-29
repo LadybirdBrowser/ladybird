@@ -24,7 +24,6 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::number_object::NumberObject;
 use crate::runtime::number_prototype_algorithms;
 use crate::runtime::object::{ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 
@@ -77,7 +76,7 @@ pub(crate) static TO_PRECISION_FUNCTION: RawNativeFunctionPointer = raw_native!(
 
 /// Number::toString(x) as a string value, which cannot throw for a Number.
 fn number_to_string_value(vm: &Vm, number_value: Value) -> Value {
-    Value::from_string(PrimitiveString::create(vm, number_value.to_utf16_string(vm).must()))
+    Value::from_utf16_string(vm, number_value.to_utf16_string(vm).must())
 }
 
 /// %Number.prototype.valueOf%, which the JIT knows.
@@ -151,7 +150,7 @@ impl NumberPrototype {
         // 6-15. NB: number_prototype_algorithms::to_exponential() performs these steps.
         let fraction_digits = fraction_digits.map(|fraction_digits| fraction_digits as u32);
         let result = number_prototype_algorithms::to_exponential(number_value.as_f64(), fraction_digits);
-        Some(Value::from_string(PrimitiveString::create_from_utf8(vm, &result)))
+        Some(Value::from_utf8(vm, &result))
     }
 
     // 21.1.3.3 Number.prototype.toFixed ( fractionDigits ), https://tc39.es/ecma262/#sec-number.prototype.tofixed
@@ -186,7 +185,7 @@ impl NumberPrototype {
         //       and m is ! ToString(𝔽(x)).
         Some(
             match number_prototype_algorithms::to_fixed(number_value.as_f64(), fraction_digits as u32) {
-                Some(result) => Value::from_string(PrimitiveString::create_from_utf8(vm, &result)),
+                Some(result) => Value::from_utf8(vm, &result),
                 None => number_to_string_value(vm, number_value),
             },
         )
@@ -214,7 +213,7 @@ impl NumberPrototype {
 
         // 3. Return ? FormatNumeric(numberFormat, x).
         let formatted = format_numeric(&number_format, &MathematicalValue::from_value(number_value));
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 
     // 21.1.3.5 Number.prototype.toPrecision ( precision ), https://tc39.es/ecma262/#sec-number.prototype.toprecision
@@ -258,7 +257,7 @@ impl NumberPrototype {
 
         // 6-14. NB: number_prototype_algorithms::to_precision() performs these steps.
         let result = number_prototype_algorithms::to_precision(number_value.as_f64(), precision as u32);
-        Some(Value::from_string(PrimitiveString::create_from_utf8(vm, &result)))
+        Some(Value::from_utf8(vm, &result))
     }
 
     // 21.1.3.6 Number.prototype.toString ( [ radix ] ), https://tc39.es/ecma262/#sec-number.prototype.tostring
@@ -301,7 +300,7 @@ impl NumberPrototype {
 
         // 6. Return the String representation of this Number value using the radix specified by radixMV. Letters a-z are used for digits with values 10 through 35. The precise algorithm is implementation-defined, however the algorithm should be a generalization of that specified in 6.1.6.1.20.
         let result = number_prototype_algorithms::to_string_with_radix(number_value.as_f64(), radix_mv);
-        Value::from_string(PrimitiveString::create(vm, result))
+        Value::from_utf16_string(vm, result)
     }
 
     pub(crate) fn single_digit_string(vm: &Vm, digit: u32) -> Value {

@@ -20,7 +20,6 @@ use crate::runtime::intl::locale::{
 };
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
@@ -35,12 +34,8 @@ fn typed_this_locale(vm: &Vm) -> ThrowCompletionOr<Gc<Locale>> {
     typed_this_object::<Locale>(vm, "Intl.Locale")
 }
 
-fn string_value(vm: &Vm, string: Utf16String) -> Value {
-    Value::from_string(PrimitiveString::create(vm, string))
-}
-
 fn optional_string_value(vm: &Vm, string: Option<Utf16String>) -> Value {
-    string.map_or(Value::UNDEFINED, |string| string_value(vm, string))
+    string.map_or(Value::UNDEFINED, |string| Value::from_utf16_string(vm, string))
 }
 
 impl LocalePrototype {
@@ -99,7 +94,7 @@ impl LocalePrototype {
         let locale_object = typed_this_locale(vm)?;
 
         // 3. Return GetLocaleBaseName(loc.[[Locale]]).
-        Ok(string_value(
+        Ok(Value::from_utf16_string(
             vm,
             locale_object.locale_id().language_id.to_utf16_string(),
         ))
@@ -147,7 +142,7 @@ impl LocalePrototype {
             .language_id
             .language
             .expect("the [[Locale]] of an Intl.Locale has a language");
-        Ok(string_value(vm, language))
+        Ok(Value::from_utf16_string(vm, language))
     }
 
     // 15.3.9 Intl.Locale.prototype.maximize ( ), https://tc39.es/ecma402/#sec-Intl.Locale.prototype.maximize
@@ -225,7 +220,7 @@ impl LocalePrototype {
         let locale_object = typed_this_locale(vm)?;
 
         // 3. Return loc.[[Locale]].
-        Ok(string_value(vm, locale_object.locale()))
+        Ok(Value::from_utf16_string(vm, locale_object.locale()))
     }
 
     // 15.3.16 Intl.Locale.prototype.getCalendars ( ), https://tc39.es/ecma402/#sec-Intl.Locale.prototype.getCalendars
@@ -271,7 +266,7 @@ impl LocalePrototype {
 
         // 4. Let dir be TextDirectionOfLocale(loc).
         let direction = text_direction_of_locale(&locale_object)
-            .map(|direction| Value::from_string(PrimitiveString::create_from_utf8(vm, direction)))
+            .map(|direction| Value::from_utf8(vm, direction))
             .unwrap_or(Value::UNDEFINED);
 
         // 5. Perform ! CreateDataPropertyOrThrow(info, "direction", dir).

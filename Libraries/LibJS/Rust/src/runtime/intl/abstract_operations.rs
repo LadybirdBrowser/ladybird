@@ -24,7 +24,6 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::intl_object::IntlObject;
 use crate::runtime::intl::locale::as_locale;
 use crate::runtime::intl::single_unit_identifiers::sanctioned_single_unit_identifiers;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl::{self as unicode, Extension, Keyword, LocaleExtension, LocaleID};
@@ -170,7 +169,7 @@ pub fn to_ascii_uppercase(string: Utf16View<'_>) -> Utf16String {
 pub fn create_array_from_string_list(vm: &Vm, realm: Gc<Realm>, list: &[Utf16String]) -> Gc<Array> {
     let values = MarkedVec::new(vm);
     for string in list {
-        values.push(Value::from_string(PrimitiveString::create(vm, string.clone())));
+        values.push(Value::from_utf16_string(vm, string.clone()));
     }
     Array::create_from_list(vm, realm, &values)
 }
@@ -203,7 +202,7 @@ pub fn create_array_of_parts<Part>(
         let object = Object::create(vm, realm, Some(realm.object_prototype()));
         create_properties(part, &|property, value| {
             object
-                .create_data_property_or_throw(vm, property, Value::from_string(PrimitiveString::create(vm, value)))
+                .create_data_property_or_throw(vm, property, Value::from_utf16_string(vm, value))
                 .must();
         });
         result

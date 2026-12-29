@@ -7,7 +7,7 @@
 //! JSON, https://infra.spec.whatwg.org/#json
 
 use ak::{Span, Utf16FlyString, Utf16String};
-use libjs_rust::api::{Gc, Object, PrimitiveString, PropertyKey, Realm, Value, Vm, call};
+use libjs_rust::api::{Gc, Object, PropertyKey, Realm, Value, Vm, call};
 
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::{Exception, WebIdlResult};
@@ -72,7 +72,7 @@ fn convert_an_infra_value_to_a_json_compatible_javascript_value(
         // 1. If value is a string, boolean, number, or null, then return value.
         InfraValue::Null => Value::NULL,
         InfraValue::Number(number) => Value::from_f64(f64::from(*number)),
-        InfraValue::String(string) => Value::from_string(PrimitiveString::create(vm, string.clone())),
+        InfraValue::String(string) => Value::from_utf16_string(vm, string.clone()),
 
         // FIXME: 2. If value is a list, then:
 

@@ -1553,7 +1553,7 @@ impl Deserializer<'_, '_, '_> {
                     error.create_non_enumerable_data_property_or_throw(
                         vm,
                         &NAMES.cause,
-                        Value::from_string(PrimitiveString::create(vm, cause)),
+                        Value::from_utf16_string(vm, cause),
                     );
                 }
 

@@ -387,7 +387,7 @@ impl Uint8ArrayPrototypeHelpers {
         let out_ascii = ak::encode_base64(&to_encode, alphabet, omit_padding);
 
         // 11. Return CodePointsToString(outAscii).
-        Ok(Value::from_string(PrimitiveString::create(vm, out_ascii)))
+        Ok(Value::from_utf16_string(vm, out_ascii))
     }
 
     // 23.3.2.4 Uint8Array.prototype.toHex ( ), https://tc39.es/ecma262/#sec-uint8array.prototype.tohex

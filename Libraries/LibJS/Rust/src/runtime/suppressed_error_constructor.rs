@@ -17,7 +17,6 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 use crate::runtime::suppressed_error::SuppressedError;
 
@@ -90,7 +89,7 @@ impl SuppressedErrorConstructor {
             suppressed_error.create_non_enumerable_data_property_or_throw(
                 vm,
                 &NAMES.message,
-                Value::from_string(PrimitiveString::create(vm, message_string)),
+                Value::from_utf16_string(vm, message_string),
             );
         }
 

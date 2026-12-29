@@ -11,8 +11,8 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ErrorKind, Gc, MarkedVec, Module, NativeFunction, Object, PrimitiveString, PropertyKey, SourceTextModule,
-    ThrowCompletionOr, Utf16View, Value, Vm,
+    ErrorKind, Gc, MarkedVec, Module, NativeFunction, Object, PropertyKey, SourceTextModule, ThrowCompletionOr,
+    Utf16View, Value, Vm,
 };
 
 use crate::bindings::cpp_cell::CppCell;
@@ -57,7 +57,7 @@ pub(crate) fn host_get_import_meta_properties(
     let meta = MarkedVec::new(vm);
     meta.push((
         const { PropertyKey::from_constant_string("url") },
-        Value::from_string(PrimitiveString::create(vm, url_string)),
+        Value::from_utf16_string(vm, url_string),
     ));
     meta.push((
         const { PropertyKey::from_constant_string("resolve") },
@@ -85,7 +85,7 @@ fn resolve_steps(vm: &Vm, module_script: &CppCell) -> ThrowCompletionOr<Value> {
 
     // 3. Return the serialization of url.
     let url_string = Utf16String::from_utf8(url.as_str());
-    Ok(Value::from_string(PrimitiveString::create(vm, url_string)))
+    Ok(Value::from_utf16_string(vm, url_string))
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#hostgetsupportedimportassertions

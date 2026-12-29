@@ -17,8 +17,7 @@ use libhttp_rust::header_list::HeaderList;
 use libhttp_rust::http::{is_header_name, is_http_tab_or_space};
 use libjs_rust::api::{
     ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, JSONObject, MarkedVec, Object,
-    PrimitiveString, Realm, Trace, TypedArrayBase, TypedArrayKind, Utf16View, Value, Visitor, Vm,
-    create_typed_array_on_buffer,
+    Realm, Trace, TypedArrayBase, TypedArrayKind, Utf16View, Value, Visitor, Vm, create_typed_array_on_buffer,
 };
 use liburl_rust::url::form_urlencoded;
 use libwebcommon_rust::fetch::mime::extract_mime_type;
@@ -220,7 +219,7 @@ impl ConsumeBodySteps {
             ConsumeBodyType::Text => {
                 // The text() method steps are to return the result of running consume body with this and UTF-8 decode.
                 let text = utf8::decode_for_js(&bytes)?;
-                Ok(Value::from_string(PrimitiveString::create(vm, text)))
+                Ok(Value::from_utf16_string(vm, text))
             }
         }
     }

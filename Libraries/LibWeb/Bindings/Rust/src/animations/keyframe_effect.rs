@@ -12,8 +12,8 @@ use core::ptr::{NonNull, null_mut};
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ErrorKind, ErrorType, Gc, MarkedVec, Object, PrimitiveString, PropertyKey, PropertyKind, Realm, Trace, Value,
-    Visitor, Vm, get_iterator_from_method_impl, is_host_instance_of, iterator_step_value,
+    ErrorKind, ErrorType, Gc, MarkedVec, Object, PropertyKey, PropertyKind, Realm, Trace, Value, Visitor, Vm,
+    get_iterator_from_method_impl, is_host_instance_of, iterator_step_value,
 };
 use libweb_rust::typed_om::parse_a_numeric_value;
 pub(crate) use libweb_rust::web_animations::{CompositeOperation, IterationCompositeOperation};
@@ -414,9 +414,7 @@ fn animation_properties(vm: &Vm, keyframe_object: Gc<Object>) -> WebIdlResult<Ve
 fn keyframe_member(vm: &Vm, keyframe_object: Gc<Object>, name: &str, default: Option<&[u8]>) -> WebIdlResult<Value> {
     let value = keyframe_object.get(vm, &PropertyKey::from_utf8(name))?;
     Ok(match default {
-        Some(default) if value.is_undefined() => {
-            Value::from_string(PrimitiveString::create(vm, Utf16String::from_ascii(default)))
-        }
+        Some(default) if value.is_undefined() => Value::from_utf16_string(vm, Utf16String::from_ascii(default)),
         _ => value,
     })
 }
@@ -1403,7 +1401,7 @@ impl KeyframeEffect {
 
         // NB: The getKeyframes() algorithm returns a fresh sequence of fresh objects on every invocation.
         let keyframes = MarkedVec::new(vm);
-        let string = |string: Utf16String| Value::from_string(PrimitiveString::create(vm, string));
+        let string = |string: Utf16String| Value::from_utf16_string(vm, string);
         for keyframe in reflected_keyframes {
             let object = Object::create(vm, realm, Some(realm.intrinsics().object_prototype(vm)));
             keyframes.push(StoredValue::from(Value::from_object(object)));

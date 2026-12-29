@@ -20,7 +20,6 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::date::system_time_zone_identifier;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -82,7 +81,7 @@ impl Now {
     fn time_zone_id(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Return SystemTimeZoneIdentifier().
         let time_zone = system_time_zone_identifier();
-        Ok(Value::from_string(PrimitiveString::create(vm, time_zone)))
+        Ok(Value::from_utf16_string(vm, time_zone))
     }
 
     // 2.2.2 Temporal.Now.instant ( ), https://tc39.es/proposal-temporal/#sec-temporal.now.instant

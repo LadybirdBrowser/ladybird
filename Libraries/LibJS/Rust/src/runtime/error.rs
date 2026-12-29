@@ -19,7 +19,6 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::error_data::{CompactTraceback, ErrorData};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ObjectMethods};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 use crate::runtime::suppressed_error::SuppressedError;
@@ -218,12 +217,7 @@ impl Error {
 
     pub fn set_message(&self, vm: &Vm, message: Utf16String) {
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        self.define_direct_property(
-            vm,
-            &NAMES.message,
-            Value::from_string(PrimitiveString::create(vm, message)),
-            attributes,
-        );
+        self.define_direct_property(vm, &NAMES.message, Value::from_utf16_string(vm, message), attributes);
     }
 }
 

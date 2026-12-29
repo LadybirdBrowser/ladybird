@@ -28,7 +28,6 @@ use crate::runtime::intl::list_format::{ListFormat, create_parts_from_list};
 use crate::runtime::intl::mathematical_value::{MathematicalValue, MathematicalValueSymbol};
 use crate::runtime::intl::number_format::{NumberFormat, partition_number_pattern};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::temporal::duration::{Duration, duration_sign};
@@ -503,10 +502,6 @@ fn unicode_style_of(value_style: ValueStyle) -> UnicodeStyle {
     }
 }
 
-fn string_value(vm: &Vm, string: &str) -> Value {
-    Value::from_string(PrimitiveString::create_from_utf8(vm, string))
-}
-
 // AD-HOC: The callers of this use ! Construct, but like any call, it throws when the call stack is nearly exhausted.
 fn construct_number_format(
     vm: &Vm,
@@ -519,7 +514,7 @@ fn construct_number_format(
         vm,
         realm.intrinsics().intl_number_format_constructor(vm),
         &[
-            Value::from_string(PrimitiveString::create(vm, duration_format.locale())),
+            Value::from_utf16_string(vm, duration_format.locale()),
             Value::from_object(options),
         ],
         None,
@@ -541,7 +536,7 @@ fn construct_list_format(
         vm,
         realm.intrinsics().intl_list_format_constructor(vm),
         &[
-            Value::from_string(PrimitiveString::create(vm, duration_format.locale())),
+            Value::from_utf16_string(vm, duration_format.locale()),
             Value::from_object(options),
         ],
         None,
@@ -806,7 +801,7 @@ pub fn format_numeric_hours(
         .create_data_property_or_throw(
             vm,
             &names.numberingSystem,
-            Value::from_string(PrimitiveString::create(vm, numbering_system)),
+            Value::from_utf16_string(vm, numbering_system),
         )
         .must();
 
@@ -822,7 +817,7 @@ pub fn format_numeric_hours(
     if !sign_displayed {
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "signDisplay", "never").
         number_format_options
-            .create_data_property_or_throw(vm, &names.signDisplay, string_value(vm, "never"))
+            .create_data_property_or_throw(vm, &names.signDisplay, Value::from_utf8(vm, "never"))
             .must();
     }
 
@@ -897,7 +892,7 @@ pub fn format_numeric_minutes(
         .create_data_property_or_throw(
             vm,
             &names.numberingSystem,
-            Value::from_string(PrimitiveString::create(vm, numbering_system)),
+            Value::from_utf16_string(vm, numbering_system),
         )
         .must();
 
@@ -913,7 +908,7 @@ pub fn format_numeric_minutes(
     if !sign_displayed {
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "signDisplay", "never").
         number_format_options
-            .create_data_property_or_throw(vm, &names.signDisplay, string_value(vm, "never"))
+            .create_data_property_or_throw(vm, &names.signDisplay, Value::from_utf8(vm, "never"))
             .must();
     }
 
@@ -988,7 +983,7 @@ pub fn format_numeric_seconds(
         .create_data_property_or_throw(
             vm,
             &names.numberingSystem,
-            Value::from_string(PrimitiveString::create(vm, numbering_system)),
+            Value::from_utf16_string(vm, numbering_system),
         )
         .must();
 
@@ -1004,7 +999,7 @@ pub fn format_numeric_seconds(
     if !sign_displayed {
         // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "signDisplay", "never").
         number_format_options
-            .create_data_property_or_throw(vm, &names.signDisplay, string_value(vm, "never"))
+            .create_data_property_or_throw(vm, &names.signDisplay, Value::from_utf8(vm, "never"))
             .must();
     }
 
@@ -1051,7 +1046,7 @@ pub fn format_numeric_seconds(
 
     // 14. Perform ! CreateDataPropertyOrThrow(nfOpts, "roundingMode", "trunc").
     number_format_options
-        .create_data_property_or_throw(vm, &names.roundingMode, string_value(vm, "trunc"))
+        .create_data_property_or_throw(vm, &names.roundingMode, Value::from_utf8(vm, "trunc"))
         .must();
 
     // 15. Let nf be ! Construct(%Intl.NumberFormat%, « durationFormat.[[Locale]], nfOpts »).
@@ -1241,7 +1236,7 @@ pub fn list_format_parts(
 
     // 2. Perform ! CreateDataPropertyOrThrow(lfOpts, "type", "unit").
     list_format_options
-        .create_data_property_or_throw(vm, &names.type_, string_value(vm, "unit"))
+        .create_data_property_or_throw(vm, &names.type_, Value::from_utf8(vm, "unit"))
         .must();
 
     // 3. Let listStyle be durationFormat.[[Style]].
@@ -1261,7 +1256,7 @@ pub fn list_format_parts(
         Style::Digital => unreachable!("the digital style was replaced by the short style"),
     });
     list_format_options
-        .create_data_property_or_throw(vm, &names.style, string_value(vm, locale_list_style))
+        .create_data_property_or_throw(vm, &names.style, Value::from_utf8(vm, locale_list_style))
         .must();
 
     // 6. Let lf be ! Construct(%Intl.ListFormat%, « durationFormat.[[Locale]], lfOpts »).
@@ -1440,7 +1435,7 @@ pub fn partition_duration_format_pattern(
 
                 // 5. Perform ! CreateDataPropertyOrThrow(nfOpts, "roundingMode", "trunc").
                 number_format_options
-                    .create_data_property_or_throw(vm, &names.roundingMode, string_value(vm, "trunc"))
+                    .create_data_property_or_throw(vm, &names.roundingMode, Value::from_utf8(vm, "trunc"))
                     .must();
 
                 // 6. Set numericUnitFound to true.
@@ -1456,7 +1451,7 @@ pub fn partition_duration_format_pattern(
                     .create_data_property_or_throw(
                         vm,
                         &names.numberingSystem,
-                        Value::from_string(PrimitiveString::create(vm, duration_format.numbering_system())),
+                        Value::from_utf16_string(vm, duration_format.numbering_system()),
                     )
                     .must();
 
@@ -1474,29 +1469,25 @@ pub fn partition_duration_format_pattern(
                 else {
                     // a. Perform ! CreateDataPropertyOrThrow(nfOpts, "signDisplay", "never").
                     number_format_options
-                        .create_data_property_or_throw(vm, &names.signDisplay, string_value(vm, "never"))
+                        .create_data_property_or_throw(vm, &names.signDisplay, Value::from_utf8(vm, "never"))
                         .must();
                 }
 
                 // 3. Perform ! CreateDataPropertyOrThrow(nfOpts, "style", "unit").
                 number_format_options
-                    .create_data_property_or_throw(vm, &names.style, string_value(vm, "unit"))
+                    .create_data_property_or_throw(vm, &names.style, Value::from_utf8(vm, "unit"))
                     .must();
 
                 // 4. Perform ! CreateDataPropertyOrThrow(nfOpts, "unit", numberFormatUnit).
                 let unit_string = number_format_unit.to_utf16_string();
                 number_format_options
-                    .create_data_property_or_throw(
-                        vm,
-                        &names.unit,
-                        Value::from_string(PrimitiveString::create(vm, unit_string.clone())),
-                    )
+                    .create_data_property_or_throw(vm, &names.unit, Value::from_utf16_string(vm, unit_string.clone()))
                     .must();
 
                 // 5. Perform ! CreateDataPropertyOrThrow(nfOpts, "unitDisplay", style).
                 let locale_style = unicode::style_to_string(unicode_style_of(style));
                 number_format_options
-                    .create_data_property_or_throw(vm, &names.unitDisplay, string_value(vm, locale_style))
+                    .create_data_property_or_throw(vm, &names.unitDisplay, Value::from_utf8(vm, locale_style))
                     .must();
 
                 // 6. Let nf be ! Construct(%Intl.NumberFormat%, « durationFormat.[[Locale]], nfOpts »).

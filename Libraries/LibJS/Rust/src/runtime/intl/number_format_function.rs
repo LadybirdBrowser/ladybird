@@ -20,7 +20,6 @@ use crate::runtime::native_function::{
     NATIVE_FUNCTION_METHODS, NATIVE_FUNCTION_VIRTUAL_METHODS, NativeFunction, NativeFunctionMethods,
 };
 use crate::runtime::object::ObjectMethods;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 
@@ -84,6 +83,6 @@ impl NumberFormatFunction {
 
         // 5. Return ? FormatNumeric(nf, x).
         let formatted = format_numeric(&number_format, &mathematical_value);
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 }

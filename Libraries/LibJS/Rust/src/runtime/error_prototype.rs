@@ -46,7 +46,7 @@ impl ErrorPrototype {
         object.define_direct_property(
             vm,
             &names.message,
-            Value::from_string(PrimitiveString::create(vm, Utf16String::default())),
+            Value::from_utf16_string(vm, Utf16String::default()),
             attributes,
         );
         object.define_native_functions(
@@ -110,14 +110,14 @@ impl ErrorPrototype {
             message.length_in_utf16_code_units(),
             ErrorType::StringSizeMustNotOverflow,
         )?;
-        Ok(Value::from_string(PrimitiveString::create(
+        Ok(Value::from_utf16_string(
             vm,
             concatenate(&[
                 name.utf16_string_view(),
                 Utf16View::Ascii(b": "),
                 message.utf16_string_view(),
             ]),
-        )))
+        ))
     }
 
     // B.1.1 get Error.prototype.stack ( ), https://tc39.es/proposal-error-stacks/#sec-get-error.prototype-stack
@@ -257,7 +257,7 @@ macro_rules! define_native_error_prototypes {
                     object.define_direct_property(
                         vm,
                         &NAMES.message,
-                        Value::from_string(PrimitiveString::create(vm, Utf16String::default())),
+                        Value::from_utf16_string(vm, Utf16String::default()),
                         attributes,
                     );
                 }

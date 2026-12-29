@@ -15,8 +15,8 @@ use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Attribute, Error, Gc, HostFunction, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JSCompletion,
-    JSHostClass, JSHostFunctionHooks, JSObject, JSVM, Object, PrimitiveString, PropertyAttributes, Realm, Throw,
-    ThrowCompletionOr, Value, Vm, completion_into_abi, get_function_realm, object_from_abi, vm_from_abi,
+    JSHostClass, JSHostFunctionHooks, JSObject, JSVM, Object, PropertyAttributes, Realm, Throw, ThrowCompletionOr,
+    Value, Vm, completion_into_abi, get_function_realm, object_from_abi, vm_from_abi,
 };
 
 use crate::bindings::realm_data::realm_data;
@@ -113,13 +113,13 @@ fn prototype_and_constructor(vm: &Vm, realm: Gc<Realm>, error: WebAssemblyError)
         return (prototype, constructor);
     }
 
-    let name = Value::from_string(PrimitiveString::create_from_utf8(vm, error.name()));
+    let name = Value::from_utf8(vm, error.name());
     let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
 
     // 20.5.6.3 Properties of the NativeError Prototype Objects, https://tc39.es/ecma262/#sec-properties-of-the-nativeerror-prototype-objects
     let prototype = Object::create(vm, realm, Some(realm.intrinsics().error_prototype(vm)));
     prototype.define_direct_property(vm, &NAMES.name, name, attributes);
-    let empty = Value::from_string(PrimitiveString::create(vm, Utf16String::default()));
+    let empty = Value::from_utf16_string(vm, Utf16String::default());
     prototype.define_direct_property(vm, &NAMES.message, empty, attributes);
 
     // 20.5.6.2 Properties of the NativeError Constructors, https://tc39.es/ecma262/#sec-properties-of-the-nativeerror-constructors
@@ -226,11 +226,7 @@ fn native_error(vm: &Vm, new_target: Gc<Object>, error: WebAssemblyError) -> Thr
         let message = message.to_utf16_string(vm)?;
 
         // b. Perform CreateNonEnumerableDataPropertyOrThrow(O, "message", msg).
-        object.create_non_enumerable_data_property_or_throw(
-            vm,
-            &NAMES.message,
-            Value::from_string(PrimitiveString::create(vm, message)),
-        );
+        object.create_non_enumerable_data_property_or_throw(vm, &NAMES.message, Value::from_utf16_string(vm, message));
     }
 
     // 4. Perform ? InstallErrorCause(O, options).

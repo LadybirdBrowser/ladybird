@@ -592,7 +592,7 @@ fn print_string_property(
     seen_objects: &mut SeenObjects<'_>,
 ) -> io::Result<()> {
     js_out(print_context, name)?;
-    let value = Value::from_string(PrimitiveString::create(print_context.vm, string));
+    let value = Value::from_utf16_string(print_context.vm, string);
     print_value(print_context, value, seen_objects)
 }
 

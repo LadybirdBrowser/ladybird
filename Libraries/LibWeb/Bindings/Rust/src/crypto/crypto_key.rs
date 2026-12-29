@@ -147,7 +147,7 @@ fn create_key_algorithm_object(cx: &BrandedCallContext<'_>, name: &Utf16String) 
     object.create_data_property_or_throw(
         cx.vm(),
         const { &PropertyKey::from_constant_string("name") },
-        Value::from_string(PrimitiveString::create(cx.vm(), name.clone())),
+        Value::from_utf16_string(cx.vm(), name.clone()),
     )?;
     Ok(object)
 }
@@ -203,7 +203,7 @@ fn create_algorithm_object(cx: &BrandedCallContext<'_>, algorithm: &InternalAlgo
             object.create_data_property_or_throw(
                 vm,
                 &PropertyKey::from_utf8("namedCurve"),
-                Value::from_string(PrimitiveString::create(vm, named_curve.clone())),
+                Value::from_utf16_string(vm, named_curve.clone()),
             )?;
             Ok(object)
         }

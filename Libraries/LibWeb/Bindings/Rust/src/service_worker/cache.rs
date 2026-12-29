@@ -14,8 +14,8 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libhttp_rust::header_list::HeaderList;
 use libjs_rust::api::{
-    Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, PrimitiveString, PropertyKey,
-    Realm, Throw, Trace, Value, Visitor, Vm,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, PropertyKey, Realm, Throw,
+    Trace, Value, Visitor, Vm,
 };
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -1199,7 +1199,7 @@ pub unsafe extern "C" fn web_rust_service_worker_cache_operation_finished_with_n
         let values = MarkedVec::with_capacity(vm, names.as_slice().len());
         for name in names.as_slice() {
             let name = Utf16String::from_utf16(name.as_slice());
-            values.push(Value::from_string(PrimitiveString::create(vm, name)));
+            values.push(Value::from_utf16_string(vm, name));
         }
         let array = Array::create_from_list(vm, realm, &values);
         request
