@@ -33,7 +33,7 @@ use crate::runtime::temporal::abstract_operations::{
     larger_of_two_temporal_units, parse_iso_date_time,
 };
 use crate::runtime::temporal::calendar::{
-    CalendarField, CalendarFieldListOrPartial, CalendarFields, ISO8601_CALENDAR, calendar_date_add,
+    CalendarFieldListOrPartial, CalendarFields, DATE_FIELDS, ISO8601_CALENDAR, TIME_FIELDS, calendar_date_add,
     calendar_date_from_fields, calendar_date_until, calendar_equals, canonicalize_calendar, format_calendar_annotation,
     get_temporal_calendar_identifier_with_iso_default, prepare_calendar_fields,
 };
@@ -233,26 +233,12 @@ pub fn to_temporal_date_time(vm: &Vm, item: Value, options: Value) -> ThrowCompl
         let calendar = get_temporal_calendar_identifier_with_iso_default(vm, &object)?;
 
         // e. Let fields be ? PrepareCalendarFields(calendar, item, « YEAR, MONTH, MONTH-CODE, DAY », « HOUR, MINUTE, SECOND, MILLISECOND, MICROSECOND, NANOSECOND », «»).
-        const CALENDAR_FIELD_NAMES: [CalendarField; 4] = [
-            CalendarField::Year,
-            CalendarField::Month,
-            CalendarField::MonthCode,
-            CalendarField::Day,
-        ];
-        const NON_CALENDAR_FIELD_NAMES: [CalendarField; 6] = [
-            CalendarField::Hour,
-            CalendarField::Minute,
-            CalendarField::Second,
-            CalendarField::Millisecond,
-            CalendarField::Microsecond,
-            CalendarField::Nanosecond,
-        ];
         let mut fields = prepare_calendar_fields(
             vm,
             Utf16View::of_string(&calendar),
             &object,
-            &CALENDAR_FIELD_NAMES,
-            &NON_CALENDAR_FIELD_NAMES,
+            &DATE_FIELDS,
+            &TIME_FIELDS,
             CalendarFieldListOrPartial::List(&[]),
         )?;
 

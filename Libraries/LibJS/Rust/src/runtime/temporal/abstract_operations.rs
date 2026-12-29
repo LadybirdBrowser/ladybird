@@ -30,8 +30,9 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::temporal::calendar::{
-    CalendarField, CalendarFieldListOrPartial, CalendarFields, ISO8601_CALENDAR, calendar_iso_to_date,
-    canonicalize_calendar, get_temporal_calendar_identifier_with_iso_default, prepare_calendar_fields,
+    CalendarFieldListOrPartial, CalendarFields, DATE_FIELDS, ISO8601_CALENDAR, TIME_AND_ZONE_FIELDS,
+    calendar_iso_to_date, canonicalize_calendar, get_temporal_calendar_identifier_with_iso_default,
+    prepare_calendar_fields,
 };
 use crate::runtime::temporal::duration::{Duration, DurationFields, create_temporal_duration};
 use crate::runtime::temporal::instant::{
@@ -1005,22 +1006,8 @@ pub fn get_temporal_relative_to_option(vm: &Vm, options: &Object) -> ThrowComple
             vm,
             Utf16View::of_string(&calendar),
             &object,
-            &[
-                CalendarField::Year,
-                CalendarField::Month,
-                CalendarField::MonthCode,
-                CalendarField::Day,
-            ],
-            &[
-                CalendarField::Hour,
-                CalendarField::Minute,
-                CalendarField::Second,
-                CalendarField::Millisecond,
-                CalendarField::Microsecond,
-                CalendarField::Nanosecond,
-                CalendarField::Offset,
-                CalendarField::TimeZone,
-            ],
+            &DATE_FIELDS,
+            &TIME_AND_ZONE_FIELDS,
             CalendarFieldListOrPartial::List(&[]),
         )?;
 

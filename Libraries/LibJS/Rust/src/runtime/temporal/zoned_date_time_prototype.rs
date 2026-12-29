@@ -41,7 +41,7 @@ use crate::runtime::temporal::abstract_operations::{
     validate_temporal_unit_value,
 };
 use crate::runtime::temporal::calendar::{
-    CalendarField, CalendarFieldListOrPartial, ISO8601_CALENDAR, calendar_equals, calendar_iso_to_date,
+    CalendarField, CalendarFieldListOrPartial, DATE_FIELDS, ISO8601_CALENDAR, calendar_equals, calendar_iso_to_date,
     calendar_merge_fields, prepare_calendar_fields, to_temporal_calendar_identifier,
 };
 use crate::runtime::temporal::duration::{
@@ -749,12 +749,7 @@ impl ZonedDateTimePrototype {
             vm,
             calendar_view,
             &temporal_zoned_date_time_like.as_object(),
-            &[
-                CalendarField::Year,
-                CalendarField::Month,
-                CalendarField::MonthCode,
-                CalendarField::Day,
-            ],
+            &DATE_FIELDS,
             &[
                 CalendarField::Hour,
                 CalendarField::Minute,

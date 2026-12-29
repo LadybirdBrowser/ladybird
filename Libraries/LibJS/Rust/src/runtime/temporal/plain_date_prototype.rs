@@ -32,7 +32,7 @@ use crate::runtime::temporal::abstract_operations::{
     iso_date_to_fields,
 };
 use crate::runtime::temporal::calendar::{
-    CalendarDate, CalendarField, CalendarFieldListOrPartial, calendar_date_from_fields, calendar_equals,
+    CalendarDate, CalendarFieldListOrPartial, DATE_FIELDS, calendar_date_from_fields, calendar_equals,
     calendar_iso_to_date, calendar_merge_fields, calendar_month_day_from_fields, calendar_year_month_from_fields,
     prepare_calendar_fields, to_temporal_calendar_identifier,
 };
@@ -447,12 +447,7 @@ impl PlainDatePrototype {
             vm,
             Utf16View::of_string(&calendar),
             &temporal_date_like.as_object(),
-            &[
-                CalendarField::Year,
-                CalendarField::Month,
-                CalendarField::MonthCode,
-                CalendarField::Day,
-            ],
+            &DATE_FIELDS,
             &[],
             CalendarFieldListOrPartial::Partial,
         )?;
