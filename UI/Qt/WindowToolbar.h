@@ -153,7 +153,9 @@ private:
     void fit_feedback_popover();
     void move_popover_to_button(Popover&, QWidget& button, Optional<QRect> button_rect = {});
     int room_for_popover_at_button(Popover const&, QWidget const& button) const;
+    int toolbar_left_margin() const;
     int toolbar_right_margin() const;
+    void update_left_margin();
     void size_navigation_buttons(QSize, int spacing);
     void lay_out_as_row();
     void lay_out_in_sidebar();
@@ -184,6 +186,7 @@ private:
     bool m_window_controls_visible { false };
     bool m_window_controls_on_left { false };
     int m_sidebar_inset { 0 };
+    int m_leading_room { 0 };
     int m_sidebar_footer_leading_room { 0 };
     qreal m_contents_opacity { 1 };
     Optional<QRect> m_field_clip;
