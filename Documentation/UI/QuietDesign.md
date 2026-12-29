@@ -67,7 +67,7 @@ own identity everywhere else.
 | Accent | System accent color | Windows accent color | Desktop accent where offered, otherwise blue |
 | More contrast | Accessibility › Increase contrast | Contrast themes | The desktop's high-contrast theme |
 | Materials | Opaque chrome, no vibrancy behind tabs | Opaque chrome | Opaque chrome |
-| App menu | Menu bar; the Ladybird button opens the same items | Ladybird button (Alt+F) | Ladybird button |
+| Ladybird menu | Ladybird button | Ladybird button | Ladybird button |
 
 ---
 
@@ -798,7 +798,6 @@ address field → page.
 | History | ⌘Y | Ctrl+H |
 | Downloads | ⌥⌘L | Ctrl+J |
 | Show or hide sidebar | ⌥⌘S | Ctrl+Shift+S |
-| Ladybird menu | (menu bar) | Alt+F |
 | Settings | ⌘, | Ctrl+, |
 | Move between chrome and page | F6 | F6 |
 
