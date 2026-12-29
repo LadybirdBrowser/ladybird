@@ -783,7 +783,7 @@ pub fn execute_anchored_into_with_scratch<I: Input>(
     if fails_trailing_text_hints(input, hints) {
         return VmResult::NoMatch;
     }
-    let mut vm = Vm::new(program, input, start_pos, scratch);
+    let mut vm = Vm::<_, false>::new(program, input, start_pos, scratch);
     let result = vm.run_at_single_position(hints);
     if result == VmResult::Match {
         copy_captures_to_out(vm.registers, program.capture_count, out);
@@ -819,7 +819,7 @@ pub(crate) fn find_all_with_scratch<I: Input>(
         return Ok(());
     }
 
-    let mut vm = Vm::new(program, input, start_pos, scratch);
+    let mut vm = Vm::<_, false>::new(program, input, start_pos, scratch);
 
     // Anchored non-multiline: only try the requested start position.
     if hints.matches_only_at_input_start() {
@@ -960,6 +960,32 @@ pub(crate) fn find_all_from(
     }
 }
 
+pub(crate) fn test_with_budget<I: Input>(
+    program: &Program,
+    input: I,
+    start_pos: usize,
+    hints: &PatternHints,
+    scratch: &mut VmScratch,
+    sticky: bool,
+    budget: u64,
+) -> (VmResult, u64) {
+    if start_pos > input.len() {
+        return (VmResult::NoMatch, 0);
+    }
+    let mut vm = Vm::<_, true>::new(program, input, start_pos, scratch);
+    vm.set_search_budget(budget);
+    // A hint can scan the whole input without a VM step. Visit each start in the VM so the budget covers that work.
+    let mut pos = start_pos;
+    loop {
+        vm.reset(pos);
+        let result = vm.run();
+        if result != VmResult::NoMatch || sticky || hints.matches_only_at_input_start() || pos >= input.len() {
+            return (result, vm.steps);
+        }
+        pos = vm.advance_one_char(pos);
+    }
+}
+
 /// Keep the VM and its stack space out of the simple scans. Reuse a single VM for all starting positions.
 fn execute_into_impl<I: Input>(
     program: &Program,
@@ -969,7 +995,7 @@ fn execute_into_impl<I: Input>(
     out: &mut [i32],
     scratch: &mut VmScratch,
 ) -> VmResult {
-    let mut vm = Vm::new(program, input, start_pos, scratch);
+    let mut vm = Vm::<_, false>::new(program, input, start_pos, scratch);
 
     // Anchored non-multiline: only try the requested start position.
     if hints.matches_only_at_input_start() {
@@ -1008,7 +1034,7 @@ fn execute_into_impl<I: Input>(
     {
         #[inline(always)]
         fn run_with_first_filter<I: Input, F: Fn(u16) -> bool>(
-            vm: &mut Vm<'_, I>,
+            vm: &mut Vm<'_, I, false>,
             input: I,
             start_pos: usize,
             out: &mut [i32],
@@ -2072,7 +2098,7 @@ impl VmScratch {
     }
 }
 
-struct Vm<'a, I: Input> {
+struct Vm<'a, I: Input, const BUDGETED: bool> {
     program: &'a Program,
     input: I,
     pc: u32,
@@ -2084,6 +2110,7 @@ struct Vm<'a, I: Input> {
     register_trail: &'a mut Vec<RegisterUndo>,
     /// The steps so far, across all start positions.
     steps: u64,
+    search_limit: u64,
     /// Where the steps reach MATCH_LIMIT for the current start position.
     step_limit: u64,
     /// Where the steps next look at the interrupt flag.
@@ -2103,7 +2130,7 @@ struct Vm<'a, I: Input> {
     lookaround_depth: usize,
 }
 
-impl<'a, I: Input> Vm<'a, I> {
+impl<'a, I: Input, const BUDGETED: bool> Vm<'a, I, BUDGETED> {
     /// Makes a VM that `reset()` has to prepare before each run, as the scratch still holds what the last match left.
     fn new(program: &'a Program, input: I, start_pos: usize, scratch: &'a mut VmScratch) -> Self {
         scratch.registers.resize(program.register_count as usize, -1);
@@ -2116,6 +2143,7 @@ impl<'a, I: Input> Vm<'a, I> {
             backtrack_stack: &mut scratch.backtrack_stack,
             register_trail: &mut scratch.register_trail,
             steps: 0,
+            search_limit: u64::MAX,
             step_limit: MATCH_LIMIT,
             next_interrupt_poll: INTERRUPT_POLL_INTERVAL,
             next_checkpoint: INTERRUPT_POLL_INTERVAL.min(MATCH_LIMIT),
@@ -2157,9 +2185,18 @@ impl<'a, I: Input> Vm<'a, I> {
         self.lookaround_depth = 0;
     }
 
+    fn set_search_budget(&mut self, budget: u64) {
+        self.search_limit = budget;
+        self.next_interrupt_poll = self.next_interrupt_poll.min(budget);
+        self.next_checkpoint = self.next_checkpoint.min(budget);
+    }
+
     /// Decides how a match goes on at `next_checkpoint`: it does not if the result says so.
     #[cold]
     fn reach_checkpoint(&mut self) -> Option<VmResult> {
+        if BUDGETED && self.steps >= self.search_limit {
+            return Some(VmResult::Interrupted);
+        }
         if self.steps >= self.step_limit {
             return Some(VmResult::LimitExceeded);
         }
@@ -2167,6 +2204,9 @@ impl<'a, I: Input> Vm<'a, I> {
             return Some(VmResult::Interrupted);
         }
         self.next_interrupt_poll = self.steps + INTERRUPT_POLL_INTERVAL;
+        if BUDGETED {
+            self.next_interrupt_poll = self.next_interrupt_poll.min(self.search_limit);
+        }
         self.next_checkpoint = self.next_interrupt_poll.min(self.step_limit);
         None
     }
@@ -2266,10 +2306,25 @@ impl<'a, I: Input> Vm<'a, I> {
 
     #[inline(always)]
     fn run(&mut self) -> VmResult {
-        if !self.program.unicode && !self.backward {
-            return self.run_loop::<true>();
+        let result = if !self.program.unicode && !self.backward {
+            self.run_loop::<true>()
+        } else {
+            self.run_loop::<false>()
+        };
+        // A backreference that used up the budget can end the match before the next step checks it.
+        if BUDGETED && result == VmResult::NoMatch && self.steps >= self.search_limit {
+            return VmResult::Interrupted;
         }
-        self.run_loop::<false>()
+        result
+    }
+
+    #[inline(always)]
+    fn step(&mut self) -> Option<VmResult> {
+        self.steps += 1;
+        if self.steps >= self.next_checkpoint {
+            return self.reach_checkpoint();
+        }
+        None
     }
 
     /// The VM loop. With `FAST`, it is specialized for non-Unicode, forward-only patterns, without surrogate pair
@@ -2280,10 +2335,7 @@ impl<'a, I: Input> Vm<'a, I> {
         let unicode = !FAST && program.unicode;
         let unicode_sets = unicode && program.unicode_sets;
         loop {
-            self.steps += 1;
-            if self.steps >= self.next_checkpoint
-                && let Some(result) = self.reach_checkpoint()
-            {
+            if let Some(result) = self.step() {
                 return result;
             }
 
@@ -2514,7 +2566,8 @@ impl<'a, I: Input> Vm<'a, I> {
                     let SimpleLoop { matcher, min, max, .. } = program.simple_loop(*index);
                     let start_pos = self.pos;
 
-                    let count = if FAST {
+                    let mut minimum_pos = start_pos;
+                    let count = if FAST && !BUDGETED {
                         Self::greedy_consume_fast(self.input, &mut self.pos, matcher, &self.modifiers, *max)
                     } else {
                         let mut count: u32 = 0;
@@ -2524,6 +2577,14 @@ impl<'a, I: Input> Vm<'a, I> {
                         {
                             self.advance_char();
                             count += 1;
+                            if BUDGETED {
+                                if count == *min {
+                                    minimum_pos = self.pos;
+                                }
+                                if let Some(result) = self.step() {
+                                    return result;
+                                }
+                            }
                         }
                         count
                     };
@@ -2533,7 +2594,11 @@ impl<'a, I: Input> Vm<'a, I> {
                         false
                     } else {
                         if count > *min {
-                            self.push_greedy_backtrack(self.pc, start_pos, self.pos, *min);
+                            if BUDGETED {
+                                self.push_greedy_backtrack(self.pc, minimum_pos, self.pos, 0);
+                            } else {
+                                self.push_greedy_backtrack(self.pc, start_pos, self.pos, *min);
+                            }
                         }
                         self.pc += 1;
                         true
@@ -2551,6 +2616,9 @@ impl<'a, I: Input> Vm<'a, I> {
                     {
                         self.advance_char_in::<FAST>();
                         count += 1;
+                        if BUDGETED && let Some(result) = self.step() {
+                            return result;
+                        }
                     }
 
                     if count < *min {
@@ -3232,6 +3300,20 @@ impl<'a, I: Input> Vm<'a, I> {
                     self.modifiers = modifiers;
                     self.undo_modifier_changes(modifier_trail_len);
 
+                    // Give back one character per VM step. A scan for the next literal could skip the budget check.
+                    if BUDGETED {
+                        self.pos = if backward {
+                            self.advance_one_char(current_pos)
+                        } else {
+                            self.retreat_one_char(current_pos)
+                        };
+                        if self.pos != start_pos {
+                            self.push_greedy_backtrack(pc, start_pos, self.pos, 0);
+                        }
+                        self.pc = pc + 1;
+                        return true;
+                    }
+
                     let same_matcher_loop_suffix_deficit =
                         self.same_matcher_loop_suffix_deficit(pc as usize, current_pos, backward);
 
@@ -3673,6 +3755,9 @@ impl<'a, I: Input> Vm<'a, I> {
         }
         let start = start as usize;
         let end = end as usize;
+        if BUDGETED {
+            self.steps += (end - start) as u64;
+        }
 
         if self.program.unicode {
             // Unicode mode: compare code points, not code units.
@@ -4016,6 +4101,21 @@ pub(crate) fn match_builtin_class(cp: u32, class: BuiltinCharacterClass, unicode
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_budget_covers_all_start_positions() {
+        let program = Program::new();
+        let mut scratch = VmScratch::new();
+        let mut vm = Vm::<_, true>::new(&program, b"abc".as_slice(), 0, &mut scratch);
+        vm.set_search_budget(64);
+        vm.steps = 40;
+        vm.reset(1);
+        assert_eq!(vm.next_checkpoint, 64);
+        for _ in 0..23 {
+            assert_eq!(vm.step(), None);
+        }
+        assert_eq!(vm.step(), Some(VmResult::Interrupted));
+    }
 
     #[test]
     fn alternative_prefix_scan_polls_for_interrupts_even_without_candidates() {
