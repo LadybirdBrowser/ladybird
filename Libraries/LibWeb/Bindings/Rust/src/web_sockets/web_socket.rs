@@ -28,7 +28,7 @@ use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 use crate::bindings::conversions::{DOMStringOrDOMStringSequence, UsvString};
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
-use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi, wrap};
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
@@ -119,8 +119,6 @@ impl Wrappable for WebSocket {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for WebSocket {}
 
 impl EventListenerListChanged for WebSocket {
     fn event_listener_list_changed(this: Ref<Self>) {

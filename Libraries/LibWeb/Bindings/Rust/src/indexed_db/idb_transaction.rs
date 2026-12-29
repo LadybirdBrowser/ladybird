@@ -17,7 +17,7 @@ use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, RecordedCell, Trace, Vm};
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::dom_string_list::DOMStringList;
@@ -113,9 +113,7 @@ impl Wrappable for IDBTransaction {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
         self.event_target.as_cpp_parent()
     }
-}
 
-impl GetTheParent for IDBTransaction {
     fn get_the_parent(&self) -> Option<CppEventTarget> {
         // https://w3c.github.io/IndexedDB/#transaction-construct
         // A transaction’s get the parent algorithm returns the transaction’s connection.

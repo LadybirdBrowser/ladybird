@@ -12,7 +12,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext};
 use crate::bindings::{Exception, WebIdlResult};
@@ -56,8 +56,6 @@ impl Wrappable for ScreenOrientation {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for ScreenOrientation {}
 
 impl ScreenOrientation {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {

@@ -46,20 +46,12 @@ pub(crate) fn current_high_resolution_time(realm: Gc<Realm>) -> f64 {
 #[derive(Clone, Trace)]
 pub(crate) struct CppEventTarget(CppCell);
 
-/// https://dom.spec.whatwg.org/#get-the-parent
-pub(crate) trait GetTheParent: Interface {
-    // Unless specified otherwise it returns null.
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
-
 /// The steps that run whenever an event listener is added to or removed from the EventTarget of an owner.
 pub(crate) trait EventListenerListChanged: Interface {
     fn event_listener_list_changed(this: Ref<Self>);
 }
 
-unsafe fn get_the_parent_of<T: GetTheParent>(owner: NonNull<c_void>) -> Option<NonNull<EventTargetCell>> {
+unsafe fn get_the_parent_of<T: Interface>(owner: NonNull<c_void>) -> Option<NonNull<EventTargetCell>> {
     // SAFETY: The owner is the one that set_owner() gave, which is the live cell of an object of T.
     let owner = unsafe { cell_from_abi::<T>(owner.as_ptr()) };
     owner.get_the_parent().map(|parent| NonNull::from(parent.cell()))
@@ -72,7 +64,7 @@ unsafe fn event_listener_list_changed_of<T: EventListenerListChanged>(owner: Non
 
 struct OwnerStepsOf<T>(core::marker::PhantomData<T>);
 
-impl<T: GetTheParent> OwnerStepsOf<T> {
+impl<T: Interface> OwnerStepsOf<T> {
     const STEPS: EventTargetOwnerSteps = EventTargetOwnerSteps {
         interface_name: T::INTERFACE_NAME,
         get_the_parent: get_the_parent_of::<T>,
@@ -80,7 +72,7 @@ impl<T: GetTheParent> OwnerStepsOf<T> {
     };
 }
 
-impl<T: GetTheParent + EventListenerListChanged> OwnerStepsOf<T> {
+impl<T: EventListenerListChanged> OwnerStepsOf<T> {
     const STEPS_WITH_EVENT_LISTENER_LIST_CHANGED: EventTargetOwnerSteps = EventTargetOwnerSteps {
         interface_name: T::INTERFACE_NAME,
         get_the_parent: get_the_parent_of::<T>,
@@ -134,7 +126,7 @@ impl CppEventTarget {
         unsafe { RustEventTargetCore::of(self.0.non_null()) }
     }
 
-    pub(crate) fn set_owner<T: GetTheParent>(&self, owner: Ref<T>) {
+    pub(crate) fn set_owner<T: Interface>(&self, owner: Ref<T>) {
         let steps: &'static EventTargetOwnerSteps = &OwnerStepsOf::<T>::STEPS;
         let owner = NonNull::new(cell_into_abi(owner)).expect("the owner has a cell");
         // SAFETY: The steps take the live cell of an object of T.
@@ -143,7 +135,7 @@ impl CppEventTarget {
 
     /// Runs the owner's event_listener_list_changed() whenever the event listener list changes. The owner must be the
     /// one that set_owner() gave.
-    pub(crate) fn set_event_listener_list_changed_steps<T: GetTheParent + EventListenerListChanged>(&self) {
+    pub(crate) fn set_event_listener_list_changed_steps<T: EventListenerListChanged>(&self) {
         let steps: &'static EventTargetOwnerSteps = &OwnerStepsOf::<T>::STEPS_WITH_EVENT_LISTENER_LIST_CHANGED;
         // SAFETY: The steps take the live cell of an object of T, whose interface name they have.
         unsafe { self.rust_event_target_core().set_owner_steps(steps) };

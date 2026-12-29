@@ -20,7 +20,7 @@ use super::speech_recognition_error_event::{
 };
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
@@ -52,8 +52,6 @@ impl Wrappable for SpeechRecognition {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for SpeechRecognition {}
 
 #[expect(
     clippy::unnecessary_wraps,

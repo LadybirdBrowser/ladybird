@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::indexed_db::idb_request::{IDBRequest, IDBRequestSource};
 
@@ -31,9 +31,7 @@ impl Wrappable for IDBOpenDBRequest {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
         self.request.cpp_parent()
     }
-}
 
-impl GetTheParent for IDBOpenDBRequest {
     fn get_the_parent(&self) -> Option<CppEventTarget> {
         // https://w3c.github.io/IndexedDB/#open-requests
         // An open request’s get the parent algorithm returns null.

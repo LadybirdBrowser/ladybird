@@ -13,7 +13,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Trace, Vm};
 
 use super::xml_http_request_event_target::XMLHttpRequestEventTarget;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 
 // https://xhr.spec.whatwg.org/#xmlhttprequestupload
@@ -30,8 +30,6 @@ impl Wrappable for XMLHttpRequestUpload {
         self.target.cpp_parent()
     }
 }
-
-impl GetTheParent for XMLHttpRequestUpload {}
 
 impl XMLHttpRequestUpload {
     pub(crate) fn create(vm: &Vm) -> Ref<Self> {

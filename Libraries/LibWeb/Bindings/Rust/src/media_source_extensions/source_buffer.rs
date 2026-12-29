@@ -31,7 +31,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -422,8 +422,6 @@ impl Wrappable for SourceBuffer {
         source_buffer.finalize_engine();
     }
 }
-
-impl GetTheParent for SourceBuffer {}
 
 /// The TextTrackKind of a Media::Track::Kind, numbered as KIND_STRINGS in html/media_track.rs numbers them.
 fn media_track_kind_to_text_track_kind(kind: u8) -> TextTrackKind {

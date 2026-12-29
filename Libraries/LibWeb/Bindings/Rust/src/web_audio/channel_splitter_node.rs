@@ -13,7 +13,6 @@ use super::audio_node::{
     inherits_audio_node,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -27,8 +26,6 @@ pub(crate) struct ChannelSplitterNode {
 }
 
 inherits_audio_node!(ChannelSplitterNode, AudioNode);
-
-impl GetTheParent for ChannelSplitterNode {}
 
 pub(crate) struct ChannelSplitterOptions {
     pub parent: AudioNodeOptions,

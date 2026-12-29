@@ -25,7 +25,7 @@ use libweb_rust::dom::node::NodeCell;
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::deferred_invoke;
@@ -159,8 +159,6 @@ impl Wrappable for TextTrack {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for TextTrack {}
 
 /// The text track kind that a value of the kind attribute of a track element maps to,
 /// https://html.spec.whatwg.org/multipage/media.html#attr-track-kind

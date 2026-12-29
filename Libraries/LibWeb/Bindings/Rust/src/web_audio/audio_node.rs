@@ -43,7 +43,7 @@ use super::script_processor_node::ScriptProcessorNode;
 use super::stereo_panner_node::StereoPannerNode;
 use super::wave_shaper_node::WaveShaperNode;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Inherits, Ref, Wrappable};
 use crate::bindings::world::{BrandedCallContext, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
@@ -107,8 +107,6 @@ impl Wrappable for AudioNode {
         node.finalize_node();
     }
 }
-
-impl GetTheParent for AudioNode {}
 
 /// Like inherits!, for a kind of AudioNode that keeps its parent in `node` and has nothing to do of its own when it is
 /// finalized.

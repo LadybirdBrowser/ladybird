@@ -15,7 +15,7 @@ use libjs_rust::api::{GcRefCell, RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::audio_track::AudioTrack;
@@ -36,8 +36,6 @@ impl Wrappable for AudioTrackList {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for AudioTrackList {}
 
 impl AudioTrackList {
     /// A new list, of the media element if any.

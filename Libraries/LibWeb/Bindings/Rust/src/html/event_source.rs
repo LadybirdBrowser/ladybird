@@ -23,7 +23,7 @@ use libwebcommon_rust::fetch::mime::extract_mime_type;
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::BrandedCallContext;
@@ -140,8 +140,6 @@ impl Wrappable for EventSource {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for EventSource {}
 
 /// The event sources of the thread's agent: references that do not keep them alive, which a collected event source
 /// leaves empty. The empty ones are pruned once the list has grown to twice what was live after the last pruning.

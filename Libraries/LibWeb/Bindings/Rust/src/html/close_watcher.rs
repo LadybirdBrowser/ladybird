@@ -23,7 +23,7 @@ use libweb_rust::dom::bindings::{
 
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate, interface_cell, interface_object_ref};
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
@@ -57,8 +57,6 @@ impl Wrappable for CloseWatcher {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for CloseWatcher {}
 
 /// Registers how libweb_rust fires the cancel and close events at a CloseWatcher object, which each agent does as it
 /// starts.

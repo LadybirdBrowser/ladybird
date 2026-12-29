@@ -24,7 +24,6 @@ use super::media_stream_audio_destination_node::MediaStreamAudioDestinationNode;
 use super::media_stream_audio_source_node::{MediaStreamAudioSourceNode, MediaStreamAudioSourceOptions};
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate, inherits};
@@ -90,8 +89,6 @@ impl Wrappable for AudioContext {
         }
     }
 }
-
-impl GetTheParent for AudioContext {}
 
 unsafe extern "C" {
     fn web_audio_context_is_allowed_to_start(global: *mut c_void) -> bool;

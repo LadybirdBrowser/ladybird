@@ -18,7 +18,6 @@ use super::audio_node::{
 };
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -77,8 +76,6 @@ pub(crate) struct PannerNode {
 }
 
 inherits_audio_node!(PannerNode, AudioNode);
-
-impl GetTheParent for PannerNode {}
 
 pub(crate) struct PannerOptions {
     pub parent: AudioNodeOptions,

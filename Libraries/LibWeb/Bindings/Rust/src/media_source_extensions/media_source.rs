@@ -40,7 +40,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{
     Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, interface_cell,
 };
@@ -339,8 +339,6 @@ impl Wrappable for MediaSource {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for MediaSource {}
 
 impl MediaSource {
     /// What a new MediaSource or ManagedMediaSource in the realm is as a MediaSource. The caller sets the owner of the

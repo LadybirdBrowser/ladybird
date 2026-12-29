@@ -15,7 +15,7 @@ use libjs_rust::api::{
     Trace, Value, Vm, call,
 };
 
-use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged, GetTheParent, WeakCppEventTarget};
+use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged, WeakCppEventTarget};
 use crate::bindings::global_object::window_or_worker_global_scope_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
 use crate::bindings::promise::{OnceSteps, TaskSource, exception_value, queue_a_global_task};
@@ -141,8 +141,6 @@ impl Wrappable for AbortSignal {
             )
     }
 }
-
-impl GetTheParent for AbortSignal {}
 
 impl EventListenerListChanged for AbortSignal {
     fn event_listener_list_changed(this: Ref<Self>) {

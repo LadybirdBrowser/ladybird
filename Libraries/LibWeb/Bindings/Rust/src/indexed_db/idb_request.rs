@@ -18,7 +18,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::{EmbedderCell, GcRefCell, GcWeak, RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::conversions::ToJs;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, Wrapped, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -88,9 +88,7 @@ impl Wrappable for IDBRequest {
     fn cpp_parent(&self) -> Option<NonNull<c_void>> {
         self.event_target.as_cpp_parent()
     }
-}
 
-impl GetTheParent for IDBRequest {
     fn get_the_parent(&self) -> Option<CppEventTarget> {
         // https://w3c.github.io/IndexedDB/#request-construct
         // A request’s get the parent algorithm returns the request’s transaction.

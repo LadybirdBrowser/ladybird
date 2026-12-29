@@ -38,6 +38,7 @@ use crate::bindings::CallContext;
 use crate::bindings::conversions::implements_cpp_interface;
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::global_object_is_window;
 use crate::bindings::intrinsics::{
     add_interface_prototype_to_table, create_wrapper_with_kept_shape, define_unforgeable_members_of_new_wrapper,
@@ -126,6 +127,12 @@ pub(crate) trait Wrappable {
 
     /// The steps that set up a new wrapper after it has its unforgeable members.
     const INITIALIZE_WRAPPER: Option<fn(&Vm, Gc<Object>)> = None;
+
+    /// The get the parent algorithm of an object that owns an EventTarget, https://dom.spec.whatwg.org/#get-the-parent
+    // Unless specified otherwise it returns null.
+    fn get_the_parent(&self) -> Option<CppEventTarget> {
+        None
+    }
 }
 
 /// The value of the cell of an object of an interface: its implementation, and its wrapper in the main world.

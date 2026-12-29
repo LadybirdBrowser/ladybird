@@ -31,7 +31,7 @@ use super::media_stream_track::{AnyMediaStreamTrack, DisplayCaptureSurface, Medi
 use crate::bindings::callback::CallbackInterface;
 use crate::bindings::conversions::DOMStringOrDOMStringSequence;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
@@ -794,8 +794,6 @@ impl Wrappable for MediaDevices {
         web_media_devices_remove_camera_list_listener(media_devices.camera_list_listener.get());
     }
 }
-
-impl GetTheParent for MediaDevices {}
 
 fn take_list<'vm, T: Trace + Clone + 'static>(vm: &'vm Vm, list: &GcRefCell<Vec<T>>) -> MarkedVec<'vm, T> {
     let taken = MarkedVec::with_capacity(vm, list.borrow().len());

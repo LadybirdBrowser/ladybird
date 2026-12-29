@@ -21,7 +21,7 @@ use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
 use crate::fetch::request::RequestCredentials;
@@ -84,8 +84,6 @@ impl Wrappable for Worker {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for Worker {}
 
 impl Worker {
     /// The WorkerAgentParent that runs the worker, until the worker is terminated.

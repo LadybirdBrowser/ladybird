@@ -22,7 +22,7 @@ use super::media_stream_constraints::{MediaTrackCapabilities, MediaTrackConstrai
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged};
 use crate::bindings::interface::{Inherits, InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::{BrandedCallContext, StoredPromise, Value};
 use crate::dom::event::Event;
@@ -122,8 +122,6 @@ impl Wrappable for MediaStreamTrack {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for MediaStreamTrack {}
 
 impl EventListenerListChanged for MediaStreamTrack {
     fn event_listener_list_changed(this: Ref<Self>) {

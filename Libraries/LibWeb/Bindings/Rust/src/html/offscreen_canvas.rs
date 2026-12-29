@@ -17,7 +17,7 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{dedicated_worker_global_scope_from_global_object, global_object_is_window};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
@@ -205,8 +205,6 @@ impl Wrappable for OffscreenCanvas {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for OffscreenCanvas {}
 
 impl OffscreenCanvas {
     /// A new OffscreenCanvas of the realm with a bitmap of the dimensions, which renders with the settings object of

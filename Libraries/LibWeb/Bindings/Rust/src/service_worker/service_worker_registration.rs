@@ -14,7 +14,7 @@ use core::ptr::NonNull;
 use libjs_rust::api::{Gc, Realm, RecordedCell, Trace, Vm};
 
 use crate::bindings::conversions::UsvString;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::service_worker_global_scope_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::realm_data::realm_data;
@@ -81,8 +81,6 @@ impl Wrappable for ServiceWorkerRegistration {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for ServiceWorkerRegistration {}
 
 thread_local! {
     static REGISTRATION_OBJECTS: RefCell<LiveObjects<ServiceWorkerRegistration>> =

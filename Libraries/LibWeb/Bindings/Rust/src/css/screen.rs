@@ -16,7 +16,7 @@ use libjs_rust::api::{Gc, GcRefCell, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::screen_orientation::ScreenOrientation;
@@ -64,8 +64,6 @@ impl Wrappable for Screen {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for Screen {}
 
 impl Screen {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, window: CppCell) -> Ref<Self> {

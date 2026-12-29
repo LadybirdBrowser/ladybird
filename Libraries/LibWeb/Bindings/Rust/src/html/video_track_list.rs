@@ -15,7 +15,7 @@ use libjs_rust::api::{GcRefCell, RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::html_media_element;
@@ -37,8 +37,6 @@ impl Wrappable for VideoTrackList {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for VideoTrackList {}
 
 impl VideoTrackList {
     /// A new list, of the media element if any.

@@ -15,7 +15,6 @@ use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 
@@ -30,8 +29,6 @@ pub(crate) struct ConstantSourceNode {
 }
 
 inherits_audio_node!(ConstantSourceNode, AudioScheduledSourceNode);
-
-impl GetTheParent for ConstantSourceNode {}
 
 pub(crate) struct ConstantSourceOptions {
     pub offset: f32,

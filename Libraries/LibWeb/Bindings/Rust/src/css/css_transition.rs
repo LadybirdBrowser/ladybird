@@ -16,7 +16,6 @@ use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
 
 use crate::animations::animation::Animation;
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 
@@ -51,8 +50,6 @@ impl Wrappable for CSSTransition {
         object.animation.finalize_animation();
     }
 }
-
-impl GetTheParent for CSSTransition {}
 
 impl CSSTransition {
     /// The object of a CSS transition, whose state `animation` holds.

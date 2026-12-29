@@ -44,7 +44,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{
     current_settings_object, relevant_settings_object, settings_object_of_realm,
 };
-use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, cell_into_abi, inherits, realm_is_window, with_temporary_execution_context, wrap,
@@ -476,8 +476,6 @@ impl Wrappable for XMLHttpRequest {
         self.target.cpp_parent()
     }
 }
-
-impl GetTheParent for XMLHttpRequest {}
 
 impl EventListenerListChanged for XMLHttpRequest {
     fn event_listener_list_changed(this: Ref<Self>) {
