@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 32 tests
 
-31 Pass
-1 Fail
+32 Pass
 Pass	document.adoptedStyleSheets should initially have length 0.
 Pass	new CSSStyleSheet produces empty CSSStyleSheet
 Pass	title can be set in the CSSStyleSheet constructor
@@ -24,7 +23,7 @@ Pass	CSSStyleSheet.replaceSync correctly updates the style of its adopters synch
 Pass	Adopted sheets are ordered after non-adopted sheets in the shadow root
 Pass	Adopted sheets are ordered after non-adopted sheets in the document
 Pass	Inserting an @import rule through insertRule on a constructed stylesheet throws an exception
-Fail	CSSStyleSheet.replaceSync should not trigger any loads from @import rules
+Pass	CSSStyleSheet.replaceSync should not trigger any loads from @import rules
 Pass	CSSStyleSheet.replace allows, but ignores, import rule inside
 Pass	CSSStyleSheet.replace ignores @import rule but still loads other rules
 Pass	CSSStyleSheet.replaceSync allows, but ignores, import rule inside
