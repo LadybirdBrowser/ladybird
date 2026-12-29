@@ -124,18 +124,18 @@
         const source = await report({ tabs: ["new"], current: 0 });
         const oldWindow = (await call("tabs.get", source.tabs[0])).windowId;
         await call("setWindowValue", oldWindow, "key", "first");
-        await report({ window: source.window, tabs: source.tabs, closing: true });
         await change("sessions-keep-values", source.window, undefined, true);
         println(`while saving window: ${await otherPage("getWindowValue", oldWindow, "key")}`);
         await call("setWindowValue", oldWindow, "key", "changed");
         // The other extension did not have a value when the UI started keeping them.
         await otherExtension("setWindowValue", oldWindow, "key", "second");
-        await call("tabs.remove", source.tabs[0]);
+        // A failed replacement view leaves the closing window with no live tab ID.
+        await report({ window: source.window, tabs: [null], current: 0, closing: true });
         println(`closed window: ${await rejected("getWindowValue", oldWindow, "key")}`);
 
         const destination = await report({ tabs: [] });
         await change("sessions-release-values", source.window, destination.window, true);
-        const populated = await report({ window: destination.window, tabs: ["new"], current: 0 });
+        const populated = await report({ window: destination.window, tabs: source.tabs, current: 0 });
         const newWindow = (await call("tabs.get", populated.tabs[0])).windowId;
         println(`reopened window: ${await otherPage("getWindowValue", newWindow, "key")}`);
         println(`other extension in reopened window: ${await otherExtension("getWindowValue", newWindow, "key")}`);
