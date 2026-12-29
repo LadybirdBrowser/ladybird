@@ -3743,11 +3743,6 @@ impl Request {
             ak::warnln!("Request: Failed to set the trusted root certificates");
         }
 
-        // Without explicitly using the OS Native CA cert store on Windows, https requests timeout with
-        // CURLE_PEER_FAILED_VERIFICATION
-        #[cfg(windows)]
-        self.set_long_option(CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
-
         if !self.configure_certificate_verification() {
             return;
         }

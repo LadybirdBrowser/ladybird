@@ -75,6 +75,64 @@ impl Drop for Certificate {
     }
 }
 
+/// A reference to a store of trusted certificates, which is released when this goes away.
+#[cfg(windows)]
+pub struct CertificateStore(NonNull<X509_STORE>);
+
+// SAFETY: OpenSSL counts the references to a store atomically, and locks the store when it reads it.
+#[cfg(windows)]
+unsafe impl Send for CertificateStore {}
+
+#[cfg(windows)]
+impl CertificateStore {
+    /// Makes a store of just these certificates, which verifies by the same rules as the store that an SSL context has.
+    /// Returns nothing if OpenSSL is out of memory.
+    ///
+    /// # Safety
+    /// `ssl_context` must be a live SSL context.
+    pub unsafe fn new(certificates: &[Certificate], ssl_context: *mut SSL_CTX) -> Option<Self> {
+        // SAFETY: The caller gave a live context, which keeps its store alive, and the new store copies its parameters.
+        //         The certificates are alive, and the new store takes its own references to them.
+        unsafe {
+            let store = Self(NonNull::new(X509_STORE_new())?);
+            let parameters = X509_STORE_get0_param(SSL_CTX_get_cert_store(ssl_context));
+            if X509_STORE_set1_param(store.0.as_ptr(), parameters) != 1 {
+                clear_errors();
+                return None;
+            }
+            for certificate in certificates {
+                if X509_STORE_add_cert(store.0.as_ptr(), certificate.0.as_ptr()) != 1 {
+                    clear_errors();
+                    return None;
+                }
+            }
+            Some(store)
+        }
+    }
+
+    /// Has an SSL context trust the certificates of this store, in place of those that it trusted before.
+    ///
+    /// # Safety
+    /// `ssl_context` must be a live SSL context.
+    pub unsafe fn use_in(&self, ssl_context: *mut SSL_CTX) {
+        // SAFETY: The store is alive, and the caller gave a live context, which takes over the new reference and
+        //         releases the store that it had.
+        unsafe {
+            let result = X509_STORE_up_ref(self.0.as_ptr());
+            assert_eq!(result, 1, "OpenSSL counts another reference to a certificate store");
+            SSL_CTX_set_cert_store(ssl_context, self.0.as_ptr());
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for CertificateStore {
+    fn drop(&mut self) {
+        // SAFETY: This owns a reference to the store.
+        unsafe { X509_STORE_free(self.0.as_ptr()) };
+    }
+}
+
 /// A certificate that something else keeps alive for as long as this is around.
 #[derive(Clone, Copy)]
 pub struct CertificateRef<'a>(NonNull<X509>, PhantomData<&'a Certificate>);
