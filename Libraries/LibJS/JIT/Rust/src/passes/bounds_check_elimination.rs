@@ -435,6 +435,44 @@ impl Ranges<'_, '_> {
     }
 }
 
+/// Account for a bounds check and return whether previous checks in
+/// this block already imply it. Keep just the most recent base: checks
+/// of i and i+3 cover the i+1 and i+2 often accessed after them.
+///
+/// An in-bounds `x + k` puts x in [-k, count - 1 - k]. This holds even
+/// for a wrapping addition if the whole interval fits in an int32:
+/// subtracting k from the checked index then cannot wrap.
+fn already_checked(graph: &Graph, previous: &mut Option<(NodeId, Range)>, index: NodeId, count: i32) -> bool {
+    let node = graph.node(index);
+    let (base, offset) = match node.op {
+        Op::Int32Binary { op } | Op::Int32WrappingBinary { op }
+            if matches!(op, BinaryOp::Add | BinaryOp::Sub)
+                && let Some(offset) = graph.int32_constant(node.inputs[1]) =>
+        {
+            let offset = i64::from(offset);
+            (
+                graph.unrefined(node.inputs[0]),
+                if op == BinaryOp::Add { offset } else { -offset },
+            )
+        }
+        _ => (index, 0),
+    };
+    let Some(mut range) = Range::new(-offset, i64::from(count) - 1 - offset) else {
+        return false;
+    };
+    if let Some((last_base, known)) = *previous
+        && last_base == base
+        && let Some(narrower) = known.intersection(range)
+    {
+        if narrower == known {
+            return true;
+        }
+        range = narrower;
+    }
+    *previous = Some((base, range));
+    false
+}
+
 /// Whether `op` makes its input 0 below its input 1 as unsigned numbers:
 /// a bounds check, or the refinement of a branch on that where it holds.
 fn bounds_index(op: &Op) -> bool {
@@ -551,6 +589,7 @@ fn entering_counters<'w>(
 pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
     let mut phi_blocks = ZoneMap::new_in(work);
     let mut checks = ZoneVec::new_in(work);
+    let mut passing = ZoneVec::new_in(work);
     let mut shifts = ZoneVec::new_in(work);
     let mut arithmetic = ZoneVec::new_in(work);
     // NB: For every index that bounds checks and branches check, where
@@ -560,16 +599,27 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
         for phi in &block.phis {
             phi_blocks.insert(*phi, BlockId::from_index(index));
         }
+        let mut previous = None;
         for (position, node) in block.body.iter().enumerate() {
             let check = graph.node(*node);
             if bounds_index(&check.op) {
-                bounded
-                    .entry(graph.unrefined(check.inputs[0]))
-                    .or_insert_with(|| ZoneVec::new_in(work))
-                    .push((BlockId::from_index(index), position, check.inputs[1]));
+                let input = graph.unrefined(check.inputs[0]);
+                bounded.entry(input).or_insert_with(|| ZoneVec::new_in(work)).push((
+                    BlockId::from_index(index),
+                    position,
+                    check.inputs[1],
+                ));
+                if check.op == Op::CheckBounds
+                    && let Some(count) = graph.int32_constant(check.inputs[1])
+                {
+                    if already_checked(graph, &mut previous, input, count) {
+                        passing.push(*node);
+                    } else {
+                        checks.push(*node);
+                    }
+                }
             }
             match check.op {
-                Op::CheckBounds => checks.push(*node),
                 Op::Int32Binary {
                     op: BinaryOp::RightShift,
                 } => shifts.push((*node, BlockId::from_index(index))),
@@ -594,9 +644,8 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 _ => fixed_range(&graph.node(value).op).is_some(),
             }
     };
-    checks.retain(|check| graph.int32_constant(graph.node(*check).inputs[1]).is_some());
     arithmetic.retain(|(node, ..)| graph.node(*node).inputs.iter().all(|input| may_have_range(*input)));
-    if checks.is_empty() && shifts.is_empty() && arithmetic.is_empty() {
+    if checks.is_empty() && passing.is_empty() && shifts.is_empty() && arithmetic.is_empty() {
         return;
     }
     dominators.ensure_numbered(graph);
@@ -608,16 +657,14 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
         assumed: &entering,
         known: ZoneMap::new_in(work),
     };
-    let passing = ZoneVec::from_iter_in(
-        checks.iter().copied().filter(|check| {
-            let node = graph.node(*check);
-            match (ranges.constant(node.inputs[1]), ranges.of(node.inputs[0])) {
-                (Some(count), Some(index)) => index.min >= 0 && index.max < count,
-                _ => false,
-            }
-        }),
-        work,
-    );
+    let implied = passing.len();
+    passing.extend(checks.iter().copied().filter(|check| {
+        let node = graph.node(*check);
+        match (ranges.constant(node.inputs[1]), ranges.of(node.inputs[0])) {
+            (Some(count), Some(index)) => index.min >= 0 && index.max < count,
+            _ => false,
+        }
+    }));
     let scaled = ZoneVec::from_iter_in(
         shifts.iter().copied().filter_map(|(shift, block)| {
             ranges
@@ -684,7 +731,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
     let mut used = ZoneBitSet::new_in(graph.nodes.len(), work);
     let mut visited = ZoneBitSet::new_in(graph.nodes.len(), work);
     let mut pending = ZoneVec::new_in(work);
-    for check in &passing {
+    for check in &passing[implied..] {
         ranges.assumptions_of(graph.node(*check).inputs[0], &mut used, &mut visited, &mut pending);
     }
     for (shift, ..) in &scaled {
