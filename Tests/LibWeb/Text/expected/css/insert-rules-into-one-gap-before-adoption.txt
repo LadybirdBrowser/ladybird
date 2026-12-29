@@ -1,0 +1,14 @@
+1 inserted, then adopted by the document: 20px, 20px
+One more inserted: 30px, 30px
+30 inserted, then adopted by the document: 20px, 20px
+One more inserted: 30px, 30px
+31 inserted, then adopted by the document: 20px, 20px
+One more inserted: 30px, 30px
+32 inserted, then adopted by the document: 20px, 20px
+One more inserted: 30px, 30px
+63 inserted, then adopted by the document: 20px, 20px
+One more inserted: 30px, 30px
+64 inserted, then adopted by the document: 20px, 20px
+One more inserted: 30px, 30px
+100 inserted, then adopted by the document: 20px, 20px
+One more inserted: 30px, 30px

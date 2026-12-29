@@ -2010,11 +2010,8 @@ impl InvalidationPart {
         if died.is_empty() {
             return;
         }
-        let mut dead = vec![false; index.entries.len()];
-        for &entry in died {
-            dead[entry as usize] = true;
-        }
-        let is_dead = |entry: u32| dead.get(entry as usize).copied().unwrap_or(false);
+        let dead = super::rule_changes::EntrySet::of(died.iter().copied());
+        let is_dead = |entry: u32| dead.contains(entry);
         // The facts the selectors that died test are those a map of them alone has dependencies or
         // queries for, but for the queries, which that map numbers anew.
         let mut died_alone = InvalidationPart::default();

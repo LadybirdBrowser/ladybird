@@ -1,5 +1,5 @@
 document:
-  ruleStore: within 1216
+  ruleStore: within 1288
   ruleIndex: within 2520
   userAgentIndex: within 149568
   sheetSegments: within 0

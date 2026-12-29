@@ -1,0 +1,28 @@
+<!doctype html>
+<body>
+    <div class="target"></div>
+    <div id="host"></div>
+    <script src="../include.js"></script>
+    <script>
+        test(() => {
+            const root = document.getElementById("host").attachShadow({ mode: "open" });
+            root.innerHTML = '<div class="target"></div>';
+            const targets = [root.firstChild, document.querySelector(".target")];
+            const read = () => targets.map(target => getComputedStyle(target).width).join(", ");
+
+            for (const count of [1, 30, 31, 32, 63, 64, 100]) {
+                const sheet = new CSSStyleSheet();
+                sheet.replaceSync(".target { width: 10px } .last {}");
+                document.adoptedStyleSheets = [];
+                root.adoptedStyleSheets = [sheet];
+                read();
+                for (let i = 1; i < count; ++i) sheet.insertRule(".unused {}", 1);
+                sheet.insertRule(".target { width: 20px }", 1);
+                document.adoptedStyleSheets = [sheet];
+                println(`${count} inserted, then adopted by the document: ${read()}`);
+                sheet.insertRule(".target { width: 30px }", 2);
+                println(`One more inserted: ${read()}`);
+            }
+        });
+    </script>
+</body>
