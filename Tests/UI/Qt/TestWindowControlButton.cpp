@@ -168,6 +168,9 @@ TEST_CASE(buttons_keep_their_size_in_the_toolbar)
     // NB: The toolbar is only styled after its buttons are created.
     container.setStyleSheet(ChromeStyle::toolbar_container_style_sheet(container.palette()));
     expect_button_size(BUTTON_SIZE);
+
+    Ladybird::set_window_control_button_size(*controls.container, { 40, 40 });
+    expect_button_size({ 40, 40 });
 }
 
 TEST_CASE(the_maximize_button_of_a_maximized_window_offers_to_restore_it)
