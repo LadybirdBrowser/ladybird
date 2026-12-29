@@ -83,7 +83,7 @@ impl Interference<'_> {
         //     call defined its value.
         let read_after_definition = || {
             let node = self.graph.node(defined);
-            node.op.properties().is_call
+            node.op.is_call()
                 && node.frame_state.is_some_and(|frame_state| {
                     self.graph
                         .frame_state_values(frame_state, self.work)

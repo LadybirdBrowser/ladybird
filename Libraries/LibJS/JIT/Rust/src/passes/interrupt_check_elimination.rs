@@ -189,7 +189,7 @@ fn is_small_and_innermost(graph: &Graph, loop_: &Loop) -> bool {
         let block = graph.block(BlockId::from_index(index));
         if !block.is_cold {
             size += block.body.len();
-            if block.body.iter().any(|node| graph.node(*node).op.properties().is_call) {
+            if block.body.iter().any(|node| graph.node(*node).op.is_call()) {
                 return false;
             }
         }

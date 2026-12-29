@@ -793,6 +793,14 @@ impl Op<'_> {
         self.info().properties()
     }
 
+    /// Whether this op clobbers the caller-saved registers. Lowering
+    /// asks this of every node without needing its other effects.
+    #[inline]
+    pub fn is_call(&self) -> bool {
+        let info = self.info();
+        matches!(info.inputs, Inputs::HelperCall(_)) || info.fixed_properties.is_call
+    }
+
     /// Why this node exits to the interpreter, if it can exit eagerly.
     pub fn exit_kind(&self) -> Option<ExitKind> {
         self.info().exit_kind
