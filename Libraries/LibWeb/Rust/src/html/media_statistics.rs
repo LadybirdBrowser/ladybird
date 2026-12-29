@@ -55,13 +55,6 @@ struct MediaElementState {
     video_frame_counts: Option<VideoFrameCounts>,
 }
 
-fn row(label: &str, value: String) -> MediaStatisticsRow {
-    MediaStatisticsRow {
-        label: label.to_owned(),
-        value,
-    }
-}
-
 fn ready_state_name(ready_state: u8) -> &'static str {
     match ready_state {
         HAVE_NOTHING => "HAVE_NOTHING",
@@ -95,27 +88,28 @@ fn describe_media_statistics(
         rows: Vec::new(),
         groups: Vec::new(),
     };
-    element_section.rows.push(row(
+    element_section.rows.push(MediaStatisticsRow::new(
         "Ready state",
         ready_state_name(media_element.ready_state).to_owned(),
     ));
-    element_section.rows.push(row(
+    element_section.rows.push(MediaStatisticsRow::new(
         "Network state",
         network_state_name(media_element.network_state).to_owned(),
     ));
     if let Some(error) = &media_element.error {
-        element_section
-            .rows
-            .push(row("Error", format!("{}: {}", error.code, error.message)));
+        element_section.rows.push(MediaStatisticsRow::new(
+            "Error",
+            format!("{}: {}", error.code, error.message),
+        ));
     }
     let playback_rate = media_element.playback_rate;
     if playback_rate != 1.0 {
         element_section
             .rows
-            .push(row("Playback rate", format_f64(playback_rate)));
+            .push(MediaStatisticsRow::new("Playback rate", format_f64(playback_rate)));
     }
     if let Some(frame_counts) = media_element.video_frame_counts {
-        element_section.rows.push(row(
+        element_section.rows.push(MediaStatisticsRow::new(
             "Frames",
             format!(
                 "{} total, {} dropped",
