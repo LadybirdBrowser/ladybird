@@ -796,12 +796,9 @@ pub(super) fn serialize(
                 .rev()
                 .find(|index| !is_value_when_omitted(*index))
                 .map_or(1, |index| index + 1);
-            for (index, value) in values[..count].iter().enumerate() {
-                if index != 0 {
-                    sink.push_ascii(" / ");
-                }
+            sink.push_separated(values[..count].iter(), " / ", |sink, value| {
                 write(sink, value, mode);
-            }
+            });
         }
         property_id::GRID | property_id::GRID_TEMPLATE => {
             use crate::css::style_value::GridTrackEntryKind;

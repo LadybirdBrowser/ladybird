@@ -108,6 +108,23 @@ impl TextSink {
         }
     }
 
+    /// Writes each item with `write`, and `separator` between two items.
+    // NB: Always inlined, so that a constant separator is as cheap as it is in a loop written by hand.
+    #[inline(always)]
+    pub fn push_separated<T>(
+        &mut self,
+        items: impl IntoIterator<Item = T>,
+        separator: &str,
+        mut write: impl FnMut(&mut Self, T),
+    ) {
+        for (index, item) in items.into_iter().enumerate() {
+            if index > 0 {
+                self.push_ascii(separator);
+            }
+            write(self, item);
+        }
+    }
+
     #[inline]
     pub fn push_code_unit(&mut self, unit: u16) {
         if self.is_ascii {

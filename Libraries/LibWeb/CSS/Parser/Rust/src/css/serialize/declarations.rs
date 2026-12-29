@@ -416,11 +416,8 @@ pub fn serialize_a_css_declaration_block(block: &DeclarationBlockHeader) -> Text
 
     // 4. Return list joined with " " (U+0020).
     let mut result = TextSink::new();
-    for (index, declaration) in list.into_iter().enumerate() {
-        if index != 0 {
-            result.push_ascii(" ");
-        }
+    result.push_separated(list, " ", |result, declaration| {
         result.push_sink(&declaration);
-    }
+    });
     result
 }

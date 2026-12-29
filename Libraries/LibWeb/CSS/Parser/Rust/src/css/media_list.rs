@@ -214,15 +214,12 @@ impl MediaList {
 /// The serialization of a collection of media queries.
 fn serialize_queries<'a>(queries: impl Iterator<Item = &'a FfiQueryHandle>) -> ak::Utf16String {
     let mut text = TextSink::new();
-    for (index, query) in queries.enumerate() {
-        if index != 0 {
-            text.push_ascii(", ");
-        }
+    text.push_separated(queries, ", ", |text, query| {
         query
             .media_text()
             .into_iter()
             .for_each(|unit| text.push_code_unit(unit));
-    }
+    });
     text.into_utf16_string()
 }
 
