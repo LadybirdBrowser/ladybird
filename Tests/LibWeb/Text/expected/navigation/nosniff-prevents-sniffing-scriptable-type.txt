@@ -1,0 +1,50 @@
+Content-Type: null, X-Content-Type-Options: null
+    loaded as text/html, script ran: true
+Content-Type: null, X-Content-Type-Options: nosniff
+    loaded as text/plain, script ran: false
+Content-Type: null, X-Content-Type-Options: NoSniff
+    loaded as text/plain, script ran: false
+Content-Type: null, X-Content-Type-Options: nosniff, foo
+    loaded as text/plain, script ran: false
+Content-Type: null, X-Content-Type-Options: foo, nosniff
+    loaded as text/html, script ran: true
+Content-Type: unknown/unknown, X-Content-Type-Options: null
+    loaded as text/html, script ran: true
+Content-Type: unknown/unknown, X-Content-Type-Options: nosniff
+    loaded as text/plain, script ran: false
+Content-Type: unknown/unknown, X-Content-Type-Options: NoSniff
+    loaded as text/plain, script ran: false
+Content-Type: unknown/unknown, X-Content-Type-Options: nosniff, foo
+    loaded as text/plain, script ran: false
+Content-Type: unknown/unknown, X-Content-Type-Options: foo, nosniff
+    loaded as text/html, script ran: true
+Content-Type: application/unknown, X-Content-Type-Options: null
+    loaded as text/html, script ran: true
+Content-Type: application/unknown, X-Content-Type-Options: nosniff
+    loaded as text/plain, script ran: false
+Content-Type: application/unknown, X-Content-Type-Options: NoSniff
+    loaded as text/plain, script ran: false
+Content-Type: application/unknown, X-Content-Type-Options: nosniff, foo
+    loaded as text/plain, script ran: false
+Content-Type: application/unknown, X-Content-Type-Options: foo, nosniff
+    loaded as text/html, script ran: true
+Content-Type: */*, X-Content-Type-Options: null
+    loaded as text/html, script ran: true
+Content-Type: */*, X-Content-Type-Options: nosniff
+    loaded as text/plain, script ran: false
+Content-Type: */*, X-Content-Type-Options: NoSniff
+    loaded as text/plain, script ran: false
+Content-Type: */*, X-Content-Type-Options: nosniff, foo
+    loaded as text/plain, script ran: false
+Content-Type: */*, X-Content-Type-Options: foo, nosniff
+    loaded as text/html, script ran: true
+Content-Type: text/html, X-Content-Type-Options: null
+    loaded as text/html, script ran: true
+Content-Type: text/html, X-Content-Type-Options: nosniff
+    loaded as text/html, script ran: true
+Content-Type: text/html, X-Content-Type-Options: NoSniff
+    loaded as text/html, script ran: true
+Content-Type: text/html, X-Content-Type-Options: nosniff, foo
+    loaded as text/html, script ran: true
+Content-Type: text/html, X-Content-Type-Options: foo, nosniff
+    loaded as text/html, script ran: true

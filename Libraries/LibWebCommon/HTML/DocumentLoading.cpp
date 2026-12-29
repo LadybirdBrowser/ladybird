@@ -6,6 +6,7 @@
 
 #include <LibHTTP/HeaderList.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/NoSniff.h>
 #include <LibWebCommon/HTML/DocumentLoading.h>
 #include <LibWebCommon/MimeSniff/Resource.h>
 
@@ -18,6 +19,8 @@ Optional<MimeSniff::MimeType> computed_type_of_a_navigation_response(HTTP::Heade
     MimeSniff::SniffingConfiguration configuration {
         .sniffing_context = MimeSniff::SniffingContext::Browsing,
         .supplied_type = Fetch::Infrastructure::extract_mime_type(header_list),
+        // AD-HOC: The spec does not set this flag from a header, see https://github.com/whatwg/mimesniff/issues/98
+        .no_sniff = Fetch::Infrastructure::determine_nosniff(header_list),
     };
     if (!resource_header.has_value())
         return MimeSniff::Resource::sniff_without_resource_header(move(configuration));
