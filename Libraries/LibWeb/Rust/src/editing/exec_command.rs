@@ -7,6 +7,7 @@
 //! execCommand() and the queryCommand*() methods of a document, and the commands that the user's edits run.
 //! https://w3c.github.io/editing/docs/execCommand/#methods-to-query-and-execute-commands
 
+use crate::page;
 use crate::stage::OnMainThread;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
@@ -854,7 +855,7 @@ fn run_command(
             {
                 super::composition::did_insert_composition_text(main_thread, insertion_start, end);
             }
-            hooks::queue_user_edit_tasks(main_thread, document, tasks);
+            page::queue_editing_tasks(document, tasks);
             // NB: The input event is a trusted event named "input" that bubbles, using InputEvent, whose isComposing
             //     attribute says whether an input method is composing in the document.
             dispatch::fire_input_event(main_thread, editing_host, input_type.raw_identity(), data);

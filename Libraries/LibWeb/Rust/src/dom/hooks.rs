@@ -48,6 +48,7 @@ use crate::html::key_input::{
     KeyboardActivationStep,
 };
 use crate::html::navigable::{LocalNavigableRef, NavigableRef, RawLocalNavigableRef, UserNavigationInvolvement};
+use crate::page::queue_editing_tasks;
 use crate::painting::vector_image_cache::FfiVectorImageKey;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
@@ -188,7 +189,6 @@ pub struct KeyInputHooks {
     pub facts: extern "C" fn(document: RawNodeRef, facts: &mut KeyInputFacts) -> EventHandlerRef,
     pub editing_services: extern "C" fn(document: RawNodeRef) -> u8,
     pub input_type_name: extern "C" fn(input_type: InputType) -> usize,
-    pub replace_word_after_typing: extern "C" fn(target: RawNodeRef, typed_code_point: u32),
     pub event_handler_step: extern "C" fn(document: RawNodeRef, step: EventHandlerStep, modifiers: u32) -> EventResult,
     pub content_navigable_event_handler: extern "C" fn(container: RawNodeRef, handler: &mut EventHandlerRef) -> bool,
     pub keyboard_activation_target: unsafe extern "C" fn(
@@ -225,14 +225,8 @@ pub struct EditingHooks {
     pub materialized_legacy_font_color: unsafe extern "C" fn(font: RawNodeRef, color: &mut usize) -> bool,
     pub did_make_user_edit: extern "C" fn(document: RawNodeRef),
     pub text_content_of_html_fragment: unsafe extern "C" fn(document: RawNodeRef, html: usize) -> usize,
-    pub queue_user_edit_tasks: extern "C" fn(document: RawNodeRef, tasks: u8),
     /// See [`finish_editing_command`].
     pub scroll_selection_focus_into_view: extern "C" fn(document: RawNodeRef),
-    pub request_spell_check: unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize),
-    pub is_accepted_spelling_word: unsafe extern "C" fn(document: RawNodeRef, word: usize) -> bool,
-    pub request_writing_suggestion:
-        unsafe extern "C" fn(document: RawNodeRef, request_id: u64, text: usize, caret_offset: u32),
-    pub schedule_translation_rescan: extern "C" fn(document: RawNodeRef),
     pub writing_suggestion_changed: extern "C" fn(text: RawNodeRef),
     pub can_draw_writing_suggestion_at: extern "C" fn(text: RawNodeRef) -> bool,
 }
@@ -283,18 +277,12 @@ pub struct ElementStepHooks {
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
     pub fullscreen_step: extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
     pub fullscreen_node: extern "C" fn(node: RawNodeRef, which: FullscreenNode) -> RawNullableNodeRef,
-    pub run_remaining_exit_fullscreen_steps: extern "C" fn(document: RawNodeRef, resize: bool),
     pub inertness_step: extern "C" fn(node: RawNodeRef, step: InertnessStep),
     pub top_layer_step: extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
     pub marquee_step: extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, generation: u64),
     pub remove_task: extern "C" fn(task_id: u64),
     pub main_thread_task_generation: extern "C" fn() -> u64,
     pub select_step: extern "C" fn(select: RawNodeRef, step: SelectStep) -> bool,
-    pub show_picker: extern "C" fn(input: RawNodeRef, picker: InputPicker) -> bool,
-    pub close_input_picker: extern "C" fn(input: RawNodeRef, even_a_file_picker: bool),
-    pub request_select_dropdown:
-        unsafe extern "C" fn(select: RawNodeRef, items: ak::Span<'_, SelectPickerItem>) -> bool,
-    pub close_select_dropdown: extern "C" fn(element: RawNodeRef),
     pub select_type_ahead: unsafe extern "C" fn(
         select: RawNodeRef,
         code_point: u32,
@@ -989,15 +977,6 @@ pub(crate) fn fullscreen_node(
     (hooks(main_thread).element_steps.fullscreen_node)(node, which).into()
 }
 
-/// Has the page of `document` run the steps of exiting fullscreen that run in parallel, for `document`, without a
-/// promise.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn run_remaining_exit_fullscreen_steps(main_thread: &mut MainThread<'_>, document: NodeRef, resize: bool) {
-    (hooks(main_thread).element_steps.run_remaining_exit_fullscreen_steps)(document, resize);
-}
-
 /// A step that C++ takes for a marquee element, whose animation frames the rendering updates of its document run, see
 /// [`marquee_step`].
 #[repr(u8)]
@@ -1174,86 +1153,6 @@ pub enum SelectStep {
 #[inline]
 pub(crate) fn select_step(main_thread: &mut MainThread<'_>, select: NodeRef, step: SelectStep) -> bool {
     (hooks(main_thread).element_steps.select_step)(select, step)
-}
-
-/// A picker that the page shows for an input element, see [`show_picker`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InputPicker {
-    File,
-    Color,
-    Date,
-}
-
-/// Has the page show `picker` for `input`. Answers whether it shows, which it does not while another picker does.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef, picker: InputPicker) -> bool {
-    (hooks(main_thread).element_steps.show_picker)(input, picker)
-}
-
-/// Has the page close the color or date picker that it shows for `input`, if any, without an answer, and also a file
-/// picker if `even_a_file_picker` says so.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn close_input_picker(main_thread: &mut MainThread<'_>, input: NodeRef, even_a_file_picker: bool) {
-    (hooks(main_thread).element_steps.close_input_picker)(input, even_a_file_picker);
-}
-
-/// Has the page close the drop-down box of `element`, a select or an input element, where it shows one, without a
-/// choice.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn close_select_dropdown(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    (hooks(main_thread).element_steps.close_select_dropdown)(element);
-}
-
-/// What an item of the drop-down box of a select or an input element is, see [`SelectPickerItem`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SelectPickerItemKind {
-    /// An option, whose id is one past its index in the picker options of its select element.
-    Option,
-    /// The start of a group of options, which the items up to the matching end belong to.
-    GroupStart,
-    /// The end of a group of options.
-    GroupEnd,
-    /// A separator.
-    Separator,
-    /// A suggestion of an input element, which is selected where it is highlighted.
-    DataListSuggestion,
-}
-
-/// An item of the drop-down box of a select or an input element, which the page shows, see [`request_select_dropdown`].
-#[repr(C)]
-pub struct SelectPickerItem {
-    pub kind: SelectPickerItemKind,
-    pub selected: bool,
-    pub disabled: bool,
-    pub id: u32,
-    /// The label of an option or a group, stripped and with its whitespace collapsed for an option, as a raw
-    /// AK::Utf16String that the page adopts.
-    pub label: usize,
-    /// The value of an option, as a raw AK::Utf16String that the page adopts.
-    pub value: usize,
-}
-
-/// Has the page show the drop-down box of `element`, a select or an input element, with `items`, below the element.
-/// Answers whether the page took the request, which it refuses while another picker or dialog shows, and where the node
-/// document of `element` has no navigable.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn request_select_dropdown(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    items: &[SelectPickerItem],
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element and items that live for the call.
-    unsafe { (hooks(main_thread).element_steps.request_select_dropdown)(element, ak::Span::new(items)) }
 }
 
 /// What the type-ahead search of a select element calls for the label of the option at an index, given the context
@@ -2275,85 +2174,14 @@ pub(crate) fn text_content_of_html_fragment(
     }
 }
 
-/// Queues the global tasks `tasks` (see EDITING_TASK_*) that the spellchecker and the writing suggestions of
-/// `document` want for the user's edit.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn queue_user_edit_tasks(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
-    if tasks != 0 {
-        (hooks(main_thread).editing.queue_user_edit_tasks)(document, tasks);
-    }
-}
-
-/// Finishes an editing command that ran in `document`: queues the global tasks `tasks`, as [`queue_user_edit_tasks`]
+/// Finishes an editing command that ran in `document`: queues the global tasks `tasks`, as [`queue_editing_tasks`]
 /// does, and then scrolls the focus of the selection of `document` into view.
 ///
 /// Runs no script.
 #[inline]
 pub(crate) fn finish_editing_command(main_thread: &mut MainThread<'_>, document: NodeRef, tasks: u8) {
-    queue_user_edit_tasks(main_thread, document, tasks);
+    queue_editing_tasks(document, tasks);
     (hooks(main_thread).editing.scroll_selection_focus_into_view)(document);
-}
-
-/// Asks the user interface of the page of `document` to check the spelling of `text`, and to hand the misspellings it
-/// finds to spelling::did_receive_spelling_errors() with `request_id`, unless the document is gone by then.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn request_spell_check(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    request_id: u64,
-    text: &ak::Utf16String,
-) {
-    // SAFETY: The callback is called on the main thread with a live document, and copies the string during the call.
-    unsafe { (hooks(main_thread).editing.request_spell_check)(document, request_id, text.raw_identity()) }
-}
-
-/// Queues a global task on the DOM manipulation task source, given the relevant global object of `document`, that calls
-/// translation::rescan() and then has the page send what is waiting to be translated.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn schedule_translation_rescan(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    (hooks(main_thread).editing.schedule_translation_rescan)(document);
-}
-
-/// Whether the user told the spellchecker of the page of `document` to ignore or learn `word`.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn is_accepted_spelling_word(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    word: &ak::Utf16String,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live document, and reads the string during the call.
-    unsafe { (hooks(main_thread).editing.is_accepted_spelling_word)(document, word.raw_identity()) }
-}
-
-/// Asks the user interface of the page of `document` to predict how `text` continues at `caret_offset`, and to hand the
-/// answer to writing_suggestions::did_receive_writing_suggestion() with `request_id`, unless the document is gone by then.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn request_writing_suggestion(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    request_id: u64,
-    text: &ak::Utf16String,
-    caret_offset: u32,
-) {
-    // SAFETY: The callback is called on the main thread with a live document, and copies the string during the call.
-    unsafe {
-        (hooks(main_thread).editing.request_writing_suggestion)(
-            document,
-            request_id,
-            text.raw_identity(),
-            caret_offset,
-        );
-    }
 }
 
 /// Tells the document of `text` that the writing suggestion that shows left or entered `text`: Layout of the node's
@@ -2514,12 +2342,6 @@ pub(crate) fn editing_services(main_thread: &mut MainThread<'_>, document: NodeR
 /// The raw word of the interned name of `input_type`, which lives as long as the process. Runs no script.
 pub(crate) fn input_type_name(main_thread: &mut MainThread<'_>, input_type: InputType) -> usize {
     (hooks(main_thread).key_input.input_type_name)(input_type)
-}
-
-/// Asks the page for a replacement of the word that typing `typed_code_point` ended in the InputEventsTarget whose node
-/// is `target`, the active one of its document. Runs no script.
-pub(crate) fn replace_word_after_typing(main_thread: &mut MainThread<'_>, target: NodeRef, typed_code_point: u32) {
-    (hooks(main_thread).key_input.replace_word_after_typing)(target, typed_code_point);
 }
 
 /// Takes the step in the navigable of `document`, its active document, which answers as the step says. Can run script.

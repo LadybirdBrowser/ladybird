@@ -50,6 +50,7 @@ use crate::html::structured_serialize::message_record::MessageRecord;
 use crate::html::structured_serialize::transfer_data_holder::{TransferDataHolder, TransferPayload};
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::{close_watcher, custom_element_registry, file_input, form_submission, html_media_element};
+use crate::page;
 use crate::storage_api::storage_key::StorageKey;
 use crate::webidl;
 
@@ -234,6 +235,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
     html_media_element::register();
     mutation_observer::register();
     navigable_scrolling::register();
+    page::register();
     webidl::promise::register();
     wrapper::register();
     // SAFETY: The caller's thread has no VM.

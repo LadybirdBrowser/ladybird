@@ -500,8 +500,7 @@ pub extern "C" fn web_page_exit_fullscreen(
 }
 
 /// Runs the steps of exiting fullscreen that run in parallel, for the document, without a promise.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_run_remaining_exit_fullscreen_steps(document: &NodeCell, resize: bool) {
+pub(super) fn run_remaining_exit_fullscreen_steps(document: &NodeCell, resize: bool) {
     let vm = Vm::of_this_thread();
     enqueue_exit(vm, document_of(vm, document), resize, None, None);
 }

@@ -1,0 +1,107 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What the page, which the Rust bindings implement, does for its documents and their nodes. The bindings depend on
+//! this crate, and so register it.
+
+use std::sync::OnceLock;
+
+use ak::Utf16String;
+
+use crate::dom::node::NodeCell;
+use crate::dom::node_ref::NodeRef;
+
+/// A picker that the page shows for an input element.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputPicker {
+    File,
+    Color,
+    Date,
+}
+
+/// What an item of the drop-down box of a select or an input element is.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SelectPickerItemKind {
+    /// An option, whose id is one past its index in the picker options of its select element.
+    Option,
+    /// The start of a group of options, which the items up to the matching end belong to.
+    GroupStart,
+    /// The end of a group of options.
+    GroupEnd,
+    /// A separator.
+    Separator,
+    /// A suggestion of an input element, which is selected where it is highlighted.
+    DataListSuggestion,
+}
+
+/// An item of the drop-down box of a select or an input element.
+#[repr(C)]
+pub struct SelectPickerItem {
+    pub kind: SelectPickerItemKind,
+    pub selected: bool,
+    pub disabled: bool,
+    pub id: u32,
+    /// The label of an option or a group, stripped and with its whitespace collapsed for an option.
+    pub label: Utf16String,
+    /// The value of an option.
+    pub value: Utf16String,
+}
+
+// NB: None of these run script or change the tree.
+pub struct PageHooks {
+    /// Shows the picker for the input element. Answers whether it shows, which it does not while another picker does.
+    pub show_picker: fn(input: &NodeCell, InputPicker) -> bool,
+    /// Closes the color or date picker that shows for the input element, if any, without an answer, and also a file
+    /// picker if `even_a_file_picker` says so.
+    pub close_input_picker: fn(input: &NodeCell, even_a_file_picker: bool),
+    /// Shows the drop-down box of a select or an input element with the items, below the element. Answers whether the
+    /// page took the request, which it refuses while another picker or dialog shows, and where the node document of the
+    /// element has no navigable.
+    pub request_select_dropdown: fn(element: &NodeCell, Vec<SelectPickerItem>) -> bool,
+    /// Closes the drop-down box of a select or an input element, where one shows, without a choice.
+    pub close_select_dropdown: fn(element: &NodeCell),
+    /// Runs the steps of exiting fullscreen that run in parallel, without a promise.
+    pub run_remaining_exit_fullscreen_steps: fn(document: &NodeCell, resize: bool),
+    /// See [`queue_editing_tasks`].
+    pub queue_editing_tasks: fn(document: &NodeCell, tasks: u8),
+    /// Asks the user interface to check the spelling of the text, and to hand the misspellings it finds to
+    /// spelling::did_receive_spelling_errors() with the ID, unless the document is gone by then.
+    pub request_spell_check: fn(document: &NodeCell, request_id: u64, text: &Utf16String),
+    /// Whether the user told the spellchecker to ignore or learn the word.
+    pub is_accepted_spelling_word: fn(document: &NodeCell, word: &Utf16String) -> bool,
+    /// Asks the user interface to predict how the text continues at the offset, and to hand the answer to
+    /// writing_suggestions::did_receive_writing_suggestion() with the ID, unless the document is gone by then.
+    pub request_writing_suggestion: fn(document: &NodeCell, request_id: u64, text: &Utf16String, caret_offset: u32),
+    /// Asks for a replacement of the word that typing the code point ended in the InputEventsTarget whose node this is,
+    /// the active one of its document, if it ended one.
+    pub replace_word_after_typing: fn(typed_into: &NodeCell, typed_code_point: u32),
+    /// Queues a global task on the DOM manipulation task source, given the relevant global object of the document, that
+    /// calls translation::rescan() and then sends what is waiting to be translated.
+    pub schedule_translation_rescan: fn(document: &NodeCell),
+}
+
+static HOOKS: OnceLock<PageHooks> = OnceLock::new();
+
+pub(crate) fn hooks() -> &'static PageHooks {
+    HOOKS
+        .get()
+        .expect("the bindings register the page hooks before any node exists")
+}
+
+/// Registers what the page does, which each agent does as it starts. All of them register the same hooks, of which the
+/// first stay.
+pub fn register_page_hooks(hooks: PageHooks) {
+    HOOKS.get_or_init(|| hooks);
+}
+
+/// Queues the global tasks (see EDITING_TASK_*) that the spellchecker and the writing suggestions of the document want.
+#[inline]
+pub(crate) fn queue_editing_tasks(document: NodeRef, tasks: u8) {
+    if tasks != 0 {
+        (hooks().queue_editing_tasks)(document.cell(), tasks);
+    }
+}

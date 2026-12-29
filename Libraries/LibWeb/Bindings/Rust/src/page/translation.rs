@@ -229,8 +229,7 @@ pub extern "C" fn web_page_did_completely_load_document(document: &LentCppCell<c
 }
 
 /// Queues a global task that has the translator of the document of the node scan what the page changed.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_page_schedule_translation_rescan(node: &NodeCell) {
+pub(super) fn schedule_translation_rescan(node: &NodeCell) {
     let vm = Vm::of_this_thread();
     let document = document_of(vm, node);
     let captures = document.downgrade(vm);

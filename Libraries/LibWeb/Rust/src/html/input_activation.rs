@@ -24,7 +24,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
-use crate::dom::hooks::InputPicker;
 use crate::dom::hooks::SelectStep;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::equals_ignoring_ascii_case;
@@ -54,6 +53,7 @@ use crate::html::select_rendering::ShowPickerException;
 use crate::html::text_control::INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR;
 use crate::html::text_control::set_user_validity;
 use crate::html::text_control::text_control_core;
+use crate::page::{self, InputPicker};
 use crate::stage::MainThread;
 use ak::Utf16StringUnits;
 use core::ffi::c_void;
@@ -264,7 +264,7 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
         // 5. Otherwise, update the file selection for element.
         // NB: The page runs the steps after the prompt once it closes, see HTML::did_select_files().
         set_is_open(input, true);
-        if !hooks::show_picker(main_thread, input, InputPicker::File) {
+        if !(page::hooks().show_picker)(input.cell(), InputPicker::File) {
             set_is_open(input, false);
         }
     }
@@ -277,10 +277,10 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
     //    (If this closes a file selection picker, then per the above that will lead to firing either input and change
     //    events, or a cancel event.)
     else if type_state(input) == INPUT_TYPE_STATE_COLOR {
-        let shows = hooks::show_picker(main_thread, input, InputPicker::Color);
+        let shows = (page::hooks().show_picker)(input.cell(), InputPicker::Color);
         set_is_open(input, shows);
     } else if facts & INPUT_FACT_HAS_DATE_PICKER != 0 {
-        let shows = hooks::show_picker(main_thread, input, InputPicker::Date);
+        let shows = (page::hooks().show_picker)(input.cell(), InputPicker::Date);
         set_is_open(input, shows);
     } else {
         focus(

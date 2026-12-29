@@ -35,8 +35,6 @@ use crate::dom::element_visibility::is_being_rendered;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
-use crate::dom::hooks::SelectPickerItem;
-use crate::dom::hooks::SelectPickerItemKind;
 use crate::dom::hooks::SelectStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -67,6 +65,7 @@ use crate::html::select::SELECT_LIST_BOX_UPDATE_QUEUED;
 use crate::html::select::SELECT_PICKER_UPDATE_QUEUED;
 use crate::html::select::SELECT_USER_VALIDITY;
 use crate::html::select::select_core;
+use crate::page::{self, SelectPickerItem, SelectPickerItemKind};
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use libwebcommon_rust::infra::strings::strip_and_collapse_ascii_whitespace;
@@ -734,8 +733,8 @@ fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool
             selected: option::selectedness(option),
             disabled: option::is_disabled(main_thread, option),
             id: u32::try_from(index + 1).unwrap_or(u32::MAX),
-            label: collapsed_label(main_thread, option).into_raw(),
-            value: option::value(main_thread, option).into_raw(),
+            label: collapsed_label(main_thread, option),
+            value: option::value(main_thread, option),
         });
     };
     let empty_item = |kind: SelectPickerItemKind, label: ak::Utf16String| SelectPickerItem {
@@ -743,8 +742,8 @@ fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool
         selected: false,
         disabled: false,
         id: 0,
-        label: label.into_raw(),
-        value: ak::Utf16String::default().into_raw(),
+        label,
+        value: ak::Utf16String::default(),
     };
     for child in select.children() {
         let hidden = has_attribute_named(main_thread, child, ak::fly_string_raw!("hidden"));
@@ -776,7 +775,7 @@ fn request_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool
         }
     }
 
-    hooks::request_select_dropdown(main_thread, select, &items)
+    (page::hooks().request_select_dropdown)(select.cell(), items)
 }
 
 /// Closes the drop-down box of `select`, where it's open, without a choice.
@@ -786,7 +785,7 @@ fn close_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) {
     }
     set_is_open(main_thread, select, false);
     select_core(&select).picker_options.clear();
-    hooks::close_select_dropdown(main_thread, select);
+    (page::hooks().close_select_dropdown)(select.cell());
 }
 
 /// The removing steps of select elements.

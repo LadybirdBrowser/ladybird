@@ -11,7 +11,6 @@
 
 use super::element_steps::ChildrenChangeKind;
 use super::element_steps::run_children_changed_steps;
-use super::hooks;
 use super::insert::insert;
 use super::layout_invalidation::LayoutTreeUpdateReason;
 use super::layout_invalidation::mark_box_of_changed_text;
@@ -45,6 +44,7 @@ use crate::dom::entry_node::EntryNode;
 use crate::editing::algorithms::is_text;
 use crate::editing::document_editing::EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK;
 use crate::editing::history;
+use crate::page;
 use crate::stage::MainThread;
 use crate::unicode::Segmenter;
 use crate::unicode::SegmenterGranularity;
@@ -187,11 +187,7 @@ pub(crate) fn replace_data(
             .has_style_flag(super::node_core::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET)
             && crate::editing::writing_suggestions::did_change_text(node.document(), node)
         {
-            hooks::queue_user_edit_tasks(
-                main_thread,
-                node.document(),
-                EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK,
-            );
+            page::queue_editing_tasks(node.document(), EDITING_TASK_WRITING_SUGGESTION_SELECTION_CHECK);
         }
     }
 

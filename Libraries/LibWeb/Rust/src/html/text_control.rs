@@ -47,6 +47,7 @@ use crate::html::input_state::INPUT_FACT_HAS_SELECTABLE_TEXT;
 use crate::html::input_state::INPUT_FACT_SELECT_APPLIES;
 use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
 use crate::html::input_state::INPUT_FACT_SELECTION_DIRECTION_APPLIES;
+use crate::page;
 use crate::stage::MainThread;
 
 #[derive(Trace)]
@@ -477,7 +478,7 @@ pub(crate) fn selection_was_changed(main_thread: &mut MainThread<'_>, text_contr
         .has_style_flag(DOCUMENT_STYLE_EDITING_FOLLOWS_CARET)
     {
         let tasks = document_editing::did_change_selection(document);
-        hooks::queue_user_edit_tasks(main_thread, document, tasks);
+        page::queue_editing_tasks(document, tasks);
     }
 
     // NB: Layout may be stale here. The render state finds the text's box as it applies the repaint, so the change
