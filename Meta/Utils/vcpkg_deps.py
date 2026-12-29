@@ -191,6 +191,7 @@ def common_vcpkg_arguments(triplet: str, preset: str) -> list[str]:
         f"--triplet={triplet}",
         f"--host-triplet={triplet}",
         f"--overlay-triplets={overlay_triplets_dir(preset)}",
+        "--x-wait-for-lock",
     ]
 
 
