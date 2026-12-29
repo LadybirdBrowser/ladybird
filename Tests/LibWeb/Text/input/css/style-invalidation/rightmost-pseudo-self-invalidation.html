@@ -75,282 +75,117 @@
         return textarea;
     }
 
+    function testSelfSelector(testName, selector, append, mutate, expectedInitial, expectedAfter, withFixtureOfKind = withFixture) {
+        withFixtureOfKind(
+            testName,
+            `${selector} { --style-invalidation-probe: match; }`,
+            // NB: The element is in the light tree of the host of a slotted fixture.
+            (fixture, host = fixture) => {
+                const element = append(host);
+                assertEqual(`${testName} initial`, readProbe(element), expectedInitial);
+                return element;
+            },
+            mutate,
+            element => assertEqual(`${testName} after mutation`, readProbe(element), expectedAfter)
+        );
+    }
+
+    function testSlottedSelfSelector(...parameters) {
+        testSelfSelector(...parameters, withSlottedFixture);
+    }
+
     test(() => {
-        withFixture(
+        testSelfSelector(
             "rightmost :checked self selector with missing attribute does not change style",
-            "input[switch]:checked { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "toggle" });
-                assertEqual("missing attribute initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("missing attribute after checked", readProbe(input), BASE)
+            "input[switch]:checked", parent => appendCheckbox(parent, { className: "toggle" }), input => input.checked = true, BASE, BASE
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :checked self selector with matching class changes style",
-            "input.toggle:checked { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "toggle" });
-                assertEqual("matching class initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("matching class after checked", readProbe(input), MATCH)
+            "input.toggle:checked", parent => appendCheckbox(parent, { className: "toggle" }), input => input.checked = true, BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :checked self selector with :is() first class alternative changes style",
-            "input:is(.foo, .bar):checked { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "foo" });
-                assertEqual("is first class alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("is first class alternative after checked", readProbe(input), MATCH)
+            "input:is(.foo, .bar):checked", parent => appendCheckbox(parent, { className: "foo" }), input => input.checked = true, BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :checked self selector with :is() second class alternative changes style",
-            "input:is(.foo, .bar):checked { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "bar" });
-                assertEqual("is second class alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("is second class alternative after checked", readProbe(input), MATCH)
+            "input:is(.foo, .bar):checked", parent => appendCheckbox(parent, { className: "bar" }), input => input.checked = true, BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :checked self selector with :where() second class alternative changes style",
-            "input:where(.foo, .bar):checked { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "bar" });
-                assertEqual("where second class alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("where second class alternative after checked", readProbe(input), MATCH)
+            "input:where(.foo, .bar):checked", parent => appendCheckbox(parent, { className: "bar" }), input => input.checked = true, BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :checked self selector with :is() attribute alternative changes style",
-            "input:is(.foo, [data-role=toggle]):checked { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { attributes: { "data-role": "toggle" } });
-                assertEqual("is attribute alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("is attribute alternative after checked", readProbe(input), MATCH)
+            "input:is(.foo, [data-role=toggle]):checked", parent => appendCheckbox(parent, { attributes: { "data-role": "toggle" } }), input => input.checked = true, BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :checked self selector with :where() id alternative changes style",
-            "input:where(.foo, #toggle-target):checked { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture);
-                input.id = "toggle-target";
-                assertEqual("where id alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("where id alternative after checked", readProbe(input), MATCH)
+            "input:where(.foo, #toggle-target):checked", parent => appendCheckbox(parent, { attributes: { id: "toggle-target" } }), input => input.checked = true, BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :checked self selector with compound :is() alternative changes style",
-            "input:is(.foo.bar, .baz):checked { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "foo bar" });
-                assertEqual("is compound alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("is compound alternative after checked", readProbe(input), MATCH)
+            "input:is(.foo.bar, .baz):checked", parent => appendCheckbox(parent, { className: "foo bar" }), input => input.checked = true, BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :checked self selector with nested :where() alternative changes style",
-            "input:is(:where(.foo, .bar), .baz):checked { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "bar" });
-                assertEqual("nested where alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("nested where alternative after checked", readProbe(input), MATCH)
+            "input:is(:where(.foo, .bar), .baz):checked", parent => appendCheckbox(parent, { className: "bar" }), input => input.checked = true, BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :checked self selector with unmatched :is() alternatives does not change style",
-            "input:is(.foo, .bar):checked { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "baz" });
-                assertEqual("is unmatched alternatives initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("is unmatched alternatives after checked", readProbe(input), BASE)
+            "input:is(.foo, .bar):checked", parent => appendCheckbox(parent, { className: "baz" }), input => input.checked = true, BASE, BASE
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :not(:checked) self selector with :is() alternative loses style",
-            "input:is(.foo, .bar):not(:checked) { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "foo" });
-                assertEqual("is not checked alternative initial", readProbe(input), MATCH);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("is not checked alternative after checked", readProbe(input), BASE)
+            "input:is(.foo, .bar):not(:checked)", parent => appendCheckbox(parent, { className: "foo" }), input => input.checked = true, MATCH, BASE
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :enabled self selector with :where() alternative loses style",
-            "input:where(.foo, .bar):enabled { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendTextInput(fixture, { className: "foo" });
-                assertEqual("where enabled alternative initial", readProbe(input), MATCH);
-                return { input };
-            },
-            ({ input }) => input.disabled = true,
-            ({ input }) => assertEqual("where enabled alternative after disabled", readProbe(input), BASE)
+            "input:where(.foo, .bar):enabled", parent => appendTextInput(parent, { className: "foo" }), input => input.disabled = true, MATCH, BASE
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :disabled self selector with :is() alternative changes style",
-            "input:is(.foo, .bar):disabled { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendTextInput(fixture, { className: "foo" });
-                assertEqual("is disabled alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.disabled = true,
-            ({ input }) => assertEqual("is disabled alternative after disabled", readProbe(input), MATCH)
+            "input:is(.foo, .bar):disabled", parent => appendTextInput(parent, { className: "foo" }), input => input.disabled = true, BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :required self selector with :where() alternative changes style",
-            "input:where(.foo, .bar):required { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendTextInput(fixture, { className: "bar" });
-                assertEqual("where required alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.required = true,
-            ({ input }) => assertEqual("where required alternative after required", readProbe(input), MATCH)
+            "input:where(.foo, .bar):required", parent => appendTextInput(parent, { className: "bar" }), input => input.required = true, BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :not(:checked) self selector with missing attribute does not change style",
-            "input[switch]:not(:checked) { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "toggle" });
-                assertEqual("not checked missing attribute initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("not checked missing attribute after checked", readProbe(input), BASE)
+            "input[switch]:not(:checked)", parent => appendCheckbox(parent, { className: "toggle" }), input => input.checked = true, BASE, BASE
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :is(:checked) self selector with missing attribute does not change style",
-            "input[switch]:is(:checked) { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "toggle" });
-                assertEqual("is checked missing attribute initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("is checked missing attribute after checked", readProbe(input), BASE)
+            "input[switch]:is(:checked)", parent => appendCheckbox(parent, { className: "toggle" }), input => input.checked = true, BASE, BASE
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :where(:checked) self selector with missing attribute does not change style",
-            "input[switch]:where(:checked) { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendCheckbox(fixture, { className: "toggle" });
-                assertEqual("where checked missing attribute initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("where checked missing attribute after checked", readProbe(input), BASE)
+            "input[switch]:where(:checked)", parent => appendCheckbox(parent, { className: "toggle" }), input => input.checked = true, BASE, BASE
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :disabled self selector with missing attribute does not change style",
-            "input[data-role=control]:disabled { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendTextInput(fixture);
-                assertEqual("disabled missing attribute initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.disabled = true,
-            ({ input }) => assertEqual("disabled missing attribute after disabled", readProbe(input), BASE)
+            "input[data-role=control]:disabled", appendTextInput, input => input.disabled = true, BASE, BASE
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :required self selector with missing class does not change style",
-            "input.required-target:required { --style-invalidation-probe: match; }",
-            fixture => {
-                const input = appendTextInput(fixture);
-                assertEqual("required missing class initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.required = true,
-            ({ input }) => assertEqual("required missing class after required", readProbe(input), BASE)
+            "input.required-target:required", appendTextInput, input => input.required = true, BASE, BASE
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :placeholder-shown self selector with missing attribute does not change style",
-            "textarea[data-note]:placeholder-shown { --style-invalidation-probe: match; }",
-            fixture => {
-                const textarea = appendTextarea(fixture);
-                assertEqual("placeholder missing attribute initial", readProbe(textarea), BASE);
-                return { textarea };
-            },
-            ({ textarea }) => textarea.placeholder = "placeholder",
-            ({ textarea }) => assertEqual("placeholder missing attribute after placeholder", readProbe(textarea), BASE)
+            "textarea[data-note]:placeholder-shown", appendTextarea, textarea => textarea.placeholder = "placeholder", BASE, BASE
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :placeholder-shown self selector with matching class changes style",
-            "textarea.note:placeholder-shown { --style-invalidation-probe: match; }",
-            fixture => {
-                const textarea = appendTextarea(fixture, { className: "note" });
-                assertEqual("placeholder matching class initial", readProbe(textarea), BASE);
-                return { textarea };
-            },
-            ({ textarea }) => textarea.placeholder = "placeholder",
-            ({ textarea }) => assertEqual("placeholder matching class after placeholder", readProbe(textarea), MATCH)
+            "textarea.note:placeholder-shown", parent => appendTextarea(parent, { className: "note" }), textarea => textarea.placeholder = "placeholder", BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :placeholder-shown self selector with :is() attribute alternative changes style",
-            "textarea:is(.note, [data-note]):placeholder-shown { --style-invalidation-probe: match; }",
-            fixture => {
-                const textarea = appendTextarea(fixture, { attributes: { "data-note": "" } });
-                assertEqual("placeholder is attribute alternative initial", readProbe(textarea), BASE);
-                return { textarea };
-            },
-            ({ textarea }) => textarea.placeholder = "placeholder",
-            ({ textarea }) => assertEqual("placeholder is attribute alternative after placeholder", readProbe(textarea), MATCH)
+            "textarea:is(.note, [data-note]):placeholder-shown", parent => appendTextarea(parent, { attributes: { "data-note": "" } }), textarea => textarea.placeholder = "placeholder", BASE, MATCH
         );
-
-        withFixture(
+        testSelfSelector(
             "rightmost :placeholder-shown self selector with unmatched :where() alternatives does not change style",
-            "textarea:where(.note, [data-note]):placeholder-shown { --style-invalidation-probe: match; }",
-            fixture => {
-                const textarea = appendTextarea(fixture, { className: "other" });
-                assertEqual("placeholder where unmatched alternatives initial", readProbe(textarea), BASE);
-                return { textarea };
-            },
-            ({ textarea }) => textarea.placeholder = "placeholder",
-            ({ textarea }) => assertEqual("placeholder where unmatched alternatives after placeholder", readProbe(textarea), BASE)
+            "textarea:where(.note, [data-note]):placeholder-shown", parent => appendTextarea(parent, { className: "other" }), textarea => textarea.placeholder = "placeholder", BASE, BASE
         );
 
         const multiPseudoLinkCases = [
@@ -543,16 +378,9 @@
             );
         }
 
-        withFixture(
+        testSelfSelector(
             "rightmost :placeholder-shown:nth-child() of selector-list attribute alternative changes style",
-            "textarea:placeholder-shown:nth-child(odd of .note, [data-note]) { --style-invalidation-probe: match; }",
-            fixture => {
-                const textarea = appendTextarea(fixture, { attributes: { "data-note": "" } });
-                assertEqual("placeholder nth child attribute alternative initial", readProbe(textarea), BASE);
-                return { textarea };
-            },
-            ({ textarea }) => textarea.placeholder = "placeholder",
-            ({ textarea }) => assertEqual("placeholder nth child attribute alternative after placeholder", readProbe(textarea), MATCH)
+            "textarea:placeholder-shown:nth-child(odd of .note, [data-note])", parent => appendTextarea(parent, { attributes: { "data-note": "" } }), textarea => textarea.placeholder = "placeholder", BASE, MATCH
         );
 
         const svgEmptyCases = [
@@ -753,100 +581,37 @@
             );
         }
 
-        withSlottedFixture(
+        testSlottedSelfSelector(
             "rightmost ::slotted() :checked selector with :is() first class alternative changes style",
-            "::slotted(:is(.foo, .bar):checked) { --style-invalidation-probe: match; }",
-            (fixture, host) => {
-                const input = appendCheckbox(host, { className: "foo" });
-                assertEqual("slotted is first class alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("slotted is first class alternative after checked", readProbe(input), MATCH)
+            "::slotted(:is(.foo, .bar):checked)", parent => appendCheckbox(parent, { className: "foo" }), input => input.checked = true, BASE, MATCH
         );
-
-        withSlottedFixture(
+        testSlottedSelfSelector(
             "rightmost ::slotted() :checked selector with :is() second class alternative changes style",
-            "::slotted(:is(.foo, .bar):checked) { --style-invalidation-probe: match; }",
-            (fixture, host) => {
-                const input = appendCheckbox(host, { className: "bar" });
-                assertEqual("slotted is second class alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("slotted is second class alternative after checked", readProbe(input), MATCH)
+            "::slotted(:is(.foo, .bar):checked)", parent => appendCheckbox(parent, { className: "bar" }), input => input.checked = true, BASE, MATCH
         );
-
-        withSlottedFixture(
+        testSlottedSelfSelector(
             "rightmost ::slotted() :checked selector with :where() attribute alternative changes style",
-            "::slotted(:where(.foo, [data-role=toggle]):checked) { --style-invalidation-probe: match; }",
-            (fixture, host) => {
-                const input = appendCheckbox(host, { attributes: { "data-role": "toggle" } });
-                assertEqual("slotted where attribute alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("slotted where attribute alternative after checked", readProbe(input), MATCH)
+            "::slotted(:where(.foo, [data-role=toggle]):checked)", parent => appendCheckbox(parent, { attributes: { "data-role": "toggle" } }), input => input.checked = true, BASE, MATCH
         );
-
-        withSlottedFixture(
+        testSlottedSelfSelector(
             "rightmost ::slotted() :checked selector with nested :where() alternative changes style",
-            "::slotted(:is(:where(.foo, .bar), .baz):checked) { --style-invalidation-probe: match; }",
-            (fixture, host) => {
-                const input = appendCheckbox(host, { className: "bar" });
-                assertEqual("slotted nested where alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("slotted nested where alternative after checked", readProbe(input), MATCH)
+            "::slotted(:is(:where(.foo, .bar), .baz):checked)", parent => appendCheckbox(parent, { className: "bar" }), input => input.checked = true, BASE, MATCH
         );
-
-        withSlottedFixture(
+        testSlottedSelfSelector(
             "rightmost ::slotted() :checked selector with unmatched :is() alternatives does not change style",
-            "::slotted(:is(.foo, .bar):checked) { --style-invalidation-probe: match; }",
-            (fixture, host) => {
-                const input = appendCheckbox(host, { className: "baz" });
-                assertEqual("slotted unmatched alternatives initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("slotted unmatched alternatives after checked", readProbe(input), BASE)
+            "::slotted(:is(.foo, .bar):checked)", parent => appendCheckbox(parent, { className: "baz" }), input => input.checked = true, BASE, BASE
         );
-
-        withSlottedFixture(
+        testSlottedSelfSelector(
             "rightmost ::slotted() :not(:checked) selector with :is() alternative loses style",
-            "::slotted(:is(.foo, .bar):not(:checked)) { --style-invalidation-probe: match; }",
-            (fixture, host) => {
-                const input = appendCheckbox(host, { className: "foo" });
-                assertEqual("slotted is not checked alternative initial", readProbe(input), MATCH);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("slotted is not checked alternative after checked", readProbe(input), BASE)
+            "::slotted(:is(.foo, .bar):not(:checked))", parent => appendCheckbox(parent, { className: "foo" }), input => input.checked = true, MATCH, BASE
         );
-
-        withSlottedFixture(
+        testSlottedSelfSelector(
             "rightmost ::slotted() :disabled selector with :is() alternative changes style",
-            "::slotted(input:is(.foo, .bar):disabled) { --style-invalidation-probe: match; }",
-            (fixture, host) => {
-                const input = appendTextInput(host, { className: "foo" });
-                assertEqual("slotted disabled is alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.disabled = true,
-            ({ input }) => assertEqual("slotted disabled is alternative after disabled", readProbe(input), MATCH)
+            "::slotted(input:is(.foo, .bar):disabled)", parent => appendTextInput(parent, { className: "foo" }), input => input.disabled = true, BASE, MATCH
         );
-
-        withSlottedFixture(
+        testSlottedSelfSelector(
             "rightmost ::slotted() :placeholder-shown selector with :is() attribute alternative changes style",
-            "::slotted(textarea:is(.note, [data-note]):placeholder-shown) { --style-invalidation-probe: match; }",
-            (fixture, host) => {
-                const textarea = appendTextarea(host, { attributes: { "data-note": "" } });
-                assertEqual("slotted placeholder is attribute alternative initial", readProbe(textarea), BASE);
-                return { textarea };
-            },
-            ({ textarea }) => textarea.placeholder = "placeholder",
-            ({ textarea }) => assertEqual("slotted placeholder is attribute alternative after placeholder", readProbe(textarea), MATCH)
+            "::slotted(textarea:is(.note, [data-note]):placeholder-shown)", parent => appendTextarea(parent, { attributes: { "data-note": "" } }), textarea => textarea.placeholder = "placeholder", BASE, MATCH
         );
 
         const slottedNthChildCases = [
@@ -895,28 +660,13 @@
             );
         }
 
-        withSlottedFixture(
+        testSlottedSelfSelector(
             "rightmost ::slotted() :checked:not() selector-list non-matching alternatives changes style",
-            "::slotted(input:checked:not(.foo, .bar)) { --style-invalidation-probe: match; }",
-            (fixture, host) => {
-                const input = appendCheckbox(host, { className: "baz" });
-                assertEqual("slotted not selector-list initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("slotted not selector-list after checked", readProbe(input), MATCH)
+            "::slotted(input:checked:not(.foo, .bar))", parent => appendCheckbox(parent, { className: "baz" }), input => input.checked = true, BASE, MATCH
         );
-
-        withSlottedFixture(
+        testSlottedSelfSelector(
             "rightmost ::slotted() :checked:not() selector-list matching alternative blocks style",
-            "::slotted(input:checked:not(.foo, .bar)) { --style-invalidation-probe: match; }",
-            (fixture, host) => {
-                const input = appendCheckbox(host, { className: "foo" });
-                assertEqual("slotted not matching alternative initial", readProbe(input), BASE);
-                return { input };
-            },
-            ({ input }) => input.checked = true,
-            ({ input }) => assertEqual("slotted not matching alternative after checked", readProbe(input), BASE)
+            "::slotted(input:checked:not(.foo, .bar))", parent => appendCheckbox(parent, { className: "foo" }), input => input.checked = true, BASE, BASE
         );
 
         withSlottedFixture(
