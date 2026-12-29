@@ -97,6 +97,7 @@ private:
     RefPtr<Requests::RequestClient> m_ui_client;
     HashTable<int> m_client_ids;
     HashTable<int> m_client_ids_retiring_without_delay;
+    HashTable<int> m_host_permission_client_ids;
     HashMap<int, Utf16String> m_fallback_client_sites;
     struct NavigationClient {
         // The client's top-level site, or nothing for one bound to no site.
@@ -141,6 +142,8 @@ public:
     // Connects a client for the requests of a navigation the UI process fetches, bound to the given sites, or to none on
     // the session's RequestServer with no site.
     ErrorOr<RequestServerClientConnection> connect_navigation_client(BrowsingSession&, Optional<NavigationRequestSites> const&, Optional<u64> performance_owner, Optional<NavigationFrame> = {});
+
+    ErrorOr<RequestServerClientConnection> connect_host_permission_client(BrowsingSession&, Utf16String const& site, Utf16String extension_site);
 
     // The recently rejected certificate for this session, host and port, if unambiguous.
     Optional<BrowsingSession::RejectedCertificate> rejected_certificate(BrowsingSession&, URL::URL const&) const;

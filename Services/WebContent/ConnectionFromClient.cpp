@@ -681,6 +681,22 @@ void ConnectionFromClient::connect_to_request_server(IPC::ChannelEnd<RequestClie
         on_request_server_connection(end, client_id, top_level_site);
 }
 
+RefPtr<Requests::RequestClient> ConnectionFromClient::connect_for_host_permission(URL::URL const& url)
+{
+    auto response = send_sync_but_allow_failure<Messages::WebContentClient::DidRequestConnectionForHostPermission>(url);
+    if (!response)
+        return {};
+    auto end = response->take_end();
+    if (!end.has_value())
+        return {};
+    auto request_client = end->connect<Requests::RequestClient>(response->client_id());
+    if (request_client.is_error()) {
+        dbgln("Failed to connect to the RequestServer of {}: {}", url.serialized_host(), request_client.error());
+        return {};
+    }
+    return request_client.release_value();
+}
+
 TestConnection* ConnectionFromClient::test_connection()
 {
     if (m_test_connection)

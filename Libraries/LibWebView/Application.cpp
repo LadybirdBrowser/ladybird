@@ -3884,47 +3884,64 @@ ErrorOr<void> Application::launch_request_server()
     return {};
 }
 
-// A request of script of an extension's page or worker to a host that the extension has a host permission for uses the
-// cookies of that host as its own pages do, first-party. LibFetch claims same-site status only for a request of script
-// (fetch() or XMLHttpRequest) whose every URL so far its origin may read as its own. The Hub takes that claim only from
-// a process that runs a loaded extension, for a context whose top-level site is the extension's own and that has no
-// cross-site ancestor, and only for a URL that this extension has a host permission for.
-// INTEROP: Other browsers treat every load that an extension starts to such a host as not foreign, also those of
-//          subresources and those after a redirect through other hosts. Those keep the usual cross-site treatment here.
-static void use_cookies_as_extension_with_host_permission(int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext>& partition_context, HTTP::Cookie::SameSiteContext& same_site_context)
+static Optional<RequestServerSiteBindings::HostPermissionClient> host_permission_client(int client_id)
 {
-    if (same_site_context.status != HTTP::Cookie::SameSiteStatus::SameSite)
-        return;
-    if (url.scheme() != "http"sv && url.scheme() != "https"sv)
-        return;
-    auto extension = ExtensionWebRequests::extension_of_client(client_id);
-    if (!extension)
-        return;
-
-    auto accept = [&] {
-        if (!extension->is_loaded() || !partition_context.has_value() || partition_context->has_cross_site_ancestor)
-            return false;
-        if (partition_context->top_level_site != URL::Site::serialize_for_partitioning(extension->base_url().origin()))
-            return false;
-        if (!extension->has_host_permission(url))
-            return false;
-        auto site = URL::Site::serialize_for_partitioning(url.origin());
-        if (!site.has_value())
-            return false;
-        partition_context = HTTP::Cookie::PartitionContext { .top_level_site = site.release_value(), .has_cross_site_ancestor = false };
-        return true;
+    Optional<RequestServerSiteBindings::HostPermissionClient> host_permission_client;
+    auto check_bindings = [&](RequestServerSiteBindings const& bindings) {
+        if (!bindings.has_client(client_id))
+            return IterationDecision::Continue;
+        host_permission_client = bindings.host_permission_client(client_id).copy();
+        return IterationDecision::Break;
     };
-    if (accept())
-        return;
-
-    // NB: An HTTP(S) URL is never same-site with the context of an extension's page or worker, so a same-site status
-    //     that the Hub did not take is LibFetch's claim, which then has no effect.
-    same_site_context.status = HTTP::Cookie::SameSiteStatus::CrossSite;
+    WebContentClient::for_each_client([&](WebContentClient& client) { return check_bindings(client.request_server_site_bindings()); });
+    WorkerAgentManager::the().for_each_request_server_site_bindings([&](RequestServerSiteBindings& bindings) { return check_bindings(bindings); });
+    return host_permission_client;
 }
 
-// Authentication entries are for a top-level site, like the cookies of a partition.
-static Optional<Utf16String> authentication_partition(Optional<HTTP::Cookie::PartitionContext> const& partition_context)
+static bool is_url_of_site(URL::URL const& url, Utf16String const& site)
 {
+    return URL::Site::serialize_for_partitioning(url.origin()) == site;
+}
+
+// A request of script of an extension's page or worker to a host that the extension has a host permission for uses the
+// cookies of that host as its own pages do, first-party. LibFetch sends such a request (fetch() or XMLHttpRequest) whose
+// every URL so far its origin may read as its own through the RequestServer of the host's site, on a client that the Hub
+// connected for that. That RequestServer gets the cookies only for a URL of its own site, and only while the extension
+// has a host permission for that URL.
+// INTEROP: Other browsers treat every load that an extension starts to such a host as not foreign, also those of
+//          subresources and those after a redirect through other hosts. Those keep the usual cross-site treatment here.
+// Returns false if the client may use no cookies at all for the URL.
+[[nodiscard]] static bool use_cookies_as_extension_with_host_permission(int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext>& partition_context, HTTP::Cookie::SameSiteContext& same_site_context)
+{
+    auto client = host_permission_client(client_id);
+    if (client.has_value()) {
+        if (!is_url_of_site(url, client->site))
+            return false;
+
+        auto extension = ExtensionWebRequests::extension_of_client(client_id);
+        if (extension && extension->is_loaded() && extension->has_host_permission(url)) {
+            partition_context = HTTP::Cookie::PartitionContext { .top_level_site = client->site, .has_cross_site_ancestor = false };
+            return true;
+        }
+
+        // NB: Without the permission, this is a request in the extension's own context, like that of a subresource.
+        partition_context = HTTP::Cookie::PartitionContext { .top_level_site = client->extension_site, .has_cross_site_ancestor = false };
+        same_site_context.status = HTTP::Cookie::SameSiteStatus::CrossSite;
+        return true;
+    }
+
+    // NB: An HTTP(S) URL is never same-site with the context of an extension's page or worker.
+    if (url.scheme().is_one_of("http"sv, "https"sv) && ExtensionWebRequests::extension_of_client(client_id))
+        same_site_context.status = HTTP::Cookie::SameSiteStatus::CrossSite;
+    return true;
+}
+
+// Authentication entries are for a top-level site, like the cookies of a partition. Those that an extension's requests
+// use are the extension's own, also for a host that it has a host permission for.
+static Optional<Utf16String> authentication_partition(int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context)
+{
+    if (auto client = host_permission_client(client_id); client.has_value())
+        return is_url_of_site(url, client->site) ? client->extension_site : Optional<Utf16String> {};
     return partition_context.map([](auto const& context) { return context.top_level_site; });
 }
 
@@ -3963,9 +3980,8 @@ void Application::configure_request_server_control_client(Requests::RequestContr
 
         // NB: The client must be bound to the context that it names before the Hub may give it another one.
         auto is_bound_to_context = the().request_server_client_may_use_cookies_in(client_id, partition_context);
-        auto is_first_party = is_bound_to_context && is_of_site(url, partition_context->top_level_site);
-        if (is_bound_to_context) {
-            use_cookies_as_extension_with_host_permission(client_id, url, partition_context, same_site_context);
+        auto is_first_party = is_bound_to_context && !host_permission_client(client_id).has_value() && is_of_site(url, partition_context->top_level_site);
+        if (is_bound_to_context && use_cookies_as_extension_with_host_permission(client_id, url, partition_context, same_site_context)) {
             for (auto const& cookie : cookies)
                 session->cookie_jar->set_cookie(url, cookie, HTTP::Cookie::Source::Http, partition_context, same_site_context);
         }
@@ -3984,7 +4000,8 @@ void Application::configure_request_server_control_client(Requests::RequestContr
         // NB: The client must be bound to the context that it names before the Hub may give it another one.
         if (!the().request_server_client_may_use_cookies_in(client_id, partition_context))
             return {};
-        use_cookies_as_extension_with_host_permission(client_id, url, partition_context, same_site_context);
+        if (!use_cookies_as_extension_with_host_permission(client_id, url, partition_context, same_site_context))
+            return {};
         auto& cookie_jar = *session->cookie_jar;
         if constexpr (!REQUESTSERVER_WIRE_DEBUG)
             return cookie_jar.get_cookie(url, HTTP::Cookie::Source::Http, partition_context, same_site_context);
@@ -4000,7 +4017,7 @@ void Application::configure_request_server_control_client(Requests::RequestContr
 
     control_client.on_retrieve_authorization = [session_of_client](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, Optional<u64> entry_id) -> Optional<Requests::RequestControlClient::Authorization> {
         auto session = session_of_client(client_id);
-        auto top_level_site = authentication_partition(partition_context);
+        auto top_level_site = authentication_partition(client_id, url, partition_context);
         if (!session || !top_level_site.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
             return {};
         auto authorization = entry_id.has_value()
@@ -4011,7 +4028,7 @@ void Application::configure_request_server_control_client(Requests::RequestContr
 
     control_client.on_reject_authentication_entry = [session_of_client](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, ByteString const& realm, u64 entry_id) {
         auto session = session_of_client(client_id);
-        auto top_level_site = authentication_partition(partition_context);
+        auto top_level_site = authentication_partition(client_id, url, partition_context);
         if (!session || !top_level_site.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
             return;
         session->authentication_store.remove_rejected_entry(*top_level_site, url, realm, entry_id);
@@ -4019,7 +4036,7 @@ void Application::configure_request_server_control_client(Requests::RequestContr
 
     control_client.on_look_up_authentication_entry = [session_of_client](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, ByteString const& realm) -> Optional<u64> {
         auto session = session_of_client(client_id);
-        auto top_level_site = authentication_partition(partition_context);
+        auto top_level_site = authentication_partition(client_id, url, partition_context);
         if (!session || !top_level_site.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
             return {};
         return session->authentication_store.entry_for_realm(*top_level_site, url, realm);
@@ -4027,7 +4044,8 @@ void Application::configure_request_server_control_client(Requests::RequestContr
 
     control_client.on_prompt_for_credentials = [session_of_client](int client_id, u64 page_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, ByteString const& realm, IPC::Reply<Optional<u64>> reply) {
         auto session = session_of_client(client_id);
-        if (!session || !partition_context.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
+        auto top_level_site = authentication_partition(client_id, url, partition_context);
+        if (!session || !top_level_site.has_value() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
             return reply({});
 
         ViewImplementation* view = nullptr;
@@ -4040,12 +4058,12 @@ void Application::configure_request_server_control_client(Requests::RequestContr
         });
         if (!view)
             return reply({});
-        prompt_for_credentials(*view, session.release_nonnull(), partition_context->top_level_site, url, realm, move(reply));
+        prompt_for_credentials(*view, session.release_nonnull(), top_level_site.release_value(), url, realm, move(reply));
     };
 
     control_client.on_store_url_credentials = [session_of_client](int client_id, URL::URL const& url, Optional<HTTP::Cookie::PartitionContext> const& partition_context, ByteString const& realm) {
         auto session = session_of_client(client_id);
-        auto top_level_site = authentication_partition(partition_context);
+        auto top_level_site = authentication_partition(client_id, url, partition_context);
         if (!session || !top_level_site.has_value() || !url.includes_credentials() || !the().request_server_client_may_use_cookies_in(client_id, partition_context))
             return;
         session->authentication_store.set_credentials(*top_level_site, url, realm, AuthenticationStore::credentials_of(url));
