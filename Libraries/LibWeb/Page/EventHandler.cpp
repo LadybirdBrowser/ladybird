@@ -921,7 +921,7 @@ bool web_page_show_image_cursor(DOM::Document* document, CSS::ComputedValuesFFI:
     if (!cursor_style_value)
         cursor_style_value = CSS::ComputedValues::InheritedUIValues::cursor_style_value(*cursor);
     VERIFY(cursor_style_value);
-    auto image = Layout::RustFFI::layout_style_cursor_image(arena.host(), owner_slot, index, cursor_style_value->rust_style_value_data());
+    auto image = Layout::RustFFI::layout_style_cursor_image(arena.host(), owner_slot, index, cursor_style_value->value().data());
     auto image_cursor = cursor_style_value->make_image_cursor(layout_node, image);
     if (!image_cursor.has_value())
         return false;

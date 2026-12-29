@@ -6,9 +6,7 @@
 
 //! Rust-owned CSS style value data.
 //!
-//! The C++ StyleValue subclasses keep their data in a Rust-owned, reference-counted
-//! [`StyleValueData`] allocation instead of C++ member variables. The layout of
-//! [`StyleValueData`] is exposed to C++
+//! A value is a reference-counted [`StyleValueData`] allocation. Its layout is exposed to C++
 //! through cbindgen so that hot accessors compile to inline field reads with no FFI call.
 
 use crate::css::style_value_arc::OwnedStyleValue;
@@ -1832,11 +1830,9 @@ pub(crate) const COUNTER_FUNCTION_COUNTERS: u8 = 1;
 
 /// The data of a single immutable CSS style value.
 ///
-/// Variant payload fields are read directly by the corresponding C++ StyleValue subclass, so
-/// changing a payload changes the C++ accessors reading it.
 /// The byte discriminant shares each variant's padding instead of preceding a separate union.
 #[repr(u8)]
-// NB: Variant payload fields are only read by C++ through the exposed layout.
+// NB: Some payload fields are only read by C++, through the exposed layout.
 #[derive(Clone, PartialEq)]
 pub enum StyleValueData {
     /// A CSS keyword. The value is the generated C++ `enum class Keyword : u16`, opaque to Rust.
@@ -3561,11 +3557,6 @@ impl Hash for StyleValueData {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_keyword(keyword: u16) -> *const StyleValueData {
-    StyleValueArc::into_raw(shared_style_value(StyleValueData::Keyword { keyword }))
-}
-
 /// Takes ownership of one strong reference to each track size.
 pub(crate) unsafe fn style_value_create_grid_track_size_list(
     track_sizes: *const *const StyleValueData,
@@ -3651,12 +3642,6 @@ pub extern "C" fn rust_style_value_release(value: OwnedStyleValue) {
 /// The addresses are compared first because a shared allocation is the common case, and the values
 /// otherwise: two allocations built from the same declaration are equal, and a caller holding a
 /// freshly computed one has no way to know that from the pointer alone. Null stands for no value.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_equals(first: Option<&StyleValueData>, second: Option<&StyleValueData>) -> bool {
-    optional_style_values_equal(first, second)
-}
-
-/// `rust_style_value_equals` for two handles.
 pub fn retained_style_values_equal(first: &RetainedStyleValueData, second: &RetainedStyleValueData) -> bool {
     optional_style_values_equal(first.optional_data(), second.optional_data())
 }

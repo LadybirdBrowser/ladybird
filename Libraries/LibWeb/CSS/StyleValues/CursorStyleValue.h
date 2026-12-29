@@ -7,9 +7,10 @@
 #pragma once
 
 #include <AK/Optional.h>
+#include <AK/RefCounted.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Cursor.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/Forward.h>
 #include <LibWebCommon/CSS/PreferredColorScheme.h>
 
@@ -21,17 +22,17 @@ struct FfiStyleCursorImage;
 
 namespace Web::CSS {
 
-class CursorStyleValue final : public StyleValueWithDefaultOperators<CursorStyleValue> {
+// A cursor value with an image, and the bitmap its image was last painted into.
+class CursorStyleValue final : public RefCounted<CursorStyleValue> {
 public:
-    virtual ~CursorStyleValue() override = default;
+    explicit CursorStyleValue(RustStyleValueHandle);
+
+    RustStyleValueHandle const& value() const { return m_value; }
 
     Optional<Gfx::ImageCursor> make_image_cursor(Layout::NodeWithStyle const&, Layout::RustFFI::FfiStyleCursorImage const&) const;
 
 private:
-    friend class StyleValue;
-
-    explicit CursorStyleValue(StyleValueFFI::StyleValueData const*);
-
+    RustStyleValueHandle m_value;
     mutable Optional<Color> m_cached_bitmap_color;
     mutable Optional<PreferredColorScheme> m_cached_bitmap_color_scheme;
     mutable Optional<Gfx::ShareableBitmap> m_cached_bitmap;

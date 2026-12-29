@@ -7,6 +7,9 @@
 #include <AK/ScopeGuard.h>
 #include <LibGfx/Color.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
+#include <LibWeb/CSS/ColorResolutionStyle.h>
+#include <LibWeb/CSS/Keyword.h>
+#include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
@@ -67,20 +70,18 @@ bool RustEditingHooks::parse_a_css_color(size_t value, DOM::Node* context, u32* 
     *flags = 0;
     if (!color)
         return false;
-    if (color->to_keyword() == CSS::Keyword::Currentcolor)
+    if (color->tag == CSS::StyleValueFFI::StyleValueData::Tag::Keyword && color->keyword.keyword == to_underlying(CSS::Keyword::Currentcolor))
         *flags |= DOM::RustFFI::CSS_COLOR_IS_CURRENT_COLOR;
-    if (color->color_depends_on_context())
+    if (CSS::ComputedValuesFFI::rust_style_value_color_depends_on_context(color.data()))
         *flags |= DOM::RustFFI::CSS_COLOR_DEPENDS_ON_CONTEXT;
-    // NB: A parsed color property value that is no color is a CSS-wide keyword, or holds var().
-    if (!color->is_color() && (!color->is_keyword() || color->is_css_wide_keyword()))
-        return false;
     CSS::ColorResolutionStyle resolution_style;
     if (context) {
         GC::Ptr<DOM::Element const> element = is<DOM::Element>(*context) ? static_cast<DOM::Element const*>(context) : context->parent_element().ptr();
         if (element)
             resolution_style = CSS::ColorResolutionStyle::for_element(DOM::AbstractElement { *element });
     }
-    Optional<Color> resolved_color = color->to_color(resolution_style);
+    // NB: A parsed color property value that is no color is a CSS-wide keyword, or holds var().
+    auto resolved_color = color.to_color(resolution_style);
     if (!resolved_color.has_value())
         return false;
     *rgba = resolved_color->value();

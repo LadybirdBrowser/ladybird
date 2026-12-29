@@ -8,8 +8,7 @@
 //! style, held as shared style value data with the inheritance and
 //! transition flags the overlay read rule needs.
 //!
-//! The C++ `AnimatedProperties` object owns exactly one overlay and only keeps
-//! a lazy identity cache for handing out `StyleValue&`. Animation evaluation
+//! The C++ `AnimatedProperties` object owns exactly one overlay. Animation evaluation
 //! writes sampled values here directly. The overlay read rule - important base
 //! values override animated but not transitioned properties - is implemented
 //! once here, in [`overlay_wins`], and consumed through the per-longhand
@@ -262,21 +261,6 @@ pub extern "C" fn rust_animated_overlay_free(overlay: OwnedBox<AnimatedOverlay>)
     drop(overlay);
 }
 
-/// Returns the overlay's borrowed entries, valid until its next mutation.
-///
-/// # Safety
-/// `overlay` and `count` must be valid. The returned entries must not outlive
-/// the overlay or a subsequent mutation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_animated_overlay_entries(
-    overlay: &AnimatedOverlay,
-    count: *mut usize,
-) -> *const FfiAnimatedOverlayEntry {
-    let entries = &overlay.entries;
-    unsafe { *count = entries.len() };
-    entries.as_ptr()
-}
-
 /// The overlay's effective value for a longhand under the overlay read rule,
 /// or null when the overlay holds no entry or the important base value wins.
 #[unsafe(no_mangle)]
@@ -284,12 +268,11 @@ pub extern "C" fn rust_animated_overlay_effective_value(
     overlay: &AnimatedOverlay,
     property: u16,
     base_value_is_important: bool,
-) -> *const c_void {
+) -> *const StyleValueData {
     overlay
         .get(property)
         .filter(|entry| overlay_wins(entry, base_value_is_important))
         .map_or(std::ptr::null(), FfiAnimatedOverlayEntry::value_pointer)
-        .cast()
 }
 
 /// Whether the values of `overlay`'s animations may have substituted against the element's custom properties: they did,

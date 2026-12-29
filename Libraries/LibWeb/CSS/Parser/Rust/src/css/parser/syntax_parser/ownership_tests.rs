@@ -374,7 +374,7 @@ fn worker_block_merging_and_shorthand_expansion_only_use_thread_safe_callbacks()
 
 #[test]
 fn value_graphs_are_shared_and_destroyed_without_worker_callbacks() {
-    use crate::css::style_value::{StyleValueData, rust_style_value_equals};
+    use crate::css::style_value::{StyleValueData, optional_style_values_equal};
     let sheet = parse_shared_on_worker(
         "a { grid-template-columns: repeat(2, [é] minmax(10px, 1fr)); width: calc(1em + 2px); --custom: var(--é, [nested tokens]); content: '😀'; background-image: url(image.png); filter: url(image.png) }",
     );
@@ -400,7 +400,7 @@ fn value_graphs_are_shared_and_destroyed_without_worker_callbacks() {
             for value in values {
                 for _ in 0..100 {
                     let copy = value.clone();
-                    assert!(rust_style_value_equals(Some(&value), Some(&copy)));
+                    assert!(optional_style_values_equal(Some(&value), Some(&copy)));
                     assert!(!serialize_style_value_to_utf16(&copy).is_empty());
                 }
             }
@@ -428,7 +428,7 @@ fn value_graphs_are_shared_and_destroyed_without_worker_callbacks() {
     );
     assert!(second.declarations.is_empty());
     let other = &first_rule_block(&second).properties().get(0).unwrap().value;
-    assert!(rust_style_value_equals(Some(&value), Some(other)));
+    assert!(optional_style_values_equal(Some(&value), Some(other)));
 }
 
 #[test]

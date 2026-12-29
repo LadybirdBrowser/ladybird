@@ -7,7 +7,7 @@
 
 #pragma once
 
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/CSS/URL.h>
 
 namespace Web::CSS {

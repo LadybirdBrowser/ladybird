@@ -6,7 +6,6 @@
  */
 
 use std::cell::{Cell, RefCell};
-use std::ffi::c_void;
 use std::sync::Arc;
 
 use ak::Utf16FlyString;
@@ -206,7 +205,7 @@ pub(crate) fn initial_values_read_the_viewport(document: NodeRef) -> bool {
 pub extern "C" fn style_engine_registered_custom_property_initial_value(
     document: EntryNode<'_>,
     name: usize,
-) -> *const c_void {
+) -> *const StyleValueData {
     let (_, document) = document.enter();
     // SAFETY: The caller keeps the name alive for the call.
     let name = unsafe { Utf16FlyString::from_raw_borrowed(name) };

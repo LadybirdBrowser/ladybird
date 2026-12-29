@@ -18,6 +18,6 @@ enum class LimitSingleComponentIdentToCustomIdent : u8 {
     Yes,
 };
 WEB_API Optional<RustSyntaxHandle> parse_as_syntax(Utf16View, LimitSingleComponentIdentToCustomIdent = LimitSingleComponentIdentToCustomIdent::No);
-NonnullRefPtr<StyleValue const> parse_with_a_syntax(ParsingParams const&, Utf16View input, RustSyntaxHandle const& syntax);
+RustStyleValueHandle parse_with_a_syntax(ParsingParams const&, Utf16View input, RustSyntaxHandle const& syntax);
 
 }

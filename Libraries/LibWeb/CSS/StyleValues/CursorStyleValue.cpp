@@ -17,9 +17,10 @@
 
 namespace Web::CSS {
 
-CursorStyleValue::CursorStyleValue(StyleValueFFI::StyleValueData const* data)
-    : StyleValueWithDefaultOperators(Type::Cursor, data)
+CursorStyleValue::CursorStyleValue(RustStyleValueHandle value)
+    : m_value(move(value))
 {
+    VERIFY(m_value->tag == StyleValueFFI::StyleValueData::Tag::Cursor);
 }
 
 Optional<Gfx::ImageCursor> CursorStyleValue::make_image_cursor(Layout::NodeWithStyle const& layout_node, Layout::RustFFI::FfiStyleCursorImage const& image) const
@@ -67,7 +68,7 @@ Optional<Gfx::ImageCursor> CursorStyleValue::make_image_cursor(Layout::NodeWithS
         if (decoded_image_data)
             image_paint = decoded_image_data->image_paint(request);
         else if (image.gradient)
-            image_paint = Painting::ImagePaint { Painting::ImagePaint::Gradient { StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(static_cast<StyleValueFFI::StyleValueData const*>(image.gradient))) } };
+            image_paint = Painting::ImagePaint { Painting::ImagePaint::Gradient { RustStyleValueHandle::retained(static_cast<StyleValueFFI::StyleValueData const*>(image.gradient)) } };
         bool painted = false;
         if (image_paint.has_value()) {
             // The compositor replaces every pixel of the bitmap.

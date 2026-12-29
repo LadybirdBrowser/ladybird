@@ -39,6 +39,7 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/Parser/ErrorReporter.h>
+#include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetState.h>
@@ -1495,11 +1496,11 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
             dbgln("+ {}", title);
             for (size_t i = to_underlying(Web::CSS::first_longhand_property_id); i <= to_underlying(Web::CSS::last_longhand_property_id); ++i) {
                 auto property_id = static_cast<Web::CSS::PropertyID>(i);
-                dbgln("|  {} = {}", Web::CSS::string_from_property_id(property_id), style.computed_style_value(property_id)->to_string(Web::CSS::SerializationMode::Normal));
+                dbgln("|  {} = {}", Web::CSS::string_from_property_id(property_id), style.computed_style_value(property_id).to_utf16_string(Web::CSS::SerializationMode::Normal));
             }
             if (custom_property_data) {
                 custom_property_data->for_each_property([](Utf16FlyString const& name, Web::CSS::StyleProperty const& property) {
-                    dbgln("|  {} = {}", name, property.value->to_string(Web::CSS::SerializationMode::Normal));
+                    dbgln("|  {} = {}", name, property.value.to_utf16_string(Web::CSS::SerializationMode::Normal));
                 });
             }
             dbgln("---");
@@ -1838,13 +1839,13 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
             auto value = computed_values->computed_style_value(property_id);
             serialized.set(
                 Web::CSS::string_from_property_id(property_id).to_utf16_string().to_utf8_but_should_be_ported_to_utf16(),
-                value->to_string(Web::CSS::SerializationMode::Normal));
+                value.to_utf16_string(Web::CSS::SerializationMode::Normal).to_utf8());
         }
 
         // FIXME: Custom properties are not included in ComputedValues, so add them manually.
         if (auto custom_property_data = element.custom_property_data(pseudo_element)) {
             custom_property_data->for_each_property([&](Utf16FlyString const& name, Web::CSS::StyleProperty const& value) {
-                serialized.set(name.to_utf16_string().to_utf8_but_should_be_ported_to_utf16(), value.value->to_string(Web::CSS::SerializationMode::Normal));
+                serialized.set(name.to_utf16_string().to_utf8_but_should_be_ported_to_utf16(), value.value.to_utf16_string(Web::CSS::SerializationMode::Normal).to_utf8());
             });
         }
 
@@ -1879,7 +1880,7 @@ void ConnectionFromClient::inspect_dom_node(Web::PageId page_id, WebView::DOMNod
         serialized.set("border-left-width"sv, box_model.border.left.to_double());
 
         auto serialize_property = [&](Web::CSS::PropertyID property_id) {
-            return computed_values->computed_style_value(property_id)->to_string(Web::CSS::SerializationMode::Normal);
+            return computed_values->computed_style_value(property_id).to_utf16_string(Web::CSS::SerializationMode::Normal).to_utf8();
         };
         serialized.set("box-sizing"sv, serialize_property(Web::CSS::PropertyID::BoxSizing));
         serialized.set("display"sv, serialize_property(Web::CSS::PropertyID::Display));

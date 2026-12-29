@@ -54,7 +54,7 @@
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/Crypto/Crypto.h>
@@ -1907,8 +1907,8 @@ void Document::obtain_supported_color_schemes()
             auto parsed = parse_css_value(context, content.value(), CSS::PropertyID::ColorScheme);
 
             // 2. If parsed is a valid CSS 'color-scheme' property value, then return parsed.
-            if (!parsed.is_null() && parsed->is_color_scheme()) {
-                auto const& color_scheme = *parsed->rust_style_value_data()->color_scheme._0;
+            if (parsed && parsed->tag == CSS::StyleValueFFI::StyleValueData::Tag::ColorScheme) {
+                auto const& color_scheme = *parsed->color_scheme._0;
                 supported_color_schemes.emplace();
                 for (size_t i = 0; i < color_scheme.schemes.length; ++i)
                     supported_color_schemes->append(CSS::css_string_from_rust(&color_scheme.schemes.pointer[i]));
@@ -1959,12 +1959,13 @@ Color Document::theme_color(Layout::BegunRead const& read)
 
             // 4. If color is not failure, then return color.
             // NB: A parsed color property value that is no color is a CSS-wide keyword, or holds var().
-            if (!css_value.is_null() && (css_value->is_color() || (css_value->is_keyword() && !css_value->is_css_wide_keyword()))) {
+            if (css_value) {
                 // The parsed value is no computed one, so it resolves against the root element's style the way that
                 // style computes its own values, lengths included.
                 auto root_element_style_record = html_element() ? html_element()->style_record_identity() : CSS::StyleRecordID {};
-                auto resolved = CSS::StyleValueFFI::rust_style_value_to_color_against_style_record(style_computer().style_engine().host(), &read, root_element_style_record.value(), css_value->rust_style_value_data());
-                VERIFY(resolved.resolved);
+                auto resolved = CSS::StyleValueFFI::rust_style_value_to_color_against_style_record(style_computer().style_engine().host(), &read, root_element_style_record.value(), css_value.data());
+                if (!resolved.resolved)
+                    return TraversalDecision::Continue;
                 theme_color = Color(resolved.rgba[0], resolved.rgba[1], resolved.rgba[2], resolved.rgba[3]);
                 return TraversalDecision::Break;
             }
@@ -3893,7 +3894,7 @@ void const* CompositorAnimationUpdatePass::resolved_keyframe_value(void* context
         auto style_value = computed_style->computed_style_value(static_cast<CSS::PropertyID>(property_id), CSS::ComputedValues::WithAnimationsApplied::No);
         if (!style_value)
             return nullptr;
-        return CSS::StyleValueFFI::rust_style_value_retain(style_value->rust_style_value_data());
+        return CSS::StyleValueFFI::rust_style_value_retain(style_value.data());
     }
 
     HTML::note_rendering_trace_event("compositor keyframe values resolved"sv);

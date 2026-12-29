@@ -185,13 +185,10 @@ class RustDeclarationBlock;
 class StyleSheetState;
 class CursorStyleValue;
 class Display;
-class KeywordStyleValue;
 class PropertyNameAndID;
 class StyleComputer;
 class StyleScope;
 class StyleSheetImport;
-class StyleValue;
-class StyleValueList;
 class URL;
 
 enum class Keyword : u16;
@@ -240,6 +237,7 @@ enum class RelativeSize : u8;
 enum class Repetition : u8;
 enum class RoundingStrategy : u8;
 enum class Scroller : u8;
+enum class SerializationMode : u8;
 enum class StepPosition : u8;
 enum class StrokeLinecap : u8;
 enum class StrokeLinejoin : u8;
@@ -251,12 +249,12 @@ enum class TextUnderlinePositionVertical : u8;
 enum class TransitionBehavior : u8;
 enum class WritingMode : u8;
 
+class RustStyleValueHandle;
 struct ColorResolutionStyle;
 struct RequiredInvalidationAfterStyleChange;
 struct StyleProperty;
 
 using PaintOrderList = Array<PaintOrder, 3>;
-using StyleValueVector = Vector<ValueComparingNonnullRefPtr<StyleValue const>>;
 
 }
 

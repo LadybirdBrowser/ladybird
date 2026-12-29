@@ -6,18 +6,18 @@
 
 #include <LibWeb/CSS/Parser/RustSyntaxParsing.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
-#include <LibWeb/CSS/StyleValues/StyleValue.h>
+#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 
 namespace Web::CSS {
 
 using namespace Parser::ValueParserFFI;
 
-static FfiDeclaredProperty property_view(PropertyID property_id, StyleValue const& value, Important important, Utf16View name = {})
+static FfiDeclaredProperty property_view(PropertyID property_id, RustStyleValueHandle const& value, Important important, Utf16View name = {})
 {
     return {
         .property_id = to_underlying(property_id),
         .important = important == Important::Yes,
-        .value = value.rust_style_value_data(),
+        .value = value.data(),
         .name = Parser::ffi_utf16_view(name),
     };
 }
@@ -27,9 +27,9 @@ RustDeclarationBlock::RustDeclarationBlock(Vector<StyleProperty> properties, Ord
     Vector<FfiDeclaredProperty> property_views;
     Vector<FfiDeclaredProperty> custom_property_views;
     for (auto const& property : properties)
-        property_views.append(property_view(property.property_id, *property.value, property.important));
+        property_views.append(property_view(property.property_id, property.value, property.important));
     for (auto const& property : custom_properties)
-        custom_property_views.append(property_view(property.value.property_id, *property.value.value, property.value.important, property.key));
+        custom_property_views.append(property_view(property.value.property_id, property.value.value, property.value.important, property.key));
     m_block = rust_declaration_block_create(property_views.data(), property_views.size(), custom_property_views.data(), custom_property_views.size());
 }
 

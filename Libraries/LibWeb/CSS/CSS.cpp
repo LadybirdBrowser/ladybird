@@ -30,9 +30,9 @@ static DOM::Document& document_from_abi(void* document)
     return *static_cast<DOM::Document*>(static_cast<GC::Cell*>(document));
 }
 
-static StyleValueData const* into_rust(RefPtr<StyleValue const> const& value)
+static StyleValueData const* into_rust(RustStyleValueHandle const& value)
 {
-    return value ? StyleValueFFI::rust_style_value_retain(value->rust_style_value_data()) : nullptr;
+    return StyleValueFFI::rust_style_value_retain(value.data());
 }
 
 StyleValueData const* web_css_namespace_parse_initial_value_descriptor(void* document, FlatPtr value)

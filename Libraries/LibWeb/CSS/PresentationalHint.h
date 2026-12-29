@@ -17,8 +17,6 @@ namespace Web::CSS {
 struct PresentationalHint {
     PropertyID property_id;
     RustStyleValueHandle value;
-
-    bool operator==(PresentationalHint const&) const = default;
 };
 
 }
