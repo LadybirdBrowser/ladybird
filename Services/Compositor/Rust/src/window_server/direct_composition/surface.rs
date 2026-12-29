@@ -4,20 +4,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! A surface that DirectComposition shows as it is, as the content of a visual: a Direct3D 12 texture shared with a
-//! Direct3D 11 device, which the composition textures that show parts of it are made of.
+//! A surface that DirectComposition shows as it is, as the content of a visual: a texture of a Direct3D 11 device, which
+//! the composition textures that show parts of it are made of, shared with the Direct3D 12 device that Skia paints with.
 
-use super::device::{d3d11_device_for_composition_textures, d3d11_device_holds_released_texture};
+use super::device::d3d11_device_holds_released_texture;
 use crate::cpp_object::CppObject;
 use libgfx_rust::IntRect;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
-use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_U;
 use windows::Win32::Graphics::Direct3D11::{ID3D11Fence, ID3D11Texture2D};
 use windows::Win32::Graphics::DirectComposition::{IDCompositionDevice4, IDCompositionTexture};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_ALPHA_MODE;
+use windows::core::Interface;
 
 /// Shows a part of a surface as the content of visuals. The part is one of the texture and not of the visual, so each
 /// part that is shown has a composition texture of its own, which keeps it for good.
@@ -58,32 +58,30 @@ impl CompositionTexture {
 }
 
 pub struct SharedTexture {
-    shared_handle: HANDLE,
-    // The `Gfx::D3DSharedTexture` that owns the texture and its handle.
+    // Made on the Direct3D 11 device that the composition textures are checked for.
+    texture: ID3D11Texture2D,
+    // The `Gfx::D3DSharedTexture` that owns the texture as Skia's device opened it.
     _owner: CppObject,
-    texture_opened_on_d3d11_device: RefCell<Option<ID3D11Texture2D>>,
     composition_textures: RefCell<Vec<Rc<CompositionTexture>>>,
 }
 
 impl Drop for SharedTexture {
     fn drop(&mut self) {
-        if self.texture_opened_on_d3d11_device.get_mut().is_some() {
-            d3d11_device_holds_released_texture();
-        }
+        d3d11_device_holds_released_texture();
     }
 }
 
 impl SharedTexture {
     /// # Safety
     ///
-    /// `shared_handle` must be the NT handle of the texture that `owner` owns, which lives for as long as it does.
-    pub unsafe fn new(shared_handle: *mut c_void, owner: CppObject) -> Self {
-        Self {
-            shared_handle: HANDLE(shared_handle),
+    /// `texture` must be a live `ID3D11Texture2D` made on the device from `d3d11_device`, or null.
+    pub unsafe fn new(texture: *mut c_void, owner: CppObject) -> Option<Self> {
+        Some(Self {
+            // SAFETY: The caller lends a live texture, of which this takes a reference of its own.
+            texture: unsafe { ID3D11Texture2D::from_raw_borrowed(&texture) }?.clone(),
             _owner: owner,
-            texture_opened_on_d3d11_device: RefCell::new(None),
             composition_textures: RefCell::new(Vec::new()),
-        }
+        })
     }
 
     /// The composition texture that the window server shows `source_rect` of the surface by. Whoever makes it the content
@@ -129,28 +127,18 @@ impl SharedTexture {
         alpha_mode: DXGI_ALPHA_MODE,
         device: &IDCompositionDevice4,
     ) -> windows::core::Result<IDCompositionTexture> {
-        let mut opened = self.texture_opened_on_d3d11_device.borrow_mut();
-        let opened = match &mut *opened {
-            Some(opened) => opened,
-            opened => {
-                let d3d11_device = d3d11_device_for_composition_textures()
-                    .ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_FAIL))?;
-                // SAFETY: The handle is the NT handle of a live shared texture.
-                opened.insert(unsafe { d3d11_device.OpenSharedResource1::<ID3D11Texture2D>(self.shared_handle) }?)
-            }
-        };
         let rect = D2D_RECT_U {
             left: u32::try_from(source_rect.x).unwrap_or(0),
             top: u32::try_from(source_rect.y).unwrap_or(0),
             right: u32::try_from(source_rect.right()).unwrap_or(0),
             bottom: u32::try_from(source_rect.bottom()).unwrap_or(0),
         };
-        // A composition texture made of the Direct3D 12 resource itself shows nothing, so it is made of the texture that
-        // the Direct3D 11 device opened.
-        // SAFETY: The texture is live, and was opened on the device the composition textures are checked for. The rect
-        // is read during the call.
+        // A composition texture made of the Direct3D 12 resource itself shows nothing, so it is made of the texture of
+        // the Direct3D 11 device.
+        // SAFETY: The texture is live, and was made on the device the composition textures are checked for. The rect is
+        // read during the call.
         unsafe {
-            let texture = device.CreateCompositionTexture(&*opened)?;
+            let texture = device.CreateCompositionTexture(&self.texture)?;
             texture.SetAlphaMode(alpha_mode)?;
             texture.SetSourceRect(&raw const rect)?;
             Ok(texture)

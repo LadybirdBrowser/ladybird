@@ -19,7 +19,7 @@ mod shown_sublayers;
 #[cfg(target_os = "macos")]
 pub use core_animation::{IOSurface, IOSurfaceRef};
 #[cfg(windows)]
-pub use direct_composition::{SharedTexture, can_show_surfaces_shared_with_it};
+pub use direct_composition::{SharedTexture, d3d11_device};
 
 use crate::raster_host::{
     ContentLightLevelInformation, FrameHandOff, LiveContent, MasteringDisplayColorVolume, RasterHost,

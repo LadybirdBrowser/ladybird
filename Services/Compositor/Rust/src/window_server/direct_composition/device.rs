@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The Direct3D 11 device that opens the surfaces that DirectComposition reads as they are, shared by every window
+//! The Direct3D 11 device that makes the surfaces that DirectComposition reads as they are, shared by every window
 //! server: DirectComposition makes composition textures only of Direct3D 11 textures, while Skia paints with Direct3D
 //! 12.
 
@@ -29,7 +29,7 @@ thread_local! {
 }
 
 fn create_d3d11_device_for_composition_textures(adapter: &IDXGIAdapter1) -> Option<ID3D11Device1> {
-    // The device opens the textures that the main thread's Skia context paints, so it is created on the same adapter.
+    // The device makes the textures that the main thread's Skia context paints, so it is created on the same adapter.
     let feature_levels = [
         D3D_FEATURE_LEVEL_12_1,
         D3D_FEATURE_LEVEL_12_0,
@@ -98,13 +98,13 @@ fn create_d3d11_device_for_composition_textures(adapter: &IDXGIAdapter1) -> Opti
     }
 }
 
-/// Makes the device on the adapter, where it was not made yet, and answers whether the window server can show surfaces
+/// Makes the device on the adapter, where it was not made yet. Answers none where the window server cannot show surfaces
 /// shared with it as they are.
-pub(super) fn make_d3d11_device_for_composition_textures(adapter: &IDXGIAdapter1) -> bool {
+pub(super) fn make_d3d11_device_for_composition_textures(adapter: &IDXGIAdapter1) -> Option<ID3D11Device1> {
     D3D11_DEVICE_FOR_COMPOSITION_TEXTURES.with(|device| {
         device
             .get_or_init(|| create_d3d11_device_for_composition_textures(adapter))
-            .is_some()
+            .clone()
     })
 }
 
@@ -114,7 +114,7 @@ pub(super) fn d3d11_device_for_composition_textures() -> Option<ID3D11Device1> {
 }
 
 /// Direct3D 11 puts off destroying a released object, and giving back its memory, until the context of its device is
-/// flushed, and this device draws nothing that would flush it. So whoever releases a texture that the device opened
+/// flushed, and this device draws nothing that would flush it. So whoever releases a texture that the device made
 /// says so here, and `destroy_released_textures_of_d3d11_device` flushes.
 pub(super) fn d3d11_device_holds_released_texture() {
     D3D11_DEVICE_HOLDS_RELEASED_TEXTURES.set(true);

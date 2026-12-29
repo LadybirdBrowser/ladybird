@@ -16,6 +16,10 @@
 #include <LibGfx/Forward.h>
 #include <LibGfx/Size.h>
 
+#ifdef USE_DIRECTX
+struct ID3D11Texture2D;
+#endif
+
 namespace Compositor {
 
 // A surface whose content the window server can show as it is, instead of after it is composited into a frame. While the
@@ -43,7 +47,7 @@ public:
 #ifdef USE_DIRECTX
     // Over the shared texture that the painting surface draws into, which the window server shows as it is where it
     // can, and copies into a swap chain otherwise.
-    static NonnullRefPtr<PresentableSurface> create_over_d3d_shared_texture(NonnullRefPtr<Gfx::PaintingSurface>, Gfx::PaintingSurface::Origin, NonnullRefPtr<Gfx::D3DSharedTexture>);
+    static NonnullRefPtr<PresentableSurface> create_over_d3d_shared_texture(NonnullRefPtr<Gfx::PaintingSurface>, Gfx::PaintingSurface::Origin, NonnullRefPtr<Gfx::D3DSharedTexture>, ID3D11Texture2D&);
     // Over memory on the GPU that the window server cannot read, which is copied into a swap chain to be shown.
     static NonnullRefPtr<PresentableSurface> create_copied_into_swap_chain(NonnullRefPtr<Gfx::PaintingSurface>, Gfx::PaintingSurface::Origin);
 #endif
