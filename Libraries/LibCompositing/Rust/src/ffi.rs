@@ -14,8 +14,8 @@ use libgfx_rust::FloatPoint;
 use std::sync::Arc;
 
 #[unsafe(no_mangle)]
-pub extern "C" fn ladybird_web_force_dark_canvas_is_already_dark(red: u8, green: u8, blue: u8) -> bool {
-    crate::force_dark::canvas_is_already_dark(libgfx_rust::Color::from_rgb(red, green, blue))
+pub extern "C" fn ladybird_web_force_dark_canvas_is_already_dark(argb: u32) -> bool {
+    crate::force_dark::canvas_is_already_dark(libgfx_rust::Color(argb))
 }
 
 #[unsafe(no_mangle)]
