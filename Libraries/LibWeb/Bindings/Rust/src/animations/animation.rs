@@ -198,11 +198,7 @@ fn create_animation_playback_event(
     timeline_time: Option<TimeValue>,
 ) -> Ref<AnimationPlaybackEvent> {
     let event_init = AnimationPlaybackEventInit {
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
         current_time: current_time.map(|time| time_value_as_css_numberish(vm, time)),
         timeline_time: timeline_time.map(|time| time_value_as_css_numberish(vm, time)),
     };

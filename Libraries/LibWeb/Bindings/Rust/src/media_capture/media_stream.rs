@@ -229,11 +229,7 @@ impl MediaStream {
     }
 
     fn fire_track_event(&self, vm: &Vm, event_name: &str, track: AnyMediaStreamTrack) {
-        let event_init = EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        };
+        let event_init = EventInit::default();
         let event =
             MediaStreamTrackEvent::create(vm, &Utf16String::from_ascii(event_name.as_bytes()), &event_init, track);
         self.event_target.dispatch_event(event);

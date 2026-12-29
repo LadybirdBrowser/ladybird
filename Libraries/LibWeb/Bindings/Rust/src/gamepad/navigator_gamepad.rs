@@ -73,11 +73,7 @@ pub(crate) fn navigator_gamepad(vm: &Vm, window: &CppWindow) -> NavigatorGamepad
 
 pub(crate) fn fire_a_gamepad_event(vm: &Vm, window: &CppWindow, event_name: &str, gamepad: Ref<Gamepad>) {
     let event_init = GamepadEventInit {
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
         gamepad: Some(gamepad),
     };
     let event = GamepadEvent::create(vm, &Utf16String::from_utf8(event_name), event_init);

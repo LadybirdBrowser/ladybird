@@ -579,11 +579,7 @@ fn fire_progress_event(vm: &Vm, target: &CppEventTarget, event_name: &str, trans
     // with the loaded attribute initialized to transmitted, and if length is not 0, with the lengthComputable attribute initialized to true
     // and the total attribute initialized to length.
     let event_init = ProgressEventInit {
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
         length_computable: length != 0,
         loaded: transmitted as f64,
         total: length as f64,

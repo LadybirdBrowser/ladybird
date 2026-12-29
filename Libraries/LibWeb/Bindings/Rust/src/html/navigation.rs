@@ -471,11 +471,7 @@ impl Navigation {
         navigation_type: Option<NavigationType>,
         from: Ref<NavigationHistoryEntry>,
     ) {
-        let event_init = EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        };
+        let event_init = EventInit::default();
         let event = NavigationCurrentEntryChangeEvent::create(
             vm,
             &Utf16String::from_utf8("currententrychange"),

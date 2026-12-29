@@ -119,11 +119,7 @@ impl MediaQueryList {
         //    attribute initialized to target’s matches state.
         if did_change_internally || did_match != now_matches {
             let event_init = MediaQueryListEventInit {
-                parent: EventInit {
-                    bubbles: false,
-                    cancelable: false,
-                    composed: false,
-                },
+                parent: EventInit::default(),
                 matches: now_matches,
                 media: self.media.media_text(),
             };

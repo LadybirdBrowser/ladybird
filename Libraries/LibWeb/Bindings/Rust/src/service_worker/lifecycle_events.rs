@@ -114,11 +114,7 @@ fn dispatch(
     on_finished: OnLifecycleEventFinished,
 ) {
     let event_init = ExtendableEventInit {
-        parent: EventInit {
-            bubbles: false,
-            cancelable: false,
-            composed: false,
-        },
+        parent: EventInit::default(),
     };
 
     let event: Ref<ExtendableEvent> = match kind {

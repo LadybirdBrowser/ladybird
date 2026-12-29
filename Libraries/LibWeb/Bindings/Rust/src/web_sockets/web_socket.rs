@@ -640,11 +640,7 @@ impl WebSocket {
                     vm,
                     &Utf16String::from_ascii(b"close"),
                     CloseEventInit {
-                        parent: EventInit {
-                            bubbles: false,
-                            cancelable: false,
-                            composed: false,
-                        },
+                        parent: EventInit::default(),
                         code,
                         reason: UsvString::from_utf16_string(&reason),
                         was_clean,
