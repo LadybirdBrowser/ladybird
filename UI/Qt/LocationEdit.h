@@ -191,7 +191,6 @@ private:
     bool m_shows_host_only { false };
     bool m_is_composing { false };
     bool m_is_highlighting_location { false };
-    bool m_focused_by_mouse { false };
     bool m_is_editing_location { false };
 
     struct WordDrag {
