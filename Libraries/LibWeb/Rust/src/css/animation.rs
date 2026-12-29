@@ -2421,69 +2421,136 @@ fn interpolate_basic_shape_component(
     })
 }
 
-struct RadialSizeComponents<'a> {
-    component_count: u8,
-    is_extent_0: bool,
-    value_0: &'a RetainedStyleValueData,
-    is_extent_1: bool,
-    value_1: &'a RetainedStyleValueData,
-}
+/// Combines two values of a component of a style value, or returns none where the style values do not combine.
+type CombineComponents<'a> =
+    &'a dyn Fn(&RetainedStyleValueData, &RetainedStyleValueData) -> Option<RetainedStyleValueData>;
 
-fn interpolate_radial_size(
-    property_id: u16,
-    from: RadialSizeComponents<'_>,
-    to: RadialSizeComponents<'_>,
-    delta: f64,
+fn combine_radial_sizes(
+    first: &RadialSizePayload,
+    second: &RadialSizePayload,
+    combine: CombineComponents<'_>,
 ) -> Option<StyleValueData> {
     // https://drafts.csswg.org/css-images-4/#interpolating-gradients
     // https://drafts.csswg.org/css-shapes-1/#basic-shape-interpolation
-    // FIXME: Radial extents should disallow interpolation for basic-shape values but should be converted into their
-    //        equivalent length-percentage values for radial gradients
-    if from.is_extent_0
-        || (from.component_count == 2 && from.is_extent_1)
-        || to.is_extent_0
-        || (to.component_count == 2 && to.is_extent_1)
-    {
+    // FIXME: Radial extents should disallow interpolation and composition for basic-shape values but should be
+    //        converted into their equivalent length-percentage values for radial gradients
+    let has_extent = |size: &RadialSizePayload| size.is_extent_0 || (size.component_count == 2 && size.is_extent_1);
+    if has_extent(first) || has_extent(second) {
         return None;
     }
 
-    let interpolate = |from: &RetainedStyleValueData, to: &RetainedStyleValueData| {
-        if let Some(value) = interpolate_scalar_value(property_id, from.data(), to.data(), delta, RADIAL_SIZE_RANGES) {
-            return Some(value);
+    let component_count = first.component_count.max(second.component_count);
+    let value_0 = combine(&first.value_0, &second.value_0)?;
+    let value_1 = if component_count == 2 {
+        fn vertical(size: &RadialSizePayload) -> &RetainedStyleValueData {
+            if size.component_count == 2 {
+                &size.value_1
+            } else {
+                &size.value_0
+            }
         }
-        interpolate_translate_component(property_id, from.data(), to.data(), delta)
-    };
-    if from.component_count == 1 && to.component_count == 1 {
-        return Some(StyleValueData::RadialSize(StyleValueBox::new(RadialSizePayload {
-            component_count: 1,
-            is_extent_0: false,
-            extent_0: 0,
-            value_0: interpolate(from.value_0, to.value_0)?,
-            is_extent_1: false,
-            extent_1: 0,
-            value_1: RetainedStyleValueData::none(),
-        })));
-    }
-
-    let from_vertical = if from.component_count == 2 {
-        from.value_1
+        combine(vertical(first), vertical(second))?
     } else {
-        from.value_0
-    };
-    let to_vertical = if to.component_count == 2 {
-        to.value_1
-    } else {
-        to.value_0
+        RetainedStyleValueData::none()
     };
     Some(StyleValueData::RadialSize(StyleValueBox::new(RadialSizePayload {
-        component_count: 2,
+        component_count,
         is_extent_0: false,
         extent_0: 0,
-        value_0: interpolate(from.value_0, to.value_0)?,
+        value_0,
         is_extent_1: false,
         extent_1: 0,
-        value_1: interpolate(from_vertical, to_vertical)?,
+        value_1,
     })))
+}
+
+/// Combines two insets, circles, ellipses or polygons. `combine_coordinate` combines the coordinates of insets and
+/// polygons and the rounding radius of a polygon, and `combine` the other components.
+fn combine_basic_shapes(
+    first: &BasicShapeData,
+    second: &BasicShapeData,
+    combine_coordinate: CombineComponents<'_>,
+    combine: CombineComponents<'_>,
+) -> Option<StyleValueData> {
+    // https://drafts.csswg.org/css-shapes-1/#basic-shape-interpolation
+    if first.kind != second.kind {
+        return None;
+    }
+    let shape = match first.kind {
+        BASIC_SHAPE_INSET => {
+            // If both shapes are of type inset(), interpolate between each value in the shape functions.
+            BasicShapeData {
+                v0: combine_coordinate(&first.v0, &second.v0)?,
+                v1: combine_coordinate(&first.v1, &second.v1)?,
+                v2: combine_coordinate(&first.v2, &second.v2)?,
+                v3: combine_coordinate(&first.v3, &second.v3)?,
+                // NB: The border radii of the inset cannot become negative.
+                v4: combine(&first.v4, &second.v4).or_else(|| combine_coordinate(&first.v4, &second.v4))?,
+                ..BasicShapeData::empty(first.kind)
+            }
+        }
+        BASIC_SHAPE_CIRCLE | BASIC_SHAPE_ELLIPSE => {
+            // If both shapes are the same type, that type is ellipse() or circle(), and the radiuses are specified
+            // as <length-percentage> (rather than keywords), interpolate between each value in the shape functions.
+            let radius = combine(&first.v0, &second.v0)?;
+            let position = if first.v1.optional_data().is_none() && second.v1.optional_data().is_none() {
+                RetainedStyleValueData::none()
+            } else {
+                let position_or_center = |position: &RetainedStyleValueData| {
+                    if position.optional_data().is_some() {
+                        position.clone_retained()
+                    } else {
+                        retained_computed_center_position()
+                    }
+                };
+                combine(&position_or_center(&first.v1), &position_or_center(&second.v1))?
+            };
+            BasicShapeData {
+                v0: radius,
+                v1: position,
+                ..BasicShapeData::empty(first.kind)
+            }
+        }
+        BASIC_SHAPE_POLYGON => {
+            // If both shapes are of type polygon(), both polygons have the same number of vertices, and use the
+            // same <'fill-rule'>, interpolate between each value in the shape functions.
+            if first.fill_rule != second.fill_rule || first.points.as_slice().len() != second.points.as_slice().len() {
+                return None;
+            }
+            let points = first
+                .points
+                .as_slice()
+                .iter()
+                .zip(second.points.as_slice())
+                .map(|(first, second)| {
+                    let [first_x, first_y] = first.values();
+                    let [second_x, second_y] = second.values();
+                    Some(RetainedShapePoint::from_retained_values(
+                        combine_coordinate(first_x, second_x)?,
+                        combine_coordinate(first_y, second_y)?,
+                    ))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            let radius = if first.v0.optional_data().is_none() && second.v0.optional_data().is_none() {
+                RetainedStyleValueData::none()
+            } else {
+                clamp_negative_length_to_zero(combine_coordinate(
+                    &polygon_radius(&first.v0),
+                    &polygon_radius(&second.v0),
+                )?)
+            };
+            BasicShapeData {
+                v0: radius,
+                fill_rule: first.fill_rule,
+                points: RetainedShapePointList::from_vec(points),
+                ..BasicShapeData::empty(first.kind)
+            }
+        }
+        _ => return None,
+    };
+    Some(StyleValueData::BasicShape {
+        shape: StyleValueBox::new(shape),
+    })
 }
 
 fn interpolate_basic_shape(
@@ -2492,35 +2559,7 @@ fn interpolate_basic_shape(
     to: &StyleValueData,
     delta: f64,
 ) -> Option<StyleValueData> {
-    let (
-        Some(BasicShapeData {
-            kind: from_kind,
-            v0: from_v0,
-            v1: from_v1,
-            v2: from_v2,
-            v3: from_v3,
-            v4: from_v4,
-            fill_rule: from_fill_rule,
-            points: from_points,
-            path: from_path,
-            commands: from_commands,
-        }),
-        Some(BasicShapeData {
-            kind: to_kind,
-            v0: to_v0,
-            v1: to_v1,
-            v2: to_v2,
-            v3: to_v3,
-            v4: to_v4,
-            fill_rule: to_fill_rule,
-            points: to_points,
-            path: to_path,
-            commands: to_commands,
-        }),
-    ) = (from.basic_shape(), to.basic_shape())
-    else {
-        return None;
-    };
+    let (from, to) = (from.basic_shape()?, to.basic_shape()?);
 
     // https://drafts.csswg.org/css-shapes-1/#interpolating-shape
     // shape() and path() functions can be interpolated with each other if their associated list of path data commands
@@ -2528,131 +2567,16 @@ fn interpolate_basic_shape(
     // interpolating with the initial <coordinate-pair> in the shape() function.
     // If the starting and ending values are both path() functions, the interpolated value is a path() function;
     // otherwise it's a shape() function.
-    if matches!(
-        (*from_kind, *to_kind),
-        (BASIC_SHAPE_PATH, BASIC_SHAPE_SHAPE) | (BASIC_SHAPE_SHAPE, BASIC_SHAPE_PATH)
-    ) {
-        let from_converted = if *from_kind == BASIC_SHAPE_PATH {
-            Some(from_path.parsed()?.to_shape_commands()?)
-        } else {
-            None
-        };
-        let to_converted = if *to_kind == BASIC_SHAPE_PATH {
-            Some(to_path.parsed()?.to_shape_commands()?)
-        } else {
-            None
-        };
-        let from_parts = from_converted.as_ref().map_or(
-            (*from_fill_rule, from_commands.as_slice(), from_points.as_slice()),
-            |(commands, points)| (*from_fill_rule, commands.as_slice(), points.as_slice()),
-        );
-        let to_parts = to_converted.as_ref().map_or(
-            (*to_fill_rule, to_commands.as_slice(), to_points.as_slice()),
-            |(commands, points)| (*to_fill_rule, commands.as_slice(), points.as_slice()),
-        );
-        return interpolate_shape_commands(property_id, from_parts, to_parts, delta);
-    }
-
-    // https://drafts.csswg.org/css-shapes-1/#basic-shape-interpolation
-    if from_kind != to_kind {
-        return None;
-    }
-
-    match *from_kind {
-        BASIC_SHAPE_INSET => {
-            // If both shapes are of type inset(), interpolate between each value in the shape functions.
-            Some(StyleValueData::BasicShape {
-                shape: StyleValueBox::new(BasicShapeData {
-                    v0: interpolate_basic_shape_component(property_id, from_v0, to_v0, delta),
-                    v1: interpolate_basic_shape_component(property_id, from_v1, to_v1, delta),
-                    v2: interpolate_basic_shape_component(property_id, from_v2, to_v2, delta),
-                    v3: interpolate_basic_shape_component(property_id, from_v3, to_v3, delta),
-                    // NB: The border radii of the inset cannot become negative.
-                    v4: interpolate_scalar_value(property_id, from_v4.data(), to_v4.data(), delta, &[])
-                        .unwrap_or_else(|| interpolate_basic_shape_component(property_id, from_v4, to_v4, delta)),
-                    ..BasicShapeData::empty(*from_kind)
-                }),
-            })
-        }
-        BASIC_SHAPE_CIRCLE | BASIC_SHAPE_ELLIPSE => {
-            // If both shapes are the same type, that type is ellipse() or circle(), and the radiuses are specified
-            // as <length-percentage> (rather than keywords), interpolate between each value in the shape functions.
-            let radius = interpolate_scalar_value(property_id, from_v0.data(), to_v0.data(), delta, &[])?;
-            let position = match (from_v1.optional_data(), to_v1.optional_data()) {
-                (None, None) => RetainedStyleValueData::none(),
-                _ => {
-                    let from_default;
-                    let to_default;
-                    let from = if from_v1.optional_data().is_some() {
-                        from_v1
-                    } else {
-                        from_default = retained_computed_center_position();
-                        &from_default
-                    };
-                    let to = if to_v1.optional_data().is_some() {
-                        to_v1
-                    } else {
-                        to_default = retained_computed_center_position();
-                        &to_default
-                    };
-                    interpolate_scalar_value(property_id, from.data(), to.data(), delta, &[])?
-                }
-            };
-            Some(StyleValueData::BasicShape {
-                shape: StyleValueBox::new(BasicShapeData {
-                    v0: radius,
-                    v1: position,
-                    ..BasicShapeData::empty(*from_kind)
-                }),
-            })
-        }
-        BASIC_SHAPE_POLYGON => {
-            // If both shapes are of type polygon(), both polygons have the same number of vertices, and use the
-            // same <'fill-rule'>, interpolate between each value in the shape functions.
-            if from_fill_rule != to_fill_rule || from_points.as_slice().len() != to_points.as_slice().len() {
-                return None;
-            }
-            let points = from_points
-                .as_slice()
-                .iter()
-                .zip(to_points.as_slice())
-                .map(|(from, to)| {
-                    let [from_x, from_y] = from.values();
-                    let [to_x, to_y] = to.values();
-                    RetainedShapePoint::from_retained_values(
-                        interpolate_basic_shape_component(property_id, from_x, to_x, delta),
-                        interpolate_basic_shape_component(property_id, from_y, to_y, delta),
-                    )
-                })
-                .collect();
-            let radius = if from_v0.optional_data().is_none() && to_v0.optional_data().is_none() {
-                RetainedStyleValueData::none()
-            } else {
-                clamp_negative_length_to_zero(interpolate_basic_shape_component(
-                    property_id,
-                    &polygon_radius(from_v0),
-                    &polygon_radius(to_v0),
-                    delta,
-                ))
-            };
-            Some(StyleValueData::BasicShape {
-                shape: StyleValueBox::new(BasicShapeData {
-                    v0: radius,
-                    fill_rule: *from_fill_rule,
-                    points: RetainedShapePointList::from_vec(points),
-                    ..BasicShapeData::empty(*from_kind)
-                }),
-            })
-        }
-        BASIC_SHAPE_PATH => {
+    match (from.kind, to.kind) {
+        (BASIC_SHAPE_PATH, BASIC_SHAPE_PATH) => {
             // https://drafts.csswg.org/css-shapes-1/#interpolating-shape
             // If the starting and ending values are both path() functions, the interpolated value is a path() function;
-            if from_fill_rule != to_fill_rule {
+            if from.fill_rule != to.fill_rule {
                 return None;
             }
             // NB: Like other engines, paths interpolate as absolute commands, so that paths with relative and absolute
             //     commands interpolate with each other.
-            let (from_path, to_path) = (from_path.parsed()?, to_path.parsed()?);
+            let (from_path, to_path) = (from.path.parsed()?, to.path.parsed()?);
             let (from_absolute, to_absolute) = (from_path.to_absolute(), to_path.to_absolute());
             let path = from_absolute
                 .as_ref()
@@ -2660,19 +2584,39 @@ fn interpolate_basic_shape(
                 .interpolate(to_absolute.as_ref().unwrap_or(to_path), delta as f32)?;
             Some(StyleValueData::BasicShape {
                 shape: StyleValueBox::new(BasicShapeData {
-                    fill_rule: *from_fill_rule,
+                    fill_rule: from.fill_rule,
                     path: crate::css::css_path::CssPath::new(path),
-                    ..BasicShapeData::empty(*from_kind)
+                    ..BasicShapeData::empty(from.kind)
                 }),
             })
         }
-        BASIC_SHAPE_SHAPE => interpolate_shape_commands(
-            property_id,
-            (*from_fill_rule, from_commands.as_slice(), from_points.as_slice()),
-            (*to_fill_rule, to_commands.as_slice(), to_points.as_slice()),
-            delta,
+        (BASIC_SHAPE_PATH | BASIC_SHAPE_SHAPE, BASIC_SHAPE_PATH | BASIC_SHAPE_SHAPE) => {
+            let from_converted = if from.kind == BASIC_SHAPE_PATH {
+                Some(from.path.parsed()?.to_shape_commands()?)
+            } else {
+                None
+            };
+            let to_converted = if to.kind == BASIC_SHAPE_PATH {
+                Some(to.path.parsed()?.to_shape_commands()?)
+            } else {
+                None
+            };
+            let from_parts = from_converted.as_ref().map_or(
+                (from.fill_rule, from.commands.as_slice(), from.points.as_slice()),
+                |(commands, points)| (from.fill_rule, commands.as_slice(), points.as_slice()),
+            );
+            let to_parts = to_converted.as_ref().map_or(
+                (to.fill_rule, to.commands.as_slice(), to.points.as_slice()),
+                |(commands, points)| (to.fill_rule, commands.as_slice(), points.as_slice()),
+            );
+            interpolate_shape_commands(property_id, from_parts, to_parts, delta)
+        }
+        _ => combine_basic_shapes(
+            from,
+            to,
+            &|from, to| Some(interpolate_basic_shape_component(property_id, from, to, delta)),
+            &|from, to| interpolate_scalar_value(property_id, from.data(), to.data(), delta, &[]),
         ),
-        _ => None,
     }
 }
 
@@ -2756,174 +2700,20 @@ fn composite_retained_value(
     composite_scalar_value(underlying.data(), animated.data(), operation)
 }
 
-fn composite_radial_size(
-    underlying: RadialSizeComponents<'_>,
-    animated: RadialSizeComponents<'_>,
-    operation: FfiCompositeOperation,
-) -> Option<StyleValueData> {
-    // https://drafts.csswg.org/css-images-4/#interpolating-gradients
-    // https://drafts.csswg.org/css-shapes-1/#basic-shape-interpolation
-    // FIXME: Radial extents should disallow composition for basic-shape values but should be converted into their
-    //        equivalent length-percentage values for radial gradients
-    if underlying.is_extent_0
-        || (underlying.component_count == 2 && underlying.is_extent_1)
-        || animated.is_extent_0
-        || (animated.component_count == 2 && animated.is_extent_1)
-    {
-        return None;
-    }
-
-    let composite = |underlying: &RetainedStyleValueData, animated: &RetainedStyleValueData| {
-        composite_retained_value(underlying, animated, operation)
-    };
-    if underlying.component_count == 1 && animated.component_count == 1 {
-        return Some(StyleValueData::RadialSize(StyleValueBox::new(RadialSizePayload {
-            component_count: 1,
-            is_extent_0: false,
-            extent_0: 0,
-            value_0: composite(underlying.value_0, animated.value_0)?,
-            is_extent_1: false,
-            extent_1: 0,
-            value_1: RetainedStyleValueData::none(),
-        })));
-    }
-
-    let underlying_vertical = if underlying.component_count == 2 {
-        underlying.value_1
-    } else {
-        underlying.value_0
-    };
-    let animated_vertical = if animated.component_count == 2 {
-        animated.value_1
-    } else {
-        animated.value_0
-    };
-    Some(StyleValueData::RadialSize(StyleValueBox::new(RadialSizePayload {
-        component_count: 2,
-        is_extent_0: false,
-        extent_0: 0,
-        value_0: composite(underlying.value_0, animated.value_0)?,
-        is_extent_1: false,
-        extent_1: 0,
-        value_1: composite(underlying_vertical, animated_vertical)?,
-    })))
-}
-
 fn composite_basic_shape(
     underlying: &StyleValueData,
     animated: &StyleValueData,
     operation: FfiCompositeOperation,
 ) -> Option<StyleValueData> {
-    let (
-        Some(BasicShapeData {
-            kind: underlying_kind,
-            v0: underlying_v0,
-            v1: underlying_v1,
-            v2: underlying_v2,
-            v3: underlying_v3,
-            v4: underlying_v4,
-            fill_rule: underlying_fill_rule,
-            points: underlying_points,
-            ..
-        }),
-        Some(BasicShapeData {
-            kind: animated_kind,
-            v0: animated_v0,
-            v1: animated_v1,
-            v2: animated_v2,
-            v3: animated_v3,
-            v4: animated_v4,
-            fill_rule: animated_fill_rule,
-            points: animated_points,
-            ..
-        }),
-    ) = (underlying.basic_shape(), animated.basic_shape())
-    else {
-        return None;
+    let composite = |underlying: &RetainedStyleValueData, animated: &RetainedStyleValueData| {
+        composite_retained_value(underlying, animated, operation)
     };
-    if underlying_kind != animated_kind {
-        return None;
-    }
-
-    match *underlying_kind {
-        BASIC_SHAPE_INSET => Some(StyleValueData::BasicShape {
-            shape: StyleValueBox::new(BasicShapeData {
-                v0: composite_retained_value(underlying_v0, animated_v0, operation)?,
-                v1: composite_retained_value(underlying_v1, animated_v1, operation)?,
-                v2: composite_retained_value(underlying_v2, animated_v2, operation)?,
-                v3: composite_retained_value(underlying_v3, animated_v3, operation)?,
-                v4: composite_retained_value(underlying_v4, animated_v4, operation)?,
-                ..BasicShapeData::empty(*underlying_kind)
-            }),
-        }),
-        BASIC_SHAPE_CIRCLE | BASIC_SHAPE_ELLIPSE => {
-            let position = match (underlying_v1.optional_data(), animated_v1.optional_data()) {
-                (None, None) => RetainedStyleValueData::none(),
-                _ => {
-                    let underlying_default;
-                    let animated_default;
-                    let underlying = if underlying_v1.optional_data().is_some() {
-                        underlying_v1
-                    } else {
-                        underlying_default = retained_computed_center_position();
-                        &underlying_default
-                    };
-                    let animated = if animated_v1.optional_data().is_some() {
-                        animated_v1
-                    } else {
-                        animated_default = retained_computed_center_position();
-                        &animated_default
-                    };
-                    composite_retained_value(underlying, animated, operation)?
-                }
-            };
-            Some(StyleValueData::BasicShape {
-                shape: StyleValueBox::new(BasicShapeData {
-                    v0: composite_retained_value(underlying_v0, animated_v0, operation)?,
-                    v1: position,
-                    ..BasicShapeData::empty(*underlying_kind)
-                }),
-            })
-        }
-        BASIC_SHAPE_POLYGON => {
-            if underlying_fill_rule != animated_fill_rule
-                || underlying_points.as_slice().len() != animated_points.as_slice().len()
-            {
-                return None;
-            }
-            let points = underlying_points
-                .as_slice()
-                .iter()
-                .zip(animated_points.as_slice())
-                .map(|(underlying, animated)| {
-                    let [underlying_x, underlying_y] = underlying.values();
-                    let [animated_x, animated_y] = animated.values();
-                    Some(RetainedShapePoint::from_retained_values(
-                        composite_retained_value(underlying_x, animated_x, operation)?,
-                        composite_retained_value(underlying_y, animated_y, operation)?,
-                    ))
-                })
-                .collect::<Option<Vec<_>>>()?;
-            let radius = if underlying_v0.optional_data().is_none() && animated_v0.optional_data().is_none() {
-                RetainedStyleValueData::none()
-            } else {
-                clamp_negative_length_to_zero(composite_retained_value(
-                    &polygon_radius(underlying_v0),
-                    &polygon_radius(animated_v0),
-                    operation,
-                )?)
-            };
-            Some(StyleValueData::BasicShape {
-                shape: StyleValueBox::new(BasicShapeData {
-                    v0: radius,
-                    fill_rule: *underlying_fill_rule,
-                    points: RetainedShapePointList::from_vec(points),
-                    ..BasicShapeData::empty(*underlying_kind)
-                }),
-            })
-        }
-        _ => None,
-    }
+    combine_basic_shapes(
+        underlying.basic_shape()?,
+        animated.basic_shape()?,
+        &composite,
+        &composite,
+    )
 }
 
 /// An offset-path value split into its path and its <coord-box>, which defaults to border-box.
@@ -2959,118 +2749,50 @@ fn join_offset_path(path: StyleValueData, coord_box: u16) -> StyleValueData {
 
 /// https://drafts.csswg.org/motion-1/#offset-path-property
 /// Animation type: by computed value
-fn interpolate_offset_path(
-    property_id: u16,
-    from: &StyleValueData,
-    to: &StyleValueData,
-    delta: f64,
+fn combine_offset_paths(
+    first: &StyleValueData,
+    second: &StyleValueData,
+    combine: CombineComponents<'_>,
+    combine_shapes: &dyn Fn(&StyleValueData, &StyleValueData) -> Option<StyleValueData>,
 ) -> Option<StyleValueData> {
-    let (Some((Some(from_path), from_box)), Some((Some(to_path), to_box))) =
-        (split_offset_path(from), split_offset_path(to))
-    else {
+    let (Some(first_path), first_box) = split_offset_path(first)? else {
+        return None;
+    };
+    let (Some(second_path), second_box) = split_offset_path(second)? else {
         return None;
     };
     // NB: Paths against different reference boxes do not interpolate, like basic shapes with different reference boxes.
-    if from_box != to_box {
+    if first_box != second_box {
         return None;
     }
-    let path = match (from_path, to_path) {
-        (StyleValueData::Ray { .. }, StyleValueData::Ray { .. }) => {
-            interpolate_ray(property_id, from_path, to_path, delta)?
-        }
+    let path = match (first_path, second_path) {
+        (StyleValueData::Ray(first), StyleValueData::Ray(second)) => combine_rays(first, second, combine)?,
         (StyleValueData::BasicShape { .. }, StyleValueData::BasicShape { .. }) => {
-            interpolate_basic_shape(property_id, from_path, to_path, delta)?
+            combine_shapes(first_path, second_path)?
         }
         _ => return None,
     };
-    Some(join_offset_path(path, from_box))
+    Some(join_offset_path(path, first_box))
 }
 
 /// https://drafts.csswg.org/motion-1/#ray-function
 /// NB: Rays interpolate their angles and positions when they have the same size and containment.
-fn interpolate_ray(property_id: u16, from: &StyleValueData, to: &StyleValueData, delta: f64) -> Option<StyleValueData> {
-    let (StyleValueData::Ray(ray_payload_1), StyleValueData::Ray(ray_payload_2)) = (from, to) else {
-        return None;
-    };
-    let RayPayload {
-        size: from_size,
-        contain: from_contain,
-        angle: from_angle,
-        position: from_position,
-    } = &**ray_payload_1;
-    let RayPayload {
-        size: to_size,
-        contain: to_contain,
-        angle: to_angle,
-        position: to_position,
-    } = &**ray_payload_2;
-    if from_size != to_size || from_contain != to_contain {
+fn combine_rays(first: &RayPayload, second: &RayPayload, combine: CombineComponents<'_>) -> Option<StyleValueData> {
+    if first.size != second.size || first.contain != second.contain {
         return None;
     }
-    let angle = interpolate_scalar_value(property_id, from_angle.data(), to_angle.data(), delta, &[])?;
-    let position = match (from_position.optional_data(), to_position.optional_data()) {
+    let angle = combine(&first.angle, &second.angle)?;
+    let position = match (first.position.optional_data(), second.position.optional_data()) {
         (None, None) => RetainedStyleValueData::none(),
-        (Some(from_position), Some(to_position)) => {
-            interpolate_scalar_value(property_id, from_position, to_position, delta, &[])?
-        }
+        (Some(_), Some(_)) => combine(&first.position, &second.position)?,
         _ => return None,
     };
     Some(StyleValueData::Ray(StyleValueBox::new(RayPayload {
-        size: *from_size,
-        contain: *from_contain,
+        size: first.size,
+        contain: first.contain,
         angle,
         position,
     })))
-}
-
-fn composite_offset_path(
-    underlying: &StyleValueData,
-    animated: &StyleValueData,
-    operation: FfiCompositeOperation,
-) -> Option<StyleValueData> {
-    let (Some((Some(underlying_path), underlying_box)), Some((Some(animated_path), animated_box))) =
-        (split_offset_path(underlying), split_offset_path(animated))
-    else {
-        return None;
-    };
-    if underlying_box != animated_box {
-        return None;
-    }
-    let path = match (underlying_path, animated_path) {
-        (StyleValueData::Ray(ray_payload_1), StyleValueData::Ray(ray_payload_2)) => {
-            let RayPayload {
-                size: underlying_size,
-                contain: underlying_contain,
-                angle: underlying_angle,
-                position: underlying_position,
-            } = &**ray_payload_1;
-            let RayPayload {
-                size,
-                contain,
-                angle,
-                position,
-            } = &**ray_payload_2;
-            if underlying_size != size || underlying_contain != contain {
-                return None;
-            }
-            let position = match (underlying_position.optional_data(), position.optional_data()) {
-                (None, None) => RetainedStyleValueData::none(),
-                (Some(_), Some(_)) => composite_retained_value(underlying_position, position, operation)?,
-                _ => return None,
-            };
-            StyleValueData::Ray(StyleValueBox::new(RayPayload {
-                size: *size,
-                contain: *contain,
-                angle: composite_retained_value(underlying_angle, angle, operation)?,
-                position,
-            }))
-        }
-        (StyleValueData::BasicShape { .. }, StyleValueData::BasicShape { .. }) => {
-            composite_basic_shape(underlying_path, animated_path, operation)?
-        }
-        _ => return None,
-    };
-    Some(join_offset_path(path, animated_box))
 }
 
 /// An offset-rotate value as whether it has auto, and its angle in degrees.
@@ -3652,40 +3374,10 @@ fn composite_scalar_value(
         (StyleValueData::BasicShape { .. }, StyleValueData::BasicShape { .. }) => {
             composite_basic_shape(underlying, animated, operation)?
         }
-        (StyleValueData::RadialSize(radial_size_payload_1), StyleValueData::RadialSize(radial_size_payload_2)) => {
-            let RadialSizePayload {
-                component_count: underlying_component_count,
-                is_extent_0: underlying_is_extent_0,
-                value_0: underlying_value_0,
-                is_extent_1: underlying_is_extent_1,
-                value_1: underlying_value_1,
-                ..
-            } = &**radial_size_payload_1;
-            let RadialSizePayload {
-                component_count: animated_component_count,
-                is_extent_0: animated_is_extent_0,
-                value_0: animated_value_0,
-                is_extent_1: animated_is_extent_1,
-                value_1: animated_value_1,
-                ..
-            } = &**radial_size_payload_2;
-            composite_radial_size(
-                RadialSizeComponents {
-                    component_count: *underlying_component_count,
-                    is_extent_0: *underlying_is_extent_0,
-                    value_0: underlying_value_0,
-                    is_extent_1: *underlying_is_extent_1,
-                    value_1: underlying_value_1,
-                },
-                RadialSizeComponents {
-                    component_count: *animated_component_count,
-                    is_extent_0: *animated_is_extent_0,
-                    value_0: animated_value_0,
-                    is_extent_1: *animated_is_extent_1,
-                    value_1: animated_value_1,
-                },
-                operation,
-            )?
+        (StyleValueData::RadialSize(underlying), StyleValueData::RadialSize(animated)) => {
+            combine_radial_sizes(underlying, animated, &|underlying, animated| {
+                composite_retained_value(underlying, animated, operation)
+            })?
         }
         (StyleValueData::Number { value: underlying }, StyleValueData::Number { value: animated }) => {
             // https://drafts.csswg.org/css-values-4/#combine-numbers
@@ -4190,41 +3882,11 @@ fn interpolate_scalar_value(
         (StyleValueData::BasicShape { .. }, StyleValueData::BasicShape { .. }) => {
             interpolate_basic_shape(property_id, from, to, delta)?
         }
-        (StyleValueData::RadialSize(radial_size_payload_1), StyleValueData::RadialSize(radial_size_payload_2)) => {
-            let RadialSizePayload {
-                component_count: from_component_count,
-                is_extent_0: from_is_extent_0,
-                value_0: from_value_0,
-                is_extent_1: from_is_extent_1,
-                value_1: from_value_1,
-                ..
-            } = &**radial_size_payload_1;
-            let RadialSizePayload {
-                component_count: to_component_count,
-                is_extent_0: to_is_extent_0,
-                value_0: to_value_0,
-                is_extent_1: to_is_extent_1,
-                value_1: to_value_1,
-                ..
-            } = &**radial_size_payload_2;
-            interpolate_radial_size(
-                property_id,
-                RadialSizeComponents {
-                    component_count: *from_component_count,
-                    is_extent_0: *from_is_extent_0,
-                    value_0: from_value_0,
-                    is_extent_1: *from_is_extent_1,
-                    value_1: from_value_1,
-                },
-                RadialSizeComponents {
-                    component_count: *to_component_count,
-                    is_extent_0: *to_is_extent_0,
-                    value_0: to_value_0,
-                    is_extent_1: *to_is_extent_1,
-                    value_1: to_value_1,
-                },
-                delta,
-            )?
+        (StyleValueData::RadialSize(from), StyleValueData::RadialSize(to)) => {
+            combine_radial_sizes(from, to, &|from, to| {
+                interpolate_scalar_value(property_id, from.data(), to.data(), delta, RADIAL_SIZE_RANGES)
+                    .or_else(|| interpolate_translate_component(property_id, from.data(), to.data(), delta))
+            })?
         }
         (from_value @ StyleValueData::Keyword { keyword: from }, StyleValueData::Keyword { keyword: to })
             if from == to =>
@@ -8011,9 +7673,13 @@ fn interpolate_custom_animation_type(
         property_id::ROTATE => interpolate_individual_rotate(context, from, to, delta),
         property_id::FONT_VARIATION_SETTINGS => interpolate_font_variation_settings(property_id, from, to, delta),
         property_id::FONT_STYLE => interpolate_font_style(from, to, delta).map(RetainedStyleValueData::from_owned),
-        property_id::OFFSET_PATH => {
-            interpolate_offset_path(property_id, from, to, delta).map(RetainedStyleValueData::from_owned)
-        }
+        property_id::OFFSET_PATH => combine_offset_paths(
+            from,
+            to,
+            &|from, to| interpolate_scalar_value(property_id, from.data(), to.data(), delta, &[]),
+            &|from, to| interpolate_basic_shape(property_id, from, to, delta),
+        )
+        .map(RetainedStyleValueData::from_owned),
         property_id::OFFSET_ROTATE => {
             interpolate_offset_rotate(from, to, delta).map(RetainedStyleValueData::from_owned)
         }
@@ -8230,7 +7896,13 @@ fn composite_batch_value<'a>(
         // stroke-dasharray values are not additive.
         None
     } else if property_id == property_id::OFFSET_PATH {
-        composite_offset_path(underlying, animated, operation).map(RetainedStyleValueData::from_owned)
+        combine_offset_paths(
+            underlying,
+            animated,
+            &|underlying, animated| composite_retained_value(underlying, animated, operation),
+            &|underlying, animated| composite_basic_shape(underlying, animated, operation),
+        )
+        .map(RetainedStyleValueData::from_owned)
     } else if property_id == property_id::OFFSET_ROTATE {
         composite_offset_rotate(underlying, animated).map(RetainedStyleValueData::from_owned)
     } else if property_id == property_id::CUSTOM
