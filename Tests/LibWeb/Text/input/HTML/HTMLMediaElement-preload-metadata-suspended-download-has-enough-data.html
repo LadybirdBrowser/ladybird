@@ -4,7 +4,8 @@
     // Once a paused media element in the Metadata preload state suspends its download, waiting longer will not result
     // in further data being obtained, so the data it has beyond the current playback position is enough. In the
     // Automatic state, the download goes on, and a short buffer stays HAVE_FUTURE_DATA. Resuming a suspended download
-    // drops it back to HAVE_FUTURE_DATA.
+    // drops it back to HAVE_FUTURE_DATA. An autoplay attribute keeps the download going in the Metadata state, too, even
+    // if a script has paused the element.
     asyncTest(async done => {
         const server = httpTestServer();
 
@@ -26,7 +27,7 @@
 
         // Deliver about two seconds of media data, then hold the rest back, so that the buffer stays short of what
         // would be enough data while the download goes on.
-        async function createAudio(name, preload) {
+        async function createAudio(name, preload, { autoplay = false } = {}) {
             const testID = crypto.randomUUID();
             const mediaURL = new URL(await server.createEcho("GET", `/echo/preload-enough-data-${testID}.mp3`, {
                 status: 200,
@@ -46,6 +47,8 @@
 
             const audio = document.createElement("audio");
             audio.preload = preload;
+            audio.muted = autoplay;
+            audio.autoplay = autoplay;
             // Whether more than the first data is decoded at loadeddata is up to timing, so its state is left out.
             audio.addEventListener("loadeddata", () => println(`${name}: loadeddata`));
             for (const type of ["loadedmetadata", "canplay", "canplaythrough", "suspend"]) {
@@ -55,6 +58,8 @@
             }
             audio.src = mediaURL;
             document.body.append(audio);
+            if (autoplay)
+                audio.pause();
             return { audio, unblockURL };
         }
 
@@ -81,8 +86,17 @@
         automatic.removeAttribute("src");
         automatic.load();
 
+        const { audio: paused, unblockURL: pausedUnblockURL } = await createAudio("paused autoplay", "metadata", { autoplay: true });
+        await waitForEvent(paused, "canplay");
+        await waitForTasks();
+        println(`paused autoplay: fetching ${internals.mediaElementIsFetching(paused)}, readyState ${readyStateNames[paused.readyState]}`);
+        paused.remove();
+        paused.removeAttribute("src");
+        paused.load();
+
         await fetch(metadataUnblockURL);
         await fetch(automaticUnblockURL);
+        await fetch(pausedUnblockURL);
 
         done();
     });
