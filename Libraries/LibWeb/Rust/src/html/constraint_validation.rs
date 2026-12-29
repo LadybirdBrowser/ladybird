@@ -20,6 +20,7 @@ use core::ptr::NonNull;
 use libgc_api::WeakImpl;
 use libwebcommon_rust::infra::strings::normalize_newlines;
 
+use crate::dom::element::Element;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
@@ -52,6 +53,9 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
+use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
+use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
+use crate::html::text_control::TextControlCore;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
@@ -191,6 +195,50 @@ pub fn set_face_validation_anchor(cx: impl OnMainThread, this: &NodeCell, anchor
             .face_validation_anchor
             .replace(Some(anchor)),
     );
+}
+
+/// `flags`, with whether a text control with the attributes of `element` and an API value of that length is suffering
+/// from being too long or too short, as far as `wanted` asks.
+pub(crate) fn with_length_validity_flags(
+    element: Element<'_>,
+    core: &TextControlCore,
+    wanted: u16,
+    mut flags: u16,
+    api_value_length: usize,
+) -> u16 {
+    if wanted & (VALIDITY_TOO_LONG | VALIDITY_TOO_SHORT) == 0
+        || (wanted & VALIDITY_STOP_AT_FIRST != 0 && flags != 0)
+        || !core.has(TEXT_CONTROL_DIRTY_VALUE)
+        || !core.has(TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT)
+    {
+        return flags;
+    }
+    let length = i64::try_from(api_value_length).unwrap_or(i64::MAX);
+
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#limiting-user-input-length:-the-maxlength-attribute
+    // Constraint validation: If an element has a maximum allowed value length, its dirty value flag is true, its value
+    // was last changed by a user edit (as opposed to a change made by a script), and the length of the element's API
+    // value is greater than the element's maximum allowed value length, then the element is suffering from being too
+    // long.
+    if wanted & VALIDITY_TOO_LONG != 0 {
+        let maximum_length = non_negative_attribute(element, ak::fly_string_raw!("maxlength"));
+        if maximum_length >= 0 && length > maximum_length {
+            flags |= VALIDITY_TOO_LONG;
+        }
+    }
+
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#setting-minimum-input-length-requirements:-the-minlength-attribute
+    // Constraint validation: If an element has a minimum allowed value length, its dirty value flag is true, its value
+    // was last changed by a user edit (as opposed to a change made by a script), its value is not the empty string, and
+    // the length of the element's API value is less than the element's minimum allowed value length, then the element
+    // is suffering from being too short.
+    if wanted & VALIDITY_TOO_SHORT != 0 && !(wanted & VALIDITY_STOP_AT_FIRST != 0 && flags != 0) {
+        let minimum_length = non_negative_attribute(element, ak::fly_string_raw!("minlength"));
+        if minimum_length >= 0 && length != 0 && length < minimum_length {
+            flags |= VALIDITY_TOO_SHORT;
+        }
+    }
+    flags
 }
 
 /// Which of the VALIDITY_* bits in `wanted` `element`, a submittable element, is suffering from. Only what is wanted
