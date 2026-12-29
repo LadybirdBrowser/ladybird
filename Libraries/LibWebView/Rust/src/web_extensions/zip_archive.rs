@@ -18,6 +18,8 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crc32fast::hash as crc32;
 use libcompress_rust::{Decompressor, Format};
@@ -88,6 +90,8 @@ struct Entry {
     length: u64,
     method: Method,
     crc32: u32,
+    #[cfg(test)]
+    read_count: AtomicUsize,
 }
 
 /// A ZIP archive in memory, with an index of its files.
@@ -366,6 +370,8 @@ impl ZipArchive {
                 length,
                 method,
                 crc32,
+                #[cfg(test)]
+                read_count: AtomicUsize::new(0),
             };
             if files.insert(name.to_owned(), entry).is_some() {
                 return Err(ArchiveError::Invalid("a name is given twice"));
@@ -441,7 +447,14 @@ impl ZipArchive {
     /// archive gives.
     pub fn read(&self, name: &str) -> Option<Result<Vec<u8>, ArchiveError>> {
         let entry = self.files.get(name)?;
+        #[cfg(test)]
+        entry.read_count.fetch_add(1, Ordering::Relaxed);
         Some(self.read_entry(entry))
+    }
+
+    #[cfg(test)]
+    pub(super) fn read_count(&self, name: &str) -> usize {
+        self.files[name].read_count.load(Ordering::Relaxed)
     }
 
     fn read_entry(&self, entry: &Entry) -> Result<Vec<u8>, ArchiveError> {
