@@ -707,7 +707,9 @@ void run_main_fetch_parallel_steps(Engine::MainFetchInput input, NonnullRefPtr<E
             internal_response->set_navigation_timing_allow_values_list(request->navigation_timing_allow_values_list());
 
         // 19. If request’s timing allow failed flag is unset, then set internalResponse’s timing allow passed flag.
-        if (!request->timing_allow_failed())
+        // AD-HOC: A preloaded response has the flag if it passed the check for the request that it was fetched for. This
+        //         one was never checked.
+        if (!request->timing_allow_failed() && !fetch_params->preloaded_response_candidate().has<NonnullRefPtr<Infrastructure::Response>>())
             internal_response->set_timing_allow_passed(true);
 
         // 20. If response is not a network error and any of the following returns blocked
