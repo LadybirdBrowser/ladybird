@@ -229,7 +229,7 @@ u64 FileDownloader::download_file(DownloadSource const& source, URL::URL const& 
     return id;
 }
 
-u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, DownloadRequestContext request_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished, MayReplaceDestination may_replace_destination)
+u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, DownloadRequestContext request_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, RefPtr<Requests::RequestClient> owner, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished, MayReplaceDestination may_replace_destination)
 {
     auto credentials = retry_credentials.map([](auto credentials) { return static_cast<FFI::DownloadCredentials>(credentials); });
     FFI::FfiNewDownload new_download {};
@@ -248,7 +248,7 @@ u64 FileDownloader::adopt_download(BrowsingSession& session, URL::URL const& url
             fail_download(id, "Unable to adopt request to download file"_string);
         } else if (auto request_id = FFI::webview_downloads_adopt_response(m_rust, id); request_id != 0) {
             m_transfers.get(id)->on_response_finished = move(on_response_finished);
-            observe_request(id, request_id, request.release_nonnull());
+            observe_request(id, request_id, request.release_nonnull(), move(owner));
             return id;
         }
     }
@@ -359,7 +359,7 @@ void FileDownloader::start_request(FFI::DownloadAction const& action)
     observe_request(id, new_request.request, request.release_nonnull());
 }
 
-void FileDownloader::observe_request(u64 id, u64 request_id, NonnullRefPtr<Requests::Request> request)
+void FileDownloader::observe_request(u64 id, u64 request_id, NonnullRefPtr<Requests::Request> request, RefPtr<Requests::RequestClient> owner_of_adopted_response)
 {
     m_requests.set(request_id, request);
 
@@ -368,8 +368,12 @@ void FileDownloader::observe_request(u64 id, u64 request_id, NonnullRefPtr<Reque
     // over, so redirects and rejected ranges cannot write bytes that belong to a response we are about to discard.
     request->set_body_delivery_paused(true);
 
+    // RequestServer drops a response whose owner disconnects, and the messages of two clients have no order. So the owner
+    // stays connected until RequestServer has answered the adoption, or the request has ended.
     request->set_unbuffered_request_callbacks(
-        [this, id, request_id](NonnullRefPtr<HTTP::HeaderList> headers, Optional<u32> status, Optional<String> const& reason_phrase, Requests::CacheState cache_state) {
+        [this, id, request_id, owner_of_adopted_response = move(owner_of_adopted_response)](NonnullRefPtr<HTTP::HeaderList> headers, Optional<u32> status, Optional<String> const& reason_phrase, Requests::CacheState cache_state) mutable {
+            owner_of_adopted_response = nullptr;
+
             Vector<FFI::FfiHeader> lent_headers;
             lent_headers.ensure_capacity(headers->headers().size());
             for (auto const& header : *headers)

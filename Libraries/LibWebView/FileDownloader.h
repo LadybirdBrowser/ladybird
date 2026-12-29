@@ -137,7 +137,7 @@ public:
         No,
         Yes,
     };
-    u64 adopt_download(BrowsingSession&, URL::URL const&, LexicalPath, Optional<u64> total_size, DownloadRequestContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {}, MayReplaceDestination = MayReplaceDestination::No);
+    u64 adopt_download(BrowsingSession&, URL::URL const&, LexicalPath, Optional<u64> total_size, DownloadRequestContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, RefPtr<Requests::RequestClient> owner, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {}, MayReplaceDestination = MayReplaceDestination::No);
     u64 start_download(DownloadSource const&, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No, StringView temporary_directory = {});
     // Lists a download that failed before any of it was received.
     u64 add_failed_download(DownloadSource const&, URL::URL const&, LexicalPath, String error);
@@ -200,7 +200,7 @@ private:
     u64 add_download(DownloadSource const&, FFI::FfiNewDownload&, URL::URL const&, LexicalPath const&, Optional<DownloadRequestContext> = {});
     bool perform(FFI::DownloadAction const&);
     void start_request(FFI::DownloadAction const&);
-    void observe_request(u64 id, u64 request_id, NonnullRefPtr<Requests::Request>);
+    void observe_request(u64 id, u64 request_id, NonnullRefPtr<Requests::Request>, RefPtr<Requests::RequestClient> owner_of_adopted_response = {});
 
     void cancel_pending_private_downloads();
     void notify_detached_downloads_changed();

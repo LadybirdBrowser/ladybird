@@ -102,6 +102,7 @@ public:
 
     u64 id() const { return m_request_id; }
     int request_server_client_id() const;
+    RefPtr<RequestClient> client() const;
     bool redirected_by_extension() const { return m_redirected_by_extension; }
     ByteString const& http_version() const { return m_http_version; }
     // The URL that RequestServer requested, which is the response's URL, as RequestServer follows no redirects. It is
