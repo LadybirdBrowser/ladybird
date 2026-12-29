@@ -119,6 +119,9 @@ impl<'a> GraphBuilder<'a, '_> {
             Instruction::IteratorClose { .. } => self.build_iterator_close(instruction),
             Instruction::GetGlobal { .. } => self.build_get_global(instruction),
             Instruction::SetGlobal { .. } => self.build_set_global(instruction),
+            Instruction::ExpRhsInt32 { dst, lhs, rhs, .. } => {
+                self.build_exp_rhs_int32(instruction, info, dst, lhs, rhs)
+            }
             _ => match super::speculation::Operation::of(instruction) {
                 Some(operation) => self.build_operation(instruction, info, operation),
                 None => unreachable!("{} is not built expanded", instruction.opcode().name()),

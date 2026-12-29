@@ -215,6 +215,7 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::AddRhsInt32
         | O::SubRhsInt32
         | O::MulRhsInt32
+        | O::ExpRhsInt32
         | O::DivRhsInt32
         | O::ModRhsInt32
         | O::BitwiseXorRhsInt32
@@ -313,8 +314,7 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::PutPrivateById
         | O::AddDisposableResource
         | O::DisposeResources
-        | O::AsyncDisposeResourcesStep
-        | O::ExpRhsInt32 => GENERIC,
+        | O::AsyncDisposeResourcesStep => GENERIC,
     }
 }
 

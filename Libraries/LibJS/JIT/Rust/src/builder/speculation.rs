@@ -315,6 +315,30 @@ impl<'a> GraphBuilder<'a, '_> {
         self.emit(Op::StrictlyEquals { equal }, &[lhs, rhs], Some(Repr::Bool))
     }
 
+    /// Builds `dst = lhs ** rhs`. Squares of numbers multiply, as `exp_double()` of the runtime does, where feedback only
+    /// saw numbers. Everything else takes the slow path, which converts an object only once.
+    pub(super) fn build_exp_rhs_int32(
+        &mut self,
+        instruction: &Instruction,
+        info: GenericInfo,
+        dst: Operand,
+        lhs: Operand,
+        rhs: i32,
+    ) -> Result<Flow, CompileFailure> {
+        if rhs == 2 {
+            let square = Operation::Binary {
+                op: BinaryOp::Mul,
+                dst,
+                lhs: OperationInput::Operand(lhs),
+                rhs: OperationInput::Operand(lhs),
+            };
+            if let Some(flow) = self.try_build_speculatively(instruction, square)? {
+                return Ok(flow);
+            }
+        }
+        self.build_generic(instruction, info)
+    }
+
     /// Builds an arithmetic, relational, loose equality or update instruction.
     pub(super) fn build_operation(
         &mut self,
