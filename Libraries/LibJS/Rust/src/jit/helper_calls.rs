@@ -18,7 +18,7 @@ use libjs_jit::snapshot::{HelperCall, HelperOperand, HelperResult, Intrinsic};
 use libjs_jit::snapshot::{RegExpFlag, TemporalField};
 use libjs_runtime_macros::{jit_abi, jit_function_address, jit_function_signature};
 
-use crate::bytecode::property_access::{keyed_cache_applies, keyed_cache_property_value};
+use crate::bytecode::property_access::keyed_cache_property_value;
 use crate::gc::class::{Extends, GcCell};
 use crate::interpreter::slow_paths::property_access::try_get_indexed_element_without_lookup;
 use crate::interpreter::vm::Vm;
@@ -915,9 +915,6 @@ fn reflect_get_of_object(vm: &Vm, target: Gc<Object>, key: Value) -> u64 {
         && let Some(array) = target.downcast::<Array>()
     {
         return Value::from_f64(f64::from(array.indexed_array_like_size())).0;
-    }
-    if !keyed_cache_applies(&target, &key) {
-        return Value::EMPTY.0;
     }
     match keyed_cache_property_value(vm, target, &key) {
         Some((value, _)) if !value.is_accessor() => value.0,

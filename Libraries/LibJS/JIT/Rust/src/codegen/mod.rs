@@ -391,7 +391,6 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     /// The block being emitted.
     block: BlockId,
     deferred_cache_probes: ZoneVec<'a, probes::DeferredCacheProbe>,
-    deferred_vm_cache_probes: ZoneVec<'a, probes::DeferredVmCacheProbe>,
     deferred_direct_calls: ZoneVec<'a, call::DeferredDirectCall<'a>>,
     deferred_allocations: ZoneVec<'a, allocation::DeferredAllocation<'a>>,
     deferred_storage_growths: ZoneVec<'a, named_storage::DeferredStorageGrowth>,
@@ -575,7 +574,6 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         annotations: snapshot.options.dump_asm.then(|| ZoneVec::new_in(work)),
         block: BlockId(0),
         deferred_cache_probes: ZoneVec::new_in(work),
-        deferred_vm_cache_probes: ZoneVec::new_in(work),
         deferred_direct_calls: ZoneVec::new_in(work),
         deferred_allocations: ZoneVec::new_in(work),
         deferred_storage_growths: ZoneVec::new_in(work),

@@ -1,7 +1,5 @@
-// JIT code at keyed accesses that saw too many (shape, key) pairs for their own caches looks string keys up in the
-// VM's keyed caches, like the interpreter: missing properties read undefined, and stores add properties to objects of
-// the shapes the store cache remembers additions for. The functions are compiled once their sites have given up on
-// their own caches.
+// Compile the functions once their keyed accesses are megamorphic. Check that the VM caches handle
+// missing properties and additions on the shapes the store cache has seen.
 
 const keys = [];
 for (let i = 0; i < 600; ++i) keys.push(`key${i}`);
@@ -118,4 +116,45 @@ describe("keyed accesses through the VM's caches in JIT code", () => {
         expect(stores).toEqual(["set"]);
         expect(Object.hasOwn(inheriting, "key1")).toBeFalse();
     });
+});
+
+test("named and computed accesses agree after dictionary slots move", () => {
+    const prototype = {};
+    const objects = Array.from({ length: 8 }, () => {
+        const object = Object.create(prototype);
+        for (const key of keys) object[key] = 0;
+        object.value = 1;
+        return object;
+    });
+    const read = compiledAfter(["object"], "object.value", read => objects.forEach(read));
+    const readKey = compiledAfter(["object", "key"], "object[key]", read => {
+        for (const object of objects) read(object, "value");
+    });
+    const write = compiledAfter(["object", "value"], "object.value = value", write => {
+        for (const object of objects) write(object, 2);
+    });
+
+    for (const object of objects) {
+        delete object[keys[0]];
+        write(object, 3);
+        expect(readKey(object, "value")).toBe(3);
+        expect(read(object)).toBe(3);
+        delete object.value;
+        expect(read(object)).toBeUndefined();
+    }
+    gc();
+    Object.defineProperty(prototype, "value", {
+        get() {
+            return this[keys[1]];
+        },
+        set(value) {
+            this[keys[1]] = value;
+        },
+    });
+    for (const object of objects) {
+        write(object, 4);
+        expect(read(object)).toBe(4);
+        expect(readKey(object, "value")).toBe(4);
+        expect(Object.hasOwn(object, "value")).toBeFalse();
+    }
 });

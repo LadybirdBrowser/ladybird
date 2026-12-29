@@ -1704,16 +1704,6 @@ impl Intrinsics {
         self.boolean_prototype.get()
     }
 
-    /// %BigInt.prototype%, once something has asked for it (see `bigint_prototype()`).
-    pub fn bigint_prototype_if_created(&self) -> Option<Gc<Object>> {
-        self.bigint_prototype.get()
-    }
-
-    /// %Symbol.prototype%, once something has asked for it (see `symbol_prototype()`).
-    pub fn symbol_prototype_if_created(&self) -> Option<Gc<Object>> {
-        self.symbol_prototype.get()
-    }
-
     /// The shape of a bound function that Function.prototype.bind creates for a target with the given prototype: its
     /// "length" and "name" properties, in that order, which is the shape the transitions of SetFunctionLength and
     /// SetFunctionName end up at.

@@ -234,7 +234,6 @@ pub mod translate {
 pub mod calls {
     use super::Vm;
     use crate::bytecode::encoding::Operand;
-    use crate::bytecode::op;
     use crate::interpreter::runtime_functions::SlowPathControl;
     use crate::layout::cell::Gc;
     use crate::layout::function_object::FunctionObject;
@@ -249,15 +248,6 @@ pub mod calls {
         _value: Value,
         _result: &mut Value,
     ) -> SlowPathControl {
-        unreachable!("only JIT code calls its slow paths");
-    }
-
-    pub fn get_by_id_from_jit(
-        _vm: &Vm,
-        _pc: u32,
-        _instruction: &op::GetById,
-        _values: &mut op::GetByIdValues,
-    ) -> Option<SlowPathControl> {
         unreachable!("only JIT code calls its slow paths");
     }
 

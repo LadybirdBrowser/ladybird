@@ -782,8 +782,7 @@ pub enum PropertyCacheKind {
     Monomorphic,
     /// Up to four shapes, most recently used first.
     Polymorphic,
-    /// Too many shapes. `entries` holds only the most recently used one, or
-    /// none for a keyed access that saw too many keys to cache at all.
+    /// Too many shapes or keys. The site keeps only its most recent entry.
     Megamorphic,
 }
 
@@ -1966,11 +1965,6 @@ pub struct RuntimeInfo {
     /// `function` makes it, or the empty value if that function is of
     /// another realm.
     pub to_object: u64,
-    /// `void libjs_jit_remember_vm_cache_get(VM*, u64 base, PropertyLookupCache*,
-    /// u64 name)`: copies the entry of the VM's keyed property lookup cache
-    /// that a megamorphic named get of `base` found after missing
-    /// the tables of its cache into those tables, or 0.
-    pub remember_vm_cache_get: u64,
     /// `u64 libjs_jit_array_create(VM*, u32 length, u64 function)`:
     /// ArrayCreate(length) as the builtin `function` (the Array constructor)
     /// makes it, or the empty value if that function is of another realm.
@@ -3336,23 +3330,19 @@ pub struct RuntimeLayout {
     /// `ObjectMethods::eligible_for_own_property_enumeration_fast_path`,
     /// which is null for objects that always are eligible.
     pub object_methods_property_enumeration_check: u32,
-    /// The entries of the VM's keyed property lookup cache, which remembers
-    /// lookups of names on shapes for keyed accesses whose own caches do not
-    /// have them, or 0 if JIT code does not look in it. The primary slot
+    /// The VM's shared lookup cache for named and keyed accesses, or 0
+    /// if JIT code does not probe it. The primary slot
     /// uses the top `keyed_lookup_cache_index_bits` bits of the product of
     /// the hash multiplier and the shape address XORed with both halves of
     /// the tagged property key. Each pair is aligned to twice the entry size,
     /// so XORing the slot address with the entry size selects the other slot.
     pub keyed_lookup_cache_entries: u64,
-    /// The entries of the VM's keyed property store cache, laid out and
-    /// found like those of its keyed property lookup cache, whose
-    /// `ChangeOwnProperty` entries remember the writable own data properties
-    /// that keyed stores change, or 0 if JIT code does not look in it.
+    /// The VM's shared store cache, laid out and probed like the lookup
+    /// cache. It records additions and changes to writable data properties.
     pub keyed_store_cache_entries: u64,
     pub keyed_lookup_cache_index_bits: u32,
-    /// The offset in an entry of its name identity (word). The other parts of
-    /// the entries of the keyed caches are where those of a
-    /// `PropertyLookupCache::Entry` are.
+    /// The offset of the name in a shared entry. Its other fields have
+    /// the same offsets as in a `PropertyLookupCacheEntry`.
     pub keyed_lookup_cache_name: u32,
     /// The tag bits of `PropertyLookupCache::data` of a polymorphic cache,
     /// whose entries follow its most recently used one.
@@ -3366,27 +3356,8 @@ pub struct RuntimeLayout {
     /// `PropertyLookupCache::Entry::new_shape` (cell pointer): the shape an
     /// `AddOwnProperty` entry transitions to.
     pub property_lookup_cache_entry_new_shape: u32,
-    /// The tag of `PropertyLookupCache::data` for `MegamorphicData`.
-    pub property_lookup_cache_megamorphic_tag: u64,
-    /// `PropertyLookupCache::MegamorphicData::primary_entries` (entries).
-    pub property_lookup_cache_megamorphic_primary_entries: u32,
-    /// `PropertyLookupCache::MegamorphicData::secondary_entries` (entries).
-    pub property_lookup_cache_megamorphic_secondary_entries: u32,
-    /// `PropertyLookupCache::MegamorphicData::vm_cache_lessons` (u32): how
-    /// many entries compiled code copied into the tables from the VM's keyed
-    /// property lookup cache.
-    pub property_lookup_cache_megamorphic_vm_cache_lessons: u32,
-    /// `MAX_MEGAMORPHIC_VM_CACHE_LESSONS`: how many such entries a cache
-    /// takes.
-    pub property_lookup_cache_megamorphic_max_vm_cache_lessons: u32,
-    /// `PropertyLookupCache::megamorphic_index_bits`: the size of both
-    /// megamorphic tables is two to this power.
-    pub property_lookup_cache_megamorphic_index_bits: u32,
-    /// `PropertyLookupCache::megamorphic_hash_multiplier`: the hash of an
-    /// entry is the low 32 bits of `shape ^ key` times this (in 32 bits),
-    /// its primary index the top `index_bits` bits of that and its
-    /// secondary index the next ones.
-    pub property_lookup_cache_megamorphic_hash_multiplier: u32,
+    /// Fibonacci multiplier for the VM's shared keyed caches.
+    pub keyed_property_lookup_cache_hash_multiplier: u32,
     /// `u64 asm_try_get_by_id_cache(u64 base, PropertyLookupCache*)`: the value of the
     /// property from any entry of the cache, or the empty value.
     pub try_get_by_id_cache: u64,

@@ -23,11 +23,7 @@ use super::allocation::{AllocationInfos, FUNCTION_ENVIRONMENT_FREE_LIST_COUNT};
 use super::entry_table::{JIT_ENTRY_SLOT_MASK, JIT_ENTRY_TABLE_OWNERS_OFFSET};
 use super::offset;
 use crate::build_configuration::HEAP_REGION_OFFSET_MASK;
-use crate::bytecode::executable::{
-    MAX_MEGAMORPHIC_VM_CACHE_LESSONS, MAX_NUMBER_OF_SHAPES_TO_REMEMBER, MEGAMORPHIC_DATA_TAG,
-    MEGAMORPHIC_HASH_MULTIPLIER, MEGAMORPHIC_INDEX_BITS, MEGAMORPHIC_PRIMARY_ENTRIES_OFFSET,
-    MEGAMORPHIC_SECONDARY_ENTRIES_OFFSET, MEGAMORPHIC_VM_CACHE_LESSONS_OFFSET,
-};
+use crate::bytecode::executable::MAX_NUMBER_OF_SHAPES_TO_REMEMBER;
 use crate::gc::class::{BLOCK_CLASS_OFFSET, BLOCK_CLASS_TAIL_TAG, BLOCK_SIZE, Class, GcCell};
 use crate::gc::defer_gc::DeferGc;
 use crate::interpreter::runtime_functions::runtime_function_addresses;
@@ -55,8 +51,8 @@ use crate::layout::object::{
 use crate::layout::primitive_string::{DEFERRED_KIND_MASK, DeferredKind, INTERNED_FLAG, InlineString, PrimitiveString};
 use crate::layout::property_lookup_cache::{
     GlobalVariableCache, ObjectPropertyIteratorCacheData, ObjectPropertyIteratorFastPath,
-    PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK, PROPERTY_LOOKUP_CACHE_KEYED_GENERIC_DATA,
-    PROPERTY_LOOKUP_CACHE_POLYMORPHIC_DATA_TAG, PropertyLookupCacheEntry, PropertyLookupCacheEntryType,
+    PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK, PROPERTY_LOOKUP_CACHE_POLYMORPHIC_DATA_TAG, PropertyLookupCacheEntry,
+    PropertyLookupCacheEntryType,
 };
 use crate::layout::realm::Realm;
 use crate::layout::shape::{Shape, WatchpointSet};
@@ -354,10 +350,7 @@ fn runtime_layout() -> RuntimeLayout {
         property_iterator_property_offsets: offset(offset_of!(ObjectPropertyIteratorCacheData, property_offsets)),
         property_iterator_fast_path_plain_named: ObjectPropertyIteratorFastPath::PlainNamed as u8,
         property_iterator_fast_path_packed_indexed: ObjectPropertyIteratorFastPath::PackedIndexed as u8,
-        property_lookup_cache_data_pointer_mask: {
-            const { assert!(PROPERTY_LOOKUP_CACHE_KEYED_GENERIC_DATA & !PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK == 0) };
-            !(PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK as u64)
-        },
+        property_lookup_cache_data_pointer_mask: !(PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK as u64),
         property_lookup_cache_entry_type: offset(offset_of!(PropertyLookupCacheEntry, entry_type)),
         property_lookup_cache_entry_property_offset: offset(offset_of!(PropertyLookupCacheEntry, property_offset)),
         property_lookup_cache_entry_dictionary_generation: offset(offset_of!(
@@ -396,14 +389,8 @@ fn runtime_layout() -> RuntimeLayout {
         property_lookup_cache_entry_size: offset(size_of::<PropertyLookupCacheEntry>()),
         property_lookup_cache_entry_key: offset(offset_of!(PropertyLookupCacheEntry, key)),
         property_lookup_cache_entry_new_shape: offset(offset_of!(PropertyLookupCacheEntry, new_shape)),
-        property_lookup_cache_megamorphic_tag: MEGAMORPHIC_DATA_TAG as u64,
-        property_lookup_cache_megamorphic_primary_entries: offset(MEGAMORPHIC_PRIMARY_ENTRIES_OFFSET),
-        property_lookup_cache_megamorphic_secondary_entries: offset(MEGAMORPHIC_SECONDARY_ENTRIES_OFFSET),
-        property_lookup_cache_megamorphic_vm_cache_lessons: offset(MEGAMORPHIC_VM_CACHE_LESSONS_OFFSET),
-        property_lookup_cache_megamorphic_max_vm_cache_lessons: MAX_MEGAMORPHIC_VM_CACHE_LESSONS,
-        property_lookup_cache_megamorphic_index_bits: MEGAMORPHIC_INDEX_BITS,
-        property_lookup_cache_megamorphic_hash_multiplier: MEGAMORPHIC_HASH_MULTIPLIER,
-        // NB: Filled in by runtime_info().
+        keyed_property_lookup_cache_hash_multiplier:
+            crate::bytecode::executable::KEYED_PROPERTY_LOOKUP_CACHE_HASH_MULTIPLIER,
         try_get_by_id_cache: 0,
         try_put_by_id_cache: 0,
         keyed_lookup_cache_entries: 0,
@@ -505,7 +492,6 @@ pub fn runtime_info(
         big_int_operations: BigIntOperationAddresses(super::big_int_operations::address),
         float64_functions: Float64FunctionAddresses(super::calls::float64_function_address),
         to_object: jit_function_address!(super::calls::libjs_jit_to_object),
-        remember_vm_cache_get: jit_function_address!(super::calls::libjs_jit_remember_vm_cache_get),
         array_create: jit_function_address!(super::calls::libjs_jit_array_create),
         intrinsic_helpers: IntrinsicHelpers {
             has_own_property: jit_function_address!(super::intrinsics::libjs_jit_has_own_property),

@@ -18,15 +18,12 @@ use super::entry_exit::{can_enter_jit_code, enter_jit_code};
 use super::helper_calls::signature_is;
 use super::{frame_of, visit_frames_above};
 use crate::bytecode::encoding::Operand;
-use crate::bytecode::executable::{Executable, PropertyLookupCache};
+use crate::bytecode::executable::Executable;
 use crate::bytecode::instruction::OpCode;
 use crate::bytecode::instruction_at;
 use crate::bytecode::op;
 use crate::bytecode::operand::Register;
-use crate::bytecode::property_access::{
-    Got, TakeAccessors, cached_property_slot, call_cached_getter, get_after_property_cache_miss_as,
-    remember_vm_cache_get,
-};
+use crate::bytecode::property_access::call_cached_getter;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::runtime_functions::{SlowPathControl, asm_try, handle_asm_exception};
 use crate::interpreter::slow_paths::calls::{
@@ -34,7 +31,6 @@ use crate::interpreter::slow_paths::calls::{
     record_callback, super_call_with_arguments, throw_if_needed_for_call,
 };
 use crate::interpreter::slow_paths::feedback::record_forwarded_call;
-use crate::interpreter::slow_paths::property_access::call_found_getter_from_jit;
 use crate::interpreter::slow_paths::{self, throw_error};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -51,7 +47,7 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::array::Array;
 use crate::runtime::bound_function::BoundFunction;
-use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::completion::Must;
 use crate::runtime::ecmascript_function_object::{as_ecmascript_function_object, value_as_ecmascript_function_object};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -1692,30 +1688,6 @@ pub extern "C" fn libjs_jit_to_object(vm: &Vm, primitive: u64, function: u64) ->
     Value::from_object(primitive.to_object(vm).must()).0
 }
 
-/// `void libjs_jit_remember_vm_cache_get(VM*, u64 base, PropertyLookupCache*, u64 name)`: copies the entry of the VM's
-/// keyed property lookup cache that a megamorphic named get of `base` found after missing the tables of its cache into
-/// those tables (see `remember_vm_cache_get()`), if `base` is an object. Runs no code.
-///
-/// # Safety
-///
-/// JIT code calls this with its VM, a value, the property lookup cache of the get and the identity of its name.
-#[jit_abi]
-pub unsafe extern "C" fn libjs_jit_remember_vm_cache_get(
-    vm: &Vm,
-    base: u64,
-    cache: *const PropertyLookupCache,
-    name: u64,
-) {
-    // NB: Gets of the properties of primitives find them on their prototypes, and their caches do not learn them.
-    let base = Value::from_bits(base);
-    if !base.is_object() {
-        return;
-    }
-    // SAFETY: JIT code passes the address of a live property lookup cache.
-    let cache = unsafe { &*cache };
-    remember_vm_cache_get(vm, base.as_object(), cache, name as usize);
-}
-
 /// `u64 libjs_jit_array_create(VM*, u32 length, u64 function)`: ArrayCreate(length) as the builtin function `function`
 /// (the Array constructor) makes it, or the empty value if that function is of another realm.
 ///
@@ -1754,73 +1726,6 @@ pub extern "C" fn libjs_jit_slice_arguments(vm: &Vm, frame: &ExecutionContext, s
     );
     let realm = vm.current_realm().expect("JIT code runs in a realm");
     Value::from_object(Array::create_from(vm, realm, &arguments.values())).0
-}
-
-/// The GetById slow path of JIT code, before the full one. Generic GetById nodes have no inline cache check, so this
-/// tries the property lookup cache first, like the interpreter's GetById does. Getters found there are called the way
-/// calls from JIT code call their callees where they can be, and called as the full slow path calls them otherwise.
-/// Returns nothing if the full slow path should run.
-pub fn get_by_id_from_jit(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetById,
-    values: &mut op::GetByIdValues,
-) -> Option<SlowPathControl> {
-    if !values.base.is_object() {
-        return None;
-    }
-    let object = values.base.as_object();
-    let executable = vm.current_executable();
-    let cache = executable.property_lookup_cache(instruction.cache as usize);
-    let mut finish = |result: ThrowCompletionOr<Value>| {
-        Some(match result {
-            Ok(result) => {
-                values.dst = result;
-                SlowPathControl::continue_at(pc + op::GetById::LENGTH)
-            }
-            Err(throw) => handle_asm_exception(vm, pc, throw.value()),
-        })
-    };
-    let Some(value) = cached_property_slot(object, cache, 0) else {
-        // We already know the base is an object and this access missed the cache.
-        // Going through get_by_id() would probe the same entries again.
-        let key = executable.get_property_key(&instruction.property);
-        if object.is_proxy_object() {
-            return finish(object.get(vm, key));
-        }
-        let got = match get_after_property_cache_miss_as::<TakeAccessors>(vm, object, key, values.base, cache, 0, true)
-        {
-            Ok(got) => got,
-            Err(throw) => return Some(handle_asm_exception(vm, pc, throw.value())),
-        };
-        return match got {
-            Got::Value(value) => finish(Ok(value)),
-            Got::CachedAccessor(accessor) => Some(call_found_getter_from_jit(
-                vm,
-                pc,
-                pc + op::GetById::LENGTH,
-                instruction.dst,
-                values.base,
-                accessor,
-                &mut values.dst,
-            )),
-        };
-    };
-    if value == Value::EMPTY {
-        return None;
-    }
-    if !value.is_accessor() {
-        return finish(Ok(value));
-    }
-    Some(call_getter_from_jit(
-        vm,
-        pc,
-        pc + op::GetById::LENGTH,
-        instruction.dst,
-        values.base,
-        value,
-        &mut values.dst,
-    ))
 }
 
 /// Call a getter cached by GetById or GetByValue. Use an inline frame for eligible getters in the current realm.

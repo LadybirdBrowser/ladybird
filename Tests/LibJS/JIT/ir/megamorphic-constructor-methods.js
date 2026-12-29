@@ -21,8 +21,9 @@ function make(i) {
 }
 jit.prepare(make);
 for (let i = 0; i < 10; ++i) {
-    for (const Class of classes) new Class(i);
     make(i);
+    // Leave another class as the last receiver at this site.
+    for (const Class of classes) new Class(i);
 }
 jit.compile(make);
 

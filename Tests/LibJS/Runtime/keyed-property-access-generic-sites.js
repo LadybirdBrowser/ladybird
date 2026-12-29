@@ -1,6 +1,5 @@
-// A GetByValue that cycles through more (shape, key) pairs than its own property lookup cache can learn gives up on
-// it, and looks its string keys up in the VM's keyed property lookup cache. These tests use such sites, and then change
-// the properties they find there.
+// A megamorphic GetByValue uses the VM cache for other shapes and keys.
+// Change the properties after populating the cache to exercise invalidation.
 
 const keys = [];
 for (let i = 0; i < 1500; ++i) keys.push(`key${i}`);

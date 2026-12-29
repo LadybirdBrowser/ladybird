@@ -220,7 +220,7 @@ fn start(vm: &Vm, executable: &Executable, shared_data: &SharedFunctionInstanceD
 ///     - A compile at another time compiles the same function.
 ///     - Feedback bits seeded at a site only widen what the instruction there saw (see `seen_slot()`, which takes only
 ///       the feedback slot that the instruction has for the kind).
-///     - Caches moved to the megamorphic tier keep their entries.
+///     - Moving a cache to the megamorphic tier only changes which entries it keeps.
 fn fits(executable: &Executable, stored: &JitHint) -> bool {
     let bytecode = executable.bytecode();
     stored.fits(
@@ -295,7 +295,7 @@ fn feedback_fingerprint(executable: &Executable) -> u16 {
     for cache in executable.property_lookup_caches() {
         add(cache.tier() as u32);
         for entry in cache.entries() {
-            add(entry.entry_type.get() as u32 | entry.property_offset.get() << 4);
+            add(entry.entry_type as u32 | entry.property_offset << 4);
         }
     }
     for call in feedback.call_sites() {
@@ -327,7 +327,7 @@ fn end_warmup_of_accessors(vm: &Vm, executable: &Executable) -> bool {
         .iter()
         .flat_map(PropertyLookupCache::entries)
     {
-        if let Some(function) = entry_accessor_function(&entry.get())
+        if let Some(function) = entry_accessor_function(&entry)
             && let Some(function) = small_callee_without_feedback(vm, function.upcast())
         {
             super::tier_up::start_profiling(vm, &function.inline_call_executable(), Some(function));
