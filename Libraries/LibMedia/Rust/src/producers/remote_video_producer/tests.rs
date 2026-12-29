@@ -15,7 +15,10 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 // A frame as the consumer receives it, which counts its release.
-fn create_received_frame(timestamp: Duration, on_release: Option<VideoFrameReleaseCallback>) -> Arc<VideoFrame> {
+pub(crate) fn create_received_frame(
+    timestamp: Duration,
+    on_release: Option<VideoFrameReleaseCallback>,
+) -> Arc<VideoFrame> {
     let metadata = VideoFrameMetadata {
         timestamp,
         duration: Duration::from_milliseconds(100),
@@ -29,7 +32,7 @@ fn create_received_frame(timestamp: Duration, on_release: Option<VideoFrameRelea
     create_received_video_frame(&metadata, create_test_frame_pixels(), None, 1, on_release).unwrap()
 }
 
-fn make_consumer_delegates(upstream_seeks: &Arc<AtomicUsize>) -> Delegates {
+pub(crate) fn make_consumer_delegates(upstream_seeks: &Arc<AtomicUsize>) -> Delegates {
     let upstream_seeks = upstream_seeks.clone();
     Delegates {
         request_start: Box::new(|| {}),

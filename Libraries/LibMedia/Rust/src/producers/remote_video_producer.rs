@@ -216,4 +216,4 @@ impl VideoProducer for RemoteVideoProducer {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
