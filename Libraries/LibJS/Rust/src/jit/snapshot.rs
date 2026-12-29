@@ -855,6 +855,10 @@ impl SnapshotBuilder<'_> {
             inline_executable: caller.and_then(|caller| self.inline_executable_index(cell, caller)),
             cell: cell.map(|cell| self.cell(cell)),
             is_plain_object: value.is_object() && core::ptr::eq(value.as_object().class(), Object::CLASS),
+            stable_shape: (self.may_rely_on_stable_shapes && value.is_object())
+                .then(|| value.as_object().shape())
+                .filter(|shape| shape.is_stable())
+                .map(|shape| self.cell(shape)),
             intrinsic: intrinsic_in_realm(self.vm, cell, realm),
             has_instance: self.ordinary_has_instance(value, realm),
             typed_array: value

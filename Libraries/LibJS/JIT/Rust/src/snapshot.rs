@@ -295,6 +295,8 @@ pub struct GlobalValueSnapshot {
     /// Whether the value is an object of the class of plain objects, whose only own string-keyed properties are those
     /// of its shape. The class of an object never changes.
     pub is_plain_object: bool,
+    /// The object's shape, if the code may depend on it staying stable.
+    pub stable_shape: Option<CellId>,
     /// Which intrinsic the value is, if it is one the compiler knows.
     pub intrinsic: Option<Intrinsic>,
     /// The snapshot executable of the value, if it is a function whose

@@ -2385,6 +2385,7 @@ fn global_variables_the_snapshot_knows() {
         bits,
         cell: None,
         is_plain_object: false,
+        stable_shape: None,
         intrinsic: None,
         inline_executable: None,
         typed_array: None,
@@ -2557,6 +2558,7 @@ fn instance_of_global_functions_walks_prototype_chains() {
                     inline_executable: None,
                     cell: None,
                     is_plain_object: false,
+                    stable_shape: None,
                     intrinsic: None,
                     typed_array: None,
                     has_instance: Some(OrdinaryHasInstanceSnapshot {
