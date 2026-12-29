@@ -12,7 +12,9 @@ path = "src/bin/webrtc-test.rs"
 required-features = ["test-tools"]
 
 [dependencies]
-webrtc = "0.17.5"
+webrtc = "0.21.5"
+rtc = "0.21.5"
+rand = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }
 anyhow = "1"
 async-trait = "0.1"

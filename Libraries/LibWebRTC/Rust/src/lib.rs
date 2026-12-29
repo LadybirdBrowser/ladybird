@@ -10,7 +10,6 @@ pub mod ipc;
 #[cfg(feature = "test-tools")]
 pub mod media;
 pub mod peer;
-mod retransmissions;
 pub mod service;
 #[cfg(feature = "test-tools")]
 pub mod signal;

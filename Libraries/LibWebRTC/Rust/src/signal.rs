@@ -15,7 +15,7 @@ use std::io::{self, BufRead, Write};
 use anyhow::{Context, Result};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
+use rtc::peer_connection::sdp::RTCSessionDescription;
 
 pub fn encode(desc: &RTCSessionDescription) -> Result<String> {
     let json = serde_json::to_string(desc)?;

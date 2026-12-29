@@ -9,9 +9,9 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use bytes::Bytes;
-use webrtc::rtp::codecs::h264::H264Packet;
-use webrtc::rtp::packet::Packet;
-use webrtc::rtp::packetizer::Depacketizer;
+use rtc::rtp::codec::h264::H264Packet;
+use rtc::rtp::packet::Packet;
+use rtc::rtp::packetizer::Depacketizer;
 
 use crate::vpx_payload_descriptors::{
     Vp9PayloadDescriptor, parse_vp8_payload_descriptor, parse_vp9_payload_descriptor,
@@ -200,13 +200,13 @@ struct H264Depacketizer {
 }
 
 impl H264Depacketizer {
-    fn depacketize(&mut self, packet: &Bytes) -> Result<Bytes, webrtc::rtp::Error> {
+    fn depacketize(&mut self, packet: &Bytes) -> Result<Bytes, rtc::shared::error::Error> {
         const FU_A_NALU_TYPE: u8 = 28;
         const FU_A_HEADER_SIZE: usize = 2;
         const FU_START_BIT: u8 = 0x80;
         const FU_END_BIT: u8 = 0x40;
         if !is_well_formed_h264_aggregation(packet) {
-            return Err(webrtc::rtp::Error::ErrShortPacket);
+            return Err(rtc::shared::error::Error::ErrShortPacket);
         }
         if packet.first().is_some_and(|header| header & 0x1f == FU_A_NALU_TYPE) && packet.len() >= FU_A_HEADER_SIZE {
             let fragment_header = packet[1];
@@ -223,7 +223,7 @@ impl H264Depacketizer {
             if size > MAX_H264_FRAGMENTED_UNIT_SIZE {
                 self.depacketizer = H264Packet::default();
                 self.fragmented_unit_size = None;
-                return Err(webrtc::rtp::Error::ErrShortPacket);
+                return Err(rtc::shared::error::Error::ErrShortPacket);
             }
             self.fragmented_unit_size = (fragment_header & FU_END_BIT == 0).then_some(size);
         }
@@ -584,7 +584,7 @@ mod tests {
         }
         payload.push(if is_key_frame { 0x82 } else { 0x86 });
         Packet {
-            header: webrtc::rtp::header::Header {
+            header: rtc::rtp::header::Header {
                 sequence_number,
                 timestamp,
                 marker: true,
@@ -981,12 +981,12 @@ mod tests {
     }
 
     #[test]
-    #[should_panic]
-    fn the_depacketizer_reads_past_the_end_of_a_malformed_aggregation() {
-        // It looks for a size after the empty unit, which is why the aggregations are checked before it sees them.
-        H264Packet::default()
-            .depacketize(&Bytes::from_static(&[0x78, 0, 0, 0]))
-            .ok();
+    fn the_depacketizer_refuses_a_malformed_aggregation() {
+        assert!(
+            H264Packet::default()
+                .depacketize(&Bytes::from_static(&[0x78, 0, 0, 0]))
+                .is_err()
+        );
     }
 
     #[test]

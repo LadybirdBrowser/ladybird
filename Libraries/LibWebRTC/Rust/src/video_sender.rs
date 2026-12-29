@@ -4,66 +4,249 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The track a peer connection sends the renderer's video through.
+//! Outgoing RTP tracks for audio and video encoded by the renderer.
 
-use std::any::Any;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
-use async_trait::async_trait;
+use rtc::media::Sample;
+use rtc::media_stream::MediaStreamTrack;
+use rtc::rtp::packetizer::{Packetizer, new_packetizer};
+use rtc::rtp::sequence::{Sequencer, new_random_sequencer};
+use rtc::rtp_transceiver::rtp_sender::{
+    RTCRtpCodec, RTCRtpCodecParameters, RTCRtpCodingParameters, RTCRtpEncodingParameters, RtpCodecKind,
+};
 use tokio::sync::Mutex as AsyncMutex;
-use webrtc::error::{Error, Result};
-use webrtc::media::Sample;
-use webrtc::rtp_transceiver::rtp_codec::{RTCRtpCodecParameters, RTPCodecType};
-use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
-use webrtc::track::track_local::{TrackLocal, TrackLocalContext};
+use webrtc::error::Result;
+use webrtc::media_stream::track_local::static_rtp::TrackLocalStaticRTP;
+use webrtc::media_stream::track_local::{TrackLocal, TrackLocalEvent};
+use webrtc::rtp_transceiver::RtpSender;
 
 use crate::video::VideoCodec;
+
+const RTP_OUTBOUND_MTU: usize = 1200;
 
 /// The codec a sender's video goes out in, and the payload type that stands for it in the session.
 pub type SentCodec = (VideoCodec, u8);
 
-struct Binding {
+struct Packetizing {
     payload_type: u8,
-    /// Not there when the codec is one the renderer can't encode, in which case nothing is sent.
-    codec: Option<VideoCodec>,
-    track: Arc<TrackLocalStaticSample>,
+    clock_rate: u32,
+    packetizer: Box<dyn Packetizer + Send + Sync>,
 }
 
-/// A video track whose codec is chosen when bound to the negotiated session.
-///
-/// webrtc-rs requires a track before negotiation and cannot send if the answer excludes its codec.
-/// Defer codec selection until binding, then choose the first negotiated codec the renderer can encode.
-pub struct NegotiatedVideoTrack {
+/// Packetizes encoded frames from the renderer. Leave the initial track's codec unspecified because
+/// webrtc-rs would restrict negotiation to that codec. Replacement tracks name the selected codec
+/// and keep the same SSRC.
+pub struct PacketizingTrack {
+    kind: RtpCodecKind,
     id: String,
     stream_id: String,
+    // Write packets to the track currently bound to the sender.
+    track: std::sync::Mutex<Arc<TrackLocalStaticRTP>>,
+    described_codec: AsyncMutex<Option<RTCRtpCodec>>,
+    ssrc: u32,
+    sequencer: Box<dyn Sequencer>,
+    packetizing: AsyncMutex<Option<Packetizing>>,
+}
+
+impl PacketizingTrack {
+    pub fn new(kind: RtpCodecKind, id: &str, stream_id: &str) -> Self {
+        let ssrc = rand::random();
+        Self {
+            kind,
+            id: id.to_owned(),
+            stream_id: stream_id.to_owned(),
+            track: std::sync::Mutex::new(Arc::new(TrackLocalStaticRTP::new(describe_track(
+                kind,
+                id,
+                stream_id,
+                RTCRtpCodingParameters {
+                    ssrc: Some(ssrc),
+                    ..Default::default()
+                },
+                RTCRtpCodec::default(),
+            )))),
+            described_codec: AsyncMutex::new(None),
+            ssrc,
+            sequencer: Box::new(new_random_sequencer()),
+            packetizing: AsyncMutex::new(None),
+        }
+    }
+
+    pub fn ssrc(&self) -> u32 {
+        self.ssrc
+    }
+
+    fn current(&self) -> Arc<TrackLocalStaticRTP> {
+        self.track.lock().unwrap_or_else(|error| error.into_inner()).clone()
+    }
+
+    /// The track to create the sender with.
+    pub fn track(&self) -> Arc<dyn TrackLocal> {
+        self.current()
+    }
+
+    /// Set the track codec before applying a description that may start the sender. At that point,
+    /// webrtc-rs binds the retransmission and reporting interceptors if the codec was negotiated.
+    pub async fn describe_codec(&self, sender: &Arc<dyn RtpSender>, codec: RTCRtpCodec) -> Result<()> {
+        let mut described_codec = self.described_codec.lock().await;
+        if described_codec.as_ref() == Some(&codec) {
+            return Ok(());
+        }
+        let coding = sender
+            .get_parameters()
+            .await?
+            .encodings
+            .into_iter()
+            .next()
+            .map(|encoding| encoding.rtp_coding_parameters)
+            .unwrap_or_default();
+        if coding.ssrc != Some(self.ssrc) {
+            return Ok(());
+        }
+        let track = Arc::new(TrackLocalStaticRTP::new(describe_track(
+            self.kind,
+            &self.id,
+            &self.stream_id,
+            coding,
+            codec.clone(),
+        )));
+        sender.replace_track(track.clone()).await?;
+        *self.track.lock().unwrap_or_else(|error| error.into_inner()) = track;
+        *described_codec = Some(codec);
+        Ok(())
+    }
+
+    /// Selects a payload type or disables packetization. Returns whether the selection changed.
+    pub async fn use_codec(&self, codec: Option<&RTCRtpCodecParameters>) -> Result<bool> {
+        let mut packetizing = self.packetizing.lock().await;
+        let current = packetizing.as_ref().map(|packetizing| packetizing.payload_type);
+        if current == codec.map(|codec| codec.payload_type) {
+            return Ok(false);
+        }
+        *packetizing = match codec {
+            Some(codec) => Some(Packetizing {
+                payload_type: codec.payload_type,
+                clock_rate: codec.rtp_codec.clock_rate,
+                packetizer: Box::new(new_packetizer(
+                    Instant::now(),
+                    RTP_OUTBOUND_MTU,
+                    codec.payload_type,
+                    self.ssrc,
+                    codec.rtp_codec.payloader()?,
+                    self.sequencer.clone(),
+                    codec.rtp_codec.clock_rate,
+                )),
+            }),
+            None => None,
+        };
+        Ok(true)
+    }
+
+    /// Silently drops frames until a codec is selected.
+    pub async fn write_sample(&self, sample: &Sample) -> Result<()> {
+        let packets = {
+            let mut packetizing = self.packetizing.lock().await;
+            let Some(packetizing) = packetizing.as_mut() else {
+                return Ok(());
+            };
+            let samples = (sample.duration.as_secs_f64() * f64::from(packetizing.clock_rate)) as u32;
+            packetizing
+                .packetizer
+                .packetize(sample.timestamp, &sample.data, samples)?
+        };
+        let track = self.current();
+        for packet in packets {
+            track.write_rtp(packet).await?;
+        }
+        Ok(())
+    }
+
+    /// Forwards key frame requests across track replacements without keeping `PacketizingTrack` alive.
+    pub fn read_feedback(self: &Arc<Self>, on_key_frame_request: Arc<dyn Fn() + Send + Sync>) {
+        let weak_self = Arc::downgrade(self);
+        tokio::spawn(async move {
+            loop {
+                let Some(this) = weak_self.upgrade() else {
+                    return;
+                };
+                let track = this.current();
+                drop(this);
+                match track.poll().await {
+                    Some(TrackLocalEvent::OnRtcpPacket(packets)) => {
+                        if packets
+                            .iter()
+                            .any(|packet| crate::peer::asks_for_key_frame(packet.as_ref()))
+                        {
+                            on_key_frame_request();
+                        }
+                    }
+                    Some(_) => {}
+                    // Not bound yet, or replaced.
+                    None => tokio::time::sleep(Duration::from_millis(100)).await,
+                }
+            }
+        });
+    }
+}
+
+fn describe_track(
+    kind: RtpCodecKind,
+    id: &str,
+    stream_id: &str,
+    coding: RTCRtpCodingParameters,
+    codec: RTCRtpCodec,
+) -> MediaStreamTrack {
+    MediaStreamTrack::new(
+        stream_id.to_owned(),
+        id.to_owned(),
+        id.to_owned(),
+        kind,
+        vec![RTCRtpEncodingParameters {
+            rtp_coding_parameters: coding,
+            codec,
+            ..Default::default()
+        }],
+    )
+}
+
+/// Uses the first negotiated video codec the renderer can encode.
+pub struct NegotiatedVideoTrack {
+    sent: Arc<PacketizingTrack>,
     /// The codecs the renderer can encode, which it says once it has something to send. Until then, any will do.
     sendable_codecs: std::sync::Mutex<Option<Vec<VideoCodec>>>,
-    binding: AsyncMutex<Option<Binding>>,
-    /// Told which codec to encode in whenever the track is bound, or that there is none.
+    /// Reports codec changes, including loss of a usable codec.
     on_codec: Box<dyn Fn(Option<SentCodec>) + Send + Sync>,
-    is_reading_feedback: AtomicBool,
 }
 
 impl NegotiatedVideoTrack {
-    pub fn new(id: String, stream_id: String, on_codec: Box<dyn Fn(Option<SentCodec>) + Send + Sync>) -> Self {
+    pub fn new(
+        id: String,
+        stream_id: String,
+        on_codec: Box<dyn Fn(Option<SentCodec>) + Send + Sync>,
+        on_key_frame_request: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        let sent = Arc::new(PacketizingTrack::new(RtpCodecKind::Video, &id, &stream_id));
+        sent.read_feedback(on_key_frame_request);
         Self {
-            id,
-            stream_id,
+            sent,
             sendable_codecs: std::sync::Mutex::new(None),
-            binding: AsyncMutex::new(None),
             on_codec,
-            is_reading_feedback: AtomicBool::new(false),
         }
+    }
+
+    pub fn ssrc(&self) -> u32 {
+        self.sent.ssrc()
+    }
+
+    /// The track to create the sender with.
+    pub fn track(&self) -> Arc<dyn TrackLocal> {
+        self.sent.track()
     }
 
     pub fn set_sendable_codecs(&self, codecs: Vec<VideoCodec>) {
         *self.sendable_codecs.lock().unwrap() = Some(codecs);
-    }
-
-    /// Marks feedback reading as started; returns true only on the first call.
-    pub fn start_reading_feedback(&self) -> bool {
-        !self.is_reading_feedback.swap(true, Ordering::SeqCst)
     }
 
     /// Chooses the first negotiated codec the renderer can encode, in peer preference order.
@@ -71,7 +254,7 @@ impl NegotiatedVideoTrack {
     fn choose<'a>(&self, negotiated: &'a [RTCRtpCodecParameters]) -> Option<(&'a RTCRtpCodecParameters, bool)> {
         let sendable = self.sendable_codecs.lock().unwrap().clone();
         let video_codec =
-            |parameters: &RTCRtpCodecParameters| VideoCodec::from_mime_type(&parameters.capability.mime_type);
+            |parameters: &RTCRtpCodecParameters| VideoCodec::from_mime_type(&parameters.rtp_codec.mime_type);
         let is_sendable = |codec: VideoCodec| sendable.as_ref().is_none_or(|sendable| sendable.contains(&codec));
         negotiated
             .iter()
@@ -85,108 +268,62 @@ impl NegotiatedVideoTrack {
             })
     }
 
-    /// Whether the track is bound to a session in a codec other than the one it would take from these.
-    pub async fn is_bound_to_another_codec_than(&self, negotiated: &[RTCRtpCodecParameters]) -> bool {
-        let binding = self.binding.lock().await;
-        let Some(binding) = binding.as_ref() else {
-            return false;
+    /// Updates packetization and notifies the renderer if the selected payload type changes.
+    pub async fn follow_negotiation(&self, sender: &Arc<dyn RtpSender>) -> Result<()> {
+        let negotiated = sender.get_parameters().await?.rtp_parameters.codecs;
+        let Some((parameters, is_sendable)) = self.choose(&negotiated) else {
+            return Ok(());
         };
-        self.choose(negotiated).is_some_and(|(parameters, is_sendable)| {
-            parameters.payload_type != binding.payload_type || is_sendable != binding.codec.is_some()
-        })
+        let codec = VideoCodec::from_mime_type(&parameters.rtp_codec.mime_type).filter(|_| is_sendable);
+        if self.sent.use_codec(codec.map(|_| parameters)).await? {
+            (self.on_codec)(codec.map(|codec| (codec, parameters.payload_type)));
+        }
+        Ok(())
     }
 
-    /// Sends a frame, if the track is bound in a codec that the renderer encodes.
     pub async fn write_sample(&self, sample: &Sample) -> Result<()> {
-        let track = self
-            .binding
-            .lock()
-            .await
-            .as_ref()
-            .filter(|binding| binding.codec.is_some())
-            .map(|binding| binding.track.clone());
-        match track {
-            Some(track) => track.write_sample(sample).await,
+        self.sent.write_sample(sample).await
+    }
+
+    /// Selects the track codec from the pending description.
+    pub async fn describe_codec_from(
+        &self,
+        sender: &Arc<dyn RtpSender>,
+        codecs: &[RTCRtpCodecParameters],
+    ) -> Result<()> {
+        match self.choose(codecs) {
+            Some((parameters, _)) => self.sent.describe_codec(sender, parameters.rtp_codec.clone()).await,
             None => Ok(()),
         }
-    }
-}
-
-#[async_trait]
-impl TrackLocal for NegotiatedVideoTrack {
-    async fn bind(&self, context: &TrackLocalContext) -> Result<RTCRtpCodecParameters> {
-        let Some((parameters, is_sendable)) = self.choose(context.codec_parameters()) else {
-            (self.on_codec)(None);
-            return Err(Error::ErrUnsupportedCodec);
-        };
-        let track = Arc::new(TrackLocalStaticSample::new(
-            parameters.capability.clone(),
-            self.id.clone(),
-            self.stream_id.clone(),
-        ));
-        let bound = track.bind(context).await?;
-        let codec = VideoCodec::from_mime_type(&bound.capability.mime_type).filter(|_| is_sendable);
-        *self.binding.lock().await = Some(Binding {
-            payload_type: bound.payload_type,
-            codec,
-            track,
-        });
-        (self.on_codec)(codec.map(|codec| (codec, bound.payload_type)));
-        Ok(bound)
-    }
-
-    async fn unbind(&self, context: &TrackLocalContext) -> Result<()> {
-        match self.binding.lock().await.take() {
-            Some(binding) => binding.track.unbind(context).await,
-            None => Ok(()),
-        }
-    }
-
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn rid(&self) -> Option<&str> {
-        None
-    }
-
-    fn stream_id(&self) -> &str {
-        &self.stream_id
-    }
-
-    fn kind(&self) -> RTPCodecType {
-        RTPCodecType::Video
-    }
-
-    fn as_any(&self) -> &dyn Any {
-        self
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
-
     use super::*;
 
     fn parameters(mime_type: &str, payload_type: u8) -> RTCRtpCodecParameters {
         RTCRtpCodecParameters {
-            capability: RTCRtpCodecCapability {
+            rtp_codec: RTCRtpCodec {
                 mime_type: mime_type.to_owned(),
                 clock_rate: 90000,
                 ..Default::default()
             },
             payload_type,
-            ..Default::default()
         }
     }
 
     fn track() -> NegotiatedVideoTrack {
-        NegotiatedVideoTrack::new("video".to_owned(), "stream".to_owned(), Box::new(|_| {}))
+        NegotiatedVideoTrack::new(
+            "video".to_owned(),
+            "stream".to_owned(),
+            Box::new(|_| {}),
+            Arc::new(|| {}),
+        )
     }
 
-    #[test]
-    fn takes_the_first_negotiated_codec_that_can_be_encoded() {
+    #[tokio::test]
+    async fn takes_the_first_negotiated_codec_that_can_be_encoded() {
         let negotiated = [
             parameters("video/H264", 102),
             parameters("video/rtx", 103),
@@ -204,8 +341,8 @@ mod tests {
         assert_eq!((chosen.payload_type, is_sendable), (96, true));
     }
 
-    #[test]
-    fn stays_in_a_session_that_has_nothing_it_can_encode() {
+    #[tokio::test]
+    async fn stays_in_a_session_that_has_nothing_it_can_encode() {
         let negotiated = [parameters("video/rtx", 103), parameters("video/H264", 102)];
         let track = track();
         track.set_sendable_codecs(vec![VideoCodec::Vp8]);

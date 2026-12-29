@@ -24,8 +24,6 @@ ErrorOr<void> apply_sandbox(StringView, NetworkAccess network_access)
     policy.allow_file_descriptor_operations();
     policy.allow_ipc();
     policy.allow_epoll();
-    // tokio's signal driver wakes its runtime through a socket pair, which the turn crate turns on for us.
-    policy.allow_socket_pairs();
     if (network_access == NetworkAccess::Allowed)
         policy.allow_datagram_network();
     policy.allow_common_runtime();
