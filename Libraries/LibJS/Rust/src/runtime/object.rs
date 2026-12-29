@@ -509,6 +509,56 @@ macro_rules! define_object_class {
 
 pub(crate) use define_object_class;
 
+/// Defines the type, the class and create() of the prototype object of a builtin class. The prototype of that object is
+/// %Object.prototype%, or what the function returns. The type has initialize(), which defines its properties.
+macro_rules! define_prototype {
+    ($type:ident) => {
+        define_prototype!($type, prototype: |_, realm| realm.object_prototype());
+    };
+    ($type:ident, prototype: $prototype:expr) => {
+        #[repr(C)]
+        #[derive(libgc_api::Trace)]
+        pub struct $type {
+            base: $crate::layout::object::Object,
+        }
+
+        const _: () = {
+            use $crate::gc::class::{GcCell, define_cell};
+            use $crate::interpreter::vm::Vm;
+            use $crate::layout::cell::Gc;
+            use $crate::layout::object::Object;
+            use $crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS};
+            use $crate::runtime::realm::Realm;
+
+            $crate::runtime::object::define_object_class!(
+                $type,
+                extends: [Object],
+                methods: {
+                    initialize: $type::initialize,
+                    ..ORDINARY_OBJECT_METHODS
+                }
+            );
+
+            impl $type {
+                pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<$type> {
+                    let prototype: fn(&Vm, Gc<Realm>) -> Gc<Object> = $prototype;
+                    realm.create_prototype_object(vm, |_| $type {
+                        base: Object::new_with_prototype(
+                            vm,
+                            Self::CLASS,
+                            realm,
+                            Some(prototype(vm, realm)),
+                            MayInterfereWithIndexedPropertyAccess::No,
+                        ),
+                    })
+                }
+            }
+        };
+    };
+}
+
+pub(crate) use define_prototype;
+
 /// Computes the value of a property defined with define_intrinsic_accessor().
 pub type NativeIntrinsicAccessor = fn(&Vm, Gc<Realm>) -> Value;
 

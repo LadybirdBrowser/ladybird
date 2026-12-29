@@ -7,9 +7,7 @@
 //! %Temporal.PlainYearMonth.prototype%.
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -22,7 +20,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_time};
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -44,16 +42,7 @@ use crate::runtime::temporal::plain_year_month::{
 use crate::utf16::Utf16View;
 
 // 9.3 Properties of the Temporal.PlainYearMonth Prototype Object, https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-plainyearmonth-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct PlainYearMonthPrototype {
-    base: Object,
-}
-
-define_object_class!(PlainYearMonthPrototype, extends: [Object], methods: {
-    initialize: PlainYearMonthPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(PlainYearMonthPrototype);
 
 fn typed_this_plain_year_month(vm: &Vm) -> ThrowCompletionOr<Gc<PlainYearMonth>> {
     typed_this_object::<PlainYearMonth>(vm, "Temporal.PlainYearMonth")
@@ -76,18 +65,6 @@ fn string_value(vm: &Vm, string: &str) -> Value {
 }
 
 impl PlainYearMonthPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<PlainYearMonthPrototype> {
-        realm.create_prototype_object(vm, |_| PlainYearMonthPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

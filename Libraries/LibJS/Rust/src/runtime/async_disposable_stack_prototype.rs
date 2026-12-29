@@ -5,9 +5,7 @@
  */
 
 use ak::Utf16FlyString;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -22,7 +20,7 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, raw_native};
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability, try_or_reject};
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
@@ -30,16 +28,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::{typed_this_object, typed_this_value};
 use crate::runtime::realm::Realm;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct AsyncDisposableStackPrototype {
-    base: Object,
-}
-
-define_object_class!(AsyncDisposableStackPrototype, extends: [Object], methods: {
-    initialize: AsyncDisposableStackPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(AsyncDisposableStackPrototype);
 
 const DISPLAY_NAME: &str = "AsyncDisposableStack";
 
@@ -49,18 +38,6 @@ fn current_realm(vm: &Vm) -> Gc<Realm> {
 }
 
 impl AsyncDisposableStackPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<AsyncDisposableStackPrototype> {
-        realm.create_prototype_object(vm, |_| AsyncDisposableStackPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);

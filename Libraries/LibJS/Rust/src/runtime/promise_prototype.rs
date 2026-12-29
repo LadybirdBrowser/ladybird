@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -18,23 +15,14 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, RawNativeFunction, RawNativeFunctionPointer, raw_native};
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::promise::{FastPathCaller, Promise, as_promise, is_plain_promise_to_then, promise_resolve};
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct PromisePrototype {
-    base: Object,
-}
-
-define_object_class!(PromisePrototype, extends: [Object], methods: {
-    initialize: PromisePrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(PromisePrototype);
 
 const DISPLAY_NAME: &str = "Promise";
 
@@ -212,18 +200,6 @@ fn finally_functions(vm: &Vm, constructor: Gc<FunctionObject>, on_finally: Value
 }
 
 impl PromisePrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<PromisePrototype> {
-        realm.create_prototype_object(vm, |_| PromisePrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.intrinsics().object_prototype(vm)),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     pub fn is_original_then_function(vm: &Vm, value: Value) -> bool {
         if !value.is_object() {
             return false;

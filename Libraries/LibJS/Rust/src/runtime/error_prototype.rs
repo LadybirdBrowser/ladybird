@@ -19,37 +19,18 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_data::{CompactTraceback, ErrorData, StackFrameSyntax};
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::{
+    MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class, define_prototype,
+};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::this_object;
 use crate::runtime::realm::Realm;
 use crate::utf16::{Utf16View, concatenate};
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct ErrorPrototype {
-    base: Object,
-}
-
-define_object_class!(ErrorPrototype, extends: [Object], methods: {
-    initialize: ErrorPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(ErrorPrototype);
 
 impl ErrorPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ErrorPrototype> {
-        realm.create_prototype_object(vm, |_| ErrorPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);

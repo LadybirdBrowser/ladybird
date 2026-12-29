@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -22,7 +19,7 @@ use crate::runtime::intl::date_time_format::{
 use crate::runtime::intl::date_time_format_function::DateTimeFormatFunction;
 use crate::runtime::intl::intl::Intl;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
@@ -31,17 +28,8 @@ use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
 use crate::runtime::value::ordinary_has_instance;
 use crate::unicode::date_time_format::{self as unicode, CalendarPatternFieldValue, HourCycle};
 
-/// 11.3 Properties of the Intl.DateTimeFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-datetimeformat-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct DateTimeFormatPrototype {
-    base: Object,
-}
-
-define_object_class!(DateTimeFormatPrototype, extends: [Object], methods: {
-    initialize: DateTimeFormatPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+// 11.3 Properties of the Intl.DateTimeFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-datetimeformat-prototype-object
+define_prototype!(DateTimeFormatPrototype);
 
 fn typed_this_date_time_format(vm: &Vm) -> ThrowCompletionOr<Gc<DateTimeFormat>> {
     typed_this_object::<DateTimeFormat>(vm, "Intl.DateTimeFormat")
@@ -84,18 +72,6 @@ fn unwrapped_this_date_time_format(vm: &Vm) -> ThrowCompletionOr<Gc<DateTimeForm
 }
 
 impl DateTimeFormatPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DateTimeFormatPrototype> {
-        realm.create_prototype_object(vm, |_| DateTimeFormatPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

@@ -5,13 +5,11 @@
  */
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
 #[cfg(feature = "jit")]
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 #[cfg(feature = "jit")]
 use crate::bytecode::property_access::cached_property_slot;
-use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -33,10 +31,7 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::parse_builtin_file;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
-use crate::runtime::object::{
-    MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, PropertyKind, ShouldThrowExceptions,
-    define_object_class,
-};
+use crate::runtime::object::{PropertyKind, ShouldThrowExceptions, define_prototype};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::{PropertyKey, StringMayBeNumber};
@@ -53,17 +48,7 @@ use crate::runtime::value::{is_strictly_equal, same_value, same_value_zero};
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
-/// %TypedArray.prototype%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct TypedArrayPrototype {
-    base: Object,
-}
-
-define_object_class!(TypedArrayPrototype, extends: [Object], methods: {
-    initialize: TypedArrayPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(TypedArrayPrototype);
 
 fn typed_array_from_this(vm: &Vm) -> ThrowCompletionOr<Gc<TypedArrayBase>> {
     let this_value = vm.this_value();
@@ -951,18 +936,6 @@ pub(crate) fn typed_array_species_create_abstract_operation(vm: &Vm) -> ThrowCom
 }
 
 impl TypedArrayPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<TypedArrayPrototype> {
-        realm.create_prototype_object(vm, |_| TypedArrayPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);

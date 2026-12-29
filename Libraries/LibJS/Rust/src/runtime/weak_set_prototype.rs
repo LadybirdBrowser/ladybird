@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -18,7 +15,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
@@ -30,35 +27,13 @@ pub(crate) static ADD_FUNCTION: RawNativeFunctionPointer = raw_native!(WeakSetPr
 /// %WeakSet.prototype.has%, which JIT code calls through a runtime helper.
 pub(crate) static HAS_FUNCTION: RawNativeFunctionPointer = raw_native!(WeakSetPrototype::has);
 
-/// %WeakSet.prototype%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct WeakSetPrototype {
-    base: Object,
-}
-
-define_object_class!(WeakSetPrototype, extends: [Object], methods: {
-    initialize: WeakSetPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(WeakSetPrototype);
 
 fn typed_this_weak_set(vm: &Vm) -> ThrowCompletionOr<Gc<WeakSet>> {
     typed_this_object::<WeakSet>(vm, "WeakSet")
 }
 
 impl WeakSetPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<WeakSetPrototype> {
-        realm.create_prototype_object(vm, |_| WeakSetPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);

@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -20,42 +17,21 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::number_format::to_intl_mathematical_value;
 use crate::runtime::intl::plural_rules::{PluralRules, resolve_plural, resolve_plural_range};
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::unicode::number_format as unicode;
 
-/// 17.3 Properties of the Intl.PluralRules Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-pluralrules-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct PluralRulesPrototype {
-    base: Object,
-}
-
-define_object_class!(PluralRulesPrototype, extends: [Object], methods: {
-    initialize: PluralRulesPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+// 17.3 Properties of the Intl.PluralRules Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-pluralrules-prototype-object
+define_prototype!(PluralRulesPrototype);
 
 fn typed_this_plural_rules(vm: &Vm) -> ThrowCompletionOr<Gc<PluralRules>> {
     typed_this_object::<PluralRules>(vm, "Intl.PluralRules")
 }
 
 impl PluralRulesPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<PluralRulesPrototype> {
-        realm.create_prototype_object(vm, |_| PluralRulesPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

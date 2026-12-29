@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -16,7 +13,7 @@ use crate::runtime::abstract_operations::call_function_object;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::native_function::{NativeFunction, raw_native};
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::{new_promise_capability, try_or_reject};
 use crate::runtime::property_key::PropertyKey;
@@ -26,31 +23,9 @@ use crate::runtime::realm::Realm;
 pub(crate) static SYMBOL_ASYNC_ITERATOR_FUNCTION: RawNativeFunctionPointer =
     raw_native!(AsyncIteratorPrototype::symbol_async_iterator);
 
-/// %AsyncIteratorPrototype%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct AsyncIteratorPrototype {
-    base: Object,
-}
-
-define_object_class!(AsyncIteratorPrototype, extends: [Object], methods: {
-    initialize: AsyncIteratorPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(AsyncIteratorPrototype);
 
 impl AsyncIteratorPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<AsyncIteratorPrototype> {
-        realm.create_prototype_object(vm, |_| AsyncIteratorPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         object.define_native_functions(
             vm,

@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -16,9 +13,7 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{
-    MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ShouldThrowExceptions, define_object_class,
-};
+use crate::runtime::object::{ShouldThrowExceptions, define_prototype};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
@@ -29,31 +24,9 @@ use crate::utf16::Utf16View;
 /// %RegExpStringIteratorPrototype%.next, which the JIT knows.
 pub(crate) static NEXT_FUNCTION: RawNativeFunctionPointer = raw_native!(RegExpStringIteratorPrototype::next);
 
-/// %RegExpStringIteratorPrototype%.
-#[repr(C)]
-#[derive(Trace)]
-pub struct RegExpStringIteratorPrototype {
-    base: Object,
-}
-
-define_object_class!(RegExpStringIteratorPrototype, extends: [Object], methods: {
-    initialize: RegExpStringIteratorPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(RegExpStringIteratorPrototype, prototype: |vm, realm| realm.intrinsics().iterator_prototype(vm));
 
 impl RegExpStringIteratorPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<RegExpStringIteratorPrototype> {
-        realm.create_prototype_object(vm, |_| RegExpStringIteratorPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.intrinsics().iterator_prototype(vm)),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         object.define_native_functions(vm, realm, &[(&NAMES.next, NEXT_FUNCTION, 0)]);
 

@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -22,24 +19,15 @@ use crate::runtime::intl::number_format::{
 };
 use crate::runtime::intl::number_format_function::NumberFormatFunction;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::ordinary_has_instance;
 
-/// 16.3 Properties of the Intl.NumberFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-numberformat-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct NumberFormatPrototype {
-    base: Object,
-}
-
-define_object_class!(NumberFormatPrototype, extends: [Object], methods: {
-    initialize: NumberFormatPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+// 16.3 Properties of the Intl.NumberFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-numberformat-prototype-object
+define_prototype!(NumberFormatPrototype);
 
 fn typed_this_number_format(vm: &Vm) -> ThrowCompletionOr<Gc<NumberFormat>> {
     typed_this_object::<NumberFormat>(vm, "Intl.NumberFormat")
@@ -82,18 +70,6 @@ fn unwrapped_this_number_format(vm: &Vm) -> ThrowCompletionOr<Gc<NumberFormat>> 
 }
 
 impl NumberFormatPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<NumberFormatPrototype> {
-        realm.create_prototype_object(vm, |_| NumberFormatPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

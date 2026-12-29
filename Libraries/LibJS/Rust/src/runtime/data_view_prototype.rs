@@ -4,10 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
 use libjs_abi::Builtin;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -21,22 +19,13 @@ use crate::runtime::data_view::{
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct DataViewPrototype {
-    base: Object,
-}
-
-define_object_class!(DataViewPrototype, extends: [Object], methods: {
-    initialize: DataViewPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(DataViewPrototype);
 
 fn this_data_view(vm: &Vm) -> ThrowCompletionOr<Gc<DataView>> {
     typed_this_value::<DataView>(vm, "DataView")
@@ -269,18 +258,6 @@ pub(crate) fn data_view_byte_offset_value(data_view: Gc<DataView>) -> Value {
 }
 
 impl DataViewPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DataViewPrototype> {
-        realm.create_prototype_object(vm, |_| DataViewPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);

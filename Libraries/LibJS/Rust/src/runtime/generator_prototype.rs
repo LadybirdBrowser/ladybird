@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -16,37 +13,16 @@ use crate::runtime::completion::{Completion, CompletionType, Throw, ThrowComplet
 use crate::runtime::generator_object::{GeneratorObject, IterationResult};
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 
 // 27.5.1 Properties of the Generator Prototype Object, https://tc39.es/ecma262/#sec-properties-of-generator-prototype
-#[repr(C)]
-#[derive(Trace)]
-pub struct GeneratorPrototype {
-    base: Object,
-}
-
-define_object_class!(GeneratorPrototype, extends: [Object], methods: {
-    initialize: GeneratorPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+define_prototype!(GeneratorPrototype, prototype: |vm, realm| realm.intrinsics().iterator_prototype(vm));
 
 const DISPLAY_NAME: &str = "Generator";
 
 impl GeneratorPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<GeneratorPrototype> {
-        realm.create_prototype_object(vm, |_| GeneratorPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.intrinsics().iterator_prototype(vm)),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         object.define_native_functions(
             vm,

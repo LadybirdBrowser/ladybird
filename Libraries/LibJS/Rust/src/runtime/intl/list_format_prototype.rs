@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -17,41 +14,20 @@ use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::list_format::{ListFormat, format_list, format_list_to_parts, string_list_from_iterable};
 use crate::runtime::native_function::raw_native;
-use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
+use crate::runtime::object::define_prototype;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::utf16::Utf16View;
 
-/// 14.3 Properties of the Intl.ListFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-listformat-prototype-object
-#[repr(C)]
-#[derive(Trace)]
-pub struct ListFormatPrototype {
-    base: Object,
-}
-
-define_object_class!(ListFormatPrototype, extends: [Object], methods: {
-    initialize: ListFormatPrototype::initialize,
-    ..ORDINARY_OBJECT_METHODS
-});
+// 14.3 Properties of the Intl.ListFormat Prototype Object, https://tc39.es/ecma402/#sec-properties-of-intl-listformat-prototype-object
+define_prototype!(ListFormatPrototype);
 
 fn typed_this_list_format(vm: &Vm) -> ThrowCompletionOr<Gc<ListFormat>> {
     typed_this_object::<ListFormat>(vm, "Intl.ListFormat")
 }
 
 impl ListFormatPrototype {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ListFormatPrototype> {
-        realm.create_prototype_object(vm, |_| ListFormatPrototype {
-            base: Object::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                Some(realm.object_prototype()),
-                MayInterfereWithIndexedPropertyAccess::No,
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 
