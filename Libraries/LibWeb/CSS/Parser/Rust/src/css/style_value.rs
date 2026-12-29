@@ -2992,6 +2992,36 @@ pub const FILTER_KIND_HUE_ROTATE: u8 = 2;
 pub const FILTER_KIND_COLOR: u8 = 3;
 
 impl StyleValueData {
+    /// A color function in the modern syntax with these channels, followed by the alpha value.
+    pub fn absolute_color(color_type: u8, components: [Self; 4]) -> Self {
+        let [channel_0, channel_1, channel_2, alpha] =
+            components.map(|component| RetainedStyleValueData::from_arc(shared_style_value(component)));
+        Self::ColorFunction(StyleValueBox::new(ColorFunctionPayload {
+            color_base: ColorBase {
+                has_color_type: true,
+                color_type,
+                color_syntax: crate::css::value_codes::COLOR_SYNTAX_MODERN,
+            },
+            has_name: false,
+            channel_0,
+            channel_1,
+            channel_2,
+            alpha,
+            name: CssString::none(),
+            origin_color: RetainedStyleValueData::none(),
+        }))
+    }
+
+    /// A number, or the none keyword of a missing color component.
+    pub fn number_or_none(value: Option<f64>) -> Self {
+        match value {
+            Some(value) => Self::Number { value },
+            None => Self::Keyword {
+                keyword: crate::css::css_enums::keyword::NONE,
+            },
+        }
+    }
+
     /// The shared prefix of every color variant.
     pub fn color_base(&self) -> Option<&ColorBase> {
         match self {
