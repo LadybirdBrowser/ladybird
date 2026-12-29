@@ -1,0 +1,23 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const source = `<html xmlns="http://www.w3.org/1999/xhtml"><template id="outer"><p>a</p><template><b/></template></template></html>`;
+        const document = new DOMParser().parseFromString(source, "application/xhtml+xml");
+        const template = document.querySelector("template");
+        println(template.innerHTML);
+        println(template.outerHTML);
+        println(template.content.querySelector("template").innerHTML);
+
+        template.innerHTML = "<i/>text";
+        println(template.innerHTML);
+
+        // A child of the element itself isn't part of its contents.
+        template.append(document.createElement("u"));
+        println(template.innerHTML);
+
+        const other = document.createElementNS("http://www.w3.org/2000/svg", "template");
+        other.append(document.createElementNS("http://www.w3.org/2000/svg", "g"));
+        println(other.innerHTML);
+    });
+</script>
