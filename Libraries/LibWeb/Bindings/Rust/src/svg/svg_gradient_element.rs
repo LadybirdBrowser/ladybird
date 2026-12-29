@@ -11,6 +11,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
+use crate::svg::reflection::reflecting_attributes;
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
 use crate::svg::svg_animated_transform_list::SVGAnimatedTransformList;
 use crate::svg::svg_unit_types::{SVG_UNIT_TYPE_KEYWORDS, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX};
@@ -27,24 +28,11 @@ static SPREAD_METHOD_KEYWORDS: [Keyword; 3] = [
     Keyword::new("repeat", 3),
 ];
 
-/// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGGradientElement__gradientUnits
-pub(crate) fn gradient_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
-    Ok(SVGAnimatedEnumeration::reflect(
-        this,
-        "gradientUnits",
-        &SVG_UNIT_TYPE_KEYWORDS,
-        SVG_UNIT_TYPE_OBJECTBOUNDINGBOX,
-    ))
-}
-
-/// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGGradientElement__spreadMethod
-pub(crate) fn spread_method(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
-    Ok(SVGAnimatedEnumeration::reflect(
-        this,
-        "spreadMethod",
-        &SPREAD_METHOD_KEYWORDS,
-        SVG_SPREADMETHOD_PAD,
-    ))
+reflecting_attributes! {
+    /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGGradientElement__gradientUnits
+    gradient_units: SVGAnimatedEnumeration("gradientUnits", &SVG_UNIT_TYPE_KEYWORDS, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX);
+    /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGGradientElement__spreadMethod
+    spread_method: SVGAnimatedEnumeration("spreadMethod", &SPREAD_METHOD_KEYWORDS, SVG_SPREADMETHOD_PAD);
 }
 
 /// https://svgwg.org/svg2-draft/pservers.html#__svg__SVGGradientElement__gradientTransform

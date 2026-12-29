@@ -11,6 +11,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
+use crate::svg::reflection::reflecting_attributes;
 use crate::svg::svg_animated_enumeration::SVGAnimatedEnumeration;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_animated_string::SVGAnimatedString;
@@ -20,64 +21,19 @@ use crate::svg::svg_unit_types::{
 };
 use crate::svg::svg_uri_reference::{SupportsXLinkHref, href_of};
 
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-filterunits
-pub(crate) fn filter_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
-    Ok(SVGAnimatedEnumeration::reflect(
-        this,
-        "filterUnits",
-        &SVG_UNIT_TYPE_KEYWORDS,
-        SVG_UNIT_TYPE_OBJECTBOUNDINGBOX,
-    ))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-primitiveunits
-pub(crate) fn primitive_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
-    Ok(SVGAnimatedEnumeration::reflect(
-        this,
-        "primitiveUnits",
-        &SVG_UNIT_TYPE_KEYWORDS,
-        SVG_UNIT_TYPE_USERSPACEONUSE,
-    ))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-x
-pub(crate) fn x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "x",
-        Directionality::Horizontal,
-        LengthValue::Percentage(-10.0),
-    ))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-y
-pub(crate) fn y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "y",
-        Directionality::Vertical,
-        LengthValue::Percentage(-10.0),
-    ))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-width
-pub(crate) fn width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "width",
-        Directionality::Horizontal,
-        LengthValue::Percentage(120.0),
-    ))
-}
-
-/// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-height
-pub(crate) fn height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "height",
-        Directionality::Vertical,
-        LengthValue::Percentage(120.0),
-    ))
+reflecting_attributes! {
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-filterunits
+    filter_units: SVGAnimatedEnumeration("filterUnits", &SVG_UNIT_TYPE_KEYWORDS, SVG_UNIT_TYPE_OBJECTBOUNDINGBOX);
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-primitiveunits
+    primitive_units: SVGAnimatedEnumeration("primitiveUnits", &SVG_UNIT_TYPE_KEYWORDS, SVG_UNIT_TYPE_USERSPACEONUSE);
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-x
+    x: SVGAnimatedLength("x", Directionality::Horizontal, LengthValue::Percentage(-10.0));
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-y
+    y: SVGAnimatedLength("y", Directionality::Vertical, LengthValue::Percentage(-10.0));
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-width
+    width: SVGAnimatedLength("width", Directionality::Horizontal, LengthValue::Percentage(120.0));
+    /// https://drafts.fxtf.org/filter-effects/#dom-svgfilterelement-height
+    height: SVGAnimatedLength("height", Directionality::Vertical, LengthValue::Percentage(120.0));
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGURIReference__href

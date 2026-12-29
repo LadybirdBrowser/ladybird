@@ -7,10 +7,7 @@
 //! The members of SVGEllipseElement that are implemented in Rust,
 //! https://svgwg.org/svg2-draft/shapes.html#InterfaceSVGEllipseElement
 
-use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::Ref;
-use crate::bindings::world::BrandedCallContext;
+use crate::svg::reflection::reflecting_attributes;
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue};
 
@@ -18,42 +15,13 @@ use crate::svg::svg_length::{Directionality, LengthValue};
 //         corresponding presentation attributes but other browsers reflect the attribute values instead - see
 //         https://github.com/w3c/svgwg/issues/1153
 
-/// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__cx
-pub(crate) fn cx(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "cx",
-        Directionality::Horizontal,
-        LengthValue::Number(0.0),
-    ))
-}
-
-/// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__cy
-pub(crate) fn cy(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "cy",
-        Directionality::Vertical,
-        LengthValue::Number(0.0),
-    ))
-}
-
-/// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__rx
-pub(crate) fn rx(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "rx",
-        Directionality::Horizontal,
-        LengthValue::Number(0.0),
-    ))
-}
-
-/// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__ry
-pub(crate) fn ry(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "ry",
-        Directionality::Vertical,
-        LengthValue::Number(0.0),
-    ))
+reflecting_attributes! {
+    /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__cx
+    cx: SVGAnimatedLength("cx", Directionality::Horizontal, LengthValue::Number(0.0));
+    /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__cy
+    cy: SVGAnimatedLength("cy", Directionality::Vertical, LengthValue::Number(0.0));
+    /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__rx
+    rx: SVGAnimatedLength("rx", Directionality::Horizontal, LengthValue::Number(0.0));
+    /// https://w3c.github.io/svgwg/svg2-draft/shapes.html#__svg__SVGEllipseElement__ry
+    ry: SVGAnimatedLength("ry", Directionality::Vertical, LengthValue::Number(0.0));
 }

@@ -7,10 +7,7 @@
 //! The members of SVGTextPathElement that are implemented in Rust,
 //! https://svgwg.org/svg2-draft/text.html#InterfaceSVGTextPathElement
 
-use crate::bindings::WebIdlResult;
-use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::Ref;
-use crate::bindings::world::BrandedCallContext;
+use crate::svg::reflection::reflecting_attributes;
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
 use crate::svg::svg_animated_length::SVGAnimatedLength;
 use crate::svg::svg_length::{Directionality, LengthValue};
@@ -35,32 +32,11 @@ static SPACING_KEYWORDS: [Keyword; 2] = [
     Keyword::new("exact", TEXTPATH_SPACINGTYPE_EXACT),
 ];
 
-/// https://w3c.github.io/svgwg/svg2-draft/text.html#__svg__SVGTextPathElement__startOffset
-pub(crate) fn start_offset(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "startOffset",
-        Directionality::Horizontal,
-        LengthValue::Number(0.0),
-    ))
-}
-
-/// https://svgwg.org/svg2-draft/text.html#__svg__SVGTextPathElement__method
-pub(crate) fn method(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
-    Ok(SVGAnimatedEnumeration::reflect(
-        this,
-        "method",
-        &METHOD_KEYWORDS,
-        TEXTPATH_METHODTYPE_ALIGN,
-    ))
-}
-
-/// https://svgwg.org/svg2-draft/text.html#__svg__SVGTextPathElement__spacing
-pub(crate) fn spacing(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
-    Ok(SVGAnimatedEnumeration::reflect(
-        this,
-        "spacing",
-        &SPACING_KEYWORDS,
-        TEXTPATH_SPACINGTYPE_EXACT,
-    ))
+reflecting_attributes! {
+    /// https://w3c.github.io/svgwg/svg2-draft/text.html#__svg__SVGTextPathElement__startOffset
+    start_offset: SVGAnimatedLength("startOffset", Directionality::Horizontal, LengthValue::Number(0.0));
+    /// https://svgwg.org/svg2-draft/text.html#__svg__SVGTextPathElement__method
+    method: SVGAnimatedEnumeration("method", &METHOD_KEYWORDS, TEXTPATH_METHODTYPE_ALIGN);
+    /// https://svgwg.org/svg2-draft/text.html#__svg__SVGTextPathElement__spacing
+    spacing: SVGAnimatedEnumeration("spacing", &SPACING_KEYWORDS, TEXTPATH_SPACINGTYPE_EXACT);
 }

@@ -48,3 +48,18 @@ pub(crate) fn reflected_object<T: Interface>(
     // SAFETY: The element keeps the object that `create` made for the attribute and slot, which is of the interface.
     unsafe { cell_from_abi(cell.as_ptr()) }
 }
+
+/// Defines the getters of the IDL attributes that give an object which reflects a content attribute, from a line for each
+/// with its name, the interface of the object, and what the interface's reflect() takes.
+macro_rules! reflecting_attributes {
+    ($($(#[$documentation:meta])* $name:ident: $interface:ident($($argument:expr),*);)*) => {$(
+        $(#[$documentation])*
+        pub(crate) fn $name(
+            this: &crate::bindings::dom_node::DomNode,
+            _: &crate::bindings::world::BrandedCallContext<'_>,
+        ) -> crate::bindings::WebIdlResult<crate::bindings::interface::Ref<$interface>> {
+            Ok($interface::reflect(this, $($argument),*))
+        }
+    )*};
+}
+pub(crate) use reflecting_attributes;

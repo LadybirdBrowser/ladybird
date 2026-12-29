@@ -13,6 +13,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
+use crate::svg::reflection::reflecting_attributes;
 use crate::svg::svg_angle::SVGAngle;
 use crate::svg::svg_animated_angle::SVGAnimatedAngle;
 use crate::svg::svg_animated_enumeration::{Keyword, SVGAnimatedEnumeration};
@@ -62,54 +63,17 @@ pub(crate) fn set_orient_to_angle(
     Ok(())
 }
 
-/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__refX
-pub(crate) fn ref_x(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "refX",
-        Directionality::Horizontal,
-        LengthValue::Number(0.0),
-    ))
-}
-
-/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__refY
-pub(crate) fn ref_y(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "refY",
-        Directionality::Vertical,
-        LengthValue::Number(0.0),
-    ))
-}
-
-/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerUnits
-pub(crate) fn marker_units(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedEnumeration>> {
-    Ok(SVGAnimatedEnumeration::reflect(
-        this,
-        "markerUnits",
-        &MARKER_UNITS_KEYWORDS,
-        SVG_MARKERUNITS_STROKEWIDTH,
-    ))
-}
-
-/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerWidth
-pub(crate) fn marker_width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "markerWidth",
-        Directionality::Horizontal,
-        LengthValue::Number(3.0),
-    ))
-}
-
-/// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerHeight
-pub(crate) fn marker_height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGAnimatedLength>> {
-    Ok(SVGAnimatedLength::reflect(
-        this,
-        "markerHeight",
-        Directionality::Vertical,
-        LengthValue::Number(3.0),
-    ))
+reflecting_attributes! {
+    /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__refX
+    ref_x: SVGAnimatedLength("refX", Directionality::Horizontal, LengthValue::Number(0.0));
+    /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__refY
+    ref_y: SVGAnimatedLength("refY", Directionality::Vertical, LengthValue::Number(0.0));
+    /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerUnits
+    marker_units: SVGAnimatedEnumeration("markerUnits", &MARKER_UNITS_KEYWORDS, SVG_MARKERUNITS_STROKEWIDTH);
+    /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerWidth
+    marker_width: SVGAnimatedLength("markerWidth", Directionality::Horizontal, LengthValue::Number(3.0));
+    /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__markerHeight
+    marker_height: SVGAnimatedLength("markerHeight", Directionality::Vertical, LengthValue::Number(3.0));
 }
 
 /// https://svgwg.org/svg2-draft/painting.html#__svg__SVGMarkerElement__orientType
