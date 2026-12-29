@@ -29,11 +29,15 @@
         let input = document.getElementById("input");
 
         input.addEventListener("keydown", e => {
-            println(`key="${e.key}" code=${e.code}`);
+            println(`key="${e.key}" code=${e.code} keyCode=${e.keyCode}`);
         });
 
         NUMPAD_KEYS.forEach(key => {
             internals.sendText(input, key, internals.MOD_KEYPAD);
         });
+
+        // Without Num Lock, the keys of the numeric keypad have the key codes of the keys that they stand for.
+        internals.sendKey(input, "Insert", internals.MOD_KEYPAD);
+        internals.sendKey(input, "Left", internals.MOD_KEYPAD);
     });
 </script>
