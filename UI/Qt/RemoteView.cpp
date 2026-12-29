@@ -640,7 +640,7 @@ void RemoteView::did_visit_page(URL::URL const& url, Optional<String> const& tit
 {
     if (is_private() == WebView::IsPrivate::Yes)
         return;
-    HubConnection::the().record_history_visit({ url, title, UnixDateTime::now(), transition });
+    HubConnection::the().record_history_visit({ url, title, UnixDateTime::now().milliseconds_since_epoch(), transition });
 }
 
 void RemoteView::did_change_visited_page_title(URL::URL const& url, String const& title)
