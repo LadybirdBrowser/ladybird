@@ -137,12 +137,6 @@ template<typename T>
 class OwnPtr;
 
 template<typename T>
-struct ValueComparingNonnullRefPtr;
-
-template<typename T>
-struct ValueComparingRefPtr;
-
-template<typename T>
 class WeakPtr;
 
 enum class FastLastAccess : u8 {
@@ -207,8 +201,6 @@ using AK::Utf16String;
 using AK::Utf16View;
 using AK::Utf8CodePointIterator;
 using AK::Utf8View;
-using AK::ValueComparingNonnullRefPtr;
-using AK::ValueComparingRefPtr;
 using AK::Vector;
 
 #endif

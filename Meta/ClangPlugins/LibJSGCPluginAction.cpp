@@ -690,9 +690,7 @@ bool LibJSGCVisitor::VisitCXXRecordDecl(clang::CXXRecordDecl* record)
                 auto template_name = specialization->getTemplateName().getAsTemplateDecl()->getQualifiedNameAsString();
                 static std::set<std::string> smart_pointer_types {
                     "OwnPtr", "NonnullOwnPtr", "RefPtr", "NonnullRefPtr",
-                    "ValueComparingRefPtr", "ValueComparingNonnullRefPtr",
-                    "AK::OwnPtr", "AK::NonnullOwnPtr", "AK::RefPtr", "AK::NonnullRefPtr",
-                    "AK::ValueComparingRefPtr", "AK::ValueComparingNonnullRefPtr"
+                    "AK::OwnPtr", "AK::NonnullOwnPtr", "AK::RefPtr", "AK::NonnullRefPtr"
                 };
                 if (smart_pointer_types.contains(template_name)) {
                     auto const& args = specialization->template_arguments();
