@@ -38,7 +38,9 @@ use crate::html::structured_serialize::{structured_deserialize_for_storage, stru
 use crate::indexed_db::idb_cursor::{CursorSourceHandle, IDBCursorDirection};
 use crate::indexed_db::idb_database::{ConnectionState, IDBDatabase, IDBTransactionDurability};
 use crate::indexed_db::idb_key_range::{IDBKeyRange, key_range_from_value};
-use crate::indexed_db::idb_object_store::{IDBGetAllOptions, IDBObjectStore};
+use crate::indexed_db::idb_object_store::{
+    IDBGetAllOptions, IDBObjectStore, invalid_state_error, transaction_inactive_error,
+};
 use crate::indexed_db::idb_record::StorageSerializationRecord;
 use crate::indexed_db::idb_request::{AnyIDBRequest, IDBRequest, IDBRequestSource};
 use crate::indexed_db::idb_transaction::{IDBTransaction, IDBTransactionMode, TransactionState};
@@ -966,7 +968,10 @@ pub(crate) fn clone_in_realm(
     transaction: Ref<IDBTransaction>,
 ) -> WebIdlResult<Value> {
     // 1. Assert: transaction’s state is active.
-    assert!(transaction.state() == TransactionState::Active);
+    // AD-HOC: Converting the key of the record before this can run script, which can abort the transaction.
+    if !transaction.is_active() {
+        return Err(transaction_inactive_error("Transaction is no longer active"));
+    }
 
     // 2. Set transaction’s state to inactive.
     transaction.set_state(TransactionState::Inactive);
@@ -987,7 +992,10 @@ pub(crate) fn clone_in_realm(
         // 6. Return clone.
         Ok(clone)
     })();
-    transaction.set_state(TransactionState::Active);
+    // AD-HOC: Serializing the value can run script, which can abort the transaction. A finished one stays finished.
+    if transaction.state() == TransactionState::Inactive {
+        transaction.set_state(TransactionState::Active);
+    }
     result
 }
 
@@ -1353,17 +1361,30 @@ pub(crate) fn asynchronously_execute_a_remote_request(
     operation: BackendOperation,
     conversion: Conversion,
     request_input: Option<AnyIDBRequest>,
-) -> AnyIDBRequest {
+) -> WebIdlResult<AnyIDBRequest> {
     // 1. Let transaction be the transaction associated with source.
-    let transaction = match source {
+    let (transaction, source_is_deleted) = match source {
         IDBRequestSource::Empty => unreachable!("a request with a transaction has a source"),
-        IDBRequestSource::ObjectStore(object_store) => object_store.transaction_object(),
-        IDBRequestSource::Index(index) => index.transaction_object(),
-        IDBRequestSource::Cursor(cursor) => cursor.transaction_object(),
+        IDBRequestSource::ObjectStore(object_store) => {
+            (object_store.transaction_object(), object_store.store().is_deleted())
+        }
+        IDBRequestSource::Index(index) => (
+            index.transaction_object(),
+            RecordSource::Index(index.index()).is_deleted(),
+        ),
+        IDBRequestSource::Cursor(cursor) => (cursor.transaction_object(), cursor.is_source_or_object_store_deleted()),
     };
 
     // 2. Assert: transaction’s state is active.
-    assert!(transaction.state() == TransactionState::Active);
+    // AD-HOC: The callers check this first, but converting a key or cloning a value after that can run script, which
+    //         can abort the transaction. It can also delete the source, and the backend finds sources by their names,
+    //         so the request could go to a new source of the same name.
+    if !transaction.is_active() {
+        return Err(transaction_inactive_error("Transaction is no longer active"));
+    }
+    if source_is_deleted {
+        return Err(invalid_state_error("Source or its object store has been deleted"));
+    }
 
     // 3. If request was not given, let request be a new request with source as source.
     let request = request_input.unwrap_or_else(|| AnyIDBRequest::IDBRequest(IDBRequest::create(vm, source)));
@@ -1485,7 +1506,7 @@ pub(crate) fn asynchronously_execute_a_remote_request(
     );
 
     // 6. Return request.
-    request
+    Ok(request)
 }
 
 // https://w3c.github.io/IndexedDB/#inject-a-key-into-a-value-using-a-key-path
@@ -1947,13 +1968,7 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items(
         retrieve_multiple_items_remote_operation(vm, cx.realm(), source, &range, kind, direction, count);
 
     // 13. Return the result (an IDBRequest) of running asynchronously execute a request with sourceHandle and operation.
-    Ok(asynchronously_execute_a_remote_request(
-        vm,
-        source_handle.into(),
-        operation,
-        conversion,
-        None,
-    ))
+    asynchronously_execute_a_remote_request(vm, source_handle.into(), operation, conversion, None)
 }
 
 // https://w3c.github.io/IndexedDB/#create-a-request-to-retrieve-multiple-items
@@ -1991,13 +2006,7 @@ pub(crate) fn create_a_request_to_retrieve_multiple_items_with_options(
     );
 
     // 13. Return the result (an IDBRequest) of running asynchronously execute a request with sourceHandle and operation.
-    Ok(asynchronously_execute_a_remote_request(
-        vm,
-        source_handle.into(),
-        operation,
-        conversion,
-        None,
-    ))
+    asynchronously_execute_a_remote_request(vm, source_handle.into(), operation, conversion, None)
 }
 
 pub(crate) fn convert_a_key_path_to_a_value(cx: &BrandedCallContext<'_>, key_path: &KeyPath) -> Value {

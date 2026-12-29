@@ -1,0 +1,35 @@
+Abort the transaction:
+store.count: TransactionInactiveError
+index.count: TransactionInactiveError
+store.get: TransactionInactiveError
+index.get: TransactionInactiveError
+store.getKey: TransactionInactiveError
+index.getKey: TransactionInactiveError
+store.openCursor: TransactionInactiveError
+index.openCursor: TransactionInactiveError
+store.openKeyCursor: TransactionInactiveError
+index.openKeyCursor: TransactionInactiveError
+store.getAll: TransactionInactiveError
+index.getAll: TransactionInactiveError
+store.getAllKeys: TransactionInactiveError
+index.getAllKeys: TransactionInactiveError
+store.getAllRecords: TransactionInactiveError
+index.getAllRecords: TransactionInactiveError
+store.delete: TransactionInactiveError
+store.put: TransactionInactiveError
+store.add: TransactionInactiveError
+store.put of the value: TransactionInactiveError
+cursor.continue: TransactionInactiveError
+cursor.continuePrimaryKey: TransactionInactiveError
+cursor.update: TransactionInactiveError
+Continue the cursor:
+cursor.continue: InvalidStateError
+the cursor is at 2
+Replace the source:
+store.count: InvalidStateError
+store.get: InvalidStateError
+store.getAll: InvalidStateError
+store.openCursor: InvalidStateError
+store.delete: InvalidStateError
+store.put: InvalidStateError
+index.get: InvalidStateError

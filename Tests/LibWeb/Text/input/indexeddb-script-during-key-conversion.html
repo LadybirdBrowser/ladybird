@@ -1,0 +1,111 @@
+<!doctype html>
+<script src="include.js"></script>
+<script>
+    // Converting a key and cloning a value can run script, which can abort the transaction or continue the cursor.
+    promiseTest(async () => {
+        const name = `script-during-key-conversion-${crypto.randomUUID()}`;
+        const finished = request =>
+            new Promise((resolve, reject) => {
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+            });
+
+        const openRequest = indexedDB.open(name);
+        openRequest.onupgradeneeded = () => {
+            const store = openRequest.result.createObjectStore("store");
+            store.createIndex("index", "a");
+            for (let i = 1; i <= 3; ++i) store.put({ a: i }, i);
+        };
+        const database = await finished(openRequest);
+
+        function keyThatRuns(steps) {
+            const key = [];
+            Object.defineProperty(key, 0, {
+                enumerable: true,
+                get() {
+                    steps();
+                    return 3;
+                },
+            });
+            return key;
+        }
+
+        function attempt(label, operation) {
+            try {
+                operation();
+                println(`${label}: no exception`);
+            } catch (error) {
+                println(`${label}: ${error.name}`);
+            }
+        }
+
+        async function checkAbort(label, operation, openSource) {
+            const transaction = database.transaction("store", "readwrite");
+            const aborted = new Promise(resolve => (transaction.onabort = resolve));
+            const store = transaction.objectStore("store");
+            const target = openSource ? await finished(openSource(store)) : store;
+            const abort = () => transaction.abort();
+            attempt(label, () => operation(target, keyThatRuns(abort), abort));
+            await aborted;
+        }
+
+        println("Abort the transaction:");
+        for (const method of ["count", "get", "getKey", "openCursor", "openKeyCursor", "getAll", "getAllKeys"]) {
+            await checkAbort(`store.${method}`, (store, key) => store[method](key));
+            await checkAbort(`index.${method}`, (store, key) => store.index("index")[method](key));
+        }
+        await checkAbort("store.getAllRecords", (store, key) => store.getAllRecords({ query: key }));
+        await checkAbort("index.getAllRecords", (store, key) => store.index("index").getAllRecords({ query: key }));
+        await checkAbort("store.delete", (store, key) => store.delete(key));
+        await checkAbort("store.put", (store, key) => store.put({ a: 1 }, key));
+        await checkAbort("store.add", (store, key) => store.add({ a: 1 }, key));
+
+        const valueThatRuns = steps => ({
+            get a() {
+                steps();
+                return 1;
+            },
+        });
+        await checkAbort("store.put of the value", (store, _, abort) => store.put(valueThatRuns(abort), 9));
+
+        const storeCursor = store => store.openCursor();
+        const indexCursor = store => store.index("index").openCursor();
+        await checkAbort("cursor.continue", (cursor, key) => cursor.continue(key), storeCursor);
+        await checkAbort("cursor.continuePrimaryKey", (cursor, key) => cursor.continuePrimaryKey(key, 3), indexCursor);
+        await checkAbort("cursor.update", (cursor, _, abort) => cursor.update(valueThatRuns(abort)), storeCursor);
+
+        println("Continue the cursor:");
+        const transaction = database.transaction("store");
+        const completed = new Promise(resolve => (transaction.oncomplete = resolve));
+        const request = transaction.objectStore("store").openCursor();
+        const cursor = await finished(request);
+        request.onsuccess = () => println(`the cursor is at ${request.result.key}`);
+        attempt("cursor.continue", () => cursor.continue(keyThatRuns(() => cursor.continue())));
+        await completed;
+
+        database.close();
+
+        println("Replace the source:");
+        const upgradeRequest = indexedDB.open(name, 2);
+        upgradeRequest.onupgradeneeded = () => {
+            const upgradedDatabase = upgradeRequest.result;
+            const methods = ["count", "get", "getAll", "openCursor", "delete", "put"];
+            for (const method of methods) {
+                const store = upgradeRequest.transaction.objectStore("store");
+                const key = keyThatRuns(() => {
+                    upgradedDatabase.deleteObjectStore("store");
+                    upgradedDatabase.createObjectStore("store").createIndex("index", "a");
+                });
+                attempt(`store.${method}`, () => (method === "put" ? store.put({}, key) : store[method](key)));
+            }
+            const store = upgradeRequest.transaction.objectStore("store");
+            const key = keyThatRuns(() => {
+                store.deleteIndex("index");
+                store.createIndex("index", "b");
+            });
+            attempt("index.get", () => store.index("index").get(key));
+        };
+        (await finished(upgradeRequest)).close();
+        await finished(indexedDB.deleteDatabase(name));
+    });
+</script>
