@@ -56,6 +56,9 @@ TEST_CASE(selected_horizontal_tab_has_a_flat_fill_and_an_open_bottom)
 
 TEST_CASE(selected_sidebar_tabs_have_a_flat_fill)
 {
+    static constexpr auto card_top = 3;
+    static constexpr auto card_bottom = 33;
+
     for (auto layout : { Ladybird::TabLayout::VerticalExpanded, Ladybird::TabLayout::VerticalCollapsed }) {
         Ladybird::TabBar bar(nullptr);
         bar.set_tab_layout(layout);
@@ -72,17 +75,40 @@ TEST_CASE(selected_sidebar_tabs_have_a_flat_fill)
 
         auto center = width / 2;
         auto surface = Ladybird::Theme::chrome(bar).sidebar_active_tab;
-        EXPECT_EQ(image.pixelColor(center, 9), surface);
-        auto below = layout == Ladybird::TabLayout::VerticalExpanded ? 32 : 34;
-        EXPECT_EQ(image.pixelColor(center, below - 2), surface);
+        EXPECT_EQ(image.pixelColor(center, 6), surface);
+        EXPECT_EQ(image.pixelColor(center, card_bottom - 2), surface);
         if (Ladybird::Theme::has_increased_contrast()) {
-            EXPECT_NE(image.pixelColor(center, 2), surface);
-            EXPECT(image.pixelColor(center, below).alpha() > 0);
+            EXPECT_NE(image.pixelColor(center, card_top), surface);
+            EXPECT(image.pixelColor(center, card_bottom).alpha() > 0);
+            EXPECT_NE(image.pixelColor(center, card_bottom), surface);
         } else {
-            EXPECT_EQ(image.pixelColor(center, 2), surface);
-            EXPECT_EQ(image.pixelColor(center, below).alpha(), 0);
+            EXPECT_EQ(image.pixelColor(center, card_top), surface);
+            EXPECT_EQ(image.pixelColor(center, card_bottom).alpha(), 0);
         }
     }
+}
+
+TEST_CASE(badges_of_collapsed_sidebar_tabs_are_not_clipped)
+{
+    Ladybird::TabBar bar(nullptr);
+    bar.set_tab_layout(Ladybird::TabLayout::VerticalCollapsed);
+    bar.setExpanding(false);
+    bar.setUsesScrollButtons(false);
+    bar.addTab(QString {});
+
+    auto* close_button = new Ladybird::TabBarButton({}, Ladybird::TabBarButton::Role::Close);
+    bar.set_tab_close_button(0, close_button);
+    auto* audio_button = new Ladybird::TabBarButton({}, Ladybird::TabBarButton::Role::Audio);
+    bar.set_tab_audio_button(0, audio_button);
+
+    bar.set_available_width(40);
+    bar.resize(static_cast<QWidget&>(bar).sizeHint());
+    bar.refresh_tab_layout();
+
+    // The close button is above the favicon, and the audio button is below it.
+    EXPECT(close_button->y() < audio_button->y());
+    EXPECT(bar.rect().contains(close_button->geometry()));
+    EXPECT(bar.rect().contains(audio_button->geometry()));
 }
 
 static String tab_at_position(Ladybird::TabBar const& bar, QPoint point)
