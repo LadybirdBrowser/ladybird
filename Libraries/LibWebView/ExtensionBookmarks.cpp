@@ -175,7 +175,7 @@ static ErrorOr<JsonObject, String> move_bookmark(BookmarkStore& store, JsonObjec
     // The API gives the final index. The store takes a drop position in the original list.
     if (parent == previous.parent_id && previous.index < index && index != NumericLimits<size_t>::max())
         ++index;
-    if (!store.move_item(id, parent, index))
+    if (!store.move_item(id, parent, index, FFI::MAX_TREE_JSON_LENGTH))
         return "Cannot move this bookmark"_string;
     return edited_item(store, id);
 }

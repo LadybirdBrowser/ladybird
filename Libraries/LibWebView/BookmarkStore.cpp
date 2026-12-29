@@ -568,12 +568,12 @@ static bool is_descendant_of(BookmarkItem const& ancestor, StringView descendant
     return false;
 }
 
-bool BookmarkStore::move_item(String const& id, Optional<String const&> target_folder_id, size_t index)
+bool BookmarkStore::move_item(String const& id, Optional<String const&> target_folder_id, size_t index, Optional<size_t> maximum_serialized_bytes)
 {
-    return move_items({ &id, 1 }, target_folder_id, index);
+    return move_items({ &id, 1 }, target_folder_id, index, maximum_serialized_bytes);
 }
 
-bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index)
+bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index, Optional<size_t> maximum_serialized_bytes)
 {
     if (target_folder_id.has_value()) {
         // The folder may have been deleted since the user chose it.
@@ -603,29 +603,44 @@ bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&>
             --index;
     }
 
-    auto moved_items = take_items(m_items, id_set);
+    auto items = m_items;
+    auto moved_items = take_items(items, id_set);
     if (moved_items.is_empty())
         return false;
 
     // We cannot hold a reference to the target list across the removal, as that may shift elements in memory and
     // invalidate the reference.
-    auto& target_list = find_target_folder(m_items, target_id);
+    auto& target_list = find_target_folder(items, target_id);
     auto now = UnixDateTime::now();
 
+    HashTable<String> changed_folders;
     auto const first_index = index;
     for (auto const& id : id_set) {
         auto taken = moved_items.get(id);
         if (!taken.has_value())
             continue;
 
-        taken->item.last_modified = now;
+        if (taken->position.parent_id != target_id || taken->position.index != index) {
+            taken->item.last_modified = now;
+            if (taken->position.parent_id.has_value())
+                changed_folders.set(*taken->position.parent_id);
+            if (target_id.has_value())
+                changed_folders.set(*target_id);
+        }
         target_list.insert(index++, move(taken->item));
     }
+    if (!changed_folders.is_empty())
+        update_folder_dates(items, changed_folders, now);
 
+    if (maximum_serialized_bytes.has_value() && serialize_bookmark_items(items, {}).serialized().byte_count() > *maximum_serialized_bytes)
+        return false;
+
+    m_items = move(items);
     persist_bookmarks();
     // Observers see the final order, even when several items were moved together.
+    auto const& committed_list = find_target_folder(m_items, target_id);
     for (auto i = first_index; i < index; ++i) {
-        auto const& item = target_list[i];
+        auto const& item = committed_list[i];
         auto const& previous = moved_items.get(item.id)->position;
         BookmarkPosition position { target_id, i };
         if (position != previous)

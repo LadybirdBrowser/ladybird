@@ -295,6 +295,13 @@ TEST_CASE(folders_cannot_move_into_themselves)
     bookmarks.move_items(Array { "a"_string, "outer"_string }, "outer"_string, 0);
     EXPECT_EQ(describe(bookmarks.root_items()), "a outer(b inner(d) c) e f"sv);
     EXPECT_EQ(changes.count, 0u);
+
+    auto serialized_size = bookmarks.serialize_items().serialized().byte_count();
+    EXPECT(!bookmarks.move_item("b"_string, "inner"_string, 0, 0));
+    EXPECT_EQ(describe(bookmarks.root_items()), "a outer(b inner(d) c) e f"sv);
+    EXPECT_EQ(changes.count, 0u);
+    EXPECT(bookmarks.move_item("b"_string, "inner"_string, 0, serialized_size + 256));
+    EXPECT_EQ(describe(bookmarks.root_items()), "a outer(inner(b d) c) e f"sv);
 }
 
 TEST_CASE(items_do_not_move_into_a_folder_that_no_longer_exists)

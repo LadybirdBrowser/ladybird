@@ -112,8 +112,8 @@ public:
     void edit_folder(StringView id, Optional<String> title, Optional<UnixDateTime> last_modified = {});
 
     // Moved items stay in the order they are given in. The index is one into the target folder as it was before the move.
-    bool move_item(String const& id, Optional<String const&> target_folder_id, size_t index);
-    bool move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index);
+    bool move_item(String const& id, Optional<String const&> target_folder_id, size_t index, Optional<size_t> maximum_serialized_bytes = {});
+    bool move_items(ReadonlySpan<String> ids, Optional<String const&> target_folder_id, size_t index, Optional<size_t> maximum_serialized_bytes = {});
     void remove_item(String const& id);
     void remove_items(ReadonlySpan<String> ids);
 
