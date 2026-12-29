@@ -100,22 +100,22 @@ struct WebView::ExtensionHistoryPage {
     Optional<String> title;
     i64 visit_count;
     i64 typed_count;
-    UnixDateTime last_visit_time;
+    i64 last_visit_time_in_milliseconds;
 }
 
 [ExistingCpp]
 struct WebView::ExtensionHistoryVisit {
     URL::URL url;
     Optional<String> title;
-    UnixDateTime time;
+    i64 time_in_milliseconds;
     WebView::HistoryVisitTransition transition;
 }
 
 [ExistingCpp]
 struct WebView::ExtensionHistorySearch {
     String text;
-    UnixDateTime visited_since;
-    UnixDateTime visited_until;
+    i64 visited_since_in_milliseconds;
+    i64 visited_until_in_milliseconds;
     u32 max_results;
 }
 

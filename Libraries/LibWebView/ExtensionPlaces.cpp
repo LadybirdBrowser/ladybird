@@ -117,7 +117,7 @@ static JsonObject page_json(ExtensionHistoryPage const& page)
         object.set("title"sv, *page.title);
     object.set("visitCount"sv, page.visit_count);
     object.set("typedCount"sv, page.typed_count);
-    object.set("lastVisitTime"sv, page.last_visit_time.milliseconds_since_epoch());
+    object.set("lastVisitTime"sv, page.last_visit_time_in_milliseconds);
     return object;
 }
 
@@ -128,13 +128,13 @@ ExtensionHistoryPage history_page(HistoryEntry const& entry)
         .title = entry.title,
         .visit_count = entry.visit_count,
         .typed_count = entry.direct_visit_count,
-        .last_visit_time = entry.last_visited_time,
+        .last_visit_time_in_milliseconds = entry.last_visited_time.milliseconds_since_epoch(),
     };
 }
 
 static bool add_visit_for_testing(ExtensionHistoryVisit const& visit)
 {
-    auto recorded = history_store_for_testing().record_visit(visit.url, visit.title, visit.time, visit.transition);
+    auto recorded = history_store_for_testing().record_visit(visit.url, visit.title, UnixDateTime::from_milliseconds_since_epoch(visit.time_in_milliseconds), visit.transition);
     if (!recorded.entry.has_value())
         return false;
     history_page_visited(history_page(*recorded.entry), recorded.title_changed);
@@ -151,7 +151,7 @@ static bool remove_history_entry_for_testing(URL::URL const& url)
 
 static Vector<ExtensionHistoryPage> search_history_for_testing(ExtensionHistorySearch const& search)
 {
-    auto entries = history_store_for_testing().list_entries(search.text, 0, search.max_results, { .visited_since = search.visited_since, .visited_until = search.visited_until, .with_favicons = false, .match_each_word = true });
+    auto entries = history_store_for_testing().list_entries(search.text, 0, search.max_results, { .visited_since = UnixDateTime::from_milliseconds_since_epoch(search.visited_since_in_milliseconds), .visited_until = UnixDateTime::from_milliseconds_since_epoch(search.visited_until_in_milliseconds), .with_favicons = false, .match_each_word = true });
     Vector<ExtensionHistoryPage> pages;
     for (auto const& entry : entries)
         pages.append(history_page(entry));

@@ -174,7 +174,7 @@ intptr_t AutocompleteService::worker_main(Optional<ByteString> history_database_
                 }
             }
             auto const& search = history_search->search;
-            auto entries = history_store->list_entries(search.text, 0, search.max_results, { .visited_since = search.visited_since, .visited_until = search.visited_until, .with_favicons = false, .match_each_word = true });
+            auto entries = history_store->list_entries(search.text, 0, search.max_results, { .visited_since = UnixDateTime::from_milliseconds_since_epoch(search.visited_since_in_milliseconds), .visited_until = UnixDateTime::from_milliseconds_since_epoch(search.visited_until_in_milliseconds), .with_favicons = false, .match_each_word = true });
             MutexLocker locker(m_worker_mutex);
             m_running_interruptible_history_search = false;
             m_interruptible_database = nullptr;

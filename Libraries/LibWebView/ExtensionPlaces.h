@@ -27,13 +27,13 @@ struct ExtensionHistoryPage {
     Optional<String> title;
     i64 visit_count { 0 };
     i64 typed_count { 0 };
-    UnixDateTime last_visit_time;
+    i64 last_visit_time_in_milliseconds;
 };
 
 struct ExtensionHistoryVisit {
     URL::URL url;
     Optional<String> title;
-    UnixDateTime time;
+    i64 time_in_milliseconds;
     HistoryVisitTransition transition;
 };
 
@@ -41,8 +41,8 @@ struct ExtensionHistoryVisit {
 // contain each word of the text, last visited in the range, both ends included, the most recently visited first.
 struct ExtensionHistorySearch {
     String text;
-    UnixDateTime visited_since;
-    UnixDateTime visited_until;
+    i64 visited_since_in_milliseconds;
+    i64 visited_until_in_milliseconds;
     u32 max_results { 0 };
 };
 

@@ -25,7 +25,9 @@
         const add = async details => {
             const result = await call("addUrl", { url, ...details });
             const { visited } = await nextMessage(message => message.visited?.url === url);
-            println(`addUrl: ${result}, title="${visited.title}", visits=${visited.visitCount}, typed=${visited.typedCount}, at=${visited.lastVisitTime}`);
+            println(
+                `addUrl: ${result}, title="${visited.title}", visits=${visited.visitCount}, typed=${visited.typedCount}, at=${visited.lastVisitTime}`
+            );
             return visited.id;
         };
         // Fragments are not part of Ladybird's history keys.
@@ -35,7 +37,9 @@
         const { titleChanged } = await nextMessage(message => message.titleChanged?.url === url);
         println(`title change: ${titleChanged.title}, same id: ${titleChanged.id === id}`);
         const [item] = await search();
-        println(`found "${item.title}", same id: ${item.id === id}, visits=${item.visitCount}, typed=${item.typedCount}`);
+        println(
+            `found "${item.title}", same id: ${item.id === id}, visits=${item.visitCount}, typed=${item.typedCount}`
+        );
 
         const before = Date.now();
         await call("addUrl", { url });
@@ -61,6 +65,20 @@
         println(`visits after invalid calls: ${(await search())[0].visitCount}`);
         println(`unexpected visit: ${messages.some(message => message.visited?.url === url)}`);
 
+        const ancient = `https://${host}/ancient`;
+        const ancientTime = new Date("1600-01-01T00:00:00Z");
+        await call("addUrl", { url: ancient, visitTime: ancientTime });
+        const { visited: ancientVisit } = await nextMessage(message => message.visited?.url === ancient);
+        println(`ancient time: ${ancientVisit.lastVisitTime === ancientTime.getTime()}`);
+        const ancientPages = await call("search", {
+            text: host,
+            startTime: new Date("1500-01-01T00:00:00Z"),
+            endTime: new Date("1650-01-01T00:00:00Z"),
+        });
+        println(
+            `ancient search: ${ancientPages.length === 1 && ancientPages[0].url === ancient && ancientPages[0].lastVisitTime === ancientTime.getTime()}`
+        );
+
         const other = `https://${host}/other`;
         await call("addUrl", { url: other });
         for (const details of [{}, { url: "invalid" }, { url, title: "Wrong" }]) {
@@ -81,5 +99,6 @@
         println(`kept the other page: ${remaining.length === 1 && remaining[0].url === other}`);
         println(`repeated removal event: ${messages.some(message => message.removed?.urls.includes(url))}`);
         await call("deleteUrl", { url: other });
+        await call("deleteUrl", { url: ancient });
     });
 </script>
