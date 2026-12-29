@@ -1161,6 +1161,7 @@ fn absolutize_basic_shape(
     value: &StyleValueData,
     resolve: &mut impl FnMut(&RetainedStyleValueData, &mut bool) -> Option<RetainedStyleValueData>,
 ) -> Option<Absolutized> {
+    let shape = value.basic_shape()?;
     let BasicShapeData {
         kind,
         v0,
@@ -1168,105 +1169,71 @@ fn absolutize_basic_shape(
         v2,
         v3,
         v4,
-        fill_rule,
-        points,
-        path,
-        commands,
-    } = value.basic_shape()?;
+        ..
+    } = shape;
+    let changed_shape = |shape| {
+        Some(Absolutized::Changed(retain_new(StyleValueData::BasicShape {
+            shape: StyleValueBox::new(shape),
+        })))
+    };
     // Absolutizes a freshly built 100%-minus calculation for the inset lowering.
     let flipped = |values: &[&StyleValueData],
-                   changed: &mut bool,
                    resolve: &mut dyn FnMut(&RetainedStyleValueData, &mut bool) -> Option<RetainedStyleValueData>|
      -> Option<RetainedStyleValueData> {
-        *changed = true;
         let built = retain_new(crate::css::calc::one_hundred_percent_minus_value(values)?);
-        let mut built_changed = false;
-        resolve(&built, &mut built_changed)
+        resolve(&built, &mut false)
     };
     // rect()'s auto edges coincide with the reference box edge: 0% for top/left,
     // 100% for right/bottom.
-    let resolve_auto =
-        |side: &RetainedStyleValueData, value_of_auto: f64, changed: &mut bool| -> Option<RetainedStyleValueData> {
-            match side.optional_data()? {
-                StyleValueData::Keyword { .. } => {
-                    *changed = true;
-                    Some(retain_new(StyleValueData::Percentage { value: value_of_auto }))
-                }
-                _ => Some(side.clone_retained()),
-            }
-        };
+    let resolve_auto = |side: &RetainedStyleValueData, value_of_auto: f64| -> Option<RetainedStyleValueData> {
+        match side.optional_data()? {
+            StyleValueData::Keyword { .. } => Some(retain_new(StyleValueData::Percentage { value: value_of_auto })),
+            _ => Some(side.clone_retained()),
+        }
+    };
     match kind {
-        0 => {
-            let mut changed = false;
-            let top = resolve(v0, &mut changed)?;
-            let right = resolve(v1, &mut changed)?;
-            let bottom = resolve(v2, &mut changed)?;
-            let left = resolve(v3, &mut changed)?;
+        0..=2 => {
+            // xywh(x y w h) is inset(y calc(100% - x - w) calc(100% - y - h) x);
+            // rect(t r b l) is inset(t calc(100% - r) calc(100% - b) l).
+            let mut changed = *kind != 0;
+            let (top, right, bottom, left) = match kind {
+                0 => (
+                    resolve(v0, &mut changed)?,
+                    resolve(v1, &mut changed)?,
+                    resolve(v2, &mut changed)?,
+                    resolve(v3, &mut changed)?,
+                ),
+                1 => {
+                    let x = v0.optional_data()?;
+                    let y = v1.optional_data()?;
+                    let width = v2.optional_data()?;
+                    let height = v3.optional_data()?;
+                    (
+                        resolve(v1, &mut changed)?,
+                        flipped(&[x, width], resolve)?,
+                        flipped(&[y, height], resolve)?,
+                        resolve(v0, &mut changed)?,
+                    )
+                }
+                _ => (
+                    resolve(&resolve_auto(v0, 0.0)?, &mut changed)?,
+                    flipped(&[resolve_auto(v1, 100.0)?.data()], resolve)?,
+                    flipped(&[resolve_auto(v2, 100.0)?.data()], resolve)?,
+                    resolve(&resolve_auto(v3, 0.0)?, &mut changed)?,
+                ),
+            };
             let border_radius = resolve(v4, &mut changed)?;
             if !changed {
                 return Some(Absolutized::Unchanged);
             }
-            Some(Absolutized::Changed(retain_new(StyleValueData::BasicShape {
-                shape: StyleValueBox::new(BasicShapeData {
-                    kind: 0,
-                    v0: top,
-                    v1: right,
-                    v2: bottom,
-                    v3: left,
-                    v4: border_radius,
-                    fill_rule: *fill_rule,
-                    points: points.clone(),
-                    path: path.clone(),
-                    commands: crate::css::style_value::ShapeCommands::default(),
-                }),
-            })))
-        }
-        1 | 2 => {
-            // xywh(x y w h) is inset(y calc(100% - x - w) calc(100% - y - h) x);
-            // rect(t r b l) is inset(t calc(100% - r) calc(100% - b) l).
-            let mut changed = true;
-            let (top, right, bottom, left) = if *kind == 1 {
-                let x = v0.optional_data()?;
-                let y = v1.optional_data()?;
-                let width = v2.optional_data()?;
-                let height = v3.optional_data()?;
-                (
-                    resolve(v1, &mut changed)?,
-                    flipped(&[x, width], &mut changed, resolve)?,
-                    flipped(&[y, height], &mut changed, resolve)?,
-                    resolve(v0, &mut changed)?,
-                )
-            } else {
-                let mut auto_changed = false;
-                let top = resolve_auto(v0, 0.0, &mut auto_changed)?;
-                let right = resolve_auto(v1, 100.0, &mut auto_changed)?;
-                let bottom = resolve_auto(v2, 100.0, &mut auto_changed)?;
-                let left = resolve_auto(v3, 0.0, &mut auto_changed)?;
-                let mut child_changed = false;
-                (
-                    resolve(&top, &mut child_changed)?,
-                    flipped(&[right.optional_data()?], &mut child_changed, resolve)?,
-                    flipped(&[bottom.optional_data()?], &mut child_changed, resolve)?,
-                    resolve(&left, &mut child_changed)?,
-                )
-            };
-            let mut radius_changed = false;
-            let border_radius = resolve(v4, &mut radius_changed)?;
-            let _ = changed;
-            Some(Absolutized::Changed(retain_new(StyleValueData::BasicShape {
-                shape: StyleValueBox::new(BasicShapeData {
-                    kind: 0,
-                    v0: top,
-                    v1: right,
-                    v2: bottom,
-                    v3: left,
-                    v4: border_radius,
-                    fill_rule: *fill_rule,
-                    points: points.clone(),
-                    path: path.clone(),
-                    commands: crate::css::style_value::ShapeCommands::default(),
-                }),
-            })))
+            changed_shape(BasicShapeData {
+                v0: top,
+                v1: right,
+                v2: bottom,
+                v3: left,
+                v4: border_radius,
+                ..BasicShapeData::empty(0)
+            })
         }
         3 | 4 => {
             let mut changed = false;
@@ -1275,25 +1242,16 @@ fn absolutize_basic_shape(
             if !changed {
                 return Some(Absolutized::Unchanged);
             }
-            Some(Absolutized::Changed(retain_new(StyleValueData::BasicShape {
-                shape: StyleValueBox::new(BasicShapeData {
-                    kind: *kind,
-                    v0: radius,
-                    v1: position,
-                    v2: v2.clone_retained(),
-                    v3: v3.clone_retained(),
-                    v4: v4.clone_retained(),
-                    fill_rule: *fill_rule,
-                    points: points.clone(),
-                    path: path.clone(),
-                    commands: crate::css::style_value::ShapeCommands::default(),
-                }),
-            })))
+            changed_shape(BasicShapeData {
+                v0: radius,
+                v1: position,
+                ..BasicShapeData::empty(*kind)
+            })
         }
         // polygon() and shape() hold their coordinates as points.
         5 | 7 => {
             let mut changed = false;
-            let mut absolutized_points = Vec::with_capacity(points.as_slice().len());
+            let mut absolutized_points = Vec::with_capacity(shape.points.as_slice().len());
             // https://drafts.csswg.org/css-shapes-1/#shape-function
             // A horizontal or vertical line to a side keyword draws to that position.
             let keyword_as_percentage = |value: &RetainedStyleValueData, changed: &mut bool| {
@@ -1325,7 +1283,7 @@ fn absolutize_basic_shape(
                     Some(value)
                 }
             };
-            for point in points.as_slice() {
+            for point in shape.points.as_slice() {
                 let [x, y] = point.values();
                 let x = resolve_coordinate(x, &mut changed)?;
                 let y = resolve_coordinate(y, &mut changed)?;
@@ -1340,20 +1298,13 @@ fn absolutize_basic_shape(
             if !changed {
                 return Some(Absolutized::Unchanged);
             }
-            Some(Absolutized::Changed(retain_new(StyleValueData::BasicShape {
-                shape: StyleValueBox::new(BasicShapeData {
-                    kind: *kind,
-                    v0: radius,
-                    v1: v1.clone_retained(),
-                    v2: v2.clone_retained(),
-                    v3: v3.clone_retained(),
-                    v4: v4.clone_retained(),
-                    fill_rule: *fill_rule,
-                    points: crate::css::style_value::RetainedShapePointList::from_vec(absolutized_points),
-                    path: path.clone(),
-                    commands: commands.clone(),
-                }),
-            })))
+            changed_shape(BasicShapeData {
+                v0: radius,
+                fill_rule: shape.fill_rule,
+                points: crate::css::style_value::RetainedShapePointList::from_vec(absolutized_points),
+                commands: shape.commands.clone(),
+                ..BasicShapeData::empty(*kind)
+            })
         }
         _ => Some(Absolutized::Unchanged),
     }

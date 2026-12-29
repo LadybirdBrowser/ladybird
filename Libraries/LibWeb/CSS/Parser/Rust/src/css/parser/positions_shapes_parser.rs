@@ -796,7 +796,6 @@ fn basic_shape(
     values.resize_with(5, RetainedStyleValueData::none);
     StyleValueData::BasicShape {
         shape: StyleValueBox::new(BasicShapeData {
-            kind,
             v0: values.remove(0),
             v1: values.remove(0),
             v2: values.remove(0),
@@ -805,7 +804,7 @@ fn basic_shape(
             fill_rule,
             points: RetainedShapePointList::from_vec(points),
             path,
-            commands: crate::css::style_value::ShapeCommands::default(),
+            ..BasicShapeData::empty(kind)
         }),
     }
 }
@@ -990,16 +989,9 @@ fn parse_circle_or_ellipse(
     }
     Some(StyleValueData::BasicShape {
         shape: StyleValueBox::new(BasicShapeData {
-            kind: if ellipse { 4 } else { 3 },
             v0: retained(radius?),
             v1: parsed_position.map_or_else(RetainedStyleValueData::none, retained),
-            v2: RetainedStyleValueData::none(),
-            v3: RetainedStyleValueData::none(),
-            v4: RetainedStyleValueData::none(),
-            fill_rule: 0,
-            points: RetainedShapePointList::from_vec(vec![]),
-            path: CssPath::none(),
-            commands: crate::css::style_value::ShapeCommands::default(),
+            ..BasicShapeData::empty(if ellipse { 4 } else { 3 })
         }),
     })
 }
@@ -1407,16 +1399,10 @@ fn parse_shape(context: &ParseContext, property: u16, arguments: &[ComponentValu
 
     Some(StyleValueData::BasicShape {
         shape: StyleValueBox::new(BasicShapeData {
-            kind: 7,
-            v0: RetainedStyleValueData::none(),
-            v1: RetainedStyleValueData::none(),
-            v2: RetainedStyleValueData::none(),
-            v3: RetainedStyleValueData::none(),
-            v4: RetainedStyleValueData::none(),
             fill_rule,
             points: RetainedShapePointList::from_vec(points),
-            path: CssPath::none(),
             commands: ShapeCommands::from_vec(commands),
+            ..BasicShapeData::empty(7)
         }),
     })
 }

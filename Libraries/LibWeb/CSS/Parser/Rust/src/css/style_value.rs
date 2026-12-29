@@ -1666,6 +1666,24 @@ pub struct BasicShapeData {
     pub commands: ShapeCommands,
 }
 
+impl BasicShapeData {
+    /// A shape of the given kind that has nothing in it yet.
+    pub fn empty(kind: u8) -> Self {
+        Self {
+            kind,
+            fill_rule: 0,
+            v0: RetainedStyleValueData::none(),
+            v1: RetainedStyleValueData::none(),
+            v2: RetainedStyleValueData::none(),
+            v3: RetainedStyleValueData::none(),
+            v4: RetainedStyleValueData::none(),
+            points: RetainedShapePointList::from_vec(Vec::new()),
+            path: crate::css::css_path::CssPath::none(),
+            commands: ShapeCommands::default(),
+        }
+    }
+}
+
 /// https://drafts.csswg.org/css-shapes-1/#shape-function
 /// One command of a shape(). Its points, in order, are its end point, then its control points, or its arc's
 /// radii and rotation. Each point holds two length-percentages, the two edges of a position, or a keyword.
