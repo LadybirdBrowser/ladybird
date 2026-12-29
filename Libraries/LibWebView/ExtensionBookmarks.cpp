@@ -128,7 +128,7 @@ static ErrorOr<JsonObject, String> apply_edit(BookmarkStore& store, JsonObject c
     }
     auto id = store.try_insert_item(move(item), parent, index, FFI::MAX_TREE_JSON_LENGTH);
     if (!id.has_value())
-        return "Bookmark store is too large"_string;
+        return "Bookmark store limit exceeded"_string;
     return edited_item(store, *id);
 }
 

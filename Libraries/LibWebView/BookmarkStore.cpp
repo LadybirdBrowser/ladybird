@@ -16,6 +16,7 @@
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
+#include <RustFFI.h>
 
 namespace WebView {
 
@@ -315,11 +316,24 @@ static JsonValue serialize_bookmark_items(ReadonlySpan<BookmarkItem> items, Book
     return serialized;
 }
 
+static size_t count_bookmark_items(ReadonlySpan<BookmarkItem> items)
+{
+    size_t count = 0;
+    for (auto const& item : items) {
+        ++count;
+        if (item.is_folder())
+            count += count_bookmark_items(item.folder().children);
+    }
+    return count;
+}
+
 Optional<String> BookmarkStore::try_insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index, size_t maximum_serialized_bytes)
 {
     auto items = m_items;
     auto& folder = find_target_folder(items, target_folder_id);
     folder.insert(min(index.value_or(folder.size()), folder.size()), item);
+    if (count_bookmark_items(items) > FFI::MAX_BOOKMARK_ITEMS)
+        return {};
     if (serialize_bookmark_items(items, {}).serialized().byte_count() > maximum_serialized_bytes)
         return {};
     return insert_item(move(item), target_folder_id, index);
