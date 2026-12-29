@@ -72,7 +72,7 @@ NonnullRefPtr<BrowsingSession> BrowsingSession::create(IsPrivate is_private)
     auto session = adopt_ref(*new BrowsingSession(is_private));
 
     if (is_private == IsPrivate::Yes) {
-        session->cookie_jar = CookieJar::create(IsPrivate::Yes);
+        session->cookie_jar = CookieJar::create();
         session->storage_jar = StorageJar::create();
         session->blob_url_store = make<BlobURLStore>();
         if (auto store = FileSystemStore::create_temporary(); store.is_error())

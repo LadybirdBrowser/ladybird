@@ -18,7 +18,6 @@
 #include <LibRequests/CacheSizes.h>
 #include <LibURL/Forward.h>
 #include <LibWebCommon/Forward.h>
-#include <LibWebView/BrowsingSession.h>
 #include <LibWebView/Forward.h>
 
 namespace WebView {
@@ -65,7 +64,7 @@ public:
     };
 
     static ErrorOr<NonnullOwnPtr<CookieJar>> create(Database::Database&, PreviousSessionCookies = PreviousSessionCookies::Discard);
-    static NonnullOwnPtr<CookieJar> create(IsPrivate = IsPrivate::No);
+    static NonnullOwnPtr<CookieJar> create();
 
     ~CookieJar();
 
@@ -106,7 +105,7 @@ private:
     public:
         using Cookies = HashMap<CookieStorageKey, HTTP::Cookie::Cookie>;
 
-        TransientStorage(IsPrivate, bool persistent);
+        explicit TransientStorage(bool persistent);
 
         void set_cookies(Cookies);
         void set_cookie(CookieStorageKey, HTTP::Cookie::Cookie, CookieChange::Cause cause_of_removal_by_expired_cookie = CookieChange::Cause::Explicit);
@@ -149,7 +148,6 @@ private:
         using CookieEntry = decltype(declval<Cookies>().take_all_matching(nullptr))::ValueType;
         void send_cookie_changed_notifications(ReadonlySpan<CookieEntry>, bool inform_web_view_about_changed_domains = true);
 
-        IsPrivate m_is_private { IsPrivate::No };
         bool m_persistent { false };
         Cookies m_cookies;
         HashMap<CookieStorageKey, PendingChange> m_dirty_cookies;
@@ -168,7 +166,7 @@ private:
         RefPtr<Core::Timer> synchronization_timer {};
     };
 
-    CookieJar(Optional<PersistedStorage>, IsPrivate);
+    explicit CookieJar(Optional<PersistedStorage>);
 
     AK_MAKE_NONCOPYABLE(CookieJar);
     AK_MAKE_NONMOVABLE(CookieJar);

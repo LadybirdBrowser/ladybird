@@ -489,13 +489,24 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
     auto& new_cookies = *new_view->page().client().session().cookie_jar;
     EXPECT_EQ(old_cookies.get_all_cookies().size(), 1u);
     EXPECT_EQ(new_cookies.get_all_cookies().size(), 1u);
+
+    // Both views have the same host and cookie. Each should see only its own jar's removal.
+    size_t old_removals = 0;
+    size_t new_removals = 0;
+    old_view->listen_for_host_cookie_changes([&](auto cookies) { old_removals += cookies.size(); });
+    new_view->listen_for_host_cookie_changes([&](auto cookies) { new_removals += cookies.size(); });
     using Delete = WebView::Application::ClearBrowsingDataOptions::Delete;
     auto clear = app->clear_browsing_data({
         .delete_cached_files = Delete::Yes,
         .delete_site_data = Delete::Yes,
         .scope = { .all_private_sessions = true },
     });
-    TRY_OR_FAIL(clear->await());
+    auto result = clear->await();
+    old_view->stop_listening_for_host_cookie_changes();
+    new_view->stop_listening_for_host_cookie_changes();
+    TRY_OR_FAIL(move(result));
+    EXPECT_EQ(old_removals, 1u);
+    EXPECT_EQ(new_removals, 1u);
     EXPECT(old_cookies.get_all_cookies().is_empty());
     EXPECT(new_cookies.get_all_cookies().is_empty());
     fetch(old_view);
