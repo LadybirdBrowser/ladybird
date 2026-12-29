@@ -87,10 +87,17 @@ pub fn remove_refinements(graph: &mut Graph, work: &Zone) {
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
     let mut checks = ZoneVec::new_in(work);
+    let mut object_inputs = ZoneBitSet::new_in(graph.nodes.len(), graph.zone);
     let mut changed = false;
     for block in &graph.blocks {
-        for node in &block.body {
+        for node in block.body.iter().chain(&block.control) {
             let data = graph.node(*node);
+            // Remember which inputs are known objects before dropping the refinements.
+            if let Some(&first) = data.inputs.first()
+                && graph.is_refined_to_object(first)
+            {
+                object_inputs.insert(node.index());
+            }
             let Some(index) = data.op.refined_input() else {
                 continue;
             };
@@ -112,11 +119,6 @@ pub fn remove_refinements(graph: &mut Graph, work: &Zone) {
     }
     // NB: No node moves above another one anymore, so each stays below the check its input depended on. Value numbering
     //     still merges nodes, but keeps the one that dominates the others, which is below its own check.
-    let mut object_inputs = ZoneVec::new_in(graph.zone);
-    object_inputs.extend((0..graph.nodes.len()).map(NodeId::from_index).filter(|&node| {
-        let input = graph.node(node).inputs.first();
-        input.is_some_and(|&input| graph.is_refined_to_object(input))
-    }));
     graph.object_inputs = object_inputs;
     replacements.apply(graph);
     remove_body_nodes(graph, &removed);
