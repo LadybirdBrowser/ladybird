@@ -17,7 +17,6 @@ use crate::runtime::intl::display_names::{DisplayNames, Fallback, Type, canonica
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl as unicode;
@@ -58,24 +57,17 @@ impl DisplayNamesPrototype {
         // 12.3.4 Intl.DisplayNames.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.displaynames.prototype-%symbol.tostringtag%
         object.define_to_string_tag(vm, "Intl.DisplayNames");
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.resolvedOptions,
-            raw_native!(DisplayNamesPrototype::resolved_options),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.of,
-            raw_native!(DisplayNamesPrototype::of),
-            1,
-            attr,
-            None,
+            &[
+                (
+                    &names.resolvedOptions,
+                    raw_native!(DisplayNamesPrototype::resolved_options),
+                    0,
+                ),
+                (&names.of, raw_native!(DisplayNamesPrototype::of), 1),
+            ],
         );
     }
 

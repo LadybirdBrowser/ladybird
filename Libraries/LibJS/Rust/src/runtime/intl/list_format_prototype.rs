@@ -19,7 +19,6 @@ use crate::runtime::intl::list_format::{ListFormat, format_list, format_list_to_
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::utf16::Utf16View;
@@ -59,33 +58,22 @@ impl ListFormatPrototype {
         // 14.3.5 Intl.ListFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-Intl.ListFormat.prototype-toStringTag
         object.define_to_string_tag(vm, "Intl.ListFormat");
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.resolvedOptions,
-            raw_native!(ListFormatPrototype::resolved_options),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.format,
-            raw_native!(ListFormatPrototype::format),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.formatToParts,
-            raw_native!(ListFormatPrototype::format_to_parts),
-            1,
-            attr,
-            None,
+            &[
+                (
+                    &names.resolvedOptions,
+                    raw_native!(ListFormatPrototype::resolved_options),
+                    0,
+                ),
+                (&names.format, raw_native!(ListFormatPrototype::format), 1),
+                (
+                    &names.formatToParts,
+                    raw_native!(ListFormatPrototype::format_to_parts),
+                    1,
+                ),
+            ],
         );
     }
 

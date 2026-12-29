@@ -24,7 +24,6 @@ use crate::runtime::intl::number_format::{NumberFormat, format_numeric};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 
 /// %BigInt.prototype%.
@@ -74,33 +73,14 @@ impl BigIntPrototype {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.toString,
-            raw_native!(BigIntPrototype::to_string),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.toLocaleString,
-            raw_native!(BigIntPrototype::to_locale_string),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.valueOf,
-            raw_native!(BigIntPrototype::value_of),
-            0,
-            attr,
-            None,
+            &[
+                (&names.toString, raw_native!(BigIntPrototype::to_string), 0),
+                (&names.toLocaleString, raw_native!(BigIntPrototype::to_locale_string), 0),
+                (&names.valueOf, raw_native!(BigIntPrototype::value_of), 0),
+            ],
         );
 
         // 21.2.3.5 BigInt.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-bigint.prototype-@@tostringtag

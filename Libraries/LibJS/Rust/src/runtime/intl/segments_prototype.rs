@@ -18,7 +18,6 @@ use crate::runtime::intl::segmenter::{Direction, create_segment_data_object, fin
 use crate::runtime::intl::segments::Segments;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
@@ -54,24 +53,17 @@ impl SegmentsPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &PropertyKey::from(vm.well_known_symbols().iterator),
-            raw_native!(SegmentsPrototype::symbol_iterator),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &NAMES.containing,
-            raw_native!(SegmentsPrototype::containing),
-            1,
-            attr,
-            None,
+            &[
+                (
+                    &PropertyKey::from(vm.well_known_symbols().iterator),
+                    raw_native!(SegmentsPrototype::symbol_iterator),
+                    0,
+                ),
+                (&NAMES.containing, raw_native!(SegmentsPrototype::containing), 1),
+            ],
         );
     }
 

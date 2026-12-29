@@ -93,18 +93,16 @@ impl NumberPrototype {
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
         let attr = PropertyAttributes::new(Attribute::CONFIGURABLE | Attribute::WRITABLE);
-        object.define_native_function(vm, realm, &names.toExponential, TO_EXPONENTIAL_FUNCTION, 1, attr, None);
-        object.define_native_function(vm, realm, &names.toFixed, TO_FIXED_FUNCTION, 1, attr, None);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.toLocaleString,
-            raw_native!(NumberPrototype::to_locale_string),
-            0,
-            attr,
-            None,
+            &[
+                (&names.toExponential, TO_EXPONENTIAL_FUNCTION, 1),
+                (&names.toFixed, TO_FIXED_FUNCTION, 1),
+                (&names.toLocaleString, raw_native!(NumberPrototype::to_locale_string), 0),
+                (&names.toPrecision, TO_PRECISION_FUNCTION, 1),
+            ],
         );
-        object.define_native_function(vm, realm, &names.toPrecision, TO_PRECISION_FUNCTION, 1, attr, None);
         object.define_native_function(
             vm,
             realm,
@@ -114,7 +112,7 @@ impl NumberPrototype {
             attr,
             Some(Builtin::NumberPrototypeToString),
         );
-        object.define_native_function(vm, realm, &names.valueOf, VALUE_OF_FUNCTION, 0, attr, None);
+        object.define_native_functions(vm, realm, &[(&names.valueOf, VALUE_OF_FUNCTION, 0)]);
     }
 
     // 21.1.3.2 Number.prototype.toExponential ( fractionDigits ), https://tc39.es/ecma262/#sec-number.prototype.toexponential

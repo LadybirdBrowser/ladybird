@@ -19,7 +19,6 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 use crate::runtime::temporal::abstract_operations::{ascii_view, to_integer_with_truncation};
 use crate::runtime::temporal::calendar::{ISO8601_CALENDAR, canonicalize_calendar};
@@ -63,24 +62,13 @@ impl PlainDateTimeConstructor {
         // 5.2.1 Temporal.PlainDateTime.prototype, https://tc39.es/proposal-temporal/#sec-temporal.plaindatetime.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().temporal_plain_date_time_prototype(vm));
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.from,
-            raw_native!(PlainDateTimeConstructor::from),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.compare,
-            raw_native!(PlainDateTimeConstructor::compare),
-            2,
-            attr,
-            None,
+            &[
+                (&names.from, raw_native!(PlainDateTimeConstructor::from), 1),
+                (&names.compare, raw_native!(PlainDateTimeConstructor::compare), 2),
+            ],
         );
 
         object.define_function_length(vm, 3);

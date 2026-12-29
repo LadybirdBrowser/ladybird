@@ -24,7 +24,6 @@ use crate::runtime::intl::number_format_function::NumberFormatFunction;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
@@ -101,51 +100,33 @@ impl NumberFormatPrototype {
         // 16.3.7 Intl.NumberFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.numberformat.prototype-%symbol.tostringtag%
         object.define_to_string_tag(vm, "Intl.NumberFormat");
 
-        object.define_native_accessor(
+        object.define_native_getters(
             vm,
             realm,
-            &names.format,
-            raw_native!(NumberFormatPrototype::format),
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
+            &[(&names.format, raw_native!(NumberFormatPrototype::format))],
         );
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.resolvedOptions,
-            raw_native!(NumberFormatPrototype::resolved_options),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.formatRange,
-            raw_native!(NumberFormatPrototype::format_range),
-            2,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.formatRangeToParts,
-            raw_native!(NumberFormatPrototype::format_range_to_parts),
-            2,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.formatToParts,
-            raw_native!(NumberFormatPrototype::format_to_parts),
-            1,
-            attr,
-            None,
+            &[
+                (
+                    &names.resolvedOptions,
+                    raw_native!(NumberFormatPrototype::resolved_options),
+                    0,
+                ),
+                (&names.formatRange, raw_native!(NumberFormatPrototype::format_range), 2),
+                (
+                    &names.formatRangeToParts,
+                    raw_native!(NumberFormatPrototype::format_range_to_parts),
+                    2,
+                ),
+                (
+                    &names.formatToParts,
+                    raw_native!(NumberFormatPrototype::format_to_parts),
+                    1,
+                ),
+            ],
         );
     }
 

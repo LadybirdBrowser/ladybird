@@ -17,7 +17,6 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::iterator::{Iterator, create_iterator_result_object};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 
@@ -50,24 +49,13 @@ impl WrapForValidIteratorPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &NAMES.next,
-            raw_native!(WrapForValidIteratorPrototype::next),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &NAMES.return_,
-            raw_native!(WrapForValidIteratorPrototype::return_),
-            0,
-            attr,
-            None,
+            &[
+                (&NAMES.next, raw_native!(WrapForValidIteratorPrototype::next), 0),
+                (&NAMES.return_, raw_native!(WrapForValidIteratorPrototype::return_), 0),
+            ],
         );
     }
 

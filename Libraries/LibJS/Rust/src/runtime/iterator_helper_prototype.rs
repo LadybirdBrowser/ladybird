@@ -18,7 +18,6 @@ use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::iterator_helper::{ITERATOR_HELPER_BRAND, IteratorHelper};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 
@@ -51,24 +50,13 @@ impl IteratorHelperPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &NAMES.next,
-            raw_native!(IteratorHelperPrototype::next),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &NAMES.return_,
-            raw_native!(IteratorHelperPrototype::return_),
-            0,
-            attr,
-            None,
+            &[
+                (&NAMES.next, raw_native!(IteratorHelperPrototype::next), 0),
+                (&NAMES.return_, raw_native!(IteratorHelperPrototype::return_), 0),
+            ],
         );
 
         // 27.1.2.1.3 %IteratorHelperPrototype% [ %Symbol.toStringTag% ], https://tc39.es/ecma262/#sec-%iteratorhelperprototype%-%symbol.tostringtag%

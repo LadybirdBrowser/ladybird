@@ -111,24 +111,8 @@ impl RegExpConstructor {
         // 22.2.5.2 RegExp.prototype, https://tc39.es/ecma262/#sec-regexp.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().regexp_prototype(vm));
 
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
-            vm,
-            realm,
-            &names.escape,
-            raw_native!(RegExpConstructor::escape),
-            1,
-            attributes,
-            None,
-        );
-        object.define_native_accessor(
-            vm,
-            realm,
-            &PropertyKey::from(vm.well_known_symbols().species),
-            SYMBOL_SPECIES_GETTER,
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_native_functions(vm, realm, &[(&names.escape, raw_native!(RegExpConstructor::escape), 1)]);
+        object.define_species_getter(vm, realm);
 
         object.define_function_length(vm, 2);
 

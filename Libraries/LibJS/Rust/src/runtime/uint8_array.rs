@@ -20,7 +20,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 use crate::runtime::typed_array::{
     Kind, TypedArrayBase, Uint8Array, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
@@ -58,24 +57,17 @@ pub struct DecodeResult {
 
 impl Uint8ArrayConstructorHelpers {
     pub fn initialize(vm: &Vm, realm: Gc<Realm>, constructor: &Object) {
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        constructor.define_native_function(
+        constructor.define_native_functions(
             vm,
             realm,
-            &NAMES.fromBase64,
-            raw_native!(Uint8ArrayConstructorHelpers::from_base64),
-            1,
-            attr,
-            None,
-        );
-        constructor.define_native_function(
-            vm,
-            realm,
-            &NAMES.fromHex,
-            raw_native!(Uint8ArrayConstructorHelpers::from_hex),
-            1,
-            attr,
-            None,
+            &[
+                (
+                    &NAMES.fromBase64,
+                    raw_native!(Uint8ArrayConstructorHelpers::from_base64),
+                    1,
+                ),
+                (&NAMES.fromHex, raw_native!(Uint8ArrayConstructorHelpers::from_hex), 1),
+            ],
         );
     }
 
@@ -234,42 +226,23 @@ fn parse_last_chunk_handling(vm: &Vm, options: &Object) -> ThrowCompletionOr<Las
 
 impl Uint8ArrayPrototypeHelpers {
     pub fn initialize(vm: &Vm, realm: Gc<Realm>, prototype: &Object) {
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        prototype.define_native_function(
+        prototype.define_native_functions(
             vm,
             realm,
-            &NAMES.setFromBase64,
-            raw_native!(Uint8ArrayPrototypeHelpers::set_from_base64),
-            1,
-            attr,
-            None,
-        );
-        prototype.define_native_function(
-            vm,
-            realm,
-            &NAMES.setFromHex,
-            raw_native!(Uint8ArrayPrototypeHelpers::set_from_hex),
-            1,
-            attr,
-            None,
-        );
-        prototype.define_native_function(
-            vm,
-            realm,
-            &NAMES.toBase64,
-            raw_native!(Uint8ArrayPrototypeHelpers::to_base64),
-            0,
-            attr,
-            None,
-        );
-        prototype.define_native_function(
-            vm,
-            realm,
-            &NAMES.toHex,
-            raw_native!(Uint8ArrayPrototypeHelpers::to_hex),
-            0,
-            attr,
-            None,
+            &[
+                (
+                    &NAMES.setFromBase64,
+                    raw_native!(Uint8ArrayPrototypeHelpers::set_from_base64),
+                    1,
+                ),
+                (
+                    &NAMES.setFromHex,
+                    raw_native!(Uint8ArrayPrototypeHelpers::set_from_hex),
+                    1,
+                ),
+                (&NAMES.toBase64, raw_native!(Uint8ArrayPrototypeHelpers::to_base64), 0),
+                (&NAMES.toHex, raw_native!(Uint8ArrayPrototypeHelpers::to_hex), 0),
+            ],
         );
     }
 

@@ -87,16 +87,17 @@ impl ErrorConstructor {
             PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
         );
 
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(vm, realm, &NAMES.isError, IS_ERROR_FUNCTION, 1, attributes, None);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &NAMES.captureStackTrace,
-            raw_native!(ErrorConstructor::capture_stack_trace),
-            2,
-            attributes,
-            None,
+            &[
+                (&NAMES.isError, IS_ERROR_FUNCTION, 1),
+                (
+                    &NAMES.captureStackTrace,
+                    raw_native!(ErrorConstructor::capture_stack_trace),
+                    2,
+                ),
+            ],
         );
     }
 

@@ -22,7 +22,6 @@ use crate::runtime::intl::plural_rules::{PluralRules, resolve_plural, resolve_pl
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
@@ -63,33 +62,18 @@ impl PluralRulesPrototype {
         // 17.3.5 Intl.PluralRules.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.pluralrules.prototype-%symbol.tostringtag%
         object.define_to_string_tag(vm, "Intl.PluralRules");
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.resolvedOptions,
-            raw_native!(PluralRulesPrototype::resolved_options),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.select,
-            raw_native!(PluralRulesPrototype::select),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.selectRange,
-            raw_native!(PluralRulesPrototype::select_range),
-            2,
-            attr,
-            None,
+            &[
+                (
+                    &names.resolvedOptions,
+                    raw_native!(PluralRulesPrototype::resolved_options),
+                    0,
+                ),
+                (&names.select, raw_native!(PluralRulesPrototype::select), 1),
+                (&names.selectRange, raw_native!(PluralRulesPrototype::select_range), 2),
+            ],
         );
     }
 

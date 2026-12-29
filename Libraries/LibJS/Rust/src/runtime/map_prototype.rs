@@ -118,14 +118,7 @@ impl MapPrototype {
         define_native_function(&names.set, SET_FUNCTION, 2);
         define_native_function(&names.values, VALUES_FUNCTION, 0);
 
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.size,
-            SIZE_GETTER,
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_native_getters(vm, realm, &[(&names.size, SIZE_GETTER)]);
 
         object.define_direct_property(
             vm,

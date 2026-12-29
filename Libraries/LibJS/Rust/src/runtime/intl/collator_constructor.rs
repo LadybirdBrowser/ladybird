@@ -23,7 +23,6 @@ use crate::runtime::intl::abstract_operations::{
 use crate::runtime::intl::collator::Collator;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 use crate::unicode::intl::{self as unicode, Usage};
 use crate::utf16::Utf16View;
@@ -60,14 +59,14 @@ impl CollatorConstructor {
         object.define_constructor_prototype(vm, realm.intrinsics().intl_collator_prototype(vm));
         object.define_function_length(vm, 0);
 
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &NAMES.supportedLocalesOf,
-            raw_native!(CollatorConstructor::supported_locales_of),
-            1,
-            PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
-            None,
+            &[(
+                &NAMES.supportedLocalesOf,
+                raw_native!(CollatorConstructor::supported_locales_of),
+                1,
+            )],
         );
     }
 

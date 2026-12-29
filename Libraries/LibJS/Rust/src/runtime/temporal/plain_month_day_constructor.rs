@@ -20,7 +20,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 use crate::runtime::temporal::abstract_operations::to_integer_with_truncation;
 use crate::runtime::temporal::calendar::canonicalize_calendar;
@@ -63,15 +62,10 @@ impl PlainMonthDayConstructor {
 
         object.define_function_length(vm, 2);
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.from,
-            raw_native!(PlainMonthDayConstructor::from),
-            1,
-            attr,
-            None,
+            &[(&names.from, raw_native!(PlainMonthDayConstructor::from), 1)],
         );
     }
 

@@ -93,14 +93,9 @@ macro_rules! define_regexp_flag_getters {
         impl RegExpPrototype {
             fn define_flag_accessors(object: &Object, vm: &Vm, realm: Gc<Realm>) {
                 $(
-                    object.define_native_accessor(
-                        vm,
-                        realm,
-                        &NAMES.$property_name,
-                        $getter_static,
-                        None,
-                        PropertyAttributes::new(Attribute::CONFIGURABLE),
-                    );
+                    object.define_native_getters(vm, realm, &[
+                        (&NAMES.$property_name, $getter_static),
+                    ]);
                 )*
             }
 
@@ -1034,16 +1029,14 @@ impl RegExpPrototype {
         let symbols = vm.well_known_symbols();
 
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.toString,
-            raw_native!(RegExpPrototype::to_string),
-            0,
-            attributes,
-            None,
+            &[
+                (&names.toString, raw_native!(RegExpPrototype::to_string), 0),
+                (&names.test, TEST_FUNCTION, 1),
+            ],
         );
-        object.define_native_function(vm, realm, &names.test, TEST_FUNCTION, 1, attributes, None);
         object.define_native_function(
             vm,
             realm,
@@ -1053,33 +1046,14 @@ impl RegExpPrototype {
             attributes,
             Some(Builtin::RegExpPrototypeExec),
         );
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.compile,
-            raw_native!(RegExpPrototype::compile),
-            2,
-            attributes,
-            None,
-        );
-
-        object.define_native_function(
-            vm,
-            realm,
-            &PropertyKey::from(symbols.match_),
-            SYMBOL_MATCH_FUNCTION,
-            1,
-            attributes,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &PropertyKey::from(symbols.match_all),
-            SYMBOL_MATCH_ALL_FUNCTION,
-            1,
-            attributes,
-            None,
+            &[
+                (&names.compile, raw_native!(RegExpPrototype::compile), 2),
+                (&PropertyKey::from(symbols.match_), SYMBOL_MATCH_FUNCTION, 1),
+                (&PropertyKey::from(symbols.match_all), SYMBOL_MATCH_ALL_FUNCTION, 1),
+            ],
         );
         object.define_native_function(
             vm,
@@ -1090,14 +1064,10 @@ impl RegExpPrototype {
             attributes,
             Some(Builtin::RegExpPrototypeReplace),
         );
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &PropertyKey::from(symbols.search),
-            SYMBOL_SEARCH_FUNCTION,
-            1,
-            attributes,
-            None,
+            &[(&PropertyKey::from(symbols.search), SYMBOL_SEARCH_FUNCTION, 1)],
         );
         object.define_native_function(
             vm,
@@ -1109,21 +1079,13 @@ impl RegExpPrototype {
             Some(Builtin::RegExpPrototypeSplit),
         );
 
-        object.define_native_accessor(
+        object.define_native_getters(
             vm,
             realm,
-            &names.flags,
-            FLAGS_GETTER,
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.source,
-            raw_native!(RegExpPrototype::source),
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
+            &[
+                (&names.flags, FLAGS_GETTER),
+                (&names.source, raw_native!(RegExpPrototype::source)),
+            ],
         );
 
         Self::define_flag_accessors(object, vm, realm);

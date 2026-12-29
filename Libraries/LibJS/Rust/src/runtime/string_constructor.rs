@@ -64,15 +64,7 @@ impl StringConstructor {
         object.define_constructor_prototype(vm, realm.intrinsics().string_prototype(vm));
 
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
-            vm,
-            realm,
-            &names.raw,
-            raw_native!(StringConstructor::raw),
-            1,
-            attributes,
-            None,
-        );
+        object.define_native_functions(vm, realm, &[(&names.raw, raw_native!(StringConstructor::raw), 1)]);
         object.define_native_function(
             vm,
             realm,

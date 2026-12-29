@@ -24,7 +24,6 @@ use crate::runtime::intl::number_format_constructor::set_number_format_digit_opt
 use crate::runtime::intl::plural_rules::PluralRules;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 use crate::unicode::number_format::{self as unicode, Notation};
 use crate::utf16::Utf16View;
@@ -61,14 +60,14 @@ impl PluralRulesConstructor {
         object.define_constructor_prototype(vm, realm.intrinsics().intl_plural_rules_prototype(vm));
         object.define_function_length(vm, 0);
 
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &NAMES.supportedLocalesOf,
-            raw_native!(PluralRulesConstructor::supported_locales_of),
-            1,
-            PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
-            None,
+            &[(
+                &NAMES.supportedLocalesOf,
+                raw_native!(PluralRulesConstructor::supported_locales_of),
+                1,
+            )],
         );
     }
 

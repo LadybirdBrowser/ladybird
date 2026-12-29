@@ -19,7 +19,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
 
@@ -64,42 +63,30 @@ impl SharedArrayBufferPrototype {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-        object.define_native_accessor(vm, realm, &names.byteLength, BYTE_LENGTH_GETTER, None, configurable);
-        object.define_native_function(
+        object.define_native_getters(vm, realm, &[(&names.byteLength, BYTE_LENGTH_GETTER)]);
+        object.define_native_functions(
             vm,
             realm,
-            &names.grow,
-            raw_native!(SharedArrayBufferPrototype::grow),
-            1,
-            attr,
-            None,
+            &[(&names.grow, raw_native!(SharedArrayBufferPrototype::grow), 1)],
         );
-        object.define_native_accessor(
+        object.define_native_getters(
             vm,
             realm,
-            &names.growable,
-            raw_native!(SharedArrayBufferPrototype::growable_getter),
-            None,
-            configurable,
+            &[
+                (
+                    &names.growable,
+                    raw_native!(SharedArrayBufferPrototype::growable_getter),
+                ),
+                (
+                    &names.maxByteLength,
+                    raw_native!(SharedArrayBufferPrototype::max_byte_length),
+                ),
+            ],
         );
-        object.define_native_accessor(
+        object.define_native_functions(
             vm,
             realm,
-            &names.maxByteLength,
-            raw_native!(SharedArrayBufferPrototype::max_byte_length),
-            None,
-            configurable,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.slice,
-            raw_native!(SharedArrayBufferPrototype::slice),
-            2,
-            attr,
-            None,
+            &[(&names.slice, raw_native!(SharedArrayBufferPrototype::slice), 2)],
         );
 
         // 25.2.5.7 SharedArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-sharedarraybuffer.prototype.toString

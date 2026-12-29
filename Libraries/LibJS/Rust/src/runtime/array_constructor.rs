@@ -126,15 +126,7 @@ impl ArrayConstructor {
         object.define_constructor_prototype(vm, realm.intrinsics().array_prototype(vm));
 
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
-            vm,
-            realm,
-            &names.from,
-            raw_native!(ArrayConstructor::from),
-            1,
-            attributes,
-            None,
-        );
+        object.define_native_functions(vm, realm, &[(&names.from, raw_native!(ArrayConstructor::from), 1)]);
         object.define_native_javascript_backed_function(
             vm,
             &names.fromAsync,
@@ -142,18 +134,14 @@ impl ArrayConstructor {
             1,
             attributes,
         );
-        object.define_native_function(vm, realm, &names.isArray, IS_ARRAY_FUNCTION, 1, attributes, None);
-        object.define_native_function(vm, realm, &names.of, OF_FUNCTION, 0, attributes, None);
-
-        // 23.1.2.5 get Array [ @@species ], https://tc39.es/ecma262/#sec-get-array-@@species
-        object.define_native_accessor(
+        object.define_native_functions(
             vm,
             realm,
-            &PropertyKey::from(vm.well_known_symbols().species),
-            SYMBOL_SPECIES_GETTER,
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
+            &[(&names.isArray, IS_ARRAY_FUNCTION, 1), (&names.of, OF_FUNCTION, 0)],
         );
+
+        // 23.1.2.5 get Array [ @@species ], https://tc39.es/ecma262/#sec-get-array-@@species
+        object.define_species_getter(vm, realm);
 
         object.define_function_length(vm, 1);
     }

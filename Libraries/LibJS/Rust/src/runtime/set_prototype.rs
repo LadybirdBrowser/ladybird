@@ -110,14 +110,7 @@ impl SetPrototype {
         define_native_function(&names.isDisjointFrom, raw_native!(SetPrototype::is_disjoint_from), 1);
         define_native_function(&names.isSubsetOf, raw_native!(SetPrototype::is_subset_of), 1);
         define_native_function(&names.isSupersetOf, raw_native!(SetPrototype::is_superset_of), 1);
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.size,
-            SIZE_GETTER,
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_native_getters(vm, realm, &[(&names.size, SIZE_GETTER)]);
         define_native_function(
             &names.symmetricDifference,
             raw_native!(SetPrototype::symmetric_difference),

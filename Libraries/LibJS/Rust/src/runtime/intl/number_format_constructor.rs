@@ -27,7 +27,6 @@ use crate::runtime::intl::intl::Intl;
 use crate::runtime::intl::number_format::{ComputedRoundingPriority, NumberFormat, NumberFormatBase, currency_digits};
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::ordinary_has_instance;
@@ -78,15 +77,14 @@ impl NumberFormatConstructor {
         // 16.2.1 Intl.NumberFormat.prototype, https://tc39.es/ecma402/#sec-intl.numberformat.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().intl_number_format_prototype(vm));
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &NAMES.supportedLocalesOf,
-            raw_native!(NumberFormatConstructor::supported_locales_of),
-            1,
-            attr,
-            None,
+            &[(
+                &NAMES.supportedLocalesOf,
+                raw_native!(NumberFormatConstructor::supported_locales_of),
+                1,
+            )],
         );
 
         object.define_function_length(vm, 0);
