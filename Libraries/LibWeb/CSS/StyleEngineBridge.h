@@ -92,7 +92,6 @@ public:
     // The document's style node identities are minted here, without asking the engine, and the engine is told of each
     // mint ahead of anything recorded about its node. Identity 0 is never minted; it means "no node".
     StyleNodeID mint_style_node();
-    void note_element_awaiting_preparation_for_style_computation(DOM::Element&);
     // Whether any element waits to have its initial features published, or to be prepared for style computation.
     [[nodiscard]] bool has_elements_awaiting_initial_style_work() const { return StyleEngineFFI::style_engine_has_elements_awaiting_initial_style_work(host()); }
     Vector<StyleNodeID> take_elements_awaiting_preparation_for_style_computation();

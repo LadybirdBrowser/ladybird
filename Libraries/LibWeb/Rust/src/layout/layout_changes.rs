@@ -51,7 +51,7 @@ pub(crate) enum LayoutChange {
     /// which its box takes as [`LayoutNodeArena::apply_layout_tree_update_mark`] says.
     ApplyLayoutTreeUpdateMark {
         node: Option<StyleNodeID>,
-        mark: super::tree_update_marks::FfiLayoutTreeUpdateMark,
+        mark: super::tree_update_marks::LayoutTreeUpdateMark,
     },
     RecordPartialRelayoutEscape,
     /// https://drafts.csswg.org/css-anchor-position-1/#record-the-last-successful-position-option

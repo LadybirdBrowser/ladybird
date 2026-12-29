@@ -415,7 +415,7 @@ void web_html_navigable_container_viewport_scrolling_changed(Node* node)
     auto& container = as<HTML::NavigableContainer>(*node);
     auto content_navigable = HTML::content_navigable(container);
     if (auto* child = as_if<HTML::LocalNavigable>(*content_navigable); child && child->active_document())
-        child->active_document()->set_needs_layout_update(SetNeedsLayoutReason::FrameScrollingAttributeChange);
+        child->active_document()->set_needs_layout_update(RustFFI::LayoutUpdateReason::FrameScrollingAttributeChange);
     container.document().page().client().page_did_change_navigable_container_state(content_navigable->id(), HTML::replicated_container_state(container));
 }
 
@@ -525,7 +525,7 @@ void web_html_element_retarget_document_observer(Node* element, void* observer)
 void web_html_embed_or_object_natural_size_changed(Node* element)
 {
     CSS::record_element_replaced_content_input(as<Element>(*element));
-    element->set_needs_layout_update(SetNeedsLayoutReason::EmbeddedDocumentResized);
+    element->set_needs_layout_update(RustFFI::LayoutUpdateReason::EmbeddedDocumentResized);
 }
 
 bool web_html_can_load_document_with_essence(ReadonlyBytes essence)

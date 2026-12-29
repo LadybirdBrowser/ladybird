@@ -36,7 +36,7 @@ use crate::css::style::engine_sample::{DependentRestyle, NeedsHost, TickShownRec
 use crate::css::style::tree::StyleNodeID;
 use crate::css::transition::HoverTransitions;
 use crate::layout::node_data::{GENERATED_FOR_AFTER, GENERATED_FOR_BEFORE, GENERATED_FOR_MARKER, NodeSlotId};
-use crate::layout::tree_update_marks::{FfiLayoutTreeUpdateMark, layout_tree_update_reuse_reason};
+use crate::layout::tree_update_marks::{LayoutTreeUpdateMark, layout_tree_update_reuse_reason};
 use crate::layout::{ClockRound, ClockRoundDeclined, HostStyle, LayoutNodeArena};
 use crate::paint_stage::Presenting;
 use crate::painting::paint_passes::{ClockTickVisualContexts, VisualContextsNeedHost, prepare_for_clock_tick};
@@ -1078,16 +1078,14 @@ impl Lane {
                 let row = arena.bound_row(node);
                 let in_place = !row.is_invalid() && !arena.data(row).parent.get().is_invalid();
                 if in_place {
-                    arena.mark_layout_tree_update(
-                        Some(node),
-                        FfiLayoutTreeUpdateMark::style_change(PSEUDO_ELEMENT_CHANGE),
-                    );
+                    arena
+                        .mark_layout_tree_update(Some(node), LayoutTreeUpdateMark::style_change(PSEUDO_ELEMENT_CHANGE));
                 }
                 in_place
             }
             TickRebuild::Insert { parent } => {
                 // The build reads which children of the parent it inserts boxes for from their marks.
-                arena.mark_layout_tree_update(Some(node), FfiLayoutTreeUpdateMark::NODE_INSERT);
+                arena.mark_layout_tree_update(Some(node), LayoutTreeUpdateMark::NODE_INSERT);
                 // NB: The build plans the child list of a box that keeps its box again, whatever the list holds.
                 let parent_row = arena.bound_row(parent);
                 let in_place = !parent_row.is_invalid() && !arena.data(parent_row).parent.get().is_invalid();
@@ -1097,7 +1095,7 @@ impl Lane {
                         nearest_element_box(arena, row) == Some(parent_row)
                             && arena.shows_other_inherited_style_than(row, host_style.record())
                     })?;
-                    arena.mark_layout_tree_update(Some(parent), FfiLayoutTreeUpdateMark::NODE_INSERT);
+                    arena.mark_layout_tree_update(Some(parent), LayoutTreeUpdateMark::NODE_INSERT);
                 }
                 in_place
             }
@@ -1120,7 +1118,7 @@ impl Lane {
                                     && arena.shows_other_inherited_style_than(inner, host_style.record()))
                         },
                     )?;
-                    arena.mark_layout_tree_update(Some(node), FfiLayoutTreeUpdateMark::style_change(0));
+                    arena.mark_layout_tree_update(Some(node), LayoutTreeUpdateMark::style_change(0));
                 }
                 in_place
             }
@@ -1228,7 +1226,7 @@ fn mark_region_for_tree_build(
     restore_samples_for_build(arena, ticked, Some(resampled), restyles, |arena, inner, _| {
         box_holds(arena, row, inner)
     })?;
-    arena.mark_layout_tree_update(Some(root), FfiLayoutTreeUpdateMark::style_change(0));
+    arena.mark_layout_tree_update(Some(root), LayoutTreeUpdateMark::style_change(0));
     Ok(())
 }
 

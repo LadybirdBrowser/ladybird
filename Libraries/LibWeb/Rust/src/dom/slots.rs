@@ -30,8 +30,10 @@
 //! assignment changes.
 
 use crate::css::style::arrival_walk::record_element_assigned_slot_changed;
+use crate::css::style::arrivals::{ElementInputChange, record_element_input_changed};
 use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
 use crate::dom::entry_node::EntryNode;
+use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use core::cell::Cell;
 use core::ops::ControlFlow;
 
@@ -877,7 +879,7 @@ pub(super) fn assign_slottables(main_thread: &mut MainThread<'_>, slot: NodeRef)
     }
     if assignment_changed {
         document_accessibility::invalidate_node(main_thread, slot);
-        hooks::slot_assignment_changed(main_thread, slot);
+        slot_assignment_changed(main_thread, slot);
         document_highlights::slot_assignment_changed(main_thread, slot.document());
     }
 }
@@ -972,8 +974,17 @@ fn change_assigned_slot(
     set_needs_assignment(changed_slot, shadow_root);
     signal_a_slot_change(main_thread, changed_slot);
     document_accessibility::invalidate_node(main_thread, changed_slot);
-    hooks::slot_assignment_changed(main_thread, changed_slot);
+    slot_assignment_changed(main_thread, changed_slot);
     document_highlights::slot_assignment_changed(main_thread, changed_slot.document());
+}
+
+fn slot_assignment_changed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
+    set_needs_layout_tree_update(main_thread, slot, LayoutTreeUpdateReason::SlotAssignmentChange);
+    record_element_input_changed(main_thread, slot, ElementInputChange::SlotAssignment);
+
+    // AD-HOC: The accessibility tree follows the flat tree, which a slot change can change with no DOM mutation (a
+    //         manual assignment, e.g.). So ask the client to rebuild the tree, as mutation_side_effects() does.
+    hooks::accessibility_tree_changed(main_thread, slot);
 }
 
 /// https://dom.spec.whatwg.org/#signal-a-slot-change

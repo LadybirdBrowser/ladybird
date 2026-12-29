@@ -58,11 +58,6 @@ StyleNodeID StyleEngine::mint_style_node()
     return StyleNodeID { StyleEngineFFI::style_engine_mint_style_node(m_render_document->host()) };
 }
 
-void StyleEngine::note_element_awaiting_preparation_for_style_computation(DOM::Element& element)
-{
-    StyleEngineFFI::style_engine_note_element_awaiting_preparation(host(), element.style_node_id().value());
-}
-
 Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_computation()
 {
     Vector<StyleNodeID> nodes;

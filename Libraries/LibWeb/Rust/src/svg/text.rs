@@ -13,6 +13,7 @@ use crate::css::style::host_atoms;
 use crate::css::style_value::StyleValueData;
 use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
 use crate::dom::element::Element;
+use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -27,7 +28,6 @@ use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
 use crate::svg::attribute_parser::parse_svg_number_percentage;
 use crate::svg::paint_servers::referenced_id;
-use crate::svg::referrers::web_svg_request_layout_update;
 use crate::svg::svg_length_value::{LengthValue, parse_css_length_value};
 
 /// A parsed `<number>`, `<length>` or `<percentage>` as layout reads it, or none for any other value, like one with a
@@ -214,7 +214,7 @@ pub(crate) fn write_text_facts(
 
 /// The attribute change steps of an SVG text content element.
 pub(crate) fn attribute_change_steps(
-    _: &mut MainThread<'_>,
+    main_thread: &mut MainThread<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -231,7 +231,6 @@ pub(crate) fn attribute_change_steps(
         _ => false,
     };
     if affects_layout {
-        // SAFETY: The element is live.
-        unsafe { web_svg_request_layout_update(element) };
+        set_needs_layout_update(main_thread, element, LayoutUpdateReason::StyleChange);
     }
 }

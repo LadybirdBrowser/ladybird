@@ -147,7 +147,7 @@ void CommitMessages::apply(Layout::BegunRead const& read, Message const& message
         if (auto* element = as_if<Element>(message.identity.resolve(m_document).ptr()); element && element->is_connected()) {
             if (!element->has_style())
                 m_document->update_style_for_element({ *element });
-            element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::StyleChange);
+            element->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::StyleChange);
         }
         return;
     case Kind::StyleDependsOnSizeContainerQuery:

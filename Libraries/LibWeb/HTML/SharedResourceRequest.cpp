@@ -357,7 +357,7 @@ void web_svg_image_element_image_changed(Node* image)
 {
     CSS::record_element_replaced_content_input(as<Element>(*image));
     web_svg_image_element_push_paint_facts(image);
-    image->set_needs_layout_update(SetNeedsLayoutReason::SVGImageElementFetchTheDocument);
+    image->set_needs_layout_update(RustFFI::LayoutUpdateReason::SVGImageElementFetchTheDocument);
 }
 
 void web_svg_image_element_push_paint_facts(Node* image)

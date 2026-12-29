@@ -201,15 +201,9 @@ size_t run_image_request_step(DOM::Node* node, DOM::RustFFI::ImageRequestStep st
     case RecordReplacedContentInput:
         CSS::record_element_replaced_content_input(image);
         return 0;
-    case ImageDataChanged: {
+    case PushPaintFacts:
         Painting::push_replaced_image_paint_facts(image);
-        // What the new data changes of the image's box, the render state finds as it applies the mark: the data may arrive
-        // in a task beside a frame in flight, which holds the boxes.
-        Layout::RustFFI::FfiBoxMarks marks {};
-        marks.image_data_changed = true;
-        image.mark_box(marks);
         return 0;
-    }
     case RestartTheAnimation:
         // https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
         static_cast<DecodedImageData*>(cell)->restart_animation();

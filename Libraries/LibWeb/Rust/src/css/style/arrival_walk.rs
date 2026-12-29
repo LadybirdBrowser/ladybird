@@ -7,6 +7,7 @@
 //! The take-in of the subtrees waiting to arrive: every node in them takes its style node identity, every element
 //! records its arrival, and a publication writes the features an element arrives with in the same row.
 
+use crate::dom::cssom_view::host_of;
 use crate::dom::entry_node::EntryNode;
 use crate::fast_hash::{FastMap, FastSet};
 use core::ffi::c_void;
@@ -1143,10 +1144,11 @@ pub(crate) fn has_pending_list_box_updates(host: &DocumentHost) -> bool {
     host.engine_memo().initial_features.pending_list_box_updates.get()
 }
 
-/// Has the element whose identity is `style_node`, which needs it, prepared for its style computation.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_note_element_awaiting_preparation(host: &DocumentHost, style_node: u32) {
-    if let Some(style_node) = StyleNodeID::from_raw(style_node) {
+pub(crate) fn note_awaiting_preparation_for_style_computation(main_thread: &MainThread<'_>, element: NodeRef) {
+    // NB: An element that has not arrived in the style engine yet is prepared for style computation as it arrives.
+    if let Some(host) = host_of(main_thread, element)
+        && let Some(style_node) = element.style_node_id()
+    {
         host.engine_memo()
             .initial_features
             .note_awaiting_preparation(style_node);

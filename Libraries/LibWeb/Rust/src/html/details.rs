@@ -11,7 +11,9 @@
 //! hooks.
 
 use crate::css::selector::PseudoElementType;
+use crate::css::style::arrival_walk::note_awaiting_preparation_for_style_computation;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use core::cell::Cell;
@@ -29,7 +31,6 @@ use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
-use crate::dom::hooks::DetailsStep;
 use crate::dom::hooks::ToggleTaskTracker;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
@@ -365,8 +366,8 @@ fn update_shadow_tree_slots(main_thread: &mut MainThread<'_>, details: NodeRef) 
     // OPTIMIZATION: The default summary only shows where the element has no summary element child, so it is made only
     //               then, as the element is prepared for style computation. That waits for the parser, which inserts
     //               the element before its children. Once made, the default summary is kept.
-    if summary.is_none() && summary_slot.first_child().is_none() {
-        hooks::details_step(main_thread, details, DetailsStep::DefaultSummaryMayBeNeeded);
+    if summary.is_none() && summary_slot.first_child().is_none() && details.is_connected() {
+        note_awaiting_preparation_for_style_computation(main_thread, details);
     }
 
     // NB: Only the details element's children can be assigned to its slots.
@@ -457,9 +458,9 @@ const DEFAULT_SUMMARY_STYLE: &str = r#"
 /// open or closed.
 /// https://html.spec.whatwg.org/multipage/rendering.html#the-details-and-summary-elements:the-details-element-6
 fn update_shadow_tree_style(main_thread: &mut MainThread<'_>, details: NodeRef) {
-    if details.shadow_root().is_none() {
+    let Some(shadow_root) = details.shadow_root() else {
         return;
-    }
+    };
     let is_open = has_open_attribute(main_thread, details);
     // SAFETY: The element keeps its slots alive.
     let descendants_slot = unsafe { NodeRef::from_member(&details_core(&details).descendants_slot) }
@@ -479,7 +480,11 @@ fn update_shadow_tree_style(main_thread: &mut MainThread<'_>, details: NodeRef) 
         const { BorrowedString::constant("style") },
         ak::Utf16String::from_ascii(style.as_bytes()),
     );
-    hooks::details_step(main_thread, details, DetailsStep::ShadowTreeStyleChanged);
+    set_needs_layout_tree_update(
+        main_thread,
+        shadow_root,
+        LayoutTreeUpdateReason::DetailsElementOpenedOrClosed,
+    );
 }
 
 /// The second step of the task that a details toggle event task queued, which sets the details toggle task tracker of

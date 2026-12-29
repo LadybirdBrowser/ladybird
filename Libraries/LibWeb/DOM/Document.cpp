@@ -1538,7 +1538,7 @@ void Document::process_pending_list_item_renumbers()
             continue;
         }
         if (list_owner->list_item_renumber_affects_rendered_content()) {
-            list_owner->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::ListItemCounters);
+            list_owner->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::ListItemCounters);
             m_list_owners_with_stale_item_counters.remove(list_owner);
         } else {
             m_list_owners_with_stale_item_counters.set(list_owner);
@@ -1596,7 +1596,7 @@ bool Document::reconcile_stale_list_item_counters_after_tree_build(ReadonlySpan<
     if (m_list_owners_with_stale_item_counters.is_empty())
         return false;
     for (auto const& list_owner : m_list_owners_with_stale_item_counters)
-        list_owner->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::ListItemCounters);
+        list_owner->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::ListItemCounters);
     m_list_owners_with_stale_item_counters.clear();
     return true;
 }
@@ -4489,11 +4489,11 @@ void Document::process_pending_top_layer_layout_changes(Layout::BegunRead const&
     GC::RootVector<GC::Ref<Element>> elements_with_membership_change { move(m_elements_with_pending_top_layer_membership_change) };
     for (auto const& element : elements_with_membership_change) {
         if (element->is_connected())
-            element->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::TopLayerMembershipChange);
+            element->set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::TopLayerMembershipChange);
     }
     // NB: The box an element that left the top layer had in the viewport's list may no longer be bound to the element,
     //     so the viewport's list is planned again whatever the elements' marks find.
-    set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::TopLayerMembershipChange);
+    set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason::TopLayerMembershipChange);
 }
 
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
@@ -5151,30 +5151,6 @@ Optional<Vector<URL::Origin>> Document::internal_ancestor_origin_objects_list() 
     if (!has_list)
         return {};
     return list;
-}
-
-Utf16View to_string(SetNeedsLayoutReason reason)
-{
-    switch (reason) {
-#define ENUMERATE_SET_NEEDS_LAYOUT_REASON(e) \
-    case SetNeedsLayoutReason::e:            \
-        return #e##sv;
-        ENUMERATE_SET_NEEDS_LAYOUT_REASONS(ENUMERATE_SET_NEEDS_LAYOUT_REASON)
-#undef ENUMERATE_SET_NEEDS_LAYOUT_REASON
-    }
-    VERIFY_NOT_REACHED();
-}
-
-Utf16View to_string(SetNeedsLayoutTreeUpdateReason reason)
-{
-    switch (reason) {
-#define ENUMERATE_SET_NEEDS_LAYOUT_TREE_UPDATE_REASON(e) \
-    case SetNeedsLayoutTreeUpdateReason::e:              \
-        return #e##sv;
-        ENUMERATE_SET_NEEDS_LAYOUT_TREE_UPDATE_REASONS(ENUMERATE_SET_NEEDS_LAYOUT_TREE_UPDATE_REASON)
-#undef ENUMERATE_SET_NEEDS_LAYOUT_TREE_UPDATE_REASON
-    }
-    VERIFY_NOT_REACHED();
 }
 
 Utf16View to_string(InvalidateLayoutTreeReason reason)

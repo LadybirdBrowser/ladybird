@@ -16,6 +16,7 @@
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
 use crate::dom::entry_node::EntryNode;
+use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
 use ak::Utf16StringUnits;
@@ -390,7 +391,7 @@ pub(crate) fn size_or_multiple_attribute_changed(
         select,
         crate::css::style::element_facts::ELEMENT_FACTS_CONSTRUCTION,
     );
-    hooks::select_step(main_thread, select, SelectStep::RebuildBox);
+    set_needs_layout_tree_update(main_thread, select, LayoutTreeUpdateReason::StyleChange);
     remove_all_children(main_thread, shadow_root, false);
     for member in [
         &core.inner_text_element,

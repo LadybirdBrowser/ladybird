@@ -23,6 +23,7 @@ use crate::dom::entry_node::{EntryNode, LentNode};
 use crate::dom::event_handlers::global_event_handler_attribute_change_steps;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::language::parent_or_shadow_host_element;
+use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_OPEN_HAS_HAD_SVG_PAINT_RESOURCE;
@@ -39,7 +40,6 @@ use crate::svg::animation::matrix_value;
 use crate::svg::attribute_parser::parse_svg_transform_matrix;
 use crate::svg::geometry::republish_attribute_facts;
 use crate::svg::path_parser::parse_utf16_path;
-use crate::svg::referrers::{LayoutTreeRebuild, web_svg_request_layout_tree_rebuild};
 use crate::svg::use_element;
 use ak::Utf16StringUnits;
 use core::cell::{OnceCell, RefCell};
@@ -479,10 +479,11 @@ pub(crate) fn removing_steps(
     // NB: The resource boxes built from this element are in the layout subtrees of the elements that reference it.
     if let Some(elements) = state(&element).resource_box_referencing_elements.get() {
         for referencing_element in elements.take().iter().filter_map(WeakNode::get) {
-            // SAFETY: The element is live.
-            unsafe {
-                web_svg_request_layout_tree_rebuild(referencing_element, LayoutTreeRebuild::ResourceElementRemoved);
-            }
+            set_needs_layout_tree_update(
+                main_thread,
+                referencing_element,
+                LayoutTreeUpdateReason::SVGResourceElementRemoved,
+            );
         }
     }
 
@@ -610,15 +611,14 @@ pub extern "C" fn rust_svg_element_register_resource_box_referencing_element(
 
 /// Has the layout subtrees built again that hold a resource box built from `element`, an SVG element, or from an SVG
 /// element it is in.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_rebuild_resource_boxes(element: EntryNode<'_>) {
-    let (_, element) = element.enter();
+pub(crate) fn rebuild_resource_boxes(main_thread: &mut MainThread<'_>, element: NodeRef) {
     for element in inclusive_svg_ancestors(element) {
         for referencing_element in resource_box_referencing_elements(element) {
-            // SAFETY: The element is live.
-            unsafe {
-                web_svg_request_layout_tree_rebuild(referencing_element, LayoutTreeRebuild::ResourceContentChange);
-            }
+            set_needs_layout_tree_update(
+                main_thread,
+                referencing_element,
+                LayoutTreeUpdateReason::SVGResourceContentChange,
+            );
         }
     }
 }

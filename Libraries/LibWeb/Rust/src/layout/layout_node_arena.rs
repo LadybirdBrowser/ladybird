@@ -5006,7 +5006,7 @@ impl LayoutNodeArena {
             self.with_style_engine(|engine| engine.unpin_layout_style_record(derived.record));
             self.mark_layout_tree_update(
                 Some(originating),
-                super::tree_update_marks::FfiLayoutTreeUpdateMark::style_change(0),
+                super::tree_update_marks::LayoutTreeUpdateMark::style_change(0),
             );
             return;
         }

@@ -57,70 +57,6 @@ struct SetHTMLOptions;
 
 namespace Web::DOM {
 
-#define ENUMERATE_SET_NEEDS_LAYOUT_REASONS(X)         \
-    X(CharacterDataReplaceData)                       \
-    X(DefaultPreferredSizeAttributeChange)            \
-    X(EditableStateChange)                            \
-    X(FinalizeACrossDocumentNavigation)               \
-    X(HTMLCanvasElementWidthOrHeightChange)           \
-    X(HTMLImageElementReactToChangesInTheEnvironment) \
-    X(HTMLImageElementUpdateTheImageData)             \
-    X(EmbeddedDocumentResized)                        \
-    X(HTMLVideoElementNaturalDimensionsChanged)       \
-    X(HTMLVideoElementSetVideoTrack)                  \
-    X(ImplicitAnchorChange)                           \
-    X(KeyframeEffect)                                 \
-    X(LayoutTreeUpdate)                               \
-    X(MathMLAttributeChange)                          \
-    X(FrameScrollingAttributeChange)                  \
-    X(NavigableSetViewportSize)                       \
-    X(SVGImageElementFetchTheDocument)                \
-    X(SVGResourceElementAttributeChange)              \
-    X(SVGNaturalSizeChange)                           \
-    X(SVGViewBoxChange)                               \
-    X(StyleChange)
-
-enum class SetNeedsLayoutReason {
-#define ENUMERATE_SET_NEEDS_LAYOUT_REASON(e) e,
-    ENUMERATE_SET_NEEDS_LAYOUT_REASONS(ENUMERATE_SET_NEEDS_LAYOUT_REASON)
-#undef ENUMERATE_SET_NEEDS_LAYOUT_REASON
-};
-
-[[nodiscard]] Utf16View to_string(SetNeedsLayoutReason);
-
-#define ENUMERATE_SET_NEEDS_LAYOUT_TREE_UPDATE_REASONS(X) \
-    X(CharacterDataReplaceData)                           \
-    X(DetailsElementOpenedOrClosed)                       \
-    X(HTMLEmbedElementRepresentationChanged)              \
-    X(HTMLObjectElementUpdateLayoutAndChildObjects)       \
-    X(KeyframeEffect)                                     \
-    X(LanguageChangeUnderCasingTextTransform)             \
-    X(ListItemCounters)                                   \
-    X(PseudoElementChange)                                \
-    X(NodeInsertBefore)                                   \
-    X(NodeInsertBeforeWithDisplayContents)                \
-    X(NodeRemove)                                         \
-    X(TableCellSpanAttribute)                             \
-    X(None)                                               \
-    X(SlotAssignmentChange)                               \
-    X(StyleChange)                                        \
-    X(StyleRebuild)                                       \
-    X(SVGResourceContentChange)                           \
-    X(SVGResourceElementRemoved)                          \
-    X(SVGResourceReferenceChange)                         \
-    X(SVGUseElementShadowTreeRebuild)                     \
-    X(TopLayerMembershipChange)                           \
-    X(WhitespaceTextBoxChange)                            \
-    X(WritingSuggestionChange)
-
-enum class SetNeedsLayoutTreeUpdateReason {
-#define ENUMERATE_SET_NEEDS_LAYOUT_TREE_UPDATE_REASON(e) e,
-    ENUMERATE_SET_NEEDS_LAYOUT_TREE_UPDATE_REASONS(ENUMERATE_SET_NEEDS_LAYOUT_TREE_UPDATE_REASON)
-#undef ENUMERATE_SET_NEEDS_LAYOUT_TREE_UPDATE_REASON
-};
-
-[[nodiscard]] Utf16View to_string(SetNeedsLayoutTreeUpdateReason);
-
 // What the constructors of the classes of nodes whose objects libweb_rust defines (see Rust/src/dom/node_objects.rs)
 // take: C++ only ever constructs a probe of such a class, from which it reads the vtable pointers that Rust writes into
 // every object of the class.
@@ -353,7 +289,7 @@ public:
     void mark_box(Layout::RustFFI::FfiBoxMarks);
     // The facts about this node that a box built for it paints (inertness, editability, and so on) may have changed.
     void publish_dom_paint_facts();
-    void set_needs_layout_update(SetNeedsLayoutReason);
+    void set_needs_layout_update(RustFFI::LayoutUpdateReason);
 
     // Does what a removal does to the layout nodes of this subtree that stay until the parent's layout is rebuilt,
     // while the StyleNodeIDs they are found through are still current.
@@ -361,9 +297,7 @@ public:
     // The layout tree update marks live in the layout arena, keyed by the node's identity in the style mirror. A node
     // the style mirror has not named holds none.
     [[nodiscard]] bool needs_layout_tree_update() const;
-    void set_needs_layout_tree_update(bool, SetNeedsLayoutTreeUpdateReason);
-    // Which narrower rebuild a layout tree update mark made for `reason` permits.
-    static u8 layout_tree_update_reuse_reason(SetNeedsLayoutTreeUpdateReason);
+    void set_needs_layout_tree_update(RustFFI::LayoutTreeUpdateReason);
 
     // The number of animations associated with this node's shadow-including inclusive subtree. A
     // synchronous read of layout geometry has to catch up the style of a throttled animation that
@@ -476,16 +410,6 @@ protected:
     // NB: In a union, so that Node(RustMadePrefix) can leave it as libweb_rust made it.
     union {
         RustFFI::NodeCore m_core;
-    };
-
-    // Which narrower rebuilds the layout tree update marks collected so far still permit.
-    enum LayoutTreeUpdateReuseReason : u8 {
-        ChildListInsertion = 1,
-        PseudoElementChange = 2,
-        // NB: Bits 4 and 8 are the marks themselves, and 32 and 64 notes of the mark.
-        ChildListRemoval = 16,
-        // The element's box may stay if a fresh build gives it a box of the same kind.
-        Restyle = 128,
     };
 
     // NB: libweb_rust keeps the count, see Rust/src/dom/links.rs.
