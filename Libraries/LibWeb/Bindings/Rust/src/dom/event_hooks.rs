@@ -8,6 +8,7 @@
 
 use libweb_rust::dom::bindings::EventHooks;
 
+use crate::animations::animation::dispatch_pending_animation_event;
 use crate::css::content_visibility_auto_state_change_event::create_content_visibility_auto_state_change_event;
 use crate::dom::event::create_trusted_event;
 use crate::dom::event_handlers::add_event_handler_listener;
@@ -54,4 +55,5 @@ pub(crate) const HOOKS: EventHooks = EventHooks {
     add_event_handler_listener,
     connect_storage_for_storage_event_listener,
     notify_page_that_window_listens_for_gamepad_events,
+    dispatch_pending_animation_event,
 };

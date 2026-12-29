@@ -1251,7 +1251,7 @@ void EventLoop::update_the_rendering()
 
     // 11. For each doc of docs, update animations and send events for doc, passing in relative high resolution time given frameTimestamp and doc's relevant global object as the timestamp [WEBANIMATIONS]
     for (auto& document : docs) {
-        document->update_animations_and_send_events(relative_frame_timestamp_for(*document));
+        Animations::RustFFI::animations_document_update_animations_and_send_events(document.ptr(), relative_frame_timestamp_for(*document));
     };
 
     // AD-HOC: The documents of SVG images aren't in docs, but their animations run as the rendering updates. Running
@@ -1263,7 +1263,7 @@ void EventLoop::update_the_rendering()
         m_decoded_svg_documents_that_requested_frames.clear();
         for (auto& document : decoded_svg_documents) {
             SVG::ScopedSVGImageDocument scope { *document, SVG::ScopedSVGImageDocument::FrameRequests::RouteToCurrentImage };
-            document->update_animations_and_send_events(relative_frame_timestamp_for(*document));
+            Animations::RustFFI::animations_document_update_animations_and_send_events(document.ptr(), relative_frame_timestamp_for(*document));
         }
     }
 
@@ -1534,7 +1534,7 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
         };
         // https://drafts.csswg.org/scroll-animations-1/#stale-timelines
         auto update = animations_changed_timeline ? Animations::RustFFI::FfiTimelinesUpdate::ScrollTimelines : Animations::RustFFI::FfiTimelinesUpdate::StaleScrollTimelines;
-        if (Animations::RustFFI::animations_document_update_timelines(&document.document_animations(), update, 0, &host))
+        if (Animations::RustFFI::animations_document_update_timelines(&document.document_animations(), update, &host))
             requires_style_and_layout_update = true;
     }
 

@@ -1044,8 +1044,7 @@ pub extern "C" fn render_state_has_visual_context_tree(
 }
 
 /// Sends the compositor the visual context tree of `host`'s document again where it runs visual animations.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_republish_visual_animations(host: &DocumentHost, read: &crate::render_state::BegunRead) {
+pub(crate) fn render_state_republish_visual_animations(host: &DocumentHost, read: &crate::render_state::BegunRead) {
     let has_visual_animations = read_arena(host, read, (), |arena, ()| {
         let paint_state = arena.paint_state();
         paint_state

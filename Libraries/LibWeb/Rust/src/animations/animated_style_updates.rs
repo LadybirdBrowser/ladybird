@@ -58,7 +58,7 @@ fn updates_of(document: NodeRef) -> Rc<AnimatedStyleUpdates> {
     unsafe { &*animations_of(document) }.style_updates.clone()
 }
 
-fn request_rendering_update(document: NodeRef) {
+pub(super) fn request_rendering_update(document: NodeRef) {
     // SAFETY: The document is live.
     unsafe { web_animation_request_rendering_update(document.as_host_pointer()) };
 }

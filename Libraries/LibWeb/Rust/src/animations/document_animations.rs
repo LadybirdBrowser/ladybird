@@ -34,6 +34,7 @@ pub struct DocumentAnimations {
     /// The animations that a rendering update left as they are, since they are in skipped contents.
     pub(crate) held_in_skipped_contents: WeakAnimationSet,
     pub(super) style_updates: Rc<AnimatedStyleUpdates>,
+    pub(crate) last_frame_timestamp: Option<f64>,
     /// The effects whose animated style the next animated style update samples.
     needing_animated_style_update: WeakEffectSet,
     /// The effects asked for an observation sample while an animated style update ran, which they are asked for as it

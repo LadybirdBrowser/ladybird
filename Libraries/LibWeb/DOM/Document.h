@@ -81,7 +81,6 @@ struct RenderingStats;
 namespace Web::Animations::RustFFI {
 
 struct DocumentAnimations;
-struct FfiPendingAnimationEvent;
 
 }
 
@@ -912,7 +911,6 @@ public:
     // Moves on whenever the timelines an element declares by name, or the timeline names it scopes, may have changed.
     u64 timeline_declarations_generation() const { return m_timeline_declarations_generation; }
     void did_change_timeline_declarations() { ++m_timeline_declarations_generation; }
-    auto const& last_animation_frame_timestamp() const { return m_last_animation_frame_timestamp; }
 
     // What the document knows of the animations associated with its elements.
     Animations::RustFFI::DocumentAnimations& document_animations() const { return *m_animations; }
@@ -920,11 +918,7 @@ public:
     // https://www.w3.org/TR/web-animations-1/#pending-animation-event-queue
     // Appends an event of `animation` to the document's pending animation event queue, which holds what the event is
     // and creates it only as the document dispatches it.
-    void append_pending_animation_event(Animations::AnimationRef const& animation, Animations::RustFFI::FfiPendingAnimationEvent const&);
-    void update_animations_and_send_events(double timestamp);
-    void prepare_to_observe_css_animation_events();
     void update_compositor_animations(Layout::BegunRead const& read);
-    void remove_replaced_animations();
 
     // https://www.w3.org/TR/web-animations-1/#timeline-associated-with-a-document
     Vector<Animations::TimelineView> associated_animation_timelines() const;
@@ -1446,7 +1440,6 @@ private:
     Animations::RustFFI::DocumentAnimations* m_animations { nullptr };
 
     u64 m_timeline_declarations_generation { 0 };
-    Optional<double> m_last_animation_frame_timestamp;
 
     // https://drafts.csswg.org/css-transitions-2/#current-transition-generation
     size_t m_transition_generation { 0 };

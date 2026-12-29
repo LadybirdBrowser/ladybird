@@ -91,7 +91,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[repr(C)]
 pub struct FfiTransitionStepFacts {
     pub transition_generation: u64,
-    pub has_last_animation_frame_timestamp: bool,
     pub is_in_rendering_update: bool,
 }
 
@@ -1386,7 +1385,8 @@ fn start_needed_transitions(
         target: owning_element(target),
         animations: ensure_element_animations(target.element),
         slot: AnimationOwnerSlot::of(target.pseudo_element),
-        has_last_animation_frame_timestamp: facts.has_last_animation_frame_timestamp,
+        // SAFETY: The document is live, and the borrow ends here.
+        has_last_animation_frame_timestamp: unsafe { &*animations_of(document) }.last_frame_timestamp.is_some(),
         style_change_event_time,
         generation: facts.transition_generation,
         custom_property_overlay: overlay.as_deref(),

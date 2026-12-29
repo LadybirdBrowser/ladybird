@@ -263,7 +263,6 @@ enum class StyleUpdateScope : u8 {
     Document,
 };
 void web_animation_update_style_of_element(DOM::Node*, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope);
-void web_animation_append_pending_playback_event(DOM::Document*, RustFFI::AnimationCell const*, RustFFI::PlaybackEventType, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double unsafe_creation_time);
 }
 
 // NB: Script observes a CSS animation or transition with the style of its owning element computed, and the play state
@@ -310,22 +309,6 @@ void web_animation_update_style_of_element(DOM::Node* node, bool has_pseudo_elem
     }
     DOM::AbstractElement owning_element { as<DOM::Element>(*node), has_pseudo_element ? static_cast<CSS::PseudoElement>(pseudo_element) : Optional<CSS::PseudoElement> {} };
     node->document().update_style_for_element(owning_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
-}
-
-void web_animation_append_pending_playback_event(DOM::Document* document, RustFFI::AnimationCell const* animation, RustFFI::PlaybackEventType type, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double unsafe_creation_time)
-{
-    document->append_pending_animation_event(AnimationRef { *animation }, {
-                                                                              .kind = RustFFI::PendingAnimationEventKind::Playback,
-                                                                              .css_event_type = {},
-                                                                              .playback_event_type = type,
-                                                                              .time_event_type = {},
-                                                                              .detail = 0,
-                                                                              .elapsed_time = 0,
-                                                                              .current_time = current_time,
-                                                                              .timeline_time = timeline_time,
-                                                                              .scheduled_event_time = scheduled_event_time,
-                                                                              .unsafe_creation_time = unsafe_creation_time,
-                                                                          });
 }
 
 void AnimationRef::visit_edges(GC::Cell::Visitor& visitor) const
@@ -468,6 +451,7 @@ extern "C" {
 RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document*);
 bool web_animation_document_is_in_hidden_navigable(DOM::Document*);
 void web_animation_request_rendering_update(DOM::Document*);
+void web_animation_schedule_wakeup(DOM::Document*, double delay_ms);
 RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document*);
 void web_animation_prepare_to_take_frame_in(DOM::Document*);
 }
@@ -489,6 +473,11 @@ void web_animation_request_rendering_update(DOM::Document* document)
     document->page().client().request_frame_for(*document);
 }
 
+void web_animation_schedule_wakeup(DOM::Document* document, double delay_ms)
+{
+    document->schedule_compositor_animation_wakeup(delay_ms);
+}
+
 void web_animation_prepare_to_take_frame_in(DOM::Document* document)
 {
     HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*document);
@@ -500,9 +489,7 @@ RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document* document)
     return {
         .now = HighResolutionTime::relative_high_resolution_time(HighResolutionTime::unsafe_shared_current_time(), settings),
         .task_generation = settings.responsible_event_loop().task_generation(),
-        .timeline_start_time = document->last_animation_frame_timestamp().value_or_lazy_evaluated([&] {
-            return HighResolutionTime::relative_high_resolution_time(document->load_timing_info().navigation_start_time, settings);
-        }),
+        .navigation_start_time = HighResolutionTime::relative_high_resolution_time(document->load_timing_info().navigation_start_time, settings),
     };
 }
 

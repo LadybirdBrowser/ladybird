@@ -25,7 +25,7 @@ use super::host_timing::FfiAnimationKind;
 use super::throttling::{
     can_skip_per_frame_animation_tick, can_skip_per_frame_style_update, is_held_in_skipped_contents,
 };
-use super::timing::{AnimationPlayState, OptionalNumber, TimeValueType};
+use super::timing::{AnimationPlayState, TimeValueType};
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
 use std::ffi::c_void;
@@ -260,12 +260,11 @@ pub unsafe extern "C" fn animations_document_animations_query(
 }
 
 /// What keeps the rendering updates of a document coming while its animations run.
-#[repr(C)]
-pub struct FfiAnimationFramePump {
+pub(super) struct AnimationFramePump {
     /// The delay after which the next iteration event of a throttled CSS animation is due, where one is.
-    pub wakeup_delay: OptionalNumber,
+    pub(super) wakeup_delay: Option<f64>,
     /// Whether an animation needs the next rendering update.
-    pub request_frame: bool,
+    pub(super) request_frame: bool,
 }
 
 /// Decides how the running animations associated with a document of a monotonically increasing timeline keep its
@@ -275,10 +274,7 @@ pub struct FfiAnimationFramePump {
 ///
 /// # Safety
 /// `animations` must be what a live document knows of animations.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_animations_frame_pump(
-    animations: *mut DocumentAnimations,
-) -> FfiAnimationFramePump {
+pub(super) unsafe fn frame_pump(animations: *mut DocumentAnimations) -> AnimationFramePump {
     // SAFETY: Guaranteed by the caller, and the borrow ends before the host is called.
     let associated = unsafe { &mut *animations }.associated_animations();
     let mut wakeup_delay: Option<f64> = None;
@@ -317,13 +313,13 @@ pub unsafe extern "C" fn animations_document_animations_frame_pump(
                 }
             }
         }
-        return FfiAnimationFramePump {
-            wakeup_delay: wakeup_delay.into(),
+        return AnimationFramePump {
+            wakeup_delay,
             request_frame: true,
         };
     }
-    FfiAnimationFramePump {
-        wakeup_delay: wakeup_delay.into(),
+    AnimationFramePump {
+        wakeup_delay,
         request_frame: false,
     }
 }
