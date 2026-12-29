@@ -175,7 +175,7 @@ names every op.
 | Int32Binary | Int32 arithmetic; exits where the result is no int32 (overflow, -0, a zero divisor). |
 | Uint32ToFloat64 | The float64 of the bits of an int32 as an unsigned integer, like those of `>>>`. |
 | Int32Compare | Int32 comparison as a bool. |
-| Int32WrappingBinary | The low 32 bits of int32 `+`, `-`, `*` (`Math.imul`) and `>>>`; never exits. The truncation pass makes the int32 operations whose users only read the low 32 bits of their results these. |
+| Int32WrappingBinary | The low 32 bits of int32 `+`, `-`, `*` (`Math.imul`) and `>>>`; never exits. The builder uses this for unsigned shifts that clear the sign bit. The truncation pass also uses it where only the low 32 bits of a result matter. |
 | BoolToInt32 | The int32 0 or 1 of a bool, like ToInt32 of a boolean. |
 | TaggedEquals | Bit equality of tagged values, for values where that is strict equality. |
 | SameValue | SameValue of tagged values as a bool. Identical bits suffice even for NaN. |
@@ -500,7 +500,7 @@ unreachable. Each one keeps the graph valid (`passes/verify.rs`), and IR tests i
 | Trivial phi removal | Phis whose inputs are all one value (or the phi itself) become that value. |
 | Uint32 conversions | A branch on the sign of an int32 that merges the int32 itself, where it is not negative, with its sum with 2^32, where it is (as compiled C++ converts unsigned integers), becomes the `Uint32ToFloat64` of its bits, or the int32 itself where it is never negative (like elements of a Uint16Array). |
 | Truncation | Int32 additions, subtractions and unsigned right shifts whose users only read the low 32 bits of their results (bitwise operations, shifts, wrapping arithmetic, integer typed array and DataView stores) and no frame state holds become `Int32WrappingBinary`, which never exits. Comparisons of uint32 values (`x >>> 0`, or converted ones), also with int32 values that are never negative, first become unsigned comparisons of their bits. |
-| Simplification | Constant folding and strength reduction; branches on constants become jumps; unboxing a box is the boxed value, and so is an int32 check of the boxed double of an int32; int32 operations that leave their left-hand side as it is, like `x \| 0`, become it; sign tests of int32 values that are never negative become constants, and comparisons of the doubles of int32 values become int32 comparisons. |
+| Simplification | Constant folding and strength reduction; branches on constants become jumps; unboxing a box is the boxed value, and so is an int32 check of the boxed double of an int32; int32 operations that leave their left-hand side as it is, like `x \| 0`, become it; masks that preserve the low five bits of shift counts go away, sign tests of int32 values that are never negative become constants, and comparisons of the doubles of int32 values become int32 comparisons. |
 | Representation selection | Phis of int32, bool or float64 values become unboxed phis, and int32 inputs of float64 phis are converted. Tagged inputs of an int32 phi that the code checks somewhere (or of the phis connected to it) are checked where they enter, exiting to the start of the phi's block, unless such a check exited there before. |
 | Simplification | Again, for what unboxing made foldable. |
 | Global value numbering | A CSE-able node computing what a dominating node computed is replaced by it, so that check elimination sees one value where the builder computed it twice (like the index of `k[Math.abs(j)]` in two expressions). Memory reads are left to check elimination. |
