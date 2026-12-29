@@ -38,6 +38,7 @@
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/PartitionedRequestServerClient.h>
+#include <LibWebView/ProcessManager.h>
 #include <LibWebView/ReportSubmission.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/Utilities.h>
@@ -643,10 +644,22 @@ URL::URL file_url(TestHttpServer const& server)
     return URL::Parser::basic_parse(ByteString::formatted("http://127.0.0.1:{}/file", server.port())).release_value();
 }
 
+Vector<pid_t> request_server_processes()
+{
+    Vector<pid_t> processes;
+    WebView::Application::process_manager().for_each_process([&](WebView::Process& process) {
+        if (process.type() == WebView::ProcessType::RequestServer)
+            processes.append(process.pid());
+    });
+    return processes;
+}
+
 struct AdoptedDownloadOptions {
     WebView::DownloadRequestContext::Saved request_context;
     WebView::FileDownloader::MayIssueOwnRequests may_issue_own_requests { WebView::FileDownloader::MayIssueOwnRequests::Yes };
     Optional<WebView::FileDownloader::RequestCredentials> retry_credentials {};
+    // Gets the client that made the request, and has every RequestServer suspended when the download adopts the response.
+    WeakPtr<Requests::RequestClient>* suspended_owner_of_response { nullptr };
 };
 
 // Makes a request, and has a download adopt the response once its headers are there.
@@ -677,8 +690,13 @@ u64 adopt_download(TestHttpServer& server, LexicalPath const& destination, size_
         [](u64, Requests::RequestTimingInfo const&, Optional<Requests::NetworkError>) {
         });
     Core::EventLoop::current().spin_until([&] { return received_headers; });
+    if (options.suspended_owner_of_response) {
+        *options.suspended_owner_of_response = request_client.make_weak_ptr<Requests::RequestClient>();
+        for (auto pid : request_server_processes())
+            MUST(Core::System::kill(pid, SIGSTOP));
+    }
 
-    return WebView::Application::the().file_downloader().adopt_download(session, url, destination, body_size, move(request_context), request_client.request_server_client_id(), request->id(), request_client.request_server_client_id(), options.may_issue_own_requests, options.retry_credentials);
+    return WebView::Application::the().file_downloader().adopt_download(session, url, destination, body_size, move(request_context), request_client.request_server_client_id(), request->id(), request_client.request_server_client_id(), request->client(), options.may_issue_own_requests, options.retry_credentials);
 }
 
 void set_cookie(WebView::BrowsingSession& session, URL::URL const& url, StringView cookie_string, Optional<HTTP::Cookie::PartitionContext> const& partition_context = {})
@@ -814,6 +832,55 @@ TEST_CASE(own_requests_of_a_download_use_the_cookies_of_its_context)
         expect_file_matches(destination.string(), body.bytes());
         EXPECT(!server.range_requests().is_empty());
         expect_cookies_of_own_requests(server, 1, context.cookies);
+    }
+}
+
+enum class HandoverEnd {
+    Answered,
+    Canceled,
+};
+
+TEST_CASE(owner_of_an_adopted_response_stays_connected_until_the_handover_ends)
+{
+    Test::HeadlessTestEnvironment environment { "TestDownloadResponseOwner"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto body = make_body(64 * KiB);
+    auto site = "http://127.0.0.1"_utf16;
+
+    for (auto end : { HandoverEnd::Answered, HandoverEnd::Canceled }) {
+        TestHttpServer server { body, RangeSupport::No };
+        WeakPtr<Requests::RequestClient> owner;
+        AdoptedDownloadOptions options {
+            .request_context = { .same_site_context = same_site_navigation, .top_level_site = site, .frame_site = site },
+            .suspended_owner_of_response = &owner,
+        };
+        DownloadWatcher watcher;
+        auto destination = LexicalPath::join(environment.directory(), ByteString::formatted("adopted-{}", to_underlying(end)));
+        auto id = adopt_download(server, destination, body.size(), options);
+        watcher.watch(id);
+
+        // Events that were already queued may hold the owner, too.
+        for (size_t i = 0; i < 10; ++i)
+            Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+        EXPECT(owner);
+        EXPECT(!watcher.is_finished());
+
+        auto suspended_request_servers = request_server_processes();
+        switch (end) {
+        case HandoverEnd::Answered:
+            for (auto pid : suspended_request_servers)
+                MUST(Core::System::kill(pid, SIGCONT));
+            break;
+        case HandoverEnd::Canceled:
+            WebView::Application::the().file_downloader().cancel_download(id);
+            break;
+        }
+        EXPECT(Test::spin_until([&] { return watcher.is_finished() && !owner; }));
+
+        for (auto pid : suspended_request_servers)
+            MUST(Core::System::kill(pid, SIGCONT));
+        if (end == HandoverEnd::Answered)
+            expect_file_matches(destination.string(), body.bytes());
     }
 }
 

@@ -70,6 +70,11 @@ Request::Request(RequestClient& client, u64 request_id, Optional<RequestTransfer
 
 Request::~Request() = default;
 
+RefPtr<RequestClient> Request::client() const
+{
+    return m_client.strong_ref();
+}
+
 int Request::request_server_client_id() const
 {
     return m_client->request_server_client_id();
