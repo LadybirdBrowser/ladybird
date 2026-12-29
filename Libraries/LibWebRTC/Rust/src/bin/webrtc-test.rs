@@ -20,22 +20,73 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 
 use ladybird_webrtc::ipc::{self, server as Server};
-use ladybird_webrtc::media::{play_track, push_sine_to_track};
-use ladybird_webrtc::peer::{build_default_api, new_peer_connection};
+use ladybird_webrtc::media::{OpusTrack, play_track, push_sine_to_track};
+use ladybird_webrtc::peer::{LocalNetwork, SharedPeerConnection, new_peer_connection};
 use ladybird_webrtc::{service, signal};
 use libipc_rust::EndpointMessage;
 use libipc_rust::wire::{Decode, Decoder, decode_message_header};
-use webrtc::api::media_engine::MIME_TYPE_OPUS;
-use webrtc::peer_connection::RTCPeerConnection;
-use webrtc::peer_connection::configuration::RTCConfiguration;
-use webrtc::peer_connection::peer_connection_state::RTCPeerConnectionState;
-use webrtc::rtp_transceiver::RTCRtpTransceiverInit;
-use webrtc::rtp_transceiver::rtp_codec::{RTCRtpCodecCapability, RTPCodecType};
-use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
-use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
+use rtc::rtp_transceiver::rtp_sender::RtpCodecKind;
+use rtc::rtp_transceiver::{RTCRtpTransceiverDirection, RTCRtpTransceiverInit};
+use webrtc::media_stream::track_remote::TrackRemote;
+use webrtc::peer_connection::{
+    PeerConnectionEventHandler, RTCConfiguration, RTCIceGatheringState, RTCPeerConnectionState,
+};
+
+/// Reports connection state and ICE gathering completion, and plays incoming media.
+struct ToolEvents {
+    who: &'static str,
+    states: mpsc::UnboundedSender<(&'static str, RTCPeerConnectionState)>,
+    gathered: watch::Sender<bool>,
+}
+
+#[async_trait::async_trait]
+impl PeerConnectionEventHandler for ToolEvents {
+    async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        let _ = self.states.send((self.who, state));
+    }
+
+    async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        if state == RTCIceGatheringState::Complete {
+            let _ = self.gathered.send(true);
+        }
+    }
+
+    async fn on_track(&self, track: Arc<dyn TrackRemote>) {
+        let who = self.who;
+        tokio::spawn(async move {
+            log::info!(
+                "[{who}] track: kind={} ssrcs={:?}",
+                track.kind().await,
+                track.ssrcs().await
+            );
+            if let Err(e) = play_track(track) {
+                log::warn!("play_track: {e:?}");
+            }
+        });
+    }
+}
+
+struct ToolPeer {
+    pc: SharedPeerConnection,
+    gathered: watch::Receiver<bool>,
+}
+
+async fn new_tool_peer(
+    who: &'static str,
+    states: mpsc::UnboundedSender<(&'static str, RTCPeerConnectionState)>,
+) -> Result<ToolPeer> {
+    let (gathered_sender, gathered) = watch::channel(false);
+    let handler = Arc::new(ToolEvents {
+        who,
+        states,
+        gathered: gathered_sender,
+    });
+    let pc = new_peer_connection(LocalNetwork::Exposed, RTCConfiguration::default(), handler).await?;
+    Ok(ToolPeer { pc, gathered })
+}
 
 #[derive(Debug)]
 enum Mode {
@@ -112,7 +163,7 @@ async fn run_ipc_loopback() -> Result<()> {
         2,
         Server::CreatePeerConnection {
             pc_id: 1,
-            configuration: r#"{"ice_servers":[],"ice_transport_policy":"all","bundle_policy":"balanced","ice_candidate_pool_size":0}"#.into(),
+            configuration: r#"{"ice_servers":[],"ice_transport_policy":"all","bundle_policy":"balanced","ice_candidate_pool_size":0,"host_candidates":"exposed"}"#.into(),
         },
     )?;
     let resp: Server::CreatePeerConnectionResponse = read_msg(&client, 2)?;
@@ -169,33 +220,8 @@ fn read_msg<M: EndpointMessage + Decode>(socket: &ipc::Transport, request_id: u6
     }
 }
 
-fn build_audio_track() -> Arc<TrackLocalStaticSample> {
-    Arc::new(TrackLocalStaticSample::new(
-        RTCRtpCodecCapability {
-            mime_type: MIME_TYPE_OPUS.to_owned(),
-            clock_rate: 48000,
-            channels: 2,
-            ..Default::default()
-        },
-        "audio".to_owned(),
-        "ladybird-mic".to_owned(),
-    ))
-}
-
-fn forward_state(
-    pc: &Arc<RTCPeerConnection>,
-    who: &'static str,
-    tx: mpsc::UnboundedSender<(&'static str, RTCPeerConnectionState)>,
-) {
-    pc.on_peer_connection_state_change(Box::new(move |state| {
-        let _ = tx.send((who, state));
-        Box::pin(async {})
-    }));
-}
-
-async fn wait_for_gathering(pc: &Arc<RTCPeerConnection>) {
-    let mut gather_complete = pc.gathering_complete_promise().await;
-    let _ = gather_complete.recv().await;
+async fn wait_for_gathering(peer: &mut ToolPeer) {
+    let _ = peer.gathered.wait_for(|gathered| *gathered).await;
 }
 
 async fn wait_until_connected(
@@ -224,40 +250,25 @@ async fn wait_until_connected(
 }
 
 async fn run_in_process() -> Result<()> {
-    let api = build_default_api()?;
-    let config = RTCConfiguration::default();
-
-    let offerer = new_peer_connection(&api, config.clone()).await?;
-    let answerer = new_peer_connection(&api, config).await?;
-
     let (state_tx, mut state_rx) = mpsc::unbounded_channel();
-    forward_state(&offerer, "offerer", state_tx.clone());
-    forward_state(&answerer, "answerer", state_tx);
+    let mut offerer = new_tool_peer("offerer", state_tx.clone()).await?;
+    let mut answerer = new_tool_peer("answerer", state_tx).await?;
 
-    answerer.on_track(Box::new(move |track, _, _| {
-        Box::pin(async move {
-            log::info!("answerer track: kind={} ssrc={}", track.kind(), track.ssrc());
-            if let Err(e) = play_track(track) {
-                log::warn!("play_track: {e:?}");
-            }
-        })
-    }));
+    let local_track = Arc::new(OpusTrack::new("ladybird-mic")?);
+    offerer.pc.add_track(local_track.track.clone()).await?;
 
-    let local_track = build_audio_track();
-    offerer.add_track(local_track.clone()).await?;
+    let offer = offerer.pc.create_offer(None).await?;
+    offerer.pc.set_local_description(offer).await?;
+    wait_for_gathering(&mut offerer).await;
+    let local_offer = offerer.pc.local_description().await.expect("offerer ldesc");
 
-    let offer = offerer.create_offer(None).await?;
-    offerer.set_local_description(offer).await?;
-    wait_for_gathering(&offerer).await;
-    let local_offer = offerer.local_description().await.expect("offerer ldesc");
+    answerer.pc.set_remote_description(local_offer).await?;
+    let answer = answerer.pc.create_answer(None).await?;
+    answerer.pc.set_local_description(answer).await?;
+    wait_for_gathering(&mut answerer).await;
+    let local_answer = answerer.pc.local_description().await.expect("answerer ldesc");
 
-    answerer.set_remote_description(local_offer).await?;
-    let answer = answerer.create_answer(None).await?;
-    answerer.set_local_description(answer).await?;
-    wait_for_gathering(&answerer).await;
-    let local_answer = answerer.local_description().await.expect("answerer ldesc");
-
-    offerer.set_remote_description(local_answer).await?;
+    offerer.pc.set_remote_description(local_answer).await?;
 
     wait_until_connected(&mut state_rx, &["offerer", "answerer"]).await?;
     log::info!("both peers connected — pushing 440Hz sine for 10s");
@@ -265,84 +276,61 @@ async fn run_in_process() -> Result<()> {
     tokio::time::sleep(Duration::from_secs(10)).await;
 
     log::info!("shutting down");
-    offerer.close().await?;
-    answerer.close().await?;
+    offerer.pc.close().await?;
+    answerer.pc.close().await?;
     Ok(())
 }
 
 async fn run_offerer() -> Result<()> {
-    let api = build_default_api()?;
-    let pc = new_peer_connection(&api, RTCConfiguration::default()).await?;
-
     let (state_tx, mut state_rx) = mpsc::unbounded_channel();
-    forward_state(&pc, "offerer", state_tx);
+    let mut peer = new_tool_peer("offerer", state_tx).await?;
 
-    let local_track = build_audio_track();
-    pc.add_track(local_track.clone()).await?;
+    let local_track = Arc::new(OpusTrack::new("ladybird-mic")?);
+    peer.pc.add_track(local_track.track.clone()).await?;
 
-    pc.on_track(Box::new(move |track, _, _| {
-        Box::pin(async move {
-            log::info!("track: kind={} ssrc={}", track.kind(), track.ssrc());
-            if let Err(e) = play_track(track) {
-                log::warn!("play_track: {e:?}");
-            }
-        })
-    }));
-
-    let offer = pc.create_offer(None).await?;
-    pc.set_local_description(offer).await?;
-    wait_for_gathering(&pc).await;
-    let local_offer = pc.local_description().await.expect("ldesc");
+    let offer = peer.pc.create_offer(None).await?;
+    peer.pc.set_local_description(offer).await?;
+    wait_for_gathering(&mut peer).await;
+    let local_offer = peer.pc.local_description().await.expect("ldesc");
 
     log::info!("offer SDP follows on stdout, paste remote answer to stdin then press enter:");
     signal::write_to_stdout(&local_offer)?;
 
     let remote_answer = tokio::task::spawn_blocking(signal::read_from_stdin).await??;
-    pc.set_remote_description(remote_answer).await?;
+    peer.pc.set_remote_description(remote_answer).await?;
 
     wait_until_connected(&mut state_rx, &["offerer"]).await?;
     log::info!("connected — pushing 440Hz sine for 30s");
     push_sine_to_track(local_track, 440.0)?;
     tokio::time::sleep(Duration::from_secs(30)).await;
 
-    pc.close().await?;
+    peer.pc.close().await?;
     Ok(())
 }
 
 async fn run_answerer() -> Result<()> {
-    let api = build_default_api()?;
-    let pc = new_peer_connection(&api, RTCConfiguration::default()).await?;
-
     let (state_tx, mut state_rx) = mpsc::unbounded_channel();
-    forward_state(&pc, "answerer", state_tx);
-
-    pc.on_track(Box::new(move |track, _, _| {
-        Box::pin(async move {
-            log::info!("track: kind={} ssrc={}", track.kind(), track.ssrc());
-            if let Err(e) = play_track(track) {
-                log::warn!("play_track: {e:?}");
-            }
-        })
-    }));
+    let mut peer = new_tool_peer("answerer", state_tx).await?;
 
     // recvonly transceiver so we can negotiate audio without a local track
-    pc.add_transceiver_from_kind(
-        RTPCodecType::Audio,
-        Some(RTCRtpTransceiverInit {
-            direction: RTCRtpTransceiverDirection::Recvonly,
-            send_encodings: vec![],
-        }),
-    )
-    .await?;
+    peer.pc
+        .add_transceiver_from_kind(
+            RtpCodecKind::Audio,
+            Some(RTCRtpTransceiverInit {
+                direction: RTCRtpTransceiverDirection::Recvonly,
+                ..Default::default()
+            }),
+        )
+        .await?;
 
     log::info!("paste remote offer to stdin then press enter:");
     let remote_offer = tokio::task::spawn_blocking(signal::read_from_stdin).await??;
-    pc.set_remote_description(remote_offer).await?;
+    peer.pc.set_remote_description(remote_offer).await?;
 
-    let answer = pc.create_answer(None).await?;
-    pc.set_local_description(answer).await?;
-    wait_for_gathering(&pc).await;
-    let local_answer = pc.local_description().await.expect("ldesc");
+    let answer = peer.pc.create_answer(None).await?;
+    peer.pc.set_local_description(answer).await?;
+    wait_for_gathering(&mut peer).await;
+    let local_answer = peer.pc.local_description().await.expect("ldesc");
 
     log::info!("answer SDP on stdout:");
     signal::write_to_stdout(&local_answer)?;
@@ -351,6 +339,6 @@ async fn run_answerer() -> Result<()> {
     log::info!("connected — playing for 30s");
     tokio::time::sleep(Duration::from_secs(30)).await;
 
-    pc.close().await?;
+    peer.pc.close().await?;
     Ok(())
 }

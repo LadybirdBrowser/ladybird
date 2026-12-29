@@ -35,6 +35,7 @@ asyncTest(async done => {
         println(`negotiated: ${a.pendingLocalDescription === null && a.currentLocalDescription.type === "offer" && a.currentRemoteDescription.type === "answer"}`);
         println(`trickle ICE: ${candidateCount > 0}`);
         println(`remote label: ${remote.label}`);
+        println(`remote id is a stream: ${Number.isInteger(remote.id)}`);
         let message = new Promise(resolve => remote.onmessage = resolve);
         channel.send("hello 🐦");
         const textEvent = await message;

@@ -19,24 +19,29 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 use libipc_rust::{Connection, Endpoint, Reply, ReplyTo};
 use libwebrtcclient_rust::{webrtc_client_client, webrtc_client_server};
+use rtc::ice::url::{ProtoType, SchemeType, Url};
+use rtc::peer_connection::configuration::{
+    RTCBundlePolicy, RTCConfigurationBuilder, RTCIceServer, RTCIceTransportPolicy, RTCOfferOptions,
+};
+use rtc::peer_connection::sdp::{RTCSdpType, RTCSessionDescription};
+use rtc::peer_connection::transport::{RTCIceCandidateInit, RTCIceCandidateType};
+use rtc::rtp_transceiver::rtp_sender::RtpCodecKind;
+use rtc::rtp_transceiver::{RTCRtpTransceiverDirection, RTCRtpTransceiverInit};
+use rtc::statistics::StatsSelector;
+use rtc::statistics::report::{RTCStatsReport, RTCStatsReportEntry};
+use rtc::statistics::stats::ice_candidate::RTCIceCandidateStats;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
-use webrtc::data_channel::RTCDataChannel;
-use webrtc::data_channel::data_channel_init::RTCDataChannelInit;
-use webrtc::ice::candidate::CandidateType;
-use webrtc::ice::url::{ProtoType, SchemeType, Url};
-use webrtc::ice_transport::ice_server::RTCIceServer;
-use webrtc::peer_connection::RTCPeerConnection;
-use webrtc::peer_connection::configuration::RTCConfiguration;
-use webrtc::peer_connection::offer_answer_options::RTCOfferOptions;
-use webrtc::peer_connection::policy::ice_transport_policy::RTCIceTransportPolicy;
-use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
-use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
-use webrtc::stats::{ICECandidateStats, StatsReport, StatsReportType};
-use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
+use webrtc::data_channel::{DataChannel, DataChannelEvent, RTCDataChannelInit};
+use webrtc::media_stream::track_remote::{TrackRemote, TrackRemoteEvent};
+use webrtc::peer_connection::{
+    PeerConnectionEventHandler, RTCConfiguration, RTCIceConnectionState, RTCIceGatheringState,
+    RTCPeerConnectionIceErrorEvent, RTCPeerConnectionIceEvent, RTCPeerConnectionState, RTCSignalingState,
+};
+use webrtc::rtp_transceiver::{RtpSender, RtpTransceiver};
 
-use crate::peer::{LocalNetwork, build_api};
+use crate::peer::{LocalNetwork, SharedPeerConnection, new_peer_connection};
 use crate::video::VideoCodec;
-use crate::video_sender::NegotiatedVideoTrack;
+use crate::video_sender::{NegotiatedVideoTrack, PacketizingTrack};
 
 use crate::ipc::{
     ServerMessage as Message, TransceiverState, Transport, client as Client, received_audio, send, server as Server,
@@ -82,13 +87,12 @@ pub enum NetworkAccess {
 /// transform does) each frame, so the bytes it hands over go onto the wire as they are.
 struct Sender {
     pc_id: u64,
-    sender: Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtpSender>,
     track: SenderTrack,
 }
 
 #[derive(Clone)]
 enum SenderTrack {
-    Audio(Arc<TrackLocalStaticSample>),
+    Audio(Arc<PacketizingTrack>),
     Video(Arc<NegotiatedVideoTrack>),
 }
 
@@ -97,20 +101,30 @@ struct Registry {
     // Every id the renderer has created a connection under and not closed yet, including those still waiting for
     // their host lookups, which aren't in pcs yet.
     pc_ids: HashSet<u64>,
-    pcs: HashMap<u64, Arc<RTCPeerConnection>>,
-    data_channels: HashMap<u64, Arc<RTCDataChannel>>,
+    pcs: HashMap<u64, SharedPeerConnection>,
+    data_channels: HashMap<u64, Arc<dyn DataChannel>>,
     senders: HashMap<u64, Sender>,
     // The track that each video transceiver sends through, whether or not the renderer has given it anything to
     // send, with the connection it belongs to.
     video_tracks: HashMap<u64, (u64, Arc<NegotiatedVideoTrack>)>,
+    audio_tracks: HashMap<u64, (u64, Arc<PacketizingTrack>)>,
     channel_owners: HashMap<u64, u64>,
-    transceivers: HashMap<u64, (u64, Arc<webrtc::rtp_transceiver::RTCRtpTransceiver>)>,
+    transceivers: HashMap<u64, (u64, Arc<dyn RtpTransceiver>)>,
+    // Indexed by receiver ID for key frame requests.
+    remote_tracks: HashMap<u64, Arc<RemoteTrack>>,
+    // Suppress the synthetic ICE candidate for these connections.
+    pcs_without_network: HashSet<u64>,
+    // Keyed by connection ID and webrtc-rs transceiver ID.
+    refusing_retransmission: HashSet<(u64, usize)>,
+    // Keep the latest edited and original SDP per connection and offer/answer type.
+    // webrtc-rs only accepts the original when setting the local description.
+    edited_descriptions: HashMap<(u64, bool), (String, String)>,
     // Keyed by connection and receiver, and only kept while a request would still be held back.
     last_key_frame_requests: HashMap<(u64, u64), std::time::Instant>,
 }
 
 impl Registry {
-    fn remove_data_channel(&mut self, channel_id: u64) -> Option<Arc<RTCDataChannel>> {
+    fn remove_data_channel(&mut self, channel_id: u64) -> Option<Arc<dyn DataChannel>> {
         self.channel_owners.remove(&channel_id);
         self.data_channels.remove(&channel_id)
     }
@@ -126,6 +140,8 @@ struct State {
     // Transceivers that a remote description made are given ids past the u32 range too, which the renderer then
     // knows them by.
     next_remote_transceiver_id: AtomicU64,
+    // Last signaling state reported to the renderer for each connection.
+    signaling_states: std::sync::Mutex<HashMap<u64, String>>,
 }
 
 impl State {
@@ -139,7 +155,22 @@ impl State {
             // host-allocated ids on either side. The host uses the lower range.
             next_remote_channel_id: AtomicU64::new(1u64 << 32),
             next_remote_transceiver_id: AtomicU64::new(1u64 << 32),
+            signaling_states: std::sync::Mutex::new(HashMap::new()),
         }
+    }
+
+    fn report_signaling_state(&self, pc_id: u64, state: String) {
+        {
+            let mut states = self.signaling_states.lock().unwrap_or_else(|error| error.into_inner());
+            if states.get(&pc_id) == Some(&state) {
+                return;
+            }
+            states.insert(pc_id, state.clone());
+        }
+        let _ = self.writer.post(Client::OnSignalingState {
+            pc_id,
+            state: state.into(),
+        });
     }
 
     fn renderer_is_behind(&self) -> bool {
@@ -280,9 +311,11 @@ pub async fn run(transport: Transport, network_access: NetworkAccess) -> Result<
             let mut registry = state.registry.lock().await;
             registry.senders.clear();
             registry.video_tracks.clear();
+            registry.audio_tracks.clear();
             registry.data_channels.clear();
             registry.channel_owners.clear();
             registry.transceivers.clear();
+            registry.remote_tracks.clear();
             std::mem::take(&mut registry.pcs)
         };
         for (_, peer) in peers {
@@ -311,15 +344,29 @@ struct HostConfiguration {
     host_candidates: HostCandidates,
 }
 
+/// Build the RTC configuration after resolving the ICE server hostnames.
 struct PeerConfiguration {
-    configuration: RTCConfiguration,
+    ice_servers: Vec<RTCIceServer>,
+    ice_transport_policy: RTCIceTransportPolicy,
+    bundle_policy: RTCBundlePolicy,
+    ice_candidate_pool_size: u8,
     local_network: LocalNetwork,
 }
 
+impl PeerConfiguration {
+    fn build(&self, ice_servers: Vec<RTCIceServer>) -> RTCConfiguration {
+        RTCConfigurationBuilder::new()
+            .with_ice_servers(ice_servers)
+            .with_ice_transport_policy(self.ice_transport_policy)
+            .with_bundle_policy(self.bundle_policy)
+            .with_ice_candidate_pool_size(self.ice_candidate_pool_size)
+            .build()
+    }
+}
+
 fn parse_configuration(json: &str, network_access: NetworkAccess) -> Result<PeerConfiguration> {
-    use webrtc::peer_connection::policy::bundle_policy::RTCBundlePolicy;
     let host: HostConfiguration = serde_json::from_str(json)?;
-    let mut configuration = RTCConfiguration {
+    let mut configuration = PeerConfiguration {
         ice_servers: validate_ice_servers(host.ice_servers)?,
         ice_transport_policy: match host.ice_transport_policy.as_str() {
             "relay" => RTCIceTransportPolicy::Relay,
@@ -333,22 +380,17 @@ fn parse_configuration(json: &str, network_access: NetworkAccess) -> Result<Peer
             _ => return Err(anyhow!("Invalid bundle policy")),
         },
         ice_candidate_pool_size: host.ice_candidate_pool_size,
-        ..Default::default()
+        local_network: LocalNetwork::Exposed,
     };
-    let local_network = match (network_access, host.host_candidates) {
-        // Relaying through no servers gathers no candidates, so ICE never enumerates interfaces or opens a socket.
+    configuration.local_network = match (network_access, host.host_candidates) {
         (NetworkAccess::Denied, _) => {
             configuration.ice_servers.clear();
-            configuration.ice_transport_policy = RTCIceTransportPolicy::Relay;
             LocalNetwork::Unavailable
         }
         (NetworkAccess::Allowed, HostCandidates::Exposed) => LocalNetwork::Exposed,
         (NetworkAccess::Allowed, HostCandidates::Obfuscated) => LocalNetwork::Obfuscated,
     };
-    Ok(PeerConfiguration {
-        configuration,
-        local_network,
-    })
+    Ok(configuration)
 }
 
 /// Keeps the ICE servers this helper supports: STUN and TURN over UDP. Like Chromium, it refuses ports below 1024 other
@@ -495,8 +537,7 @@ fn should_ignore_remote_candidate(candidate: &str) -> bool {
     // Legacy SSLTCP candidates have TCP syntax. Validate the fields without passing the address to the ICE agent.
     let mut fields: Vec<_> = candidate.split_ascii_whitespace().collect();
     fields[2] = "tcp";
-    fields.get(6) == Some(&"typ")
-        && webrtc::ice::candidate::candidate_base::unmarshal_candidate(&fields.join(" ")).is_ok()
+    fields.get(6) == Some(&"typ") && rtc::ice::candidate::unmarshal_candidate(&fields.join(" ")).is_ok()
 }
 
 /// Omits remote candidates that the ICE agent cannot use.
@@ -638,7 +679,7 @@ fn check_new_configuration(
 }
 
 fn needs_host_lookups(configuration: &PeerConfiguration) -> bool {
-    configuration.configuration.ice_servers.iter().any(|server| {
+    configuration.ice_servers.iter().any(|server| {
         server
             .urls
             .iter()
@@ -647,15 +688,33 @@ fn needs_host_lookups(configuration: &PeerConfiguration) -> bool {
 }
 
 async fn create_peer_connection(state: &Arc<State>, pc_id: u64, configuration: PeerConfiguration) -> Result<()> {
-    let PeerConfiguration {
-        mut configuration,
-        local_network,
-    } = configuration;
-    configuration.ice_servers = resolve_ice_servers(state, std::mem::take(&mut configuration.ice_servers)).await;
-    let created: Result<RTCPeerConnection> =
-        async { Ok(build_api(local_network)?.new_peer_connection(configuration).await?) }.await;
+    let ice_servers = resolve_ice_servers(state, configuration.ice_servers.clone()).await;
+    // webrtc-rs rejects relay-only connections without TURN servers. Disable network access
+    // so the connection still produces no usable candidates.
+    let mut local_network = configuration.local_network;
+    let mut configuration = configuration;
+    if configuration.ice_transport_policy == RTCIceTransportPolicy::Relay
+        && !ice_servers
+            .iter()
+            .flat_map(|server| &server.urls)
+            .any(|url| url.starts_with("turn"))
+    {
+        configuration.ice_transport_policy = RTCIceTransportPolicy::All;
+        local_network = LocalNetwork::Unavailable;
+    }
+    let handler = Arc::new(PeerEvents {
+        pc_id,
+        passes_on_candidates: local_network != LocalNetwork::Unavailable,
+        hides_host_addresses: local_network == LocalNetwork::Obfuscated,
+        state: Arc::downgrade(state),
+        writer: state.writer.clone(),
+    });
+    if local_network == LocalNetwork::Unavailable {
+        state.registry.lock().await.pcs_without_network.insert(pc_id);
+    }
+    let created = new_peer_connection(local_network, configuration.build(ice_servers), handler).await;
     let pc = match created {
-        Ok(pc) => Arc::new(pc),
+        Ok(pc) => pc,
         Err(error) => {
             // The renderer has already been told the connection exists, so it learns of this as a failure.
             log::warn!("creating peer connection {pc_id} failed: {error:#}");
@@ -683,7 +742,6 @@ async fn create_peer_connection(state: &Arc<State>, pc_id: u64, configuration: P
         let _ = pc.close().await;
         return Ok(());
     }
-    wire_pc_events(state, pc_id, &pc);
     registry.pcs.insert(pc_id, pc);
     Ok(())
 }
@@ -716,7 +774,9 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                 let mut registry = state.registry.lock().await;
                 registry.senders.retain(|_, sender| sender.pc_id != req.pc_id);
                 registry.video_tracks.retain(|_, (pc_id, _)| *pc_id != req.pc_id);
+                registry.audio_tracks.retain(|_, (pc_id, _)| *pc_id != req.pc_id);
                 registry.transceivers.retain(|_, (owner, _)| *owner != req.pc_id);
+                registry.remote_tracks.retain(|_, remote| remote.pc_id != req.pc_id);
                 let channels: Vec<_> = registry
                     .channel_owners
                     .iter()
@@ -727,6 +787,16 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                     registry.data_channels.remove(&id);
                 }
                 registry.pc_ids.remove(&req.pc_id);
+                registry.pcs_without_network.remove(&req.pc_id);
+                registry
+                    .refusing_retransmission
+                    .retain(|(pc_id, _)| *pc_id != req.pc_id);
+                registry.edited_descriptions.retain(|(pc_id, _), _| *pc_id != req.pc_id);
+                state
+                    .signaling_states
+                    .lock()
+                    .unwrap_or_else(|error| error.into_inner())
+                    .remove(&req.pc_id);
                 registry.pcs.remove(&req.pc_id)
             };
             if let Some(pc) = pc {
@@ -735,17 +805,9 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
         }
         Message::GetSenderSsrc(req) => {
             let transceiver = state.registry.lock().await.transceivers.get(&req.sender_id).cloned();
-            let ssrc = if let Some((_, transceiver)) = transceiver {
-                transceiver
-                    .sender()
-                    .await
-                    .get_parameters()
-                    .await
-                    .encodings
-                    .first()
-                    .map_or(0, |encoding| encoding.ssrc)
-            } else {
-                0
+            let ssrc = match transceiver {
+                Some((_, transceiver)) => sender_ssrc(&*transceiver).await,
+                None => 0,
             };
             Reply::new(reply_to).send(Server::GetSenderSsrcResponse { ssrc });
         }
@@ -754,7 +816,7 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                 let pc = find_pc(state, req.pc_id)
                     .await
                     .ok_or_else(|| anyhow!("Unknown peer connection"))?;
-                serialize_stats(pc.get_stats().await)
+                serialize_stats(pc.get_stats(std::time::Instant::now(), StatsSelector::None).await)
             }
             .await;
             // The renderer holds a promise for every request, so failures have to be answered too.
@@ -769,7 +831,7 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
         }
         Message::CreateOffer(req) => {
             let result = match find_pc(state, req.pc_id).await {
-                Some(pc) => create_offer(&pc, req.ice_restart)
+                Some(pc) => finish_created_description(state, req.pc_id, &pc, create_offer(&pc, req.ice_restart).await)
                     .await
                     .map_err(|error| error.to_string()),
                 None => Err("unknown pc_id".to_owned()),
@@ -790,7 +852,9 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
         }
         Message::CreateAnswer(req) => {
             let result = match find_pc(state, req.pc_id).await {
-                Some(pc) => pc.create_answer(None).await.map_err(|error| error.to_string()),
+                Some(pc) => finish_created_description(state, req.pc_id, &pc, pc.create_answer(None).await)
+                    .await
+                    .map_err(|error| error.to_string()),
                 None => Err("unknown pc_id".to_owned()),
             };
             let (sdp_type, sdp, error) = match result {
@@ -835,11 +899,12 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
             let error = if should_ignore_remote_candidate(&candidate) {
                 None
             } else if let Some(pc) = find_pc(state, req.pc_id).await {
-                let init = webrtc::ice_transport::ice_candidate::RTCIceCandidateInit {
+                let init = RTCIceCandidateInit {
                     candidate,
                     sdp_mid: to_optional_string(req.sdp_mid),
                     sdp_mline_index: req.sdp_mline_index.map(|v| v as u16),
                     username_fragment: to_optional_string(req.ufrag),
+                    ..Default::default()
                 };
                 pc.add_ice_candidate(init)
                     .await
@@ -855,11 +920,9 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                 return Err(anyhow!("Too many transceivers"));
             }
             if let Some(pc) = find_pc(state, req.pc_id).await {
-                use webrtc::rtp_transceiver::rtp_codec::RTPCodecType;
-                use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
                 let kind = match to_string(req.kind).as_str() {
-                    "audio" => RTPCodecType::Audio,
-                    "video" => RTPCodecType::Video,
+                    "audio" => RtpCodecKind::Audio,
+                    "video" => RtpCodecKind::Video,
                     other => {
                         log::warn!("AddTransceiver: unknown kind {other}");
                         return Ok(());
@@ -875,17 +938,15 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                         RTCRtpTransceiverDirection::Sendrecv
                     }
                 };
-                // A sender has to be created with what it sends through, even if it never sends: webrtc-rs can't
-                // give one to a sender that was created without. For audio that is a placeholder Opus track. Video
-                // has a track that takes its codec from the session, since one made for a codec would keep the
-                // connection from accepting an answer that leaves the codec out.
-                let init = webrtc::rtp_transceiver::RTCRtpTransceiverInit {
+                // Without a track, webrtc-rs creates only a receiver. Start with a track even for inactive senders.
+                // Specifying a codec here would force the answer to include it.
+                let init = RTCRtpTransceiverInit {
                     direction: RTCRtpTransceiverDirection::Sendrecv,
-                    send_encodings: Vec::new(),
+                    ..Default::default()
                 };
-                let transceiver = if kind == RTPCodecType::Video {
+                let transceiver = if kind == RtpCodecKind::Video {
                     let track = new_video_track(state, req.pc_id, req.transceiver_id);
-                    let transceiver = pc.add_transceiver_from_track(track.clone(), Some(init)).await?;
+                    let transceiver = pc.add_transceiver_from_track(track.track(), Some(init)).await?;
                     state
                         .registry
                         .lock()
@@ -894,9 +955,17 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                         .insert(req.transceiver_id, (req.pc_id, track));
                     transceiver
                 } else {
-                    pc.add_transceiver_from_kind(kind, Some(init)).await?
+                    let track = new_audio_track(req.pc_id, req.transceiver_id);
+                    let transceiver = pc.add_transceiver_from_track(track.track(), Some(init)).await?;
+                    state
+                        .registry
+                        .lock()
+                        .await
+                        .audio_tracks
+                        .insert(req.transceiver_id, (req.pc_id, track));
+                    transceiver
                 };
-                transceiver.set_direction(direction).await;
+                transceiver.set_direction(direction).await?;
                 state
                     .registry
                     .lock()
@@ -916,7 +985,7 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
             if let Some((owner, transceiver)) = transceiver
                 && owner == req.pc_id
             {
-                use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection as D;
+                use RTCRtpTransceiverDirection as D;
                 let direction = match to_string(req.direction).as_str() {
                     "sendrecv" => D::Sendrecv,
                     "sendonly" => D::Sendonly,
@@ -924,7 +993,7 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                     "inactive" => D::Inactive,
                     _ => return Err(anyhow!("Invalid transceiver direction")),
                 };
-                transceiver.set_direction(direction).await;
+                transceiver.set_direction(direction).await?;
             }
         }
         Message::SetCodecPreferences(req) => {
@@ -938,16 +1007,19 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
             if let Some((owner, transceiver)) = transceiver
                 && owner == req.pc_id
             {
-                // Reset preferences to recover the default codecs with their payload types and RTCP feedback.
-                transceiver.set_codec_preferences(Vec::new()).await?;
-                let available = transceiver.sender().await.get_parameters().await.rtp_parameters.codecs;
+                let kind = match (transceiver.sender().await?, transceiver.receiver().await?) {
+                    (Some(sender), _) => sender.track().kind().await,
+                    (None, Some(receiver)) => receiver.track().kind().await,
+                    (None, None) => return Ok(()),
+                };
+                let available = crate::peer::codecs(kind);
                 // Expand the page's single RFC 4588 preference into an RTX entry beside each preferred codec.
                 let is_retransmission = |mime_type: &str| mime_type.to_ascii_lowercase().ends_with("/rtx");
                 let retransmission_for = |payload_type: u8| {
                     let apt = format!("apt={payload_type}");
                     available.iter().find(|candidate| {
-                        is_retransmission(&candidate.capability.mime_type)
-                            && same_format_parameters(&candidate.capability.sdp_fmtp_line, &apt)
+                        is_retransmission(&candidate.rtp_codec.mime_type)
+                            && same_format_parameters(&candidate.rtp_codec.sdp_fmtp_line, &apt)
                     })
                 };
                 let codecs: Vec<_> = req
@@ -969,7 +1041,7 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                         continue;
                     }
                     let found = available.iter().find(|candidate| {
-                        let capability = &candidate.capability;
+                        let capability = &candidate.rtp_codec;
                         capability.mime_type.eq_ignore_ascii_case(mime_type)
                             && capability.clock_rate == *clock_rate
                             && capability.channels == *channels
@@ -987,7 +1059,16 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                         preferred.push(retransmission.clone());
                     }
                 }
+                // webrtc-rs offers retransmission even when codec preferences exclude it. Filter it out of the SDP.
+                let refuses_retransmission = !preferred.is_empty() && !with_retransmission;
                 transceiver.set_codec_preferences(preferred).await?;
+                let key = (req.pc_id, transceiver.id());
+                let mut registry = state.registry.lock().await;
+                if refuses_retransmission {
+                    registry.refusing_retransmission.insert(key);
+                } else {
+                    registry.refusing_retransmission.remove(&key);
+                }
             }
         }
         Message::StopTransceiver(req) => {
@@ -1009,7 +1090,7 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
             let Ok(media_ssrc) = u32::try_from(req.receiver_id) else {
                 return Ok(());
             };
-            let pc = {
+            let remote = {
                 let mut registry = state.registry.lock().await;
                 let now = std::time::Instant::now();
                 registry
@@ -1022,28 +1103,24 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
                 {
                     return Ok(());
                 }
-                let pc = registry.pcs.get(&req.pc_id).cloned();
-                if pc.is_some() {
+                let remote = registry
+                    .remote_tracks
+                    .get(&req.receiver_id)
+                    .filter(|remote| remote.pc_id == req.pc_id)
+                    .cloned();
+                if remote.is_some() {
                     registry
                         .last_key_frame_requests
                         .insert((req.pc_id, req.receiver_id), now);
                 }
-                pc
+                remote
             };
-            if let Some(pc) = pc {
-                send_picture_loss_indication(&pc, media_ssrc).await;
+            if let Some(remote) = remote {
+                send_picture_loss_indication(&*remote.track, media_ssrc).await;
             }
         }
         Message::AddAudioTrack(req) => {
-            use webrtc::api::media_engine::MIME_TYPE_OPUS;
-            let capability = RTCRtpCodecCapability {
-                mime_type: MIME_TYPE_OPUS.to_owned(),
-                clock_rate: 48000,
-                channels: 2,
-                sdp_fmtp_line: String::new(),
-                rtcp_feedback: vec![],
-            };
-            if let Some(ssrc) = add_audio_track(state, req.pc_id, req.sender_id, capability).await? {
+            if let Some(ssrc) = add_audio_track(state, req.pc_id, req.sender_id).await? {
                 state
                     .writer
                     .post(Client::OnAudioTrackAdded {
@@ -1078,17 +1155,8 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
             write_encoded_frame(state, req.sender_id, req.duration_micros, req.payload).await;
         }
         Message::RemoveTrack(req) => {
-            let removed = {
-                let mut registry = state.registry.lock().await;
-                registry.senders.remove(&req.sender_id)
-            };
-            // NB: A video sender keeps the track it sends through, which it couldn't be given again.
-            if let Some(sender) = removed
-                && matches!(sender.track, SenderTrack::Audio(_))
-                && let Some(pc) = find_pc(state, req.pc_id).await
-            {
-                pc.remove_track(&sender.sender).await?;
-            }
+            // Keep the underlying track because webrtc-rs cannot bind another after removal.
+            state.registry.lock().await.senders.remove(&req.sender_id);
             log::info!("RemoveTrack pc_id={} sender_id={}", req.pc_id, req.sender_id);
         }
         Message::AddDataChannel(req) => {
@@ -1110,17 +1178,17 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
             }
             if let Some(pc) = find_pc(state, req.pc_id).await {
                 let init = RTCDataChannelInit {
-                    ordered: Some(req.ordered),
+                    ordered: req.ordered,
                     max_packet_life_time: req.max_packet_life_time,
                     max_retransmits: req.max_retransmits,
-                    protocol: Some(to_string(req.protocol)),
+                    protocol: to_string(req.protocol),
                     // webrtc-rs encodes negotiated-ness via a Some(channel_id); host already
                     // enforced that `negotiated == true` requires `id` to be set.
                     negotiated: if req.negotiated { req.id } else { None },
                 };
                 match pc.create_data_channel(&to_string(req.label), Some(init)).await {
                     Ok(dc) => {
-                        wire_data_channel_events(state, req.channel_id, &dc).await;
+                        wire_data_channel_events(state, req.channel_id, &dc);
                         {
                             let mut registry = state.registry.lock().await;
                             registry.channel_owners.insert(req.channel_id, req.pc_id);
@@ -1134,14 +1202,14 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
         Message::DataChannelSendText(req) => {
             let data = to_string(req.data);
             if let Some(dc) = find_data_channel_with_room_for(state, req.channel_id, data.len()).await
-                && let Err(e) = dc.send_text(data).await
+                && let Err(e) = dc.send_text(&data).await
             {
                 log::warn!("data_channel_send_text: {e}");
             }
         }
         Message::DataChannelSendBinary(req) => {
             if let Some(dc) = find_data_channel_with_room_for(state, req.channel_id, req.data.len()).await
-                && let Err(e) = dc.send(&bytes::Bytes::from(req.data)).await
+                && let Err(e) = dc.send(bytes::BytesMut::from(&req.data[..])).await
             {
                 log::warn!("data_channel_send_binary: {e}");
             }
@@ -1159,96 +1227,172 @@ async fn dispatch(state: &Arc<State>, Incoming { message, reply_to }: Incoming) 
     Ok(())
 }
 
-fn serialize_stats(report: StatsReport) -> Result<String> {
-    let mut entries = serde_json::Map::with_capacity(report.reports.len());
-    for (id, stats) in report.reports {
-        let mut entry = match stats {
-            StatsReportType::LocalCandidate(candidate) => serialize_candidate_stats(candidate, true)?,
-            StatsReportType::RemoteCandidate(candidate) => {
-                let address_is_signaled = candidate.candidate_type != CandidateType::PeerReflexive;
+fn serialize_stats(report: RTCStatsReport) -> Result<String> {
+    serialize_stats_entries(report.iter())
+}
+
+fn serialize_stats_entries<'a>(report: impl Iterator<Item = &'a RTCStatsReportEntry>) -> Result<String> {
+    let mut entries = serde_json::Map::new();
+    for stats in report {
+        let entry = match stats {
+            RTCStatsReportEntry::LocalCandidate(candidate) => serialize_candidate_stats(candidate, true)?,
+            RTCStatsReportEntry::RemoteCandidate(candidate) => {
+                let address_is_signaled = candidate.candidate_type != RTCIceCandidateType::Prflx;
                 serialize_candidate_stats(candidate, address_is_signaled)?
             }
-            stats => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::PeerConnection(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::Transport(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::IceCandidatePair(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::Certificate(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::Codec(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::DataChannel(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::InboundRtp(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::OutboundRtp(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::RemoteInboundRtp(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::RemoteOutboundRtp(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::AudioSource(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::VideoSource(stats) => serde_json::to_value(stats)?,
+            RTCStatsReportEntry::AudioPlayout(stats) => serde_json::to_value(stats)?,
+            _ => continue,
         };
-        // webrtc-rs serializes epoch seconds; WebRTC DOM timestamps use milliseconds.
-        if let Some(timestamp) = entry.get("timestamp").and_then(serde_json::Value::as_f64) {
-            entry["timestamp"] = serde_json::json!(timestamp * 1000.0);
-        }
-        entries.insert(id, entry);
+        entries.insert(stats.id().to_owned(), entry);
     }
+    // webrtc-rs lists peer-reflexive candidates learned from connectivity checks only in candidate pairs.
+    // Include the missing remote candidates without exposing their addresses.
+    let mut learned = Vec::new();
+    for pair in entries.values() {
+        if pair["type"] != "candidate-pair" {
+            continue;
+        }
+        let Some(id) = pair["remoteCandidateId"].as_str() else {
+            continue;
+        };
+        if !id.is_empty() && !entries.contains_key(id) {
+            learned.push((
+                id.to_owned(),
+                serde_json::json!({
+                    "id": id,
+                    "type": "remote-candidate",
+                    "timestamp": pair["timestamp"],
+                    "transportId": pair["transportId"],
+                    "candidateType": "prflx",
+                    "address": null,
+                    "protocol": "udp",
+                }),
+            ));
+        }
+    }
+    entries.extend(learned);
     Ok(serde_json::to_string(&entries)?)
 }
 
 /// A peer-reflexive remote candidate's address is where the peer's connectivity checks came from, which the page may
 /// never have seen. The peer may have hidden it behind an mDNS name, or the page may not have its candidates yet.
-fn serialize_candidate_stats(mut candidate: ICECandidateStats, expose_address: bool) -> Result<serde_json::Value> {
-    let address = std::mem::take(&mut candidate.ip);
+fn serialize_candidate_stats(candidate: &RTCIceCandidateStats, expose_address: bool) -> Result<serde_json::Value> {
     let mut entry = serde_json::to_value(candidate)?;
-    if let Some(members) = entry.as_object_mut() {
-        members.remove("ip");
-        let address = if expose_address {
-            serde_json::Value::String(address)
-        } else {
-            serde_json::Value::Null
-        };
-        members.insert("address".to_owned(), address);
+    if !expose_address && let Some(members) = entry.as_object_mut() {
+        members.insert("address".to_owned(), serde_json::Value::Null);
     }
     Ok(entry)
+}
+
+/// Returns the first encoding's SSRC, or 0 if unavailable.
+async fn sender_ssrc(transceiver: &dyn RtpTransceiver) -> u32 {
+    let Ok(Some(sender)) = transceiver.sender().await else {
+        return 0;
+    };
+    let Ok(parameters) = sender.get_parameters().await else {
+        return 0;
+    };
+    parameters
+        .encodings
+        .first()
+        .and_then(|encoding| encoding.rtp_coding_parameters.ssrc)
+        .unwrap_or(0)
 }
 
 /// Gives a peer connection a track for the renderer to write encoded audio to, on the transceiver that the renderer
 /// knows the sender by if there is one already, and returns the SSRC the track is sent under. Returns nothing if the
 /// sender already has its track, or the connection is gone.
-async fn add_audio_track(
-    state: &Arc<State>,
-    pc_id: u64,
-    sender_id: u64,
-    capability: RTCRtpCodecCapability,
-) -> Result<Option<u32>> {
+async fn add_audio_track(state: &Arc<State>, pc_id: u64, sender_id: u64) -> Result<Option<u32>> {
     if !has_room_for_sender(state, sender_id).await? {
         return Ok(None);
     }
     let Some(pc) = find_pc(state, pc_id).await else {
         return Ok(None);
     };
-    let track = Arc::new(TrackLocalStaticSample::new(
-        capability,
-        format!("audio-{sender_id}"),
-        format!("ladybird-stream-{pc_id}"),
-    ));
-    let existing = state.registry.lock().await.transceivers.get(&sender_id).cloned();
-    let added = if let Some((owner, transceiver)) = existing {
-        if owner != pc_id {
-            return Err(anyhow!("Sender belongs to another peer"));
+    let existing = {
+        let registry = state.registry.lock().await;
+        match (
+            registry.audio_tracks.get(&sender_id),
+            registry.transceivers.get(&sender_id),
+        ) {
+            (Some((owner, _)), _) | (_, Some((owner, _))) if *owner != pc_id => {
+                return Err(anyhow!("Sender belongs to another peer"));
+            }
+            (Some((_, track)), Some((_, transceiver))) => Some((track.clone(), transceiver.clone())),
+            _ => None,
         }
-        let sender = transceiver.sender().await;
-        sender.replace_track(Some(track.clone())).await.map(|()| sender)
-    } else {
-        pc.add_track(track.clone()).await
     };
-    let rtp_sender = match added {
-        Ok(rtp_sender) => rtp_sender,
-        Err(error) => {
-            log::warn!("pc.add_track: {error}");
+    let (track, rtp_sender) = if let Some((track, transceiver)) = existing {
+        let Some(sender) = transceiver.sender().await? else {
             return Ok(None);
-        }
+        };
+        (track, sender)
+    } else {
+        let track = new_audio_track(pc_id, sender_id);
+        let rtp_sender = match pc.add_track(track.track()).await {
+            Ok(rtp_sender) => rtp_sender,
+            Err(error) => {
+                log::warn!("pc.add_track: {error}");
+                return Ok(None);
+            }
+        };
+        remember_transceiver_of(state, &pc, pc_id, sender_id, &rtp_sender).await;
+        state
+            .registry
+            .lock()
+            .await
+            .audio_tracks
+            .insert(sender_id, (pc_id, track.clone()));
+        (track, rtp_sender)
     };
-    remember_transceiver_of(state, &pc, pc_id, sender_id, &rtp_sender).await;
-    let ssrc = start_sender(&rtp_sender).await;
-    // Reading RTCP drives feedback/statistics interceptors and prevents feedback from accumulating behind an unread
-    // sender stream.
-    let feedback_sender = rtp_sender.clone();
-    tokio::spawn(async move { while feedback_sender.read_rtcp().await.is_ok() {} });
+    let ssrc = track.ssrc();
+    follow_audio_negotiation(&track, &rtp_sender).await;
     state.registry.lock().await.senders.insert(
         sender_id,
         Sender {
             pc_id,
-            sender: rtp_sender,
             track: SenderTrack::Audio(track),
         },
     );
     log::info!("add_audio_track pc_id={pc_id} sender_id={sender_id} ssrc={ssrc}");
     Ok(Some(ssrc))
+}
+
+fn new_audio_track(pc_id: u64, sender_id: u64) -> Arc<PacketizingTrack> {
+    Arc::new(PacketizingTrack::new(
+        RtpCodecKind::Audio,
+        &format!("audio-{sender_id}"),
+        &format!("ladybird-stream-{pc_id}"),
+    ))
+}
+
+/// Use Opus once negotiated because that is what the renderer encodes.
+async fn follow_audio_negotiation(track: &PacketizingTrack, sender: &Arc<dyn RtpSender>) {
+    let Ok(parameters) = sender.get_parameters().await else {
+        return;
+    };
+    let opus = parameters
+        .rtp_parameters
+        .codecs
+        .iter()
+        .find(|codec| codec.rtp_codec.mime_type.eq_ignore_ascii_case("audio/opus"));
+    if let Some(opus) = opus
+        && let Err(error) = track.use_codec(Some(opus)).await
+    {
+        log::warn!("sending audio in {} failed: {error}", opus.rtp_codec.mime_type);
+    }
 }
 
 /// The same for video. The sender's transceiver has had the track since it was created, if the renderer created it.
@@ -1279,7 +1423,10 @@ async fn add_video_track(
     };
     let (track, rtp_sender) = if let Some((track, transceiver)) = existing {
         track.set_sendable_codecs(sendable_codecs);
-        (track, transceiver.sender().await)
+        let Some(sender) = transceiver.sender().await? else {
+            return Ok(None);
+        };
+        (track, sender)
     } else {
         // A video sender's track and transceiver are kept after the sender is removed, so they are bounded by
         // themselves rather than by the senders that are left.
@@ -1291,7 +1438,7 @@ async fn add_video_track(
         }
         let track = new_video_track(state, pc_id, sender_id);
         track.set_sendable_codecs(sendable_codecs);
-        let rtp_sender = match pc.add_track(track.clone()).await {
+        let rtp_sender = match pc.add_track(track.track()).await {
             Ok(rtp_sender) => rtp_sender,
             Err(error) => {
                 log::warn!("pc.add_track: {error}");
@@ -1307,34 +1454,15 @@ async fn add_video_track(
             .insert(sender_id, (pc_id, track.clone()));
         (track, rtp_sender)
     };
-    let ssrc = start_sender(&rtp_sender).await;
-    // The track may have been bound before the renderer said what it can encode.
-    rebind_video_track(&rtp_sender, &track).await;
-    // Reading RTCP drives feedback/statistics interceptors and prevents feedback from accumulating behind an unread
-    // sender stream. It is also how the receiving end asks for a key frame.
-    if track.start_reading_feedback() {
-        let feedback_sender = rtp_sender.clone();
-        let writer = state.writer.clone();
-        tokio::spawn(async move {
-            let mut last_request: Option<std::time::Instant> = None;
-            while let Ok((packets, _)) = feedback_sender.read_rtcp().await {
-                if !packets.iter().any(|packet| asks_for_key_frame(packet.as_ref())) {
-                    continue;
-                }
-                let now = std::time::Instant::now();
-                if last_request.is_some_and(|last| now.duration_since(last) < MIN_KEY_FRAME_REQUEST_INTERVAL) {
-                    continue;
-                }
-                last_request = Some(now);
-                let _ = writer.post(Client::OnKeyFrameRequested { pc_id, sender_id });
-            }
-        });
+    let ssrc = track.ssrc();
+    // The session may already be negotiated when the renderer reports which codecs it can encode.
+    if let Err(error) = track.follow_negotiation(&rtp_sender).await {
+        log::warn!("binding a video sender to the session's codec failed: {error}");
     }
     state.registry.lock().await.senders.insert(
         sender_id,
         Sender {
             pc_id,
-            sender: rtp_sender,
             track: SenderTrack::Video(track),
         },
     );
@@ -1353,9 +1481,11 @@ async fn has_room_for_sender(state: &Arc<State>, sender_id: u64) -> Result<bool>
     Ok(true)
 }
 
-/// Makes the track a video sender sends through, which tells the renderer what to encode in.
+/// Notifies the renderer of codec changes and key frame requests.
 fn new_video_track(state: &Arc<State>, pc_id: u64, sender_id: u64) -> Arc<NegotiatedVideoTrack> {
     let writer = state.writer.clone();
+    let key_frame_writer = state.writer.clone();
+    let last_request = std::sync::Mutex::new(None::<std::time::Instant>);
     Arc::new(NegotiatedVideoTrack::new(
         format!("video-{sender_id}"),
         format!("ladybird-stream-{pc_id}"),
@@ -1369,19 +1499,28 @@ fn new_video_track(state: &Arc<State>, pc_id: u64, sender_id: u64) -> Arc<Negoti
                 payload_type,
             });
         }),
+        Arc::new(move || {
+            let now = std::time::Instant::now();
+            let mut last_request = last_request.lock().unwrap_or_else(|error| error.into_inner());
+            if last_request.is_some_and(|last| now.duration_since(last) < MIN_KEY_FRAME_REQUEST_INTERVAL) {
+                return;
+            }
+            *last_request = Some(now);
+            let _ = key_frame_writer.post(Client::OnKeyFrameRequested { pc_id, sender_id });
+        }),
     ))
 }
 
 /// Records the sender's transceiver under the sender ID known to the renderer.
 async fn remember_transceiver_of(
     state: &Arc<State>,
-    pc: &RTCPeerConnection,
+    pc: &SharedPeerConnection,
     pc_id: u64,
     sender_id: u64,
-    rtp_sender: &Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtpSender>,
+    rtp_sender: &Arc<dyn RtpSender>,
 ) {
     for transceiver in pc.get_transceivers().await {
-        if Arc::ptr_eq(&transceiver.sender().await, rtp_sender) {
+        if matches!(transceiver.sender().await, Ok(Some(sender)) if sender.id() == rtp_sender.id()) {
             state
                 .registry
                 .lock()
@@ -1393,35 +1532,7 @@ async fn remember_transceiver_of(
     }
 }
 
-/// Binds a sender's track to the session, if it isn't yet, and returns the SSRC it sends under.
-async fn start_sender(rtp_sender: &webrtc::rtp_transceiver::rtp_sender::RTCRtpSender) -> u32 {
-    let params = rtp_sender.get_parameters().await;
-    let ssrc = params.encodings.first().map(|e| e.ssrc).unwrap_or(0);
-    // Negotiation can miss senders added after the initial offer/answer because their negotiated flag is not set in
-    // time. Bind now to initialize the packetizer; otherwise write_sample silently does nothing. Already-started
-    // senders are bound.
-    match rtp_sender.send(&params).await {
-        Ok(()) | Err(webrtc::Error::ErrRTPSenderSendAlreadyCalled) => {}
-        Err(e) => log::warn!("rtp_sender.send (forcing bind): {e}"),
-    }
-    ssrc
-}
-
-/// Binds a video sender's track again if the codec it was bound in is no longer the one it should send in, as after
-/// a description that changes the codecs of the session, or once the renderer has said which codecs it can encode.
-async fn rebind_video_track(
-    rtp_sender: &webrtc::rtp_transceiver::rtp_sender::RTCRtpSender,
-    track: &Arc<NegotiatedVideoTrack>,
-) {
-    let negotiated = rtp_sender.get_parameters().await.rtp_parameters.codecs;
-    if !track.is_bound_to_another_codec_than(&negotiated).await {
-        return;
-    }
-    if let Err(error) = rtp_sender.replace_track(Some(track.clone())).await {
-        log::warn!("binding a video sender to the session's codec failed: {error}");
-    }
-}
-
+/// Update both audio and video tracks after negotiation.
 async fn rebind_video_tracks(state: &Arc<State>, pc_id: u64) {
     let tracks: Vec<_> = {
         let registry = state.registry.lock().await;
@@ -1433,19 +1544,30 @@ async fn rebind_video_tracks(state: &Arc<State>, pc_id: u64) {
             .collect()
     };
     for (transceiver, track) in tracks {
-        rebind_video_track(&*transceiver.sender().await, &track).await;
+        if let Ok(Some(sender)) = transceiver.sender().await
+            && let Err(error) = track.follow_negotiation(&sender).await
+        {
+            log::warn!("binding a video sender to the session's codec failed: {error}");
+        }
+    }
+    let tracks: Vec<_> = {
+        let registry = state.registry.lock().await;
+        registry
+            .audio_tracks
+            .iter()
+            .filter(|(_, (owner, _))| *owner == pc_id)
+            .filter_map(|(id, (_, track))| Some((registry.transceivers.get(id)?.1.clone(), track.clone())))
+            .collect()
+    };
+    for (transceiver, track) in tracks {
+        if let Ok(Some(sender)) = transceiver.sender().await {
+            follow_audio_negotiation(&track, &sender).await;
+        }
     }
 }
 
-fn asks_for_key_frame(packet: &(dyn webrtc::rtcp::packet::Packet + Send + Sync)) -> bool {
-    use webrtc::rtcp::payload_feedbacks::full_intra_request::FullIntraRequest;
-    use webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
-    let packet = packet.as_any();
-    packet.is::<PictureLossIndication>() || packet.is::<FullIntraRequest>()
-}
-
 async fn write_encoded_frame(state: &Arc<State>, sender_id: u64, duration_micros: u32, payload: Vec<u8>) {
-    use webrtc::media::Sample;
+    use rtc::media::Sample;
     let track = state
         .registry
         .lock()
@@ -1460,7 +1582,7 @@ async fn write_encoded_frame(state: &Arc<State>, sender_id: u64, duration_micros
     let sample = Sample {
         data: payload.into(),
         duration: Duration::from_micros(u64::from(duration_micros)),
-        ..Default::default()
+        ..Sample::new(std::time::Instant::now())
     };
     let result = match track {
         SenderTrack::Audio(track) => track.write_sample(&sample).await,
@@ -1485,26 +1607,15 @@ fn same_format_parameters(first: &str, second: &str) -> bool {
     parameters(first) == parameters(second)
 }
 
-async fn create_offer(pc: &RTCPeerConnection, ice_restart: bool) -> webrtc::error::Result<RTCSessionDescription> {
-    let options = |ice_restart| {
-        Some(RTCOfferOptions {
-            ice_restart,
-            ..Default::default()
-        })
-    };
-    match pc.create_offer(options(ice_restart)).await {
-        // A connection gets its ICE agent with its first offer or answer, and the agent starts out with new
-        // credentials, which is all that an ICE restart asks for.
-        Err(webrtc::Error::ErrICEAgentNotExist) if ice_restart => pc.create_offer(options(false)).await,
-        result => result,
-    }
+async fn create_offer(pc: &SharedPeerConnection, ice_restart: bool) -> webrtc::error::Result<RTCSessionDescription> {
+    pc.create_offer(Some(RTCOfferOptions { ice_restart })).await
 }
 
-async fn find_pc(state: &Arc<State>, pc_id: u64) -> Option<Arc<RTCPeerConnection>> {
+async fn find_pc(state: &Arc<State>, pc_id: u64) -> Option<SharedPeerConnection> {
     state.registry.lock().await.pcs.get(&pc_id).cloned()
 }
 
-async fn find_data_channel(state: &Arc<State>, channel_id: u64) -> Option<Arc<RTCDataChannel>> {
+async fn find_data_channel(state: &Arc<State>, channel_id: u64) -> Option<Arc<dyn DataChannel>> {
     state.registry.lock().await.data_channels.get(&channel_id).cloned()
 }
 
@@ -1514,16 +1625,16 @@ async fn find_data_channel_with_room_for(
     state: &Arc<State>,
     channel_id: u64,
     length: usize,
-) -> Option<Arc<RTCDataChannel>> {
+) -> Option<Arc<dyn DataChannel>> {
     let dc = find_data_channel(state, channel_id).await?;
-    if dc.buffered_amount().await + length <= MAX_DATA_CHANNEL_BUFFERED_AMOUNT {
+    if dc.outstanding_bytes().await.unwrap_or(0) + length <= MAX_DATA_CHANNEL_BUFFERED_AMOUNT {
         return Some(dc);
     }
     fail_data_channel(state, channel_id, &dc, "Too much data is waiting to be sent").await;
     None
 }
 
-async fn fail_data_channel(state: &State, channel_id: u64, dc: &Arc<RTCDataChannel>, error: &str) {
+async fn fail_data_channel(state: &State, channel_id: u64, dc: &Arc<dyn DataChannel>, error: &str) {
     log::warn!("closing data channel {channel_id}: {error}");
     let _ = state.writer.post(Client::OnDataChannelError {
         channel_id,
@@ -1533,54 +1644,31 @@ async fn fail_data_channel(state: &State, channel_id: u64, dc: &Arc<RTCDataChann
     let _ = dc.close().await;
 }
 
-async fn wire_data_channel_events(state: &Arc<State>, channel_id: u64, dc: &Arc<RTCDataChannel>) {
-    let writer = state.writer.clone();
-    dc.on_open(Box::new(move || {
-        let writer = writer.clone();
-        Box::pin(async move {
-            let _ = writer.post(Client::OnDataChannelOpen { channel_id });
-        })
-    }));
-
+fn wire_data_channel_events(state: &Arc<State>, channel_id: u64, dc: &Arc<dyn DataChannel>) {
     let writer = state.writer.clone();
     let weak_state = Arc::downgrade(state);
-    dc.on_close(Box::new(move || {
-        let writer = writer.clone();
-        let weak_state = weak_state.clone();
-        Box::pin(async move {
-            if let Some(state) = weak_state.upgrade() {
-                state.registry.lock().await.remove_data_channel(channel_id);
-            }
-            let _ = writer.post(Client::OnDataChannelClosed { channel_id });
-        })
-    }));
-
-    let writer = state.writer.clone();
-    dc.on_error(Box::new(move |err| {
-        let writer = writer.clone();
-        Box::pin(async move {
-            let _ = writer.post(Client::OnDataChannelError {
-                channel_id,
-                error: format!("{err}").into(),
-            });
-        })
-    }));
-
-    let writer = state.writer.clone();
-    let weak_state = Arc::downgrade(state);
-    let weak_dc = Arc::downgrade(dc);
-    dc.on_message(Box::new(move |msg| {
-        let writer = writer.clone();
-        let weak_state = weak_state.clone();
-        let weak_dc = weak_dc.clone();
-        Box::pin(async move {
-            if let Some(state) = weak_state.upgrade()
-                && state.renderer_is_behind()
-            {
-                // Messages can't be dropped from a channel, so one that arrives faster than the renderer reads it is
-                // closed instead. Closing waits for this handler, so it can't happen in here.
-                if let Some(dc) = weak_dc.upgrade() {
-                    tokio::spawn(async move {
+    let dc = dc.clone();
+    tokio::spawn(async move {
+        while let Some(event) = dc.poll().await {
+            match event {
+                DataChannelEvent::OnOpen => {
+                    let _ = writer.post(Client::OnDataChannelOpen { channel_id });
+                }
+                DataChannelEvent::OnError => {
+                    let _ = writer.post(Client::OnDataChannelError {
+                        channel_id,
+                        error: "The data channel failed".to_owned().into(),
+                    });
+                }
+                DataChannelEvent::OnClose => break,
+                DataChannelEvent::OnBufferedAmountLow => {
+                    let _ = writer.post(Client::OnDataChannelBufferedAmountLow { channel_id });
+                }
+                DataChannelEvent::OnMessage(message) => {
+                    if let Some(state) = weak_state.upgrade()
+                        && state.renderer_is_behind()
+                    {
+                        // Close the channel on overload because we cannot silently drop messages.
                         fail_data_channel(
                             &state,
                             channel_id,
@@ -1588,33 +1676,28 @@ async fn wire_data_channel_events(state: &Arc<State>, channel_id: u64, dc: &Arc<
                             "The page isn't keeping up with incoming messages",
                         )
                         .await;
-                    });
+                        break;
+                    }
+                    let _ = if message.is_string {
+                        writer.post(Client::OnDataChannelMessageText {
+                            channel_id,
+                            data: String::from_utf8_lossy(&message.data).into_owned().into(),
+                        })
+                    } else {
+                        writer.post(Client::OnDataChannelMessageBinary {
+                            channel_id,
+                            data: message.data.to_vec(),
+                        })
+                    };
                 }
-                return;
+                _ => {}
             }
-            if msg.is_string {
-                let text = String::from_utf8_lossy(&msg.data).into_owned();
-                let _ = writer.post(Client::OnDataChannelMessageText {
-                    channel_id,
-                    data: text.into(),
-                });
-            } else {
-                let _ = writer.post(Client::OnDataChannelMessageBinary {
-                    channel_id,
-                    data: msg.data.to_vec(),
-                });
-            }
-        })
-    }));
-
-    let writer = state.writer.clone();
-    dc.on_buffered_amount_low(Box::new(move || {
-        let writer = writer.clone();
-        Box::pin(async move {
-            let _ = writer.post(Client::OnDataChannelBufferedAmountLow { channel_id });
-        })
-    }))
-    .await;
+        }
+        if let Some(state) = weak_state.upgrade() {
+            state.registry.lock().await.remove_data_channel(channel_id);
+        }
+        let _ = writer.post(Client::OnDataChannelClosed { channel_id });
+    });
 }
 
 async fn apply_description(
@@ -1643,10 +1726,21 @@ async fn apply_description(
     };
 
     log_sdp_summary(pc_id, if is_local { "local" } else { sdp_type }, &sdp);
-    let parsed = parse_session_description(sdp_type, sdp);
+    let mut parsed = parse_session_description(sdp_type, sdp);
+    if is_local && let Some(description) = parsed.as_mut() {
+        let registry = state.registry.lock().await;
+        if let Some((edited, original)) = registry
+            .edited_descriptions
+            .get(&(pc_id, description.sdp_type == RTCSdpType::Offer))
+            && *edited == description.sdp
+        {
+            description.sdp = original.clone();
+        }
+    }
     let Some(desc) = parsed else {
         return Some("could not parse SDP".to_string());
     };
+    describe_sent_codecs(state, pc_id, &desc.sdp).await;
     let result = if is_local {
         pc.set_local_description(desc).await
     } else {
@@ -1661,30 +1755,276 @@ async fn apply_description(
                 }
             }
             rebind_video_tracks(state, pc_id).await;
+            // The renderer needs the new state before webrtc-rs delivers its callback.
+            state.report_signaling_state(pc_id, signaling_state_of(&pc).await.to_owned());
             None
         }
         Err(e) => Some(e.to_string()),
     }
 }
 
-/// Where each of the renderer's transceivers on a peer connection stands in the descriptions applied so far.
+/// Remove synthetic ICE candidates and strip retransmission from media sections that exclude it.
+async fn finish_created_description(
+    state: &Arc<State>,
+    pc_id: u64,
+    pc: &SharedPeerConnection,
+    created: webrtc::error::Result<RTCSessionDescription>,
+) -> webrtc::error::Result<RTCSessionDescription> {
+    let mut description = created?;
+    let (without_network, refusing) = {
+        let registry = state.registry.lock().await;
+        let refusing: Vec<usize> = registry
+            .refusing_retransmission
+            .iter()
+            .filter_map(|(owner, id)| (*owner == pc_id).then_some(*id))
+            .collect();
+        (registry.pcs_without_network.contains(&pc_id), refusing)
+    };
+    let mut mids_without_retransmission = HashSet::new();
+    if !refusing.is_empty() {
+        for transceiver in pc.get_transceivers().await {
+            if refusing.contains(&transceiver.id())
+                && let Ok(Some(mid)) = transceiver.mid().await
+            {
+                mids_without_retransmission.insert(mid);
+            }
+        }
+    }
+    let key = (pc_id, description.sdp_type == RTCSdpType::Offer);
+    if without_network || !mids_without_retransmission.is_empty() {
+        let edited = edit_created_sdp(&description.sdp, without_network, &mids_without_retransmission);
+        let original = std::mem::replace(&mut description.sdp, edited.clone());
+        state
+            .registry
+            .lock()
+            .await
+            .edited_descriptions
+            .insert(key, (edited, original));
+    } else {
+        state.registry.lock().await.edited_descriptions.remove(&key);
+    }
+    Ok(description)
+}
+
+fn edit_created_sdp(sdp: &str, without_candidates: bool, mids_without_retransmission: &HashSet<String>) -> String {
+    // The first section holds the session-level lines.
+    let mut sections: Vec<Vec<&str>> = vec![Vec::new()];
+    for line in sdp.split_inclusive('\n') {
+        if line.starts_with("m=") {
+            sections.push(Vec::new());
+        }
+        sections.last_mut().unwrap().push(line);
+    }
+    let mut result = String::with_capacity(sdp.len());
+    for section in sections {
+        let lines = |line: &&str| line.trim_end().to_owned();
+        let mid = section
+            .iter()
+            .find_map(|line| line.trim_end().strip_prefix("a=mid:").map(str::to_owned));
+        let mut payload_types: HashSet<String> = HashSet::new();
+        let mut ssrcs: HashSet<String> = HashSet::new();
+        if mid.is_some_and(|mid| mids_without_retransmission.contains(&mid)) {
+            for line in section.iter().map(lines) {
+                if let Some(rest) = line.strip_prefix("a=rtpmap:")
+                    && let Some((payload_type, encoding)) = rest.split_once(' ')
+                    && encoding.to_ascii_lowercase().starts_with("rtx/")
+                {
+                    payload_types.insert(payload_type.to_owned());
+                }
+                if let Some(group) = line.strip_prefix("a=ssrc-group:FID ") {
+                    ssrcs.extend(group.split_ascii_whitespace().skip(1).map(str::to_owned));
+                }
+            }
+        }
+        for line in section {
+            let trimmed = line.trim_end();
+            if without_candidates && trimmed.starts_with("a=candidate:") {
+                continue;
+            }
+            if !payload_types.is_empty() || !ssrcs.is_empty() {
+                let attribute_of = |prefix: &str| {
+                    trimmed
+                        .strip_prefix(prefix)
+                        .and_then(|rest| rest.split([' ', ':']).next())
+                        .map(str::to_owned)
+                };
+                if [
+                    attribute_of("a=rtpmap:"),
+                    attribute_of("a=fmtp:"),
+                    attribute_of("a=rtcp-fb:"),
+                ]
+                .iter()
+                .flatten()
+                .any(|payload_type| payload_types.contains(payload_type))
+                {
+                    continue;
+                }
+                if trimmed.starts_with("a=ssrc-group:FID ")
+                    || attribute_of("a=ssrc:").is_some_and(|ssrc| ssrcs.contains(&ssrc))
+                {
+                    continue;
+                }
+                if trimmed.starts_with("m=") {
+                    let mut fields: Vec<&str> = trimmed.split(' ').collect();
+                    let formats = fields.split_off(3.min(fields.len()));
+                    fields.extend(formats.into_iter().filter(|format| !payload_types.contains(*format)));
+                    result.push_str(&fields.join(" "));
+                    result.push_str(&line[trimmed.len()..]);
+                    continue;
+                }
+            }
+            result.push_str(line);
+        }
+    }
+    result
+}
+
+/// Preserves the payload type order from each media section's m= line.
+fn codecs_by_mid(sdp: &str) -> HashMap<String, Vec<rtc::rtp_transceiver::rtp_sender::RTCRtpCodecParameters>> {
+    use rtc::rtp_transceiver::rtp_sender::{RTCRtpCodec, RTCRtpCodecParameters};
+    let mut result = HashMap::new();
+    let mut sections: Vec<Vec<&str>> = Vec::new();
+    for line in sdp.lines().map(str::trim) {
+        if line.starts_with("m=") {
+            sections.push(Vec::new());
+        }
+        if let Some(section) = sections.last_mut() {
+            section.push(line);
+        }
+    }
+    for section in sections {
+        let Some(media) = section.first().and_then(|line| line.strip_prefix("m=")) else {
+            continue;
+        };
+        let mut fields = media.split(' ');
+        let kind = fields.next().unwrap_or_default().to_owned();
+        let formats: Vec<&str> = fields.skip(2).collect();
+        let mut mid = None;
+        let mut encodings = HashMap::new();
+        let mut format_parameters = HashMap::new();
+        for line in &section {
+            if let Some(value) = line.strip_prefix("a=mid:") {
+                mid = Some(value.to_owned());
+            } else if let Some((payload_type, encoding)) =
+                line.strip_prefix("a=rtpmap:").and_then(|rest| rest.split_once(' '))
+            {
+                encodings.insert(payload_type.to_owned(), encoding.to_owned());
+            } else if let Some((payload_type, parameters)) =
+                line.strip_prefix("a=fmtp:").and_then(|rest| rest.split_once(' '))
+            {
+                format_parameters.insert(payload_type.to_owned(), parameters.to_owned());
+            }
+        }
+        let Some(mid) = mid else {
+            continue;
+        };
+        let codecs = formats
+            .iter()
+            .filter_map(|format| {
+                let payload_type = format.parse().ok()?;
+                let mut encoding = encodings.get(*format)?.split('/');
+                let name = encoding.next()?;
+                Some(RTCRtpCodecParameters {
+                    rtp_codec: RTCRtpCodec {
+                        mime_type: format!("{kind}/{name}"),
+                        clock_rate: encoding.next()?.parse().ok()?,
+                        channels: encoding.next().and_then(|channels| channels.parse().ok()).unwrap_or(0),
+                        sdp_fmtp_line: format_parameters.get(*format).cloned().unwrap_or_default(),
+                        rtcp_feedback: Vec::new(),
+                    },
+                    payload_type,
+                })
+            })
+            .collect();
+        result.insert(mid, codecs);
+    }
+    result
+}
+
+/// Set track codecs before applying the description, which may start the senders.
+async fn describe_sent_codecs(state: &Arc<State>, pc_id: u64, sdp: &str) {
+    let codecs = codecs_by_mid(sdp);
+    if codecs.is_empty() {
+        return;
+    }
+    let (video, audio): (Vec<_>, Vec<_>) = {
+        let registry = state.registry.lock().await;
+        let with_transceiver = |id: &u64| {
+            registry
+                .transceivers
+                .get(id)
+                .map(|(_, transceiver)| transceiver.clone())
+        };
+        (
+            registry
+                .video_tracks
+                .iter()
+                .filter(|(_, (owner, _))| *owner == pc_id)
+                .filter_map(|(id, (_, track))| Some((with_transceiver(id)?, track.clone())))
+                .collect(),
+            registry
+                .audio_tracks
+                .iter()
+                .filter(|(_, (owner, _))| *owner == pc_id)
+                .filter_map(|(id, (_, track))| Some((with_transceiver(id)?, track.clone())))
+                .collect(),
+        )
+    };
+    async fn sender_and_codecs<'a>(
+        transceiver: &Arc<dyn RtpTransceiver>,
+        codecs: &'a HashMap<String, Vec<rtc::rtp_transceiver::rtp_sender::RTCRtpCodecParameters>>,
+    ) -> Option<(
+        Arc<dyn RtpSender>,
+        &'a [rtc::rtp_transceiver::rtp_sender::RTCRtpCodecParameters],
+    )> {
+        let mid = transceiver.mid().await.ok().flatten()?;
+        let codecs = codecs.get(&mid)?;
+        Some((transceiver.sender().await.ok().flatten()?, codecs))
+    }
+    for (transceiver, track) in video {
+        if let Some((sender, codecs)) = sender_and_codecs(&transceiver, &codecs).await
+            && let Err(error) = track.describe_codec_from(&sender, codecs).await
+        {
+            log::debug!("describing a video sender's codec failed: {error}");
+        }
+    }
+    for (transceiver, track) in audio {
+        if let Some((sender, codecs)) = sender_and_codecs(&transceiver, &codecs).await
+            && let Some(opus) = codecs
+                .iter()
+                .find(|codec| codec.rtp_codec.mime_type.eq_ignore_ascii_case("audio/opus"))
+            && let Err(error) = track.describe_codec(&sender, opus.rtp_codec.clone()).await
+        {
+            log::debug!("describing an audio sender's codec failed: {error}");
+        }
+    }
+}
+
+async fn signaling_state_of(pc: &SharedPeerConnection) -> &'static str {
+    if let Some(description) = pc.pending_local_description().await {
+        return match description.sdp_type {
+            RTCSdpType::Pranswer => "have-local-pranswer",
+            _ => "have-local-offer",
+        };
+    }
+    if let Some(description) = pc.pending_remote_description().await {
+        return match description.sdp_type {
+            RTCSdpType::Pranswer => "have-remote-pranswer",
+            _ => "have-remote-offer",
+        };
+    }
+    "stable"
+}
+
 async fn transceiver_states(state: &Arc<State>, pc_id: u64) -> Vec<TransceiverState> {
-    use webrtc::rtp_transceiver::rtp_transceiver_direction::RTCRtpTransceiverDirection;
-    // A transceiver that a remote description made is given an id the first time a description is answered with, so
-    // that the renderer hears where it stands before it hears of its track. NB: The renderer's own are known by now, as
-    // its requests are handled in the order it made them.
+    // Assign IDs to remote transceivers when replying to the first description that includes them,
+    // so the renderer gets their state before their tracks. Ordered requests ensure that locally
+    // created transceivers already have IDs.
     if let Some(pc) = find_pc(state, pc_id).await {
         let transceivers = pc.get_transceivers().await;
         let mut registry = state.registry.lock().await;
         for transceiver in transceivers {
-            let is_known = registry
-                .transceivers
-                .values()
-                .any(|(owner, registered)| *owner == pc_id && Arc::ptr_eq(registered, &transceiver));
-            if !is_known && registry.transceivers.len() < MAX_TRANSCEIVERS {
-                let id = state.next_remote_transceiver_id.fetch_add(1, Ordering::Relaxed);
-                registry.transceivers.insert(id, (pc_id, transceiver));
-            }
+            remember_remote_transceiver(state, &mut registry, pc_id, transceiver);
         }
     }
     let transceivers: Vec<_> = state
@@ -1696,17 +2036,42 @@ async fn transceiver_states(state: &Arc<State>, pc_id: u64) -> Vec<TransceiverSt
         .filter(|(_, (owner, _))| *owner == pc_id)
         .map(|(id, (_, transceiver))| (*id, transceiver.clone()))
         .collect();
-    transceivers
-        .into_iter()
-        .map(|(transceiver_id, transceiver)| TransceiverState {
+    let mut states = Vec::with_capacity(transceivers.len());
+    for (transceiver_id, transceiver) in transceivers {
+        let mid = transceiver.mid().await.ok().flatten();
+        let current_direction = match transceiver.current_direction().await {
+            Ok(RTCRtpTransceiverDirection::Unspecified) | Err(_) => None,
+            Ok(direction) => Some(direction.to_string().as_str().into()),
+        };
+        states.push(TransceiverState {
             transceiver_id,
-            mid: transceiver.mid().map(|mid| mid.as_str().into()),
-            current_direction: match transceiver.current_direction() {
-                RTCRtpTransceiverDirection::Unspecified => None,
-                direction => Some(direction.to_string().as_str().into()),
-            },
-        })
-        .collect()
+            mid: mid.map(|mid| mid.as_str().into()),
+            current_direction,
+        });
+    }
+    states
+}
+
+/// Returns the renderer's transceiver ID, allocating one if needed, or 0 at the transceiver limit.
+fn remember_remote_transceiver(
+    state: &State,
+    registry: &mut Registry,
+    pc_id: u64,
+    transceiver: Arc<dyn RtpTransceiver>,
+) -> u64 {
+    if let Some((id, _)) = registry
+        .transceivers
+        .iter()
+        .find(|(_, (owner, registered))| *owner == pc_id && registered.id() == transceiver.id())
+    {
+        return *id;
+    }
+    if registry.transceivers.len() >= MAX_TRANSCEIVERS {
+        return 0;
+    }
+    let id = state.next_remote_transceiver_id.fetch_add(1, Ordering::Relaxed);
+    registry.transceivers.insert(id, (pc_id, transceiver));
+    id
 }
 
 fn log_sdp_summary(pc_id: u64, sdp_type: &str, sdp: &str) {
@@ -1749,8 +2114,7 @@ fn log_sdp_summary(pc_id: u64, sdp_type: &str, sdp: &str) {
     }
 }
 
-fn extract_candidate_lines(sdp: &str) -> Vec<webrtc::ice_transport::ice_candidate::RTCIceCandidateInit> {
-    use webrtc::ice_transport::ice_candidate::RTCIceCandidateInit;
+fn extract_candidate_lines(sdp: &str) -> Vec<RTCIceCandidateInit> {
     let mut out = Vec::new();
     let mut section: Vec<String> = Vec::new();
     let mut mid = None;
@@ -1762,7 +2126,7 @@ fn extract_candidate_lines(sdp: &str) -> Vec<webrtc::ice_transport::ice_candidat
                     candidate,
                     sdp_mid: mid.clone(),
                     sdp_mline_index: index,
-                    username_fragment: None,
+                    ..Default::default()
                 });
             }
         };
@@ -1785,7 +2149,6 @@ fn extract_candidate_lines(sdp: &str) -> Vec<webrtc::ice_transport::ice_candidat
 }
 
 fn parse_session_description(sdp_type: &str, sdp: String) -> Option<RTCSessionDescription> {
-    use webrtc::peer_connection::sdp::sdp_type::RTCSdpType;
     // A local description without SDP stands for the offer or answer that was created last (RFC 9429, section 5.4).
     let last_created = |sdp_type| {
         let mut description = RTCSessionDescription::default();
@@ -1801,7 +2164,7 @@ fn parse_session_description(sdp_type: &str, sdp: String) -> Option<RTCSessionDe
         "pranswer" => RTCSessionDescription::pranswer(sdp),
         "rollback" => {
             let mut description = RTCSessionDescription::default();
-            description.sdp_type = webrtc::peer_connection::sdp::sdp_type::RTCSdpType::Rollback;
+            description.sdp_type = RTCSdpType::Rollback;
             Ok(description)
         }
         other => {
@@ -1818,277 +2181,348 @@ fn parse_session_description(sdp_type: &str, sdp: String) -> Option<RTCSessionDe
     }
 }
 
-fn wire_pc_events(state: &Arc<State>, pc_id: u64, pc: &Arc<RTCPeerConnection>) {
-    let writer = state.writer.clone();
-    pc.on_peer_connection_state_change(Box::new(move |s| {
-        let writer = writer.clone();
-        Box::pin(async move {
-            let _ = writer.post(Client::OnConnectionState {
-                pc_id,
-                state: format!("{s:?}").to_lowercase().into(),
-            });
-        })
-    }));
+fn hide_related_address(candidate: &str) -> String {
+    let mut fields: Vec<&str> = candidate.split(' ').collect();
+    for index in 0..fields.len().saturating_sub(1) {
+        match fields[index] {
+            "raddr" => fields[index + 1] = "0.0.0.0",
+            "rport" => fields[index + 1] = "0",
+            _ => {}
+        }
+    }
+    fields.join(" ")
+}
 
-    let writer = state.writer.clone();
-    pc.on_signaling_state_change(Box::new(move |s| {
-        let writer = writer.clone();
-        Box::pin(async move {
-            let _ = writer.post(Client::OnSignalingState {
-                pc_id,
-                state: format!("{s:?}").to_lowercase().into(),
-            });
-        })
-    }));
+/// webrtc-rs blocks the connection until each callback returns. Run work that queries the connection
+/// in a separate task to avoid deadlock.
+struct PeerEvents {
+    pc_id: u64,
+    // Never forward the synthetic candidate gathered without network access.
+    passes_on_candidates: bool,
+    hides_host_addresses: bool,
+    state: std::sync::Weak<State>,
+    writer: SharedWriter,
+}
 
-    let writer = state.writer.clone();
-    pc.on_ice_connection_state_change(Box::new(move |s| {
-        let writer = writer.clone();
-        Box::pin(async move {
-            let _ = writer.post(Client::OnIceConnectionState {
-                pc_id,
-                state: format!("{s:?}").to_lowercase().into(),
-            });
-        })
-    }));
+#[async_trait::async_trait]
+impl PeerConnectionEventHandler for PeerEvents {
+    async fn on_negotiation_needed(&self) {
+        let _ = self.writer.post(Client::OnNegotiationNeeded { pc_id: self.pc_id });
+    }
 
-    let writer = state.writer.clone();
-    pc.on_ice_gathering_state_change(Box::new(move |s| {
-        let writer = writer.clone();
-        Box::pin(async move {
-            let _ = writer.post(Client::OnIceGatheringState {
-                pc_id,
-                state: format!("{s:?}").to_lowercase().into(),
-            });
-        })
-    }));
+    async fn on_ice_candidate(&self, event: RTCPeerConnectionIceEvent) {
+        if !self.passes_on_candidates {
+            return;
+        }
+        let Ok(json) = event.candidate.to_json() else {
+            return;
+        };
+        // webrtc-rs replaces only the configured address with an mDNS name. Other addresses pass through.
+        if self.hides_host_addresses
+            && event.candidate.typ == RTCIceCandidateType::Host
+            && event.candidate.address.parse::<std::net::IpAddr>().is_ok()
+        {
+            log::warn!(
+                "pc_id={}: not passing on a host candidate without an mDNS name",
+                self.pc_id
+            );
+            return;
+        }
+        let mut candidate = json.candidate;
+        // Like Chromium, hide the source address in reflexive and relayed candidates too.
+        if self.hides_host_addresses {
+            candidate = hide_related_address(&candidate);
+        }
+        let _ = self.writer.post(Client::OnIceCandidate {
+            pc_id: self.pc_id,
+            candidate: Some(candidate.into()),
+            sdp_mid: json.sdp_mid.map(Into::into),
+            sdp_mline_index: json.sdp_mline_index.map(u32::from),
+        });
+    }
 
-    let writer = state.writer.clone();
-    pc.on_ice_candidate(Box::new(move |c| {
-        let writer = writer.clone();
-        Box::pin(async move {
-            let event = match c.and_then(|c| c.to_json().ok()) {
-                Some(json) => Client::OnIceCandidate {
-                    pc_id,
-                    candidate: Some(json.candidate.into()),
-                    sdp_mid: json.sdp_mid.map(Into::into),
-                    sdp_mline_index: json.sdp_mline_index.map(u32::from),
-                },
-                None => Client::OnIceCandidate {
-                    pc_id,
-                    candidate: None,
-                    sdp_mid: None,
-                    sdp_mline_index: None,
-                },
+    async fn on_ice_candidate_error(&self, event: RTCPeerConnectionIceErrorEvent) {
+        let _ = self.writer.post(Client::OnIceCandidateError {
+            pc_id: self.pc_id,
+            address: (!event.address.is_empty()).then(|| event.address.into()),
+            port: (event.port != 0).then_some(event.port),
+            url: event.url.into(),
+            error_code: event.error_code,
+            error_text: event.error_text.into(),
+        });
+    }
+
+    // We report the state when applying each description. By the time this callback runs,
+    // the renderer may already have received a newer state.
+    async fn on_signaling_state_change(&self, _: RTCSignalingState) {}
+
+    async fn on_ice_connection_state_change(&self, state: RTCIceConnectionState) {
+        let _ = self.writer.post(Client::OnIceConnectionState {
+            pc_id: self.pc_id,
+            state: state.to_string().into(),
+        });
+    }
+
+    async fn on_ice_gathering_state_change(&self, state: RTCIceGatheringState) {
+        // A null candidate signals the end of gathering to the renderer.
+        if state == RTCIceGatheringState::Complete {
+            let _ = self.writer.post(Client::OnIceCandidate {
+                pc_id: self.pc_id,
+                candidate: None,
+                sdp_mid: None,
+                sdp_mline_index: None,
+            });
+        }
+        let _ = self.writer.post(Client::OnIceGatheringState {
+            pc_id: self.pc_id,
+            state: state.to_string().into(),
+        });
+    }
+
+    async fn on_connection_state_change(&self, state: RTCPeerConnectionState) {
+        let _ = self.writer.post(Client::OnConnectionState {
+            pc_id: self.pc_id,
+            state: state.to_string().into(),
+        });
+    }
+
+    async fn on_data_channel(&self, dc: Arc<dyn DataChannel>) {
+        let Some(state) = self.state.upgrade() else {
+            return;
+        };
+        tokio::spawn(accept_data_channel(state, self.pc_id, dc));
+    }
+
+    async fn on_track(&self, track: Arc<dyn TrackRemote>) {
+        let Some(state) = self.state.upgrade() else {
+            return;
+        };
+        tokio::spawn(accept_track(state, self.pc_id, track));
+    }
+}
+
+async fn accept_data_channel(state: Arc<State>, pc_id: u64, dc: Arc<dyn DataChannel>) {
+    if state.registry.lock().await.data_channels.len() >= MAX_DATA_CHANNELS {
+        log::warn!("refusing a data channel from the remote peer: too many data channels");
+        let _ = dc.close().await;
+        return;
+    }
+    let channel_id = state.next_remote_channel_id.fetch_add(1, Ordering::Relaxed);
+    let stream_id = match find_pc(&state, pc_id).await {
+        Some(pc) => stream_id_of(&pc, &dc).await,
+        None => None,
+    };
+    let _ = state.writer.post(Client::OnDataChannel {
+        pc_id,
+        channel_id,
+        label: dc.label().await.unwrap_or_default().into(),
+        ordered: dc.ordered().await.unwrap_or(true),
+        max_packet_life_time: dc.max_packet_life_time().await.ok().flatten(),
+        max_retransmits: dc.max_retransmits().await.ok().flatten(),
+        protocol: dc.protocol().await.unwrap_or_default().into(),
+        negotiated: dc.negotiated().await.unwrap_or(false),
+        id: stream_id,
+    });
+    wire_data_channel_events(&state, channel_id, &dc);
+    let mut registry = state.registry.lock().await;
+    registry.channel_owners.insert(channel_id, pc_id);
+    registry.data_channels.insert(channel_id, dc);
+}
+
+/// The SCTP stream ID is available in the channel statistics but absent from the data channel API.
+async fn stream_id_of(pc: &SharedPeerConnection, dc: &Arc<dyn DataChannel>) -> Option<u16> {
+    let report = pc.get_stats(std::time::Instant::now(), StatsSelector::None).await;
+    match report.get(&format!("RTCDataChannel_{}", dc.id()))? {
+        RTCStatsReportEntry::DataChannel(stats) => Some(stats.data_channel_identifier),
+        _ => None,
+    }
+}
+
+async fn accept_track(state: Arc<State>, pc_id: u64, track: Arc<dyn TrackRemote>) {
+    // FIXME: Allocate monotonic receiver IDs instead of deriving them from SSRCs.
+    let ssrc = track.ssrcs().await.first().copied().unwrap_or(0);
+    let receiver_id = u64::from(ssrc);
+    let track_id = track.track_id().await;
+    let mut receiver = None;
+    let mut transceiver_id = 0;
+    if let Some(pc) = find_pc(&state, pc_id).await {
+        for candidate_transceiver in pc.get_transceivers().await {
+            let Ok(Some(candidate)) = candidate_transceiver.receiver().await else {
+                continue;
             };
-            let _ = writer.post(event);
-        })
-    }));
-
-    let writer = state.writer.clone();
-    pc.on_negotiation_needed(Box::new(move || {
-        let writer = writer.clone();
-        Box::pin(async move {
-            let _ = writer.post(Client::OnNegotiationNeeded { pc_id });
-        })
-    }));
-
-    let writer = state.writer.clone();
-    let weak_state = Arc::downgrade(state);
-    let weak_pc = Arc::downgrade(pc);
-    pc.on_track(Box::new(move |track, receiver, transceiver| {
-        let writer = writer.clone();
-        let weak_state = weak_state.clone();
-        let weak_pc = weak_pc.clone();
-        Box::pin(async move {
-            // FIXME: hand out monotonic ids and forward audio data through LibMedia plumbing
-            //        rather than using ssrc-derived ids.
-            let receiver_id = u64::from(track.ssrc());
-            // The host's id for this transceiver. One that a remote description made is given an id of its own here,
-            // so that the host can tell it apart in the descriptions applied later. 0 if there was no room for it.
-            let mut transceiver_id = 0;
-            let mut received_audio_writer = None;
-            if let Some(state) = weak_state.upgrade() {
-                received_audio_writer = state.received_audio_writer.get().cloned();
-                let mut registry = state.registry.lock().await;
-                if let Some((id, _)) = registry
-                    .transceivers
-                    .iter()
-                    .find(|(_, (owner, registered))| *owner == pc_id && Arc::ptr_eq(registered, &transceiver))
-                {
-                    transceiver_id = *id;
-                } else if registry.transceivers.len() < MAX_TRANSCEIVERS {
-                    transceiver_id = state.next_remote_transceiver_id.fetch_add(1, Ordering::Relaxed);
-                    registry
-                        .transceivers
-                        .insert(transceiver_id, (pc_id, transceiver.clone()));
-                }
+            if candidate.track().track_id().await != track_id {
+                continue;
             }
-            tokio::spawn(async move {
-                while receiver.read_rtcp().await.is_ok() {}
-            });
-            let kind = format!("{}", track.kind());
-            let stream_ids = [track.stream_id()];
-            let track_mid = transceiver.mid();
-            let track_rid = track.rid().to_string();
-            log::info!(
-                "on_track pc_id={pc_id} transceiver_id={transceiver_id} kind={kind} ssrc={} pt={} id={} stream_id={} mid={:?} rid={}",
-                track.ssrc(),
-                track.payload_type(),
-                track.id(),
-                track.stream_id(),
-                track_mid,
-                track_rid,
-            );
-            let _ = writer.post(Client::OnTrack {
-                    pc_id,
-                    receiver_id,
-                    transceiver_id,
-                    kind: kind.clone().into(),
-                    stream_ids: stream_ids.iter().map(|id| id.as_str().into()).collect(),
-                },
-            );
-            if kind == "video" {
-                let writer = writer.clone();
-                let weak_pc = weak_pc.clone();
-                tokio::spawn(async move {
-                    forward_video_track(pc_id, receiver_id, track, weak_pc, writer).await;
-                });
-                return;
-            }
-            if kind == "audio" {
-                let writer = writer.clone();
-                tokio::spawn(async move {
-                    let parameters = track.params();
-                    let extension_id = |uri: &str| parameters.header_extensions.iter().find(|ext| ext.uri == uri).and_then(|ext| u8::try_from(ext.id).ok());
-                    let ssrc_level_id = extension_id("urn:ietf:params:rtp-hdrext:ssrc-audio-level");
-                    let csrc_level_id = extension_id("urn:ietf:params:rtp-hdrext:csrc-audio-level");
-                    let mut pkt_count: u64 = 0;
-                    let mut ssrcs_seen: std::collections::HashSet<u32> = std::collections::HashSet::new();
-                    loop {
-                        match track.read_rtp().await {
-                            Ok((packet, _)) => {
-                                let ssrc = packet.header.ssrc;
-                                let new_ssrc = ssrcs_seen.insert(ssrc);
-                                if new_ssrc || pkt_count < 5 || pkt_count.is_multiple_of(200) {
-                                    log::info!(
-                                        "rtp pc_id={pc_id} track_ssrc={} pkt_ssrc={ssrc} pt={} seq={} ts={} ext={} ext_ids={:?} payload_len={} count={}",
-                                        track.ssrc(),
-                                        packet.header.payload_type,
-                                        packet.header.sequence_number,
-                                        packet.header.timestamp,
-                                        packet.header.extension,
-                                        packet.header.extensions.iter().map(|e| e.id).collect::<Vec<_>>(),
-                                        packet.payload.len(),
-                                        pkt_count,
-                                    );
-                                }
-                                pkt_count += 1;
-                                let Some(received_audio_writer) = &received_audio_writer else {
-                                    continue;
-                                };
-                                // Late audio is useless, so it's dropped while the renderer catches up.
-                                if packet.payload.is_empty()
-                                    || received_audio_writer.pending_message_count() > MAX_PENDING_OUTGOING_MESSAGES
-                                {
-                                    continue;
-                                }
-                                let _ = send(
-                                    received_audio_writer,
-                                    0,
-                                    received_audio::PacketReceived {
-                                        pc_id,
-                                        receiver_id,
-                                        ssrc,
-                                        csrcs: packet.header.csrc.clone(),
-                                        audio_level: ssrc_level_id.and_then(|id| packet.header.get_extension(id)).and_then(|data| data.first().map(|level| level & 0x7f)),
-                                        csrc_levels: csrc_level_id.and_then(|id| packet.header.get_extension(id)).filter(|data| data.len() == packet.header.csrc.len()).map_or_else(Vec::new, |data| data.iter().map(|level| level & 0x7f).collect()),
-                                        rtp_timestamp: packet.header.timestamp,
-                                        sequence_number: packet.header.sequence_number,
-                                        payload_type: packet.header.payload_type,
-                                        payload: packet.payload.to_vec(),
-                                    },
-                                );
-                            }
-                            Err(e) => {
-                                log::debug!("read_rtp ended pc_id={pc_id} track_ssrc={} after {pkt_count} pkts ssrcs={:?}: {e}", track.ssrc(), ssrcs_seen);
-                                let _ = writer.post(Client::OnTrackEnded { pc_id, receiver_id });
-                                break;
-                            }
-                        }
+            receiver = Some(candidate);
+            let mut registry = state.registry.lock().await;
+            transceiver_id = remember_remote_transceiver(&state, &mut registry, pc_id, candidate_transceiver);
+            break;
+        }
+    }
+    let kind = track.kind().await.to_string();
+    let stream_id = track.stream_id().await;
+    log::info!(
+        "on_track pc_id={pc_id} transceiver_id={transceiver_id} kind={kind} ssrc={ssrc} id={track_id} stream_id={stream_id}"
+    );
+    let remote = Arc::new(RemoteTrack {
+        pc_id,
+        receiver_id,
+        transceiver_id,
+        kind: kind.clone(),
+        stream_id,
+        track: track.clone(),
+        ended: std::sync::atomic::AtomicBool::new(false),
+    });
+    state
+        .registry
+        .lock()
+        .await
+        .remote_tracks
+        .insert(receiver_id, remote.clone());
+    remote.announce(&state.writer);
+    let writer = state.writer.clone();
+    let received_audio_writer = state.received_audio_writer.get().cloned();
+    // Reading a track must not keep the service alive.
+    let weak_state = Arc::downgrade(&state);
+    drop(state);
+    match kind.as_str() {
+        "video" => forward_video_track(remote, writer).await,
+        "audio" => {
+            let header_extensions = match receiver {
+                Some(receiver) => receiver
+                    .get_parameters()
+                    .await
+                    .map(|parameters| parameters.rtp_parameters.header_extensions)
+                    .unwrap_or_default(),
+                None => Vec::new(),
+            };
+            forward_audio_track(remote, header_extensions, writer, received_audio_writer).await;
+        }
+        _ => {}
+    }
+    if let Some(state) = weak_state.upgrade() {
+        state.registry.lock().await.remote_tracks.remove(&receiver_id);
+    }
+}
+
+struct RemoteTrack {
+    pc_id: u64,
+    receiver_id: u64,
+    transceiver_id: u64,
+    kind: String,
+    stream_id: String,
+    track: Arc<dyn TrackRemote>,
+    // True once the renderer has been notified that the muted track ended.
+    ended: std::sync::atomic::AtomicBool,
+}
+
+impl RemoteTrack {
+    fn announce(&self, writer: &SharedWriter) {
+        let _ = writer.post(Client::OnTrack {
+            pc_id: self.pc_id,
+            receiver_id: self.receiver_id,
+            transceiver_id: self.transceiver_id,
+            kind: self.kind.as_str().into(),
+            stream_ids: vec![self.stream_id.as_str().into()],
+        });
+    }
+
+    /// Returns the next RTP packet or None when the track ends. webrtc-rs retains muted tracks,
+    /// but the renderer treats mute as the end of a track, so announce it again on unmute.
+    async fn next_packet(&self, writer: &SharedWriter) -> Option<rtc::rtp::Packet> {
+        loop {
+            match self.track.poll().await? {
+                TrackRemoteEvent::OnRtpPacket(packet) => {
+                    if !self.ended.load(Ordering::SeqCst) {
+                        return Some(packet);
                     }
-                });
+                }
+                TrackRemoteEvent::OnMute => {
+                    if !self.ended.swap(true, Ordering::SeqCst) {
+                        log::debug!("pc_id={} receiver_id={}: muted", self.pc_id, self.receiver_id);
+                        let _ = writer.post(Client::OnTrackEnded {
+                            pc_id: self.pc_id,
+                            receiver_id: self.receiver_id,
+                        });
+                    }
+                }
+                TrackRemoteEvent::OnUnmute => {
+                    if self.ended.swap(false, Ordering::SeqCst) {
+                        log::debug!("pc_id={} receiver_id={}: unmuted", self.pc_id, self.receiver_id);
+                        self.announce(writer);
+                    }
+                }
+                TrackRemoteEvent::OnEnded => return None,
+                _ => {}
             }
-        })
-    }));
+        }
+    }
+}
 
-    let state_for_dc = Arc::downgrade(state);
-    pc.on_data_channel(Box::new(move |dc| {
-        let state_for_dc = state_for_dc.clone();
-        Box::pin(async move {
-            let Some(state_for_dc) = state_for_dc.upgrade() else {
-                return;
-            };
-            if state_for_dc.registry.lock().await.data_channels.len() >= MAX_DATA_CHANNELS {
-                log::warn!("refusing a data channel from the remote peer: too many data channels");
-                // Closing waits for this handler, so it can't happen in here.
-                tokio::spawn(async move {
-                    let _ = dc.close().await;
-                });
-                return;
-            }
-            let channel_id = state_for_dc.next_remote_channel_id.fetch_add(1, Ordering::Relaxed);
-
-            // Snapshot channel parameters before registering callbacks (the `on_*`
-            // closures move `dc` ownership into webrtc-rs internals).
-            let label = dc.label().to_string();
-            let protocol = dc.protocol().to_string();
-            let ordered = dc.ordered();
-            let max_packet_life_time = dc.max_packet_lifetime();
-            let max_retransmits = dc.max_retransmits();
-            let negotiated = dc.negotiated();
-            let id = dc.id();
-
-            let _ = state_for_dc.writer.post(Client::OnDataChannel {
+async fn forward_audio_track(
+    remote: Arc<RemoteTrack>,
+    header_extensions: Vec<rtc::rtp_transceiver::rtp_sender::RTCRtpHeaderExtensionParameters>,
+    writer: SharedWriter,
+    received_audio_writer: Option<Arc<Transport>>,
+) {
+    let (pc_id, receiver_id) = (remote.pc_id, remote.receiver_id);
+    let extension_id = |uri: &str| {
+        header_extensions
+            .iter()
+            .find(|extension| extension.uri == uri)
+            .and_then(|extension| u8::try_from(extension.id).ok())
+    };
+    let ssrc_level_id = extension_id("urn:ietf:params:rtp-hdrext:ssrc-audio-level");
+    let csrc_level_id = extension_id("urn:ietf:params:rtp-hdrext:csrc-audio-level");
+    while let Some(packet) = remote.next_packet(&writer).await {
+        let Some(received_audio_writer) = &received_audio_writer else {
+            continue;
+        };
+        // Drop late audio to let the renderer catch up.
+        if packet.payload.is_empty() || received_audio_writer.pending_message_count() > MAX_PENDING_OUTGOING_MESSAGES {
+            continue;
+        }
+        let header = &packet.header;
+        let _ = send(
+            received_audio_writer,
+            0,
+            received_audio::PacketReceived {
                 pc_id,
-                channel_id,
-                label: label.into(),
-                ordered,
-                max_packet_life_time,
-                max_retransmits,
-                protocol: protocol.into(),
-                negotiated,
-                id: Some(id),
-            });
-
-            wire_data_channel_events(&state_for_dc, channel_id, &dc).await;
-            let mut registry = state_for_dc.registry.lock().await;
-            registry.channel_owners.insert(channel_id, pc_id);
-            registry.data_channels.insert(channel_id, dc);
-        })
-    }));
+                receiver_id,
+                ssrc: header.ssrc,
+                csrcs: header.csrc.clone(),
+                audio_level: ssrc_level_id
+                    .and_then(|id| header.get_extension(id))
+                    .and_then(|data| data.first().map(|level| level & 0x7f)),
+                csrc_levels: csrc_level_id
+                    .and_then(|id| header.get_extension(id))
+                    .filter(|data| data.len() == header.csrc.len())
+                    .map_or_else(Vec::new, |data| data.iter().map(|level| level & 0x7f).collect()),
+                rtp_timestamp: header.timestamp,
+                sequence_number: header.sequence_number,
+                payload_type: header.payload_type,
+                payload: packet.payload.to_vec(),
+            },
+        );
+    }
+    let _ = writer.post(Client::OnTrackEnded { pc_id, receiver_id });
 }
 
 /// Asks the sender of a received video track for a key frame.
-async fn send_picture_loss_indication(pc: &RTCPeerConnection, media_ssrc: u32) {
-    use webrtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
+async fn send_picture_loss_indication(track: &dyn TrackRemote, media_ssrc: u32) {
+    use rtc::rtcp::payload_feedbacks::picture_loss_indication::PictureLossIndication;
     let packet = PictureLossIndication {
         sender_ssrc: 0,
         media_ssrc,
     };
-    if let Err(error) = pc.write_rtcp(&[Box::new(packet)]).await {
+    if let Err(error) = track.write_rtcp(vec![Box::new(packet)]).await {
         log::debug!("sending a picture loss indication for ssrc={media_ssrc} failed: {error}");
     }
 }
 
 /// Reads a remote video track until it ends, sending the renderer every frame that it can decode.
-async fn forward_video_track(
-    pc_id: u64,
-    receiver_id: u64,
-    track: Arc<webrtc::track::track_remote::TrackRemote>,
-    weak_pc: std::sync::Weak<RTCPeerConnection>,
-    writer: SharedWriter,
-) {
+async fn forward_video_track(remote: Arc<RemoteTrack>, writer: SharedWriter) {
+    let (pc_id, receiver_id, track) = (remote.pc_id, remote.receiver_id, remote.track.clone());
     use crate::video::{FrameAssembler, VideoCodec};
 
     // Avoid overwhelming the sender with key frame requests during packet loss.
@@ -2098,13 +2532,9 @@ async fn forward_video_track(
     let mut unsupported_payload_type = None;
     let mut last_key_frame_request: Option<tokio::time::Instant> = None;
     loop {
-        let packet = match track.read_rtp().await {
-            Ok((packet, _)) => packet,
-            Err(error) => {
-                log::debug!("read_rtp ended pc_id={pc_id} track_ssrc={}: {error}", track.ssrc());
-                let _ = writer.post(Client::OnTrackEnded { pc_id, receiver_id });
-                return;
-            }
+        let Some(packet) = remote.next_packet(&writer).await else {
+            let _ = writer.post(Client::OnTrackEnded { pc_id, receiver_id });
+            return;
         };
         // Padding shares the media payload type and consumes sequence numbers, so notify the assembler.
         // Before the first media packet, there is no sequence gap to account for.
@@ -2124,7 +2554,7 @@ async fn forward_video_track(
             if unsupported_payload_type == Some(payload_type) {
                 continue;
             }
-            let mime_type = track.codec().capability.mime_type;
+            let mime_type = track.codec(ssrc).await.map(|codec| codec.mime_type).unwrap_or_default();
             let Some(codec) = VideoCodec::from_mime_type(&mime_type) else {
                 log::warn!("pc_id={pc_id} track_ssrc={ssrc}: no way to receive {mime_type} (pt={payload_type})");
                 unsupported_payload_type = Some(payload_type);
@@ -2164,11 +2594,8 @@ async fn forward_video_track(
         if assembler.is_waiting_for_key_frame()
             && last_key_frame_request.is_none_or(|last| last.elapsed() >= MINIMUM_KEY_FRAME_REQUEST_INTERVAL)
         {
-            let Some(pc) = weak_pc.upgrade() else {
-                return;
-            };
             last_key_frame_request = Some(tokio::time::Instant::now());
-            send_picture_loss_indication(&pc, ssrc).await;
+            send_picture_loss_indication(&*track, ssrc).await;
         }
     }
 }
@@ -2203,8 +2630,37 @@ mod tests {
 
     use super::*;
     use libipc_rust::EndpointMessage;
-    use webrtc::ice::network_type::NetworkType;
-    use webrtc::stats::RTCStatsType;
+    use rtc::media_stream::MediaStreamTrack;
+    use rtc::peer_connection::configuration::media_engine::MediaEngine;
+    use rtc::rtp_transceiver::rtp_sender::{RTCRtpCodec, RTCRtpCodingParameters, RTCRtpEncodingParameters};
+    use rtc::statistics::stats::{RTCStats, RTCStatsType};
+    use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
+    use webrtc::peer_connection::{PeerConnection, PeerConnectionBuilder};
+
+    struct NoEvents;
+    impl PeerConnectionEventHandler for NoEvents {}
+
+    async fn remote_peer(media_engine: MediaEngine) -> impl PeerConnection {
+        PeerConnectionBuilder::new()
+            .with_media_engine(media_engine)
+            .with_handler(Arc::new(NoEvents))
+            .with_udp_addrs(vec!["0.0.0.0:0"])
+            .build()
+            .await
+            .unwrap()
+    }
+
+    async fn local_description_with_candidates(pc: &(impl PeerConnection + ?Sized)) -> RTCSessionDescription {
+        for _ in 0..100 {
+            if let Some(description) = pc.local_description().await
+                && description.sdp.contains("a=candidate:")
+            {
+                return description;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("no candidates were gathered");
+    }
 
     const CONFIG: &str = r#"{"ice_servers":[],"ice_transport_policy":"all","bundle_policy":"balanced","ice_candidate_pool_size":0,"host_candidates":"exposed"}"#;
 
@@ -2227,22 +2683,13 @@ mod tests {
 
     #[test]
     fn forwards_ice_configuration() {
-        let PeerConfiguration {
-            configuration: config,
-            local_network,
-        } = parse_configuration(r#"{"ice_servers":[{"urls":["turn:localhost:3478"],"username":"user","credential":"password"}],"ice_transport_policy":"relay","bundle_policy":"max-bundle","ice_candidate_pool_size":2,"host_candidates":"obfuscated"}"#, NetworkAccess::Allowed).unwrap();
-        assert_eq!(local_network, LocalNetwork::Obfuscated);
+        let config = parse_configuration(r#"{"ice_servers":[{"urls":["turn:localhost:3478"],"username":"user","credential":"password"}],"ice_transport_policy":"relay","bundle_policy":"max-bundle","ice_candidate_pool_size":2,"host_candidates":"obfuscated"}"#, NetworkAccess::Allowed).unwrap();
+        assert_eq!(config.local_network, LocalNetwork::Obfuscated);
         assert_eq!(config.ice_servers[0].urls, ["turn:localhost:3478"]);
         assert_eq!(config.ice_servers[0].username, "user");
         assert_eq!(config.ice_servers[0].credential, "password");
-        assert_eq!(
-            config.ice_transport_policy,
-            webrtc::peer_connection::policy::ice_transport_policy::RTCIceTransportPolicy::Relay
-        );
-        assert_eq!(
-            config.bundle_policy,
-            webrtc::peer_connection::policy::bundle_policy::RTCBundlePolicy::MaxBundle
-        );
+        assert_eq!(config.ice_transport_policy, RTCIceTransportPolicy::Relay);
+        assert_eq!(config.bundle_policy, RTCBundlePolicy::MaxBundle);
         assert_eq!(config.ice_candidate_pool_size, 2);
     }
 
@@ -2258,7 +2705,7 @@ mod tests {
         ];
         let parsed = parse_configuration(&configuration_with_urls(&urls), NetworkAccess::Allowed).unwrap();
         assert_eq!(
-            parsed.configuration.ice_servers[0].urls,
+            parsed.ice_servers[0].urls,
             [
                 "stun:192.0.2.1:3478",
                 "turn:192.0.2.1:443?transport=udp",
@@ -2283,8 +2730,7 @@ mod tests {
             NetworkAccess::Denied,
         )
         .unwrap();
-        assert!(parsed.configuration.ice_servers.is_empty());
-        assert_eq!(parsed.configuration.ice_transport_policy, RTCIceTransportPolicy::Relay);
+        assert!(parsed.ice_servers.is_empty());
         assert_eq!(parsed.local_network, LocalNetwork::Unavailable);
     }
 
@@ -2462,50 +2908,148 @@ mod tests {
         assert_eq!(candidates[1].sdp_mline_index, Some(1));
     }
 
-    fn candidate_stats(stats_type: RTCStatsType, candidate_type: CandidateType, ip: &str) -> ICECandidateStats {
-        ICECandidateStats {
-            timestamp: tokio::time::Instant::now(),
-            stats_type,
-            id: String::new(),
-            candidate_type,
-            deleted: false,
-            ip: ip.to_owned(),
-            network_type: NetworkType::Udp4,
+    fn candidate_stats(
+        stats_type: RTCStatsType,
+        id: &str,
+        candidate_type: RTCIceCandidateType,
+        address: &str,
+    ) -> RTCIceCandidateStats {
+        RTCIceCandidateStats {
+            stats: RTCStats {
+                timestamp: rtc::shared::time::SystemInstant::now(std::time::Instant::now()),
+                typ: stats_type,
+                id: id.to_owned(),
+            },
+            transport_id: String::new(),
+            address: Some(address.to_owned()),
             port: 9,
+            protocol: "udp".to_owned(),
+            candidate_type,
             priority: 0,
-            relay_protocol: String::new(),
             url: String::new(),
+            relay_protocol: Default::default(),
+            foundation: String::new(),
+            related_address: String::new(),
+            related_port: 0,
+            username_fragment: String::new(),
+            tcp_type: Default::default(),
         }
     }
 
     #[test]
     fn peer_reflexive_remote_candidates_hide_their_address() {
-        let local = candidate_stats(RTCStatsType::LocalCandidate, CandidateType::Host, "local-host.local");
-        let signaled = candidate_stats(RTCStatsType::RemoteCandidate, CandidateType::Host, "remote-host.local");
-        let learned = candidate_stats(RTCStatsType::RemoteCandidate, CandidateType::PeerReflexive, "192.0.2.1");
-        let report = StatsReport {
-            reports: HashMap::from([
-                ("local".to_owned(), StatsReportType::LocalCandidate(local)),
-                ("signaled".to_owned(), StatsReportType::RemoteCandidate(signaled)),
-                ("learned".to_owned(), StatsReportType::RemoteCandidate(learned)),
-            ]),
-        };
-        let serialized = serialize_stats(report).unwrap();
+        let host = RTCIceCandidateType::Host;
+        let local = candidate_stats(RTCStatsType::LocalCandidate, "local", host, "local-host.local");
+        let signaled = candidate_stats(RTCStatsType::RemoteCandidate, "signaled", host, "remote-host.local");
+        let learned = candidate_stats(
+            RTCStatsType::RemoteCandidate,
+            "learned",
+            RTCIceCandidateType::Prflx,
+            "192.0.2.1",
+        );
+        let serialized = serialize_stats_entries(
+            [
+                RTCStatsReportEntry::LocalCandidate(local),
+                RTCStatsReportEntry::RemoteCandidate(signaled),
+                RTCStatsReportEntry::RemoteCandidate(learned),
+            ]
+            .iter(),
+        )
+        .unwrap();
         assert!(!serialized.contains("192.0.2.1"));
-        assert!(!serialized.contains("\"ip\""));
         let entries: serde_json::Value = serde_json::from_str(&serialized).unwrap();
         assert_eq!(entries["local"]["address"], "local-host.local");
         assert_eq!(entries["signaled"]["address"], "remote-host.local");
         assert_eq!(entries["learned"].get("address"), Some(&serde_json::Value::Null));
     }
 
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_helper_without_network_access_still_makes_connections() {
+        use crate::ipc::ClientMessage;
+        let (state, renderer) = new_state(NetworkAccess::Denied);
+        command(
+            &state,
+            Server::CreatePeerConnection {
+                pc_id: 1,
+                configuration: CONFIG.to_owned().into(),
+            },
+        )
+        .await;
+        command(
+            &state,
+            Server::AddDataChannel {
+                pc_id: 1,
+                channel_id: 1,
+                label: "test".to_owned().into(),
+                ordered: true,
+                max_packet_life_time: None,
+                max_retransmits: None,
+                protocol: String::new().into(),
+                negotiated: false,
+                id: None,
+            },
+        )
+        .await;
+        let pc = find_pc(&state, 1).await.expect("the connection was made");
+        let offer = finish_created_description(&state, 1, &pc, pc.create_offer(None).await)
+            .await
+            .unwrap();
+        pc.set_local_description(offer).await.unwrap();
+        let messages = tokio::time::timeout(
+            Duration::from_secs(10),
+            tokio::task::spawn_blocking(move || {
+                let mut messages = Vec::new();
+                loop {
+                    let Ok(message) = receive(&renderer) else {
+                        continue;
+                    };
+                    let is_complete = matches!(&message, ClientMessage::OnIceGatheringState(event)
+                        if crate::ipc::to_string(event.state.clone()) == "complete");
+                    messages.push(message);
+                    if is_complete {
+                        return messages;
+                    }
+                }
+            }),
+        )
+        .await
+        .expect("gathering never completed")
+        .unwrap();
+        assert!(
+            !messages
+                .iter()
+                .any(|message| matches!(message, ClientMessage::OnIceCandidate(event) if event.candidate.is_some())),
+            "a connection without network access has no candidates to tell of"
+        );
+        pc.close().await.unwrap();
+    }
+
+    #[test]
+    fn refused_retransmission_and_candidates_are_left_out_of_created_descriptions() {
+        let sdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\na=candidate:1 1 udp 1 192.0.2.1 9 typ host\r\nm=video 9 UDP/TLS/RTP/SAVPF 96 97 98 99\r\na=mid:1\r\na=rtpmap:96 VP8/90000\r\na=rtcp-fb:96 nack\r\na=rtpmap:97 rtx/90000\r\na=fmtp:97 apt=96\r\na=rtpmap:98 VP9/90000\r\na=rtpmap:99 rtx/90000\r\na=fmtp:99 apt=98\r\na=ssrc-group:FID 1 2\r\na=ssrc:1 cname:x\r\na=ssrc:2 cname:x\r\nm=video 9 UDP/TLS/RTP/SAVPF 96 97\r\na=mid:2\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\n";
+        let edited = edit_created_sdp(sdp, true, &HashSet::from(["1".to_owned()]));
+        assert_eq!(
+            edited,
+            "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\nm=video 9 UDP/TLS/RTP/SAVPF 96 98\r\na=mid:1\r\na=rtpmap:96 VP8/90000\r\na=rtcp-fb:96 nack\r\na=rtpmap:98 VP9/90000\r\na=ssrc:1 cname:x\r\nm=video 9 UDP/TLS/RTP/SAVPF 96 97\r\na=mid:2\r\na=rtpmap:96 VP8/90000\r\na=rtpmap:97 rtx/90000\r\n"
+        );
+    }
+
+    #[test]
+    fn hidden_addresses_are_not_named_as_related_addresses() {
+        assert_eq!(
+            hide_related_address("candidate:1 1 udp 1 203.0.113.7 5000 typ srflx raddr 192.168.1.2 rport 4000"),
+            "candidate:1 1 udp 1 203.0.113.7 5000 typ srflx raddr 0.0.0.0 rport 0"
+        );
+        assert_eq!(
+            hide_related_address("candidate:1 1 udp 1 x.local 5000 typ host"),
+            "candidate:1 1 udp 1 x.local 5000 typ host"
+        );
+    }
+
     #[test]
     fn rollback_has_the_correct_type() {
         let description = parse_session_description("rollback", String::new()).unwrap();
-        assert_eq!(
-            description.sdp_type,
-            webrtc::peer_connection::sdp::sdp_type::RTCSdpType::Rollback
-        );
+        assert_eq!(description.sdp_type, RTCSdpType::Rollback);
     }
 
     async fn command<M: EndpointMessage>(state: &Arc<State>, message: M) {
@@ -2528,8 +3072,7 @@ mod tests {
 
     #[tokio::test]
     async fn receive_only_video_accepts_h264_only_answer() {
-        use webrtc::api::{APIBuilder, media_engine::MediaEngine};
-        use webrtc::rtp_transceiver::rtp_codec::{RTCRtpCodecCapability, RTCRtpCodecParameters, RTPCodecType};
+        use rtc::rtp_transceiver::rtp_sender::RTCRtpCodecParameters;
         let (state, _renderer) = new_state(NetworkAccess::Allowed);
         command(
             &state,
@@ -2555,7 +3098,7 @@ mod tests {
         media
             .register_codec(
                 RTCRtpCodecParameters {
-                    capability: RTCRtpCodecCapability {
+                    rtp_codec: RTCRtpCodec {
                         mime_type: "video/H264".to_owned(),
                         clock_rate: 90000,
                         sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42001f"
@@ -2563,17 +3106,11 @@ mod tests {
                         ..Default::default()
                     },
                     payload_type: 102,
-                    ..Default::default()
                 },
-                RTPCodecType::Video,
+                RtpCodecKind::Video,
             )
             .unwrap();
-        let remote = APIBuilder::new()
-            .with_media_engine(media)
-            .build()
-            .new_peer_connection(RTCConfiguration::default())
-            .await
-            .unwrap();
+        let remote = remote_peer(media).await;
         let offer = local.create_offer(None).await.unwrap();
         local.set_local_description(offer.clone()).await.unwrap();
         remote.set_remote_description(offer).await.unwrap();
@@ -2672,10 +3209,8 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn received_video_reaches_the_renderer_as_whole_frames() {
         use crate::ipc::ClientMessage;
-        use webrtc::api::media_engine::MIME_TYPE_VP8;
-        use webrtc::media::Sample;
-        use webrtc::rtp_transceiver::rtp_codec::RTCRtpCodecCapability;
-        use webrtc::track::track_local::TrackLocal;
+        use rtc::media::Sample;
+        use rtc::peer_connection::configuration::media_engine::MIME_TYPE_VP8;
 
         // Larger than a packet, so that frames have to be put back together.
         fn frame(is_key_frame: bool, index: u8) -> Vec<u8> {
@@ -2705,42 +3240,60 @@ mod tests {
         .await;
         let local = find_pc(&state, 1).await.unwrap();
 
-        let remote = crate::peer::build_default_api()
-            .unwrap()
-            .new_peer_connection(RTCConfiguration::default())
-            .await
-            .unwrap();
-        let track = Arc::new(TrackLocalStaticSample::new(
-            RTCRtpCodecCapability {
-                mime_type: MIME_TYPE_VP8.to_owned(),
-                clock_rate: 90000,
-                ..Default::default()
-            },
-            "video".to_owned(),
-            "stream".to_owned(),
-        ));
-        remote
-            .add_track(Arc::clone(&track) as Arc<dyn TrackLocal + Send + Sync>)
-            .await
-            .unwrap();
+        let mut media = MediaEngine::default();
+        media.register_default_codecs().unwrap();
+        let remote = remote_peer(media).await;
+        const SSRC: u32 = 1234;
+        let vp8 = RTCRtpCodec {
+            mime_type: MIME_TYPE_VP8.to_owned(),
+            clock_rate: 90000,
+            ..Default::default()
+        };
+        let track = Arc::new(
+            TrackLocalStaticSample::new(
+                std::time::Instant::now(),
+                MediaStreamTrack::new(
+                    "stream".to_owned(),
+                    "video".to_owned(),
+                    "video".to_owned(),
+                    RtpCodecKind::Video,
+                    vec![RTCRtpEncodingParameters {
+                        rtp_coding_parameters: RTCRtpCodingParameters {
+                            ssrc: Some(SSRC),
+                            ..Default::default()
+                        },
+                        codec: vp8,
+                        ..Default::default()
+                    }],
+                ),
+            )
+            .unwrap(),
+        );
+        let sender = remote.add_track(track.clone()).await.unwrap();
 
         // Each side's candidates travel in its description.
         let offer = local.create_offer(None).await.unwrap();
-        let mut gathered = local.gathering_complete_promise().await;
         local.set_local_description(offer).await.unwrap();
-        let _ = gathered.recv().await;
         remote
-            .set_remote_description(local.local_description().await.unwrap())
+            .set_remote_description(local_description_with_candidates(&*local).await)
             .await
             .unwrap();
         let answer = remote.create_answer(None).await.unwrap();
-        let mut gathered = remote.gathering_complete_promise().await;
         remote.set_local_description(answer).await.unwrap();
-        let _ = gathered.recv().await;
         local
-            .set_remote_description(remote.local_description().await.unwrap())
+            .set_remote_description(local_description_with_candidates(&remote).await)
             .await
             .unwrap();
+        let payload_type = sender
+            .get_parameters()
+            .await
+            .unwrap()
+            .rtp_parameters
+            .codecs
+            .iter()
+            .find(|codec| codec.rtp_codec.mime_type.eq_ignore_ascii_case(MIME_TYPE_VP8))
+            .unwrap()
+            .payload_type;
 
         let sender = tokio::spawn(async move {
             let mut index: u8 = 0;
@@ -2748,9 +3301,9 @@ mod tests {
                 let sample = Sample {
                     data: frame(index.is_multiple_of(5), index).into(),
                     duration: Duration::from_millis(33),
-                    ..Default::default()
+                    ..Sample::new(std::time::Instant::now())
                 };
-                let _ = track.write_sample(&sample).await;
+                let _ = track.write_sample(SSRC, payload_type, &sample, &[]).await;
                 index = index.wrapping_add(1);
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }

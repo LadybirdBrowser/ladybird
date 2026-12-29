@@ -23,11 +23,11 @@ promiseTest(async () => {
         return pc.createOffer();
     });
 
-    const pc = new RTCPeerConnection();
-    pc.createDataChannel("test");
-    const first = await pc.createOffer();
-    const restarted = await pc.createOffer({ iceRestart: true });
-    println(`second offer with iceRestart has new ICE credentials: ${ufrag(first) !== ufrag(restarted)}`);
-    pc.close();
+    // Until an offer is applied, every offer is an initial one, on which iceRestart "has no effect (since a new ICE
+    // ufrag and pwd are already generated)" (RFC 9429, section 5.2.3.1).
+    await offer("second offer with iceRestart", async pc => {
+        await pc.createOffer();
+        return pc.createOffer({ iceRestart: true });
+    });
 });
 </script>

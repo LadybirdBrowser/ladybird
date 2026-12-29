@@ -22,10 +22,12 @@ use audiopus::{Application, Channels, SampleRate};
 use bytes::Bytes;
 use cpal::StreamConfig;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use rtc::media::Sample;
+use rtc::media_stream::MediaStreamTrack;
+use rtc::rtp_transceiver::rtp_sender::{RTCRtpCodec, RTCRtpCodingParameters, RTCRtpEncodingParameters, RtpCodecKind};
 use tokio::sync::mpsc;
-use webrtc::media::Sample;
-use webrtc::track::track_local::track_local_static_sample::TrackLocalStaticSample;
-use webrtc::track::track_remote::TrackRemote;
+use webrtc::media_stream::track_local::static_sample::TrackLocalStaticSample;
+use webrtc::media_stream::track_remote::{TrackRemote, TrackRemoteEvent};
 
 const SAMPLE_RATE_HZ: u32 = 48000;
 const CHANNELS: u16 = 2;
@@ -33,13 +35,64 @@ const FRAME_SAMPLES_PER_CHANNEL: usize = 960; // 20ms @ 48kHz
 const FRAME_INTERLEAVED_SAMPLES: usize = FRAME_SAMPLES_PER_CHANNEL * CHANNELS as usize;
 const FRAME_DURATION: Duration = Duration::from_millis(20);
 
+/// A local track with its own SSRC and Ladybird's registered Opus payload type.
+pub struct OpusTrack {
+    pub track: Arc<TrackLocalStaticSample>,
+    ssrc: u32,
+}
+
+impl OpusTrack {
+    const PAYLOAD_TYPE: u8 = 111;
+
+    pub fn new(stream_id: &str) -> Result<Self> {
+        let ssrc = rand::random();
+        let track = TrackLocalStaticSample::new(
+            std::time::Instant::now(),
+            MediaStreamTrack::new(
+                stream_id.to_owned(),
+                "audio".to_owned(),
+                "audio".to_owned(),
+                RtpCodecKind::Audio,
+                vec![RTCRtpEncodingParameters {
+                    rtp_coding_parameters: RTCRtpCodingParameters {
+                        ssrc: Some(ssrc),
+                        ..Default::default()
+                    },
+                    codec: RTCRtpCodec {
+                        mime_type: "audio/opus".to_owned(),
+                        clock_rate: SAMPLE_RATE_HZ,
+                        channels: CHANNELS,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                }],
+            ),
+        )?;
+        Ok(Self {
+            track: Arc::new(track),
+            ssrc,
+        })
+    }
+
+    async fn write(&self, data: &[u8]) -> webrtc::error::Result<()> {
+        let sample = Sample {
+            data: Bytes::copy_from_slice(data),
+            duration: FRAME_DURATION,
+            ..Sample::new(std::time::Instant::now())
+        };
+        self.track
+            .write_sample(self.ssrc, Self::PAYLOAD_TYPE, &sample, &[])
+            .await
+    }
+}
+
 /// Read RTP from a remote track, decode Opus, and play through the default
 /// output device.
 ///
 /// CPAL `Stream` is `!Send`, so the device handle is owned by a dedicated
 /// thread that builds the stream and parks; an async task feeds it via a
 /// mutex-protected ring buffer.
-pub fn play_track(track: Arc<TrackRemote>) -> Result<()> {
+pub fn play_track(track: Arc<dyn TrackRemote>) -> Result<()> {
     let buffer = Arc::new(Mutex::new(VecDeque::<i16>::new()));
 
     {
@@ -62,7 +115,10 @@ pub fn play_track(track: Arc<TrackRemote>) -> Result<()> {
         // Opus max frame is 120ms; allocate generously.
         let mut pcm = vec![0i16; FRAME_INTERLEAVED_SAMPLES * 6];
         let mut packets_logged = 0usize;
-        while let Ok((packet, _)) = track.read_rtp().await {
+        while let Some(event) = track.poll().await {
+            let TrackRemoteEvent::OnRtpPacket(packet) = event else {
+                continue;
+            };
             if packet.payload.is_empty() {
                 continue;
             }
@@ -130,7 +186,7 @@ fn run_speaker(buffer: Arc<Mutex<VecDeque<i16>>>) -> Result<()> {
 /// Push a stereo 440 Hz sine wave into a local track as Opus samples.
 /// Synthetic source for end-to-end smoke tests; avoids mic/speaker feedback
 /// when both peers run in the same process.
-pub fn push_sine_to_track(track: Arc<TrackLocalStaticSample>, freq_hz: f64) -> Result<()> {
+pub fn push_sine_to_track(track: Arc<OpusTrack>, freq_hz: f64) -> Result<()> {
     tokio::spawn(async move {
         let encoder = match Encoder::new(SampleRate::Hz48000, Channels::Stereo, Application::Audio) {
             Ok(e) => e,
@@ -163,12 +219,7 @@ pub fn push_sine_to_track(track: Arc<TrackLocalStaticSample>, freq_hz: f64) -> R
                     continue;
                 }
             };
-            let sample = Sample {
-                data: Bytes::copy_from_slice(&out[..n]),
-                duration: FRAME_DURATION,
-                ..Default::default()
-            };
-            if let Err(e) = track.write_sample(&sample).await {
+            if let Err(e) = track.write(&out[..n]).await {
                 log::warn!("write_sample: {e}");
                 break;
             }
@@ -180,7 +231,7 @@ pub fn push_sine_to_track(track: Arc<TrackLocalStaticSample>, freq_hz: f64) -> R
 /// Capture from the default input device, encode with Opus, write to a local
 /// track. PCM accumulator is on the audio thread; encoding runs on a tokio
 /// task fed via an unbounded channel.
-pub fn start_mic_to_track(track: Arc<TrackLocalStaticSample>) -> Result<()> {
+pub fn start_mic_to_track(track: Arc<OpusTrack>) -> Result<()> {
     let (pcm_tx, mut pcm_rx) = mpsc::unbounded_channel::<Vec<i16>>();
 
     std::thread::spawn(move || {
@@ -201,12 +252,7 @@ pub fn start_mic_to_track(track: Arc<TrackLocalStaticSample>) -> Result<()> {
         while let Some(frame) = pcm_rx.recv().await {
             match encoder.encode(&frame[..], &mut out[..]) {
                 Ok(n) => {
-                    let sample = Sample {
-                        data: Bytes::copy_from_slice(&out[..n]),
-                        duration: FRAME_DURATION,
-                        ..Default::default()
-                    };
-                    if let Err(e) = track.write_sample(&sample).await {
+                    if let Err(e) = track.write(&out[..n]).await {
                         log::warn!("write_sample: {e}");
                         break;
                     }
