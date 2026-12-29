@@ -165,9 +165,7 @@ impl IDBObjectStore {
         let store = self.store;
 
         // 4. If store has been deleted, throw an "InvalidStateError" DOMException.
-        if store.is_deleted() {
-            return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
-        }
+        store.check_that_it_exists()?;
 
         // 5. If transaction is not an upgrade transaction, throw an "InvalidStateError" DOMException.
         if !transaction.is_upgrade_transaction() {
@@ -178,12 +176,7 @@ impl IDBObjectStore {
         }
 
         // 6. If transaction’s state is not active, throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                "Transaction is not active while updating object store name",
-            ));
-        }
+        transaction.check_that_it_is_active("updating object store name")?;
 
         // 7. If store’s name is equal to name, terminate these steps.
         if store.name() == *name {
@@ -300,25 +293,13 @@ impl IDBObjectStore {
         let store = this.store;
 
         // 3. If transaction is not an upgrade transaction, throw an "InvalidStateError" DOMException.
-        if !transaction.is_upgrade_transaction() {
-            return Err(Exception::dom(
-                "InvalidStateError",
-                "Transaction is not an upgrade transaction",
-            ));
-        }
+        transaction.check_that_it_is_an_upgrade()?;
 
         // 4. If store has been deleted, throw an "InvalidStateError" DOMException.
-        if store.is_deleted() {
-            return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
-        }
+        store.check_that_it_exists()?;
 
         // 5. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                "Transaction is not active while creating index",
-            ));
-        }
+        transaction.check_that_it_is_active("creating index")?;
 
         // 6. If an index named name already exists in store, throw a "ConstraintError" DOMException.
         if store.index_set_get(&name).is_some() {
@@ -400,9 +381,7 @@ impl IDBObjectStore {
         let store = this.store;
 
         // 3. If store has been deleted, throw an "InvalidStateError" DOMException.
-        if store.is_deleted() {
-            return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
-        }
+        store.check_that_it_exists()?;
 
         // 4. If transaction’s state is finished, then throw an "InvalidStateError" DOMException.
         if transaction.state() == TransactionState::Finished {
@@ -431,25 +410,13 @@ impl IDBObjectStore {
         let store = self.store;
 
         // 3. If transaction is not an upgrade transaction, throw an "InvalidStateError" DOMException.
-        if !transaction.is_upgrade_transaction() {
-            return Err(Exception::dom(
-                "InvalidStateError",
-                "Transaction is not an upgrade transaction",
-            ));
-        }
+        transaction.check_that_it_is_an_upgrade()?;
 
         // 4. If store has been deleted, throw an "InvalidStateError" DOMException.
-        if store.is_deleted() {
-            return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
-        }
+        store.check_that_it_exists()?;
 
         // 5. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                "Transaction is not active while deleting index",
-            ));
-        }
+        transaction.check_that_it_is_active("deleting index")?;
 
         // 6. Let index be the index named name in store if one exists, or throw a "NotFoundError" DOMException otherwise.
         let Some(index) = store.index_set_get(&name) else {
@@ -509,22 +476,13 @@ impl IDBObjectStore {
             let store = handle.store;
 
             // 3. If store has been deleted, throw an "InvalidStateError" DOMException.
-            if store.is_deleted() {
-                return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
-            }
+            store.check_that_it_exists()?;
 
             // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-            if !transaction.is_active() {
-                return Err(Exception::dom(
-                    "TransactionInactiveError",
-                    "Transaction is not active while running add/put",
-                ));
-            }
+            transaction.check_that_it_is_active("running add/put")?;
 
             // 5. If transaction is a read-only transaction, throw a "ReadOnlyError" DOMException.
-            if transaction.is_readonly() {
-                return Err(Exception::dom("ReadOnlyError", "Transaction is read-only"));
-            }
+            transaction.check_that_it_can_write("running add/put")?;
 
             let key_was_given = key.is_some_and(|key| !key.is_undefined());
 
@@ -696,25 +654,13 @@ impl IDBObjectStore {
             let store = this.store;
 
             // 3. If store has been deleted, throw an "InvalidStateError" DOMException.
-            if store.is_deleted() {
-                return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
-            }
+            store.check_that_it_exists()?;
 
             // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-            if !transaction.is_active() {
-                return Err(Exception::dom(
-                    "TransactionInactiveError",
-                    "Transaction is not active while deleting object store",
-                ));
-            }
+            transaction.check_that_it_is_active("deleting object store")?;
 
             // 5. If transaction is a read-only transaction, throw a "ReadOnlyError" DOMException.
-            if transaction.is_readonly() {
-                return Err(Exception::dom(
-                    "ReadOnlyError",
-                    "Transaction is read-only while deleting object store",
-                ));
-            }
+            transaction.check_that_it_can_write("deleting object store")?;
 
             // 6. Let range be the result of converting a value to a key range with query and true. Rethrow any exceptions.
             let range = convert_a_value_to_a_key_range(realm_cx, Some(query), true)?;
@@ -748,25 +694,13 @@ impl IDBObjectStore {
         let store = this.store;
 
         // 3. If store has been deleted, throw an "InvalidStateError" DOMException.
-        if store.is_deleted() {
-            return Err(Exception::dom("InvalidStateError", "Object store has been deleted"));
-        }
+        store.check_that_it_exists()?;
 
         // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                "Transaction is not active while clearing object store",
-            ));
-        }
+        transaction.check_that_it_is_active("clearing object store")?;
 
         // 5. If transaction is a read-only transaction, throw a "ReadOnlyError" DOMException.
-        if transaction.is_readonly() {
-            return Err(Exception::dom(
-                "ReadOnlyError",
-                "Transaction is read-only while clearing object store",
-            ));
-        }
+        transaction.check_that_it_can_write("clearing object store")?;
 
         // 6. Let operation be an algorithm to run clear an object store with store.
         let operation = BackendOperation::Clear {

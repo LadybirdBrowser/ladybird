@@ -282,6 +282,39 @@ impl IDBTransaction {
         self.state.get() == TransactionState::Active
     }
 
+    /// Throws if the transaction is not active, which `action` says the purpose of.
+    pub(crate) fn check_that_it_is_active(&self, action: &str) -> WebIdlResult<()> {
+        if self.is_active() {
+            return Ok(());
+        }
+        Err(Exception::dom(
+            "TransactionInactiveError",
+            &format!("Transaction is not active while {action}"),
+        ))
+    }
+
+    /// Throws if the transaction is a read-only transaction, which `action` says the purpose of.
+    pub(crate) fn check_that_it_can_write(&self, action: &str) -> WebIdlResult<()> {
+        if !self.is_readonly() {
+            return Ok(());
+        }
+        Err(Exception::dom(
+            "ReadOnlyError",
+            &format!("Transaction is read-only while {action}"),
+        ))
+    }
+
+    /// Throws if the transaction is not an upgrade transaction.
+    pub(crate) fn check_that_it_is_an_upgrade(&self) -> WebIdlResult<()> {
+        if self.is_upgrade_transaction() {
+            return Ok(());
+        }
+        Err(Exception::dom(
+            "InvalidStateError",
+            "Transaction is not an upgrade transaction",
+        ))
+    }
+
     pub(crate) fn object_store_named(&self, name: &Utf16String) -> Option<ObjectStoreRef> {
         self.scope.borrow().iter().find(|store| store.name() == *name).copied()
     }

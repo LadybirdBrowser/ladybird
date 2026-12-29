@@ -68,13 +68,7 @@ impl CursorSourceHandle {
         }
 
         // 4. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !self.transaction().is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                &format!("Transaction is not active while {action}"),
-            ));
-        }
-        Ok(())
+        self.transaction().check_that_it_is_active(action)
     }
 
     fn range_of_records(

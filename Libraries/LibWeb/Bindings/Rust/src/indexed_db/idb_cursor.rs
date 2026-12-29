@@ -397,8 +397,26 @@ impl IDBCursor {
         Ok(value.load(cx))
     }
 
-    pub(crate) fn is_source_or_object_store_deleted(&self) -> bool {
-        self.source_handle.source().is_deleted()
+    /// Throws if the source or the effective object store has been deleted.
+    fn check_that_source_exists(&self) -> WebIdlResult<()> {
+        if !self.source_handle.source().is_deleted() {
+            return Ok(());
+        }
+        Err(Exception::dom(
+            "InvalidStateError",
+            "Source or its object store has been deleted",
+        ))
+    }
+
+    /// Throws if the got value flag is false, which `action` says the purpose of.
+    fn check_that_it_got_a_value(&self, action: &str) -> WebIdlResult<()> {
+        if self.got_value.get() {
+            return Ok(());
+        }
+        Err(Exception::dom(
+            "InvalidStateError",
+            &format!("Cursor is active or EOL while {action}"),
+        ))
     }
 
     // https://w3c.github.io/IndexedDB/#cursor-transaction
@@ -414,25 +432,9 @@ impl IDBCursor {
     }
 
     fn check_that_the_cursor_can_continue(&self) -> WebIdlResult<()> {
-        if !self.transaction_object().is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                "Transaction is not active while continuing cursor",
-            ));
-        }
-        if self.is_source_or_object_store_deleted() {
-            return Err(Exception::dom(
-                "InvalidStateError",
-                "Source or its object store has been deleted",
-            ));
-        }
-        if !self.got_value.get() {
-            return Err(Exception::dom(
-                "InvalidStateError",
-                "Cursor is active or EOL while continuing",
-            ));
-        }
-        Ok(())
+        self.transaction_object().check_that_it_is_active("continuing cursor")?;
+        self.check_that_source_exists()?;
+        self.check_that_it_got_a_value("continuing")
     }
 
     // https://w3c.github.io/IndexedDB/#dom-idbcursor-continue
@@ -549,28 +551,13 @@ impl IDBCursor {
         let transaction = self.transaction_object();
 
         // 3. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                "Transaction is not active while advancing cursor",
-            ));
-        }
+        transaction.check_that_it_is_active("advancing cursor")?;
 
         // 4. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
-        if self.is_source_or_object_store_deleted() {
-            return Err(Exception::dom(
-                "InvalidStateError",
-                "Source or its object store has been deleted",
-            ));
-        }
+        self.check_that_source_exists()?;
 
         // 5. If this’s got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
-        if !self.got_value.get() {
-            return Err(Exception::dom(
-                "InvalidStateError",
-                "Cursor is active or EOL while advancing",
-            ));
-        }
+        self.check_that_it_got_a_value("advancing")?;
 
         // 6. Set this’s got value flag to false.
         self.got_value.set(false);
@@ -620,20 +607,10 @@ impl IDBCursor {
             let transaction = self.transaction_object();
 
             // 2. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-            if !transaction.is_active() {
-                return Err(Exception::dom(
-                    "TransactionInactiveError",
-                    "Transaction is not active while continuing cursor",
-                ));
-            }
+            transaction.check_that_it_is_active("continuing cursor")?;
 
             // 3. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
-            if self.is_source_or_object_store_deleted() {
-                return Err(Exception::dom(
-                    "InvalidStateError",
-                    "Source or its object store has been deleted",
-                ));
-            }
+            self.check_that_source_exists()?;
 
             // 4. If this’s source is not an index throw an "InvalidAccessError" DOMException.
             if !matches!(self.source_handle, CursorSourceHandle::Index(_)) {
@@ -649,12 +626,7 @@ impl IDBCursor {
             }
 
             // 6. If this’s got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
-            if !self.got_value.get() {
-                return Err(Exception::dom(
-                    "InvalidStateError",
-                    "Cursor is active or EOL while continuing",
-                ));
-            }
+            self.check_that_it_got_a_value("continuing")?;
 
             // 7. Let r be the result of converting a value to a key with key. Rethrow any exceptions.
             let mut r = convert_a_value_to_a_key(realm_cx, key_param, None)?;
@@ -776,36 +748,16 @@ impl IDBCursor {
             let transaction = self.transaction_object();
 
             // 2. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-            if !transaction.is_active() {
-                return Err(Exception::dom(
-                    "TransactionInactiveError",
-                    "Transaction is not active while updating cursor",
-                ));
-            }
+            transaction.check_that_it_is_active("updating cursor")?;
 
             // 3. If transaction is a read-only transaction, throw a "ReadOnlyError" DOMException.
-            if transaction.is_readonly() {
-                return Err(Exception::dom(
-                    "ReadOnlyError",
-                    "Transaction is read-only while updating cursor",
-                ));
-            }
+            transaction.check_that_it_can_write("updating cursor")?;
 
             // 4. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
-            if self.is_source_or_object_store_deleted() {
-                return Err(Exception::dom(
-                    "InvalidStateError",
-                    "Source or its object store has been deleted",
-                ));
-            }
+            self.check_that_source_exists()?;
 
             // 5. If this’s got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
-            if !self.got_value.get() {
-                return Err(Exception::dom(
-                    "InvalidStateError",
-                    "Cursor is active or EOL while updating",
-                ));
-            }
+            self.check_that_it_got_a_value("updating")?;
 
             // 6. If this’s key only flag is true, throw an "InvalidStateError" DOMException.
             if self.key_only {
@@ -895,36 +847,16 @@ impl IDBCursor {
         let transaction = self.transaction_object();
 
         // 2. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                "Transaction is not active while deleting cursor",
-            ));
-        }
+        transaction.check_that_it_is_active("deleting cursor")?;
 
         // 3. If transaction is a read-only transaction, throw a "ReadOnlyError" DOMException.
-        if transaction.is_readonly() {
-            return Err(Exception::dom(
-                "ReadOnlyError",
-                "Transaction is read-only while deleting cursor",
-            ));
-        }
+        transaction.check_that_it_can_write("deleting cursor")?;
 
         // 4. If this’s source or effective object store has been deleted, throw an "InvalidStateError" DOMException.
-        if self.is_source_or_object_store_deleted() {
-            return Err(Exception::dom(
-                "InvalidStateError",
-                "Source or its object store has been deleted",
-            ));
-        }
+        self.check_that_source_exists()?;
 
         // 5. If this’s got value flag is false, indicating that the cursor is being iterated or has iterated past its end, throw an "InvalidStateError" DOMException.
-        if !self.got_value.get() {
-            return Err(Exception::dom(
-                "InvalidStateError",
-                "Cursor is active or EOL while deleting",
-            ));
-        }
+        self.check_that_it_got_a_value("deleting")?;
 
         // 6. If this’s key only flag is true, throw an "InvalidStateError" DOMException.
         if self.key_only {

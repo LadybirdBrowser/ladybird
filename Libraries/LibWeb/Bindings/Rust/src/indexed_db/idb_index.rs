@@ -98,20 +98,10 @@ impl IDBIndex {
         let index = self.index;
 
         // 4. If transaction is not an upgrade transaction, throw an "InvalidStateError" DOMException.
-        if !transaction.is_upgrade_transaction() {
-            return Err(Exception::dom(
-                "InvalidStateError",
-                "Transaction is not an upgrade transaction",
-            ));
-        }
+        transaction.check_that_it_is_an_upgrade()?;
 
         // 5. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                "Transaction is not active while updating index name",
-            ));
-        }
+        transaction.check_that_it_is_active("updating index name")?;
 
         // 6. If index or index’s object store has been deleted, throw an "InvalidStateError" DOMException.
         if index.is_deleted() || index.object_store().is_deleted() {
