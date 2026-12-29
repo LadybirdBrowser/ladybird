@@ -53,8 +53,8 @@ unsafe fn may_vouch_for_servers(certificate: *const CERT_CONTEXT) -> bool {
 }
 
 /// Reads the currently valid certificates of a store that may vouch for servers. These are the ones curl takes from a
-/// store when asked to use the system's certificates.
-fn read_certificates_of_store(name: &str, certificates: &mut Vec<Vec<u8>>) {
+/// store when asked to use the system's certificates. Returns false if the store cannot be opened.
+fn read_certificates_of_store(name: &str, certificates: &mut Vec<Vec<u8>>) -> bool {
     let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
 
     // SAFETY: The store is alive until it is closed below. It keeps the enumerated certificate alive until the next
@@ -70,7 +70,7 @@ fn read_certificates_of_store(name: &str, certificates: &mut Vec<Vec<u8>>) {
             name.as_ptr().cast(),
         );
         if store.is_null() {
-            return;
+            return false;
         }
 
         let mut now = FILETIME::default();
@@ -122,14 +122,16 @@ fn read_certificates_of_store(name: &str, certificates: &mut Vec<Vec<u8>>) {
 
         CertCloseStore(store, 0);
     }
+    true
 }
 
-/// The certificates that the system trusts to vouch for servers, each as its DER encoding.
+/// The certificates that the system trusts to vouch for servers, each as its DER encoding. There are none if the roots
+/// cannot be read.
 pub fn certificates_trusted_by_system() -> Vec<Vec<u8>> {
     let mut certificates = Vec::new();
-    // Roots first, then intermediate authorities.
-    for name in ["ROOT", "CA"] {
-        read_certificates_of_store(name, &mut certificates);
+    // Roots first, then intermediate authorities, which are no substitute for the roots.
+    if read_certificates_of_store("ROOT", &mut certificates) {
+        read_certificates_of_store("CA", &mut certificates);
     }
     certificates
 }

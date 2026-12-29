@@ -9,17 +9,23 @@
 use core::ffi::{CStr, c_int, c_void};
 use std::ffi::CString;
 use std::rc::Rc;
+#[cfg(windows)]
+use std::sync::Mutex;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use std::time::{Duration, Instant};
 
 use crate::aia::{AiaCollector, Peer, apply_aia_verification};
 use crate::certificate_exceptions::has_any_certificate_exception;
 use crate::curl::{self, Easy};
 use crate::curl_sys::*;
 #[cfg(windows)]
-use crate::openssl::Certificate;
+use crate::openssl::{Certificate, CertificateStore};
 use crate::openssl::{CertificateRef, VerificationContext};
 use crate::openssl_sys::*;
+#[cfg(windows)]
+use crate::system_trust_windows::certificates_trusted_by_system;
 
 // The cipher suites that browsers offer, in their order of preference.
 const TLS13_CIPHER_SUITES: [&str; 3] = [
@@ -295,51 +301,95 @@ pub fn configure_certificate_verification(easy: &Easy, collector: &Rc<AiaCollect
     )
 }
 
-/// When asked to use the certificates that Windows trusts, curl opens their stores for writing as well. The system
-/// refuses that to a low-integrity process, which RequestServer is in its sandbox, and curl then carries on trusting
-/// no certificate at all, so it would turn every server away. Opening the stores read-only still works, so we read
-/// them here and add their certificates to what curl trusts. They are reread as often as curl would reread them.
+/// The certificates that Windows trusts, as of when they were last read.
+#[cfg(windows)]
+struct SystemTrust {
+    certificates: Vec<Certificate>,
+    /// A store of just these certificates, which is made for the first connection that can use it.
+    store: Option<CertificateStore>,
+    expiry: Option<Instant>,
+}
+
+#[cfg(windows)]
+impl SystemTrust {
+    /// As often as curl would replace a store that it caches.
+    const LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
+
+    const fn new() -> Self {
+        Self {
+            certificates: Vec::new(),
+            store: None,
+            expiry: None,
+        }
+    }
+
+    /// Reads the DER encodings of the certificates with `read`, if that is due.
+    fn update(&mut self, now: Instant, read: impl FnOnce() -> Vec<Vec<u8>>) {
+        if self.expiry.is_some_and(|expiry| now < expiry) {
+            return;
+        }
+        let certificates: Vec<Certificate> = read()
+            .iter()
+            .filter_map(|encoded_certificate| Certificate::from_der(encoded_certificate))
+            .collect();
+
+        // NB: If the certificates could not be read, keep what was read before and try again for the next connection.
+        if certificates.is_empty() {
+            return;
+        }
+        self.certificates = certificates;
+        self.store = None;
+        self.expiry = Some(now + Self::LIFETIME);
+    }
+
+    /// Has an SSL context trust the certificates. They replace what the context trusted if `replaces_store` is set.
+    ///
+    /// # Safety
+    /// `ssl_context` must be a live SSL context.
+    unsafe fn apply_to(&mut self, ssl_context: *mut SSL_CTX, replaces_store: bool) {
+        if self.certificates.is_empty() {
+            return;
+        }
+
+        if replaces_store {
+            if self.store.is_none() {
+                // SAFETY: The caller gave a live context.
+                self.store = unsafe { CertificateStore::new(&self.certificates, ssl_context) };
+            }
+            if let Some(store) = &self.store {
+                // SAFETY: The caller gave a live context.
+                unsafe { store.use_in(ssl_context) };
+                return;
+            }
+        }
+
+        // NB: curl shares a store between connections, so a certificate may be in it already.
+        for certificate in &self.certificates {
+            // SAFETY: The caller gave a live context.
+            unsafe { certificate.as_ref().add_to_trusted_certificates_of(ssl_context) };
+        }
+    }
+}
+
+/// curl can read the certificates that Windows trusts by itself (CURLSSLOPT_NATIVE_CA), but it then parses all of them
+/// for every connection, before the handshake starts. It also opens their stores for writing, which the system refuses
+/// to a low-integrity process, as RequestServer is in its sandbox. Opening the stores read-only still works, so we read
+/// them here, and all connections share one parsed store.
 ///
 /// # Safety
 /// `ssl_context` must be a live SSL context.
 #[cfg(windows)]
 unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    static SYSTEM_TRUST: Mutex<SystemTrust> = Mutex::new(SystemTrust::new());
 
-    use crate::system_trust_windows::certificates_trusted_by_system;
+    let mut system_trust = SYSTEM_TRUST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    system_trust.update(Instant::now(), certificates_trusted_by_system);
 
-    struct Certificates {
-        certificates: Vec<Certificate>,
-        expiry: Option<Instant>,
-    }
-
-    const CERTIFICATES_LIFETIME: Duration = Duration::from_secs(24 * 60 * 60);
-    static CERTIFICATES: Mutex<Certificates> = Mutex::new(Certificates {
-        certificates: Vec::new(),
-        expiry: None,
-    });
-
-    let now = Instant::now();
-    let mut trusted = CERTIFICATES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if trusted.expiry.is_none_or(|expiry| now >= expiry) {
-        let certificates: Vec<Certificate> = certificates_trusted_by_system()
-            .iter()
-            .filter_map(|encoded_certificate| Certificate::from_der(encoded_certificate))
-            .collect();
-
-        // NB: If the stores could not be read, keep what was read before and try again for the next connection.
-        if !certificates.is_empty() {
-            trusted.certificates = certificates;
-            trusted.expiry = Some(now + CERTIFICATES_LIFETIME);
-        }
-    }
-
-    // NB: curl shares a store between connections, so a certificate may be in it already.
-    for certificate in &trusted.certificates {
-        // SAFETY: The caller gave a live context.
-        unsafe { certificate.as_ref().add_to_trusted_certificates_of(ssl_context) };
-    }
+    // NB: A custom certificate is only trusted by the handles that set it, so those handles can't share a store. They
+    //     trust the certificates of the system as well.
+    let uses_custom_root_certificates = USES_CUSTOM_ROOT_CERTIFICATES.load(Ordering::Relaxed);
+    // SAFETY: The caller gave a live context.
+    unsafe { system_trust.apply_to(ssl_context, !uses_custom_root_certificates) };
 }
 
 /// curl matches the server's certificate against its Common Name when the certificate has no DNS or IP subject
@@ -447,4 +497,148 @@ unsafe extern "C" fn configure_ssl_context(
     }
 
     CURLE_OK
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use core::ffi::c_ulong;
+
+    use super::*;
+
+    unsafe extern "C" {
+        fn X509_STORE_set_flags(store: *mut X509_STORE, flags: c_ulong) -> c_int;
+        fn X509_VERIFY_PARAM_get_flags(parameters: *const X509_VERIFY_PARAM) -> c_ulong;
+    }
+
+    const X509_V_FLAG_PARTIAL_CHAIN: c_ulong = 0x80000;
+
+    /// An SSL context as a new connection has one, with a store of its own that trusts nothing.
+    struct Context(*mut SSL_CTX);
+
+    impl Context {
+        fn new() -> Self {
+            // SAFETY: The context is made here, and it keeps its store alive.
+            unsafe {
+                let context = SSL_CTX_new(TLS_client_method());
+                assert!(!context.is_null());
+                X509_STORE_set_flags(SSL_CTX_get_cert_store(context), X509_V_FLAG_PARTIAL_CHAIN);
+                Self(context)
+            }
+        }
+
+        fn store(&self) -> *mut X509_STORE {
+            // SAFETY: The context is alive.
+            unsafe { SSL_CTX_get_cert_store(self.0) }
+        }
+
+        fn trusted_certificate_count(&self) -> usize {
+            // SAFETY: The context keeps its store alive.
+            unsafe { stack_length(X509_STORE_get0_objects(self.store())) as usize }
+        }
+
+        fn trust(&self, system_trust: &mut SystemTrust, replaces_store: bool) {
+            // SAFETY: The context is alive.
+            unsafe { system_trust.apply_to(self.0, replaces_store) };
+        }
+    }
+
+    impl Drop for Context {
+        fn drop(&mut self) {
+            // SAFETY: The context is alive, and nothing uses it after this.
+            unsafe { SSL_CTX_free(self.0) };
+        }
+    }
+
+    /// The first certificates that this machine trusts.
+    fn system_certificates(count: usize) -> Vec<Vec<u8>> {
+        let mut certificates = certificates_trusted_by_system();
+        certificates.dedup();
+        assert!(certificates.len() >= count);
+        certificates.truncate(count);
+        certificates
+    }
+
+    #[test]
+    fn connections_share_one_store_of_system_certificates() {
+        let mut system_trust = SystemTrust::new();
+        system_trust.update(Instant::now(), || system_certificates(2));
+
+        let (first, second) = (Context::new(), Context::new());
+        let store_of_second = second.store();
+        first.trust(&mut system_trust, true);
+        second.trust(&mut system_trust, true);
+        assert_eq!(first.store(), second.store());
+        assert_ne!(second.store(), store_of_second);
+        assert_eq!(first.trusted_certificate_count(), 2);
+        // SAFETY: The context keeps its store alive.
+        let flags = unsafe { X509_VERIFY_PARAM_get_flags(X509_STORE_get0_param(first.store())) };
+        assert_ne!(flags & X509_V_FLAG_PARTIAL_CHAIN, 0);
+
+        // The store outlives the connections that use it.
+        drop((first, second));
+        let third = Context::new();
+        third.trust(&mut system_trust, true);
+        assert_eq!(third.trusted_certificate_count(), 2);
+    }
+
+    #[test]
+    fn connections_with_custom_certificates_keep_stores_of_their_own() {
+        let mut system_trust = SystemTrust::new();
+        system_trust.update(Instant::now(), || system_certificates(2));
+
+        let context = Context::new();
+        let own_store = context.store();
+        context.trust(&mut system_trust, false);
+        assert_eq!(context.store(), own_store);
+        assert_eq!(context.trusted_certificate_count(), 2);
+
+        let another_context = Context::new();
+        another_context.trust(&mut system_trust, true);
+        assert_ne!(another_context.store(), own_store);
+    }
+
+    #[test]
+    fn system_certificates_are_reread_once_they_expire() {
+        let mut system_trust = SystemTrust::new();
+        let start = Instant::now();
+        system_trust.update(start, || system_certificates(1));
+        let before = Context::new();
+        before.trust(&mut system_trust, true);
+
+        system_trust.update(start + SystemTrust::LIFETIME / 2, || {
+            unreachable!("nothing has expired")
+        });
+        system_trust.update(start + SystemTrust::LIFETIME, || system_certificates(2));
+        let after = Context::new();
+        after.trust(&mut system_trust, true);
+        assert_eq!(before.trusted_certificate_count(), 1);
+        assert_eq!(after.trusted_certificate_count(), 2);
+    }
+
+    #[test]
+    fn failed_read_of_system_certificates_is_not_kept() {
+        let mut system_trust = SystemTrust::new();
+        let start = Instant::now();
+        system_trust.update(start, Vec::new);
+        let context = Context::new();
+        let own_store = context.store();
+        context.trust(&mut system_trust, true);
+        assert_eq!(context.store(), own_store);
+
+        // The next connection tries again.
+        system_trust.update(start, || system_certificates(2));
+        context.trust(&mut system_trust, true);
+        assert_eq!(context.trusted_certificate_count(), 2);
+
+        // A failed reread leaves what was read before in place, and the next connection tries again as well.
+        let expiry = start + SystemTrust::LIFETIME;
+        system_trust.update(expiry, Vec::new);
+        let context = Context::new();
+        context.trust(&mut system_trust, true);
+        assert_eq!(context.trusted_certificate_count(), 2);
+        system_trust.update(expiry, || system_certificates(1));
+        let context = Context::new();
+        context.trust(&mut system_trust, true);
+        assert_eq!(context.trusted_certificate_count(), 1);
+    }
 }
