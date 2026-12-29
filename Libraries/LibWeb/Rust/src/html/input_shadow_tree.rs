@@ -1031,7 +1031,7 @@ fn update_slider_colors(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     let Some(parts) = shadow_parts(input) else {
         return;
     };
-    let Some(progress) = part(&parts.slider_progress_element) else {
+    let (Some(thumb), Some(progress)) = (part(&parts.slider_thumb), part(&parts.slider_progress_element)) else {
         return;
     };
 
@@ -1042,6 +1042,7 @@ fn update_slider_colors(main_thread: &mut MayRunScript<'_>, input: NodeRef) {
     } else {
         ak::Utf16String::from_ascii(b"AccentColor")
     };
+    set_inline_style_property(main_thread, thumb, property_id::BACKGROUND_COLOR, Some(&color));
 
     let fill_color = if is_native {
         color

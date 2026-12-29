@@ -278,11 +278,6 @@ input[type=range] {
         width: 16px;
         height: 16px;
         appearance: auto;
-        background-color: AccentColor;
-    }
-
-    &:disabled::slider-thumb {
-        background-color: GrayText;
     }
 }
 
