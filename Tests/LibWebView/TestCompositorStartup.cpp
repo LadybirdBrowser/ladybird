@@ -19,8 +19,10 @@
 #include <LibURL/URL.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/ProcessManager.h>
 #include <LibWebView/SystemProbeClient.h>
 #include <LibWebView/Utilities.h>
+#include <signal.h>
 
 namespace WebView {
 
@@ -39,6 +41,21 @@ struct SystemProbeTestAccess {
     {
         app.m_platform_features_startup_timer->restart(AK::Duration::zero());
         Core::EventLoop::current().spin_until([&] { return !app.m_platform_features_startup_timer && app.has_compositor_process(); });
+    }
+
+    static void hold_off_startup_deadline(Application& app)
+    {
+        app.m_platform_features_startup_timer->restart(AK::Duration::from_seconds(60 * 60));
+    }
+
+    static void pretend_lost_compositor_had_other_features(Application& app)
+    {
+        app.m_compositor_launched_features = "other features"sv;
+    }
+
+    static void wait_for_compositor_relaunch_timer(Application& app)
+    {
+        Core::EventLoop::current().spin_until([&] { return !app.m_compositor_relaunch_timer; });
     }
 
     static void wait_for_probe(Application& app)
@@ -79,6 +96,66 @@ public:
     }
 };
 
+class LosesFirstCompositorApplication final : public TestApplication {
+    WEB_VIEW_APPLICATION(LosesFirstCompositorApplication)
+
+public:
+    explicit LosesFirstCompositorApplication(Optional<ByteString> ladybird_binary_path)
+        : TestApplication(move(ladybird_binary_path))
+    {
+    }
+
+    // The Hub asks for this once the process of the Compositor runs, before it connects to it for presentation.
+    virtual bool platform_reports_scroll_momentum() const override
+    {
+        if (!exchange(m_has_lost_compositor, true)) {
+            WebView::Application::process_manager().for_each_process([](WebView::Process& process) {
+                if (process.type() == WebView::ProcessType::Compositor)
+                    MUST(Core::System::kill(process.pid(), SIGKILL));
+            });
+        }
+        return TestApplication::platform_reports_scroll_momentum();
+    }
+
+private:
+    mutable bool m_has_lost_compositor { false };
+};
+
+}
+
+TEST_CASE(a_compositor_lost_during_startup_is_launched_again_once_the_platform_features_are_current)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorStartup"sv };
+    // Painting on the CPU needs no facts, so the first Compositor doesn't wait for the probe.
+    Array arguments { "--temporary-profile"sv, "--force-cpu-painting"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<LosesFirstCompositorApplication>(arguments));
+    auto output = SystemProbeTestAccess::replace_probe(*app);
+    SystemProbeTestAccess::hold_off_startup_deadline(*app);
+    EXPECT(!app->has_compositor_process());
+
+    SystemProbeTestAccess::wait_for_compositor_relaunch_timer(*app);
+    EXPECT(!app->has_compositor_process());
+    EXPECT_EQ(app->compositor_restart_count(), 0u);
+
+    SystemProbeTestAccess::expire_startup_deadline(*app);
+    EXPECT_EQ(app->compositor_restart_count(), 1u);
+}
+
+TEST_CASE(a_compositor_lost_during_startup_does_not_count_as_crashed_if_the_platform_features_changed)
+{
+    for (auto features_change_before_retry : { false, true }) {
+        Test::HeadlessTestEnvironment environment { "TestCompositorStartup"sv };
+        Array arguments { "--temporary-profile"sv, "--force-cpu-painting"sv };
+        auto app = TRY_OR_FAIL(environment.create_application<LosesFirstCompositorApplication>(arguments));
+        auto output = SystemProbeTestAccess::replace_probe(*app);
+        SystemProbeTestAccess::hold_off_startup_deadline(*app);
+        SystemProbeTestAccess::pretend_lost_compositor_had_other_features(*app);
+
+        if (!features_change_before_retry)
+            SystemProbeTestAccess::wait_for_compositor_relaunch_timer(*app);
+        SystemProbeTestAccess::expire_startup_deadline(*app);
+        EXPECT_EQ(app->compositor_restart_count(), 0u);
+    }
 }
 
 TEST_CASE(a_tab_opened_before_the_compositor_launches_paints_once_it_does)
