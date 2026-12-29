@@ -181,8 +181,6 @@ public:
         DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC = 32,
     };
 
-    u16 compare_document_position(GC::Ptr<Node> other);
-
     bool is_before(Node const&) const;
 
     WebIDL::ExceptionOr<GC::Ref<Node>> replace_child(GC::Ref<Node> node, GC::Ref<Node> child);
@@ -214,7 +212,6 @@ public:
     //         Every bump takes a stamp no other tree has had, so a version remembered from one tree is never
     //         mistaken for the version of another.
     u64 dom_tree_version() const;
-    u64 character_data_version() const;
     void bump_dom_tree_version();
 
     GC::Ptr<Document> owner_document() const;

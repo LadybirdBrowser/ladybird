@@ -2993,11 +2993,10 @@ pub(crate) fn scripting_is_disabled(main_thread: &mut MainThread<'_>, node: Node
     (hooks(main_thread).element_steps.scripting_is_disabled)(node)
 }
 
-/// A directionality, numbered as C++'s DOM::Element::Directionality numbers them, or null.
+/// A directionality, numbered as C++'s DOM::Element::Directionality numbers them.
 /// https://html.spec.whatwg.org/multipage/dom.html#the-directionality
 pub const DIRECTIONALITY_LTR: u8 = 0;
 pub const DIRECTIONALITY_RTL: u8 = 1;
-pub const DIRECTIONALITY_NULL: u8 = 2;
 
 /// Fires an input event with the inputType of `action` at `editing_host`, or a cancelable beforeinput event where
 /// `before_input` is set, and answers whether the event was not canceled.

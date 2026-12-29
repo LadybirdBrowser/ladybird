@@ -55,9 +55,6 @@ inline InputTypeState input_type_state(HTMLInputElement const& input)
     return static_cast<InputTypeState>(input.class_state());
 }
 
-// Returns the keyword of the state of the type attribute.
-Utf16FlyString input_type_keyword(HTMLInputElement const&);
-
 // Returns whether the INPUT_FACT_* `fact` holds for the input element in the state of its type attribute.
 // https://html.spec.whatwg.org/multipage/input.html#do-not-apply
 WEB_API bool input_has_type_fact(HTMLInputElement const&, u32 fact);

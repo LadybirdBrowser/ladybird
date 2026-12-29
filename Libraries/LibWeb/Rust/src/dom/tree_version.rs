@@ -260,13 +260,6 @@ pub extern "C" fn rust_dom_dom_tree_version(node: EntryNode<'_>) -> u64 {
     dom_tree_version(node)
 }
 
-/// See [`character_data_version`], for DOM::Node.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_character_data_version(node: EntryNode<'_>) -> u64 {
-    let (_, node) = node.enter();
-    character_data_version(node)
-}
-
 /// Starts both version counters of the tree `shadow_root` heads over, with a stamp no tree has had, as it leaves the
 /// document whose counters its tree followed while it was connected.
 pub(super) fn restart_tree_versions(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {

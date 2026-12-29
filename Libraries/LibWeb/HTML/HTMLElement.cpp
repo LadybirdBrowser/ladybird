@@ -31,12 +31,6 @@ void click_element(HTMLElement& element)
     DOM::RustFFI::rust_html_element_click(&element);
 }
 
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#form-owner
-HTMLFormElement* form_owner(HTMLElement const& element)
-{
-    return static_cast<HTMLFormElement*>(const_cast<DOM::Node*>(DOM::RustFFI::rust_html_form_owner(&element)));
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
 bool is_mutable(HTMLElement const& element)
 {

@@ -121,7 +121,6 @@ public:
 
     void append_attribute(QualifiedName, Utf16String value);
     void remove_attribute(Utf16FlyString const& name);
-    void remove_attribute_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& name);
 
     size_t attribute_list_size() const;
 
@@ -163,7 +162,6 @@ public:
     // https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
     // Whether the attribute whose qualified name is `name` is a presentational hint for this element.
     bool attribute_is_presentational_hint(Utf16FlyString const& name) const;
-    bool has_presentational_hint_attribute() const;
     // Appends the hints the element's attributes map to, as its class maps them, in order.
     void append_presentational_hints(Vector<CSS::PresentationalHint>&) const;
 
@@ -281,9 +279,6 @@ public:
     // engine reads the environment the element holds.
 
     bool style_uses_attr_css_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION); }
-    // Whether this element's own style read its place among its siblings, which is what makes its
-    // computed values its own rather than a function of what decides for it.
-    bool style_uses_tree_counting_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_TREE_COUNTING_FUNCTION); }
     // Whether this element's style resolution called a custom function. Which one is not reported by
     // the substitution machinery, so an `@function` change reaches the elements that called any.
     bool style_uses_custom_function() const { return has_element_style_flag(RustFFI::ELEMENT_STYLE_USES_CUSTOM_FUNCTION); }
@@ -320,7 +315,6 @@ public:
 
     GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
 
-    bool is_defined() const;
     bool is_custom() const;
 
     // https://dom.spec.whatwg.org/#concept-element-is-value
@@ -340,7 +334,6 @@ public:
         Rtl,
     };
     Directionality directionality() const;
-    Optional<Directionality> directionality_unless_from_parent() const;
 
     Optional<Utf16FlyString> const& id() const { return m_element_core.data.id(); }
     Optional<Utf16FlyString> name() const;

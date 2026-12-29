@@ -51,7 +51,6 @@ inline bool is_submittable(HTMLElement const& element)
 }
 
 WEB_API void click_element(HTMLElement&);
-HTMLFormElement* form_owner(HTMLElement const&);
 WEB_API bool is_mutable(HTMLElement const&);
 WEB_API Utf16String form_value(HTMLElement const&);
 bool uses_button_layout(HTMLElement const&);

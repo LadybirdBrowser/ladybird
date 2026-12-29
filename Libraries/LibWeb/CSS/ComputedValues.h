@@ -377,7 +377,6 @@ public:
         ComputedValuesFFI::FfiFontOfStyle first_available_font() const;
         // Leaves out the faces that wait on their loads.
         WEB_API void for_each_font(Function<void(ComputedValuesFFI::FfiFontOfStyle const&)> const&) const;
-        FontStyleKeyword font_style_keyword() const;
     };
 
 private:

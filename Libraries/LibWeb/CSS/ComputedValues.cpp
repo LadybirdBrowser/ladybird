@@ -196,13 +196,6 @@ void ComputedValues::FontValues::for_each_font(Function<void(ComputedValuesFFI::
     });
 }
 
-FontStyleKeyword ComputedValues::FontValues::font_style_keyword() const
-{
-    if (!font_style.pointer)
-        return FontStyleKeyword::Normal;
-    return static_cast<FontStyleKeyword>(static_cast<StyleValueFFI::StyleValueData const*>(font_style.pointer)->font_style.font_style);
-}
-
 Optional<Utf16FlyString> ComputedValues::MiscInteractionValues::view_transition_name_value() const
 {
     auto const* value = static_cast<StyleValueFFI::StyleValueData const*>(view_transition_name.pointer);

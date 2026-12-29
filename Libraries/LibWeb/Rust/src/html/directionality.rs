@@ -20,7 +20,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::DIRECTIONALITY_LTR;
-use crate::dom::hooks::DIRECTIONALITY_NULL;
 use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -345,12 +344,4 @@ fn parent_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
 pub extern "C" fn rust_html_directionality(element: EntryNode<'_>) -> u8 {
     let (mut main_thread, element) = element.enter();
     directionality(&mut main_thread, element)
-}
-
-/// The directionality of the element unless it is its parent's, as DIRECTIONALITY_LTR or DIRECTIONALITY_RTL, or
-/// DIRECTIONALITY_NULL where it is.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_directionality_unless_from_parent(element: EntryNode<'_>) -> u8 {
-    let (mut main_thread, element) = element.enter();
-    directionality_unless_from_parent(&mut main_thread, element).unwrap_or(DIRECTIONALITY_NULL)
 }

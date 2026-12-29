@@ -2208,11 +2208,6 @@ void Document::update_active_element()
     set_active_element(calculate_active_element(*this));
 }
 
-void Document::set_focused_area(GC::Ptr<Node> node)
-{
-    RustFFI::rust_html_set_focused_area(this, node.ptr());
-}
-
 // NB: What setting the focused area asks of C++, see Rust/src/html/focus.rs.
 void Document::will_change_focused_area()
 {
@@ -2878,11 +2873,6 @@ void Document::run_the_printing_steps()
 void Document::set_ready_for_post_load_tasks(bool ready)
 {
     RustFFI::rust_dom_document_set_ready_for_post_load_tasks(this, ready);
-}
-
-bool Document::anything_is_delaying_the_load_event() const
-{
-    return RustFFI::rust_dom_document_anything_is_delaying_the_load_event(this);
 }
 
 void Document::set_page_showing(bool page_showing)

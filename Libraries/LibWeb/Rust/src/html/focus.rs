@@ -11,7 +11,6 @@
 //! The navigables and pages the focus algorithms reach and the focus events they fire are C++, and reached through hooks.
 
 use crate::dom::entry_node::EntryNode;
-use crate::dom::entry_node::LentNode;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::ptr::NonNull;
@@ -1652,14 +1651,6 @@ pub(crate) fn set_focused_area(
     }
     // SAFETY: The document is live.
     unsafe { web_dom_document_did_change_focused_area(document.cell().into()) };
-}
-
-/// See [`set_focused_area`], for C++, with the focus pseudo-classes invalidated.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_set_focused_area(document: EntryNode<'_>, focused_area: Option<&LentNode>) {
-    let (mut main_thread, document) = document.enter();
-    let focused_area = focused_area.map(|area| area.hold(&main_thread));
-    set_focused_area(&mut main_thread, document, focused_area, true);
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#register-an-autofocus-candidate

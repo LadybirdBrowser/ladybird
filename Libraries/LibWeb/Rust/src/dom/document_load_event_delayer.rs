@@ -174,12 +174,6 @@ pub extern "C" fn rust_dom_document_decrement_number_of_pending_style_sheet_requ
     decrement_number_of_pending_style_sheet_requests(document);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_anything_is_delaying_the_load_event(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
-    anything_is_delaying_the_load_event(document)
-}
-
 #[cfg(test)]
 mod ffi_test_stubs {
     use super::RawNodeRef;

@@ -51,11 +51,6 @@ bool input_has_type_fact(HTMLInputElement const& input, u32 fact)
     return ladybird_input_type_facts.data()[to_underlying(input_type_state(input))] & fact;
 }
 
-Utf16FlyString input_type_keyword(HTMLInputElement const& input)
-{
-    return Utf16FlyString::adopt_raw(DOM::RustFFI::rust_html_input_type_keyword(&input));
-}
-
 // NB: libweb_rust sets the value, see Rust/src/html/input_interaction.rs.
 void input_set_slider_value_from_user(HTMLInputElement& input, double number)
 {

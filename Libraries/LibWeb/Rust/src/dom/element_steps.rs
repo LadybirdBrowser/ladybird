@@ -1602,13 +1602,6 @@ pub(crate) fn attribute_is_presentational_hint(main_thread: &MainThread<'_>, ele
         })
 }
 
-/// Whether any attribute of `element` is a presentational hint for it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_has_presentational_hint_attribute(element: EntryNode<'_>) -> bool {
-    let (main_thread, element) = element.enter();
-    has_presentational_hint_attribute(&main_thread, element)
-}
-
 pub(crate) fn has_presentational_hint_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     let Some(is_presentational_hint) = element_steps(element.class_id()).is_presentational_hint else {
         return false;

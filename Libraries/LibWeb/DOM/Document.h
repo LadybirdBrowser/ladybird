@@ -193,9 +193,6 @@ public:
     //     another dead cell can still reach them.
     GC_ALLOW_CELL_DESTRUCTOR virtual ~Document() override;
 
-    // Whether something but the document's mutation observers hears of every mutation in it: an assistive technology,
-    // the document's translator or DevTools. libweb_rust reads it as well.
-    bool has_mutation_listener() const { return m_document_core.flags & RustFFI::DOCUMENT_HAS_MUTATION_LISTENER; }
     void update_has_mutation_listener();
 
     // Everything a style input record cannot name by an identity of its own: the viewport moving,
@@ -572,7 +569,6 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
     GC::Ptr<Node> focused_area() { return m_document_core.focused_area; }
     GC::Ptr<Node const> focused_area() const { return m_document_core.focused_area; }
-    void set_focused_area(GC::Ptr<Node>);
     void will_change_focused_area();
     void did_change_focused_area();
 
@@ -662,8 +658,6 @@ public:
 
     GC::Ref<HTML::History> history();
     GC::Ref<HTML::History> history() const;
-
-    bool anything_is_delaying_the_load_event() const;
 
     // The state of "the end", which Rust/src/html/the_end.rs keeps.
     void schedule_html_parser_end_check();
@@ -851,13 +845,6 @@ public:
     // they would lose if the document were unloaded without asking them.
     bool had_user_edits() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAD_USER_EDITS; }
     bool is_inside_script_edit_on_its_own() const { return m_document_core.editing_flags & RustFFI::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN; }
-    void set_inside_script_edit_on_its_own(bool value)
-    {
-        if (value)
-            m_document_core.editing_flags |= RustFFI::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN;
-        else
-            m_document_core.editing_flags &= ~RustFFI::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN;
-    }
     void did_make_user_edit();
 
     bool is_allowed_to_use_feature(PolicyControlledFeature) const;
@@ -1292,7 +1279,7 @@ private:
         m_document_core.loading_flags = static_cast<u8>(value ? (m_document_core.loading_flags | to_underlying(flag)) : (m_document_core.loading_flags & ~to_underlying(flag)));
     }
 
-    // The counters behind Node::dom_tree_version() and Node::character_data_version(), for the document's tree, whose
+    // The counters behind Node::dom_tree_version() and of the character data, for the document's tree, whose
     // layout libweb_rust defines (see Rust/src/dom/tree_version.rs), which reads and moves them in place.
     // NB: In a union, so that Document(RustMadePrefix, ...) can leave it as libweb_rust made it.
     union {

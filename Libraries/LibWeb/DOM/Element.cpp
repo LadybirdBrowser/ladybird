@@ -370,13 +370,6 @@ void Element::remove_attribute(Utf16FlyString const& name)
     RustFFI::rust_dom_remove_an_attribute_by_name(this, name.raw_identity());
 }
 
-// https://dom.spec.whatwg.org/#dom-element-removeattributens
-void Element::remove_attribute_ns(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& name)
-{
-    // The removeAttributeNS(namespace, localName) method steps are to remove an attribute given namespace, localName, and this, and then return undefined.
-    RustFFI::rust_dom_remove_an_attribute_by_namespace_and_local_name(this, namespace_.has_value() ? namespace_->raw_identity() : 0, name.raw_identity());
-}
-
 // https://dom.spec.whatwg.org/#dom-element-hasattribute
 bool Element::has_attribute(Utf16FlyString const& name) const
 {
@@ -391,11 +384,6 @@ CSS::ElementBoxKind Element::box_kind() const
 bool Element::attribute_is_presentational_hint(Utf16FlyString const& name) const
 {
     return RustFFI::rust_dom_element_is_presentational_hint(this, name.raw_identity());
-}
-
-bool Element::has_presentational_hint_attribute() const
-{
-    return RustFFI::rust_dom_element_has_presentational_hint_attribute(this);
 }
 
 void Element::append_presentational_hints(Vector<CSS::PresentationalHint>& hints) const
@@ -1112,13 +1100,6 @@ GC::Ptr<HTML::CustomElementDefinition> Element::custom_element_definition() cons
     return RustFFI::rust_html_custom_element_definition(this);
 }
 
-// https://dom.spec.whatwg.org/#concept-element-defined
-bool Element::is_defined() const
-{
-    // An element whose custom element state is "uncustomized" or "custom" is said to be defined.
-    return custom_element_state() == CustomElementState::Uncustomized || custom_element_state() == CustomElementState::Custom;
-}
-
 // https://dom.spec.whatwg.org/#concept-element-custom
 bool Element::is_custom() const
 {
@@ -1279,16 +1260,6 @@ bool Element::store_scroll_offset(Badge<HTML::LocalNavigable>, Optional<CSS::Pse
 Element::Directionality Element::directionality() const
 {
     return static_cast<Directionality>(RustFFI::rust_html_directionality(this));
-}
-
-// NB: Every case of the directionality of an element but the last, which reads the parent's. A caller that has the
-//     parent's at hand spares the walk up.
-Optional<Element::Directionality> Element::directionality_unless_from_parent() const
-{
-    auto directionality = RustFFI::rust_html_directionality_unless_from_parent(this);
-    if (directionality == RustFFI::DIRECTIONALITY_NULL)
-        return {};
-    return static_cast<Directionality>(directionality);
 }
 
 void RustFFI::web_dom_element_set_inline_style_from_attribute(Node* element, size_t raw_value)

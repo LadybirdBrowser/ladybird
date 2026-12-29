@@ -27,7 +27,6 @@ namespace Web::HTML {
 extern "C" {
 // Defined in Bindings/Rust/src/html/navigation.rs.
 void web_rust_navigation_for_each_entry(void* navigation, void* context, void (*callback)(void*, SessionHistoryEntry*));
-bool web_rust_navigation_has_entries_and_events_disabled(void* navigation);
 void web_rust_navigation_clear_ongoing_navigation(void* navigation);
 bool web_rust_navigation_suppress_normal_scroll_restoration_during_ongoing_navigation(void* navigation);
 void web_rust_navigation_set_focus_changed_during_ongoing_navigation(void* navigation, bool);
@@ -65,11 +64,6 @@ void Navigation::for_each_entry(Function<void(SessionHistoryEntry&)> const& call
     web_rust_navigation_for_each_entry(to_abi(this), const_cast<Function<void(SessionHistoryEntry&)>*>(&callback), [](void* context, SessionHistoryEntry* entry) {
         (*static_cast<Function<void(SessionHistoryEntry&)>*>(context))(*entry);
     });
-}
-
-bool Navigation::has_entries_and_events_disabled() const
-{
-    return web_rust_navigation_has_entries_and_events_disabled(to_abi(this));
 }
 
 void Navigation::clear_ongoing_navigate_event_and_api_method_tracker()

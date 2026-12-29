@@ -55,13 +55,4 @@ static constexpr Array<ValueTagExpectation, 25> s_value_tag_expectations { {
     { ValueTag::Int32Primitive, Expectation::PositiveGolden },
 } };
 
-static constexpr bool value_tag_is_decodable(ValueTag tag)
-{
-    for (auto const& entry : s_value_tag_expectations) {
-        if (entry.tag == tag)
-            return true;
-    }
-    return false;
-}
-
 }

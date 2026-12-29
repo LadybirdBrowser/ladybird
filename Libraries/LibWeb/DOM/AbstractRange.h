@@ -44,8 +44,6 @@ public:
         return start_container() == end_container() && start_offset() == end_offset();
     }
 
-    GC::Ref<Node> common_ancestor_container() const;
-
     bool operator==(AbstractRange const& other) const
     {
         return start_container() == other.start_container()

@@ -27,6 +27,4 @@ public:
 
 GC::Ptr<CustomElementRegistry> look_up_a_custom_element_registry(DOM::Node const&);
 
-bool is_a_global_custom_element_registry(GC::Ptr<CustomElementRegistry>);
-
 }
