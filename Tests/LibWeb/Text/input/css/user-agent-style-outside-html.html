@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="root"></div>
+<script>
+    test(() => {
+        const HTML = "http://www.w3.org/1999/xhtml";
+        const SVG = "http://www.w3.org/2000/svg";
+        const root = document.getElementById("root");
+
+        function check(namespace, name, properties, attributes = {}, pseudoElement = null) {
+            const element = document.createElementNS(namespace, name);
+            for (const [attribute, value] of Object.entries(attributes))
+                element.setAttribute(attribute, value);
+            root.append(element);
+            const style = getComputedStyle(element, pseudoElement);
+            println(`${namespace.split("/").pop()} ${name}${JSON.stringify(attributes)}${pseudoElement ?? ""}: ${properties.map(property => style[property]).join(", ")}`);
+            element.remove();
+        }
+
+        for (const namespace of [HTML, "http://example.org/other"]) {
+            check(namespace, "p", ["display", "marginTop"]);
+            check(namespace, "s", ["textDecorationLine"]);
+            check(namespace, "h1", ["display", "fontWeight"]);
+            check(namespace, "td", ["display"]);
+            check(namespace, "script", ["display"]);
+            check(namespace, "q", ["content"], {}, "::before");
+            check(namespace, "b", ["display"], { hidden: "" });
+        }
+
+        const svg = document.createElementNS(SVG, "svg");
+        root.append(svg);
+        for (const name of ["title", "a"])
+            check(SVG, name, ["display", "textDecorationLine"], { hidden: "", href: "#a" });
+        svg.setAttribute("tabindex", "0");
+        svg.focus({ focusVisible: true });
+        println(`focused svg: ${getComputedStyle(svg).outlineStyle}`);
+        svg.remove();
+    });
+</script>
