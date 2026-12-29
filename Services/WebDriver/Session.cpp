@@ -323,6 +323,69 @@ void Session::dequeue_current_http_request()
         process_next_http_request();
 }
 
+struct ClosingBrowser {
+    Core::Process process;
+    Optional<MonotonicTime> terminate_at;
+    Function<void(String)> report;
+    bool was_asked_to_quit { false };
+
+    bool poll()
+    {
+        auto result = process.poll_for_termination();
+        if (result.is_error()) {
+            if (report)
+                report(MUST(String::formatted("could not get browser exit status: {}", result.error())));
+            return true;
+        }
+        if (auto status = result.release_value(); status.has_value()) {
+            if (report) {
+                auto suffix = was_asked_to_quit ? " after the driver asked it to quit"sv : ""sv;
+                if (status->signal)
+                    report(MUST(String::formatted("browser was killed by signal {} ({}){}", status->signal, status->signal_name, suffix)));
+                else
+                    report(MUST(String::formatted("browser exited with status {}{}", status->exit_code, suffix)));
+            }
+            return true;
+        }
+        if (!terminate_at.has_value() || MonotonicTime::now() < *terminate_at)
+            return false;
+
+        if (report)
+            report("browser is still running"_string);
+        terminate_at.clear();
+        was_asked_to_quit = true;
+        auto terminated = process.terminate(Core::Process::TerminationMode::Graceful);
+        if (terminated.is_error() && terminated.error().code() != ESRCH)
+            dbgln("Unable to terminate the browser process: {}", terminated.error());
+        return false;
+    }
+};
+
+static Vector<ClosingBrowser> s_closing_browsers;
+static RefPtr<Core::Timer> s_reap_timer;
+
+static void reap_browsers()
+{
+    s_closing_browsers.remove_all_matching([](auto& browser) { return browser.poll(); });
+    if (s_closing_browsers.is_empty())
+        s_reap_timer->stop();
+}
+
+static void close_browser(Core::Process process, Function<void(String)> report = {})
+{
+    auto deadline = MonotonicTime::now();
+    if (report)
+        deadline += AK::Duration::from_milliseconds(250);
+    ClosingBrowser browser { move(process), deadline, move(report) };
+    if (browser.poll())
+        return;
+    s_closing_browsers.append(move(browser));
+    if (!s_reap_timer)
+        s_reap_timer = Core::Timer::create_repeating(AK::Duration::from_milliseconds(10), reap_browsers);
+    if (!s_reap_timer->is_active())
+        s_reap_timer->start();
+}
+
 void Session::close_all()
 {
     // Closing unregisters sessions, so snapshot both active and starting sessions first.
@@ -334,6 +397,14 @@ void Session::close_all()
         sessions.unchecked_append(*s_session_being_created);
     for (auto& session : sessions)
         session->close();
+
+    // The driver's event loop has stopped, so the timer won't tell how the browsers that just went away ended.
+    for (auto& browser : s_closing_browsers) {
+        while (!browser.poll() && browser.terminate_at.has_value())
+            (void)Core::System::sleep_ms(10);
+    }
+    s_reap_timer = nullptr;
+    s_closing_browsers.clear();
 }
 
 void Session::arm_browser_startup_timeout(NonnullRefPtr<ServerPromise> promise)
@@ -428,14 +499,8 @@ void Session::close()
         m_browser_connection = nullptr;
     }
 
-    // The browser may have exited on its own already; its death is one of the triggers for
-    // closing the session, so the process being gone is not an error here.
-    if (m_browser_process.has_value()) {
-        if (auto result = m_browser_process->terminate(Core::Process::TerminationMode::Graceful);
-            result.is_error() && result.error().code() != ESRCH) {
-            dbgln("Unable to terminate the browser process: {}", result.error());
-        }
-    }
+    if (m_browser_process.has_value())
+        close_browser(m_browser_process.release_value());
 
 #if defined(AK_OS_MACOS)
     m_browser_mach_port_server = nullptr;
@@ -463,6 +528,14 @@ ErrorOr<void> Session::accept_browser_transport(NonnullOwnPtr<IPC::Transport> tr
             return;
         // Prevent close() from sending to the dead connection.
         session->m_browser_connection = nullptr;
+        if (session->m_browser_process.has_value()) {
+            auto process = session->m_browser_process.release_value();
+            auto pid = process.pid();
+            close_browser(move(process), [session, pid](String reason) {
+                session->m_browser_connection_error = MUST(String::formatted("Browser connection lost: {}", reason));
+                warnln("WebDriver session {} (PID {}): {}", session->session_id(), pid, session->m_browser_connection_error);
+            });
+        }
         session->reject_start_promise(Error::from_string_literal("Browser connection lost"));
         session->close();
     };
@@ -502,9 +575,11 @@ ErrorOr<void> Session::accept_browser_transport(NonnullOwnPtr<IPC::Transport> tr
 NonnullRefPtr<Session::WebDriverPromise> Session::perform_browser_command(auto send_command)
 {
     auto promise = WebDriverPromise::construct();
-    auto on_complete = m_browser_commands.track([promise](IPC::ReplyOr<Web::WebDriver::Response> reply) {
-        if (reply.is_error())
-            promise->reject(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Browser connection lost"sv));
+    auto on_complete = m_browser_commands.track([this, promise](IPC::ReplyOr<Web::WebDriver::Response> reply) {
+        if (reply.is_error() && reply.error() == IPC::ReplyError::Abandoned)
+            promise->reject(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Browser dropped the command without answering it"sv));
+        else if (reply.is_error())
+            promise->reject(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, m_browser_connection_error));
         else if (reply.value().is_error())
             promise->reject(reply.value().release_error());
         else

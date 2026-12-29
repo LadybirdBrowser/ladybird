@@ -71,6 +71,7 @@ public:
 
     void close();
 
+    String const& browser_connection_error() const { return m_browser_connection_error; }
     String session_id() const { return m_session_id; }
     Web::WebDriver::SessionFlags session_flags() const { return m_session_flags; }
     String const& current_window_handle() const { return m_current_window_handle; }
@@ -148,6 +149,7 @@ private:
     String m_current_window_handle;
 
     RefPtr<BrowserConnection> m_browser_connection;
+    String m_browser_connection_error { "Browser connection lost"_string };
     bool m_closing { false };
 
     OwnPtr<BiDiSession> m_bidi_session;
