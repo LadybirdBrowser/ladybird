@@ -15,9 +15,15 @@
 <div id="offscreen"></div>
 <div id="container"></div>
 <script>
+    const loaded = new Promise(resolve => addEventListener("load", resolve));
+
     promiseTest(async () => {
         const svgCount = 10;
-        const documentCount = () => internals.documentsInThisProcess().filter(url => url === location.href).length;
+        // The documents that DOMParser makes have the address of this page. One of its own for each load keeps the
+        // documents of an earlier load out of the count.
+        history.replaceState(null, "", `#${Math.random()}`);
+        const parsedDocumentCount = () =>
+            internals.documentsInThisProcess().filter(url => url === location.href).length - 1;
         const adoptAnimatedSvgs = () => {
             for (let i = 0; i < svgCount; ++i) {
                 const parsed = new DOMParser().parseFromString(
@@ -30,22 +36,21 @@
             }
         };
 
+        // The timeline of an SVG doesn't start before the page has loaded.
+        await loaded;
         await animationFrame();
-        await animationFrame();
-        internals.gc();
-        const documentCountBefore = documentCount();
 
         adoptAnimatedSvgs();
         internals.gc();
-        println(`documents counted: ${documentCount() - documentCountBefore}`);
+        println(`documents counted: ${parsedDocumentCount()}`);
         println(`offscreen width: ${offscreen.getBoundingClientRect().width}`);
         println(`adopted SVGs: ${container.querySelectorAll("svg").length}`);
 
-        for (let attempt = 0; attempt < 100 && documentCount() > documentCountBefore; ++attempt) {
+        for (let attempt = 0; attempt < 100 && parsedDocumentCount() > 0; ++attempt) {
             await animationFrame();
             await internals.gcAsync();
         }
-        println(`documents counted: ${documentCount() - documentCountBefore}`);
+        println(`documents counted: ${parsedDocumentCount()}`);
         println(`opacity: ${getComputedStyle(container.querySelector("rect")).opacity}`);
     });
 </script>
