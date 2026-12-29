@@ -3131,6 +3131,13 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     InputValue::Constant(bits) => self.masm.branch32_imm(condition, input, bits as i32, target),
                 }
             }
+            BranchCondition::Int32Test { zero } => {
+                let condition = when(if zero { Condition::Zero } else { Condition::NonZero });
+                match self.input_value(node, 1) {
+                    InputValue::Register(mask) => self.masm.branch_test32_register(condition, input, mask, target),
+                    InputValue::Constant(bits) => self.masm.branch_test32(condition, input, bits as u32, target),
+                }
+            }
             BranchCondition::TaggedEquals { equal } => {
                 let condition = when(if equal { Condition::Equal } else { Condition::NotEqual });
                 match self.input_value(node, 1) {

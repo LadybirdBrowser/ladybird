@@ -25,7 +25,7 @@ if (count(values) !== 62) throw new Error("wrong predicates");
 // CHECK: Float64Trunc ([[NUMBER:v[0-9]+]])
 // CHECK: Float64Abs ([[NUMBER]])
 // CHECK: Float64LessThanEquals
-// CHECK: Int32BitwiseAnd
+// CHECK: BranchInt32TestNonZero
 // CHECK-NOT: CallNative
 
 // The Number functions never coerce their argument, and give false for other values inline, without exiting.

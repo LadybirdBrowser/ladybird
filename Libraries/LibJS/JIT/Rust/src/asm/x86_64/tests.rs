@@ -569,6 +569,11 @@ mod macro_assembler {
                 m.bind(label);
                 m.branch64_memory_imm(Condition::Equal, &base(RDI, 8), 1 << 40, label);
             };
+            "test eax, ecx; jne short 0" => |m| {
+                let label = m.new_label();
+                m.bind(label);
+                m.branch_test32_register(Condition::NonZero, RAX, RCX, label);
+            };
             "test rax, rax; je short 0" => |m| {
                 let label = m.new_label();
                 m.bind(label);

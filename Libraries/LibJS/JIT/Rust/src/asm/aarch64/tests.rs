@@ -930,6 +930,7 @@ mod macro_assembler {
             "tbnz w0, #0x1f, 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_test32(Condition::Negative, X0, 0x8000_0000, l));
             "mov x17, #0x1234; tst x0, x17; b.eq 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_test64(Condition::Zero, X0, 0x1234, l));
             "cbz w0, 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_test32(Condition::Zero, X0, u32::MAX, l));
+            "tst w0, w1; b.ne 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_test32_register(Condition::NonZero, X0, X1, l));
             "cbnz x0, 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch_test64(Condition::NonZero, X0, u64::MAX, l));
             "ldrh w16, [x1]; cbz w16, 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch16_memory_imm(Condition::Equal, &base(X1, 0), 0, l));
             "ldr w16, [x1]; cbnz w16, 0x0" => |m| backward!(m, |m: &mut MacroAssembler, l| m.branch32_memory_imm(Condition::NotEqual, &base(X1, 0), 0, l));

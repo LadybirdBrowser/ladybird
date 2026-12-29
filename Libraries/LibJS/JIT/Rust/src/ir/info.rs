@@ -863,7 +863,9 @@ impl BranchCondition {
             | BranchCondition::Date
             | BranchCondition::Builtin(_)
             | BranchCondition::Accessor { .. } => &[Repr::Tagged],
-            BranchCondition::IndexInBounds | BranchCondition::Int32(_) => &[Repr::Int32, Repr::Int32],
+            BranchCondition::IndexInBounds | BranchCondition::Int32(_) | BranchCondition::Int32Test { .. } => {
+                &[Repr::Int32, Repr::Int32]
+            }
             BranchCondition::IndexInBothBounds => &[Repr::Int32, Repr::Int32, Repr::Int32],
             BranchCondition::MagicalLength
             | BranchCondition::Extensible

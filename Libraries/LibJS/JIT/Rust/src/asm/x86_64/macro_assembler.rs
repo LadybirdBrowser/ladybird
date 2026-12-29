@@ -1071,6 +1071,13 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         });
     }
 
+    fn branch_test32_register(&mut self, condition: Condition, value: Gpr, mask: Gpr, target: Label) {
+        self.branch_group(|m| {
+            m.assembler.test_rr(W32, value, mask);
+            m.assembler.jcc(condition_code(condition), target);
+        });
+    }
+
     fn branch_test64(&mut self, condition: Condition, value: Gpr, mask: u64, target: Label) {
         if mask != u64::MAX && i32::try_from(mask as i64).is_err() {
             self.assembler.mov_ri(SCRATCH, mask);
