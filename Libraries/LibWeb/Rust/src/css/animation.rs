@@ -144,11 +144,11 @@ pub(crate) unsafe fn style_value_from_easing(descriptor: &FfiEasingDescriptor) -
     use crate::css::style_value::{RetainedLinearEasingStop, RetainedLinearEasingStopList};
     let retain = |value| RetainedStyleValueData::from_arc(StyleValueArc::new(value));
     let mut stops = Vec::new();
-    let mut x1 = empty_retained_style_value();
-    let mut y1 = empty_retained_style_value();
-    let mut x2 = empty_retained_style_value();
-    let mut y2 = empty_retained_style_value();
-    let mut number_of_intervals = empty_retained_style_value();
+    let mut x1 = RetainedStyleValueData::none();
+    let mut y1 = RetainedStyleValueData::none();
+    let mut x2 = RetainedStyleValueData::none();
+    let mut y2 = RetainedStyleValueData::none();
+    let mut number_of_intervals = RetainedStyleValueData::none();
     match descriptor.kind {
         FfiEasingKind::Linear => {
             assert!(descriptor.linear_point_count > 0);
@@ -1913,10 +1913,6 @@ struct ExpandedGridTrack<'a> {
     line_names: Option<&'a CssStringList>,
 }
 
-fn empty_retained_style_value() -> RetainedStyleValueData {
-    RetainedStyleValueData::none()
-}
-
 fn expand_grid_tracks_and_lines(entries: &[RetainedGridTrackEntry]) -> Option<Vec<ExpandedGridTrack<'_>>> {
     let mut result = Vec::new();
     let mut current_track = None;
@@ -2341,8 +2337,8 @@ fn combine_modern_color(
             channel_2: number_or_none(result[2], result_missing[2]),
             alpha: number_or_none(result[3], result_missing[3]),
             has_name: false,
-            name: empty_retained_fly_string(),
-            origin_color: empty_retained_style_value(),
+            name: CssString::none(),
+            origin_color: RetainedStyleValueData::none(),
         },
     )))
 }
@@ -2404,18 +2400,14 @@ fn combine_legacy_rgb(
             channel_2: retained_number(to_byte(result[2]) as f64),
             alpha: retained_number(alpha as f64 / 255.0),
             has_name: false,
-            name: empty_retained_fly_string(),
-            origin_color: empty_retained_style_value(),
+            name: CssString::none(),
+            origin_color: RetainedStyleValueData::none(),
         },
     )))
 }
 
 fn empty_shape_points() -> RetainedShapePointList {
     RetainedShapePointList::from_vec(Vec::new())
-}
-
-fn empty_retained_fly_string() -> CssString {
-    CssString::none()
 }
 
 fn interpolate_basic_shape_component(
@@ -2473,7 +2465,7 @@ fn interpolate_radial_size(
             value_0: interpolate(from.value_0, to.value_0)?,
             is_extent_1: false,
             extent_1: 0,
-            value_1: empty_retained_style_value(),
+            value_1: RetainedStyleValueData::none(),
         })));
     }
 
@@ -2570,7 +2562,7 @@ fn interpolate_basic_shape(
         return None;
     }
 
-    let empty = empty_retained_style_value;
+    let empty = RetainedStyleValueData::none;
     match *from_kind {
         BASIC_SHAPE_INSET => {
             // If both shapes are of type inset(), interpolate between each value in the shape functions.
@@ -2721,7 +2713,7 @@ fn interpolate_shape_commands(
     (to_fill_rule, to_commands, to_points): (u8, &[crate::css::style_value::ShapeCommand], &[RetainedShapePoint]),
     delta: f64,
 ) -> Option<StyleValueData> {
-    let empty = empty_retained_style_value;
+    let empty = RetainedStyleValueData::none;
     // https://drafts.csswg.org/css-shapes-1/#interpolating-shape
     // For this purpose, commands are "the same" if they use the same command keyword, and use the same
     // <by-to> keyword. For curve and smooth, they also must have the same number of control points.
@@ -2828,7 +2820,7 @@ fn composite_radial_size(
             value_0: composite(underlying.value_0, animated.value_0)?,
             is_extent_1: false,
             extent_1: 0,
-            value_1: empty_retained_style_value(),
+            value_1: RetainedStyleValueData::none(),
         })));
     }
 
@@ -2889,7 +2881,7 @@ fn composite_basic_shape(
         return None;
     }
 
-    let empty = empty_retained_style_value;
+    let empty = RetainedStyleValueData::none;
     match *underlying_kind {
         BASIC_SHAPE_INSET => Some(StyleValueData::BasicShape {
             shape: StyleValueBox::new(BasicShapeData {
@@ -3071,7 +3063,7 @@ fn interpolate_ray(property_id: u16, from: &StyleValueData, to: &StyleValueData,
     }
     let angle = interpolate_scalar_value(property_id, from_angle.data(), to_angle.data(), delta, &[])?;
     let position = match (from_position.optional_data(), to_position.optional_data()) {
-        (None, None) => empty_retained_style_value(),
+        (None, None) => RetainedStyleValueData::none(),
         (Some(from_position), Some(to_position)) => {
             interpolate_scalar_value(property_id, from_position, to_position, delta, &[])?
         }
@@ -3116,7 +3108,7 @@ fn composite_offset_path(
                 return None;
             }
             let position = match (underlying_position.optional_data(), position.optional_data()) {
-                (None, None) => empty_retained_style_value(),
+                (None, None) => RetainedStyleValueData::none(),
                 (Some(_), Some(_)) => composite_retained_value(underlying_position, position, operation)?,
                 _ => return None,
             };
@@ -6679,8 +6671,8 @@ fn retained_legacy_color(red: u8, green: u8, blue: u8, alpha: u8) -> RetainedSty
             channel_2: retained_number(blue as f64),
             alpha: retained_number(alpha as f64 / 255.0),
             has_name: false,
-            name: empty_retained_fly_string(),
-            origin_color: empty_retained_style_value(),
+            name: CssString::none(),
+            origin_color: RetainedStyleValueData::none(),
         },
     ))))
 }
@@ -6801,8 +6793,8 @@ fn resolve_root_animation_color<'a>(
                     channel_2: retained_number(to_byte(components[2]) as f64),
                     alpha: retained_number(alpha as f64 / 255.0),
                     has_name: false,
-                    name: empty_retained_fly_string(),
-                    origin_color: empty_retained_style_value(),
+                    name: CssString::none(),
+                    origin_color: RetainedStyleValueData::none(),
                 }),
             )))
         }
@@ -7032,7 +7024,7 @@ fn accumulate_shadow(
         {
             add_lengths(underlying_spread_distance, animated_spread_distance)?
         } else {
-            empty_retained_style_value()
+            RetainedStyleValueData::none()
         },
         placement: *underlying_placement,
     })))
@@ -7169,12 +7161,12 @@ fn initial_filter_value(
                     color: if use_transparent_drop_shadow_color {
                         retained_transparent_legacy_color()
                     } else {
-                        empty_retained_style_value()
+                        RetainedStyleValueData::none()
                     },
                     offset_x: retained_zero_px(),
                     offset_y: retained_zero_px(),
                     blur_radius: retained_zero_px(),
-                    spread_distance: empty_retained_style_value(),
+                    spread_distance: RetainedStyleValueData::none(),
                     placement: *placement,
                 },
             ))))
@@ -7262,9 +7254,9 @@ fn interpolate_filter_function(
 
             let selected_blur_radius = if delta >= 0.5 { to_blur_radius } else { from_blur_radius };
             if selected_blur_radius.optional_data().is_none() {
-                *blur_radius = empty_retained_style_value();
+                *blur_radius = RetainedStyleValueData::none();
             }
-            *spread_distance = empty_retained_style_value();
+            *spread_distance = RetainedStyleValueData::none();
             RetainedStyleValueData::from_arc(StyleValueArc::new(shadow))
         }
         FILTER_KIND_HUE_ROTATE => {
@@ -7384,7 +7376,7 @@ fn accumulate_filter_function(
                     };
                     retained_length(underlying + animated, crate::css::style_compute::px_length_unit())
                 } else {
-                    empty_retained_style_value()
+                    RetainedStyleValueData::none()
                 };
             let color_bytes = |color: &RetainedStyleValueData| {
                 let color = resolve_animation_color(Some(context), color)?;
@@ -7414,7 +7406,7 @@ fn accumulate_filter_function(
                     offset_x,
                     offset_y,
                     blur_radius,
-                    spread_distance: empty_retained_style_value(),
+                    spread_distance: RetainedStyleValueData::none(),
                     placement: *placement,
                 },
             ))))
