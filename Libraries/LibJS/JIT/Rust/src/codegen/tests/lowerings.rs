@@ -5202,7 +5202,7 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
     let index = index ^ 1;
     fake.megamorphic_in_snapshot.set(false);
     fake.caches[1] = 0;
-    // Other names, keys that are not strings, other generations and other
+    // Other names, keys that are not names, other generations and other
     // kinds of entries miss.
     assert_eq!(get(&fake, other_key.value()), MARKER);
     assert_eq!(get(&fake, value::TRUE), MARKER);
@@ -5210,6 +5210,17 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
     assert_eq!(get(&fake, key.value()), MARKER);
     cache[index * ENTRY_WORDS] = 5 | 5 << 32;
     assert_eq!(get(&fake, key.value()), MARKER);
+
+    // Symbols use the same tagged addresses as PropertyKey, distinct from string identities.
+    let symbol = value::tagged(value::SYMBOL_TAG) | 0x5000;
+    let identity = 0x5000 | libjs_abi::PROPERTY_KEY_SYMBOL_FLAG as u64;
+    let slot = keyed_cache_index(shape, identity) * ENTRY_WORDS;
+    cache[slot] = 3 | 5 << 32;
+    cache[slot + 1] = 0;
+    cache[slot + 3] = shape;
+    cache[slot + 6] = identity;
+    assert_eq!(get(&fake, symbol), value::int32(10));
+    assert_eq!(get(&fake, symbol + 8), MARKER);
     std::hint::black_box(&cache);
 }
 
@@ -5273,6 +5284,17 @@ fn put_by_value_through_the_vm_keyed_store_cache() {
     fake.properties[2] = accessor;
     assert_eq!(put(&fake, key.value(), value::int32(22)), 1);
     assert_eq!(fake.properties[2], accessor);
+
+    let symbol = value::tagged(value::SYMBOL_TAG) | 0x5000;
+    let identity = 0x5000 | libjs_abi::PROPERTY_KEY_SYMBOL_FLAG as u64;
+    let slot = keyed_cache_index(shape, identity) * ENTRY_WORDS;
+    cache[slot] = 2 | 5 << 32;
+    cache[slot + 1] = WRITES_DATA_PROPERTY;
+    cache[slot + 3] = shape;
+    cache[slot + 6] = identity;
+    assert_eq!(put(&fake, symbol, value::int32(23)), 0);
+    assert_eq!(fake.properties[1], value::int32(23));
+    assert_eq!(put(&fake, symbol + 8, value::int32(24)), 1);
     std::hint::black_box(&cache);
 }
 

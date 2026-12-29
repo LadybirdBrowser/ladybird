@@ -981,14 +981,14 @@ impl Default for KeyedPropertyLookup {
     }
 }
 
-/// A lookup with the name of the property it looked up, which the entry keeps alive so that its identity stays
-/// unique. The interpreter looks up own properties in entries itself (see KeyedPropertyLookupCacheEntryLayout), which
-/// are 64 bytes so that it finds them by shifting the hash.
+/// An entry owns the fly string identifying a string key, or holds a symbol weakly until the VM sweeps the cache.
+/// The interpreter looks up own properties in entries itself (see KeyedPropertyLookupCacheEntryLayout), which are
+/// 64 bytes so that it finds them by shifting the hash.
 #[derive(Default)]
 #[repr(C, align(64))]
 pub struct KeyedPropertyLookupCacheEntry {
     lookup: KeyedPropertyLookup,
-    property_name: Option<Utf16FlyString>,
+    property_name: Option<PropertyKey>,
 }
 
 const _: () = assert!(size_of::<KeyedPropertyLookupCacheEntry>() == 64);
@@ -1020,8 +1020,8 @@ const _: () = {
     assert!(lookup + offset_of!(KeyedPropertyLookup, shape) == offset_of!(Layout, shape));
     assert!(offset_of!(KeyedPropertyLookupCacheEntry, property_name) == offset_of!(Layout, property_name));
 };
-// NB: The interpreter compares the name of an entry with the identity of a string, a word.
-const _: () = assert!(size_of::<Option<Utf16FlyString>>() == size_of::<u64>());
+// NB: The interpreter compares the name of an entry with the tagged word of a PropertyKey.
+const _: () = assert!(size_of::<Option<PropertyKey>>() == size_of::<u64>());
 
 // NB: JIT code reads an entry of the VM's keyed caches like one of an instruction's own cache.
 const _: () = {
@@ -1064,7 +1064,7 @@ impl KeyedPropertyLookupPair {
     }
 }
 
-/// The VM-wide cache of string-keyed GetByValue lookups. Lookups are copied out, so that no entry is borrowed while
+/// The VM-wide cache of string and symbol GetByValue lookups. Lookups are copied out, so that no entry is borrowed while
 /// the lookup it caches runs.
 pub struct KeyedPropertyLookupCache {
     entries: RefCell<Box<[KeyedPropertyLookupPair]>>,
@@ -1082,9 +1082,9 @@ impl KeyedPropertyLookupCache {
     }
 
     /// The index of the first slot to probe for the lookup of `property_name` on `shape`. The interpreter
-    /// and JIT compute the same Fibonacci hash from the shape address and the fly string's identity.
-    pub fn entry_index_for(shape: Gc<Shape>, property_name: &Utf16FlyString) -> usize {
-        Self::entry_index_for_name_identity(shape, property_name.raw_identity())
+    /// and JIT compute the same Fibonacci hash from the shape address and the key's tagged word.
+    pub fn entry_index_for(shape: Gc<Shape>, property_name: &PropertyKey) -> usize {
+        Self::entry_index_for_name_identity(shape, property_name.raw_bits())
     }
 
     fn entry_index_for_name_identity(shape: Gc<Shape>, name_identity: usize) -> usize {
@@ -1111,12 +1111,7 @@ impl KeyedPropertyLookupCache {
     }
 
     /// The lookup entry `index` remembers for `property_name` on `shape`, if it is for them.
-    pub fn lookup(
-        &self,
-        index: usize,
-        shape: Gc<Shape>,
-        property_name: &Utf16FlyString,
-    ) -> Option<KeyedPropertyLookup> {
+    pub fn lookup(&self, index: usize, shape: Gc<Shape>, property_name: &PropertyKey) -> Option<KeyedPropertyLookup> {
         let entries = self.entries.borrow();
         entries[index / 2]
             .candidates(index)
@@ -1125,7 +1120,7 @@ impl KeyedPropertyLookupCache {
             .map(|entry| entry.lookup)
     }
 
-    /// The entry for `shape` and the name whose identity (see Utf16FlyString::raw_identity()) is `name_identity`, as
+    /// The entry for `shape` and the name whose identity (see PropertyKey::raw_bits()) is `name_identity`, as
     /// JIT code finds it.
     pub fn lookup_by_name_identity(&self, shape: Gc<Shape>, name_identity: usize) -> Option<KeyedPropertyLookup> {
         let entries = self.entries.borrow();
@@ -1138,12 +1133,12 @@ impl KeyedPropertyLookupCache {
                     && entry
                         .property_name
                         .as_ref()
-                        .is_some_and(|name| name.raw_identity() == name_identity)
+                        .is_some_and(|name| name.raw_bits() == name_identity)
             })
             .map(|entry| entry.lookup)
     }
 
-    pub fn set_entry(&self, index: usize, lookup: KeyedPropertyLookup, property_name: &Utf16FlyString) {
+    pub fn set_entry(&self, index: usize, lookup: KeyedPropertyLookup, property_name: &PropertyKey) {
         let mut entries = self.entries.borrow_mut();
         let pair = &mut entries[index / 2];
         let first = index & 1;
@@ -1181,6 +1176,10 @@ impl KeyedPropertyLookupCache {
                     .prototype_chain_validity
                     .is_some_and(|validity| sweep.is_dead_or_moving(validity))
                 || lookup.new_shape.is_some_and(|shape| sweep.is_dead_or_moving(shape))
+                || entry
+                    .property_name
+                    .as_ref()
+                    .is_some_and(|key| key.is_symbol() && sweep.is_dead_or_moving(key.as_symbol()))
             {
                 *entry = KeyedPropertyLookupCacheEntry::default();
             }

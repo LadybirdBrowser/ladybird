@@ -27,9 +27,8 @@ use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectGetter;
 
-/// The name a lookup in a VM-wide keyed cache is for: the string in a
-/// register, or a name whose identity (the storage word of its fly string)
-/// is known when compiling.
+/// A name in a VM-wide keyed cache, either a string or symbol value in a register or the tagged
+/// word of a property key known when compiling.
 #[derive(Debug, Clone, Copy)]
 pub(in crate::codegen) enum KeyName {
     Value(Gpr),
@@ -70,18 +69,26 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.jump(miss);
             return false;
         }
-        // The identity of a string's name is the word of its storage, if that is a fly string; no entry has the
-        // storage word of another string. Its halves are folded, as KeyedPropertyLookupCache::entry_index_for does.
+        // Compare the tagged word of the PropertyKey. No entry has the storage word of a string that
+        // is not a fly string. A symbol key is the address of the symbol with its low bits tagged.
         let name = entry;
         match key_name {
             KeyName::Value(key) | KeyName::String(key) => {
-                if matches!(key_name, KeyName::Value(_)) {
-                    self.branch_on_tag(Condition::NotEqual, key, value::STRING_TAG, scratch, miss);
-                }
                 self.emit_unbox_cell(name, key);
+                let have_name = self.masm.new_label();
+                if matches!(key_name, KeyName::Value(_)) {
+                    let string = self.masm.new_label();
+                    self.branch_on_tag(Condition::Equal, key, value::STRING_TAG, scratch, string);
+                    self.branch_on_tag(Condition::NotEqual, key, value::SYMBOL_TAG, scratch, miss);
+                    self.masm
+                        .or64_imm(name, name, libjs_abi::PROPERTY_KEY_SYMBOL_FLAG as u64);
+                    self.masm.jump(have_name);
+                    self.masm.bind(string);
+                }
                 self.branch_if_string_is_deferred(name, miss);
                 self.masm
                     .load64(name, &Address::new(name, layout.primitive_string_storage as i32));
+                self.masm.bind(have_name);
                 self.masm.shr64_imm(scratch, name, 32);
                 self.masm.xor32(scratch, scratch, name);
                 self.masm.xor32(scratch, scratch, shape);
@@ -438,7 +445,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// A `ProbeHasProperty` node: whether the object in input 0 has the
     /// property the key in input 1 names, as its own (if `own`) or at all,
     /// where the VM can tell without running code. Inline: own properties
-    /// the VM's keyed lookup cache has for the shape and a string key,
+    /// the VM's keyed lookup cache has for the shape and a named key,
     /// absent ones of plain objects (which have only the properties of
     /// their shape), and elements of packed or holey storage. The
     /// runtime's helper answers out of line otherwise.
@@ -502,7 +509,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             );
             self.emit_probe_answer(node, true, done);
             self.masm.bind(absent);
-            // NB: Plain objects have the own string-keyed properties of their
+            // NB: Plain objects have the own named properties of their
             //     shapes. Their prototypes may have it, which `in` leaves to
             //     the runtime.
             let object_class = layout.object_class;

@@ -15,6 +15,9 @@ pub mod helper_call;
 pub mod host_member;
 pub mod locations;
 
+/// The tag added to a symbol's address in a PropertyKey (see runtime::property_key).
+pub const PROPERTY_KEY_SYMBOL_FLAG: usize = 2;
+
 /// The NaN-boxed encoding of a JS::Value, from LibGC/NanBoxedValue.h and LibJS/Runtime/Value.h.
 pub mod value {
     pub const CANON_NAN_BITS: u64 = 0x7FF8_0000_0000_0000;

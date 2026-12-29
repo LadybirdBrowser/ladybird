@@ -168,3 +168,39 @@ describe("keyed property lookup cache", () => {
         expect(read(object, "neighbor")).toBe("neighbor");
     });
 });
+
+test("many distinct symbols with the same description across collections and prototype changes", () => {
+    const keys = Array.from({ length: 256 }, () => Symbol("key"));
+    const prototype = {};
+    const object = Object.create(prototype);
+    for (let i = 0; i < keys.length; ++i) {
+        if (i % 3 === 0) object[keys[i]] = i;
+        if (i % 3 === 1) prototype[keys[i]] = -i;
+    }
+
+    function check() {
+        for (let i = 0; i < keys.length; ++i) {
+            const key = keys[i];
+            const expected = i % 3 === 0 ? i : i % 3 === 1 ? -i : undefined;
+            expect(object[key]).toBe(expected);
+            expect(Reflect.get(object, key)).toBe(expected);
+            expect(Object.hasOwn(object, key)).toBe(i % 3 === 0);
+            expect(key in object).toBe(i % 3 !== 2);
+            expect(object[Symbol("key")]).toBeUndefined();
+        }
+    }
+
+    check();
+    gc();
+    check();
+    Object.defineProperty(prototype, keys[2], {
+        get() {
+            return this;
+        },
+        configurable: true,
+    });
+    expect(object[keys[2]]).toBe(object);
+    expect(keys[2] in object).toBeTrue();
+    delete prototype[keys[2]];
+    check();
+});

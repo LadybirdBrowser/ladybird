@@ -27,8 +27,8 @@ use crate::bytecode::operand::NO_CACHE_INDEX;
 use crate::bytecode::property_access::{
     self, AccessorCalls, CachedPut, CallAccessors, GetByIdMode, Got, Put, Strict, TakeAccessors, base_object_for_get,
     call_cached_getter, get_by_value_with_keyed_cache, get_by_value_with_keyed_cache_as, get_cached_property_value,
-    get_with_property_lookup_cache, lets_embedder_keep_object_for_added_property, property_addition_is_cacheable,
-    put_by_property_key, put_by_property_key_as, put_through_cache, throw_if_nullish_put_base,
+    lets_embedder_keep_object_for_added_property, property_addition_is_cacheable, put_by_property_key,
+    put_by_property_key_as, put_through_cache, throw_if_nullish_put_base,
 };
 use crate::gc::class::GcCell;
 use crate::gc::class::class_of;
@@ -377,23 +377,6 @@ enum KeyedSiteCache {
     Skip,
 }
 
-/// The part of the GetByValue slow path that uses the instruction's property lookup cache, kept out of line so that
-/// the slow path for keys that are not cached stays small.
-#[inline(never)]
-fn get_by_value_with_site_cache<A: AccessorCalls>(
-    vm: &Vm,
-    object: Gc<Object>,
-    base: Value,
-    property_key: &PropertyKey,
-    cache: &PropertyLookupCache,
-    cache_key: u64,
-) -> ThrowCompletionOr<A::Get> {
-    if property_key.is_symbol() {
-        return get_with_property_lookup_cache(vm, object, property_key, base, cache, cache_key, false).map(A::value);
-    }
-    get_by_value_with_keyed_cache_as::<A>(vm, object, base, property_key, Some((cache, cache_key)))
-}
-
 /// The string of the code unit of the string `string` at `index`, if there is one there and it is an ASCII one.
 fn ascii_code_unit_string_at(vm: &Vm, string: Value, index: i32) -> Option<Value> {
     let index = usize::try_from(index).ok()?;
@@ -561,7 +544,13 @@ fn get_by_value_impl_as<A: AccessorCalls>(
         let executable = vm.current_executable();
         let cache = executable.property_lookup_cache(instruction.cache as usize);
         if cache_key != 0 && !cache.is_keyed_generic() {
-            return get_by_value_with_site_cache::<A>(vm, object, base_value, &property_key, cache, cache_key);
+            return get_by_value_with_keyed_cache_as::<A>(
+                vm,
+                object,
+                base_value,
+                &property_key,
+                Some((cache, cache_key)),
+            );
         }
     }
     get_by_value_with_keyed_cache_as::<A>(vm, object, base_value, &property_key, None)
@@ -699,7 +688,7 @@ fn put_by_value_impl(
     let site_cache = (cache_key != 0 && !cache.is_keyed_generic()).then_some(cache);
     if base.is_object()
         && base.as_object().is_cacheable_across_realms()
-        && property_key.is_string()
+        && !property_key.is_number()
         && kind == PutKind::Normal
     {
         let site_cache = site_cache.map(|cache| (cache, cache_key));
@@ -719,7 +708,7 @@ fn put_by_value_impl(
     )
 }
 
-/// A plain string-keyed put into an object that the instruction's own cache does not take: through the VM's keyed
+/// A plain put by string or symbol into an object that the instruction's own cache does not take: through the VM's keyed
 /// property store cache, which remembers the writable own data properties such puts change and the properties they
 /// add by shape and name, like the keyed property lookup cache does for gets. Any other put is remembered as one to
 /// make without a cache. What a put teaches is also remembered in `site_cache`, the instruction's own cache, if one is
@@ -733,10 +722,9 @@ fn put_by_value_with_keyed_store_cache(
     site_cache: Option<(&PropertyLookupCache, u64)>,
 ) -> ThrowCompletionOr<()> {
     let object = base.as_object();
-    let name = property_key.as_string();
     let shape = object.shape();
     let store_cache = vm.keyed_property_store_cache();
-    let index = KeyedPropertyLookupCache::entry_index_for(shape, name);
+    let index = KeyedPropertyLookupCache::entry_index_for(shape, property_key);
     let put = || property_access::put_on_cache_miss(vm, base, object, base, value, property_key, strict_at(vm, pc));
     let shape_key = ShapeKey::of(shape);
     // NB: The instruction's own cache learns the puts this cache makes for it, like the caches of megamorphic gets do
@@ -753,7 +741,7 @@ fn put_by_value_with_keyed_store_cache(
             });
         }
     };
-    if let Some(entry) = store_cache.lookup(index, shape, name)
+    if let Some(entry) = store_cache.lookup(index, shape, property_key)
         && entry.shape_key() == Some(shape_key)
     {
         match entry.entry_type {
@@ -811,7 +799,7 @@ fn put_by_value_with_keyed_store_cache(
         //               the shape with the old one again, so there is nothing to remember about it.
         return Ok(());
     }
-    store_cache.set_entry(index, lookup, name);
+    store_cache.set_entry(index, lookup, property_key);
     Ok(())
 }
 
