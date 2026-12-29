@@ -61,12 +61,7 @@ impl PlainDateTimeConstructor {
         let names = &NAMES;
 
         // 5.2.1 Temporal.PlainDateTime.prototype, https://tc39.es/proposal-temporal/#sec-temporal.plaindatetime.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.intrinsics().temporal_plain_date_time_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().temporal_plain_date_time_prototype(vm));
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         object.define_native_function(
@@ -88,12 +83,7 @@ impl PlainDateTimeConstructor {
             None,
         );
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(3),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 3);
     }
 
     // 5.1.1 Temporal.PlainDateTime ( isoYear, isoMonth, isoDay [ , hour [ , minute [ , second [ , millisecond [ , microsecond [ , nanosecond [ , calendar ] ] ] ] ] ] ] ), https://tc39.es/proposal-temporal/#sec-temporal.plaindatetime

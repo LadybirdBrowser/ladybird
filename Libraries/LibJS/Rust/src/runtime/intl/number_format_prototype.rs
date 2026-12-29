@@ -99,12 +99,7 @@ impl NumberFormatPrototype {
         let names = &NAMES;
 
         // 16.3.7 Intl.NumberFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.numberformat.prototype-%symbol.tostringtag%
-        object.define_direct_property(
-            vm,
-            &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            Value::from_string(PrimitiveString::create_from_utf8(vm, "Intl.NumberFormat")),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_to_string_tag(vm, "Intl.NumberFormat");
 
         object.define_native_accessor(
             vm,

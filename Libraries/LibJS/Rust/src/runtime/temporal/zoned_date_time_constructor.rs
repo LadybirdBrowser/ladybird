@@ -62,12 +62,7 @@ impl ZonedDateTimeConstructor {
         let names = &NAMES;
 
         // 6.2.1 Temporal.ZonedDateTime.prototype, https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.intrinsics().temporal_zoned_date_time_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().temporal_zoned_date_time_prototype(vm));
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define_native_function = |name: &PropertyKey, function, length| {
@@ -76,12 +71,7 @@ impl ZonedDateTimeConstructor {
         define_native_function(&names.from, raw_native!(ZonedDateTimeConstructor::from), 1);
         define_native_function(&names.compare, raw_native!(ZonedDateTimeConstructor::compare), 2);
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(2),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 2);
     }
 
     // 6.1.1 Temporal.ZonedDateTime ( epochNanoseconds, timeZone [ , calendar ] ), https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime

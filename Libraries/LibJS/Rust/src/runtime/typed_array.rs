@@ -41,7 +41,7 @@ use crate::runtime::object::{
     ORDINARY_OBJECT_METHODS, ObjectMethods, PropertyLookupPhase, SetResult, define_object_class,
 };
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -1691,12 +1691,7 @@ macro_rules! define_typed_arrays {
 
                 fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
                     // 23.2.6.2 TypedArray.prototype, https://tc39.es/ecma262/#sec-typedarray.prototype
-                    object.define_direct_property(
-                        vm,
-                        &NAMES.prototype,
-                        Value::from_object(realm.intrinsics().$prototype_accessor(vm)),
-                        PropertyAttributes::new(0),
-                    );
+                    object.define_constructor_prototype(vm, realm.intrinsics().$prototype_accessor(vm));
 
                     // 23.2.6.1 TypedArray.BYTES_PER_ELEMENT, https://tc39.es/ecma262/#sec-typedarray.bytes_per_element
                     object.define_direct_property(
@@ -1706,12 +1701,7 @@ macro_rules! define_typed_arrays {
                         PropertyAttributes::new(0),
                     );
 
-                    object.define_direct_property(
-                        vm,
-                        &NAMES.length,
-                        Value::from_i32(3),
-                        PropertyAttributes::new(Attribute::CONFIGURABLE),
-                    );
+                    object.define_function_length(vm, 3);
 
                     if Kind::$class == Kind::Uint8Array {
                         Uint8ArrayConstructorHelpers::initialize(vm, realm, object);

@@ -55,12 +55,7 @@ impl DisplayNamesConstructor {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 12.2.1 Intl.DisplayNames.prototype, https://tc39.es/ecma402/#sec-Intl.DisplayNames.prototype
-        object.define_direct_property(
-            vm,
-            &NAMES.prototype,
-            Value::from_object(realm.intrinsics().intl_display_names_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().intl_display_names_prototype(vm));
 
         object.define_native_function(
             vm,
@@ -72,12 +67,7 @@ impl DisplayNamesConstructor {
             None,
         );
 
-        object.define_direct_property(
-            vm,
-            &NAMES.length,
-            Value::from_i32(2),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 2);
     }
 
     // 12.1.1 Intl.DisplayNames ( locales, options ), https://tc39.es/ecma402/#sec-Intl.DisplayNames

@@ -644,12 +644,7 @@ impl PromiseConstructor {
         let names = &NAMES;
 
         // 27.2.4.4 Promise.prototype, https://tc39.es/ecma262/#sec-promise.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.intrinsics().promise_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().promise_prototype(vm));
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         object.define_native_function(
@@ -726,12 +721,7 @@ impl PromiseConstructor {
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(1),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 1);
     }
 
     // 27.2.3.1 Promise ( executor ), https://tc39.es/ecma262/#sec-promise-executor

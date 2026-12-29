@@ -57,18 +57,8 @@ impl SegmenterConstructor {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 19.2.1 Intl.Segmenter.prototype, https://tc39.es/ecma402/#sec-intl.segmenter.prototype
-        object.define_direct_property(
-            vm,
-            &NAMES.prototype,
-            Value::from_object(realm.intrinsics().intl_segmenter_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
-        object.define_direct_property(
-            vm,
-            &NAMES.length,
-            Value::from_i32(0),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().intl_segmenter_prototype(vm));
+        object.define_function_length(vm, 0);
 
         object.define_native_function(
             vm,

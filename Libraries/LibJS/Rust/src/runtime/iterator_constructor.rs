@@ -74,12 +74,7 @@ impl IteratorConstructor {
         let names = &NAMES;
 
         // 27.1.3.2.3 Iterator.prototype Iterator.prototype, https://tc39.es/ecma262/#sec-iterator.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.intrinsics().iterator_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().iterator_prototype(vm));
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define = |property_key: &PropertyKey, function, length| {
@@ -90,12 +85,7 @@ impl IteratorConstructor {
         define(&names.zip, raw_native!(IteratorConstructor::zip), 1);
         define(&names.zipKeyed, raw_native!(IteratorConstructor::zip_keyed), 1);
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(0),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 0);
     }
 
     // 27.1.3.1.1 Iterator ( ), https://tc39.es/ecma262/#sec-iterator

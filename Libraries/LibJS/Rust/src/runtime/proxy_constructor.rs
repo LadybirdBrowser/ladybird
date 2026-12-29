@@ -95,12 +95,7 @@ impl ProxyConstructor {
             None,
         );
 
-        object.define_direct_property(
-            vm,
-            &NAMES.length,
-            Value::from_i32(2),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 2);
     }
 
     // 28.2.1.1 Proxy ( target, handler ), https://tc39.es/ecma262/#sec-proxy-target-handler

@@ -57,15 +57,8 @@ impl SetConstructor {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let names = &NAMES;
-
         // 24.2.2.1 Set.prototype, https://tc39.es/ecma262/#sec-set.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.intrinsics().set_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().set_prototype(vm));
 
         object.define_native_accessor(
             vm,
@@ -76,12 +69,7 @@ impl SetConstructor {
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(0),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 0);
     }
 
     // 24.2.1.1 Set ( [ iterable ] ), https://tc39.es/ecma262/#sec-set-iterable

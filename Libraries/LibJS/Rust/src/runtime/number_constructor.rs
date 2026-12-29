@@ -89,12 +89,7 @@ impl NumberConstructor {
         let names = &NAMES;
 
         // 21.1.2.15 Number.prototype, https://tc39.es/ecma262/#sec-number.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.intrinsics().number_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().number_prototype(vm));
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         object.define_native_function(vm, realm, &names.isFinite, IS_FINITE_FUNCTION, 1, attr, None);
@@ -126,12 +121,7 @@ impl NumberConstructor {
         constant(&names.POSITIVE_INFINITY, f64::INFINITY);
         constant(&names.NaN, f64::NAN);
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(1),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 1);
     }
 
     // 21.1.1.1 Number ( value ), https://tc39.es/ecma262/#sec-number-constructor-number-value

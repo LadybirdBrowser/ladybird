@@ -93,12 +93,7 @@ impl DateConstructor {
         let names = &NAMES;
 
         // 21.4.3.3 Date.prototype, https://tc39.es/ecma262/#sec-date.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.intrinsics().date_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().date_prototype(vm));
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         let define_native_function = |name: &PropertyKey, function, length| {
@@ -108,12 +103,7 @@ impl DateConstructor {
         define_native_function(&names.parse, PARSE_FUNCTION, 1);
         define_native_function(&names.UTC, raw_native!(DateConstructor::utc), 7);
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(7),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 7);
     }
 
     // 21.4.2.1 Date ( ...values ), https://tc39.es/ecma262/#sec-date

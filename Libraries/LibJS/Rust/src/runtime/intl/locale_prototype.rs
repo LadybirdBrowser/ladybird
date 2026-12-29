@@ -89,12 +89,7 @@ impl LocalePrototype {
         define_native_function(&names.getWeekInfo, raw_native!(LocalePrototype::get_week_info));
 
         // 15.3.16 Intl.Locale.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-intl.locale.prototype-%symbol.tostringtag%
-        object.define_direct_property(
-            vm,
-            &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            Value::from_string(PrimitiveString::create_from_utf8(vm, "Intl.Locale")),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_to_string_tag(vm, "Intl.Locale");
 
         let define_native_accessor = |name: &PropertyKey, getter: RawNativeFunctionPointer| {
             object.define_native_accessor(

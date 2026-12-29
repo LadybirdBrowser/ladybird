@@ -143,12 +143,7 @@ pub fn construct_class(
 
     class_constructor.set_inferred_name(vm, class_name, None);
     class_constructor.set_home_object_of_class_constructor(prototype);
-    class_constructor.define_direct_property(
-        vm,
-        &NAMES.prototype,
-        Value::from_object(prototype),
-        PropertyAttributes::new(0),
-    );
+    class_constructor.define_constructor_prototype(vm, prototype);
     class_constructor.internal_set_prototype_of(vm, Some(constructor_parent))?;
 
     prototype.define_direct_property(

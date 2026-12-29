@@ -123,12 +123,7 @@ impl ArrayConstructor {
         let names = &NAMES;
 
         // 23.1.2.4 Array.prototype, https://tc39.es/ecma262/#sec-array.prototype
-        object.define_direct_property(
-            vm,
-            &names.prototype,
-            Value::from_object(realm.intrinsics().array_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().array_prototype(vm));
 
         let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
         object.define_native_function(
@@ -160,12 +155,7 @@ impl ArrayConstructor {
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
 
-        object.define_direct_property(
-            vm,
-            &names.length,
-            Value::from_i32(1),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 1);
     }
 
     // 23.1.1.1 Array ( ...values ), https://tc39.es/ecma262/#sec-array

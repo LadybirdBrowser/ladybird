@@ -126,12 +126,7 @@ impl ZonedDateTimePrototype {
         let names = &NAMES;
 
         // 6.3.2 Temporal.ZonedDateTime.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime.prototype-%symbol.tostringtag%
-        object.define_direct_property(
-            vm,
-            &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            Value::from_string(PrimitiveString::create_from_utf8(vm, "Temporal.ZonedDateTime")),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_to_string_tag(vm, "Temporal.ZonedDateTime");
 
         let define_getter = |name: &PropertyKey, getter| {
             object.define_native_accessor(

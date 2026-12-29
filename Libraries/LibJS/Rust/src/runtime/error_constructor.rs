@@ -75,19 +75,9 @@ impl ErrorConstructor {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 20.5.2.1 Error.prototype, https://tc39.es/ecma262/#sec-error.prototype
-        object.define_direct_property(
-            vm,
-            &NAMES.prototype,
-            Value::from_object(realm.intrinsics().error_prototype(vm)),
-            PropertyAttributes::new(0),
-        );
+        object.define_constructor_prototype(vm, realm.intrinsics().error_prototype(vm));
 
-        object.define_direct_property(
-            vm,
-            &NAMES.length,
-            Value::from_i32(1),
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_function_length(vm, 1);
 
         // NB: Not in the specification, but the other engines have it: how many frames the stack of a new error keeps.
         object.define_direct_property(
@@ -236,19 +226,9 @@ macro_rules! define_native_error_constructors {
 
                 fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
                     // 20.5.6.2.1 NativeError.prototype, https://tc39.es/ecma262/#sec-nativeerror.prototype
-                    object.define_direct_property(
-                        vm,
-                        &NAMES.prototype,
-                        Value::from_object(realm.intrinsics().$prototype(vm)),
-                        PropertyAttributes::new(0),
-                    );
+                    object.define_constructor_prototype(vm, realm.intrinsics().$prototype(vm));
 
-                    object.define_direct_property(
-                        vm,
-                        &NAMES.length,
-                        Value::from_i32(1),
-                        PropertyAttributes::new(Attribute::CONFIGURABLE),
-                    );
+                    object.define_function_length(vm, 1);
                 }
 
                 // 20.5.6.1.1 NativeError ( message [ , options ] ), https://tc39.es/ecma262/#sec-nativeerror
