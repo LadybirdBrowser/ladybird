@@ -14,6 +14,7 @@
 use crate::css::style_value_arc::OwnedStyleValue;
 use crate::css::style_value_arc::StyleValueArc;
 use std::ffi::c_void;
+use std::hash::{Hash, Hasher};
 
 use crate::css::css_tokenizer::{ParserSource, ParserTokenKind, SourcePosition, TokenizerInput};
 use crate::css::parser::arbitrary_substitution::{SubstitutionFunctionsPresence, may_substitute_an_attribute_value};
@@ -401,6 +402,39 @@ impl PartialEq for RetainedStyleValueData {
     }
 }
 
+impl Hash for RetainedStyleValueData {
+    fn hash<H: Hasher>(&self, hasher: &mut H) {
+        StyleValueData::hash_optional(self.optional_data(), hasher);
+    }
+}
+
+/// Implements `Hash` for lists by hashing their elements. The length is left out, which only costs a comparison where
+/// one list ends in what follows another.
+macro_rules! hash_elements {
+    ($($list:ty),* $(,)?) => {
+        $(
+            impl Hash for $list {
+                fn hash<H: Hasher>(&self, hasher: &mut H) {
+                    for element in self.as_slice() {
+                        element.hash(hasher);
+                    }
+                }
+            }
+        )*
+    };
+}
+
+hash_elements!(
+    CssStringList,
+    RetainedColorStopList,
+    RetainedCounterDefinitionList,
+    RetainedGridAreaList,
+    RetainedGridTrackEntryList,
+    RetainedImageSetOptionList,
+    RetainedLinearEasingStopList,
+    RetainedStyleValueDataList,
+);
+
 // Common scalars recur in parsed values, computed styles, and values created through FFI.
 // Direct indexing shares them without hashing every property or retaining arbitrary input.
 const SHARED_KEYWORDS: usize = 1024;
@@ -511,13 +545,10 @@ impl RetainedStyleValueData {
         self.pointer.cast()
     }
 
-    /// Adds the content of the value to `hasher` (see `StyleValueData::content_hash()`).
+    /// Adds the content of the value to `hasher`. Other crates call this rather than `hash()`, which is generic and
+    /// would be compiled into each of them.
     pub fn write_content_hash(&self, hasher: &mut crate::css::style::fast_hash::FastHasher) {
-        use std::hash::Hasher;
-        match self.optional_data() {
-            None => hasher.write_u8(0xA5),
-            Some(data) => data.write_content_hash(hasher),
-        }
+        self.hash(hasher);
     }
 
     /// The handle's value, which an empty handle does not have.
@@ -1125,7 +1156,7 @@ retained_list!(RetainedByteList, u8);
 /// A retained counter definition: the counter name, the reversed flag and an optional retained
 /// value (null when absent).
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RetainedCounterDefinition {
     pub name: CssString,
     pub is_reversed: bool,
@@ -1169,7 +1200,7 @@ retained_list!(RetainedCounterDefinitionList, RetainedCounterDefinition);
 
 /// A retained image-set() option: the image, its resolution and an optional Rust-owned type string.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RetainedImageSetOption {
     image: RetainedStyleValueData,
     resolution: RetainedStyleValueData,
@@ -1189,7 +1220,7 @@ retained_list!(RetainedImageSetOptionList, RetainedImageSetOption);
 /// A retained gradient color stop: an optional transition hint, then an optional color,
 /// position and second position (each null when absent).
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RetainedColorStop {
     transition_hint: RetainedStyleValueData,
     color: RetainedStyleValueData,
@@ -1321,7 +1352,7 @@ impl RetainedColorStop {
 
 /// A retained named grid area: the retained area name and its grid line indices.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RetainedGridArea {
     name: CssString,
     implicit_start_name: CssString,
@@ -1385,7 +1416,7 @@ retained_list!(RetainedGridAreaList, RetainedGridArea);
 
 /// A retained linear() easing stop: the output value and an optional input (null when absent).
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RetainedLinearEasingStop {
     output: RetainedStyleValueData,
     input: RetainedStyleValueData,
@@ -1412,7 +1443,7 @@ retained_list!(RetainedLinearEasingStopList, RetainedLinearEasingStop);
 
 /// The kind of one grid track list entry.
 #[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 // The C++ constructor supplies every variant through the FFI input.
 pub enum GridTrackEntryKind {
     LineNames,
@@ -1431,7 +1462,7 @@ pub struct RetainedGridTrackEntryList {
 
 /// A retained, Rust-owned grid track list entry.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RetainedGridTrackEntry {
     pub kind: GridTrackEntryKind,
     pub names: CssStringList,
@@ -1652,6 +1683,13 @@ pub struct ColorBase {
     pub has_color_type: bool,
     pub color_type: u8,
     pub color_syntax: u8,
+}
+
+impl Hash for ColorBase {
+    fn hash<H: Hasher>(&self, hasher: &mut H) {
+        // NB: The flag follows from the type, and colors that differ in their syntax only are rare.
+        hasher.write_u8(self.color_type);
+    }
 }
 
 /// Fetch context carried by a computed url() image. This is not part of the CSS value's
@@ -2156,7 +2194,7 @@ pub struct CalculatedPayload {
 
 /// What a [`StyleValueData::Ratio`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RatioPayload {
     pub numerator: RetainedStyleValueData,
     pub denominator: RetainedStyleValueData,
@@ -2164,7 +2202,7 @@ pub struct RatioPayload {
 
 /// What a [`StyleValueData::ScrollbarColor`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct ScrollbarColorPayload {
     pub thumb_color: RetainedStyleValueData,
     pub track_color: RetainedStyleValueData,
@@ -2172,7 +2210,7 @@ pub struct ScrollbarColorPayload {
 
 /// What a [`StyleValueData::Rect`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RectPayload {
     pub top: RetainedStyleValueData,
     pub right: RetainedStyleValueData,
@@ -2182,7 +2220,7 @@ pub struct RectPayload {
 
 /// What a [`StyleValueData::Function`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct FunctionPayload {
     pub name: CssString,
     pub value: RetainedStyleValueData,
@@ -2190,7 +2228,7 @@ pub struct FunctionPayload {
 
 /// What a [`StyleValueData::OpenTypeTagged`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct OpenTypeTaggedPayload {
     pub mode: u8,
     pub tag_name: CssString,
@@ -2200,7 +2238,7 @@ pub struct OpenTypeTaggedPayload {
 
 /// What a [`StyleValueData::BackgroundSize`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct BackgroundSizePayload {
     pub size_x: RetainedStyleValueData,
     pub size_y: RetainedStyleValueData,
@@ -2208,7 +2246,7 @@ pub struct BackgroundSizePayload {
 
 /// What a [`StyleValueData::BorderImageSlice`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct BorderImageSlicePayload {
     pub top: RetainedStyleValueData,
     pub right: RetainedStyleValueData,
@@ -2219,7 +2257,7 @@ pub struct BorderImageSlicePayload {
 
 /// What a [`StyleValueData::AnchorSize`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct AnchorSizePayload {
     pub has_anchor_name: bool,
     pub anchor_name: CssString,
@@ -2230,7 +2268,7 @@ pub struct AnchorSizePayload {
 
 /// What a [`StyleValueData::Anchor`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct AnchorPayload {
     pub has_anchor_name: bool,
     pub anchor_name: CssString,
@@ -2240,7 +2278,7 @@ pub struct AnchorPayload {
 
 /// What a [`StyleValueData::Position`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct PositionPayload {
     pub edge_x: RetainedStyleValueData,
     pub edge_y: RetainedStyleValueData,
@@ -2248,7 +2286,7 @@ pub struct PositionPayload {
 
 /// What a [`StyleValueData::Shadow`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct ShadowPayload {
     pub shadow_type: u8,
     pub color: RetainedStyleValueData,
@@ -2261,7 +2299,7 @@ pub struct ShadowPayload {
 
 /// What a [`StyleValueData::Content`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct ContentPayload {
     pub content: RetainedStyleValueData,
     pub alt_text: RetainedStyleValueData,
@@ -2269,7 +2307,7 @@ pub struct ContentPayload {
 
 /// What a [`StyleValueData::CounterStyleSystem`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct CounterStyleSystemPayload {
     pub kind: u8,
     pub system: u8,
@@ -2279,7 +2317,7 @@ pub struct CounterStyleSystemPayload {
 
 /// What a [`StyleValueData::CounterStyle`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct CounterStylePayload {
     pub is_symbols: bool,
     pub name: CssString,
@@ -2306,7 +2344,7 @@ const _: () = assert!(size_of::<ColorFunctionPayload>() == 56);
 
 /// What a [`StyleValueData::ColorMix`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct ColorMixPayload {
     pub color_base: ColorBase,
     pub color_interpolation_method: RetainedStyleValueData,
@@ -2368,14 +2406,14 @@ pub struct ImagePayload {
 
 /// What a [`StyleValueData::ImageSet`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct ImageSetPayload {
     pub options: RetainedImageSetOptionList,
 }
 
 /// What a [`StyleValueData::Easing`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct EasingPayload {
     pub kind: u8,
     pub step_position: u8,
@@ -2390,7 +2428,7 @@ pub struct EasingPayload {
 
 /// What a [`StyleValueData::Cursor`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct CursorPayload {
     pub image: RetainedStyleValueData,
     pub x: RetainedStyleValueData,
@@ -2399,7 +2437,7 @@ pub struct CursorPayload {
 
 /// What a [`StyleValueData::GridTrackSizeList`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct GridTrackSizeListPayload {
     pub is_subgrid: bool,
     pub preserve_line_name_sets: bool,
@@ -2408,7 +2446,7 @@ pub struct GridTrackSizeListPayload {
 
 /// What a [`StyleValueData::GridTemplateArea`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct GridTemplateAreaPayload {
     pub grid_areas: RetainedGridAreaList,
     pub row_count: usize,
@@ -2417,7 +2455,7 @@ pub struct GridTemplateAreaPayload {
 
 /// What a [`StyleValueData::CounterDefinitions`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct CounterDefinitionsPayload {
     pub counter_definitions: RetainedCounterDefinitionList,
 }
@@ -2436,7 +2474,7 @@ pub struct GridTrackPlacementPayload {
 
 /// What a [`StyleValueData::Counter`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct CounterPayload {
     pub function: u8,
     pub counter_name: CssString,
@@ -2446,7 +2484,7 @@ pub struct CounterPayload {
 
 /// What a [`StyleValueData::LightDark`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct LightDarkPayload {
     pub color_base: ColorBase,
     pub light: RetainedStyleValueData,
@@ -2455,7 +2493,7 @@ pub struct LightDarkPayload {
 
 /// What a [`StyleValueData::RandomValueSharing`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RandomValueSharingPayload {
     pub fixed_value: RetainedStyleValueData,
     pub is_auto: bool,
@@ -2974,7 +3012,7 @@ pub struct FontSourcePayload {
 
 /// What a [`StyleValueData::RadialSize`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RadialSizePayload {
     pub component_count: u8,
     pub is_extent_0: bool,
@@ -2987,7 +3025,7 @@ pub struct RadialSizePayload {
 
 /// What a [`StyleValueData::Transformation`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct TransformationPayload {
     pub property: u16,
     pub transform_function: u8,
@@ -3008,7 +3046,7 @@ pub struct ShorthandPayload {
 
 /// What a [`StyleValueData::BorderRadiusRect`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct BorderRadiusRectPayload {
     pub top_left: RetainedStyleValueData,
     pub top_right: RetainedStyleValueData,
@@ -3018,7 +3056,7 @@ pub struct BorderRadiusRectPayload {
 
 /// What a [`StyleValueData::BorderRadius`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct BorderRadiusPayload {
     pub is_elliptical: bool,
     pub horizontal_radius: RetainedStyleValueData,
@@ -3027,7 +3065,7 @@ pub struct BorderRadiusPayload {
 
 /// What a [`StyleValueData::Ray`] holds, boxed so that a style value stays small.
 #[repr(C)]
-#[derive(Clone, PartialEq)]
+#[derive(Clone, PartialEq, Hash)]
 pub struct RayPayload {
     pub size: u16,
     pub contain: bool,
@@ -3342,80 +3380,33 @@ impl StyleValueData {
 }
 
 impl StyleValueData {
+    /// A hash of the content.
+    pub fn content_hash(&self) -> u64 {
+        let mut hasher = crate::css::style::fast_hash::fast_hasher();
+        self.hash(&mut hasher);
+        hasher.finish()
+    }
+
     /// A content hash consistent with `PartialEq`: equal values always produce equal hashes.
     ///
     /// Consistency holds by construction because the hash only ever omits fields, and derived
     /// equality requires every field to be equal, so any hashed subset agrees on equal values.
+    /// It omits fields that follow from others, such as a flag that tells whether another is set.
     /// Opaque payloads (calc trees and path geometry) contribute nothing beyond the variant
     /// discriminant; deep equality settles whatever shares a bucket. Floats hash by bit
     /// pattern with negative zero normalized to zero; NaN never equals anything, so its hash is
     /// unconstrained.
-    pub fn content_hash(&self) -> u64 {
-        use std::hash::Hasher;
-        let mut hasher = crate::css::style::fast_hash::fast_hasher();
-        self.write_content_hash(&mut hasher);
-        hasher.finish()
-    }
-
-    fn write_content_hash(&self, hasher: &mut crate::css::style::fast_hash::FastHasher) {
-        use std::hash::Hash;
-        use std::hash::Hasher;
-
-        fn write_f64(hasher: &mut crate::css::style::fast_hash::FastHasher, value: f64) {
+    ///
+    /// This takes an optional value so that hashing a handle, which payloads hold several of, is only a call.
+    fn hash_optional(value: Option<&Self>, hasher: &mut impl Hasher) {
+        fn write_f64(hasher: &mut impl Hasher, value: f64) {
             hasher.write_u64((if value == 0.0 { 0.0_f64 } else { value }).to_bits());
         }
-        fn write_bool(hasher: &mut crate::css::style::fast_hash::FastHasher, value: bool) {
-            hasher.write_u8(value as u8);
-        }
-        fn write_value(hasher: &mut crate::css::style::fast_hash::FastHasher, value: &RetainedStyleValueData) {
-            value.write_content_hash(hasher);
-        }
-        fn write_values(hasher: &mut crate::css::style::fast_hash::FastHasher, values: &RetainedStyleValueDataList) {
-            hasher.write_usize(values.as_slice().len());
-            for value in values.as_slice() {
-                write_value(hasher, value);
-            }
-        }
-        fn write_fly(hasher: &mut crate::css::style::fast_hash::FastHasher, string: &CssString) {
-            string.units().hash(hasher);
-        }
-        fn write_color_base(hasher: &mut crate::css::style::fast_hash::FastHasher, base: &ColorBase) {
-            write_bool(hasher, base.has_color_type);
-            hasher.write_u8(base.color_type);
-            hasher.write_u8(base.color_syntax);
-        }
-        fn write_color_stops(hasher: &mut crate::css::style::fast_hash::FastHasher, stops: &RetainedColorStopList) {
-            hasher.write_usize(stops.as_slice().len());
-            for stop in stops.as_slice() {
-                for value in stop.values() {
-                    write_value(hasher, value);
-                }
-            }
-        }
-        fn write_grid_track_entries(
-            hasher: &mut crate::css::style::fast_hash::FastHasher,
-            entries: &[RetainedGridTrackEntry],
-        ) {
-            hasher.write_usize(entries.len());
-            for entry in entries {
-                hasher.write_u8(entry.kind as u8);
-                hasher.write_usize(entry.names.as_slice().len());
-                for name in entry.names.as_slice() {
-                    write_fly(hasher, name);
-                }
-                write_value(hasher, &entry.size_value);
-                write_value(hasher, &entry.min_value);
-                write_value(hasher, &entry.max_value);
-                hasher.write_u8(entry.repeat_type);
-                write_value(hasher, &entry.repeat_count);
-                write_bool(hasher, entry.repeat_is_subgrid);
-                write_bool(hasher, entry.repeat_preserve_line_name_sets);
-                write_grid_track_entries(hasher, entry.repeat_entries.as_slice());
-            }
-        }
-
-        std::mem::discriminant(self).hash(hasher);
-        match self {
+        let Some(value) = value else {
+            return hasher.write_u8(0xA5);
+        };
+        std::mem::discriminant(value).hash(hasher);
+        match value {
             Self::Keyword { keyword } => hasher.write_u16(*keyword),
             Self::Number { value } => write_f64(hasher, *value),
             Self::Integer { value } => hasher.write_u32(*value as u32),
@@ -3430,50 +3421,24 @@ impl StyleValueData {
             }
             Self::Percentage { value } => write_f64(hasher, *value),
             Self::BasicShape { shape } => {
-                let BasicShapeData {
-                    kind,
-                    v0,
-                    v1,
-                    v2,
-                    v3,
-                    v4,
-                    fill_rule,
-                    points: _,
-                    path,
-                    commands,
-                } = shape.as_ref();
-                hasher.write_u8(*kind);
-                hasher.write_usize(commands.as_slice().len());
-                write_value(hasher, v0);
-                write_value(hasher, v1);
-                write_value(hasher, v2);
-                write_value(hasher, v3);
-                write_value(hasher, v4);
-                hasher.write_u8(*fill_rule);
-                path.write_content_hash(hasher);
+                let shape = shape.as_ref();
+                hasher.write_u8(shape.kind);
+                shape.v0.hash(hasher);
+                shape.v1.hash(hasher);
+                shape.v2.hash(hasher);
+                shape.v3.hash(hasher);
+                shape.v4.hash(hasher);
+                hasher.write_u8(shape.fill_rule);
+                shape.path.write_content_hash(hasher);
+                hasher.write_usize(shape.commands.as_slice().len());
             }
-            StyleValueData::Calculated(calculated_payload) => {
-                let CalculatedPayload {
-                    rust_calculation: _,
-                    resolve_as_is_number,
-                    resolve_as_base,
-                    resolved_type: _,
-                    has_percentages_resolve_as,
-                    percentages_resolve_as,
-                    resolve_numbers_as_integers,
-                    accepted_ranges: _,
-                } = &**calculated_payload;
-                write_bool(hasher, *resolve_as_is_number);
-                hasher.write_u8(*resolve_as_base);
-                write_bool(hasher, *has_percentages_resolve_as);
-                hasher.write_u8(*percentages_resolve_as);
-                write_bool(hasher, *resolve_numbers_as_integers);
+            Self::Calculated(payload) => {
+                payload.resolve_as_is_number.hash(hasher);
+                hasher.write_u8(payload.resolve_as_base);
+                hasher.write_u8(payload.percentages_resolve_as);
+                payload.resolve_numbers_as_integers.hash(hasher);
             }
-            StyleValueData::Ratio(ratio_payload) => {
-                let RatioPayload { numerator, denominator } = &**ratio_payload;
-                write_value(hasher, numerator);
-                write_value(hasher, denominator);
-            }
+            Self::Ratio(payload) => payload.hash(hasher),
             Self::UnicodeRange {
                 min_code_point,
                 max_code_point,
@@ -3481,92 +3446,53 @@ impl StyleValueData {
                 hasher.write_u32(*min_code_point);
                 hasher.write_u32(*max_code_point);
             }
-            Self::OpacityValue { value } => write_value(hasher, value),
-            Self::Edge { has_edge, edge, offset } => {
-                write_bool(hasher, *has_edge);
+            Self::OpacityValue { value } => value.hash(hasher),
+            Self::Edge { edge, offset, .. } => {
                 hasher.write_u8(*edge);
-                write_value(hasher, offset);
+                offset.hash(hasher);
             }
             Self::GuaranteedInvalid | Self::EmptyOptional => {}
             Self::GridAutoFlow { row, dense } => {
-                write_bool(hasher, *row);
-                write_bool(hasher, *dense);
+                row.hash(hasher);
+                dense.hash(hasher);
             }
             Self::TextUnderlinePosition { horizontal, vertical } => {
                 hasher.write_u8(*horizontal);
                 hasher.write_u8(*vertical);
             }
             Self::ContrastColor { color_base, color } => {
-                write_color_base(hasher, color_base);
-                write_value(hasher, color);
+                color_base.hash(hasher);
+                color.hash(hasher);
             }
-            Self::Superellipse { parameter } => write_value(hasher, parameter),
+            Self::Superellipse { parameter } => parameter.hash(hasher),
             Self::PendingSubstitution {
                 original_shorthand_value,
                 ..
-            } => write_value(hasher, original_shorthand_value),
-            StyleValueData::ScrollbarColor(scrollbar_color_payload) => {
-                let ScrollbarColorPayload {
-                    thumb_color,
-                    track_color,
-                } = &**scrollbar_color_payload;
-                write_value(hasher, thumb_color);
-                write_value(hasher, track_color);
-            }
-            StyleValueData::Rect(rect_payload) => {
-                let RectPayload {
-                    top,
-                    right,
-                    bottom,
-                    left,
-                } = &**rect_payload;
-                write_value(hasher, top);
-                write_value(hasher, right);
-                write_value(hasher, bottom);
-                write_value(hasher, left);
-            }
-            Self::String { string, .. } => write_fly(hasher, string),
-            StyleValueData::Function(function_payload) => {
-                let FunctionPayload { name, value } = &**function_payload;
-                write_fly(hasher, name);
-                write_value(hasher, value);
-            }
-            StyleValueData::OpenTypeTagged(open_type_tagged_payload) => {
-                let OpenTypeTaggedPayload {
-                    mode,
-                    tag_name: tag,
-                    packed_tag,
-                    value,
-                } = &**open_type_tagged_payload;
-                hasher.write_u8(*mode);
-                write_fly(hasher, tag);
-                hasher.write_u32(*packed_tag);
-                write_value(hasher, value);
-            }
+            } => original_shorthand_value.hash(hasher),
+            Self::ScrollbarColor(payload) => payload.hash(hasher),
+            Self::Rect(payload) => payload.hash(hasher),
+            Self::String { string, .. } => string.hash(hasher),
+            Self::Function(payload) => payload.hash(hasher),
+            Self::OpenTypeTagged(payload) => payload.hash(hasher),
             Self::FontStyle {
                 font_style,
                 angle_value,
             } => {
                 hasher.write_u8(*font_style);
-                write_value(hasher, angle_value);
+                angle_value.hash(hasher);
             }
             Self::TextIndent {
                 length_percentage,
                 hanging,
                 each_line,
             } => {
-                write_value(hasher, length_percentage);
-                write_bool(hasher, *hanging);
-                write_bool(hasher, *each_line);
+                length_percentage.hash(hasher);
+                hanging.hash(hasher);
+                each_line.hash(hasher);
             }
-            Self::OverflowClipMargin {
-                has_visual_box,
-                visual_box,
-                offset,
-            } => {
-                write_bool(hasher, *has_visual_box);
+            Self::OverflowClipMargin { visual_box, offset, .. } => {
                 hasher.write_u8(*visual_box);
-                write_value(hasher, offset);
+                offset.hash(hasher);
             }
             Self::TreeCountingFunction {
                 function,
@@ -3575,348 +3501,74 @@ impl StyleValueData {
                 hasher.write_u8(*function);
                 hasher.write_u8(*computed_type);
             }
-            StyleValueData::BackgroundSize(background_size_payload) => {
-                let BackgroundSizePayload { size_x, size_y } = &**background_size_payload;
-                write_value(hasher, size_x);
-                write_value(hasher, size_y);
-            }
+            Self::BackgroundSize(payload) => payload.hash(hasher),
             Self::RepeatStyle { repeat_x, repeat_y } => {
                 hasher.write_u8(*repeat_x);
                 hasher.write_u8(*repeat_y);
             }
-            StyleValueData::BorderImageSlice(border_image_slice_payload) => {
-                let BorderImageSlicePayload {
-                    top,
-                    right,
-                    bottom,
-                    left,
-                    fill,
-                } = &**border_image_slice_payload;
-                write_value(hasher, top);
-                write_value(hasher, right);
-                write_value(hasher, bottom);
-                write_value(hasher, left);
-                write_bool(hasher, *fill);
-            }
-            StyleValueData::AnchorSize(anchor_size_payload) => {
-                let AnchorSizePayload {
-                    has_anchor_name,
-                    anchor_name,
-                    has_anchor_size,
-                    anchor_size,
-                    fallback_value,
-                } = &**anchor_size_payload;
-                write_bool(hasher, *has_anchor_name);
-                write_fly(hasher, anchor_name);
-                write_bool(hasher, *has_anchor_size);
-                hasher.write_u8(*anchor_size);
-                write_value(hasher, fallback_value);
-            }
-            StyleValueData::Anchor(anchor_payload) => {
-                let AnchorPayload {
-                    has_anchor_name,
-                    anchor_name,
-                    anchor_side,
-                    fallback_value,
-                } = &**anchor_payload;
-                write_bool(hasher, *has_anchor_name);
-                write_fly(hasher, anchor_name);
-                write_value(hasher, anchor_side);
-                write_value(hasher, fallback_value);
-            }
-            StyleValueData::Position(position_payload) => {
-                let PositionPayload { edge_x, edge_y } = &**position_payload;
-                write_value(hasher, edge_x);
-                write_value(hasher, edge_y);
-            }
-            StyleValueData::Shadow(shadow_payload) => {
-                let ShadowPayload {
-                    shadow_type,
-                    color,
-                    offset_x,
-                    offset_y,
-                    blur_radius,
-                    spread_distance,
-                    placement,
-                } = &**shadow_payload;
-                hasher.write_u8(*shadow_type);
-                write_value(hasher, color);
-                write_value(hasher, offset_x);
-                write_value(hasher, offset_y);
-                write_value(hasher, blur_radius);
-                write_value(hasher, spread_distance);
-                hasher.write_u8(*placement);
-            }
-            StyleValueData::Content(content_payload) => {
-                let ContentPayload { content, alt_text } = &**content_payload;
-                write_value(hasher, content);
-                write_value(hasher, alt_text);
-            }
-            StyleValueData::CounterStyleSystem(counter_style_system_payload) => {
-                let CounterStyleSystemPayload {
-                    kind,
-                    system,
-                    first_symbol,
-                    name,
-                } = &**counter_style_system_payload;
-                hasher.write_u8(*kind);
-                hasher.write_u8(*system);
-                write_value(hasher, first_symbol);
-                write_fly(hasher, name);
-            }
-            StyleValueData::CounterStyle(counter_style_payload) => {
-                let CounterStylePayload {
-                    is_symbols,
-                    name,
-                    symbols_type,
-                    symbols,
-                } = &**counter_style_payload;
-                write_bool(hasher, *is_symbols);
-                write_fly(hasher, name);
-                hasher.write_u8(*symbols_type);
-                for string in symbols.as_slice() {
-                    write_fly(hasher, string);
-                }
-            }
-            StyleValueData::ColorFunction(color_function_payload) => {
-                let ColorFunctionPayload {
-                    color_base,
-                    channel_0,
-                    channel_1,
-                    channel_2,
-                    alpha,
-                    has_name,
-                    name,
-                    origin_color,
-                } = &**color_function_payload;
+            Self::BorderImageSlice(payload) => payload.hash(hasher),
+            Self::AnchorSize(payload) => payload.hash(hasher),
+            Self::Anchor(payload) => payload.hash(hasher),
+            Self::Position(payload) => payload.hash(hasher),
+            Self::Shadow(payload) => payload.hash(hasher),
+            Self::Content(payload) => payload.hash(hasher),
+            Self::CounterStyleSystem(payload) => payload.hash(hasher),
+            Self::CounterStyle(payload) => payload.hash(hasher),
+            Self::ColorFunction(payload) => {
                 // NB: Equality ignores the color syntax, and the color type and name when absent.
-                write_bool(hasher, color_base.has_color_type);
-                if color_base.has_color_type {
-                    hasher.write_u8(color_base.color_type);
+                if payload.color_base.has_color_type {
+                    hasher.write_u8(payload.color_base.color_type);
                 }
-                write_value(hasher, channel_0);
-                write_value(hasher, channel_1);
-                write_value(hasher, channel_2);
-                write_value(hasher, alpha);
-                write_bool(hasher, *has_name);
-                if *has_name {
-                    write_fly(hasher, name);
+                payload.channel_0.hash(hasher);
+                payload.channel_1.hash(hasher);
+                payload.channel_2.hash(hasher);
+                payload.alpha.hash(hasher);
+                if payload.has_name {
+                    payload.name.hash(hasher);
                 }
-                write_value(hasher, origin_color);
+                payload.origin_color.hash(hasher);
             }
-            StyleValueData::ColorMix(color_mix_payload) => {
-                let ColorMixPayload {
-                    color_base,
-                    color_interpolation_method,
-                    colors,
-                    percentages,
-                } = &**color_mix_payload;
-                write_color_base(hasher, color_base);
-                write_value(hasher, color_interpolation_method);
-                write_values(hasher, colors);
-                write_values(hasher, percentages);
+            Self::ColorMix(payload) => payload.hash(hasher),
+            // NB: The color stops tell most gradients apart, and the values of the geometry those of one animation.
+            Self::LinearGradient(payload) => {
+                payload.direction_value.hash(hasher);
+                payload.color_stop_list.hash(hasher);
             }
-            StyleValueData::LinearGradient(linear_gradient_payload) => {
-                let LinearGradientPayload {
-                    has_direction_value,
-                    direction_value,
-                    side_or_corner,
-                    color_stop_list,
-                    gradient_type,
-                    repeating,
-                    color_interpolation_method,
-                    color_syntax,
-                } = &**linear_gradient_payload;
-                write_bool(hasher, *has_direction_value);
-                write_value(hasher, direction_value);
-                hasher.write_u8(*side_or_corner);
-                write_color_stops(hasher, color_stop_list);
-                hasher.write_u8(*gradient_type);
-                write_bool(hasher, *repeating);
-                write_value(hasher, color_interpolation_method);
-                hasher.write_u8(*color_syntax);
+            Self::ConicGradient(payload) => {
+                payload.from_angle.hash(hasher);
+                payload.position.hash(hasher);
+                payload.color_stop_list.hash(hasher);
             }
-            StyleValueData::ConicGradient(conic_gradient_payload) => {
-                let ConicGradientPayload {
-                    from_angle,
-                    position,
-                    color_stop_list,
-                    repeating,
-                    color_interpolation_method,
-                    color_syntax,
-                } = &**conic_gradient_payload;
-                write_value(hasher, from_angle);
-                write_value(hasher, position);
-                write_color_stops(hasher, color_stop_list);
-                write_bool(hasher, *repeating);
-                write_value(hasher, color_interpolation_method);
-                hasher.write_u8(*color_syntax);
+            Self::RadialGradient(payload) => {
+                payload.size.hash(hasher);
+                payload.position.hash(hasher);
+                payload.color_stop_list.hash(hasher);
             }
-            StyleValueData::RadialGradient(radial_gradient_payload) => {
-                let RadialGradientPayload {
-                    ending_shape,
-                    webkit,
-                    has_explicit_position,
-                    webkit_size_keyword,
-                    size,
-                    position,
-                    color_stop_list,
-                    repeating,
-                    color_interpolation_method,
-                    color_syntax,
-                } = &**radial_gradient_payload;
-                hasher.write_u8(*ending_shape);
-                write_bool(hasher, *webkit);
-                write_bool(hasher, *has_explicit_position);
-                hasher.write_u16(*webkit_size_keyword);
-                write_value(hasher, size);
-                write_value(hasher, position);
-                write_color_stops(hasher, color_stop_list);
-                write_bool(hasher, *repeating);
-                write_value(hasher, color_interpolation_method);
-                hasher.write_u8(*color_syntax);
+            Self::Image(payload) => {
+                payload.url.hash(hasher);
+                hasher.write_u8(payload.url_type);
             }
-            StyleValueData::Image(image_payload) => {
-                let ImagePayload { url, url_type, .. } = &**image_payload;
-                url.hash(hasher);
-                hasher.write_u8(*url_type);
+            Self::ImageSet(payload) => payload.hash(hasher),
+            Self::Easing(payload) => payload.hash(hasher),
+            Self::Cursor(payload) => payload.hash(hasher),
+            Self::GridTrackSizeList(payload) => payload.hash(hasher),
+            Self::GridTemplateArea(payload) => payload.hash(hasher),
+            Self::CounterDefinitions(payload) => payload.hash(hasher),
+            Self::GridTrackPlacement(payload) => {
+                hasher.write_u8(payload.kind);
+                payload.value.hash(hasher);
+                payload.name.hash(hasher);
             }
-            StyleValueData::ImageSet(image_set_payload) => {
-                let ImageSetPayload { options } = &**image_set_payload;
-                hasher.write_usize(options.as_slice().len());
-                for option in options.as_slice() {
-                    write_value(hasher, &option.image);
-                    write_value(hasher, &option.resolution);
-                    write_bool(hasher, option.has_type);
-                    write_fly(hasher, &option.type_string);
-                }
-            }
-            StyleValueData::Easing(easing_payload) => {
-                let EasingPayload {
-                    kind,
-                    linear_stops,
-                    x1,
-                    y1,
-                    x2,
-                    y2,
-                    number_of_intervals,
-                    step_position,
-                    is_keyword,
-                } = &**easing_payload;
-                hasher.write_u8(*kind);
-                write_bool(hasher, *is_keyword);
-                hasher.write_usize(linear_stops.as_slice().len());
-                for stop in linear_stops.as_slice() {
-                    write_value(hasher, &stop.output);
-                    write_value(hasher, &stop.input);
-                }
-                write_value(hasher, x1);
-                write_value(hasher, y1);
-                write_value(hasher, x2);
-                write_value(hasher, y2);
-                write_value(hasher, number_of_intervals);
-                hasher.write_u8(*step_position);
-            }
-            StyleValueData::Cursor(cursor_payload) => {
-                let CursorPayload { image, x, y } = &**cursor_payload;
-                write_value(hasher, image);
-                write_value(hasher, x);
-                write_value(hasher, y);
-            }
-            StyleValueData::GridTrackSizeList(grid_track_size_list_payload) => {
-                let GridTrackSizeListPayload {
-                    is_subgrid,
-                    preserve_line_name_sets,
-                    entries,
-                } = &**grid_track_size_list_payload;
-                write_bool(hasher, *is_subgrid);
-                write_bool(hasher, *preserve_line_name_sets);
-                write_grid_track_entries(hasher, entries.as_slice());
-            }
-            StyleValueData::GridTemplateArea(grid_template_area_payload) => {
-                let GridTemplateAreaPayload {
-                    grid_areas,
-                    row_count,
-                    column_count,
-                } = &**grid_template_area_payload;
-                hasher.write_usize(grid_areas.as_slice().len());
-                for area in grid_areas.as_slice() {
-                    write_fly(hasher, &area.name);
-                    write_fly(hasher, &area.implicit_start_name);
-                    write_fly(hasher, &area.implicit_end_name);
-                    for line in area.grid_lines() {
-                        hasher.write_usize(line);
-                    }
-                }
-                hasher.write_usize(*row_count);
-                hasher.write_usize(*column_count);
-            }
-            StyleValueData::CounterDefinitions(counter_definitions_payload) => {
-                let CounterDefinitionsPayload { counter_definitions } = &**counter_definitions_payload;
-                hasher.write_usize(counter_definitions.as_slice().len());
-                for definition in counter_definitions.as_slice() {
-                    write_fly(hasher, &definition.name);
-                    write_bool(hasher, definition.is_reversed);
-                    write_value(hasher, &definition.value);
-                }
-            }
-            StyleValueData::GridTrackPlacement(grid_track_placement_payload) => {
-                let GridTrackPlacementPayload {
-                    kind,
-                    value,
-                    has_name,
-                    name,
-                    implicit_start_name: _,
-                    implicit_end_name: _,
-                } = &**grid_track_placement_payload;
-                hasher.write_u8(*kind);
-                write_value(hasher, value);
-                write_bool(hasher, *has_name);
-                write_fly(hasher, name);
-            }
-            StyleValueData::Counter(counter_payload) => {
-                let CounterPayload {
-                    function,
-                    counter_name,
-                    counter_style,
-                    join_string,
-                } = &**counter_payload;
-                hasher.write_u8(*function);
-                write_fly(hasher, counter_name);
-                write_value(hasher, counter_style);
-                write_fly(hasher, join_string);
-            }
-            StyleValueData::LightDark(light_dark_payload) => {
-                let LightDarkPayload {
-                    color_base,
-                    light,
-                    dark,
-                } = &**light_dark_payload;
-                write_color_base(hasher, color_base);
-                write_value(hasher, light);
-                write_value(hasher, dark);
-            }
-            StyleValueData::RandomValueSharing(random_value_sharing_payload) => {
-                let RandomValueSharingPayload {
-                    fixed_value,
-                    is_auto,
-                    has_name,
-                    name,
-                    element_shared,
-                } = &**random_value_sharing_payload;
-                write_value(hasher, fixed_value);
-                write_bool(hasher, *is_auto);
-                write_bool(hasher, *has_name);
-                write_fly(hasher, name);
-                write_bool(hasher, *element_shared);
-            }
+            Self::Counter(payload) => payload.hash(hasher),
+            Self::LightDark(payload) => payload.hash(hasher),
+            Self::RandomValueSharing(payload) => payload.hash(hasher),
             Self::ScrollbarGutter { value } => hasher.write_u8(*value),
             Self::ColorInterpolationMethod {
                 is_polar,
                 color_space,
                 hue_interpolation_method,
             } => {
-                write_bool(hasher, *is_polar);
+                is_polar.hash(hasher);
                 hasher.write_u8(*color_space);
                 hasher.write_u8(*hue_interpolation_method);
             }
@@ -3925,136 +3577,38 @@ impl StyleValueData {
                 separator,
                 collapsible,
             } => {
-                write_values(hasher, values);
+                values.hash(hasher);
                 hasher.write_u8(*separator);
-                write_bool(hasher, *collapsible);
+                collapsible.hash(hasher);
             }
-            Self::Tuple { values } => write_values(hasher, values),
+            Self::Tuple { values } => values.hash(hasher),
             Self::Display { raw } => hasher.write_u32(*raw),
-            StyleValueData::ColorScheme(color_scheme_payload) => {
-                let ColorSchemePayload {
-                    schemes,
-                    scheme_codes,
-                    only,
-                } = &**color_scheme_payload;
-                for string in schemes.as_slice() {
-                    write_fly(hasher, string);
-                }
-                hasher.write(scheme_codes.as_slice());
-                write_bool(hasher, *only);
+            // NB: The names decide the codes.
+            Self::ColorScheme(payload) => {
+                payload.schemes.hash(hasher);
+                payload.only.hash(hasher);
             }
-            StyleValueData::Unresolved(unresolved_payload) => {
-                let unresolved_payload: &UnresolvedPayload = unresolved_payload;
-                let UnresolvedPayload {
-                    contains_attr_tainted_values,
-                    ..
-                } = unresolved_payload;
-                let source_text = unresolved_payload.source_text();
-                let presence = unresolved_payload.presence();
-                source_text.hash(hasher);
-                write_bool(hasher, presence.attr);
-                write_bool(hasher, presence.dashed_function);
-                write_bool(hasher, presence.env);
-                write_bool(hasher, presence.ident);
-                write_bool(hasher, presence.if_);
-                write_bool(hasher, presence.inherit);
-                write_bool(hasher, presence.random_item);
-                write_bool(hasher, presence.var);
-                write_bool(hasher, *contains_attr_tainted_values);
+            Self::Unresolved(payload) => payload.source_text().hash(hasher),
+            Self::Url(payload) => {
+                payload.url.hash(hasher);
+                hasher.write_u8(payload.url_type);
             }
-            StyleValueData::Url(url_payload) => {
-                let UrlPayload {
-                    url,
-                    url_type,
-                    modifiers: _,
-                } = &**url_payload;
-                url.hash(hasher);
-                hasher.write_u8(*url_type);
+            Self::FontSource(payload) => {
+                payload.local_name.hash(hasher);
+                payload.url.hash(hasher);
+                hasher.write_u8(payload.url_type);
+                payload.format.hash(hasher);
             }
-            StyleValueData::FontSource(font_source_payload) => {
-                let FontSourcePayload {
-                    is_local,
-                    local_name,
-                    url,
-                    url_type,
-                    url_modifiers: _,
-                    has_format,
-                    format,
-                    tech,
-                } = &**font_source_payload;
-                write_bool(hasher, *is_local);
-                write_value(hasher, local_name);
-                url.hash(hasher);
-                hasher.write_u8(*url_type);
-                write_bool(hasher, *has_format);
-                write_fly(hasher, format);
-                hasher.write(tech.as_slice());
+            Self::RadialSize(payload) => payload.hash(hasher),
+            Self::Transformation(payload) => payload.hash(hasher),
+            // NB: The property decides the sub-properties.
+            Self::Shorthand(payload) => {
+                hasher.write_u16(payload.shorthand_property);
+                payload.values.hash(hasher);
             }
-            StyleValueData::RadialSize(radial_size_payload) => {
-                let RadialSizePayload {
-                    component_count,
-                    is_extent_0,
-                    extent_0,
-                    value_0,
-                    is_extent_1,
-                    extent_1,
-                    value_1,
-                } = &**radial_size_payload;
-                hasher.write_u8(*component_count);
-                write_bool(hasher, *is_extent_0);
-                hasher.write_u8(*extent_0);
-                write_value(hasher, value_0);
-                write_bool(hasher, *is_extent_1);
-                hasher.write_u8(*extent_1);
-                write_value(hasher, value_1);
-            }
-            StyleValueData::Transformation(transformation_payload) => {
-                let TransformationPayload {
-                    property,
-                    transform_function,
-                    values,
-                    matrix_values,
-                } = &**transformation_payload;
-                hasher.write_u16(*property);
-                hasher.write_u8(*transform_function);
-                write_values(hasher, values);
-                write_values(hasher, matrix_values);
-            }
-            StyleValueData::Shorthand(shorthand_payload) => {
-                let ShorthandPayload {
-                    shorthand_property,
-                    sub_properties,
-                    values,
-                } = &**shorthand_payload;
-                hasher.write_u16(*shorthand_property);
-                for id in sub_properties.as_slice() {
-                    hasher.write_u16(*id);
-                }
-                write_values(hasher, values);
-            }
-            Self::CustomIdent { custom_ident } => write_fly(hasher, custom_ident),
-            StyleValueData::BorderRadiusRect(border_radius_rect_payload) => {
-                let BorderRadiusRectPayload {
-                    top_left,
-                    top_right,
-                    bottom_right,
-                    bottom_left,
-                } = &**border_radius_rect_payload;
-                write_value(hasher, top_left);
-                write_value(hasher, top_right);
-                write_value(hasher, bottom_right);
-                write_value(hasher, bottom_left);
-            }
-            StyleValueData::BorderRadius(border_radius_payload) => {
-                let BorderRadiusPayload {
-                    is_elliptical,
-                    horizontal_radius,
-                    vertical_radius,
-                } = &**border_radius_payload;
-                write_bool(hasher, *is_elliptical);
-                write_value(hasher, horizontal_radius);
-                write_value(hasher, vertical_radius);
-            }
+            Self::CustomIdent { custom_ident } => custom_ident.hash(hasher),
+            Self::BorderRadiusRect(payload) => payload.hash(hasher),
+            Self::BorderRadius(payload) => payload.hash(hasher),
             Self::Filter {
                 kind,
                 color_operation,
@@ -4062,21 +3616,16 @@ impl StyleValueData {
             } => {
                 hasher.write_u8(*kind);
                 hasher.write_u8(*color_operation);
-                write_value(hasher, value);
+                value.hash(hasher);
             }
-            StyleValueData::Ray(ray_payload) => {
-                let RayPayload {
-                    size,
-                    contain,
-                    angle,
-                    position,
-                } = &**ray_payload;
-                hasher.write_u16(*size);
-                write_bool(hasher, *contain);
-                write_value(hasher, angle);
-                write_value(hasher, position);
-            }
+            Self::Ray(payload) => payload.hash(hasher),
         }
+    }
+}
+
+impl Hash for StyleValueData {
+    fn hash<H: Hasher>(&self, hasher: &mut H) {
+        Self::hash_optional(Some(self), hasher);
     }
 }
 
