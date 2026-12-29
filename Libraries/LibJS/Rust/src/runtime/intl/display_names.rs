@@ -5,7 +5,6 @@
  */
 
 use core::cell::{Cell, RefCell};
-use core::ops::Deref;
 
 use ak::Utf16String;
 use libgc_api::Trace;
@@ -71,14 +70,6 @@ pub struct DisplayNames {
 }
 
 define_cell!(DisplayNames, Object, extends: [Object]);
-
-impl Deref for DisplayNames {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl DisplayNames {
     pub fn new(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> DisplayNames {

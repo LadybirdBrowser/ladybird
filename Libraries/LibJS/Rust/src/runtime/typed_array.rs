@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
@@ -161,14 +160,6 @@ define_cell!(TypedArrayBase, Object, extends: [Object], methods: TYPED_ARRAY_BAS
 
 // SAFETY: The viewed buffer in the storage is the only cell a TypedArrayBase adds to its Object.
 libgc_api::trace_fields!(unsafe TypedArrayBase { base, storage; untraced: window, kind, element_size });
-
-impl Deref for TypedArrayBase {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 /// The typed array an internal method of a typed array was called on.
 fn as_typed_array(object: &Object) -> &TypedArrayBase {
@@ -1550,14 +1541,6 @@ macro_rules! define_typed_arrays {
             }
 
             define_cell!($class, Object, extends: [TypedArrayBase, Object]);
-
-            impl Deref for $class {
-                type Target = TypedArrayBase;
-
-                fn deref(&self) -> &TypedArrayBase {
-                    &self.base
-                }
-            }
 
             impl $class {
                 /// Without a length, the typed array has no buffer yet.

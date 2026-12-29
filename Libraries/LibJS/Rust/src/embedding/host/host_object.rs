@@ -15,7 +15,7 @@
 )]
 
 use core::ffi::c_void;
-use core::ops::{Deref, Range};
+use core::ops::Range;
 use core::ptr::NonNull;
 
 use crate::embedding::abi_types::{
@@ -69,14 +69,6 @@ define_cell!(HostObject, Object, extends: [Object], methods: ORDINARY_OBJECT_MET
 
 // SAFETY: The object and the embedder's two cells are all the cells a host object reaches.
 libgc_api::trace_fields!(unsafe HostObject { base, wrappable, host_data; untraced: host_class });
-
-impl Deref for HostObject {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 /// Whether the own lookup of the objects of a host class table can answer for a name itself, before their prototype
 /// chain does: the table has a hook for their own properties or for [[Get]].

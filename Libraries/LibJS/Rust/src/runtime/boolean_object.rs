@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use libgc_api::Trace;
 
@@ -25,14 +24,6 @@ pub struct BooleanObject {
 }
 
 define_cell!(BooleanObject, Object, extends: [Object]);
-
-impl Deref for BooleanObject {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl BooleanObject {
     /// A BooleanObject with `prototype`, for `class`, which is BooleanObject or a class that extends it.

@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use libgc_api::Trace;
 
@@ -111,14 +110,6 @@ pub struct IteratorHelper {
 }
 
 define_cell!(IteratorHelper, Object, extends: [GeneratorObject, Object]);
-
-impl Deref for IteratorHelper {
-    type Target = GeneratorObject;
-
-    fn deref(&self) -> &GeneratorObject {
-        &self.base
-    }
-}
 
 impl IteratorHelper {
     pub fn create(vm: &Vm, realm: Gc<Realm>, closure: IteratorHelperClosure) -> Gc<IteratorHelper> {

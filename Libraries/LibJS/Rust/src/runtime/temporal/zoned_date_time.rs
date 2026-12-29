@@ -74,14 +74,6 @@ pub struct ZonedDateTime {
 
 define_cell!(ZonedDateTime, Object, extends: [Object]);
 
-impl core::ops::Deref for ZonedDateTime {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
-
 impl ZonedDateTime {
     fn new(
         vm: &Vm,

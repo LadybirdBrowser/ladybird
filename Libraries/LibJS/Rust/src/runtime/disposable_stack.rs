@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use libgc_api::Trace;
 
@@ -34,14 +33,6 @@ pub struct DisposableStack {
 }
 
 define_cell!(DisposableStack, Object, extends: [Object]);
-
-impl Deref for DisposableStack {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl DisposableStack {
     pub fn new(

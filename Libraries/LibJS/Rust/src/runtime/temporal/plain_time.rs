@@ -59,14 +59,6 @@ pub struct PlainTime {
 
 define_cell!(PlainTime, Object, extends: [Object]);
 
-impl core::ops::Deref for PlainTime {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
-
 impl PlainTime {
     fn new(vm: &Vm, realm: Gc<Realm>, time: Time, prototype: Gc<Object>) -> PlainTime {
         PlainTime {

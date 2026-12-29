@@ -15,7 +15,6 @@
 )]
 
 use core::ffi::c_void;
-use core::ops::Deref;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
@@ -53,14 +52,6 @@ pub struct HostArray {
 
 // The class that the class of every host class table of this kind extends. No array has it as its class.
 define_cell!(HostArray, Object, extends: [Array, Object], methods: ARRAY_OBJECT_METHODS);
-
-impl Deref for HostArray {
-    type Target = Array;
-
-    fn deref(&self) -> &Array {
-        &self.base
-    }
-}
 
 /// The internal methods of an Array exotic object, with overrides from the host class table.
 fn host_array_methods(table: &'static JSHostClass) -> &'static ObjectMethods {

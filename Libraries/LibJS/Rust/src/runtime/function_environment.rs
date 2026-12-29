@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -36,14 +34,6 @@ pub struct FunctionEnvironment {
 }
 
 define_cell!(FunctionEnvironment, Other, extends: [DeclarativeEnvironment, Environment]);
-
-impl Deref for FunctionEnvironment {
-    type Target = DeclarativeEnvironment;
-
-    fn deref(&self) -> &DeclarativeEnvironment {
-        &self.base
-    }
-}
 
 fn function_environment(environment: &Environment) -> &FunctionEnvironment {
     environment

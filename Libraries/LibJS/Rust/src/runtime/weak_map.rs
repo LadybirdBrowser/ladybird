@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use hashbrown::HashMap;
 use libgc_api::Trace;
 
@@ -63,14 +61,6 @@ define_cell!(
 impl ExternalMemorySize for WeakMap {
     fn external_memory_size(&self) -> usize {
         self.values.borrow().0.allocation_size()
-    }
-}
-
-impl Deref for WeakMap {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
     }
 }
 

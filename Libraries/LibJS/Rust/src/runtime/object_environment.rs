@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use ak::Utf16FlyString;
 use libgc_api::Trace;
 
@@ -38,14 +36,6 @@ pub struct ObjectEnvironment {
 }
 
 define_cell!(ObjectEnvironment, Other, extends: [Environment]);
-
-impl Deref for ObjectEnvironment {
-    type Target = Environment;
-
-    fn deref(&self) -> &Environment {
-        &self.base
-    }
-}
 
 fn object_environment(environment: &Environment) -> &ObjectEnvironment {
     environment

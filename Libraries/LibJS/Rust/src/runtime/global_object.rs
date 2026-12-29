@@ -5,7 +5,6 @@
  */
 
 use core::fmt::Write;
-use core::ops::Deref;
 use liballocator::Vector;
 
 use ak::Utf16String;
@@ -41,14 +40,6 @@ pub struct GlobalObject {
 }
 
 define_cell!(GlobalObject, Object, extends: [Object]);
-
-impl Deref for GlobalObject {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl GlobalObject {
     /// The global object of `realm`, for `class`, which is GlobalObject or a class that extends it.

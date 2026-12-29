@@ -79,14 +79,6 @@ pub static MODULE_NAMESPACE_OBJECT_METHODS: ObjectMethods = ObjectMethods {
 
 define_cell!(ModuleNamespaceObject, Object, extends: [Object], methods: MODULE_NAMESPACE_OBJECT_METHODS);
 
-impl core::ops::Deref for ModuleNamespaceObject {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
-
 /// The module namespace object an internal method of a module namespace object was called on.
 fn as_module_namespace_object(object: &Object) -> &ModuleNamespaceObject {
     cast_ref(object)

@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
@@ -52,14 +50,6 @@ pub static STRING_OBJECT_METHODS: ObjectMethods = ObjectMethods {
 };
 
 define_cell!(StringObject, Object, extends: [Object], methods: STRING_OBJECT_METHODS);
-
-impl Deref for StringObject {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 /// The String object an internal method of a String object was called on.
 fn as_string_object(object: &Object) -> &StringObject {

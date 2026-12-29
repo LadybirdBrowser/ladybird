@@ -5,7 +5,6 @@
  */
 
 use core::cell::{Cell, RefCell};
-use core::ops::Deref;
 
 use ak::Utf16String;
 use libgc_api::Trace;
@@ -93,14 +92,6 @@ define_cell!(
     finalize: finalize,
     external_memory_size: external_memory_size
 );
-
-impl Deref for NumberFormatBase {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl Finalize for NumberFormatBase {
     fn finalize(&self) {
@@ -388,14 +379,6 @@ pub struct NumberFormat {
 }
 
 define_cell!(NumberFormat, Object, extends: [NumberFormatBase, Object]);
-
-impl Deref for NumberFormat {
-    type Target = NumberFormatBase;
-
-    fn deref(&self) -> &NumberFormatBase {
-        &self.base
-    }
-}
 
 impl NumberFormat {
     pub fn new(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> NumberFormat {

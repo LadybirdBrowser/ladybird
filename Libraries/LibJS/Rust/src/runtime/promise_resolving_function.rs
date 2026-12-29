@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use libgc_api::Trace;
 
@@ -63,14 +62,6 @@ define_cell!(
     extends: [NativeFunction, FunctionObject, Object],
     methods: PROMISE_RESOLVING_FUNCTION_METHODS
 );
-
-impl Deref for PromiseResolvingFunction {
-    type Target = NativeFunction;
-
-    fn deref(&self) -> &NativeFunction {
-        &self.base
-    }
-}
 
 impl PromiseResolvingFunction {
     pub fn create_resolve(vm: &Vm, realm: Gc<Realm>, promise: Gc<Promise>) -> Gc<PromiseResolvingFunction> {

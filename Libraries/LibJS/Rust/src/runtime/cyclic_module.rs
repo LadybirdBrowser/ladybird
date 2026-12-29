@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use libgc_api::Trace;
 
@@ -64,14 +63,6 @@ pub struct CyclicModule {
 }
 
 define_cell!(CyclicModule, Other, extends: [Module]);
-
-impl Deref for CyclicModule {
-    type Target = Module;
-
-    fn deref(&self) -> &Module {
-        &self.base
-    }
-}
 
 // NOTE: Do not call these methods directly unless you are HostResolveImportedModule.
 //       Badges cannot be used because other hosts must be able to call this (and it is called recursively)

@@ -62,14 +62,6 @@ pub struct Instant {
 
 define_cell!(Instant, Object, extends: [Object]);
 
-impl core::ops::Deref for Instant {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
-
 impl Instant {
     fn new(vm: &Vm, realm: Gc<Realm>, epoch_nanoseconds: Gc<BigInt>, prototype: Gc<Object>) -> Instant {
         Instant {

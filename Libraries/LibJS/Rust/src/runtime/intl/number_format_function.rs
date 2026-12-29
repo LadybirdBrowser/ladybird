@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
@@ -50,14 +48,6 @@ define_cell!(
     extends: [NativeFunction, FunctionObject, Object],
     methods: NUMBER_FORMAT_FUNCTION_METHODS
 );
-
-impl Deref for NumberFormatFunction {
-    type Target = NativeFunction;
-
-    fn deref(&self) -> &NativeFunction {
-        &self.base
-    }
-}
 
 impl NumberFormatFunction {
     // 16.5.2 Number Format Functions, https://tc39.es/ecma402/#sec-number-format-functions

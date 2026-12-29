@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 use std::rc::Rc;
 
 use ak::{ScopeGuard, Utf16FlyString};
@@ -89,14 +88,6 @@ pub struct SourceTextModule {
 }
 
 define_cell!(SourceTextModule, Other, extends: [CyclicModule, Module]);
-
-impl Deref for SourceTextModule {
-    type Target = CyclicModule;
-
-    fn deref(&self) -> &CyclicModule {
-        &self.base
-    }
-}
 
 pub const SOURCE_TEXT_MODULE_METHODS: ModuleMethods = ModuleMethods {
     get_exported_names: |module, vm, export_star_set| {

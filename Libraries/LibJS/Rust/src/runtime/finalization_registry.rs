@@ -5,7 +5,6 @@
  */
 
 use core::hash::BuildHasher;
-use core::ops::Deref;
 
 use hashbrown::HashTable;
 use libgc_api::Trace;
@@ -251,14 +250,6 @@ define_cell!(
 impl ExternalMemorySize for FinalizationRegistry {
     fn external_memory_size(&self) -> usize {
         self.records.borrow().external_memory_size()
-    }
-}
-
-impl Deref for FinalizationRegistry {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
     }
 }
 

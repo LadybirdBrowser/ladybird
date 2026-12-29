@@ -119,14 +119,6 @@ pub struct Iterator {
 
 define_cell!(Iterator, Object, extends: [Object]);
 
-impl Deref for Iterator {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
-
 impl Iterator {
     pub fn create(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>, iterated: Gc<IteratorRecord>) -> Gc<Iterator> {
         allocate_object(vm, |_| Iterator {

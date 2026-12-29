@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -23,14 +21,6 @@ pub struct AggregateError {
 }
 
 define_cell!(AggregateError, Object, extends: [Error, Object]);
-
-impl Deref for AggregateError {
-    type Target = Error;
-
-    fn deref(&self) -> &Error {
-        &self.base
-    }
-}
 
 impl AggregateError {
     pub fn new(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> AggregateError {

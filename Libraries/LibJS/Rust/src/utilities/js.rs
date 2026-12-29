@@ -8,7 +8,6 @@
 
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_char, c_int};
-use core::ops::Deref;
 use core::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString};
@@ -1509,14 +1508,6 @@ impl ReplConsoleClient {
         line.extend_from_slice(suffix);
         standard_output::outln(&line);
         Ok(Value::UNDEFINED)
-    }
-}
-
-impl Deref for ReplConsoleClient {
-    type Target = ConsoleClient;
-
-    fn deref(&self) -> &ConsoleClient {
-        &self.base
     }
 }
 

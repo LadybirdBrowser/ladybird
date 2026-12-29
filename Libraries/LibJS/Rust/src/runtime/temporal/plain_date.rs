@@ -65,14 +65,6 @@ pub struct PlainDate {
 
 define_cell!(PlainDate, Object, extends: [Object]);
 
-impl core::ops::Deref for PlainDate {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
-
 impl PlainDate {
     fn new(vm: &Vm, realm: Gc<Realm>, iso_date: ISODate, calendar: Utf16String, prototype: Gc<Object>) -> PlainDate {
         PlainDate {

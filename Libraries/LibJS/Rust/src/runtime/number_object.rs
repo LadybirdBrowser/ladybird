@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use libgc_api::Trace;
 
@@ -25,14 +24,6 @@ pub struct NumberObject {
 }
 
 define_cell!(NumberObject, Object, extends: [Object]);
-
-impl Deref for NumberObject {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl NumberObject {
     /// A NumberObject with `prototype`, for `class`, which is NumberObject or a class that extends it.

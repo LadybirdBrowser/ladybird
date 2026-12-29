@@ -66,14 +66,6 @@ pub struct PlainDateTime {
 
 define_cell!(PlainDateTime, Object, extends: [Object]);
 
-impl core::ops::Deref for PlainDateTime {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
-
 impl PlainDateTime {
     fn new(
         vm: &Vm,

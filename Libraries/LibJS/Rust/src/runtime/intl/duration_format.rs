@@ -5,7 +5,6 @@
  */
 
 use core::cell::{Cell, RefCell};
-use core::ops::Deref;
 
 use ak::Utf16String;
 use ak::math;
@@ -135,14 +134,6 @@ pub struct DurationFormat {
 }
 
 define_cell!(DurationFormat, Object, extends: [Object]);
-
-impl Deref for DurationFormat {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 /// Defines the getter and setter of each Duration Unit Options Record slot.
 macro_rules! duration_unit_options_accessors {

@@ -497,13 +497,6 @@ macro_rules! define_object_class {
             define_cell!($type, Object, extends: [$parent $(, $ancestor)*], methods: METHODS);
         };
 
-        impl core::ops::Deref for $type {
-            type Target = $parent;
-
-            fn deref(&self) -> &$parent {
-                &self.base
-            }
-        }
     };
 }
 
