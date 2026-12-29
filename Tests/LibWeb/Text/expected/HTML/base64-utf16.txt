@@ -1,4 +1,11 @@
 aGVsbG8=
 /w==
 ff
+true
+true
+true
+InvalidCharacterError
+InvalidCharacterError
+InvalidCharacterError
+InvalidCharacterError
 InvalidCharacterError

@@ -71,20 +71,24 @@ unsafe extern "C" {
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#a-serialisation-of-the-bitmap-as-a-file
-/// What read_file returns for the bytes of the file, which it borrows from the encoder, and the MIME type of the file,
-/// or None if the serialization failed.
-pub(crate) fn serialize_bitmap<R, F: FnOnce(&[u8]) -> R>(
+/// Lends the encoded file and its MIME type to read_file, or returns None if the serialization failed.
+pub(crate) fn serialize_bitmap<R, F: FnOnce(&[u8], &'static str) -> R>(
     frame: &ImageFrameHandle,
     r#type: &Utf16String,
     quality: Option<f64>,
     read_file: F,
-) -> Option<(R, &'static str)> {
+) -> Option<R> {
     struct Receiver<R, F> {
+        mime_type: &'static str,
         read_file: Option<F>,
         result: Option<R>,
     }
 
-    unsafe extern "C" fn receive<R, F: FnOnce(&[u8]) -> R>(receiver: *mut c_void, data: *const u8, length: usize) {
+    unsafe extern "C" fn receive<R, F: FnOnce(&[u8], &'static str) -> R>(
+        receiver: *mut c_void,
+        data: *const u8,
+        length: usize,
+    ) {
         // SAFETY: The receiver is the one below, and the data is lent for the call.
         let (receiver, file) = unsafe {
             (
@@ -93,7 +97,7 @@ pub(crate) fn serialize_bitmap<R, F: FnOnce(&[u8]) -> R>(
             )
         };
         if let Some(read_file) = receiver.read_file.take() {
-            receiver.result = Some(read_file(file));
+            receiver.result = Some(read_file(file, receiver.mime_type));
         }
     }
 
@@ -115,6 +119,7 @@ pub(crate) fn serialize_bitmap<R, F: FnOnce(&[u8]) -> R>(
     let as_jpeg = type_is_jpeg(r#type);
 
     let mut receiver = Receiver {
+        mime_type: if as_jpeg { "image/jpeg" } else { "image/png" },
         read_file: Some(read_file),
         result: None,
     };
@@ -132,9 +137,7 @@ pub(crate) fn serialize_bitmap<R, F: FnOnce(&[u8]) -> R>(
     if !encoded {
         return None;
     }
-    receiver
-        .result
-        .map(|result| (result, if as_jpeg { "image/jpeg" } else { "image/png" }))
+    receiver.result
 }
 
 /// https://html.spec.whatwg.org/multipage/canvas.html#offscreenrenderingcontextid
@@ -532,7 +535,12 @@ impl OffscreenCanvas {
         deferred_invoke(vm, request, |vm, request| {
             // 1. Let file be a serialization of bitmap as a file, with options's type and quality if present.
             let file = request.bitmap.as_ref().and_then(|bitmap| {
-                serialize_bitmap(bitmap, &request.options.r#type, request.options.quality, <[u8]>::to_vec)
+                serialize_bitmap(
+                    bitmap,
+                    &request.options.r#type,
+                    request.options.quality,
+                    |bytes, mime_type| (bytes.to_vec(), mime_type),
+                )
             });
 
             // 2. Queue a global task on the canvas blob serialization task source given global to run these steps:

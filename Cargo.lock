@@ -1965,10 +1965,10 @@ dependencies = [
 name = "ladybird_webrtc"
 version = "0.1.0"
 dependencies = [
+ "ak",
  "anyhow",
  "async-trait",
  "audiopus",
- "base64 0.22.1",
  "bytes",
  "cpal",
  "env_logger",
@@ -2684,6 +2684,7 @@ dependencies = [
 name = "libwebsocket_rust"
 version = "0.1.0"
 dependencies = [
+ "ak",
  "ladybird_test_links",
  "libcrypto_rust",
  "libhttp_rust",

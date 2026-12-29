@@ -184,7 +184,7 @@ pub struct WebSocket {
     masking_key_pool: [u8; MASKING_KEY_POOL_SIZE],
     masking_key_pool_offset: usize,
 
-    websocket_key: String,
+    websocket_key: Option<handshake::HandshakeKey>,
     subprotocol_in_use: Vec<u8>,
 
     /// Whether the server sent a Close frame, which may be one without a status code.
@@ -228,7 +228,7 @@ impl WebSocket {
             random_source,
             masking_key_pool: [0; MASKING_KEY_POOL_SIZE],
             masking_key_pool_offset: MASKING_KEY_POOL_SIZE,
-            websocket_key: String::new(),
+            websocket_key: None,
             subprotocol_in_use: Vec::new(),
             has_received_close_frame: false,
             last_close_code: CloseStatusCode::NoStatusReceived as u16,
@@ -285,7 +285,7 @@ impl WebSocket {
             return;
         }
 
-        let key = self.opening_handshake_key().to_owned();
+        let key = self.opening_handshake_key();
         let request = handshake::build_request(&self.connection, &key);
         self.set_state(InternalState::WaitingForServerHandshake);
         self.send_bytes(request);
@@ -293,15 +293,14 @@ impl WebSocket {
 
     /// The value of the `Sec-WebSocket-Key` header of the opening handshake, for a transport that sends the opening
     /// handshake itself.
-    pub fn opening_handshake_key(&mut self) -> &str {
-        if self.websocket_key.is_empty() {
+    pub fn opening_handshake_key(&mut self) -> [u8; 24] {
+        *self.websocket_key.get_or_insert_with(|| {
             // 7. The request MUST include a header field with the name |Sec-WebSocket-Key|. The value of this header
             //    field MUST be a nonce consisting of a randomly selected 16-byte value that has been base64-encoded.
             let mut nonce = [0; 16];
             (self.random_source)(&mut nonce);
-            self.websocket_key = handshake::key_for_nonce(&nonce);
-        }
-        &self.websocket_key
+            handshake::key_for_nonce(&nonce)
+        })
     }
 
     /// The transport is connected to the server, and has itself sent the opening handshake with the key from
@@ -512,7 +511,11 @@ impl WebSocket {
     }
 
     fn read_server_handshake(&mut self) {
-        match handshake::parse_response(&self.buffered_data, &self.connection, &self.websocket_key) {
+        let key = self
+            .websocket_key
+            .as_ref()
+            .expect("the transport sent the opening handshake");
+        match handshake::parse_response(&self.buffered_data, &self.connection, key) {
             // If needed, we will keep reading the handshake when more bytes arrive.
             handshake::Response::Incomplete => {}
             handshake::Response::Accepted { length, subprotocol } => {

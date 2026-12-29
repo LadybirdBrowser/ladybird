@@ -12,6 +12,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use ak::Utf16String;
+use ak::base64::{self, Alphabet, LastChunkHandling};
 use libjs_rust::api::{
     Array, ArrayBuffer, ArrayBufferShared, ErrorKind, MarkedVec, NativeFunction, Object, PrimitiveString, PropertyKey,
     RawNativeFunction, ThrowCompletionOr, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm, call,
@@ -506,7 +507,7 @@ fn encode_message_value(
     if bytes.len() > (MAX_JSON_LENGTH - 2) / 4 * 3 {
         return Ok(Value::UNDEFINED);
     }
-    let encoded = ak::encode_base64(&bytes, ak::Base64Alphabet::Base64, false);
+    let encoded = base64::encode(&bytes, Alphabet::Standard, false);
     Ok(Value::from_utf16_string(vm, encoded))
 }
 
@@ -520,18 +521,11 @@ fn decode_message(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
     if encoded.length_in_code_units() > MAX_JSON_LENGTH {
         return Err(invalid());
     }
-    let decoded = ak::decode_base64(
-        encoded.as_units(),
-        ak::Base64Alphabet::Base64,
-        ak::LastChunkHandling::Strict,
-        None,
-    );
-    if decoded.error.is_some() {
-        return Err(invalid());
-    }
+    let decoded = base64::decode(encoded.as_units().into(), Alphabet::Standard, LastChunkHandling::Strict)
+        .map_err(|_| invalid())?;
     let realm = vm.current_realm().expect("a native function runs in a realm");
     with_call_context(vm, realm, |cx| {
-        structured_deserialize_for_storage(cx, &decoded.bytes).map_err(|error| error.throw(cx))
+        structured_deserialize_for_storage(cx, &decoded).map_err(|error| error.throw(cx))
     })
 }
 

@@ -6,7 +6,6 @@
 
 #include <AK/AddOnlyAtomicSet.h>
 #include <AK/AssertionFailure.h>
-#include <AK/Base64.h>
 #include <AK/ByteString.h>
 #include <AK/FFIHelpers.h>
 #include <AK/Forward.h>
@@ -73,44 +72,6 @@ extern "C" FlatPtr ladybird_utf16_fly_string_from_utf16_string(FlatPtr raw)
 extern "C" void ladybird_utf16_string_unref(FlatPtr raw)
 {
     AK::Utf16String::unref_raw(raw);
-}
-
-extern "C" size_t ladybird_size_required_to_decode_base64(void const* data, size_t length, bool has_latin1_storage)
-{
-    if (has_latin1_storage)
-        return AK::size_required_to_decode_base64(AK::ffi_string_view(static_cast<u8 const*>(data), length));
-    return AK::size_required_to_decode_base64(AK::Utf16View { static_cast<char16_t const*>(data), length });
-}
-
-extern "C" u8 ladybird_decode_base64_into(void const* data, size_t length, bool has_latin1_storage, bool url, u8 last_chunk_handling, u8* output, size_t* output_length, size_t* read)
-{
-    auto handling = static_cast<AK::LastChunkHandling>(last_chunk_handling);
-    Bytes bytes { output, *output_length };
-
-    auto result = [&] {
-        if (has_latin1_storage) {
-            auto input = AK::ffi_string_view(static_cast<u8 const*>(data), length);
-            return url ? AK::decode_base64url_into(input, bytes, handling) : AK::decode_base64_into(input, bytes, handling);
-        }
-        AK::Utf16View input { static_cast<char16_t const*>(data), length };
-        return url ? AK::decode_base64url_into(input, bytes, handling) : AK::decode_base64_into(input, bytes, handling);
-    }();
-
-    *output_length = bytes.size();
-    if (result.is_error()) {
-        *read = result.error().valid_input_bytes;
-        return to_underlying(result.error().decode_error) + 1;
-    }
-    *read = result.value();
-    return 0;
-}
-
-extern "C" FlatPtr ladybird_encode_base64_to_utf16(u8 const* data, size_t length, bool url, bool omit_padding)
-{
-    ReadonlyBytes input { data, length };
-    auto padding = omit_padding ? AK::OmitPadding::Yes : AK::OmitPadding::No;
-    auto string = MUST(url ? AK::encode_base64url_to_utf16(input, padding) : AK::encode_base64_to_utf16(input, padding));
-    return move(string).into_raw();
 }
 
 extern "C" void ladybird_convert_to_decimal_exponential_form(double value, bool* sign, u64* fraction, i32* exponent)

@@ -6,6 +6,21 @@
         println(btoa("\xff"));
         println(atob("/w==").codePointAt(0).toString(16));
 
+        const latin1 = Array.from({ length: 256 }, (_, index) => String.fromCharCode(index)).join("");
+        const encoded = btoa(latin1);
+        println(atob(encoded) === latin1);
+        println(atob(encoded.match(/.{1,76}/g).join("\r\n")) === latin1);
+        println(atob("Zm9v".repeat(100)) === "foo".repeat(100));
+
+        for (const invalid of ["\xff", "\u0141", "\ud841", "\udc41"]) {
+            try {
+                atob("Zm9v".repeat(64) + invalid + "AAA");
+                println("FAIL");
+            } catch (error) {
+                println(error.name);
+            }
+        }
+
         try {
             btoa("\u0100");
             println("FAIL");

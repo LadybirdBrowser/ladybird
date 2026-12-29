@@ -9,7 +9,7 @@
 //! https://github.com/sigstore/protobuf-specs/blob/main/protos/sigstore_bundle.proto
 //! https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md
 
-use ak::{Base64Alphabet, LastChunkHandling, Utf16StringUnits, decode_base64};
+use ak::base64::{self, Alphabet, LastChunkHandling};
 use libcrypto_rust::{
     EcCurve, KeyHandle, KeyMaterial, ShaHashKind, ec_verify_der, parse_subject_public_key_info, sha_digest,
 };
@@ -20,11 +20,12 @@ use crate::system_description::{Architecture, InstallMethod};
 const PAYLOAD_TYPE: &str = "application/vnd.in-toto+json";
 
 fn base64_bytes(encoded: &str) -> Option<Vec<u8>> {
-    let units = encoded
-        .is_ascii()
-        .then_some(Utf16StringUnits::Ascii(encoded.as_bytes()))?;
-    let result = decode_base64(units, Base64Alphabet::Base64, LastChunkHandling::Strict, None);
-    result.error.is_none().then_some(result.bytes)
+    base64::decode(
+        ak::Utf16View::Latin1(encoded.as_bytes()),
+        Alphabet::Standard,
+        LastChunkHandling::Strict,
+    )
+    .ok()
 }
 
 fn parse_public_key(encoded: &str) -> Option<KeyHandle> {

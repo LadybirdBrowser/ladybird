@@ -4,15 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::{Base64Alphabet, Base64DecodeError, LastChunkHandling, Utf16String};
+use ak::base64::{self, Alphabet, LastChunkHandling};
 
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{
-    checked_js_string_length_product, checked_js_string_length_sum, get_options_object,
-};
+use crate::runtime::abstract_operations::{checked_js_string_length_product, get_options_object, max_js_string_length};
 use crate::runtime::array_buffer::{ArrayBuffer, Order, Shared};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, Throw, ThrowCompletionOr};
@@ -23,7 +21,7 @@ use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 use crate::runtime::typed_array::{
     Kind, TypedArrayBase, Uint8Array, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
-    typed_array_length,
+    typed_array_length, validate_typed_array_bounds,
 };
 use crate::runtime::value_conversions::MAX_ARRAY_LIKE_INDEX;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
@@ -39,15 +37,6 @@ pub struct Uint8ArrayConstructorHelpers;
 
 /// The functions of %Uint8Array.prototype%.
 pub struct Uint8ArrayPrototypeHelpers;
-
-fn base64_decode_error_message(error: Base64DecodeError) -> &'static str {
-    match error {
-        Base64DecodeError::ExtraBits => "Extra bits found at end of chunk",
-        Base64DecodeError::InputRemainder => "Invalid trailing data",
-        Base64DecodeError::InvalidCharacter => "Invalid base64 character",
-        Base64DecodeError::InvalidData => "Invalid base64-encoded data",
-    }
-}
 
 pub struct DecodeResult {
     pub read: usize,          // [[Read]]
@@ -83,41 +72,31 @@ impl Uint8ArrayConstructorHelpers {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAString, &[&string_value]);
         }
 
-        // OPTIMIZATION: Avoid allocating an empty options object if none was provided.
-        let mut alphabet = Base64Alphabet::Base64;
-        let mut last_chunk_handling = LastChunkHandling::Loose;
-        if !options_value.is_undefined() {
-            // 2. Let opts be ? GetOptionsObject(options).
-            let options = get_options_object(vm, options_value)?;
-
-            // 3. Let alphabet be ? Get(opts, "alphabet").
-            // 4. If alphabet is undefined, set alphabet to "base64".
-            // 5. If alphabet is neither "base64" nor "base64url", throw a TypeError exception.
-            alphabet = parse_alphabet(vm, &options)?;
-
-            // 6. Let lastChunkHandling be ? Get(opts, "lastChunkHandling").
-            // 7. If lastChunkHandling is undefined, set lastChunkHandling to "loose".
-            // 8. If lastChunkHandling is not one of "loose", "strict", or "stop-before-partial", throw a TypeError exception.
-            last_chunk_handling = parse_last_chunk_handling(vm, &options)?;
-        }
+        // 2. - 8.
+        let (alphabet, last_chunk_handling) = base64_decode_options(vm, options_value)?;
 
         // 9. Let result be FromBase64(string, alphabet, lastChunkHandling).
         let string = string_value.as_string().utf16_string();
-        let result = from_base64(vm, &string, alphabet, last_chunk_handling, None);
+        let input = ak::Utf16View::from(string.as_units());
+        // OPTIMIZATION: Decode into the backing store of the new array and discard it on error.
+        let array_buffer =
+            ArrayBuffer::try_create_written_prefix(vm, realm, base64::decoded_capacity(input), Shared::No, |output| {
+                let result = base64::decode_into(input, output, alphabet, last_chunk_handling);
 
-        // 10. If result.[[Error]] is not NONE, then
-        if let Some(error) = result.error {
-            // a. Return ThrowCompletion(result.[[Error]]).
-            return Err(error);
-        }
+                // 10. If result.[[Error]] is not NONE, then
+                if let Some(error) = result.error {
+                    // a. Throw result.[[Error]].
+                    return vm.throw_completion_with_message(ErrorKind::SyntaxError, error.to_string());
+                }
+                Ok(result.written)
+            })?;
 
         // 11. Let resultLength be the number of elements in result.[[Bytes]].
-        let result_length = result.bytes.len();
+        let result_length = array_buffer.byte_length();
 
         // 12. Let ta be ? AllocateTypedArray("Uint8Array", %Uint8Array%, "%Uint8Array.prototype%", resultLength).
         // 14. Set the value at each index of ta.[[ViewedArrayBuffer]].[[ArrayBufferData]] to the value at the corresponding
         //     index of result.[[Bytes]].
-        let array_buffer = ArrayBuffer::create_from_bytes(vm, realm, &result.bytes, Shared::No);
         let typed_array = Uint8Array::create_on_buffer(vm, realm, result_length, array_buffer);
 
         // 13. Assert: ta.[[ViewedArrayBuffer]].[[ArrayBufferByteLength]] is the number of elements in result.[[Bytes]].
@@ -166,23 +145,34 @@ impl Uint8ArrayConstructorHelpers {
     }
 }
 
-fn parse_alphabet(vm: &Vm, options: &Object) -> ThrowCompletionOr<Base64Alphabet> {
+/// Steps 2 to 8 of Uint8Array.fromBase64() and 4 to 10 of Uint8Array.prototype.setFromBase64().
+fn base64_decode_options(vm: &Vm, options: Value) -> ThrowCompletionOr<(Alphabet, LastChunkHandling)> {
+    // OPTIMIZATION: Avoid allocating an empty options object if none was provided.
+    if options.is_undefined() {
+        return Ok((Alphabet::Standard, LastChunkHandling::Loose));
+    }
+    // Let opts be ? GetOptionsObject(options).
+    let options = get_options_object(vm, options)?;
+    Ok((parse_alphabet(vm, &options)?, parse_last_chunk_handling(vm, &options)?))
+}
+
+fn parse_alphabet(vm: &Vm, options: &Object) -> ThrowCompletionOr<Alphabet> {
     // Let alphabet be ? Get(opts, "alphabet").
     let alphabet = options.get(vm, &NAMES.alphabet)?;
 
     // If alphabet is undefined, set alphabet to "base64".
     if alphabet.is_undefined() {
-        return Ok(Base64Alphabet::Base64);
+        return Ok(Alphabet::Standard);
     }
 
     // If alphabet is neither "base64" nor "base64url", throw a TypeError exception.
     if alphabet.is_string() {
         let string = alphabet.as_string().utf16_string();
         if Utf16View::of_string(&string) == "base64" {
-            return Ok(Base64Alphabet::Base64);
+            return Ok(Alphabet::Standard);
         }
         if Utf16View::of_string(&string) == "base64url" {
-            return Ok(Base64Alphabet::Base64Url);
+            return Ok(Alphabet::Url);
         }
     }
 
@@ -260,36 +250,58 @@ impl Uint8ArrayPrototypeHelpers {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::NotAString, &[&string_value]);
         }
 
-        // 4. Let opts be ? GetOptionsObject(options).
-        let options = get_options_object(vm, options_value)?;
+        // 4. - 10.
+        let (alphabet, last_chunk_handling) = base64_decode_options(vm, options_value)?;
 
-        // 5. Let alphabet be ? Get(opts, "alphabet").
-        // 6. If alphabet is undefined, set alphabet to "base64".
-        // 7. If alphabet is neither "base64" nor "base64url", throw a TypeError exception.
-        let alphabet = parse_alphabet(vm, &options)?;
-
-        // 8. Let lastChunkHandling be ? Get(opts, "lastChunkHandling").
-        // 9. If lastChunkHandling is undefined, set lastChunkHandling to "loose".
-        // 10. If lastChunkHandling is not one of "loose", "strict", or "stop-before-partial", throw a TypeError exception.
-        let last_chunk_handling = parse_last_chunk_handling(vm, &options)?;
-
-        // 11. Let taRecord be MakeTypedArrayWithBufferWitnessRecord(into, SEQ-CST).
-        let typed_array_record = make_typed_array_with_buffer_witness_record(&into, Order::SeqCst);
-
-        // 12. If IsTypedArrayOutOfBounds(taRecord) is true, throw a TypeError exception.
-        if is_typed_array_out_of_bounds(&typed_array_record) {
+        // 11. Let taRecord be ? ValidateTypedArrayBounds(into, SEQ-CST).
+        let Some(typed_array_record) = validate_typed_array_bounds(&into, Order::SeqCst) else {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
-        }
+        };
 
-        // 13. Let byteLength be TypedArrayLength(taRecord).
-        let byte_length = typed_array_length(&typed_array_record) as usize;
+        // 12. Let byteLength be TypedArrayLength(taRecord).
+        let byte_length = typed_array_length(&typed_array_record);
 
-        // 14. Let result be FromBase64(string, alphabet, lastChunkHandling, byteLength).
+        // 13. Let result be FromBase64(string, alphabet, lastChunkHandling, byteLength).
         let string = string_value.as_string().utf16_string();
-        let result = from_base64(vm, &string, alphabet, last_chunk_handling, Some(byte_length));
+        let buffer = into.viewed_array_buffer();
+        // 14. Let bytes be result.[[Bytes]].
+        // 15. Let written be the number of elements in bytes.
+        // 16. NOTE: FromBase64 does not invoke any user code, so the ArrayBuffer backing into cannot have been detached or shrunk.
+        // 17. Assert: written ≤ byteLength.
+        // 18. Perform SetUint8ArrayBytes(into, bytes).
+        // OPTIMIZATION: An unshared array can receive each complete chunk directly,
+        //               including the valid prefix before a syntax error.
+        let result = if buffer.is_shared_array_buffer() || buffer.is_external() {
+            let input = string.as_units().into();
+            let capacity = byte_length.min(base64::decoded_capacity(input));
+            let mut bytes = Vec::with_capacity(capacity);
+            let result = base64::decode_into(
+                input,
+                &mut bytes.spare_capacity_mut()[..capacity],
+                alphabet,
+                last_chunk_handling,
+            );
+            // SAFETY: Even on error the decoder initializes the complete chunks before the error.
+            set_uint8_array_bytes(vm, &into, unsafe {
+                bytes.spare_capacity_mut()[..result.written].assume_init_ref()
+            });
+            result
+        } else {
+            buffer.with_data_block(|block| {
+                let data = ArrayBuffer::unshared_elements(block, into.byte_offset(), 1, byte_length);
+                // SAFETY: This thread owns the storage, the range is checked above and the
+                //         decoder cannot re-enter the VM or move the backing store.
+                let output = unsafe { ak::slice_from_raw_parts_mut(data.cast(), byte_length) };
+                base64::decode_into(string.as_units().into(), output, alphabet, last_chunk_handling)
+            })
+        };
 
-        // 15. - 24.
-        write_decoded_bytes(vm, &into, byte_length, result)
+        // 19. If result.[[Error]] is not NONE, then
+        if let Some(error) = result.error {
+            // a. Throw result.[[Error]].
+            return vm.throw_completion_with_message(ErrorKind::SyntaxError, error.to_string());
+        }
+        Ok(set_from_result(vm, result.read, result.written))
     }
 
     // 23.3.2.2 Uint8Array.prototype.setFromHex ( string ), https://tc39.es/ecma262/#sec-uint8array.prototype.setfromhex
@@ -333,7 +345,7 @@ impl Uint8ArrayPrototypeHelpers {
         let typed_array = validate_uint8_array(vm)?;
 
         // OPTIMIZATION: Avoid allocating an empty options object if none was provided.
-        let mut alphabet = Base64Alphabet::Base64;
+        let mut alphabet = Alphabet::Standard;
         let mut omit_padding = false;
         if !options_value.is_undefined() {
             // 3. Let opts be ? GetOptionsObject(options).
@@ -354,28 +366,13 @@ impl Uint8ArrayPrototypeHelpers {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::BufferOutOfBounds, &[&"TypedArray"]);
         }
 
-        let length = typed_array_length(&typed_array_record) as usize;
-        let byte_offset = typed_array.byte_offset() as usize;
+        let length = typed_array_length(&typed_array_record);
+        let byte_offset = typed_array.byte_offset();
 
-        // NB: Every 3 bytes become 4 characters. A final 1 or 2 bytes become 4 characters with padding, or 2 or 3 without
-        //     it. Reject a result too long for a string before copying or encoding any bytes.
-        let full_groups_length =
-            checked_js_string_length_product(vm, length / 3, 4, ErrorType::StringSizeMustNotOverflow)?;
-        let final_group_length = match length % 3 {
-            0 => 0,
-            remaining_bytes if omit_padding => remaining_bytes + 1,
-            _ => 4,
-        };
-        checked_js_string_length_sum(
-            vm,
-            full_groups_length,
-            final_group_length,
-            ErrorType::StringSizeMustNotOverflow,
-        )?;
-
-        let to_encode = typed_array
-            .viewed_array_buffer()
-            .copy_to_byte_buffer(byte_offset, length);
+        // NB: Reject a result too long for a string before copying or encoding any bytes.
+        if base64::encoded_length(length, omit_padding).is_none_or(|length| length > max_js_string_length()) {
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
+        }
 
         // 9. If alphabet is "base64", then
         //     a. Let outAscii be the sequence of code points which results from encoding toEncode according to the base64
@@ -384,7 +381,19 @@ impl Uint8ArrayPrototypeHelpers {
         //     a. Assert: alphabet is "base64url".
         //     b. Let outAscii be the sequence of code points which results from encoding toEncode according to the base64url
         //        encoding specified in section 5 of RFC 4648. Padding is included if and only if omitPadding is false.
-        let out_ascii = ak::encode_base64(&to_encode, alphabet, omit_padding);
+        let buffer = typed_array.viewed_array_buffer();
+        let out_ascii = if buffer.is_shared_array_buffer() || buffer.is_external() {
+            let to_encode = buffer.copy_to_byte_buffer(byte_offset, length);
+            base64::encode(&to_encode, alphabet, omit_padding)
+        } else {
+            buffer.with_data_block(|block| {
+                let data = ArrayBuffer::unshared_elements(block, byte_offset, 1, length);
+                // SAFETY: The checked range of the unshared backing store stays live and
+                //         unchanged while the encoder runs without re-entering the VM.
+                let to_encode = unsafe { ak::slice_from_raw_parts(data, length) };
+                base64::encode(to_encode, alphabet, omit_padding)
+            })
+        };
 
         // 11. Return CodePointsToString(outAscii).
         Ok(Value::from_utf16_string(vm, out_ascii))
@@ -479,16 +488,13 @@ pub fn set_uint8_array_bytes(vm: &Vm, into: &TypedArrayBase, bytes: &[u8]) {
     // 5. Return UNUSED.
 }
 
-/// Steps 8 to 17 of Uint8Array.prototype.setFromHex(), which are steps 15 to 24 of setFromBase64() as well: writes what
-/// was decoded into `into`, which has room for `byte_length` bytes, and returns how much was read and written.
+/// Steps 8 to 17 of Uint8Array.prototype.setFromHex().
 fn write_decoded_bytes(
     vm: &Vm,
     into: &TypedArrayBase,
     byte_length: usize,
     result: DecodeResult,
 ) -> ThrowCompletionOr<Value> {
-    let realm = vm.current_realm().expect("a builtin runs in a realm");
-
     // 8. Let bytes be result.[[Bytes]].
     let bytes = result.bytes;
 
@@ -508,12 +514,19 @@ fn write_decoded_bytes(
         return Err(error);
     }
 
+    Ok(set_from_result(vm, result.read, written))
+}
+
+/// Steps 14 to 17 of Uint8Array.prototype.setFromHex() and 20 to 23 of setFromBase64().
+fn set_from_result(vm: &Vm, read: usize, written: usize) -> Value {
+    let realm = vm.current_realm().expect("a builtin runs in a realm");
+
     // 14. Let resultObject be OrdinaryObjectCreate(%Object.prototype%).
     let result_object = Object::create(vm, realm, Some(realm.object_prototype()));
 
     // 15. Perform ! CreateDataPropertyOrThrow(resultObject, "read", 𝔽(result.[[Read]])).
     result_object
-        .create_data_property(vm, &NAMES.read, Value::from_f64(result.read as f64), None, None)
+        .create_data_property(vm, &NAMES.read, Value::from_f64(read as f64), None, None)
         .must();
 
     // 16. Perform ! CreateDataPropertyOrThrow(resultObject, "written", 𝔽(written)).
@@ -522,38 +535,7 @@ fn write_decoded_bytes(
         .must();
 
     // 17. Return resultObject.
-    Ok(Value::from_object(result_object))
-}
-
-// 23.3.3.7 FromBase64 ( string, alphabet, lastChunkHandling [ , maxLength ] ), https://tc39.es/ecma262/#sec-frombase64
-pub fn from_base64(
-    vm: &Vm,
-    string: &Utf16String,
-    alphabet: Base64Alphabet,
-    last_chunk_handling: LastChunkHandling,
-    max_length: Option<usize>,
-) -> DecodeResult {
-    // 3. If maxLength = 0, then
-    if max_length == Some(0) {
-        // a. Return the Record { [[Read]]: 0, [[Bytes]]: « », [[Error]]: NONE }.
-        return DecodeResult {
-            read: 0,
-            bytes: Vec::new(),
-            error: None,
-        };
-    }
-
-    let result = ak::decode_base64(string.as_units(), alphabet, last_chunk_handling, max_length);
-
-    let error = result.error.map(|error| {
-        vm.throw_completion_with_message::<()>(ErrorKind::SyntaxError, base64_decode_error_message(error).to_string())
-            .expect_err("throwing a completion throws")
-    });
-    DecodeResult {
-        read: result.read,
-        bytes: result.bytes,
-        error,
-    }
+    Value::from_object(result_object)
 }
 
 // 23.3.3.8 FromHex ( string [ , maxLength ] ), https://tc39.es/ecma262/#sec-fromhex

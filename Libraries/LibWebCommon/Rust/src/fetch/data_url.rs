@@ -8,8 +8,10 @@
  */
 
 use core::ffi::c_void;
+use std::borrow::Cow;
 
-use ak::{Base64Alphabet, LastChunkHandling, Span, Utf16StringUnits, decode_base64};
+use ak::Span;
+use ak::base64::{self, Alphabet, LastChunkHandling};
 use liburl_rust::url::percent_decode_bytes;
 
 use crate::mime_sniff::ffi::{OnMimeType, lend_mime_type};
@@ -24,17 +26,12 @@ pub struct DataUrl {
 
 // https://infra.spec.whatwg.org/#forgiving-base64-decode
 fn forgiving_base64_decode(string: &[u8]) -> Option<Vec<u8>> {
-    // NB: A code point outside ASCII is never part of base64 data, nor ASCII whitespace.
-    if !string.is_ascii() {
-        return None;
-    }
-    let result = decode_base64(
-        Utf16StringUnits::Ascii(string),
-        Base64Alphabet::Base64,
+    base64::decode(
+        ak::Utf16View::Latin1(string),
+        Alphabet::Standard,
         LastChunkHandling::Loose,
-        None,
-    );
-    result.error.is_none().then_some(result.bytes)
+    )
+    .ok()
 }
 
 // https://fetch.spec.whatwg.org/#data-url-processor
@@ -60,26 +57,35 @@ pub fn process_data_url(input: &str) -> Option<DataUrl> {
     let encoded_body = &input[position + 1..];
 
     // 10. Let body be the percent-decoding of encodedBody.
-    let mut body = percent_decode_bytes(encoded_body.as_bytes());
+    // OPTIMIZATION: Base64 payloads usually have no escapes. Decode directly from the
+    //               URL in that case instead of copying the entire payload first.
+    let body = if encoded_body.contains('%') {
+        Cow::Owned(percent_decode_bytes(encoded_body.as_bytes()))
+    } else {
+        Cow::Borrowed(encoded_body.as_bytes())
+    };
 
     // 11. If mimeType ends with U+003B (;), followed by zero or more U+0020 SPACE, followed by an ASCII
     //     case-insensitive match for "base64", then:
     let base64_suffix_start = mime_type.len().checked_sub("base64".len());
-    if let Some(start) = base64_suffix_start
+    let body = if let Some(start) = base64_suffix_start
         && mime_type[start..].eq_ignore_ascii_case("base64")
         && mime_type[..start].trim_end_matches(' ').ends_with(';')
     {
         // 1. Let stringBody be the isomorphic decode of body.
         // 2. Set body to the forgiving-base64 decode of stringBody.
         // 3. If body is failure, then return failure.
-        body = forgiving_base64_decode(&body)?;
+        let body = forgiving_base64_decode(&body)?;
 
         // 4. Remove the last 6 code points from mimeType.
         // 5. Remove trailing U+0020 SPACE code points from mimeType, if any.
         // 6. Remove the last U+003B (;) from mimeType.
         let without_base64 = mime_type[..start].trim_end_matches(' ');
         mime_type = &without_base64[..without_base64.len() - 1];
-    }
+        body
+    } else {
+        body.into_owned()
+    };
 
     // 12. If mimeType starts with ";", then prepend "text/plain" to mimeType.
     let mime_type: Vec<char> = if mime_type.starts_with(';') {
@@ -130,4 +136,19 @@ pub unsafe extern "C" fn fetch_process_data_url(
         }
         true
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_data_urls_decode_percent_escapes_before_base64() {
+        for url in ["data:;base64,+/8=", "data:;base64,%2b%2F8%3D", "data:;base64,+%20/8="] {
+            assert_eq!(process_data_url(url).unwrap().body, [0xfb, 0xff]);
+        }
+        assert!(process_data_url("data:;base64,%FFAAA").is_none());
+        assert_eq!(process_data_url("data:,hello").unwrap().body, b"hello");
+        assert_eq!(process_data_url("data:,%2b").unwrap().body, b"+");
+    }
 }

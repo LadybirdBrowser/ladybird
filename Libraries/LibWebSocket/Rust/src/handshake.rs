@@ -16,44 +16,28 @@ pub(crate) const MAXIMUM_HANDSHAKE_RESPONSE_SIZE: usize = 300 * 1024;
 
 const HEADER_TERMINATOR: &[u8] = b"\r\n\r\n";
 
-// NB: AK's base64 encoder is in the C++ half of AK, which the unit tests of a crate do not link.
-fn encode_base64(input: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+// NB: The 16-byte nonce and 20-byte digest always produce 24 and 28 ASCII bytes, respectively.
+pub(crate) type HandshakeKey = [u8; 24];
 
-    let mut output = String::with_capacity(input.len().div_ceil(3) * 4);
-    for chunk in input.chunks(3) {
-        let first = chunk[0];
-        let second = chunk.get(1).copied().unwrap_or(0);
-        let third = chunk.get(2).copied().unwrap_or(0);
-
-        output.push(ALPHABET[usize::from(first >> 2)] as char);
-        output.push(ALPHABET[usize::from((first & 0x03) << 4 | second >> 4)] as char);
-        if chunk.len() > 1 {
-            output.push(ALPHABET[usize::from((second & 0x0f) << 2 | third >> 6)] as char);
-        } else {
-            output.push('=');
-        }
-        if chunk.len() > 2 {
-            output.push(ALPHABET[usize::from(third & 0x3f)] as char);
-        } else {
-            output.push('=');
-        }
-    }
-    output
+fn encode_header<const N: usize>(input: &[u8]) -> [u8; N] {
+    let mut output = [std::mem::MaybeUninit::uninit(); N];
+    ak::base64::encode_into(input, &mut output, ak::base64::Alphabet::Standard, false);
+    // SAFETY: encode_into checks the exact output length and initializes the entire array.
+    output.map(|byte| unsafe { byte.assume_init() })
 }
 
 /// The value of the `Sec-WebSocket-Key` header for a 16-byte nonce.
-pub(crate) fn key_for_nonce(nonce: &[u8; 16]) -> String {
-    encode_base64(nonce)
+pub(crate) fn key_for_nonce(nonce: &[u8; 16]) -> HandshakeKey {
+    encode_header(nonce)
 }
 
 /// The value of the `Sec-WebSocket-Accept` header that answers a `Sec-WebSocket-Key` header.
-pub(crate) fn accept_for_key(key: &str) -> String {
-    let mut accept_input = Vec::with_capacity(key.len() + 36);
-    accept_input.extend_from_slice(key.as_bytes());
-    accept_input.extend_from_slice(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+pub(crate) fn accept_for_key(key: &HandshakeKey) -> [u8; 28] {
+    let mut accept_input = [0; 60];
+    accept_input[..key.len()].copy_from_slice(key);
+    accept_input[key.len()..].copy_from_slice(b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
     let digest = sha_digest(ShaHashKind::Sha1, &accept_input).expect("SHA-1 digests any input");
-    encode_base64(&digest)
+    encode_header(&digest)
 }
 
 fn append_header(request: &mut Vec<u8>, name: &[u8], value: &[u8]) {
@@ -81,7 +65,7 @@ pub fn is_handshake_header(name: &[u8]) -> bool {
 }
 
 /// The HTTP request that asks the server to upgrade the connection.
-pub(crate) fn build_request(connection: &ConnectionInfo, key: &str) -> Vec<u8> {
+pub(crate) fn build_request(connection: &ConnectionInfo, key: &HandshakeKey) -> Vec<u8> {
     let has_header = |name: &[u8]| {
         connection
             .headers
@@ -113,7 +97,7 @@ pub(crate) fn build_request(connection: &ConnectionInfo, key: &str) -> Vec<u8> {
     append_header(&mut request, b"Sec-WebSocket-Version", b"13");
 
     // 7. 16-byte nonce encoded as Base64
-    append_header(&mut request, b"Sec-WebSocket-Key", key.as_bytes());
+    append_header(&mut request, b"Sec-WebSocket-Key", key);
 
     // 8. Origin (optional field)
     if !connection.origin.is_empty() {
@@ -184,7 +168,7 @@ fn contains_header_token(value: &[u8], token: &[u8]) -> bool {
 
 /// Validates the response of the server to the request that carried `key`. The server handshake message is defined in
 /// the third list of section 4.1.
-pub(crate) fn parse_response(buffered_data: &[u8], connection: &ConnectionInfo, key: &str) -> Response {
+pub(crate) fn parse_response(buffered_data: &[u8], connection: &ConnectionInfo, key: &HandshakeKey) -> Response {
     let Some(end) = buffered_data
         .windows(HEADER_TERMINATOR.len())
         .position(|window| window == HEADER_TERMINATOR)
@@ -286,7 +270,7 @@ pub(crate) fn parse_response(buffered_data: &[u8], connection: &ConnectionInfo, 
     //    other than the base64-encoded SHA-1 of the concatenation of the |Sec-WebSocket-Key| (as a string, not
     //    base64-decoded) with the string "258EAFA5-E914-47DA-95CA-C5AB0DC85B11" but ignoring any leading and trailing
     //    whitespace, the client MUST _Fail the WebSocket Connection_.
-    if has_conflicting_accept || accept != Some(accept_for_key(key).as_bytes()) {
+    if has_conflicting_accept || accept != Some(accept_for_key(key).as_slice()) {
         return Response::Rejected(
             "Server HTTP Handshake has no |Sec-WebSocket-Accept| header with the expected value",
         );

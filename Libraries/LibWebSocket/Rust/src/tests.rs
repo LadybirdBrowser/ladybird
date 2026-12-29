@@ -23,7 +23,9 @@ fn websocket_with_random_bytes(connection: ConnectionInfo, random_bytes: &'stati
 
 fn open_websocket() -> WebSocket {
     let mut websocket = websocket_with_random_bytes(ConnectionInfo::new("localhost", "/"), &[1, 2, 3, 4]);
-    let accept = crate::handshake::accept_for_key(websocket.opening_handshake_key());
+    let key = websocket.opening_handshake_key();
+    let accept = crate::handshake::accept_for_key(&key);
+    let accept = std::str::from_utf8(&accept).unwrap();
     websocket.transport_connected_and_received_handshake_response(
         format!(
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\

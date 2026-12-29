@@ -12,18 +12,27 @@
 
 use std::io::{self, BufRead, Write};
 
-use anyhow::{Context, Result};
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as B64;
+use ak::base64::{self, Alphabet, LastChunkHandling};
+use anyhow::{Context, Result, ensure};
 use webrtc::peer_connection::sdp::session_description::RTCSessionDescription;
 
 pub fn encode(desc: &RTCSessionDescription) -> Result<String> {
     let json = serde_json::to_string(desc)?;
-    Ok(B64.encode(json.as_bytes()))
+    Ok(base64::encode_to_string(json.as_bytes(), Alphabet::Standard, false))
 }
 
 pub fn decode(line: &str) -> Result<RTCSessionDescription> {
-    let bytes = B64.decode(line.trim()).context("base64 decode")?;
+    let input = line.trim().as_bytes();
+    ensure!(
+        !input.iter().any(u8::is_ascii_whitespace),
+        "unexpected whitespace in base64"
+    );
+    let bytes = base64::decode(
+        ak::Utf16View::Latin1(input),
+        Alphabet::Standard,
+        LastChunkHandling::Strict,
+    )
+    .context("base64 decode")?;
     let desc = serde_json::from_slice::<RTCSessionDescription>(&bytes).context("json decode")?;
     Ok(desc)
 }

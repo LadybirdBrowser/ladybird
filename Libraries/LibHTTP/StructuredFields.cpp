@@ -277,7 +277,7 @@ static ErrorOr<ByteBuffer> parse_a_byte_sequence(GenericLexer& input_string)
     //    (note the requirements about recipient behavior below). If base64 decoding fails, parsing fails.
     // NB: Recipients should neither require "=" padding nor reject non-zero pad bits, which the loose last chunk
     //     handling allows.
-    auto binary_content = TRY(decode_base64(b64_content, AK::LastChunkHandling::Loose));
+    auto binary_content = TRY(decode_base64(b64_content));
 
     // 8. Return binary_content.
     return binary_content;

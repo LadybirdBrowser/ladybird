@@ -55,6 +55,7 @@ if (NOT WIN32)
     set(wasm_engine_test_command
         "${CMAKE_COMMAND}" -E env
             ${rust_test_env}
+            "LADYBIRD_SIMDUTF_LIBRARY=${rust_simdutf_library}"
             "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo/workspace-tests"
             "${RUST_CARGO}" test
                 --manifest-path "${LADYBIRD_SOURCE_DIR}/Cargo.toml"

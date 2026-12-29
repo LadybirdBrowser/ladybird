@@ -6,7 +6,7 @@
 
 //! Subresource Integrity, https://w3c.github.io/webappsec-subresource-integrity/
 
-use ak::{Base64Alphabet, encode_base64};
+use ak::base64::{self, Alphabet};
 use libcrypto_rust::{ShaHashKind, sha_digest};
 
 /// The hash functions of the valid SRI hash algorithm token set, sorted by strength, low to high.
@@ -73,8 +73,7 @@ pub fn apply_algorithm_to_bytes(algorithm: HashAlgorithm, bytes: &[u8]) -> Strin
     let result = sha_digest(algorithm.kind(), bytes).expect("Computing a digest of SHA-2 does not fail");
 
     // 2. Return the result of base64 encoding result.
-    let base64 = encode_base64(&result, Base64Alphabet::Base64, false);
-    String::from_utf16_lossy(&base64.to_utf16())
+    base64::encode_to_string(&result, Alphabet::Standard, false)
 }
 
 /// https://w3c.github.io/webappsec-subresource-integrity/#parse-metadata

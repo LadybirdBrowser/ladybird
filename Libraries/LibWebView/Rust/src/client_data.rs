@@ -14,18 +14,7 @@ pub(crate) fn base64url_encode(bytes: &[u8]) -> String {
     // The term Base64url Encoding refers to the base64 encoding using the URL- and filename-safe character set defined
     // in Section 5 of [RFC4648], with all trailing '=' characters omitted (as permitted by Section 3.2) and without the
     // inclusion of any line breaks, whitespace, or other additional characters.
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut encoded = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let group = chunk.iter().enumerate().fold(0u32, |group, (index, byte)| {
-            group | u32::from(*byte) << (16 - 8 * index)
-        });
-        // NB: One, two or three bytes give two, three or four characters.
-        for index in 0..=chunk.len() {
-            encoded.push(char::from(ALPHABET[(group >> (18 - 6 * index) & 0x3f) as usize]));
-        }
-    }
-    encoded
+    ak::base64::encode_to_string(bytes, ak::base64::Alphabet::Url, true)
 }
 
 /// <https://w3c.github.io/webauthn/#ccdtostring>

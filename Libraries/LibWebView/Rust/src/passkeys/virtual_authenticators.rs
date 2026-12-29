@@ -12,7 +12,8 @@ use crate::authenticator::{Authenticator, AuthenticatorConfiguration, Credential
 use crate::client_data::base64url_encode;
 use crate::security_key::Secret;
 use crate::web_extensions::extension_uuids::generate_uuid;
-use ak::{Base64Alphabet, LastChunkHandling, Utf16String, Utf16StringUnits};
+use ak::Utf16String;
+use ak::base64::{self, Alphabet, LastChunkHandling};
 use liburl_rust::url::{HostKind, parse_host};
 use serde_json::{Map, Value, json};
 
@@ -36,15 +37,12 @@ pub fn of_view(authenticators: &mut [VirtualAuthenticator], view_id: u64) -> Vec
 }
 
 pub fn base64url_decode(encoded: &str) -> Option<Vec<u8>> {
-    let result = encoded.is_ascii().then(|| {
-        ak::decode_base64(
-            Utf16StringUnits::Ascii(encoded.as_bytes()),
-            Base64Alphabet::Base64Url,
-            LastChunkHandling::Loose,
-            None,
-        )
-    })?;
-    result.error.is_none().then_some(result.bytes)
+    base64::decode(
+        ak::Utf16View::Latin1(encoded.as_bytes()),
+        Alphabet::Url,
+        LastChunkHandling::Loose,
+    )
+    .ok()
 }
 
 fn bytes_member(parameters: &Parameters, key: &str) -> Option<Vec<u8>> {

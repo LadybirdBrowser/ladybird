@@ -670,12 +670,11 @@ fn has_generic_cosmetic_selectors_for_url(
 }
 
 fn removal_resource(name: &str, alias: &str, marker: &str) -> Resource {
-    let encoded = ak::encode_base64(marker.as_bytes(), ak::Base64Alphabet::Base64, false);
     Resource {
         name: format!("{name}.js"),
         aliases: vec![format!("{alias}.js")],
         kind: ResourceType::Template,
-        content: String::from_utf16_lossy(&encoded.to_utf16()),
+        content: ak::base64::encode_to_string(marker.as_bytes(), ak::base64::Alphabet::Standard, false),
         dependencies: Vec::new(),
         permission: Default::default(),
     }

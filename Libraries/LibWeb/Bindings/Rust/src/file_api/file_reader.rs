@@ -12,11 +12,12 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::time::{Duration, Instant};
 
-use ak::{Base64Alphabet, Utf16String, encode_base64};
+use ak::base64;
+use ak::{Utf16String, Utf16View};
 use encoding_rs::{Encoding, UTF_8};
 use libjs_rust::api::{
-    ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must as _, Object, PropertyKey,
-    Realm, RecordedCell, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm,
+    ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Must as _, Object,
+    PropertyKey, Realm, RecordedCell, Trace, TypedArrayBase, TypedArrayKind, Value, Visitor, Vm,
 };
 use libtextcodec_rust::encoding_for_label;
 use liburl_rust::url::ExcludeFragment;
@@ -95,6 +96,10 @@ pub(crate) struct FileReader {
     #[gc(untraced)]
     result: RefCell<Option<PackagedData>>,
 
+    // A FileReader has an associated error (null or a DOMException). It is initially null.
+    // https://w3c.github.io/FileAPI/#filereader-error
+    error: GcRefCell<Option<AnyDOMException>>,
+
     // The result ArrayBuffer must keep a stable identity across accesses within a
     // world, so it is created lazily and cached per wrapper world. The cache holds
     // weak references (a dropped ArrayBuffer is unobservable) and is invalidated
@@ -147,31 +152,30 @@ impl EmbedderValue for ReadOperation {
 
 type ReadOperationRef = Gc<EmbedderCell<ReadOperation>>;
 
-fn to_utf8_string(string: &Utf16String) -> String {
-    String::from_utf16_lossy(&string.to_utf16())
-}
-
 // https://w3c.github.io/FileAPI/#blob-package-data
 pub(crate) fn package_data(
     bytes: Vec<u8>,
     r#type: Type,
     mime_type: Option<&Utf16String>,
     encoding_name: Option<&Utf16String>,
-) -> PackagedData {
+) -> WebIdlResult<PackagedData> {
     // A Blob has an associated package data algorithm, given bytes, a type, a optional mimeType, and a optional encodingName, which switches on type and runs the associated steps:
-    match r#type {
+    Ok(match r#type {
         Type::DataURL => {
             // Return bytes as a DataURL [RFC2397] subject to the considerations below:
             // Use mimeType as part of the Data URL if it is available in keeping with the Data URL specification [RFC2397].
             // If mimeType is not available return a Data URL without a media-type. [RFC2397].
             // https://github.com/w3c/FileAPI/issues/104
             let mime_string = match mime_type {
-                Some(mime_type) if !mime_type.is_empty() => to_utf8_string(mime_type),
+                Some(mime_type) if !mime_type.is_empty() => Utf16View::from(mime_type.as_units()).to_utf8(),
                 _ => String::from("application/octet-stream"),
             };
-            let payload = to_utf8_string(&encode_base64(&bytes, Base64Alphabet::Base64, false));
-            let url = liburl_rust::create_with_data(&mime_string, &payload, true);
-            PackagedData::String(Utf16String::from_utf8(url.serialize(ExcludeFragment::No)))
+            // OPTIMIZATION: Only the media type needs URL processing. Base64 symbols serialize unchanged.
+            let prefix = liburl_rust::create_with_data(&mime_string, "", true);
+            let prefix = prefix.serialize(ExcludeFragment::No);
+            let url = base64::encode_with_affixes(prefix, &bytes, "", libjs_rust::api::max_js_string_length())
+                .ok_or_else(|| Exception::dom("NotReadableError", "Data URL is too long"))?;
+            PackagedData::String(url)
         }
         Type::Text => {
             // 1. Let encoding be failure.
@@ -213,7 +217,7 @@ pub(crate) fn package_data(
             let code_units: Vec<u16> = bytes.iter().map(|&byte| u16::from(byte)).collect();
             PackagedData::String(Utf16String::from_utf16(&code_units))
         }
-    }
+    })
 }
 
 impl FileReader {
@@ -225,6 +229,7 @@ impl FileReader {
             current_read: RecordedCell::new(None),
             state: Cell::new(State::Empty),
             result: RefCell::new(None),
+            error: GcRefCell::new(None),
             result_array_buffers: WorldEntries::default(),
         }
     }
@@ -271,10 +276,7 @@ impl FileReader {
 
     // https://w3c.github.io/FileAPI/#dom-filereader-error
     pub(crate) fn error(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<AnyDOMException>> {
-        // A FileReader has an associated error (null or a DOMException). It is initially null.
-        // https://w3c.github.io/FileAPI/#filereader-error
-        // NB: Nothing sets the error yet, so it stays null.
-        Ok(None)
+        Ok(self.error.borrow().clone())
     }
 
     fn fire_event(&self, event_name: &str) {
@@ -327,7 +329,7 @@ impl FileReader {
         this.set_result(None);
 
         // 4. Set fr’s error to null.
-        // NB: The error is always null, see error().
+        *this.error.borrow_mut(vm) = None;
 
         // 5. Let stream be the result of calling get stream on blob.
         let stream = with_call_context(vm, realm, |cx| blob.stream(cx))?;
@@ -478,7 +480,7 @@ impl FileReader {
         }
         // 5. Otherwise, if chunkPromise is fulfilled with an object whose done property is true, queue a task to run the following steps and abort this algorithm:
         else if done.as_bool() {
-            Self::queue_a_task(this, vm, (this, state), |_, (this, state)| {
+            Self::queue_a_task(this, vm, (this, state), |vm, (this, state)| {
                 // 1. Set fr’s state to "done".
                 this.state.set(State::Done);
 
@@ -491,15 +493,24 @@ impl FileReader {
                     state.encoding_name.as_ref(),
                 );
 
-                // 3. If package data threw an exception error:
-                // NB: Package data does not throw.
+                match result {
+                    // 3. If package data threw an exception error:
+                    Err(error) => {
+                        // 1. Set fr’s error to error.
+                        *this.error.borrow_mut(vm) = Some(AnyDOMException::from_exception(error));
 
-                // 4. Else:
-                // 1. Set fr’s result to result.
-                this.set_result(Some(result));
+                        // 2. Fire a progress event called error at fr.
+                        this.fire_event("error");
+                    }
+                    // 4. Else:
+                    Ok(result) => {
+                        // 1. Set fr’s result to result.
+                        this.set_result(Some(result));
 
-                // 2. Fire a progress event called load at the fr.
-                this.fire_event("load");
+                        // 2. Fire a progress event called load at the fr.
+                        this.fire_event("load");
+                    }
+                }
 
                 // 5. If fr’s state is not "loading", fire a progress event called loadend at the fr.
                 if this.state.get() != State::Loading {
