@@ -119,6 +119,7 @@
 #include <LibWebCommon/WebAuthentication/AuthenticatorMessages.h>
 #include <LibWebCommon/WebExtensions/ExtensionViewType.h>
 #include <LibWebCommon/WebView/DictionaryLookup.h>
+#include <LibWebCommon/WebView/Mutation.h>
 #include <LibWebCommon/WebView/StorageSetResult.h>
 
 class ServiceWorkerFetchClientEndpoint;
@@ -1074,7 +1075,7 @@ public:
     virtual RefPtr<HTML::DedicatedWorkerThreadLink> start_dedicated_worker([[maybe_unused]] HTML::WorkerAgentStartRequest&& request, [[maybe_unused]] Optional<CompositorContextId> display_tick_context_id) { return {}; }
     virtual void close_worker_agent([[maybe_unused]] HTML::WorkerAgentId agent_id, [[maybe_unused]] HTML::WorkerAgentOwnerToken owner_token) { }
 
-    virtual void page_did_mutate_dom([[maybe_unused]] Utf16FlyString const& type, [[maybe_unused]] DOM::Node const& target, [[maybe_unused]] DOM::NodeList& added_nodes, [[maybe_unused]] DOM::NodeList& removed_nodes, [[maybe_unused]] GC::Ptr<DOM::Node> previous_sibling, [[maybe_unused]] GC::Ptr<DOM::Node> next_sibling, [[maybe_unused]] Optional<Utf16FlyString> const& attribute_name) { }
+    virtual void page_did_mutate_dom([[maybe_unused]] DOM::Node const& target, [[maybe_unused]] WebView::Mutation::Type) { }
     virtual void flush_pending_dom_mutations() { }
     virtual void page_did_change_accessibility_tree() { }
 

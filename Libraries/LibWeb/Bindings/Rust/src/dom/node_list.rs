@@ -8,9 +8,6 @@
 
 //! NodeList, https://dom.spec.whatwg.org/#interface-nodelist
 
-use core::ffi::c_void;
-
-use ak::Span;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, COLLECTION_OFFSET, Collection, CollectionCore};
 use libweb_rust::dom::direct_getters::{Field, FieldKind};
@@ -19,7 +16,7 @@ use libweb_rust::dom::node_ref::NodeRef;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_node;
-use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::node::node_of;
 
@@ -80,14 +77,4 @@ pub(crate) fn create_static_node_list(vm: &Vm, nodes: &[NodeRef]) -> Ref<NodeLis
     allocate(vm, |_| {
         NodeList::new(unsafe { Collection::new_static(nodes.iter().map(NodeRef::cell)) })
     })
-}
-
-/// create_static_node_list(), for C++.
-///
-/// # Safety
-///
-/// The nodes must be live, and this must run on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_create_static_node_list(nodes: Span<'_, NodeRef>) -> *mut c_void {
-    cell_into_abi(create_static_node_list(Vm::of_this_thread(), nodes.as_slice()))
 }

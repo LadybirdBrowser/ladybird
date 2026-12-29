@@ -158,8 +158,6 @@ pub struct DomHooks {
         facts: &MutationRecordFacts,
         added_nodes: ak::Span<'_, NodeRef>,
         removed_nodes: ak::Span<'_, NodeRef>,
-        previous_sibling: RawNullableNodeRef,
-        next_sibling: RawNullableNodeRef,
     ),
     /// Writes the declarations of the element's inline style to its style attribute. Runs no script.
     pub synchronize_style_attribute: extern "C" fn(element: RawNodeRef),
@@ -2390,7 +2388,7 @@ pub(crate) fn ensure_rare_data(main_thread: &mut MainThread<'_>, node: NodeRef) 
 
 /// Tells what hears of every mutation in the document of `target` but its mutation observers, an assistive
 /// technology, the document's translator and DevTools, of the mutation a mutation record made of `facts`,
-/// `added_nodes`, `removed_nodes`, `previous_sibling` and `next_sibling` is queued for.
+/// `added_nodes` and `removed_nodes` is queued for.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
@@ -2400,8 +2398,6 @@ pub(crate) fn mutation_side_effects(
     facts: &MutationRecordFacts,
     added_nodes: &[NodeRef],
     removed_nodes: &[NodeRef],
-    previous_sibling: Option<NodeRef>,
-    next_sibling: Option<NodeRef>,
 ) {
     // SAFETY: The callback is called on the main thread with live nodes, which the caller roots, and the strings of the
     //         facts, which the caller holds.
@@ -2411,8 +2407,6 @@ pub(crate) fn mutation_side_effects(
             facts,
             ak::Span::new(added_nodes),
             ak::Span::new(removed_nodes),
-            previous_sibling.into(),
-            next_sibling.into(),
         );
     }
 }

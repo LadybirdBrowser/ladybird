@@ -5479,7 +5479,7 @@ TEST_CASE(inspector_walker_highlighter_layout_and_editing)
     attributes.set("class"sv, "updated"sv);
     mutation_target.set("attributes"sv, move(attributes));
 
-    WebView::Mutation mutation { "attributes"_string, 4, mutation_target.serialized(), WebView::AttributeMutation { "class"_utf16_fly_string, "updated"_utf16 } };
+    WebView::Mutation mutation { 4, mutation_target.serialized(), WebView::AttributeMutation { "class"_utf16_fly_string, "updated"_utf16 } };
     session->delegate.emit_mutation(move(mutation));
     EXPECT_EQ(client.read_message().get_string("type"sv).value(), "newMutations"sv);
 

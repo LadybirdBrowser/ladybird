@@ -15,7 +15,6 @@
 //! An entry point takes at most one of the types whose `enter()` gives the main thread token of the call, by value. None
 //! of them can be copied or cloned, so a call gets one token.
 
-use super::collection::CollectionCell;
 use super::event_target::EventTargetCell;
 use super::event_target::EventTargetRef;
 use super::node::NodeCell;
@@ -83,21 +82,6 @@ impl<'call> EntryRange<'call> {
     /// The main thread token of the call, and the range.
     #[inline(always)]
     pub(crate) fn enter(self) -> (MainThread<'static>, &'call RangeCell) {
-        (MainThread::of(Entered(PhantomData)), self.cell)
-    }
-}
-
-/// The collection that C++ enters Rust with, see [`EntryNode`].
-#[repr(transparent)]
-pub struct EntryCollection<'call> {
-    cell: &'call CollectionCell,
-    not_send_or_sync: PhantomData<*const ()>,
-}
-
-impl<'call> EntryCollection<'call> {
-    /// The main thread token of the call, and the collection.
-    #[inline(always)]
-    pub(crate) fn enter(self) -> (MainThread<'static>, &'call CollectionCell) {
         (MainThread::of(Entered(PhantomData)), self.cell)
     }
 }

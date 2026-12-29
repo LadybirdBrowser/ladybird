@@ -24,7 +24,6 @@
 //!
 //! The collections themselves are cells of the Rust bindings, which the caller keeps alive.
 
-use crate::dom::entry_node::EntryCollection;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::cell::UnsafeCell;
@@ -1325,21 +1324,6 @@ pub(crate) fn named_item(
             .get(&key)
             .and_then(|element| unsafe { NodeRef::from_member(element) })
     })
-}
-
-/// The number of nodes `collection` represents.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_collection_length(collection: EntryCollection<'_>) -> u32 {
-    let (mut main_thread, collection) = collection.enter();
-    length(&mut main_thread, collection.collection())
-}
-
-/// The node at `index` among the nodes `collection` represents, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_collection_item(collection: EntryCollection<'_>, index: u32) -> *const NodeCell {
-    let (mut main_thread, collection) = collection.enter();
-    item(&mut main_thread, collection.collection(), index)
-        .map_or(core::ptr::null(), |node| node.cell() as *const NodeCell)
 }
 
 /// Whether `collection` remembers nodes or their number at the current versions, for tests.

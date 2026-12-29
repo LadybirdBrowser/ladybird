@@ -7,7 +7,6 @@
 #include <AK/Utf16String.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/NodeList.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Page/RenderingStats.h>
