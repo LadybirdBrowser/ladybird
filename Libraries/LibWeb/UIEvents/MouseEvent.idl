@@ -16,8 +16,8 @@ interface MouseEvent : UIEvent {
     readonly attribute double offsetY;
 
     // https://w3c.github.io/pointerevents/#dom-mouseevent-layerx
-    [DirectGetter] readonly attribute long layerX;
-    [DirectGetter] readonly attribute long layerY;
+    readonly attribute long layerX;
+    readonly attribute long layerY;
 
     [DirectGetter] readonly attribute boolean ctrlKey;
     [DirectGetter] readonly attribute boolean shiftKey;
