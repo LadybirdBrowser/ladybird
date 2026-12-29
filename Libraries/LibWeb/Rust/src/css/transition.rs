@@ -152,7 +152,6 @@ fn property_values_are_transitionable(
                 unsafe { &*new_value },
                 0.5,
             )
-            .value
             .is_some();
     }
     let animation_type = crate::css::property_metadata::property_animation_type(property_id);
@@ -180,9 +179,7 @@ fn property_values_are_transitionable(
         return true;
     }
 
-    let result = crate::css::animation::interpolate_value(Some(context), property_id, old_value, new_value, 0.5);
-    assert!(result.handled);
-    result.value.is_some()
+    crate::css::animation::interpolate_value(Some(context), property_id, old_value, new_value, 0.5).is_some()
 }
 
 pub(crate) fn values_equal(first: *const StyleValueData, second: *const StyleValueData) -> bool {
