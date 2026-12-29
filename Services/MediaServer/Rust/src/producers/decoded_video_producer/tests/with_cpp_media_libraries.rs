@@ -375,8 +375,7 @@ fn decode_two_vp9_streams_in_sequence() -> DecodedFrameCounts {
         track: second_track,
     } = demuxer_and_video_track_for("./vp9_in_webm.webm");
     let switching_demuxer = SwitchingDemuxer::create(first_demuxer, &first_track, second_demuxer, &second_track);
-    let producer = try_create_producer(&event_loop, switching_demuxer.clone(), &first_track);
-    producer.set_error_handler(Some(fail_on_decoding_error()));
+    let producer = create_producer(&event_loop, switching_demuxer.clone(), &first_track);
     producer.start();
 
     let mut counts = DecodedFrameCounts::default();
@@ -413,23 +412,18 @@ fn has_h264_decoder() -> bool {
     false
 }
 
-fn peek_frame_within_time_limit(
-    producer: &dyn VideoProducer,
-    event_loop: &ManuallyPumpedEventLoop,
-    time_limit: Duration,
-) -> Option<Arc<VideoFrame>> {
-    let start_time = MonotonicTime::now_coarse();
-    while MonotonicTime::now_coarse() - start_time < time_limit {
+#[track_caller]
+fn peek_next_frame(producer: &dyn VideoProducer, event_loop: &ManuallyPumpedEventLoop) -> Arc<VideoFrame> {
+    let deadline = MonotonicTime::now_coarse() + TEST_TIME_LIMIT;
+    while MonotonicTime::now_coarse() < deadline {
         let output = producer.peek();
         if output.status == PipelineStatus::HaveData {
-            return output.frame;
+            return output.frame.unwrap();
         }
-        if output.status == PipelineStatus::EndOfStream {
-            return None;
-        }
+        assert_ne!(output.status, PipelineStatus::EndOfStream);
         event_loop.pump();
     }
-    None
+    panic!("Timed out waiting for a frame");
 }
 
 // A stalled test thread can leave the producer idle long enough to suspend again before it peeks, and a consumer that
@@ -486,20 +480,15 @@ fn decoding_resumes_when_a_held_frame_releases_its_storage() {
     let event_loop = ManuallyPumpedEventLoop::create();
 
     let DemuxerAndTrack { demuxer, track } = demuxer_and_video_track_for("./vp9_in_webm.webm");
-    let producer = try_create_producer(&event_loop, demuxer, &track);
-    producer.set_error_handler(Some(fail_on_decoding_error()));
+    let producer = create_producer(&event_loop, demuxer, &track);
     producer.start();
-
-    let time_limit = Duration::from_seconds(3);
 
     // Holding a frame from every slot the pool can allocate leaves the decoder with nowhere to put its next one.
     let mut held_frames = Vec::new();
     let mut previous_frame_time = MonotonicTime::now();
     let mut longest_frame_interval = Duration::zero();
     for index in 0..VideoFramePool::MAX_SLOT_COUNT {
-        let Some(frame) = take_frame_within_time_limit(&*producer, &event_loop, time_limit) else {
-            panic!("Timed out waiting for frame {index}");
-        };
+        let frame = take_next_frame(&*producer, &event_loop);
         held_frames.push(frame);
 
         // The first frame's wait includes creating the decoder.
@@ -521,10 +510,7 @@ fn decoding_resumes_when_a_held_frame_releases_its_storage() {
 
     drop(held_frames.remove(0));
 
-    assert!(
-        take_frame_within_time_limit(&*producer, &event_loop, time_limit).is_some(),
-        "Timed out waiting for decoding to resume after a frame was released"
-    );
+    take_next_frame(&*producer, &event_loop);
 }
 
 // Once the last frame has been consumed, nothing downstream is guaranteed to still hold it, so a seek past it must
@@ -534,7 +520,6 @@ fn a_seek_past_the_consumed_last_frame_re_emits_it() {
     let _installed_decoders = install_test_video_decoders();
     let event_loop = ManuallyPumpedEventLoop::create();
     let producer = create_started_producer(&event_loop, "./vp9_in_webm.webm");
-    let time_limit = Duration::from_seconds(10);
 
     let start_time = MonotonicTime::now_coarse();
     let mut last_frame = None;
@@ -547,7 +532,7 @@ fn a_seek_past_the_consumed_last_frame_re_emits_it() {
             break;
         }
         assert!(
-            MonotonicTime::now_coarse() - start_time < time_limit,
+            MonotonicTime::now_coarse() - start_time < TEST_TIME_LIMIT,
             "Timed out decoding to the end of the stream"
         );
         event_loop.pump();
@@ -560,8 +545,7 @@ fn a_seek_past_the_consumed_last_frame_re_emits_it() {
             last_frame.timestamp() + Duration::from_seconds(1 + attempt),
             InvalidateHeldData::No,
         );
-        let frame = take_frame_within_time_limit(&*producer, &event_loop, time_limit);
-        assert!(frame.is_some_and(|frame| Arc::ptr_eq(&frame, &last_frame)));
+        assert!(Arc::ptr_eq(&take_next_frame(&*producer, &event_loop), &last_frame));
         assert_eq!(producer.peek().status, PipelineStatus::EndOfStream);
     }
 }
@@ -583,22 +567,16 @@ fn a_seek_past_the_end_during_playback_lands_on_the_last_frame() {
     }
 
     let producer = create_started_producer(&event_loop, "./vp9_in_webm.webm");
-    let time_limit = Duration::from_seconds(5);
     // Decoding has to be underway for the decoder to hold frames meant for output when the seek arrives.
-    for frame_count in 0..3 {
-        assert!(
-            take_frame_within_time_limit(&*producer, &event_loop, time_limit).is_some(),
-            "Timed out waiting for frame {frame_count}"
-        );
+    for _ in 0..3 {
+        take_next_frame(&*producer, &event_loop);
     }
 
     producer.seek(
         last_sample_timestamp + Duration::from_seconds(10),
         InvalidateHeldData::No,
     );
-    let Some(frame) = take_frame_within_time_limit(&*producer, &event_loop, time_limit) else {
-        panic!("Timed out waiting for the seek past the end to resolve");
-    };
+    let frame = take_next_frame(&*producer, &event_loop);
     assert_eq!(frame.timestamp(), last_sample_timestamp);
 }
 
@@ -617,11 +595,9 @@ fn a_codec_change_drains_the_previous_decoder() {
     } = demuxer_and_video_track_for("./vp9_in_webm.webm");
 
     let switching_demuxer = SwitchingDemuxer::create(av1_demuxer, &av1_track, vp9_demuxer, &vp9_track);
-    let producer = try_create_producer(&event_loop, switching_demuxer.clone(), &av1_track);
-    producer.set_error_handler(Some(fail_on_decoding_error()));
+    let producer = create_producer(&event_loop, switching_demuxer.clone(), &av1_track);
     producer.start();
 
-    let time_limit = Duration::from_seconds(10);
     let start_time = MonotonicTime::now_coarse();
     let mut decoded_frame_count = 0;
 
@@ -635,7 +611,7 @@ fn a_codec_change_drains_the_previous_decoder() {
         }
 
         assert!(
-            MonotonicTime::now_coarse() - start_time < time_limit,
+            MonotonicTime::now_coarse() - start_time < TEST_TIME_LIMIT,
             "Decoding timed out."
         );
 
@@ -670,17 +646,12 @@ fn a_seek_that_resolves_while_the_decoder_drains_for_a_codec_change_keeps_decodi
     let av1_duration = av1_demuxer.duration_of_track(&av1_track).unwrap();
 
     let switching_demuxer = SwitchingDemuxer::create(av1_demuxer, &av1_track, vp9_demuxer, &vp9_track);
-    let producer = try_create_producer(&event_loop, switching_demuxer.clone(), &av1_track);
-    producer.set_error_handler(Some(fail_on_decoding_error()));
+    let producer = create_producer(&event_loop, switching_demuxer.clone(), &av1_track);
     producer.seek(av1_duration - Duration::from_milliseconds(1), InvalidateHeldData::No);
     producer.start();
 
-    let time_limit = Duration::from_seconds(10);
-    for frame_count in 0..3 {
-        assert!(
-            take_frame_within_time_limit(&*producer, &event_loop, time_limit).is_some(),
-            "Timed out waiting for frame {frame_count}"
-        );
+    for _ in 0..3 {
+        take_next_frame(&*producer, &event_loop);
     }
     assert!(switching_demuxer.second_frame_count() > 0);
 }
@@ -713,11 +684,8 @@ fn a_decoder_that_cannot_be_created_is_passed_over_for_the_next_one() {
 
     let event_loop = ManuallyPumpedEventLoop::create();
     let producer = create_started_producer(&event_loop, "./vp9_in_webm.webm");
-    for frame_count in 0..10 {
-        assert!(
-            take_frame_within_time_limit(&*producer, &event_loop, Duration::from_seconds(5)).is_some(),
-            "Timed out waiting for frame {frame_count}"
-        );
+    for _ in 0..10 {
+        take_next_frame(&*producer, &event_loop);
     }
 }
 
@@ -727,13 +695,9 @@ fn a_decoder_that_cannot_decode_a_later_format_is_replaced() {
     let event_loop = ManuallyPumpedEventLoop::create();
     let producer = create_started_producer(&event_loop, "./vp9_profile_change.webm");
 
-    let time_limit = Duration::from_seconds(5);
     let mut frame_count = 0;
     while frame_count < 10 {
-        assert!(
-            take_frame_within_time_limit(&*producer, &event_loop, time_limit).is_some(),
-            "Timed out waiting for frame {frame_count}"
-        );
+        take_next_frame(&*producer, &event_loop);
         frame_count += 1;
     }
 }
@@ -743,10 +707,8 @@ fn sizes_of_frames_decoded(path: &str, frame_count: usize) -> Vec<Size<u32>> {
     let producer = create_started_producer(&event_loop, path);
     let mut last_timestamp = None;
     let mut sizes = Vec::new();
-    for frame_index in 0..frame_count {
-        let frame = take_frame_within_time_limit(&*producer, &event_loop, Duration::from_seconds(5));
-        assert!(frame.is_some(), "Timed out waiting for frame {frame_index}");
-        let frame = frame.unwrap();
+    for _ in 0..frame_count {
+        let frame = take_next_frame(&*producer, &event_loop);
         assert!(last_timestamp.is_none_or(|last_timestamp| last_timestamp < frame.timestamp()));
         last_timestamp = Some(frame.timestamp());
         sizes.push(frame.size());
@@ -864,7 +826,6 @@ fn a_seek_back_into_a_frame_output_after_the_last_sample_lands_on_it() {
     }
 
     let producer = create_started_producer(&event_loop, "./avc.mp4");
-    let time_limit = Duration::from_seconds(10);
     let start_time = MonotonicTime::now_coarse();
     let mut last_frame = None;
     loop {
@@ -876,7 +837,7 @@ fn a_seek_back_into_a_frame_output_after_the_last_sample_lands_on_it() {
             break;
         }
         assert!(
-            MonotonicTime::now_coarse() - start_time < time_limit,
+            MonotonicTime::now_coarse() - start_time < TEST_TIME_LIMIT,
             "Timed out decoding to the end of the stream"
         );
         event_loop.pump();
@@ -888,9 +849,7 @@ fn a_seek_back_into_a_frame_output_after_the_last_sample_lands_on_it() {
         last_sample_timestamp + Duration::from_milliseconds(10),
         InvalidateHeldData::No,
     );
-    let Some(frame) = peek_frame_within_time_limit(&*producer, &event_loop, time_limit) else {
-        panic!("The seek did not resolve with a frame");
-    };
+    let frame = peek_next_frame(&*producer, &event_loop);
     assert_eq!(frame.timestamp(), last_sample_timestamp);
 }
 
@@ -906,27 +865,16 @@ fn a_seek_back_into_a_frame_decoded_only_as_a_reference_lands_on_it() {
 
     // The first five samples in decode order are at 0, 160, 80, 40 and 120 ms, and those at 40 and 120 are not
     // referenced.
-    let DemuxerAndTrack {
-        demuxer: inner_demuxer,
-        track,
-    } = demuxer_and_video_track_for("./avc.mp4");
-    let demuxer = BlockingDemuxer::create(inner_demuxer, 5);
-    let producer = try_create_producer(&event_loop, demuxer.clone(), &track);
-    producer.set_error_handler(Some(fail_on_decoding_error()));
+    let (demuxer, track) = blocking_demuxer_and_video_track_for("./avc.mp4", 5);
+    let producer = create_producer(&event_loop, demuxer.clone(), &track);
     producer.seek(Duration::from_milliseconds(330), InvalidateHeldData::No);
     producer.start();
 
-    let time_limit = Duration::from_seconds(5);
-    assert!(
-        demuxer.wait_until_a_read_blocks(time_limit),
-        "Timed out waiting for the decode thread to block on the demuxer"
-    );
+    demuxer.expect_a_read_to_block();
 
     producer.seek(Duration::from_milliseconds(130), InvalidateHeldData::No);
     demuxer.stop_blocking_reads();
-    let Some(frame) = peek_frame_within_time_limit(&*producer, &event_loop, time_limit) else {
-        panic!("The seek did not resolve with a frame");
-    };
+    let frame = peek_next_frame(&*producer, &event_loop);
     assert_eq!(frame.timestamp(), Duration::from_milliseconds(120));
 }
 
@@ -941,27 +889,16 @@ fn a_seek_that_invalidates_held_data_moves_the_demuxer() {
     let sample_timestamps = presentation_timestamps_of_first_samples("./vp9_in_webm.webm", 4);
     assert!(sample_timestamps.len() == 4);
 
-    let DemuxerAndTrack {
-        demuxer: inner_demuxer,
-        track,
-    } = demuxer_and_video_track_for("./vp9_in_webm.webm");
-    let demuxer = BlockingDemuxer::create(inner_demuxer, 3);
-    let producer = try_create_producer(&event_loop, demuxer.clone(), &track);
-    producer.set_error_handler(Some(fail_on_decoding_error()));
+    let (demuxer, track) = blocking_demuxer_and_video_track_for("./vp9_in_webm.webm", 3);
+    let producer = create_producer(&event_loop, demuxer.clone(), &track);
     producer.start();
 
-    let time_limit = Duration::from_seconds(5);
-    assert!(
-        demuxer.wait_until_a_read_blocks(time_limit),
-        "Timed out waiting for the demuxer to block"
-    );
+    demuxer.expect_a_read_to_block();
 
     let forced_seek_count_before_invalidation = demuxer.forced_seek_count();
     producer.seek(sample_timestamps[3], InvalidateHeldData::Yes);
     demuxer.stop_blocking_reads();
-    let Some(frame) = take_frame_within_time_limit(&*producer, &event_loop, time_limit) else {
-        panic!("Timed out waiting for the seek to resolve");
-    };
+    let frame = take_next_frame(&*producer, &event_loop);
     assert_eq!(frame.timestamp(), sample_timestamps[3]);
     assert_eq!(demuxer.forced_seek_count(), forced_seek_count_before_invalidation + 1);
 }
@@ -989,11 +926,7 @@ fn resuming_from_suspension_partway_into_a_group_of_pictures_moves_the_demuxer()
         }
     }
 
-    let DemuxerAndTrack {
-        demuxer: inner_demuxer,
-        track,
-    } = demuxer_and_video_track_for("./big_buck_bunny_5s.webm");
-    let demuxer = BlockingDemuxer::create(inner_demuxer, usize::MAX);
+    let (demuxer, track) = blocking_demuxer_and_video_track_for("./big_buck_bunny_5s.webm", usize::MAX);
     let demuxer_for_producer: Arc<dyn Demuxer> = demuxer.clone();
     let producer = DecodedVideoProducer::try_create(
         event_loop.handle(),
@@ -1012,8 +945,7 @@ fn resuming_from_suspension_partway_into_a_group_of_pictures_moves_the_demuxer()
 
     // Left idle with its frame storage full, the producer suspends and wakes the consumer. Peeking counts as activity,
     // so only peek when woken.
-    let time_limit = Duration::from_seconds(5);
-    let deadline = MonotonicTime::now_coarse() + time_limit;
+    let deadline = MonotonicTime::now_coarse() + TEST_TIME_LIMIT;
     loop {
         while !woken.load(Ordering::SeqCst) {
             assert!(
@@ -1069,25 +1001,20 @@ fn samples_that_follow_a_transient_end_of_stream_are_ignored() {
         track,
     } = demuxer_and_video_track_for("./vp9_in_webm.webm");
     let demuxer = ResumingDemuxer::create(inner_demuxer);
-    let producer = try_create_producer(&event_loop, demuxer.clone(), &track);
-    producer.set_error_handler(Some(fail_on_decoding_error()));
+    let producer = create_producer(&event_loop, demuxer.clone(), &track);
 
     // A seek past the end reads the whole stream first, so the decoder is drained on the end of stream and the
     // demuxer has resumed by the time the seek settles on the last frame.
     producer.seek(Duration::from_seconds(60), InvalidateHeldData::No);
     producer.start();
 
-    let time_limit = Duration::from_seconds(10);
-    assert!(
-        take_frame_within_time_limit(&*producer, &event_loop, time_limit).is_some(),
-        "Timed out waiting for the last frame"
-    );
+    take_next_frame(&*producer, &event_loop);
     assert!(demuxer.resumed_sample_count() > 0);
 
     let start_time = MonotonicTime::now_coarse();
     while producer.peek().status != PipelineStatus::EndOfStream {
         assert!(
-            MonotonicTime::now_coarse() - start_time < time_limit,
+            MonotonicTime::now_coarse() - start_time < TEST_TIME_LIMIT,
             "Timed out waiting for the end of the stream"
         );
         event_loop.pump();
@@ -1108,9 +1035,8 @@ fn video_producer_seeks_while_frames_are_held() {
     producer.start();
 
     let pull_next_frame = || -> Option<Arc<VideoFrame>> {
-        let time_limit = Duration::from_seconds(10);
         let start_time = MonotonicTime::now_coarse();
-        while MonotonicTime::now_coarse() - start_time < time_limit {
+        while MonotonicTime::now_coarse() - start_time < TEST_TIME_LIMIT {
             let output = producer.peek();
             if output.frame.is_some() {
                 producer.consume();
@@ -1249,11 +1175,7 @@ fn video_producer_suspended_before_starting_reads_nothing_until_a_seek() {
     let _installed_decoders = install_test_video_decoders();
     let event_loop = ManuallyPumpedEventLoop::create();
 
-    let DemuxerAndTrack {
-        demuxer: inner_demuxer,
-        track,
-    } = demuxer_and_video_track_for("./vp9_in_webm.webm");
-    let demuxer = BlockingDemuxer::create(inner_demuxer, usize::MAX);
+    let (demuxer, track) = blocking_demuxer_and_video_track_for("./vp9_in_webm.webm", usize::MAX);
     let demuxer_for_producer: Arc<dyn Demuxer> = demuxer.clone();
     let producer = DecodedVideoProducer::try_create(
         event_loop.handle(),
@@ -1320,14 +1242,10 @@ fn video_producer_suspended_during_a_blocked_read_stops_reading() {
     let _installed_decoders = install_test_video_decoders();
     let event_loop = ManuallyPumpedEventLoop::create();
 
-    let DemuxerAndTrack {
-        demuxer: inner_demuxer,
-        track,
-    } = demuxer_and_video_track_for("./vp9_in_webm.webm");
-    let demuxer = BlockingDemuxer::create(inner_demuxer, 3);
+    let (demuxer, track) = blocking_demuxer_and_video_track_for("./vp9_in_webm.webm", 3);
     let producer = try_create_producer(&event_loop, demuxer.clone(), &track);
     producer.start();
-    assert!(demuxer.wait_until_a_read_blocks(Duration::from_seconds(5)));
+    demuxer.expect_a_read_to_block();
 
     producer.suspend();
     assert_eq!(producer.peek().status, PipelineStatus::Suspended);
