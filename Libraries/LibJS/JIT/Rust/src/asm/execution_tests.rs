@@ -650,6 +650,34 @@ fn byte_tests_in_memory() {
 }
 
 #[test]
+fn byte_compares_in_memory() {
+    type Compare = extern "sysv64" fn(*const u8) -> u64;
+    for condition in ALL_CONDITIONS {
+        for imm in [0, 1, 0x7f, 0x80, 0xff] {
+            let code = assemble(|masm| {
+                let taken = masm.new_label();
+                masm.branch8_memory_imm(condition, &Address::new(RDI, 0), imm, taken);
+                masm.move_imm32(RAX, 0);
+                masm.ret();
+                masm.bind(taken);
+                masm.move_imm32(RAX, 1);
+                masm.ret();
+            });
+            // SAFETY: The code implements `Compare` and reads one byte.
+            let compare: Compare = unsafe { code.function() };
+            for byte in 0..=u8::MAX {
+                let expected = evaluate_comparison(condition, Width::W32, byte.into(), imm.into());
+                assert_eq!(
+                    compare(&raw const byte),
+                    u64::from(expected),
+                    "{condition:?} {byte:#x} {imm:#x}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn memory_compares() {
     type Memory = extern "sysv64" fn(*const u64, u64) -> u64;
     for condition in [

@@ -584,6 +584,11 @@ mod macro_assembler {
                 m.bind(label);
                 m.branch_test8_memory(Condition::Zero, &base(R9, 12), 4, label);
             };
+            "cmp byte ptr [r9+0xb], 0x81; jne short 0" => |m| {
+                let label = m.new_label();
+                m.bind(label);
+                m.branch8_memory_imm(Condition::NotEqual, &base(R9, 11), 0x81, label);
+            };
             "test byte ptr [r9+0xd], 0x80; jne short 0" => |m| {
                 let label = m.new_label();
                 m.bind(label);

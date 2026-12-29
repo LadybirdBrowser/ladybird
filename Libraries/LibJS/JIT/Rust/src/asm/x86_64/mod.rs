@@ -837,6 +837,12 @@ impl<'a> Assembler<'a> {
         self.buffer.emit_u8(imm as u8);
     }
 
+    /// `cmp byte ptr [address], imm8`.
+    pub fn cmp8_mi(&mut self, address: &Address, imm: u8) {
+        self.emit_instruction(Prefix::None, false, &[0x80], 7, Rm::Mem(*address), ByteRegisters::No, 1);
+        self.buffer.emit_u8(imm);
+    }
+
     /// `cmp word ptr [address], imm8` (sign-extended to 16 bits). An imm8
     /// avoids the length-changing prefix stall of `cmp` with an imm16.
     pub fn cmp16_mi8(&mut self, address: &Address, imm: i8) {

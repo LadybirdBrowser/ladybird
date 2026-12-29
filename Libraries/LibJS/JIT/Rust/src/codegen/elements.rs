@@ -74,11 +74,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let layout = self.runtime.layout;
         if let ElementsKind::TypedArray(element) = kind {
             self.branch_unless_typed_array(object, fail);
-            self.masm
-                .load8(scratch, &Address::new(object, layout.typed_array_kind as i32));
-            let kind_value = self.typed_array_kind_value(element);
-            self.masm
-                .branch32_imm(Condition::NotEqual, scratch, i32::from(kind_value), fail);
+            self.masm.branch8_memory_imm(
+                Condition::NotEqual,
+                &Address::new(object, layout.typed_array_kind as i32),
+                self.typed_array_kind_value(element),
+                fail,
+            );
             return;
         }
         self.branch_on_object_flags(
