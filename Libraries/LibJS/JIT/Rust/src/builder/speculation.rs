@@ -873,8 +873,16 @@ impl<'a> GraphBuilder<'a, '_> {
             );
             return self.finish_comparison(result, outcome).map(Some);
         }
-        let lhs = if constant_compares_by_identity {
-            lhs
+        let (lhs, rhs) = if constant_compares_by_identity {
+            (lhs, rhs)
+        } else if feedback == arith_feedback::OBJECT_PAIR && self.may_speculate(ExitKind::NotObject) {
+            // Strict equality needs only one object. Prefer checking the
+            // earlier definition, which may come from outside a search loop.
+            if rhs < lhs {
+                (lhs, self.check_object(rhs))
+            } else {
+                (self.check_object(lhs), rhs)
+            }
         } else {
             if feedback == 0
                 || feedback & !arith_feedback::IDENTITY_COMPARABLE != 0
@@ -882,7 +890,7 @@ impl<'a> GraphBuilder<'a, '_> {
             {
                 return Ok(None);
             }
-            self.emit_checked(Op::CheckIdentityComparable, &[lhs, rhs], None)
+            (self.emit_checked(Op::CheckIdentityComparable, &[lhs, rhs], None), rhs)
         };
         let result = self.emit(Op::TaggedEquals { equal }, &[lhs, rhs], Some(Repr::Bool));
         self.finish_comparison(result, outcome).map(Some)
