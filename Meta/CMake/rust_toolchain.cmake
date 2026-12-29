@@ -1,23 +1,28 @@
 include_guard(GLOBAL)
 
+include("${CMAKE_CURRENT_LIST_DIR}/find_program.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/vcpkg/base-triplets/lld-version.cmake")
 
 # Detect the Rust toolchain.
-find_program(RUST_CARGO cargo REQUIRED)
-find_program(RUST_RUSTC rustc REQUIRED)
+ladybird_find_program(RUST_CARGO cargo REQUIRED)
+ladybird_find_program(RUST_RUSTC rustc REQUIRED)
 
+ladybird_forget_missing_program(RUSTC_WRAPPER "Path to a rustc wrapper program, e.g. sccache")
 if (NOT DEFINED RUSTC_WRAPPER)
     set(RUSTC_WRAPPER "$ENV{RUSTC_WRAPPER}" CACHE FILEPATH "Path to a rustc wrapper program, e.g. sccache")
 endif()
 if (NOT RUSTC_WRAPPER)
-    find_program(SCCACHE_PROGRAM sccache)
+    ladybird_find_program(SCCACHE_PROGRAM sccache)
     if (SCCACHE_PROGRAM)
         set(RUSTC_WRAPPER "${SCCACHE_PROGRAM}" CACHE FILEPATH "Path to a rustc wrapper program, e.g. sccache" FORCE)
     endif()
 endif()
+ladybird_check_program(RUSTC_WRAPPER)
 
-if (NOT DEFINED CACHE{RUST_TARGET_TRIPLE})
-    execute_process(COMMAND "${RUST_RUSTC}" -vV OUTPUT_VARIABLE rustc_verbose)
+# The type tells apart a triple that this set from one that the user did.
+get_property(rust_target_triple_type CACHE RUST_TARGET_TRIPLE PROPERTY TYPE)
+if (NOT DEFINED CACHE{RUST_TARGET_TRIPLE} OR rust_target_triple_type STREQUAL "INTERNAL")
+    execute_process(COMMAND "${RUST_RUSTC}" -vV OUTPUT_VARIABLE rustc_verbose COMMAND_ERROR_IS_FATAL ANY)
     string(REGEX MATCH "host: ([^\n]+)" _ "${rustc_verbose}")
     string(STRIP "${CMAKE_MATCH_1}" host_triple)
     set(RUST_TARGET_TRIPLE "${host_triple}" CACHE INTERNAL "Rust target triple")

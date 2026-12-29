@@ -65,7 +65,7 @@ set(brotli_hints "")
 if (NOT "${VCPKG_INSTALLED_DIR}" STREQUAL "" AND NOT "${VCPKG_TARGET_TRIPLET}" STREQUAL "")
     list(APPEND brotli_hints "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/tools/brotli")
 endif()
-find_program(BROTLI_EXECUTABLE brotli HINTS ${brotli_hints})
+ladybird_find_program(BROTLI_EXECUTABLE brotli HINTS ${brotli_hints})
 
 if (BROTLI_EXECUTABLE)
     set(LADYBIRD_LICENSES_FILE "${licenses_text_file}.br")
