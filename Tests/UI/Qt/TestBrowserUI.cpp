@@ -3976,6 +3976,48 @@ TEST_CASE(extension_icon_keeps_its_pixels_when_its_bitmap_changes)
     }
 }
 
+TEST_CASE(extension_badge_text_contrasts_with_the_badge)
+{
+    QPalette palette;
+    palette.setColor(QPalette::Highlight, Qt::yellow);
+    palette.setColor(QPalette::HighlightedText, Qt::red);
+    auto badge = [&](Optional<Gfx::Color> background, Optional<Gfx::Color> text) {
+        Hub::ExtensionActionState state { .badge_text = "8"_string, .badge_background_color = background, .badge_text_color = text };
+        return icon_with_extension_badge({}, state, 200, palette).pixmap(QSize { 200, 200 }, 1.0).toImage();
+    };
+    auto shows = [](QImage const& image, QColor color) {
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                if (image.pixelColor(x, y) == color)
+                    return true;
+            }
+        }
+        return false;
+    };
+
+    struct Case {
+        Optional<Gfx::Color> background;
+        QColor shown_background;
+        QColor shown_text;
+    };
+    for (auto const& test : {
+             Case { Gfx::Color(0x29, 0x4e, 0x5f), QColor(0x29, 0x4e, 0x5f), Qt::white },
+             Case { Gfx::Color(0xf0, 0xf0, 0x00), QColor(0xf0, 0xf0, 0x00), Qt::black },
+             Case { Gfx::Color(0x75, 0x75, 0x75), QColor(0x75, 0x75, 0x75), Qt::white },
+             Case { Gfx::Color(0x76, 0x76, 0x76), QColor(0x76, 0x76, 0x76), Qt::black },
+             Case { Gfx::Color(0xff, 0xff, 0xff, 0x40), Qt::white, Qt::black },
+             Case { Gfx::Color(0x29, 0x4e, 0x5f, 0x80), QColor(0x29, 0x4e, 0x5f), Qt::white },
+             Case { Gfx::Color(0, 0, 0, 0), Qt::yellow, Qt::black },
+             Case { {}, Qt::yellow, Qt::black },
+         }) {
+        auto image = badge(test.background, {});
+        EXPECT(shows(image, test.shown_background));
+        EXPECT(shows(image, test.shown_text));
+        EXPECT(!shows(image, Qt::red));
+    }
+    EXPECT(shows(badge(Gfx::Color(0x29, 0x4e, 0x5f), Gfx::Color(0, 0xff, 0)), Qt::green));
+}
+
 TEST_CASE(extension_icon_for_a_dark_surface)
 {
     auto bitmap_of = [](Gfx::Color color) {
