@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 use std::rc::Rc;
 
 use ak::Utf16String;
@@ -118,14 +117,6 @@ static REGEXP_OBJECT_METHODS: ObjectMethods = ObjectMethods {
 };
 
 define_cell!(RegExpObject, Object, extends: [Object], methods: REGEXP_OBJECT_METHODS, finalize: finalize);
-
-impl Deref for RegExpObject {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl Finalize for RegExpObject {
     fn finalize(&self) {

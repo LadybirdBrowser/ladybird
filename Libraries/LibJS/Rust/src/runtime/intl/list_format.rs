@@ -5,7 +5,6 @@
  */
 
 use core::cell::{Cell, RefCell};
-use core::ops::Deref;
 
 use ak::Utf16String;
 use libgc_api::Trace;
@@ -46,14 +45,6 @@ pub struct ListFormat {
 }
 
 define_cell!(ListFormat, Object, extends: [Object], finalize: finalize);
-
-impl Deref for ListFormat {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl Finalize for ListFormat {
     fn finalize(&self) {

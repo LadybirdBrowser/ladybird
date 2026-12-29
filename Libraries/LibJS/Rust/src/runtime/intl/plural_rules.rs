@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use libgc_api::Trace;
 
@@ -33,14 +32,6 @@ pub struct PluralRules {
 }
 
 define_cell!(PluralRules, Object, extends: [NumberFormatBase, Object]);
-
-impl Deref for PluralRules {
-    type Target = NumberFormatBase;
-
-    fn deref(&self) -> &NumberFormatBase {
-        &self.base
-    }
-}
 
 impl PluralRules {
     pub fn new(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) -> PluralRules {

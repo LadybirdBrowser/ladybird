@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use ak::Utf16FlyString;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -29,14 +27,6 @@ define_cell!(GlobalEnvironment, Other, extends: [Environment]);
 
 // SAFETY: The outer environment and the three records are the cells a global environment holds.
 libgc_api::trace_fields!(unsafe GlobalEnvironment { base, object_record, global_this_value, declarative_record });
-
-impl Deref for GlobalEnvironment {
-    type Target = Environment;
-
-    fn deref(&self) -> &Environment {
-        &self.base
-    }
-}
 
 fn global_environment(environment: &Environment) -> &GlobalEnvironment {
     environment

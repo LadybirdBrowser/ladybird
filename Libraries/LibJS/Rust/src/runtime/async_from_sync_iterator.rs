@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
@@ -26,14 +24,6 @@ pub struct AsyncFromSyncIterator {
 }
 
 define_cell!(AsyncFromSyncIterator, Object, extends: [Object]);
-
-impl Deref for AsyncFromSyncIterator {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl AsyncFromSyncIterator {
     pub fn create(vm: &Vm, realm: Gc<Realm>, sync_iterator_record: Gc<IteratorRecord>) -> Gc<AsyncFromSyncIterator> {

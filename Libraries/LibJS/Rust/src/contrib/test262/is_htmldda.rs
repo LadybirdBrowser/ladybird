@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use ak::Utf16FlyString;
 use libgc_api::Trace;
 
@@ -44,14 +42,6 @@ define_cell!(
     extends: [NativeFunction, FunctionObject, Object],
     methods: IS_HTMLDDA_METHODS
 );
-
-impl Deref for IsHTMLDDA {
-    type Target = NativeFunction;
-
-    fn deref(&self) -> &NativeFunction {
-        &self.base
-    }
-}
 
 impl IsHTMLDDA {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<IsHTMLDDA> {

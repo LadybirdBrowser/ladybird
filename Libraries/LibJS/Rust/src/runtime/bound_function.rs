@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use ak::Utf16String;
 use libgc_api::Trace;
@@ -56,14 +55,6 @@ pub static BOUND_FUNCTION_METHODS: ObjectMethods = ObjectMethods {
 };
 
 define_cell!(BoundFunction, Object, extends: [FunctionObject, Object], methods: BOUND_FUNCTION_METHODS);
-
-impl Deref for BoundFunction {
-    type Target = FunctionObject;
-
-    fn deref(&self) -> &FunctionObject {
-        &self.base
-    }
-}
 
 /// The bound function an internal method of a bound function was called on.
 fn as_bound_function(object: &Object) -> &BoundFunction {

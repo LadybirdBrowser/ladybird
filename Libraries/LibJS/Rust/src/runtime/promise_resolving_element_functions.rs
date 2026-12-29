@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
@@ -163,14 +162,6 @@ define_cell!(
     methods: PROMISE_RESOLVING_ELEMENT_FUNCTION_METHODS
 );
 
-impl Deref for PromiseResolvingElementFunction {
-    type Target = NativeFunction;
-
-    fn deref(&self) -> &NativeFunction {
-        &self.base
-    }
-}
-
 impl PromiseResolvingElementFunction {
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -246,14 +237,6 @@ macro_rules! define_promise_resolving_element_function {
             Object,
             extends: [PromiseResolvingElementFunction, NativeFunction, FunctionObject, Object]
         );
-
-        impl Deref for $type {
-            type Target = PromiseResolvingElementFunction;
-
-            fn deref(&self) -> &PromiseResolvingElementFunction {
-                &self.base
-            }
-        }
 
         impl $type {
             pub fn create(

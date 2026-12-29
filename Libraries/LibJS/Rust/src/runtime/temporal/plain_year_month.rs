@@ -57,14 +57,6 @@ pub struct PlainYearMonth {
 
 define_cell!(PlainYearMonth, Object, extends: [Object]);
 
-impl core::ops::Deref for PlainYearMonth {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
-
 impl PlainYearMonth {
     fn new(
         vm: &Vm,

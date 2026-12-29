@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use ak::{ScopeGuard, Utf16FlyString};
 use libgc_api::Trace;
 
@@ -66,14 +64,6 @@ pub struct SyntheticModule {
 }
 
 define_cell!(SyntheticModule, Other, extends: [Module]);
-
-impl Deref for SyntheticModule {
-    type Target = Module;
-
-    fn deref(&self) -> &Module {
-        &self.base
-    }
-}
 
 pub const SYNTHETIC_MODULE_METHODS: ModuleMethods = ModuleMethods {
     load_requested_modules: |module, vm, _| as_synthetic_module(module).load_requested_modules(vm),

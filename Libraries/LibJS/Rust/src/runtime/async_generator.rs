@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 use core::ptr::NonNull;
 use std::collections::VecDeque;
 
@@ -60,14 +59,6 @@ impl Finalize for AsyncGenerator {
     fn finalize(&self) {
         drop(self.async_generator_queue.replace(VecDeque::new()));
         drop(self.async_generator_context.replace(None));
-    }
-}
-
-impl Deref for AsyncGenerator {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
     }
 }
 

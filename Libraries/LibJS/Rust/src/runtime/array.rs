@@ -78,14 +78,6 @@ define_cell!(Array, Object, extends: [Object], methods: ARRAY_OBJECT_METHODS);
 // NB: The sweep frees dead arrays by their allocated bits alone, without reading them, see Object.
 const _: () = assert!(!core::mem::needs_drop::<Array>());
 
-impl core::ops::Deref for Array {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
-
 impl Object {
     pub fn is_array_exotic_object(&self) -> bool {
         self.is::<Array>()

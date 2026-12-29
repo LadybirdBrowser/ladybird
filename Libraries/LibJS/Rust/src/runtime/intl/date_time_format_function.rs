@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, cast_ref, define_cell};
@@ -53,14 +51,6 @@ define_cell!(
     extends: [NativeFunction, FunctionObject, Object],
     methods: DATE_TIME_FORMAT_FUNCTION_METHODS
 );
-
-impl Deref for DateTimeFormatFunction {
-    type Target = NativeFunction;
-
-    fn deref(&self) -> &NativeFunction {
-        &self.base
-    }
-}
 
 impl DateTimeFormatFunction {
     // 11.5.4 DateTime Format Functions, https://tc39.es/ecma402/#sec-datetime-format-functions

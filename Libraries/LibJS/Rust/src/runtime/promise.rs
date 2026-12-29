@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use ak::Utf16String;
 use libgc_api::Trace;
@@ -367,14 +366,6 @@ pub struct Promise {
 const _: () = assert!(size_of::<Promise>() == 48);
 
 define_cell!(Promise, Object, extends: [Object]);
-
-impl Deref for Promise {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl Promise {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<Promise> {

@@ -10,7 +10,6 @@
 //! cover.
 
 use core::cell::{Cell, RefCell};
-use core::ops::Deref;
 use std::collections::HashMap;
 
 use ak::Utf16FlyString;
@@ -278,14 +277,6 @@ define_cell!(GlobalDeclarativeEnvironment, Other, extends: [DeclarativeEnvironme
 // SAFETY: The serial number is no cell.
 libgc_api::trace_fields!(unsafe GlobalDeclarativeEnvironment { base; untraced: serial_number });
 
-impl Deref for GlobalDeclarativeEnvironment {
-    type Target = DeclarativeEnvironment;
-
-    fn deref(&self) -> &DeclarativeEnvironment {
-        &self.base
-    }
-}
-
 impl GlobalDeclarativeEnvironment {
     pub fn create(vm: &Vm) -> Gc<DeclarativeEnvironment> {
         vm.heap()
@@ -300,14 +291,6 @@ impl GlobalDeclarativeEnvironment {
 /// The cell sizes of the size classes of declarative environments.
 pub const DECLARATIVE_ENVIRONMENT_CELL_SIZES: [u32; INLINE_BINDING_CAPACITIES.len()] =
     inline_binding_cell_sizes(size_of::<DeclarativeEnvironment>());
-
-impl Deref for DeclarativeEnvironment {
-    type Target = Environment;
-
-    fn deref(&self) -> &Environment {
-        &self.base
-    }
-}
 
 fn declarative(environment: &Environment) -> &DeclarativeEnvironment {
     environment

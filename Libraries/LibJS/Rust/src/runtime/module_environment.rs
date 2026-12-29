@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
 use std::collections::HashMap;
 
 use ak::Utf16FlyString;
@@ -92,14 +91,6 @@ pub struct ModuleEnvironment {
 }
 
 define_cell!(ModuleEnvironment, Other, extends: [DeclarativeEnvironment, Environment]);
-
-impl Deref for ModuleEnvironment {
-    type Target = DeclarativeEnvironment;
-
-    fn deref(&self) -> &DeclarativeEnvironment {
-        &self.base
-    }
-}
 
 fn module_environment(environment: &Environment) -> &ModuleEnvironment {
     environment

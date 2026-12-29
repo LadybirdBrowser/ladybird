@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -79,14 +78,6 @@ libgc_api::trace_fields!(unsafe NativeFunction {
     initial_name,
     raw_native_function_index,
 });
-
-impl Deref for NativeFunction {
-    type Target = FunctionObject;
-
-    fn deref(&self) -> &FunctionObject {
-        &self.base
-    }
-}
 
 /// as<NativeJavaScriptBackedFunction>(*this): only a NativeJavaScriptBackedFunction needs a function environment.
 fn as_native_javascript_backed_function(function: &NativeFunction) -> Gc<NativeJavaScriptBackedFunction> {
@@ -663,14 +654,6 @@ impl CapturingNativeFunction {
     }
 }
 
-impl Deref for CapturingNativeFunction {
-    type Target = NativeFunction;
-
-    fn deref(&self) -> &NativeFunction {
-        &self.base
-    }
-}
-
 /// Defines the class of a NativeFunction subclass that is a constructor, which overrides call(), construct() and
 /// has_constructor(). The type keeps its NativeFunction in a field named `base` and derefs to it.
 macro_rules! define_native_function_class {
@@ -695,14 +678,6 @@ macro_rules! define_native_function_class {
                 methods: METHODS
             );
         };
-
-        impl core::ops::Deref for $type {
-            type Target = $crate::runtime::native_function::NativeFunction;
-
-            fn deref(&self) -> &$crate::runtime::native_function::NativeFunction {
-                &self.base
-            }
-        }
     };
 }
 
@@ -852,14 +827,6 @@ define_cell!(
 // SAFETY: The index is a number; everything else is the NativeFunction's.
 libgc_api::trace_fields!(unsafe RawNativeFunction { base });
 
-impl Deref for RawNativeFunction {
-    type Target = NativeFunction;
-
-    fn deref(&self) -> &NativeFunction {
-        &self.base
-    }
-}
-
 impl RawNativeFunction {
     pub fn new_with_realm(
         vm: &Vm,
@@ -984,14 +951,6 @@ define_cell!(
 
 // SAFETY: The offsets are numbers; everything else is the RawNativeFunction's.
 libgc_api::trace_fields!(unsafe DirectGetterFunction { base; untraced: descriptor });
-
-impl Deref for DirectGetterFunction {
-    type Target = RawNativeFunction;
-
-    fn deref(&self) -> &RawNativeFunction {
-        &self.base
-    }
-}
 
 impl DirectGetterFunction {
     pub fn create(

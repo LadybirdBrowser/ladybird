@@ -7,7 +7,7 @@
 //! Date objects and the time value math of the spec.
 
 use core::cell::{Cell, RefCell};
-use core::ops::{Deref, Range};
+use core::ops::Range;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -54,14 +54,6 @@ pub struct Date {
 }
 
 define_cell!(Date, Object, extends: [Object]);
-
-impl Deref for Date {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl Date {
     pub fn new(vm: &Vm, realm: Gc<Realm>, date_value: f64, prototype: Gc<Object>) -> Date {

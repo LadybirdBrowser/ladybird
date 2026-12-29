@@ -5,7 +5,7 @@
  */
 
 use core::cell::{Cell, OnceCell, Ref};
-use core::ops::{ControlFlow, Deref};
+use core::ops::ControlFlow;
 use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -155,22 +155,6 @@ unsafe impl Trace for EcmascriptFunctionObjectWithRareData {
             NullableMember::<Object>::edge_stores(),
             EcmascriptFunctionObjectStorage::edge_stores(),
         ])
-    }
-}
-
-impl Deref for EcmascriptFunctionObjectWithRareData {
-    type Target = EcmascriptFunctionObject;
-
-    fn deref(&self) -> &EcmascriptFunctionObject {
-        &self.base
-    }
-}
-
-impl Deref for EcmascriptFunctionObject {
-    type Target = FunctionObject;
-
-    fn deref(&self) -> &FunctionObject {
-        &self.base
     }
 }
 

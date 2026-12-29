@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use libgc_api::Trace;
 
 use crate::bytecode::dump_options::should_dump_bytecode;
@@ -57,14 +55,6 @@ define_cell!(
     extends: [NativeFunction, FunctionObject, Object],
     methods: NATIVE_JAVASCRIPT_BACKED_FUNCTION_METHODS
 );
-
-impl Deref for NativeJavaScriptBackedFunction {
-    type Target = NativeFunction;
-
-    fn deref(&self) -> &NativeFunction {
-        &self.base
-    }
-}
 
 /// The function an internal method of a NativeJavaScriptBackedFunction was called on.
 fn as_native_javascript_backed_function(object: &Object) -> &NativeJavaScriptBackedFunction {

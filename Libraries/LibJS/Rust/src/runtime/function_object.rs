@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
 use liballocator::Vector;
 
 use ak::Utf16String;
@@ -37,14 +36,6 @@ define_cell!(FunctionObject, Object, extends: [Object], methods: FUNCTION_OBJECT
 
 // SAFETY: The builtin is a number; everything else is the Object's.
 libgc_api::trace_fields!(unsafe FunctionObject { base });
-
-impl Deref for FunctionObject {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl FunctionObject {
     pub fn new_with_prototype(

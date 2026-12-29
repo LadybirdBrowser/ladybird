@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
@@ -76,14 +75,6 @@ pub struct GeneratorObject {
 }
 
 define_cell!(GeneratorObject, Object, extends: [Object], finalize: finalize);
-
-impl Deref for GeneratorObject {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl Finalize for GeneratorObject {
     fn finalize(&self) {

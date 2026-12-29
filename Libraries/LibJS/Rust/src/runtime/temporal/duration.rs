@@ -67,14 +67,6 @@ pub struct Duration {
 
 define_cell!(Duration, Object, extends: [Object]);
 
-impl core::ops::Deref for Duration {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
-
 /// The ten fields of a duration, in the order Temporal lists them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct DurationFields {

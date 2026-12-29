@@ -5,7 +5,6 @@
  */
 
 use core::cell::{Cell, RefCell};
-use core::ops::Deref;
 use std::collections::HashSet;
 
 use ak::Utf16String;
@@ -150,14 +149,6 @@ pub static PROXY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
 };
 
 define_cell!(ProxyObject, Object, extends: [FunctionObject, Object], methods: PROXY_OBJECT_METHODS);
-
-impl Deref for ProxyObject {
-    type Target = FunctionObject;
-
-    fn deref(&self) -> &FunctionObject {
-        &self.base
-    }
-}
 
 /// The proxy an internal method of a proxy was called on.
 fn as_proxy_object(object: &Object) -> &ProxyObject {

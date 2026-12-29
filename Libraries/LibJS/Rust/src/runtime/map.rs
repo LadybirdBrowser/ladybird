@@ -6,7 +6,6 @@
 
 use core::cell::Cell;
 use core::hash::BuildHasher;
-use core::ops::Deref;
 
 use hashbrown::HashTable;
 use libgc_api::Trace;
@@ -509,14 +508,6 @@ define_cell!(
 impl ExternalMemorySize for Map {
     fn external_memory_size(&self) -> usize {
         self.storage.borrow().external_memory_size()
-    }
-}
-
-impl Deref for Map {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
     }
 }
 

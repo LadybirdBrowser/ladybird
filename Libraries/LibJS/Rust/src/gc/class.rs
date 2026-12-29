@@ -597,11 +597,11 @@ impl CellHeader {
     }
 }
 
-/// Defines the class of a cell type, named after the type and its ClassId. `extends` names the cell types it
-/// extends, nearest first. `methods` gives an object class its internal methods, `finalize` opts into running its
-/// Finalize implementation, and `external_memory_size` into reporting its ExternalMemorySize. A class that names none
-/// of them inherits them from the class it extends, as C++ subclasses inherit virtual methods, so the Finalize
-/// implementation of a subclass has to finalize its base as well.
+/// Defines the class of a cell type, named after the type and its ClassId. `extends` names the cell types it extends,
+/// nearest first. The type keeps the nearest in a field named `base` and derefs to it. `methods` gives an object class
+/// its internal methods, `finalize` opts into running its Finalize implementation, and `external_memory_size` into
+/// reporting its ExternalMemorySize. A class that names none of them inherits them from the class it extends, as C++
+/// subclasses inherit virtual methods, so the Finalize implementation of a subclass has to finalize its base as well.
 ///
 /// A cell type that adds no field to the one it extends, and names none of these or `traced_on`, shares an allocator
 /// with the other such types (see Class::shares_allocator()). LibGC then traces and drops its cells as the type it
@@ -632,6 +632,14 @@ macro_rules! define_cell {
                 // SAFETY: The cell's first field is the cell it extends, which starts with each of its ancestors.
                 unsafe impl $crate::gc::class::Extends<$parent> for $type {}
                 $(unsafe impl $crate::gc::class::Extends<$ancestor> for $type {})*
+
+                impl core::ops::Deref for $type {
+                    type Target = $parent;
+
+                    fn deref(&self) -> &$parent {
+                        &self.base
+                    }
+                }
             )?
         };
     };

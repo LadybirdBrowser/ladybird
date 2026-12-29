@@ -5,7 +5,6 @@
  */
 
 use core::mem::offset_of;
-use core::ops::Deref;
 
 use libgc_api::Trace;
 
@@ -32,14 +31,6 @@ define_cell!(DataView, Object, extends: [Object]);
 
 // NB: Compiled code reads the window of a DataView where it reads that of a typed array.
 const _: () = assert!(offset_of!(DataView, window) == offset_of!(TypedArrayBase, window));
-
-impl Deref for DataView {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 impl DataView {
     pub fn new(

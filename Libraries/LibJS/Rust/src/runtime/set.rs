@@ -4,8 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::Deref;
-
 use libgc_api::Trace;
 
 use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
@@ -43,14 +41,6 @@ define_cell!(
 impl ExternalMemorySize for Set {
     fn external_memory_size(&self) -> usize {
         self.storage.borrow().external_memory_size()
-    }
-}
-
-impl Deref for Set {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
     }
 }
 

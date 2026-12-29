@@ -8,7 +8,6 @@
 //! as LibWeb does for WebAssembly module records.
 
 use core::ffi::c_void;
-use core::ops::Deref;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
@@ -43,14 +42,6 @@ pub struct HostModule {
 }
 
 define_cell!(HostModule, Other, extends: [CyclicModule, Module]);
-
-impl Deref for HostModule {
-    type Target = CyclicModule;
-
-    fn deref(&self) -> &CyclicModule {
-        &self.base
-    }
-}
 
 pub const HOST_MODULE_METHODS: ModuleMethods = ModuleMethods {
     get_exported_names: |module, _, _| as_host_module(module).get_exported_names(),

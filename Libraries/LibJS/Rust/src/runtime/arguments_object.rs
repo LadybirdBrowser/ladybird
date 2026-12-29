@@ -5,7 +5,6 @@
  */
 
 use core::cell::Cell;
-use core::ops::Deref;
 
 use ak::Utf16FlyString;
 use libgc_api::Trace;
@@ -105,14 +104,6 @@ pub static ARGUMENTS_OBJECT_METHODS: ObjectMethods = ObjectMethods {
 };
 
 define_cell!(ArgumentsObject, Object, extends: [Object], methods: ARGUMENTS_OBJECT_METHODS);
-
-impl Deref for ArgumentsObject {
-    type Target = Object;
-
-    fn deref(&self) -> &Object {
-        &self.base
-    }
-}
 
 /// The arguments object an internal method of an arguments object was called on.
 fn as_arguments_object(object: &Object) -> &ArgumentsObject {

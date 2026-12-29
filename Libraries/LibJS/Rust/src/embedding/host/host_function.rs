@@ -15,7 +15,6 @@
 )]
 
 use core::ffi::c_void;
-use core::ops::Deref;
 use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
@@ -82,14 +81,6 @@ impl Finalize for HostFunction {
             // SAFETY: The hook takes a dying function of its class, which stays intact while it runs.
             unsafe { finalize(lend_object_to_hook(self)) };
         }
-    }
-}
-
-impl Deref for HostFunction {
-    type Target = NativeFunction;
-
-    fn deref(&self) -> &NativeFunction {
-        &self.base
     }
 }
 
