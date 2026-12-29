@@ -630,7 +630,16 @@ mod macro_assembler {
             };
             "movapd xmm15, xmm1; subsd xmm15, xmm0; movapd xmm0, xmm15" => |m| m.sub_double(XMM0, XMM1, XMM0);
             "movsd xmm15, qword ptr [0x18]; movapd xmm2, xmm3; xorpd xmm2, xmm15" => |m| m.neg_double(XMM2, XMM3);
-            "cvttsd2si eax, xmm0; xorpd xmm15, xmm15; cvtsi2sd xmm15, eax; ucomisd xmm15, xmm0; jne short 0; jp short 0; test eax, eax; jne 0x2d; movmskpd r11d, xmm0; test r11d, 1; jne short 0" => |m| {
+            "cvttsd2si eax, xmm0; movapd xmm15, xmm0; cvtsi2sd xmm15, eax; ucomisd xmm15, xmm0; jne short 0; jp short 0; test eax, eax; jne 0x2d; movmskpd r11d, xmm0; test r11d, 1; jne short 0" => |m| {
+                m.assembler.pad_branches = false;
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V2);
+                let fail = m.new_label();
+                m.bind(fail);
+                m.branch_convert_double_to_int32(RAX, XMM0, fail);
+            };
+            "cvttsd2si eax, xmm0; vcvtsi2sd xmm15, xmm0, eax; ucomisd xmm15, xmm0; jne short 0; jp short 0; test eax, eax; jne 0x27; movmskpd r11d, xmm0; test r11d, 1; jne short 0" => |m| {
+                m.assembler.pad_branches = false;
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V3);
                 let fail = m.new_label();
                 m.bind(fail);
                 m.branch_convert_double_to_int32(RAX, XMM0, fail);
