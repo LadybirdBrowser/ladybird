@@ -20,7 +20,6 @@ public:
         Comma,
     };
 
-    size_t size() const { return m_value->value_list.values.length(); }
     StyleValueVector values() const
     {
         auto const& values = m_value->value_list.values;
@@ -32,14 +31,6 @@ public:
         }
         return result;
     }
-    ValueComparingNonnullRefPtr<StyleValue const> value_at(size_t i, bool allow_loop) const
-    {
-        if (allow_loop)
-            return value_at(i % size());
-        return value_at(i);
-    }
-
-    Separator separator() const { return static_cast<Separator>(m_value->value_list.separator); }
 
 private:
     friend class StyleValue;
@@ -47,12 +38,6 @@ private:
     explicit StyleValueList(StyleValueFFI::StyleValueData const* data)
         : StyleValueWithDefaultOperators(Type::ValueList, data)
     {
-    }
-
-    ValueComparingNonnullRefPtr<StyleValue const> value_at(size_t i) const
-    {
-        auto* child_data = static_cast<StyleValueFFI::StyleValueData const*>(m_value->value_list.values.pointer[i].pointer);
-        return StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(child_data));
     }
 };
 

@@ -14,30 +14,14 @@ from typing import TextIO
 
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
-from Utils.utils import snake_casify
 from Utils.utils import title_casify
 from Utils.utils import underlying_type_for_enum
 
-ENUMS_CONVERTED_FROM_KEYWORD = {
-    "font-display",
-    "font-optical-sizing",
-    "font-variant-emoji",
-    "generic-font-family",
-    "math-shift",
-    "math-style",
-}
-
-ENUMS_CONVERTED_TO_KEYWORD = {
-    "generic-font-family",
-}
-
 ENUMS_CONVERTED_TO_STRING = {
-    "cross-origin-modifier-value",
     "display-box",
     "display-inside",
     "display-internal",
     "display-outside",
-    "referrer-policy-modifier-value",
 }
 
 
@@ -60,10 +44,6 @@ namespace Web::CSS {
             out.write(f"    {title_casify(member_name)},\n")
 
         out.write("};\n")
-        if name in ENUMS_CONVERTED_FROM_KEYWORD:
-            out.write(f"Optional<{title_casify(name)}> keyword_to_{snake_casify(name)}(Keyword);\n")
-        if name in ENUMS_CONVERTED_TO_KEYWORD:
-            out.write(f"Keyword to_keyword({title_casify(name)});\n")
         if name in ENUMS_CONVERTED_TO_STRING:
             out.write(f"StringView to_string({title_casify(name)});\n")
         out.write("\n")
@@ -81,49 +61,6 @@ namespace Web::CSS {
 
     for name, value in enums_data.items():
         name_titlecase = title_casify(name)
-        name_snakecase = snake_casify(name)
-
-        if name in ENUMS_CONVERTED_FROM_KEYWORD:
-            out.write(f"""
-Optional<{name_titlecase}> keyword_to_{name_snakecase}(Keyword keyword)
-{{
-    switch (keyword) {{
-""")
-            for member_name in value:
-                if "=" in member_name:
-                    parts = member_name.split("=")
-                    valueid_titlecase = title_casify(parts[0])
-                    member_titlecase = title_casify(parts[1])
-                else:
-                    valueid_titlecase = title_casify(member_name)
-                    member_titlecase = title_casify(member_name)
-                out.write(f"""    case Keyword::{valueid_titlecase}:
-        return {name_titlecase}::{member_titlecase};
-""")
-            out.write("""    default:
-        return {};
-    }
-}
-""")
-
-        if name in ENUMS_CONVERTED_TO_KEYWORD:
-            out.write(f"""
-Keyword to_keyword({name_titlecase} {name_snakecase}_value)
-{{
-    switch ({name_snakecase}_value) {{
-""")
-            for member_name in value:
-                if "=" in member_name:
-                    continue
-                member_titlecase = title_casify(member_name)
-                out.write(f"""    case {name_titlecase}::{member_titlecase}:
-        return Keyword::{member_titlecase};
-""")
-            out.write("""    default:
-        VERIFY_NOT_REACHED();
-    }
-}
-""")
 
         if name in ENUMS_CONVERTED_TO_STRING:
             out.write(f"""

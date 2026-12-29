@@ -14,10 +14,10 @@
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
 #include <LibURL/Origin.h>
-#include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 #include <LibWebCommon/HTML/ReplicatedNavigableState.h>
 #include <LibWebCommon/PermissionsPolicy/PermissionsPolicy.h>
 

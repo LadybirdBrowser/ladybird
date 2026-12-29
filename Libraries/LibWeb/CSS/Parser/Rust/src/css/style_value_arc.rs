@@ -259,11 +259,6 @@ impl OwnedStyleValue {
     pub fn into_arc(mut self) -> StyleValueArc {
         self.take().expect("C++ hands over a live value")
     }
-
-    /// The reference, or none where C++ handed over null.
-    pub(crate) fn into_option(mut self) -> Option<StyleValueArc> {
-        self.take()
-    }
 }
 
 impl Drop for OwnedStyleValue {

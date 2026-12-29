@@ -17,6 +17,4 @@ namespace Web::CSS {
     return to_underlying(type) < to_underlying(PseudoElement::KnownPseudoElementCount);
 }
 
-Utf16String serialize_pseudo_element(PseudoElement);
-
 }

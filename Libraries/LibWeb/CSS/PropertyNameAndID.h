@@ -11,7 +11,6 @@
 #include <AK/Traits.h>
 #include <AK/Utf16FlyString.h>
 #include <LibWeb/CSS/PropertyName.h>
-#include <LibWeb/CSS/Serialize.h>
 
 namespace Web::CSS {
 
@@ -48,16 +47,6 @@ public:
         if (!m_name.has_value())
             m_name = string_from_property_id(m_property_id);
         return m_name.value();
-    }
-
-    String to_string() const
-    {
-        return serialize_an_identifier(name());
-    }
-
-    Utf16String to_utf16_string() const
-    {
-        return serialize_an_identifier_to_utf16(name());
     }
 
     bool operator==(PropertyNameAndID const& other) const

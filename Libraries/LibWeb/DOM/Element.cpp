@@ -39,10 +39,7 @@
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleInvalidation.h>
-#include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
-#include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
@@ -405,7 +402,7 @@ bool Element::has_presentational_hint_attribute() const
 void Element::append_presentational_hints(Vector<CSS::PresentationalHint>& hints) const
 {
     auto append_link_color = [&](Color color) {
-        hints.append({ CSS::PropertyID::Color, CSS::RustStyleValueHandle::retained(CSS::ColorStyleValue::create_from_color(color, CSS::ColorSyntax::Legacy)->rust_style_value_data()) });
+        hints.append({ CSS::PropertyID::Color, CSS::RustStyleValueHandle { CSS::StyleValueFFI::rust_style_value_create_legacy_color(color.value()) } });
     };
 
     // https://html.spec.whatwg.org/multipage/rendering.html#the-page

@@ -190,8 +190,8 @@ extern "C" HTML::SharedResourceRequest* web_css_fetch_style_image(DOM::Document&
 extern "C" HTML::SharedResourceRequest* web_css_fetch_style_image(DOM::Document& document, StyleValueFFI::StyleValueData const& image, u8 const* url, size_t url_length)
 {
     auto const& data = *image.image._0;
-    auto original_url = url_from_rust_data(data.url, data.url_type, data.url_modifiers);
-    URL request_url { MUST(String::from_utf8({ url, url_length })), original_url.type(), original_url.request_url_modifiers() };
+    auto original_url = url_from_rust_data(data.url, data.url_modifiers);
+    URL request_url { MUST(String::from_utf8({ url, url_length })), original_url.request_url_modifiers() };
     RuleOrDeclaration rule_or_declaration {
         .environment_settings_object = document.relevant_settings_object(),
         .value = RuleOrDeclaration::Rule {},
@@ -220,7 +220,7 @@ Fetch::Infrastructure::FetchController* web_css_fetch_font(HTML::EnvironmentSett
         .style_resource_base_url = {},
         .parent_style_sheet_origin_clean = {},
     };
-    return fetch_a_style_resource(url_from_rust_data(font_source.url, font_source.url_type, font_source.url_modifiers), rule_or_declaration, Fetch::Infrastructure::Request::Destination::Font, CorsMode::Cors, Fetch::Fetching::create_process_response_consume_body(steps)).ptr();
+    return fetch_a_style_resource(url_from_rust_data(font_source.url, font_source.url_modifiers), rule_or_declaration, Fetch::Infrastructure::Request::Destination::Font, CorsMode::Cors, Fetch::Fetching::create_process_response_consume_body(steps)).ptr();
 }
 
 u8 web_css_sheet_fetched_referrer_policy(StyleSheetState const& sheet)

@@ -26,7 +26,6 @@
 #include <LibGfx/Color.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CSS/Keyword.h>
-#include <LibWeb/CSS/Length.h>
 #include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/Export.h>
@@ -48,7 +47,7 @@ WEB_API Utf16FlyString css_string_from_rust(StyleValueFFI::CssString const*);
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Calculated, calculated, StyleValue)                               \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(ColorInterpolationMethod, color_interpolation_method, StyleValue) \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(ColorScheme, color_scheme, StyleValue)                            \
-    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Color, color, ColorStyleValue)                                    \
+    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Color, color, StyleValue)                                         \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(ConicGradient, conic_gradient, StyleValue)                        \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Content, content, StyleValue)                                     \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Counter, counter, StyleValue)                                     \
@@ -76,14 +75,14 @@ WEB_API Utf16FlyString css_string_from_rust(StyleValueFFI::CssString const*);
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(ImageSet, image_set, StyleValue)                                  \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Integer, integer, StyleValue)                                     \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Keyword, keyword, KeywordStyleValue)                              \
-    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Length, length, LengthStyleValue)                                 \
+    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Length, length, StyleValue)                                       \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(LinearGradient, linear_gradient, StyleValue)                      \
-    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Number, number, NumberStyleValue)                                 \
+    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Number, number, StyleValue)                                       \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(OpacityValue, opacity_value, StyleValue)                          \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(OpenTypeTagged, open_type_tagged, StyleValue)                     \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(OverflowClipMargin, overflow_clip_margin, StyleValue)             \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(PendingSubstitution, pending_substitution, StyleValue)            \
-    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Percentage, percentage, PercentageStyleValue)                     \
+    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Percentage, percentage, StyleValue)                               \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Position, position, StyleValue)                                   \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(RadialGradient, radial_gradient, StyleValue)                      \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(RadialSize, radial_size, StyleValue)                              \
@@ -191,8 +190,6 @@ public:
     }
 
     bool color_depends_on_context() const;
-
-    bool contains_anchor_function() const;
 
 protected:
     StyleValue(Type, StyleValueFFI::StyleValueData const*);

@@ -162,18 +162,6 @@ impl CssString {
         }
     }
 
-    /// Copy an owned AK string into Rust, then release the host reference.
-    ///
-    /// # Safety
-    /// `raw` must be zero or one leaked AK::Utf16FlyString reference.
-    pub(crate) unsafe fn from_leaked_raw(raw: usize) -> Self {
-        let string = unsafe { Self::from_borrowed_raw(raw) };
-        if raw != 0 {
-            unsafe { ak::release_utf16_string_with(raw, crate::css::ffi_stats::release_utf16_fly_string) };
-        }
-        string
-    }
-
     /// Intern a name for a consumer outside the parsed graph.
     pub fn to_fly_string(&self) -> RetainedUtf16FlyString {
         if self.raw.is_null() {
