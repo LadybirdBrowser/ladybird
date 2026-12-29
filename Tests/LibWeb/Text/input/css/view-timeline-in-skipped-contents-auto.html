@@ -1,0 +1,81 @@
+<!doctype html>
+<style>
+    body {
+        margin: 0;
+    }
+    #outside {
+        margin-top: 5000px;
+        overflow: clip;
+    }
+    #scroller {
+        width: 200px;
+        height: 200px;
+        overflow: hidden;
+    }
+    #box {
+        content-visibility: auto;
+        height: 200px;
+    }
+    #subject {
+        height: 100px;
+    }
+    #inner {
+        content-visibility: hidden;
+        height: 100px;
+    }
+    #deep {
+        height: 40px;
+    }
+</style>
+<div id="outside">
+    <div id="scroller">
+        <div style="height: 50px"></div>
+        <div id="box">
+            <div style="height: 30px"></div>
+            <div style="content-visibility: auto"><div id="subject"></div></div>
+            <div id="inner"><div id="deep"></div></div>
+        </div>
+        <div style="height: 600px"></div>
+    </div>
+</div>
+<div style="height: 5000px"></div>
+<script src="../include.js"></script>
+<script>
+    const time = view => view.currentTime?.value.toFixed(1) ?? "null";
+
+    promiseTest(async () => {
+        const view = new ViewTimeline({ subject });
+        const nested = new ViewTimeline({ subject: deep });
+        outside.animate({ width: ["0px", "200px"] }, { timeline: view, fill: "both" });
+        await animationFrame();
+        await animationFrame();
+        println(`Off-screen: ${time(view)}, nested: ${time(nested)}`);
+
+        // The first intersection records how much of the subject the animated ancestor showed in that frame.
+        const firstWidth = new Promise(resolve => {
+            const observer = new IntersectionObserver(entries => {
+                for (const entry of entries) {
+                    if (!entry.isIntersecting || !entry.boundingClientRect.height) continue;
+                    observer.disconnect();
+                    resolve(entry.intersectionRect.width);
+                    break;
+                }
+            });
+            observer.observe(subject);
+        });
+        scrollTo(0, 5000);
+        println(`First shown frame: ${await firstWidth}px`);
+        await animationFrame();
+        await animationFrame();
+        println(`Shown: ${time(view)}, nested: ${time(nested)}`);
+        const skipped = new Promise(resolve => {
+            box.addEventListener("contentvisibilityautostatechange", event => {
+                if (event.skipped) resolve();
+            });
+        });
+        scrollTo(0, 0);
+        await skipped;
+        await animationFrame();
+        println(`Skipped again: ${time(view)}, nested: ${time(nested)}`);
+    });
+</script>
