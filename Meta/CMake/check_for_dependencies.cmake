@@ -1,5 +1,7 @@
 include_guard()
 
+include("${CMAKE_CURRENT_LIST_DIR}/find_program.cmake")
+
 find_package(PkgConfig REQUIRED)
 
 if (NOT WIN32 AND NOT ANDROID)
@@ -92,7 +94,7 @@ endif()
 if (NOT APPLE AND NOT WIN32)
     find_package(VulkanHeaders CONFIG QUIET)
     find_package(Vulkan QUIET)
-    find_program(GLSLANG_VALIDATOR glslangValidator)
+    ladybird_find_program(GLSLANG_VALIDATOR glslangValidator)
     if (VulkanHeaders_FOUND AND Vulkan_FOUND)
         set(HAS_VULKAN ON CACHE BOOL "" FORCE)
         add_cxx_compile_definitions(USE_VULKAN=1)
