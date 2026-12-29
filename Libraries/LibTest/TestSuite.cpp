@@ -81,6 +81,12 @@ void set_suite_setup_function(ByteString const& source, Function<void()> setup)
     TestSuite::the().set_suite_setup(source, move(setup));
 }
 
+// Declared in TestCase.h
+void set_suite_teardown_function(ByteString const& source, Function<void()> teardown)
+{
+    TestSuite::the().set_suite_teardown(source, move(teardown));
+}
+
 // Declared in Macros.h
 bool is_reporting_enabled()
 {
@@ -266,7 +272,21 @@ int TestSuite::main(ByteString const& suite_name, Span<StringView> arguments)
 
     outln("Running {} cases out of {}.", matching_tests.size(), m_cases.size());
 
-    return run(matching_tests);
+    auto result = run(matching_tests);
+
+    if (!sources.is_empty()) {
+        if (auto teardown = m_teardowns.find(sources.first()); teardown != m_teardowns.end()) {
+            m_current_test_result = TestResult::NotRun;
+            enable_reporting();
+            teardown->value();
+            if (m_current_test_result != TestResult::NotRun && m_current_test_result != TestResult::Passed) {
+                warnln("The teardown of suite '{}' failed.", LexicalPath(sources.first()).title());
+                ++result;
+            }
+        }
+    }
+
+    return result;
 }
 
 Vector<NonnullRefPtr<TestCase>> TestSuite::find_cases(ByteString const& search, StringView suite)
