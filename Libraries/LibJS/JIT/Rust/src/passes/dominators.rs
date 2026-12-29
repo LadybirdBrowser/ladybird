@@ -399,10 +399,13 @@ impl<'w> Dominators<'w> {
     pub fn dominates(&self, dominator: BlockId, block: BlockId) -> bool {
         // OPTIMIZATION: Walking up from the block would take time proportional to the depth of the dominator tree,
         //               which is large in long straight-line code with many branches, like inlined assertions.
-        if !self.tree_intervals.is_empty() && self.reachable[dominator.index()] && self.reachable[block.index()] {
+        if !self.tree_intervals.is_empty() {
+            // The walk enters a descendant while its ancestor's interval
+            // is open. Unreachable blocks have the empty interval (0, 0)
+            // and only dominate themselves.
             let (enter, leave) = self.tree_intervals[dominator.index()];
-            let (block_enter, block_leave) = self.tree_intervals[block.index()];
-            return enter <= block_enter && block_leave <= leave;
+            let (block_enter, _) = self.tree_intervals[block.index()];
+            return dominator == block || (enter..leave).contains(&block_enter);
         }
         let mut current = Some(block);
         while let Some(candidate) = current {
@@ -542,8 +545,6 @@ mod tests {
             assert_eq!(&*dominators.reachable, &reachable[..]);
             assert_eq!(&*tree.reachable, &reachable[..]);
             assert_eq!(&*tree.idom, &*dominators.idom);
-            tree.ensure_numbered(&graph);
-            assert_eq!(&*tree.tree_intervals, &*dominators.tree_intervals);
             // NB: Independently solve the defining set equations: each
             //     block dominates itself and inherits the intersection of
             //     its predecessors' dominators.
@@ -576,10 +577,11 @@ mod tests {
                     break;
                 }
             }
-            for (block, expected) in sets.iter().enumerate() {
+            for (block, expected) in sets.iter_mut().enumerate() {
                 let block = BlockId::from_index(block);
                 if !dominators.is_reachable(block) {
-                    continue;
+                    expected.fill(false);
+                    expected[block.index()] = true;
                 }
                 for (candidate, expected) in expected.iter().enumerate() {
                     assert_eq!(tree.dominates(BlockId::from_index(candidate), block), *expected);
@@ -590,6 +592,8 @@ mod tests {
                     );
                 }
             }
+            tree.ensure_numbered(&graph);
+            assert_eq!(&*tree.tree_intervals, &*dominators.tree_intervals);
             let reachable = (0..count)
                 .rev()
                 .map(BlockId::from_index)
