@@ -12,7 +12,6 @@ if (APPLE AND ENABLE_JS_JIT AND (ENABLE_GUI_TARGETS OR NOT BUILD_SHARED_LIBS))
 endif()
 
 ladybird_utility(test-js SOURCES test-js-main.cpp LIBS LibMain)
-ladybird_windows_bin(test-js CONSOLE)
 target_compile_definitions(test-js PRIVATE TEST_JS_PYTHON="${Python3_EXECUTABLE}")
 
 add_custom_target(test-js-script DEPENDS "${CMAKE_BINARY_DIR}/bin/test-js.py")
