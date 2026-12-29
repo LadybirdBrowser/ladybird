@@ -1254,10 +1254,15 @@ void Application::initialize_platform_actions(PageOptions const& options)
 static void use_windows_11_interface_font()
 {
     auto font = QApplication::font();
-    auto const family = QStringLiteral("Segoe UI Variable Text");
+    auto const family = QStringLiteral("Segoe UI Variable");
     if (font.family() != QStringLiteral("Segoe UI") || !QFontDatabase::hasFamily(family))
         return;
+
+    // The optical size is that of the "Segoe UI Variable Text" family. Qt only finds the regular and bold weights in that
+    // family, and would draw semibold text in bold.
     font.setFamily(family);
+    font.setVariableAxis(QFont::Tag("opsz"), 10.5f);
+
     QApplication::setFont(font);
 }
 #endif
