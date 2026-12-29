@@ -271,6 +271,7 @@ pub(crate) type ReactionSteps<C> = fn(&BrandedCallContext<'_>, C, Value) -> WebI
 
 /// What a native function that runs steps given by a plain function captures: the state that the steps are given, and
 /// the steps, which the native function's behaviour itself cannot capture.
+#[derive(Clone)]
 pub(crate) struct NativeSteps<C, S> {
     pub(crate) captures: C,
     pub(crate) steps: S,
