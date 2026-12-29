@@ -25,6 +25,7 @@ pub enum PreloadScannerAction {
     ModuleScript = 3,
     Preconnect = 4,
     DnsPrefetch = 5,
+    ClassicScript = 6,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -61,6 +62,8 @@ pub struct PreloadScannerEntry<'a> {
     pub referrer_policy: Utf16View<'a>,
     pub fetch_priority: Utf16View<'a>,
     pub media: Utf16View<'a>,
+    /// The charset attribute, which only a classic script has a use for.
+    pub charset: Option<Utf16View<'a>>,
 }
 
 /// A preload scanner that keeps its place in the parser's input from one run to the next, so that a speculative HTML
@@ -264,7 +267,7 @@ fn process_script(attributes: &[Attribute], callback: &mut impl FnMut(&PreloadSc
         // 'If el has a nomodule content attribute and its type is "classic", then return.' — so the script never runs,
         // and preparing it doesn't fetch src.
         Some(ScriptType::Classic) if attribute_value(attributes, attribute_name!("nomodule")).is_some() => return true,
-        Some(ScriptType::Classic) => PreloadScannerAction::Fetch,
+        Some(ScriptType::Classic) => PreloadScannerAction::ClassicScript,
         Some(ScriptType::Module) => PreloadScannerAction::ModuleScript,
         // An import map or speculation-rules script with a src attribute only fires an error event, and a script whose
         // type is null never runs — none of them fetch src.
@@ -468,6 +471,7 @@ fn emit_entry(
         referrer_policy: attribute_or_empty(attribute_name!("referrerpolicy")),
         fetch_priority: attribute_or_empty(attribute_name!("fetchpriority")),
         media: attribute_or_empty(attribute_name!("media")),
+        charset: attribute(attribute_name!("charset")),
     };
     callback(&entry)
 }
@@ -700,7 +704,7 @@ mod tests {
                     cors_setting: PreloadScannerCorsSetting::NoCors,
                 },
                 ScannedEntry {
-                    action: PreloadScannerAction::Fetch,
+                    action: PreloadScannerAction::ClassicScript,
                     url: "./script.js".to_string(),
                     destination: PreloadScannerDestination::Script,
                     cors_setting: PreloadScannerCorsSetting::NoCors,
@@ -954,6 +958,21 @@ mod tests {
     }
 
     #[test]
+    fn preserves_charset_of_classic_scripts() {
+        let mut charsets = Vec::new();
+        scan(
+            br#"<script src="./a.js" charset="windows-1251"></script><script src="./b.js"></script>"#,
+            true,
+            |entry| {
+                charsets.push(entry.charset.map(text));
+                true
+            },
+        );
+
+        assert_eq!(charsets, vec![Some("windows-1251".to_string()), None]);
+    }
+
+    #[test]
     fn classifies_script_elements_by_type() {
         let entries = collect(
             r#"
@@ -983,22 +1002,22 @@ mod tests {
             entries,
             vec![
                 script(
-                    PreloadScannerAction::Fetch,
+                    PreloadScannerAction::ClassicScript,
                     "./classic.js",
                     PreloadScannerCorsSetting::NoCors
                 ),
                 script(
-                    PreloadScannerAction::Fetch,
+                    PreloadScannerAction::ClassicScript,
                     "./empty-type.js",
                     PreloadScannerCorsSetting::NoCors
                 ),
                 script(
-                    PreloadScannerAction::Fetch,
+                    PreloadScannerAction::ClassicScript,
                     "./javascript-mime-type.js",
                     PreloadScannerCorsSetting::NoCors
                 ),
                 script(
-                    PreloadScannerAction::Fetch,
+                    PreloadScannerAction::ClassicScript,
                     "./language.js",
                     PreloadScannerCorsSetting::NoCors
                 ),

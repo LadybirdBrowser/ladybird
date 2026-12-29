@@ -35,10 +35,11 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, on_url, settings_object_argument,
 };
-use crate::bindings::global_object::global_object_is_window;
+use crate::bindings::global_object::{global_object_is_window, realm_window_associated_document};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::realm_data::realm_data;
+use crate::dom::document::CppDocument;
 use crate::fetch::fetching::{
     BodyIntent, FetchAlgorithms, ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps, UseParallelQueue, fetch,
 };
@@ -48,7 +49,7 @@ use crate::fetch::infrastructure::http::requests::{
     CppRequest, Destination, InfrastructureRequest, InitiatorType, ParserMetadata, destination_to_record, materialize,
 };
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
-use crate::fetch::infrastructure::http::responses::BodyBytes;
+use crate::fetch::infrastructure::http::responses::{BodyBytes, CppImmutableBytes, ImmutableBytes};
 use crate::fetch::request::{ReferrerPolicy, RequestCredentials, RequestPriority};
 use crate::fetch::response::is_ok_status;
 use crate::html::cors_setting_attribute::CORSSettingAttribute;
@@ -62,6 +63,7 @@ use crate::html::module_loading::{
 };
 use crate::html::module_map::{ModuleLocationTuple, ModuleMapEntry, complete_fetch, module_script_in_module_map};
 use crate::html::policy_container::CppPolicyContainer;
+use crate::html::preload_entry::{PreloadEntryRef, PreloadKey, speculative_preload_entry};
 use crate::html::script_compilation::ScriptCompilation;
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::scripts::{
@@ -105,8 +107,9 @@ unsafe extern "C" {
         partition: *mut usize,
     ) -> bool;
 
-    /// Compiles the script on the thread pool, and runs web_html_script_compiled() with it and the cell on this thread.
-    fn web_html_compile_script_on_thread_pool(compilation: *mut c_void, script: *mut c_void);
+    /// Compiles the script on the thread pool, and runs web_html_script_compiled() with it and the cell, that of an
+    /// OffThreadCompilation, on this thread.
+    fn web_html_compile_script_on_thread_pool(compilation: *mut c_void, off_thread_compilation: *mut c_void);
 
     /// Calls `on_url` with the base URL of the HTML::Script, if it has one.
     fn web_html_script_base_url(
@@ -333,6 +336,125 @@ impl EmbedderValue for CompiledScript {
     const CLASS: &'static EmbedderClass<Self> = &COMPILED_SCRIPT_CLASS;
 }
 
+/// A compilation on the thread pool.
+#[derive(Trace)]
+struct OffThreadCompilation {
+    /// The script that is created once this compiled. A speculative compilation has none until a fetch asks for it.
+    script: GcRefCell<Option<Gc<EmbedderCell<CompiledScript>>>>,
+
+    /// The compilation, if it compiled before it had a script.
+    #[gc(untraced)]
+    compiled: RefCell<Option<Box<ScriptCompilation>>>,
+}
+
+static OFF_THREAD_COMPILATION_CLASS: EmbedderClass<OffThreadCompilation> =
+    EmbedderClass::new("HTMLOffThreadCompilation");
+
+impl EmbedderValue for OffThreadCompilation {
+    const CLASS: &'static EmbedderClass<Self> = &OFF_THREAD_COMPILATION_CLASS;
+}
+
+impl OffThreadCompilation {
+    fn start(
+        vm: &Vm,
+        compilation: Box<ScriptCompilation>,
+        script: Option<Gc<EmbedderCell<CompiledScript>>>,
+    ) -> Gc<EmbedderCell<Self>> {
+        let off_thread_compilation = OFF_THREAD_COMPILATION_CLASS.allocate(vm, |_| Self {
+            script: GcRefCell::new(script),
+            compiled: RefCell::new(None),
+        });
+        // SAFETY: LibWeb takes the compilation, and keeps the cell alive until it is compiled.
+        unsafe {
+            web_html_compile_script_on_thread_pool(
+                Box::into_raw(compilation).cast(),
+                off_thread_compilation.as_ptr().cast(),
+            );
+        }
+        off_thread_compilation
+    }
+
+    /// Creates the script from this, which has none yet, once it compiled.
+    fn create_script(&self, vm: &Vm, script: Gc<EmbedderCell<CompiledScript>>) {
+        match self.compiled.take() {
+            Some(compilation) => on_compiled(vm, compilation, script),
+            None => {
+                self.script.replace(Some(script));
+            }
+        }
+    }
+}
+
+/// The compilation of a classic script that the speculative HTML parser fetched, for the fetch of the normal parser.
+#[derive(Trace)]
+pub(crate) struct SpeculativeCompilation {
+    compilation: Gc<EmbedderCell<OffThreadCompilation>>,
+    /// The body and the encoding that the source text was decoded from.
+    #[gc(untraced)]
+    body_bytes: CppImmutableBytes,
+    #[gc(untraced)]
+    character_encoding: &'static Encoding,
+    /// The partition and the URL that the compiled script is stored under.
+    #[gc(untraced)]
+    cache_key: Option<(Utf16String, Utf16String)>,
+}
+
+static SPECULATIVE_COMPILATION_CLASS: EmbedderClass<SpeculativeCompilation> =
+    EmbedderClass::new("HTMLSpeculativeCompilation");
+
+impl EmbedderValue for SpeculativeCompilation {
+    const CLASS: &'static EmbedderClass<Self> = &SPECULATIVE_COMPILATION_CLASS;
+}
+
+impl SpeculativeCompilation {
+    /// Whether compiling the body in the encoding, to be stored under the cache key, would give the same.
+    fn is_of(
+        &self,
+        body_bytes: &[u8],
+        character_encoding: &'static Encoding,
+        cache_key: Option<&(Utf16String, Utf16String)>,
+    ) -> bool {
+        self.character_encoding == character_encoding
+            && self.cache_key.as_ref() == cache_key
+            && self.body_bytes.as_slice() == body_bytes
+    }
+}
+
+/// Starts compiling the response of a speculative fetch, whose fallback encoding is `character_encoding`, unless the
+/// cache of compiled scripts has it. The fetch of the normal parser decides everything else about the script.
+pub(crate) fn compile_a_speculatively_fetched_classic_script(
+    vm: &Vm,
+    request: &CppRequest,
+    character_encoding: &'static Encoding,
+    response: &CppResponseView,
+    body_bytes: &ImmutableBytes,
+) -> Option<Gc<EmbedderCell<SpeculativeCompilation>>> {
+    let described = response.describe_without_body();
+    let mime_type = extract_mime_type(&*described.unsafe_response().header_list.borrow());
+    let character_encoding = legacy_extract_an_encoding(mime_type.as_ref(), character_encoding);
+    let (source_text, _, _) = character_encoding.decode(body_bytes.as_slice());
+
+    let request_url = request.parsed_url();
+    let cache_key = compiled_script_cache_key(request, &request_url, &response.unsafe_response());
+    let compilation = ScriptCompilation::start(
+        Utf16String::from_utf8(request_url.as_str()),
+        Utf16String::from_utf8(&source_text),
+        ProgramType::Script,
+        1,
+        cache_key.clone(),
+    );
+    if !compilation.needs_compiling() {
+        return None;
+    }
+    let compilation = OffThreadCompilation::start(vm, compilation, None);
+    Some(SPECULATIVE_COMPILATION_CLASS.allocate(vm, |_| SpeculativeCompilation {
+        compilation,
+        body_bytes: CppImmutableBytes::from_lent(body_bytes),
+        character_encoding,
+        cache_key,
+    }))
+}
+
 /// Creates the script in a task of the settings object's global once its source text is compiled on the thread pool.
 fn compile_off_thread(vm: &Vm, compilation: Box<ScriptCompilation>, script: Gc<EmbedderCell<CompiledScript>>) {
     if !compilation.needs_compiling() {
@@ -340,8 +462,7 @@ fn compile_off_thread(vm: &Vm, compilation: Box<ScriptCompilation>, script: Gc<E
         return;
     }
 
-    // SAFETY: LibWeb takes the compilation, and keeps the cell alive until it is compiled.
-    unsafe { web_html_compile_script_on_thread_pool(Box::into_raw(compilation).cast(), script.as_ptr().cast()) };
+    OffThreadCompilation::start(vm, compilation, Some(script));
 }
 
 fn on_compiled(vm: &Vm, mut compilation: Box<ScriptCompilation>, script: Gc<EmbedderCell<CompiledScript>>) {
@@ -359,16 +480,29 @@ fn on_compiled(vm: &Vm, mut compilation: Box<ScriptCompilation>, script: Gc<Embe
     );
 }
 
-/// on_compiled(), for C++, which gives up the compilation.
+/// Runs once a compilation compiled on the thread pool, for C++, which gives up the compilation.
 ///
 /// # Safety
 ///
-/// `compilation` must be the compilation that compile_off_thread() handed over with `script`.
+/// `compilation` must be the compilation that OffThreadCompilation::start() handed over with `off_thread_compilation`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_script_compiled(script: NonNull<c_void>, compilation: *mut ScriptCompilation) {
+pub unsafe extern "C" fn web_html_script_compiled(
+    off_thread_compilation: NonNull<c_void>,
+    compilation: *mut ScriptCompilation,
+) {
     // SAFETY: Guaranteed by the caller, which keeps the cell alive.
-    let (compilation, script) = unsafe { (Box::from_raw(compilation), Gc::from_non_null(script.cast())) };
-    on_compiled(Vm::of_this_thread(), compilation, script);
+    let (compilation, off_thread_compilation) = unsafe {
+        (
+            Box::from_raw(compilation),
+            Gc::<EmbedderCell<OffThreadCompilation>>::from_non_null(off_thread_compilation.cast()),
+        )
+    };
+    match off_thread_compilation.script.replace(None) {
+        Some(script) => on_compiled(Vm::of_this_thread(), compilation, script),
+        None => {
+            off_thread_compilation.compiled.replace(Some(compilation));
+        }
+    }
 }
 
 fn create_compiled_script(vm: &Vm, script: Gc<EmbedderCell<CompiledScript>>) {
@@ -778,6 +912,8 @@ struct ClassicScriptFetch {
     options: ScriptFetchOptions,
     #[gc(untraced)]
     character_encoding: &'static Encoding,
+    /// The entry that offers this the response of a speculative fetch, if there is one.
+    speculative_preload_entry: Option<PreloadEntryRef>,
     on_complete: CppCell,
 }
 
@@ -802,6 +938,13 @@ fn fetch_a_classic_script(
 
     // 4. Set up the classic script request given request and options.
     set_up_the_classic_script_request(&mut request, &options);
+
+    // NB: Fetching the request takes the entry out of the map.
+    let speculative_preload_entry = global_object_is_window(settings_object.global_object())
+        .then(|| realm_window_associated_document(settings_object.realm()))
+        // SAFETY: The Window keeps its associated document alive.
+        .map(|document| unsafe { CppDocument::from_raw(document) })
+        .and_then(|document| speculative_preload_entry(&document, &PreloadKey::create(&request)));
     let request = materialize(&request);
 
     // 5. Fetch request with the following processResponseConsumeBody steps given response response and null, failure,
@@ -814,6 +957,7 @@ fn fetch_a_classic_script(
             settings_object: settings_object.clone(),
             options,
             character_encoding,
+            speculative_preload_entry,
             on_complete,
         },
     );
@@ -869,10 +1013,6 @@ impl ProcessResponseConsumeBody for ClassicScriptFetch {
         let character_encoding =
             legacy_extract_an_encoding(potential_mime_type_for_encoding.as_ref(), self.character_encoding);
 
-        // 5. Let source text be the result of decoding bodyBytes to Unicode, using character encoding as the fallback
-        //    encoding.
-        let (source_text, _, _) = character_encoding.decode(body_bytes);
-
         // 6. Let muted errors be true if response was CORS-cross-origin, and false otherwise.
         let muted_errors = response_was_cors_cross_origin;
 
@@ -883,17 +1023,11 @@ impl ProcessResponseConsumeBody for ClassicScriptFetch {
         //     redirected.
         let request_url = self.request.parsed_url();
         let filename = Utf16String::from_utf8(request_url.as_str());
-        let compilation = ScriptCompilation::start(
-            filename.clone(),
-            Utf16String::from_utf8(&source_text),
-            ProgramType::Script,
-            1,
-            compiled_script_cache_key(&self.request, &request_url, &response),
-        );
+        let cache_key = compiled_script_cache_key(&self.request, &request_url, &response);
         let script = COMPILED_SCRIPT_CLASS.allocate(vm, |_| CompiledScript {
             compilation: RefCell::new(None),
             settings_object: self.settings_object.clone(),
-            filename,
+            filename: filename.clone(),
             base_url: record.url().cloned().unwrap_or_default(),
             options: self.options.clone(),
             kind: CompiledScriptKind::Classic {
@@ -901,6 +1035,29 @@ impl ProcessResponseConsumeBody for ClassicScriptFetch {
                 on_complete: self.on_complete.clone(),
             },
         });
+
+        // OPTIMIZATION: The speculative HTML parser may have started to compile the script when it fetched the response.
+        if let Some(speculative) = self
+            .speculative_preload_entry
+            .and_then(|entry| entry.take_compilation())
+            && speculative.is_of(body_bytes, character_encoding, cache_key.as_ref())
+        {
+            speculative.compilation.create_script(vm, script);
+            return;
+        }
+
+        // 5. Let source text be the result of decoding bodyBytes to Unicode, using character encoding as the fallback
+        //    encoding.
+        // NB: This is out of order, as a script that compiled already needs no source text.
+        let (source_text, _, _) = character_encoding.decode(body_bytes);
+
+        let compilation = ScriptCompilation::start(
+            filename,
+            Utf16String::from_utf8(&source_text),
+            ProgramType::Script,
+            1,
+            cache_key,
+        );
         compile_off_thread(vm, compilation, script);
     }
 }

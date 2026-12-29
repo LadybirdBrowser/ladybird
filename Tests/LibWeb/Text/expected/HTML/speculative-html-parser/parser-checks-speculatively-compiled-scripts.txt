@@ -1,0 +1,14 @@
+speculative parser fetched the scripts while the parser was blocked
+encoding of the document: 1
+charset attribute: 2
+charset of the response: 1
+error in line 3 of syntax-error.js
+error in line 0 of an unknown script
+last script ran
+requests for documentEncoding: 1
+requests for charsetAttribute: 1
+requests for contentType: 1
+requests for integrity: 1
+requests for syntaxError: 1
+requests for crossOriginError: 1
+requests for last: 1
