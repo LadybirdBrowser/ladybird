@@ -74,6 +74,53 @@ fn return_undefined() -> HelperIterationResult {
 /// it returns its `this` value.
 pub(crate) static SYMBOL_ITERATOR_FUNCTION: RawNativeFunctionPointer = raw_native!(IteratorPrototype::symbol_iterator);
 
+/// Steps 3 to 9 of Iterator.prototype.drop ( limit ) and Iterator.prototype.take ( limit ), which return intLimit.
+fn iterator_limit(vm: &Vm, object: Gc<Object>, limit: Value) -> ThrowCompletionOr<f64> {
+    // 3. Let iterated be the Iterator Record { [[Iterator]]: obj, [[NextMethod]]: undefined, [[Done]]: false }.
+    // OPTIMIZATION: Only the steps that close the iterator make the record.
+    let iterated = || IteratorRecord::create(vm, Some(object), Value::UNDEFINED, false);
+
+    // 4. Let numberLimit be Completion(ToNumber(limit)).
+    // 5. IfAbruptCloseIterator(numberLimit, iterated).
+    let number_limit = try_or_close_iterator!(vm, &iterated(), limit.to_number(vm));
+
+    // 6. If numberLimit is NaN, then
+    if number_limit.is_nan() {
+        // a. Let error be ThrowCompletion(a newly created RangeError object).
+        let error = vm.throw_completion::<Value>(ErrorKind::RangeError, ErrorType::NumberIsNaN, &[&"limit"]);
+
+        // b. Return ? IteratorClose(iterated, error).
+        return Err(iterator_close(vm, &iterated(), Completion::from(error)).release_error());
+    }
+
+    // 7. If numberLimit is finite and numberLimit > 𝔽(2**53 - 1), then
+    if number_limit.is_finite_number() && number_limit.as_f64() > MAX_ARRAY_LIKE_INDEX {
+        // a. Let error be ThrowCompletion(a newly created RangeError object).
+        let error = vm.throw_completion::<Value>(
+            ErrorKind::RangeError,
+            ErrorType::NumberIsLargerThanMaxSafeNumber,
+            &[&"limit"],
+        );
+
+        // b. Return ? IteratorClose(iterated, error).
+        return Err(iterator_close(vm, &iterated(), Completion::from(error)).release_error());
+    }
+
+    // 8. Let intLimit be ! ToIntegerOrInfinity(numberLimit).
+    let integer_limit = number_limit.to_integer_or_infinity(vm).must();
+
+    // 9. If intLimit < 0, then
+    if integer_limit < 0.0 {
+        // a. Let error be ThrowCompletion(a newly created RangeError object).
+        let error = vm.throw_completion::<Value>(ErrorKind::RangeError, ErrorType::NumberIsNegative, &[&"limit"]);
+
+        // b. Return ? IteratorClose(iterated, error).
+        return Err(iterator_close(vm, &iterated(), Completion::from(error)).release_error());
+    }
+
+    Ok(integer_limit)
+}
+
 impl IteratorPrototype {
     /// Whether `value` is %Iterator.prototype%[@@iterator] of some realm.
     pub fn is_symbol_iterator_function(vm: &Vm, value: Value) -> bool {
@@ -238,49 +285,11 @@ impl IteratorPrototype {
         // 2. If obj is not an Object, throw a TypeError exception.
         let object = this_object(vm)?;
 
-        // 3. Let iterated be the Iterator Record { [[Iterator]]: obj, [[NextMethod]]: undefined, [[Done]]: false }.
-        let mut iterated = IteratorRecord::create(vm, Some(object), Value::UNDEFINED, false);
-
-        // 4. Let numberLimit be Completion(ToNumber(limit)).
-        // 5. IfAbruptCloseIterator(numberLimit, iterated).
-        let number_limit = try_or_close_iterator!(vm, &iterated, limit.to_number(vm));
-
-        // 6. If numberLimit is NaN, then
-        if number_limit.is_nan() {
-            // a. Let error be ThrowCompletion(a newly created RangeError object).
-            let error = vm.throw_completion::<Value>(ErrorKind::RangeError, ErrorType::NumberIsNaN, &[&"limit"]);
-
-            // b. Return ? IteratorClose(iterated, error).
-            return iterator_close(vm, &iterated, Completion::from(error)).into_throw_completion_or();
-        }
-
-        // 7. If numberLimit is finite and numberLimit > 𝔽(2**53 - 1), then
-        if number_limit.is_finite_number() && number_limit.as_f64() > MAX_ARRAY_LIKE_INDEX {
-            // a. Let error be ThrowCompletion(a newly created RangeError object).
-            let error = vm.throw_completion::<Value>(
-                ErrorKind::RangeError,
-                ErrorType::NumberIsLargerThanMaxSafeNumber,
-                &[&"limit"],
-            );
-
-            // b. Return ? IteratorClose(iterated, error).
-            return iterator_close(vm, &iterated, Completion::from(error)).into_throw_completion_or();
-        }
-
-        // 8. Let intLimit be ! ToIntegerOrInfinity(numberLimit).
-        let integer_limit = number_limit.to_integer_or_infinity(vm).must();
-
-        // 9. If intLimit < 0, then
-        if integer_limit < 0.0 {
-            // a. Let error be ThrowCompletion(a newly created RangeError object).
-            let error = vm.throw_completion::<Value>(ErrorKind::RangeError, ErrorType::NumberIsNegative, &[&"limit"]);
-
-            // b. Return ? IteratorClose(iterated, error).
-            return iterator_close(vm, &iterated, Completion::from(error)).into_throw_completion_or();
-        }
+        // NB: iterator_limit() performs steps 3 to 9.
+        let integer_limit = iterator_limit(vm, object, limit)?;
 
         // 10. Set iterated to ? GetIteratorDirect(obj).
-        iterated = get_iterator_direct(vm, object)?;
+        let iterated = get_iterator_direct(vm, object)?;
 
         // 11. Let closure be a new Abstract Closure with no parameters that captures iterated and intLimit and performs the
         //     following steps when called:
@@ -900,49 +909,11 @@ impl IteratorPrototype {
         // 2. If obj is not an Object, throw a TypeError exception.
         let object = this_object(vm)?;
 
-        // 3. Let iterated be the Iterator Record { [[Iterator]]: obj, [[NextMethod]]: undefined, [[Done]]: false }.
-        let mut iterated = IteratorRecord::create(vm, Some(object), Value::UNDEFINED, false);
-
-        // 4. Let numberLimit be Completion(ToNumber(limit)).
-        // 5. IfAbruptCloseIterator(numberLimit, iterated).
-        let number_limit = try_or_close_iterator!(vm, &iterated, limit.to_number(vm));
-
-        // 6. If numberLimit is NaN, then
-        if number_limit.is_nan() {
-            // a. Let error be ThrowCompletion(a newly created RangeError object).
-            let error = vm.throw_completion::<Value>(ErrorKind::RangeError, ErrorType::NumberIsNaN, &[&"limit"]);
-
-            // b. Return ? IteratorClose(iterated, error).
-            return iterator_close(vm, &iterated, Completion::from(error)).into_throw_completion_or();
-        }
-
-        // 7. If numberLimit is finite and numberLimit > 𝔽(2**53 - 1), then
-        if number_limit.is_finite_number() && number_limit.as_f64() > MAX_ARRAY_LIKE_INDEX {
-            // a. Let error be ThrowCompletion(a newly created RangeError object).
-            let error = vm.throw_completion::<Value>(
-                ErrorKind::RangeError,
-                ErrorType::NumberIsLargerThanMaxSafeNumber,
-                &[&"limit"],
-            );
-
-            // b. Return ? IteratorClose(iterated, error).
-            return iterator_close(vm, &iterated, Completion::from(error)).into_throw_completion_or();
-        }
-
-        // 8. Let intLimit be ! ToIntegerOrInfinity(numberLimit).
-        let integer_limit = number_limit.to_integer_or_infinity(vm).must();
-
-        // 9. If intLimit < 0, then
-        if integer_limit < 0.0 {
-            // a. Let error be ThrowCompletion(a newly created RangeError object).
-            let error = vm.throw_completion::<Value>(ErrorKind::RangeError, ErrorType::NumberIsNegative, &[&"limit"]);
-
-            // b. Return ? IteratorClose(iterated, error).
-            return iterator_close(vm, &iterated, Completion::from(error)).into_throw_completion_or();
-        }
+        // NB: iterator_limit() performs steps 3 to 9.
+        let integer_limit = iterator_limit(vm, object, limit)?;
 
         // 10. Set iterated to ? GetIteratorDirect(obj).
-        iterated = get_iterator_direct(vm, object)?;
+        let iterated = get_iterator_direct(vm, object)?;
 
         // 11. Let closure be a new Abstract Closure with no parameters that captures iterated and intLimit and performs the
         //     following steps when called:
