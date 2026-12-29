@@ -839,6 +839,33 @@ impl LineBoxData {
         }
     }
 
+    pub(super) fn ends_in_soft_wrap(&self) -> bool {
+        self.has_break && !self.has_forced_break
+    }
+
+    /// How many fragments at the end of the line hold only preserved spaces that hang before a soft wrap, and the empty
+    /// fragments between them.
+    pub(super) fn preserved_space_fragments_hanging_at_soft_wrap(&self) -> usize {
+        if !self.ends_in_soft_wrap() {
+            return 0;
+        }
+        let mut remaining = self.hanging_preserved_space_inline_size;
+        self.fragments
+            .iter()
+            .rev()
+            .take_while(|fragment| {
+                // NB: A space can have no advance, such as with a font size of zero, and still hangs.
+                let is_empty_or_preserved_spaces = !fragment.is_atomic_inline
+                    && (fragment.length_in_code_units() == 0
+                        || (fragment.white_space_collapse == white_space_collapse::PRESERVE
+                            && fragment.trailing_whitespace.length_in_code_units as usize
+                                == fragment.length_in_code_units()));
+                remaining -= fragment.inline_length;
+                is_empty_or_preserved_spaces && remaining >= CssPixels::default()
+            })
+            .count()
+    }
+
     /// Measures the preserved spaces at the end of the line that hang if they don't fit.
     pub(super) fn measure_hanging_preserved_spaces(&mut self, wraps: impl Fn(Node) -> bool) {
         // https://drafts.csswg.org/css-text-3/#white-space-phase-2

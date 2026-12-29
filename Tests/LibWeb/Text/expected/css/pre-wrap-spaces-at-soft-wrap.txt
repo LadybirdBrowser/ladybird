@@ -1,0 +1,50 @@
+"XX   XXXX" : X0 X10 _20 _30 _40 / X0 X10 X20 X30
+"XX   XXXX" text-align: center: X20 X30 _40 _50 _60 / X10 X20 X30 X40
+"XX   XXXX" text-align: right: X40 X50 _60 _70 _80 / X20 X30 X40 X50
+"XX   XXXX" text-align: justify: X0 X10 _20 _30 _40 / X0 X10 X20 X30
+"XX   XXXX" direction: rtl: X40 X50 _30 _20 _10 / X20 X30 X40 X50
+"XX   XXXX" text-align: right; overflow: hidden; text-overflow: ellipsis: X40 X50 _60 _70 _80 / X20 X30 X40 X50
+"X X XXXXX" : X0 _10 X20 _30 / X0 X10 X20 X30 X40
+"X X XXXXX" text-align: center: X15 _25 X35 _45 / X5 X15 X25 X35 X45
+"X X XXXXX" text-align: right: X30 _40 X50 _60 / X10 X20 X30 X40 X50
+"X X XXXXX" text-align: justify: X0 _10 X50 _60 / X0 X10 X20 X30 X40
+"X X XXXXX" direction: rtl: X30 _40 X50 _20 / X10 X20 X30 X40 X50
+"X X XXXXX" text-align: right; overflow: hidden; text-overflow: ellipsis: X30 _40 X50 _60 / X10 X20 X30 X40 X50
+"XXXXXX XX" : X0 X10 X20 X30 X40 X50 _60 / X0 X10
+"XXXXXX XX" text-align: center: X0 X10 X20 X30 X40 X50 _60 / X20 X30
+"XXXXXX XX" text-align: right: X0 X10 X20 X30 X40 X50 _60 / X40 X50
+"XXXXXX XX" text-align: justify: X0 X10 X20 X30 X40 X50 _60 / X0 X10
+"XXXXXX XX" direction: rtl: X0 X10 X20 X30 X40 X50 _-10 / X40 X50
+"XXXXXX XX" text-align: right; overflow: hidden; text-overflow: ellipsis: X0 X10 X20 X30 X40 X50 _60 / X40 X50
+"XX<i>   </i>XXXX" : X0 X10 _20 _30 _40 / X0 X10 X20 X30
+"XX<i>   </i>XXXX" text-align: center: X20 X30 _40 _50 _60 / X10 X20 X30 X40
+"XX<i>   </i>XXXX" text-align: right: X40 X50 _60 _70 _80 / X20 X30 X40 X50
+"XX<i>   </i>XXXX" text-align: justify: X0 X10 _20 _30 _40 / X0 X10 X20 X30
+"XX<i>   </i>XXXX" direction: rtl: X40 X50 _30 _20 _10 / X20 X30 X40 X50
+"XX<i>   </i>XXXX" text-align: right; overflow: hidden; text-overflow: ellipsis: X40 X50 _60 _70 _80 / X20 X30 X40 X50
+"XX<b> </b><i> </i>XXXX" : X0 X10 _20 _30 / X0 X10 X20 X30
+"XX<b> </b><i> </i>XXXX" text-align: center: X20 X30 _40 _50 / X10 X20 X30 X40
+"XX<b> </b><i> </i>XXXX" text-align: right: X40 X50 _60 _70 / X20 X30 X40 X50
+"XX<b> </b><i> </i>XXXX" text-align: justify: X0 X10 _20 _30 / X0 X10 X20 X30
+"XX<b> </b><i> </i>XXXX" direction: rtl: X40 X50 _30 _20 / X20 X30 X40 X50
+"XX<b> </b><i> </i>XXXX" text-align: right; overflow: hidden; text-overflow: ellipsis: X40 X50 _60 _70 / X20 X30 X40 X50
+"XX\tXXXX" : X0 X10 _20 / X0 X10 X20 X30
+"XX\tXXXX" text-align: center: X20 X30 _40 / X10 X20 X30 X40
+"XX\tXXXX" text-align: right: X40 X50 _60 / X20 X30 X40 X50
+"XX\tXXXX" text-align: justify: X0 X10 _20 / X0 X10 X20 X30
+"XX\tXXXX" direction: rtl: X40 X50 _-20 / X20 X30 X40 X50
+"XX\tXXXX" text-align: right; overflow: hidden; text-overflow: ellipsis: X40 X50 _60 / X20 X30 X40 X50
+"XXXXX   " : X0 X10 X20 X30 X40 _50 _60 _70
+"XXXXX   " text-align: center: X0 X10 X20 X30 X40 _50 _60 _70
+"XXXXX   " text-align: right: X0 X10 X20 X30 X40 _50 _60 _70
+"XXXXX   " text-align: justify: X0 X10 X20 X30 X40 _50 _60 _70
+"XXXXX   " direction: rtl: X10 X20 X30 X40 X50 _0 _-10 _-20
+"XXXXX   " text-align: right; overflow: hidden; text-overflow: ellipsis: X0 X10 X20 X30 X40 _50 _60 _70
+"XX   \nX" : X0 X10 _20 _30 _40 / X0
+"XX   \nX" text-align: center: X5 X15 _25 _35 _45 / X25
+"XX   \nX" text-align: right: X10 X20 _30 _40 _50 / X50
+"XX   \nX" text-align: justify: X0 X10 _20 _30 _40 / X0
+"XX   \nX" direction: rtl: X40 X50 _30 _20 _10 / X50
+"XX   \nX" text-align: right; overflow: hidden; text-overflow: ellipsis: X10 X20 _30 _40 _50 / X50
+justified before a space of no size: 50
+box of a span that holds the space: 60 15x10

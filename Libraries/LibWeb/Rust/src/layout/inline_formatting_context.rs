@@ -238,7 +238,10 @@ fn apply_text_overflow_to_line(line: &mut line_box::LineBoxData, context: &Inlin
         return;
     }
     let available_inline_size = line.original_available_inline_size.to_px_or_zero();
-    if line.inline_length <= available_inline_size || line.fragments.is_empty() {
+    // NB: Preserved spaces that hang don't overflow the line.
+    if line.inline_length - line.hanging_preserved_space_inline_size <= available_inline_size
+        || line.fragments.is_empty()
+    {
         return;
     }
     let ellipsis = TextOverflowEllipsis::of_block(context);
@@ -895,7 +898,8 @@ pub(crate) fn apply_to_fragments(
     }
     let mut excess_inline_space_including_whitespace = excess_inline_space;
     let mut whitespace_count = 0usize;
-    for fragment in &line.fragments {
+    let justified_end = line.fragments.len() - line.preserved_space_fragments_hanging_at_soft_wrap();
+    for fragment in &line.fragments[..justified_end] {
         if !fragment.is_fully_truncated && !fragment.is_ruby_annotation && fragment.is_justifiable_whitespace() {
             whitespace_count += 1;
             excess_inline_space_including_whitespace += fragment.inline_length;
@@ -928,7 +932,8 @@ pub(crate) fn apply_to_fragments(
             continue;
         }
         fragment.inline_offset += running_diff;
-        if !fragment.is_ruby_annotation
+        if index < justified_end
+            && !fragment.is_ruby_annotation
             && fragment.is_justifiable_whitespace()
             && fragment.inline_length != justified_space_inline_size
         {
@@ -3861,7 +3866,12 @@ impl<'context> InlineFormattingContext<'context> {
             .iter_mut()
             .fold(CssPixels::default(), |sum, line| {
                 line.trim_trailing_whitespace();
-                sum + line.inline_length
+                let hanging = if line.ends_in_soft_wrap() {
+                    line.hanging_preserved_space_inline_size
+                } else {
+                    CssPixels::default()
+                };
+                sum + line.inline_length - hanging
             });
         lines.truncate(first_changed_line_index);
         lines.extend(lines_before_breaking);
@@ -4677,16 +4687,28 @@ impl<'context> InlineFormattingContext<'context> {
                                 // "If 'white-space' is set to 'pre-wrap', the UA must (unconditionally) hang this
                                 // sequence, unless the sequence is followed by a forced line break"
                                 let whitespace_extent = item.inline_extent();
-                                if !item.is_collapsible_whitespace {
-                                    line_builder.set_hanging_whitespace_inline_size(whitespace_extent);
+                                let next_text_allows_overflow_break =
+                                    iterator.next_non_whitespace_text_allows_overflow_break(self, item.node, style);
+                                let keeps_whitespace = !item.is_collapsible_whitespace
+                                    && line_builder.needs_break(sequence_inline_size, next_text_allows_overflow_break);
+                                if keeps_whitespace {
+                                    line_builder.append_text_item(&mut item, iterator.prepared_content(), style);
+                                } else {
+                                    // NB: The white space ends the line it breaks, and so do the inline boxes that end
+                                    //     with it.
+                                    line_builder.set_end_edges_of_whitespace_at_break(
+                                        item.margin_end + item.border_end + item.padding_end,
+                                    );
                                 }
-                                // NB: The white space ends the line it breaks, and so do the inline boxes that end with it.
-                                line_builder.set_end_edges_of_whitespace_at_break(
-                                    item.margin_end + item.border_end + item.padding_end,
-                                );
-                                let broke_line = if iterator
-                                    .next_non_whitespace_text_allows_overflow_break(self, item.node, style)
-                                {
+                                let broke_line = if keeps_whitespace {
+                                    line_builder.break_line(
+                                        line_builder::ForcedBreak::No,
+                                        None,
+                                        (!next_text_allows_overflow_break)
+                                            .then_some(sequence_inline_size - whitespace_extent),
+                                    );
+                                    true
+                                } else if next_text_allows_overflow_break {
                                     line_builder.break_if_needed_before_overflow_breakable_item(sequence_inline_size)
                                 } else {
                                     // NB: The white space stays at the end of this line, so a line past floats has to
@@ -4695,10 +4717,11 @@ impl<'context> InlineFormattingContext<'context> {
                                     line_builder
                                         .break_if_needed_sized_by(sequence_inline_size, &mut |_| after_whitespace)
                                 };
-                                line_builder.set_hanging_whitespace_inline_size(CssPixels::default());
                                 line_builder.set_end_edges_of_whitespace_at_break(CssPixels::default());
                                 if broke_line {
-                                    line_builder.set_trailing_whitespace_on_previous_line(&item);
+                                    if !keeps_whitespace {
+                                        line_builder.set_trailing_whitespace_on_previous_line(&item);
+                                    }
                                     let next_line_start = fragmentation::LinePosition {
                                         item_index: item_index + 1,
                                         offset_in_node: 0,
