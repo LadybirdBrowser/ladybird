@@ -603,14 +603,19 @@ bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&>
             --index;
     }
 
-    auto items = m_items;
-    auto moved_items = take_items(items, id_set);
+    Vector<BookmarkItem> staged_items;
+    auto* items = &m_items;
+    if (maximum_serialized_bytes.has_value()) {
+        staged_items = m_items;
+        items = &staged_items;
+    }
+    auto moved_items = take_items(*items, id_set);
     if (moved_items.is_empty())
         return false;
 
     // We cannot hold a reference to the target list across the removal, as that may shift elements in memory and
     // invalidate the reference.
-    auto& target_list = find_target_folder(items, target_id);
+    auto& target_list = find_target_folder(*items, target_id);
     auto now = UnixDateTime::now();
 
     HashTable<String> changed_folders;
@@ -630,12 +635,14 @@ bool BookmarkStore::move_items(ReadonlySpan<String> ids, Optional<String const&>
         target_list.insert(index++, move(taken->item));
     }
     if (!changed_folders.is_empty())
-        update_folder_dates(items, changed_folders, now);
+        update_folder_dates(*items, changed_folders, now);
 
-    if (maximum_serialized_bytes.has_value() && serialize_bookmark_items(items, {}).serialized().byte_count() > *maximum_serialized_bytes)
-        return false;
+    if (maximum_serialized_bytes.has_value()) {
+        if (serialize_bookmark_items(*items, {}).serialized().byte_count() > *maximum_serialized_bytes)
+            return false;
+        m_items = move(staged_items);
+    }
 
-    m_items = move(items);
     persist_bookmarks();
     // Observers see the final order, even when several items were moved together.
     auto const& committed_list = find_target_folder(m_items, target_id);
