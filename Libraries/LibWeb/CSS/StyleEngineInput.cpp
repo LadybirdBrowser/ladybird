@@ -6,7 +6,6 @@
 
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
-#include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleScope.h>

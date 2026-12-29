@@ -21,7 +21,6 @@ enum class StyleHoldsImageValues : u8 {
 // the boxes. Facts read off a box are queued for its row.
 WEB_API void push_paint_facts_after_style_attach(Layout::NodeWithStyle&, DOM::Node* dom_node);
 WEB_API void push_video_paint_facts(HTML::HTMLVideoElement const&);
-WEB_API void push_form_control_paint_facts(HTML::HTMLInputElement&);
 WEB_API void push_canvas_paint_facts(HTML::HTMLCanvasElement const&);
 // The image the element provides changed.
 WEB_API void push_replaced_image_paint_facts(DOM::Element const&);

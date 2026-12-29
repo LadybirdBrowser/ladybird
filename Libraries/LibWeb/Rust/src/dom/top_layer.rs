@@ -41,6 +41,7 @@ use super::rare_extras::rare_extras;
 use super::rooted_nodes::with_rooted_nodes;
 use super::slots::NodeListField;
 use crate::css::element_states::{is_being_activated, set_node_and_ancestors_being_activated};
+use crate::css::state_invalidation::invalidate_after_subtree_place_changed;
 use crate::css::style::element_facts;
 use crate::dom::queries::flat_tree_parent;
 use crate::stage::MainThread;
@@ -194,7 +195,8 @@ fn set_rendered_in_top_layer(main_thread: &mut MainThread<'_>, element: NodeRef,
     // NB: The top layer is one of the few element facts the tree build reads that moves during the element's lifetime,
     //     so the style mirror is told here rather than where the element arrives.
     element_facts::record_element_facts(main_thread, element, element_facts::ELEMENT_FACTS_ALL);
-    hooks::top_layer_step(main_thread, element, TopLayerStep::RenderedInTopLayerChanged);
+    // NB: Changing the top layer boundary moves ancestor state even when focus and the pointer stay put.
+    invalidate_after_subtree_place_changed(element);
     // NB: The being activated state reaches the flat tree ancestors up to the next top layer boundary.
     if is_being_activated(element) {
         set_node_and_ancestors_being_activated(main_thread, flat_tree_parent(element), !rendered_in_top_layer);

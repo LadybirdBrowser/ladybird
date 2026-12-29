@@ -19,7 +19,6 @@
 #include <LibGC/Heap.h>
 #include <LibUnicode/DateTimeFormat.h>
 #include <LibUnicode/Locale.h>
-#include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Event.h>
@@ -122,21 +121,6 @@ bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool 
     case DOM::RustFFI::InputStep::RecordReplacedContentInput:
         CSS::record_element_replaced_content_input(input);
         return false;
-    case DOM::RustFFI::InputStep::InstalledStyleNeedsShadowTree: {
-        auto const& style = input.installed_style();
-        return style && !has_flag(style.dependency_flags(), CSS::StyleRecordDependencyFlag::InDisplayNoneSubtree);
-    }
-    case DOM::RustFFI::InputStep::InvalidateStyleAfterPlaceholderShownChange:
-        CSS::Invalidation::invalidate_style_after_placeholder_shown_change(input);
-        return false;
-    case DOM::RustFFI::InputStep::ComputedAppearanceIsTextfield: {
-        auto style = input.computed_style();
-        return style && style->appearance() == CSS::Appearance::Textfield;
-    }
-    case DOM::RustFFI::InputStep::ComputedAppearanceIsNone: {
-        auto style = input.computed_style();
-        return style && style->appearance() == CSS::Appearance::None;
-    }
     case DOM::RustFFI::InputStep::ListenForDateTimeFieldsMousedown: {
         // NB: libweb_rust keeps the fields, see Rust/src/html/date_time_fields.rs.
         auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(input), GC::create_function(GC::Heap::the(), GC::captures(input), [](HTMLInputElement& self, DOM::Event* event) {
@@ -165,26 +149,6 @@ bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool 
         other->add_event_listener(UIEvents::EventNames::click, open_picker_callback, {});
         return false;
     }
-    case DOM::RustFFI::InputStep::CheckednessChanged:
-        CSS::StyleEngineFFI::style_engine_record_element_state(&input, CSS::StyleEngineFFI::FfiStateFact::Checked);
-        CSS::StyleEngineFFI::style_engine_record_element_state(&input, CSS::StyleEngineFFI::FfiStateFact::Unchecked);
-
-        // Checkedness decides value-missing validity: for a checkbox its own, and for a radio button
-        // that of every member of its radio button group.
-        CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(&input);
-
-        Painting::push_form_control_paint_facts(input);
-        input.set_needs_repaint(InvalidateDisplayList::PaintCommands);
-        return false;
-    case DOM::RustFFI::InputStep::IndeterminatenessChanged:
-        CSS::StyleEngineFFI::style_engine_record_element_state(&input, CSS::StyleEngineFFI::FfiStateFact::Indeterminate);
-        Painting::push_form_control_paint_facts(input);
-        input.set_needs_repaint(InvalidateDisplayList::PaintCommands);
-        return false;
-    case DOM::RustFFI::InputStep::BeingActivatedChanged:
-        Painting::push_form_control_paint_facts(input);
-        input.set_needs_repaint(InvalidateDisplayList::PaintCommands);
-        return false;
     case DOM::RustFFI::InputStep::InputMethodContextChanged:
         input.document().page().client().page_did_change_input_method_context();
         return false;

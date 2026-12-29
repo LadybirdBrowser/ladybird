@@ -21,11 +21,12 @@ use std::collections::HashSet;
 use libgc_api::Trace;
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
+use crate::css::state_invalidation::record_current_state;
+use crate::css::style::bridge::FfiStateFact;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
-use crate::dom::hooks;
-use crate::dom::hooks::InputStep;
+use crate::dom::layout_invalidation::set_needs_repaint;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodePointer;
@@ -38,6 +39,7 @@ use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_equal;
 use crate::html::document_accessibility;
 use crate::html::form::name_attribute;
+use crate::html::form_controls::push_form_control_paint_facts;
 use crate::html::form_owner::form_owner;
 use crate::html::html_input_element::input_payload;
 use crate::html::input_state::type_state;
@@ -432,7 +434,13 @@ pub(crate) fn set_checkedness(main_thread: &mut MainThread<'_>, input: NodeRef, 
     }
     core.set(INPUT_CHECKED, checked);
     document_accessibility::invalidate_node(main_thread, input);
-    hooks::input_step(main_thread, input, InputStep::CheckednessChanged, checked);
+    record_current_state(main_thread, input, FfiStateFact::Checked);
+    record_current_state(main_thread, input, FfiStateFact::Unchecked);
+    // NB: Checkedness decides value-missing validity: for a checkbox its own, and for a radio button that of every
+    //     member of its radio button group.
+    invalidate_after_validity_change(main_thread, input);
+    push_form_control_paint_facts(main_thread, input);
+    set_needs_repaint(main_thread, input);
 
     // https://html.spec.whatwg.org/multipage/input.html#radio-button-state-(type=radio)
     // When any of the following phenomena occur, if the element's checkedness state is true after the occurrence, the
@@ -547,7 +555,9 @@ pub(crate) fn set_indeterminateness(main_thread: &mut MainThread<'_>, input: Nod
     }
     core.set(INPUT_INDETERMINATE, indeterminate);
     document_accessibility::invalidate_node(main_thread, input);
-    hooks::input_step(main_thread, input, InputStep::IndeterminatenessChanged, indeterminate);
+    record_current_state(main_thread, input, FfiStateFact::Indeterminate);
+    push_form_control_paint_facts(main_thread, input);
+    set_needs_repaint(main_thread, input);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-input-element:legacy-pre-activation-behavior

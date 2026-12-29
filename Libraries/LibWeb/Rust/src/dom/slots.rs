@@ -25,9 +25,8 @@
 //!         for it, so a slot's assigned nodes are the slottable children of the host assigned to it, which is how they
 //!         are recomputed.
 //!
-//! What the slots' assignments mean for the systems whose state C++ keeps, the style engine, layout, and the
-//! signal slots of the similar-origin window agent, is done through SlotHooks, whose callbacks fire only where an
-//! assignment changes.
+//! What the slots' assignments mean for the style engine, layout, and the signal slots of the similar-origin window
+//! agent is done only where an assignment changes.
 
 use crate::css::style::arrival_walk::record_element_assigned_slot_changed;
 use crate::css::style::arrivals::{ElementInputChange, record_element_input_changed};
@@ -978,6 +977,8 @@ fn change_assigned_slot(
     document_highlights::slot_assignment_changed(main_thread, changed_slot.document());
 }
 
+/// Invalidates the layout tree and the style that the changed assignment of `slot` changes, and tells whoever reads the
+/// accessibility tree that it changed.
 fn slot_assignment_changed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
     set_needs_layout_tree_update(main_thread, slot, LayoutTreeUpdateReason::SlotAssignmentChange);
     record_element_input_changed(main_thread, slot, ElementInputChange::SlotAssignment);

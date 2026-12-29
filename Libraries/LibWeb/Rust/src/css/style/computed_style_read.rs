@@ -184,7 +184,7 @@ pub(crate) fn has_animated_overlay(record: &Record) -> bool {
     record.sample_of_animations().is_some()
 }
 
-pub(super) fn is_in_display_none_subtree(record: &Record) -> bool {
+pub(crate) fn is_in_display_none_subtree(record: &Record) -> bool {
     FfiStyleRecordView::of_record(record).dependency_flags & IN_DISPLAY_NONE_SUBTREE != 0
 }
 
