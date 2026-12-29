@@ -45,6 +45,9 @@ move toolbar: rejected
 move from 0 to 2: old true, new true, stored true
 moved forward: https://updated.test/path#part, Nested, First
 move from 2 to 0: old true, new true, stored true
+optional move callback: 0
+optional move callback: 0
+extra move argument: rejected
 move from 2 to 0: old true, new true, stored true
 move from 1 to 0: old true, new true, stored true
 move from 1 to 2: old true, new true, stored true
@@ -53,6 +56,9 @@ after moves: Other, Nested, Articles, remaining in Articles: First
 redundant move: false
 updated old timestamp: true
 created folder "Last" at 0, matching event: true, stored: true
+created folder "Move candidate" at 1, matching event: true, stored: true
+move depth limit: rejected
+move rejection kept parent: true
 folder depth limit: rejected
 bookmark depth limit: rejected
 depth still readable: true

@@ -109,6 +109,11 @@
         println(`moved forward: ${await children(parentId)}`);
         await move(first, { index: 0 }, parentId, 0);
         await call("move", first.id, { index: 0 });
+        for (const placeholder of [null, undefined]) {
+            const unchanged = await call("move", first.id, { index: 0 }, placeholder);
+            println(`optional move callback: ${unchanged.index}`);
+        }
+        await reject("extra move argument", "move", first.id, { index: 0 }, "invalid");
         await move(nested, { parentId: other.id }, other.id, 0);
         await move(page, { parentId: other.id, index: 0 }, other.id, 0);
         await move(nested, { parentId: toolbar }, toolbar, 2);
@@ -134,6 +139,9 @@
         );
         if (setError) throw new Error(setError);
         const last = await create({ parentId: "f62", title: "Last" });
+        const candidate = await create({ title: "Move candidate" });
+        await reject("move depth limit", "move", candidate.id, { parentId: last.id });
+        println(`move rejection kept parent: ${(await call("get", candidate.id))[0].parentId === toolbar}`);
         await reject("folder depth limit", "create", { parentId: last.id, title: "Too deep" });
         await reject("bookmark depth limit", "create", { parentId: last.id, url: "https://example.test/" });
         println(`depth still readable: ${(await call("getChildren", last.id)).length === 0 && (await call("get", "f62"))[0].id === "f62"}`);

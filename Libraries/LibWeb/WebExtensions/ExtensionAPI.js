@@ -4227,17 +4227,20 @@
                     })
                 ),
                 update: bookmarksFunction("update", atMostArguments("bookmarks.update", 2, firstTwoArguments)),
-                move: bookmarksFunction("move", args => {
-                    if (args.length !== 2) throw new TypeErrorConstructor("Expected an ID and a destination");
-                    const { parentId, index } = queryObject(
-                        [args[1]],
-                        "bookmarks.move",
-                        ["parentId", "index"],
-                        "destination"
-                    );
-                    checkIndex(index);
-                    return [args[0], { parentId, index }];
-                }),
+                move: bookmarksFunction(
+                    "move",
+                    atMostArguments("bookmarks.move", 2, args => {
+                        if (args.length !== 2) throw new TypeErrorConstructor("Expected an ID and a destination");
+                        const { parentId, index } = queryObject(
+                            [args[1]],
+                            "bookmarks.move",
+                            ["parentId", "index"],
+                            "destination"
+                        );
+                        checkIndex(index);
+                        return [args[0], { parentId, index }];
+                    })
+                ),
                 get: bookmarksFunction("get"),
                 getChildren: bookmarksFunction("getChildren"),
                 getRecent: bookmarksFunction("getRecent"),

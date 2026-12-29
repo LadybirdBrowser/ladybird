@@ -8,6 +8,7 @@
 #include <AK/JsonValue.h>
 #include <AK/NumericLimits.h>
 #include <AK/Random.h>
+#include <AK/StdLibExtras.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/BookmarkStore.h>
 #include <LibWebView/ExtensionPlaces.h>
@@ -94,6 +95,16 @@ static Optional<size_t> folder_depth(ReadonlySpan<BookmarkItem> items, StringVie
     return {};
 }
 
+static size_t subtree_depth(BookmarkItem const& item)
+{
+    size_t depth = 1;
+    if (item.is_folder()) {
+        for (auto const& child : item.folder().children)
+            depth = max(depth, subtree_depth(child) + 1);
+    }
+    return depth;
+}
+
 static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObject const& edit)
 {
     auto id = edit.get_string("id"sv).value_or({});
@@ -140,7 +151,8 @@ static ErrorOr<JsonObject, String> move_bookmark(BookmarkStore& store, JsonObjec
 {
     auto id = edit.get_string("id"sv).value_or({});
     BookmarkPosition previous;
-    if (!store.find_item_by_id(id, &previous).has_value())
+    auto item = store.find_item_by_id(id, &previous);
+    if (!item.has_value())
         return "Bookmark not found"_string;
 
     auto parent = edit.get_string("parentId"sv).copy();
@@ -148,6 +160,16 @@ static ErrorOr<JsonObject, String> move_bookmark(BookmarkStore& store, JsonObjec
         parent = previous.parent_id;
     else if (parent->is_empty())
         parent.clear();
+
+    size_t target_depth = 0;
+    if (parent.has_value()) {
+        auto depth = folder_depth(store.root_items(), *parent);
+        if (!depth.has_value())
+            return "Bookmark folder not found"_string;
+        target_depth = *depth;
+    }
+    if (target_depth + subtree_depth(*item) > 63)
+        return "Bookmark nesting limit exceeded"_string;
 
     auto index = edit.get_integer<size_t>("index"sv).value_or(NumericLimits<size_t>::max());
     // The API gives the final index. The store takes a drop position in the original list.
