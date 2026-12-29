@@ -35,17 +35,18 @@ impl EntrySet {
         let Some(last) = entries.clone().max() else {
             return Self::default();
         };
-        let mut holds = vec![false; last as usize + 1];
-        let mut first = last as usize;
+        let first = entries.clone().min().unwrap() as usize;
+        let mut holds = vec![false; last as usize - first + 1];
         for entry in entries {
-            holds[entry as usize] = true;
-            first = first.min(entry as usize);
+            holds[entry as usize - first] = true;
         }
         Self { holds, first }
     }
 
     pub(super) fn contains(&self, entry: u32) -> bool {
-        self.holds.get(entry as usize).copied().unwrap_or(false)
+        (entry as usize)
+            .checked_sub(self.first)
+            .is_some_and(|index| self.holds.get(index) == Some(&true))
     }
 
     /// Whether the set starts after every entry of `matched`, which is in index order.
@@ -804,6 +805,14 @@ fn longest_ordered_run<T: Ord>(keys: &[T]) -> Vec<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dead_entries_only_allocate_their_span() {
+        let entries = EntrySet::of([10002, 10000, 10002].into_iter());
+        assert_eq!(entries.holds.len(), 3);
+        assert!(entries.contains(10000) && entries.contains(10002));
+        assert!(!entries.contains(9999) && !entries.contains(10001) && !entries.contains(10003));
+    }
 
     #[test]
     fn the_longest_ordered_run_keeps_the_most_elements_in_order() {

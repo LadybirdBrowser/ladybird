@@ -8,7 +8,7 @@
 //!
 //! Source order is a comparison, never a stored rank. Tokens are stable handles into a flat label
 //! table, while a second vector keeps the tokens in order. Insertion normally chooses the midpoint
-//! of the neighbouring labels. When a gap is exhausted, all live labels are spread evenly again.
+//! of the neighboring labels. When a gap fills, spread the labels around it.
 //!
 //! Numeric relabeling changes no semantic version. Nothing downstream uses a label as identity; it
 //! only reads the order labels imply. Relabeling is therefore invisible to selector truth, cascade
@@ -34,6 +34,7 @@ pub struct OrderMaintenance {
     order: Vec<OrderToken>,
     /// How many times the labels were spread evenly again.
     relabels: u64,
+    last_relabel: (u64, u64),
 }
 
 impl OrderMaintenance {
@@ -130,7 +131,7 @@ impl OrderMaintenance {
     fn insert_at(&mut self, position: usize) -> OrderToken {
         let (mut lower, mut upper) = self.bounds(position);
         if upper - lower < 2 {
-            self.relabel();
+            self.relabel(position);
             (lower, upper) = self.bounds(position);
         }
         assert!(
@@ -138,7 +139,18 @@ impl OrderMaintenance {
             "a relabeled order always leaves room for one insertion"
         );
 
-        let token = self.allocate_entry(lower + (upper - lower) / 2);
+        let gap = upper - lower;
+        let step = 1 << 31;
+        let label = if self.order.is_empty() {
+            u64::MAX / 2
+        } else if position == 0 && gap > step {
+            upper - step
+        } else if position == self.order.len() && gap > step {
+            lower + step
+        } else {
+            lower + gap / 2
+        };
+        let token = self.allocate_entry(label);
         self.order.insert(position, token);
         token
     }
@@ -154,13 +166,29 @@ impl OrderMaintenance {
         (lower, upper)
     }
 
-    fn relabel(&mut self) {
-        let length = u64::try_from(self.order.len()).expect("order length exceeds label space");
-        let step = u64::MAX / (length + 1);
-        assert!(step >= 2, "order label space exhausted");
-        self.relabels += 1;
-        for (index, token) in self.order.iter().enumerate() {
-            self.labels[token.0 as usize] = step * (index as u64 + 1);
+    pub(super) fn last_relabel(&self) -> (u64, u64) {
+        self.last_relabel
+    }
+
+    fn relabel(&mut self, position: usize) {
+        // Double the neighborhood until the space per token grows at least as fast as the neighborhood.
+        let mut radius = 1;
+        loop {
+            let start = position.saturating_sub(radius);
+            let end = (position + radius).min(self.order.len());
+            let lower = self.bounds(start).0;
+            let upper = self.bounds(end).1;
+            let length = (end - start) as u64;
+            let step = (upper - lower) / (length + 1);
+            if step >= length.max(2) || length == self.order.len() as u64 {
+                self.relabels += 1;
+                self.last_relabel = (lower, upper);
+                for (index, token) in self.order[start..end].iter().enumerate() {
+                    self.labels[token.0 as usize] = lower + step * (index as u64 + 1);
+                }
+                return;
+            }
+            radius *= 2;
         }
     }
 
@@ -179,8 +207,7 @@ impl OrderMaintenance {
 
     fn locate(&self, token: OrderToken) -> usize {
         self.order
-            .iter()
-            .position(|candidate| *candidate == token)
+            .binary_search_by_key(&self.rank(token), |&candidate| self.rank(candidate))
             .expect("an order token must be live")
     }
 }
@@ -191,6 +218,24 @@ mod tests {
 
     fn is_sorted(order: &OrderMaintenance, tokens: &[OrderToken]) -> bool {
         tokens.windows(2).all(|pair| order.rank(pair[0]) < order.rank(pair[1]))
+    }
+
+    #[test]
+    fn edits_at_the_ends_and_in_one_gap_leave_distant_ranks_alone() {
+        let mut order = OrderMaintenance::new();
+        let initial: Vec<_> = (0..4096).map(|_| order.insert_last()).collect();
+        for _ in 0..4096 {
+            order.insert_first();
+        }
+        assert_eq!(order.relabels(), 0);
+        let outer = [initial[0], initial[4095]];
+        let ranks = outer.map(|token| order.rank(token));
+        for _ in 0..512 {
+            order.insert_before(initial[2048]);
+        }
+        assert!(order.relabels() > 0);
+        assert_eq!(outer.map(|token| order.rank(token)), ranks);
+        assert!(is_sorted(&order, &order.order));
     }
 
     #[test]

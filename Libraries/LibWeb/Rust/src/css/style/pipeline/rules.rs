@@ -1439,6 +1439,8 @@ impl HeldEntry {
 pub(in crate::css::style) struct SheetSegment {
     /// Each entry, in the order of their numbers.
     entries: Box<[SegmentEntry]>,
+    // A segment built after CSSOM edits can have rule numbers out of source order.
+    by_rule: Box<[u32]>,
     /// The `@scope` levels of the rules of the entries inside any, by entry, in the order of the
     /// entries.
     scopes: Box<[(u32, Arc<super::super::bridge::BoundScopeChain>)]>,
@@ -1496,7 +1498,13 @@ impl SheetSegment {
             })
         });
         invalidation.freeze();
+        let mut by_rule = Vec::new();
+        if !entries.is_sorted_by_key(|entry| entry.rule) {
+            by_rule.extend(0..entries.len() as u32);
+            by_rule.sort_unstable_by_key(|&number| entries[number as usize].rule);
+        }
         Self {
+            by_rule: by_rule.into(),
             entries: entries.into(),
             scopes: scopes.into(),
             selector_space,
@@ -1507,6 +1515,29 @@ impl SheetSegment {
 
     pub(super) fn len(&self) -> u32 {
         self.entries.len() as u32
+    }
+
+    /// The highest number any entry has for its rule.
+    fn last_rule(&self) -> u32 {
+        let last = self.by_rule.last().map_or(self.entries.len() - 1, |&id| id as usize);
+        self.entries[last].rule
+    }
+
+    fn entries_of_rule(&self, rule: u32) -> impl Iterator<Item = u32> + '_ {
+        let number = |index: usize| self.by_rule.get(index).copied().unwrap_or(index as u32);
+        let mut low = 0;
+        let mut high = self.entries.len();
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if self.entries[number(middle) as usize].rule < rule {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        (low..self.entries.len())
+            .map(number)
+            .take_while(move |&id| self.entries[id as usize].rule == rule)
     }
 
     /// The entries of the segment the bucket of `key` holds that its key proves.
@@ -1563,6 +1594,7 @@ impl SheetSegment {
     fn heap_size(&self) -> usize {
         let buckets = |buckets: &Buckets| buckets.heap_size();
         size_of_val::<[SegmentEntry]>(&self.entries)
+            + size_of_val::<[u32]>(&self.by_rule)
             + size_of_val::<[(u32, Arc<super::super::bridge::BoundScopeChain>)]>(&self.scopes)
             + [
                 &self.index.own,
@@ -2625,16 +2657,17 @@ impl RuleIndex {
         let placement = self.placement(program, sheet, group);
         let groups = self.indexed.sheets.entry(sheet).or_default();
         // NB: The conditions of the rules of a sheet that decided nowhere may have moved without the index hearing of it.
+        //     Where the sheet decides already, the entries of its other groups may still have to take their new ranks.
         if groups.is_empty() {
             for rule in program.all_rules_in_sheet(sheet) {
                 self.indexed.gate_of_rule.remove(&rule);
             }
+            self.indexed
+                .rule_order_relabels
+                .insert(sheet, program.rule_order_relabels(sheet));
         }
         debug_assert!(groups.iter().all(|&(indexed, _)| indexed != group));
         groups.push((group, placement.sheet_rank));
-        self.indexed
-            .rule_order_relabels
-            .insert(sheet, program.rule_order_relabels(sheet));
         let rules = program.rules_in_sheet(sheet);
         // NB: Whether the sheet's entries are kept in a segment is decided before they are numbered,
         //     so that the segment's numbers start a page of the document's entries. Once the index
@@ -2952,23 +2985,22 @@ impl RuleIndex {
         // https://drafts.csswg.org/css-conditional-3/#conditional-group-rules
         // NB: A rule of a sheet the process keeps in a segment leaves this document alone, so its
         //     entries stay in the segment's shared buckets and invalidation map, marked dead here.
-        // OPTIMIZATION: A segment does not list the entries of each rule. Go through its entries once for all rules,
-        //               as a media query can turn many of them on or off.
         for bound in &mut self.entries.segments {
-            if !group.is_none_or(|group| bound.group == group) {
+            if group.is_some_and(|group| bound.group != group) {
                 continue;
             }
-            let dying: SmallVec<[u32; 4]> = (bound.first..)
-                .zip(&bound.segment.entries)
-                .filter(|&(id, entry)| {
-                    rules.binary_search(&RuleID(bound.first_rule.0 + entry.rule)).is_ok() && !bound.is_dead(id)
-                })
-                .map(|(id, _)| id)
-                .collect();
-            for id in dying {
-                bound.note_dead(id);
-                self.dead_entries += 1;
-                died.push(id);
+            let segment = Arc::clone(&bound.segment);
+            let last_rule = RuleID(bound.first_rule.0 + segment.last_rule());
+            let first = rules.partition_point(|&rule| rule < bound.first_rule);
+            for rule in rules[first..].iter().take_while(|&&rule| rule <= last_rule) {
+                for number in segment.entries_of_rule(rule.0 - bound.first_rule.0) {
+                    let id = bound.first + number;
+                    if !bound.is_dead(id) {
+                        bound.note_dead(id);
+                        self.dead_entries += 1;
+                        died.push(id);
+                    }
+                }
             }
         }
         for &rule in rules {
@@ -3265,23 +3297,27 @@ impl RuleIndex {
         let mut any_relabeled = false;
         for sheet in relabeled {
             let relabels = program.rule_order_relabels(sheet);
-            if self.indexed.rule_order_relabels.insert(sheet, relabels) == Some(relabels) {
+            let previous = self.indexed.rule_order_relabels.insert(sheet, relabels);
+            if previous == Some(relabels) {
                 continue;
             }
             any_relabeled = true;
-            // NB: The documents sharing a segment share the rule order its entries hold.
+            let changed = program.relabeled_rules(sheet, previous);
             for place in (0..self.entries.segments.len()).rev() {
                 let bound = &self.entries.segments[place];
                 if bound.sheet == sheet
-                    && (bound.first..bound.first + bound.segment.len()).any(|id| {
-                        let entry = bound.entry(id);
-                        entry.rule_rank != program.rule_rank(RuleID(entry.rule.0))
+                    && changed.iter().any(|&rule| {
+                        rule.0.checked_sub(bound.first_rule.0).is_some_and(|offset| {
+                            bound.segment.entries_of_rule(offset).any(|number| {
+                                bound.segment.entries[number as usize].rule_rank != program.rule_rank(rule)
+                            })
+                        })
                     })
                 {
                     self.copy_segment_out(place);
                 }
             }
-            for rule in program.all_rules_in_sheet(sheet) {
+            for rule in changed {
                 let rule_rank = program.rule_rank(rule);
                 let ids: SmallVec<[u32; 4]> = self.indexed.entries_of_rule.get(rule.0 as usize).collect();
                 for id in ids {
@@ -3894,6 +3930,28 @@ mod tests {
         assert!(died.iter().all(|&id| second.entries.view(id as usize).live()));
         // NB: The process keeps it too, for a document of a page yet to come.
         assert_eq!(Arc::strong_count(&second.entries.segments[0].segment), 3);
+    }
+
+    #[test]
+    fn shared_entries_follow_rule_numbers_out_of_source_order() {
+        let indexes = ProcessRuleIndexes::default();
+        let mut program = RuleStore::new();
+        let sheet = program.add_sheet(CascadeOrigin::Author);
+        program.attach_sheet(sheet, TreeScopeID::DOCUMENT);
+        let last = add_rule(&mut program, sheet, ".last");
+        for index in 0..SEGMENT_MIN_ENTRIES {
+            add_rule(&mut program, sheet, &format!(".c{index}"));
+        }
+        let first = program.insert_rule_before(last, RuleKind::Style);
+        let mut version = program.rule_version(first).clone();
+        version.selectors = program.start_of_selectors(sheet, &sourced(".one, .two"));
+        program.replace_rule_version(first, version);
+        let mut index = RuleIndex::build(&program, Some(&indexes));
+        assert_eq!(index.entries.segments.len(), 1);
+        let mut died = Vec::new();
+        index.kill_rules(&[first], None, &mut died);
+        assert_eq!(died.len(), 2);
+        assert!(died.iter().all(|&id| index.rule_of(id) == first));
     }
 
     #[test]
