@@ -10,6 +10,7 @@
 #include <LibCore/Promise.h>
 #include <LibCore/System.h>
 #include <LibGfx/Bitmap.h>
+#include <LibGfx/GpuDeviceIdentity.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
@@ -29,6 +30,69 @@ static void kill_compositor()
         if (process.type() == WebView::ProcessType::Compositor)
             MUST(Core::System::kill(process.pid(), SIGKILL));
     });
+}
+
+namespace {
+
+enum class FirstLaunch {
+    FindsNoExecutable,
+    LosesCompositor,
+};
+
+template<FirstLaunch first_launch>
+class FailingFirstLaunchApplication : public Test::HeadlessApplication {
+    WEB_VIEW_APPLICATION(FailingFirstLaunchApplication)
+
+public:
+    explicit FailingFirstLaunchApplication(Optional<ByteString> ladybird_binary_path)
+        : Test::HeadlessApplication(move(ladybird_binary_path))
+    {
+    }
+
+    // In test mode, the Hub only asks for this right before it launches a Compositor.
+    virtual Optional<Gfx::GpuDeviceIdentity> platform_presentation_gpu_device() const override
+    {
+        if constexpr (first_launch == FirstLaunch::FindsNoExecutable) {
+            WebView::Application::the().clear_helper_executables_for_testing();
+            WebView::set_helper_process_directory_for_testing("/no-helpers"sv);
+        }
+        return {};
+    }
+
+    // The Hub asks for this once the process of the Compositor runs, before it connects to it for presentation.
+    virtual bool platform_reports_scroll_momentum() const override
+    {
+        if constexpr (first_launch == FirstLaunch::LosesCompositor) {
+            if (!exchange(m_has_lost_compositor, true))
+                kill_compositor();
+        }
+        return Test::HeadlessApplication::platform_reports_scroll_momentum();
+    }
+
+private:
+    mutable bool m_has_lost_compositor { false };
+};
+
+}
+
+TEST_CASE(a_compositor_that_ends_during_startup_is_launched_again)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorRelaunchFailure"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application<FailingFirstLaunchApplication<FirstLaunch::LosesCompositor>>());
+    EXPECT(!app->has_compositor_process());
+
+    Core::EventLoop::current().spin_until([&] { return app->has_compositor_process(); });
+    EXPECT_EQ(app->compositor_restart_count(), 1u);
+}
+
+TEST_CASE(a_compositor_that_cannot_start_ends_the_startup_with_an_error)
+{
+    Test::HeadlessTestEnvironment environment { "TestCompositorRelaunchFailure"sv };
+
+    auto app = environment.create_application<FailingFirstLaunchApplication<FirstLaunch::FindsNoExecutable>>();
+    WebView::set_helper_process_directory_for_testing({});
+    EXPECT(app.is_error());
 }
 
 TEST_CASE(a_compositor_that_cannot_be_relaunched_at_once_is_relaunched_later)
