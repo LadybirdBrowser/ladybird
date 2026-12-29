@@ -22,7 +22,7 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::GetHTMLOptions;
 use crate::html::html_insertion::{
-    FragmentParserMode, InsertionOptions, filter_and_pre_insert_html, filter_and_set_html,
+    FragmentParserMode, GETTERS_REQUIRE_WELL_FORMED, InsertionOptions, filter_and_pre_insert_html, filter_and_set_html,
     fragment_serializing_algorithm_steps, get_trusted_type_compliant_input_for_legacy_sink,
     get_trusted_type_compliant_input_for_unsafe_sink, html_fragment_serialization,
 };
@@ -227,7 +227,8 @@ pub(crate) fn prepend_html_unsafe(
 pub(crate) fn inner_html(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<TrustedHTMLOrDOMString> {
     // ShadowRoot's innerHTML getter steps are to return the result of running fragment serializing algorithm steps
     // with this and true.
-    fragment_serializing_algorithm_steps(this, cx, true, false).map(TrustedHTMLOrDOMString::DOMString)
+    fragment_serializing_algorithm_steps(this, cx, GETTERS_REQUIRE_WELL_FORMED, false)
+        .map(TrustedHTMLOrDOMString::DOMString)
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-shadowroot-gethtml

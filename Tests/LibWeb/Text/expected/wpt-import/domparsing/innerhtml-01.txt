@@ -2,6 +2,6 @@ Harness status: OK
 
 Found 2 tests
 
-2 Pass
-Pass	innerHTML in XHTML: getting while the document is in an invalid state
-Pass	innerHTML in XHTML: getting while the document is in an invalid state 1
+2 Fail
+Fail	innerHTML in XHTML: getting while the document is in an invalid state
+Fail	innerHTML in XHTML: getting while the document is in an invalid state 1
