@@ -524,7 +524,7 @@ impl SubtleCrypto {
                 vm,
                 realm,
                 (normalized_algorithm, key, data),
-                |vm, realm, (normalized_algorithm, key, data)| {
+                |_, _, (normalized_algorithm, key, data)| {
                     // 8. If the following steps or referenced procedures say to throw an error, queue a global task on
                     //    the crypto task source, given realm's global object, to reject promise with the returned
                     //    error; and then terminate the algorithm.
@@ -539,8 +539,7 @@ impl SubtleCrypto {
                     }
 
                     // 11. Let ciphertext be the result of performing the encrypt operation specified by normalizedAlgorithm using algorithm and key and with data as plaintext.
-                    let cipher_text =
-                        with_call_context(vm, realm, |cx| normalized_algorithm.methods.encrypt(cx, key, &data))?;
+                    let cipher_text = normalized_algorithm.methods.encrypt(key, &data)?;
 
                     // 12. Queue a global task on the crypto task source, given realm's global object, to perform the remaining steps.
                     Ok(cipher_text)
@@ -580,7 +579,7 @@ impl SubtleCrypto {
                 vm,
                 realm,
                 (normalized_algorithm, key, data),
-                |vm, realm, (normalized_algorithm, key, data)| {
+                |_, _, (normalized_algorithm, key, data)| {
                     // 8. If the following steps or referenced procedures say to throw an error, queue a global task on
                     //    the crypto task source, given realm's global object, to reject promise with the returned
                     //    error; and then terminate the algorithm.
@@ -595,8 +594,7 @@ impl SubtleCrypto {
                     }
 
                     // 11. Let plaintext be the result of performing the decrypt operation specified by normalizedAlgorithm using key and algorithm and with data as ciphertext.
-                    let plain_text =
-                        with_call_context(vm, realm, |cx| normalized_algorithm.methods.decrypt(cx, key, &data))?;
+                    let plain_text = normalized_algorithm.methods.decrypt(key, &data)?;
 
                     // 12. Queue a global task on the crypto task source, given realm's global object, to perform the remaining steps.
                     Ok(plain_text)
@@ -636,15 +634,14 @@ impl SubtleCrypto {
                 vm,
                 realm,
                 (normalized_algorithm, data_buffer),
-                |_, realm, (normalized_algorithm, data_buffer)| {
+                |_, _, (normalized_algorithm, data_buffer)| {
                     // 8. If the following steps or referenced procedures say to throw an error, queue a global task on
                     //    the crypto task source, given realm's global object, to reject promise with the returned
                     //    error; and then terminate the algorithm.
                     // 9. Let digest be the result of performing the digest operation specified by normalizedAlgorithm using algorithm, with data as message.
-                    let digest =
-                        normalized_algorithm
-                            .methods
-                            .digest(realm, &normalized_algorithm.parameter, &data_buffer)?;
+                    let digest = normalized_algorithm
+                        .methods
+                        .digest(&normalized_algorithm.parameter, &data_buffer)?;
 
                     // 10. Queue a global task on the crypto task source, given realm's global object, to perform the remaining steps.
                     Ok(digest)
@@ -923,7 +920,7 @@ impl SubtleCrypto {
                 vm,
                 realm,
                 (normalized_algorithm, key, data),
-                |vm, realm, (normalized_algorithm, key, data)| {
+                |_, _, (normalized_algorithm, key, data)| {
                     // 8. If the following steps or referenced procedures say to throw an error, queue a global task on the
                     //    crypto task source, given realm's global object, to reject promise with the returned error; and then
                     //    terminate the algorithm.
@@ -940,11 +937,9 @@ impl SubtleCrypto {
 
                     // 11. Let signature be the result of performing the sign operation specified by normalizedAlgorithm using key
                     //     and algorithm and with data as message.
-                    let signature = with_call_context(vm, realm, |cx| {
-                        normalized_algorithm
-                            .methods
-                            .sign(cx, &normalized_algorithm.parameter, key, &data)
-                    })?;
+                    let signature = normalized_algorithm
+                        .methods
+                        .sign(&normalized_algorithm.parameter, key, &data)?;
 
                     // 12. Queue a global task on the crypto task source, given realm's global object, to perform the remaining steps.
                     Ok(signature)
@@ -988,7 +983,7 @@ impl SubtleCrypto {
                 vm,
                 realm,
                 (normalized_algorithm, key, signature, data),
-                |vm, realm, (normalized_algorithm, key, signature, data)| {
+                |_, _, (normalized_algorithm, key, signature, data)| {
                     // 9. If the following steps or referenced procedures say to throw an error, queue a global task on the
                     //    crypto task source, given realm's global object, to reject promise with the returned error; and then
                     //    terminate the algorithm.
@@ -1008,11 +1003,10 @@ impl SubtleCrypto {
 
                     // 12. Let result be the result of performing the verify operation specified by normalizedAlgorithm using key,
                     //     algorithm and signature and with data as message.
-                    let result = with_call_context(vm, realm, |cx| {
+                    let result =
                         normalized_algorithm
                             .methods
-                            .verify(cx, &normalized_algorithm.parameter, key, &signature, &data)
-                    })?;
+                            .verify(&normalized_algorithm.parameter, key, &signature, &data)?;
 
                     // 13. Queue a global task on the crypto task source, given realm's global object, to perform the remaining steps.
                     Ok(result)
@@ -1070,14 +1064,11 @@ impl SubtleCrypto {
 
                     // 10. Let bits be the result of performing the derive bits operation specified by
                     //    normalizedAlgorithm using baseKey, algorithm and length.
-                    let result = with_call_context(vm, realm, |cx| {
-                        normalized_algorithm.methods.derive_bits(
-                            cx,
-                            &normalized_algorithm.parameter,
-                            base_key,
-                            length_optional,
-                        )
-                    })?;
+                    let result = normalized_algorithm.methods.derive_bits(
+                        &normalized_algorithm.parameter,
+                        base_key,
+                        length_optional,
+                    )?;
 
                     // FIXME: 11. Queue a global task on the crypto task source, given realm's global object, to perform
                     //    the remaining steps.
@@ -1164,15 +1155,14 @@ impl SubtleCrypto {
                     //    normalizedDerivedKeyAlgorithmLength using derivedKeyType.
                     let length = normalized_derived_key_algorithm_length
                         .methods
-                        .get_key_length(realm, &normalized_derived_key_algorithm_length.parameter)?;
+                        .get_key_length(&normalized_derived_key_algorithm_length.parameter)?;
 
                     // 15. Let secret be the result of performing the derive bits operation specified by
                     //    normalizedAlgorithm using key, algorithm and length.
-                    let secret = with_call_context(vm, realm, |cx| {
+                    let secret =
                         normalized_algorithm
                             .methods
-                            .derive_bits(cx, &normalized_algorithm.parameter, base_key, length)
-                    })?;
+                            .derive_bits(&normalized_algorithm.parameter, base_key, length)?;
 
                     // 16. Let result be the result of performing the import key operation specified by
                     //    normalizedDerivedKeyAlgorithmImport using "raw" as format, secret as keyData, derivedKeyType
@@ -1306,15 +1296,13 @@ impl SubtleCrypto {
                     let result = if operation == "wrapKey" {
                         // Let result be the result of performing the wrap key operation specified by normalizedAlgorithm
                         // using algorithm, wrappingKey as key and bytes as plaintext.
-                        normalized_algorithm.methods.wrap_key(realm, wrapping_key, &bytes)?
+                        normalized_algorithm.methods.wrap_key(wrapping_key, &bytes)?
                     }
                     // Otherwise, if normalizedAlgorithm supports the encrypt operation:
                     else if operation == "encrypt" {
                         // Let result be the result of performing the encrypt operation specified by normalizedAlgorithm
                         // using algorithm, wrappingKey as key and bytes as plaintext.
-                        with_call_context(vm, realm, |cx| {
-                            normalized_algorithm.methods.encrypt(cx, wrapping_key, &bytes)
-                        })?
+                        normalized_algorithm.methods.encrypt(wrapping_key, &bytes)?
                     }
                     // Otherwise:
                     else {
@@ -1419,17 +1407,13 @@ impl SubtleCrypto {
                         // using algorithm, unwrappingKey as key and wrappedKey as ciphertext.
                         normalized_algorithm
                             .methods
-                            .unwrap_key(realm, unwrapping_key, &real_wrapped_key)
+                            .unwrap_key(unwrapping_key, &real_wrapped_key)
                     }
                     // Otherwise, if normalizedAlgorithm supports a decrypt operation:
                     else if operation == "decrypt" {
                         // Let bytes be the result of performing the decrypt operation specified by normalizedAlgorithm
                         // using algorithm, unwrappingKey as key and wrappedKey as ciphertext.
-                        with_call_context(vm, realm, |cx| {
-                            normalized_algorithm
-                                .methods
-                                .decrypt(cx, unwrapping_key, &real_wrapped_key)
-                        })
+                        normalized_algorithm.methods.decrypt(unwrapping_key, &real_wrapped_key)
                     }
                     // Otherwise:
                     else {
@@ -1555,11 +1539,9 @@ impl SubtleCrypto {
 
                     // 12. Let encapsulatedBits be the result of performing the encapsulate operation specified by the [[algorithm]]
                     //     internal slot of encapsulationKey using encapsulationKey.
-                    let encapsulated_bits = normalized_encapsulation_algorithm.methods.encapsulate(
-                        realm,
-                        &normalized_encapsulation_algorithm.parameter,
-                        encapsulation_key,
-                    )?;
+                    let encapsulated_bits = normalized_encapsulation_algorithm
+                        .methods
+                        .encapsulate(&normalized_encapsulation_algorithm.parameter, encapsulation_key)?;
 
                     // 13. Let sharedKey be the result of performing the import key operation specified by
                     //     normalizedSharedKeyAlgorithm using "raw-secret" as format, the sharedKey field of encapsulatedBits as
@@ -1634,7 +1616,7 @@ impl SubtleCrypto {
                 vm,
                 realm,
                 (normalized_encapsulation_algorithm, encapsulation_key),
-                |_, realm, (normalized_encapsulation_algorithm, encapsulation_key)| {
+                |_, _, (normalized_encapsulation_algorithm, encapsulation_key)| {
                     // 7. If the following steps or referenced procedures say to throw an error, queue a global task on the crypto task
                     //    source, given realm's global object, to reject promise with the returned error; and then terminate the algorithm.
                     // 8. If the name member of normalizedEncapsulationAlgorithm is not equal to the name attribute of the [[algorithm]]
@@ -1654,11 +1636,9 @@ impl SubtleCrypto {
 
                     // 10. Let encapsulatedBits be the result of performing the encapsulate operation specified by the [[algorithm]]
                     //     internal slot of encapsulationKey using encapsulationKey.
-                    let encapsulated_bits = normalized_encapsulation_algorithm.methods.encapsulate(
-                        realm,
-                        &normalized_encapsulation_algorithm.parameter,
-                        encapsulation_key,
-                    )?;
+                    let encapsulated_bits = normalized_encapsulation_algorithm
+                        .methods
+                        .encapsulate(&normalized_encapsulation_algorithm.parameter, encapsulation_key)?;
 
                     // 11. Queue a global task on the crypto task source, given realm's global object, to perform the remaining steps.
                     Ok(encapsulated_bits)
@@ -1747,7 +1727,6 @@ impl SubtleCrypto {
                     // 13. Let decapsulatedBits be the result of performing the decapsulate operation specified by the [[algorithm]]
                     //     internal slot of decapsulationKey using decapsulationKey and ciphertext.
                     let decapsulated_bits = normalized_decapsulation_algorithm.methods.decapsulate(
-                        realm,
                         &normalized_decapsulation_algorithm.parameter,
                         decapsulation_key,
                         &cipher_text,
@@ -1822,7 +1801,7 @@ impl SubtleCrypto {
                 vm,
                 realm,
                 (normalized_decapsulation_algorithm, decapsulation_key, cipher_text),
-                |_, realm, (normalized_decapsulation_algorithm, decapsulation_key, cipher_text)| {
+                |_, _, (normalized_decapsulation_algorithm, decapsulation_key, cipher_text)| {
                     // 8. If the following steps or referenced procedures say to throw an error, queue a global task on the crypto task
                     //    source, given realm's global object, to reject promise with the returned error; and then terminate the algorithm.
                     // 9. If the name member of normalizedDecapsulationAlgorithm is not equal to the name attribute of the [[algorithm]]
@@ -1840,7 +1819,6 @@ impl SubtleCrypto {
                     // 11. Let decapsulatedBits be the result of performing the decapsulate operation specified by the [[algorithm]]
                     //     internal slot of decapsulationKey using decapsulationKey and ciphertext.
                     let decapsulated_bits = normalized_decapsulation_algorithm.methods.decapsulate(
-                        realm,
                         &normalized_decapsulation_algorithm.parameter,
                         decapsulation_key,
                         &cipher_text,
@@ -2034,7 +2012,7 @@ impl SubtleCrypto {
 
             // 3. Let sharedKeyLength be the result of performing the get shared key length algorithm specified by
             //    normalizedAlgorithm using algorithm.
-            let shared_key_length = normalized_algorithm.must().methods.get_shared_key_length(realm);
+            let shared_key_length = normalized_algorithm.must().methods.get_shared_key_length();
             if shared_key_length.is_err() {
                 return Ok(false);
             }
@@ -2051,7 +2029,7 @@ impl SubtleCrypto {
             // 6. If the result of determining support from operation steps with op set to "importKey" and
             //    normalizedAlgorithm set to normalizedAdditionalAlgorithm, and length set to null is false, return false.
             let normalized_additional_algorithm = normalized_additional_algorithm.must();
-            if !determine_support_from_operation_steps(realm, "importKey", &normalized_additional_algorithm, None) {
+            if !determine_support_from_operation_steps("importKey", &normalized_additional_algorithm, None) {
                 return Ok(false);
             }
 
@@ -2103,7 +2081,7 @@ impl SubtleCrypto {
             let normalized_length_algorithm = normalized_additional_algorithm.must();
             let key_length = normalized_length_algorithm
                 .methods
-                .get_key_length(realm, &normalized_length_algorithm.parameter);
+                .get_key_length(&normalized_length_algorithm.parameter);
             if key_length.is_err() {
                 return Ok(false);
             }
@@ -2121,7 +2099,6 @@ impl SubtleCrypto {
 
 // https://wicg.github.io/webcrypto-modern-algos/#dfn-determine-support-from-operation-steps
 fn determine_support_from_operation_steps(
-    realm: Gc<Realm>,
     op: &str,
     normalized_algorithm: &NormalizedAlgorithmAndParameter,
     length: Option<u32>,
@@ -2155,31 +2132,31 @@ fn determine_support_from_operation_steps(
     //     relies on its parameters only, so we perform it in full.
     let result = (|| -> WebIdlResult<()> {
         if op == "encrypt" {
-            return methods.validate_encrypt_parameters(realm);
+            return methods.validate_encrypt_parameters();
         }
         if op == "decrypt" {
-            return methods.validate_decrypt_parameters(realm);
+            return methods.validate_decrypt_parameters();
         }
         if op == "sign" {
-            return methods.validate_sign_parameters(realm);
+            return methods.validate_sign_parameters();
         }
         if op == "verify" {
-            return methods.validate_verify_parameters(realm);
+            return methods.validate_verify_parameters();
         }
         if op == "digest" {
-            return methods.validate_digest_parameters(realm);
+            return methods.validate_digest_parameters();
         }
         if op == "generateKey" {
-            return methods.validate_generate_key_parameters(realm);
+            return methods.validate_generate_key_parameters();
         }
         if op == "importKey" {
-            return methods.validate_import_key_parameters(realm);
+            return methods.validate_import_key_parameters();
         }
         if op == "deriveBits" {
-            return methods.validate_derive_bits_parameters(realm, &normalized_algorithm.parameter, length);
+            return methods.validate_derive_bits_parameters(&normalized_algorithm.parameter, length);
         }
         if op == "get key length" {
-            methods.get_key_length(realm, &normalized_algorithm.parameter)?;
+            methods.get_key_length(&normalized_algorithm.parameter)?;
         }
         Ok(())
     })();
@@ -2247,7 +2224,7 @@ fn check_support_for_an_algorithm(
 
     // 6. Return the result of determining support from operation steps, with op set to op, normalizedAlgorithm set to
     //    normalizedAlgorithm, and length set to length.
-    determine_support_from_operation_steps(realm, op, &normalized_algorithm.must(), length)
+    determine_support_from_operation_steps(op, &normalized_algorithm.must(), length)
 }
 
 fn is_a_supported_operation(operation: &str) -> bool {
