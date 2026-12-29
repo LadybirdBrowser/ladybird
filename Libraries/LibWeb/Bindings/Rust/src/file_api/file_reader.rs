@@ -24,7 +24,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::blob::AnyBlob;
 use crate::bindings::conversions::BufferSource;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{TaskId, TaskSource, currently_running_task, queue_a_global_task, remove_tasks};
 use crate::bindings::setlike::WorldEntries;
@@ -107,8 +107,6 @@ impl Wrappable for FileReader {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for FileReader {}
 
 /// The steps of a task that FileReader::queue_a_task() queues, with what they capture.
 #[derive(Clone, Copy)]

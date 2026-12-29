@@ -18,7 +18,7 @@ use libjs_rust::api::{
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::conversions::rooted_sequence_to_js;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{
     Interface, Ref, Wrappable, allocate, implementation_if, with_temporary_execution_context,
@@ -455,8 +455,6 @@ impl Wrappable for Clipboard {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for Clipboard {}
 
 impl Clipboard {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Clipboard> {

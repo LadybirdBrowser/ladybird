@@ -11,7 +11,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::Trace;
 
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::Wrappable;
 
 // https://w3c.github.io/webrtc-pc/#rtcsctptransport-interface
@@ -26,5 +26,3 @@ impl Wrappable for RTCSctpTransport {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for RTCSctpTransport {}

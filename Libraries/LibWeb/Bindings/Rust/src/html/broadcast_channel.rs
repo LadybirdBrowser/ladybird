@@ -19,7 +19,7 @@ use libjs_rust::api::{
 use liburl_rust::origin::Origin;
 
 use crate::bindings::environment_settings_object::{relevant_settings_object, settings_object_of_realm};
-use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged, GetTheParent};
+use crate::bindings::event_target::{CppEventTarget, EventListenerListChanged};
 use crate::bindings::global_object::{
     relevant_global_object, window_from_global_object, worker_global_scope_from_global_object,
 };
@@ -91,8 +91,6 @@ impl Wrappable for BroadcastChannel {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for BroadcastChannel {}
 
 impl EventListenerListChanged for BroadcastChannel {
     fn event_listener_list_changed(this: Ref<Self>) {

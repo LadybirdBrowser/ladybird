@@ -15,7 +15,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Object, Realm, RecordedCell, Trace, Value, Vm, utf16_formatted};
 
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -60,8 +60,6 @@ impl Wrappable for Performance {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for Performance {}
 
 impl Performance {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {

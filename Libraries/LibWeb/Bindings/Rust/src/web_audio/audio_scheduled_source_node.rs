@@ -14,7 +14,6 @@ use libweb_webaudio::rendering::node_message::{NodeMessage, StartSource, StopSou
 
 use super::audio_node::{AudioNode, inherits_audio_node};
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState};
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::Inherits;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -30,8 +29,6 @@ pub(crate) struct AudioScheduledSourceNode {
 }
 
 inherits_audio_node!(AudioScheduledSourceNode, AudioNode);
-
-impl GetTheParent for AudioScheduledSourceNode {}
 
 impl AudioScheduledSourceNode {
     pub(crate) fn new(defer_gc: &DeferGc<'_>, context: AnyBaseAudioContext) -> Self {

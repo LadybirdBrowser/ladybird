@@ -27,7 +27,7 @@ use libjs_rust::api::{
     is_host_instance_of,
 };
 
-use crate::bindings::event_target::{CppEventTarget, GetTheParent, set_event_handler_attribute};
+use crate::bindings::event_target::{CppEventTarget, set_event_handler_attribute};
 use crate::bindings::interface::{
     Interface, Ref, Wrappable, Wrapped, allocate, implementation_if_wrapper, implementation_of,
     with_temporary_execution_context,
@@ -107,8 +107,6 @@ impl Wrappable for MessagePort {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for MessagePort {}
 
 /// The ports of the thread's agent, which disentangle_ports_of_realm() visits: references that do not keep them alive,
 /// which a collected port leaves empty. The empty ones are pruned once the list has grown to twice what was live after

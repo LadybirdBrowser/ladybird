@@ -27,7 +27,6 @@ use super::audio_node::{
     inherits_audio_node,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -62,8 +61,6 @@ pub(crate) struct AnalyserNode {
 }
 
 inherits_audio_node!(AnalyserNode, AudioNode);
-
-impl GetTheParent for AnalyserNode {}
 
 // https://webaudio.github.io/web-audio-api/#dom-analysernode-fftsize
 // The maximum allowed fftSize; the node must keep this many past sample-frames around so

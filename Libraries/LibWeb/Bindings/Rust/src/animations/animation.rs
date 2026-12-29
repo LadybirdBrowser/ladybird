@@ -34,7 +34,7 @@ use super::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record}
 use super::document_timeline::document_of_realm;
 use crate::bindings::conversions::{ToJs, window_proxy_object};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
 };
@@ -272,8 +272,6 @@ impl Wrappable for Animation {
         object.finalize_animation();
     }
 }
-
-impl GetTheParent for Animation {}
 
 /// An object script sees of an animation, of the interface its kind picks.
 #[derive(Clone, Copy, PartialEq, Trace)]

@@ -22,7 +22,6 @@ use super::audio_node::{
     inherits_audio_node,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -41,8 +40,6 @@ pub(crate) struct ConvolverNode {
 }
 
 inherits_audio_node!(ConvolverNode, AudioNode);
-
-impl GetTheParent for ConvolverNode {}
 
 pub(crate) struct ConvolverOptions {
     pub parent: AudioNodeOptions,

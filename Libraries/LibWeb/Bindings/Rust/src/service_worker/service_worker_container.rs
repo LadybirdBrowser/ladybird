@@ -24,7 +24,7 @@ use liburl_rust::url::{BasicParseOptions, ExcludeFragment, Url, basic_parse};
 
 use crate::bindings::conversions::UsvString;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent, set_event_handler_attribute};
+use crate::bindings::event_target::{CppEventTarget, set_event_handler_attribute};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Interface, Ref, Wrappable, allocate, implementation_of, with_temporary_execution_context,
@@ -124,8 +124,6 @@ impl Wrappable for ServiceWorkerContainer {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for ServiceWorkerContainer {}
 
 /// What the methods of a container read of its service worker client.
 pub(crate) struct ServiceWorkerClient {

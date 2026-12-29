@@ -25,7 +25,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, relevant_settings_object,
 };
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::{CppWindow, is_service_worker_global_scope, window_from_global_object};
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
@@ -235,8 +235,6 @@ impl Wrappable for Notification {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for Notification {}
 
 // The longest a notification waits for its icon before it shows without one.
 const ICON_FETCH_TIMEOUT_MS: u64 = 5_000;

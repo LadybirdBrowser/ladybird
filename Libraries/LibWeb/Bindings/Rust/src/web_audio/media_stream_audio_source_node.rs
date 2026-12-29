@@ -21,7 +21,6 @@ use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -69,8 +68,6 @@ impl Wrappable for MediaStreamAudioSourceNode {
         }
     }
 }
-
-impl GetTheParent for MediaStreamAudioSourceNode {}
 
 pub(crate) struct MediaStreamAudioSourceOptions {
     pub media_stream: Ref<MediaStream>,

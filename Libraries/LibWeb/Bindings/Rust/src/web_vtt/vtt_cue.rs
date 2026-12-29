@@ -15,7 +15,6 @@ use ak::Utf16String;
 use libjs_rust::api::{RecordedCell, Trace, Vm};
 
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -133,8 +132,6 @@ impl Wrappable for VTTCue {
         self.cue.cpp_parent()
     }
 }
-
-impl GetTheParent for VTTCue {}
 
 impl VTTCue {
     // https://w3c.github.io/webvtt/#dom-vttcue-vttcue

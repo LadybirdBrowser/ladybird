@@ -15,7 +15,7 @@ use ak::Utf16String;
 use libjs_rust::api::{Gc, GcRefCell, MarkedVec, Realm, Trace, Vm};
 
 use crate::bindings::conversions::DOMStringOrDOMStringSequence;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -114,8 +114,6 @@ impl Wrappable for IDBDatabase {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for IDBDatabase {}
 
 impl IDBDatabase {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, db: DatabaseRef) -> Ref<IDBDatabase> {

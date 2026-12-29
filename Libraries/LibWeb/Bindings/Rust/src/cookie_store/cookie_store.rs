@@ -21,7 +21,7 @@ use crate::bindings::conversions::UsvString;
 #[cfg(web_idl_bindings)]
 use crate::bindings::conversions::{ToJs, sequence_to_js};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_a_global_task};
 use crate::bindings::world::with_call_context;
@@ -809,8 +809,6 @@ impl Wrappable for CookieStore {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for CookieStore {}
 
 impl CookieStore {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {

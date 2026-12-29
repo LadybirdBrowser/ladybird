@@ -21,7 +21,7 @@ use libwebrtcclient_rust::webrtc_client_server::messages;
 
 use super::agent::{self, utf16_string_from_helper};
 use crate::bindings::conversions::{BufferSource, UsvString};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate, with_temporary_execution_context, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
@@ -110,8 +110,6 @@ impl Wrappable for RTCDataChannel {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for RTCDataChannel {}
 
 /// What the underlying data transport of a channel reported.
 pub(super) enum RTCDataChannelTransportEvent {

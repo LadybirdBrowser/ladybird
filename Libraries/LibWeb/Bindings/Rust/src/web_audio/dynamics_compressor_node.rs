@@ -15,7 +15,6 @@ use super::audio_node::{
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 
@@ -45,8 +44,6 @@ pub(crate) struct DynamicsCompressorNode {
 }
 
 inherits_audio_node!(DynamicsCompressorNode, AudioNode);
-
-impl GetTheParent for DynamicsCompressorNode {}
 
 pub(crate) struct DynamicsCompressorOptions {
     pub parent: AudioNodeOptions,

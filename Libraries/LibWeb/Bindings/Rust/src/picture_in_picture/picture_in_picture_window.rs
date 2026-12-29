@@ -15,7 +15,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::element::CppElement;
@@ -51,8 +51,6 @@ impl Wrappable for PictureInPictureWindow {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for PictureInPictureWindow {}
 
 impl PictureInPictureWindow {
     fn create(vm: &Vm, video: CppElement, size: IntSize, traversable: CppCell) -> Ref<Self> {

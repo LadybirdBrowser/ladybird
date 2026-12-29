@@ -24,7 +24,7 @@ use libweb_rust::typed_om::font_family_names;
 use super::font_face::{FontFace, FontFaceLoadStatus};
 use super::font_face_set_load_event::FontFaceSetLoadEvent;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, implementation_of, with_temporary_execution_context,
@@ -93,8 +93,6 @@ impl Wrappable for FontFaceSet {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for FontFaceSet {}
 
 impl FontFaceSet {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, environment: CppEnvironmentSettingsObject) -> Ref<Self> {

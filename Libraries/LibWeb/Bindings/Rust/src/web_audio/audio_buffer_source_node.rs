@@ -22,7 +22,6 @@ use super::audio_node::{
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState, BaseAudioContext};
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Inherits, Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -44,8 +43,6 @@ pub(crate) struct AudioBufferSourceNode {
 }
 
 inherits_audio_node!(AudioBufferSourceNode, AudioScheduledSourceNode);
-
-impl GetTheParent for AudioBufferSourceNode {}
 
 pub(crate) struct AudioBufferSourceOptions {
     pub buffer: Option<Option<Ref<AudioBuffer>>>,

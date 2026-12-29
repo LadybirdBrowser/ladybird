@@ -14,7 +14,7 @@ use libjs_rust::api::{MarkedVec, Trace, Vm};
 
 use super::speech_synthesis_voice::SpeechSynthesisVoice;
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
@@ -32,8 +32,6 @@ impl Wrappable for SpeechSynthesis {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for SpeechSynthesis {}
 
 #[expect(
     clippy::unnecessary_wraps,

@@ -25,7 +25,6 @@ use super::audio_listener::AudioListener;
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState, BaseAudioContext};
 use super::offline_audio_completion_event::OfflineAudioCompletionEvent;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Inherits, Ref, Wrappable, Wrapped, allocate, inherits, with_temporary_execution_context_and_callbacks,
@@ -66,8 +65,6 @@ impl Wrappable for OfflineAudioContext {
         self.context.cpp_parent()
     }
 }
-
-impl GetTheParent for OfflineAudioContext {}
 
 struct RendererClient {
     vm: NonNull<Vm>,

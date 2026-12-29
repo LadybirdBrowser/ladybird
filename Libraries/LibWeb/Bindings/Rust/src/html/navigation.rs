@@ -36,7 +36,7 @@ use crate::bindings::conversions::UsvString;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::hook_exception_in_realm;
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::CppWindow;
 use crate::bindings::interface::{
     InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, with_temporary_execution_context,
@@ -269,8 +269,6 @@ impl Wrappable for Navigation {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for Navigation {}
 
 /// The navigation API of the Window, https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
 pub(crate) fn navigation_of_window(vm: &Vm, window: &CppWindow) -> Ref<Navigation> {

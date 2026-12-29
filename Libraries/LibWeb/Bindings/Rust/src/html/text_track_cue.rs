@@ -16,7 +16,7 @@ use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, ThrowCompletionOr, Trace, Value, Vm};
 
 use crate::bindings::conversions::ToJs;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -55,8 +55,6 @@ impl Wrappable for TextTrackCue {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for TextTrackCue {}
 
 impl TextTrackCue {
     pub(crate) fn new(start_time: f64, end_time: f64) -> Self {

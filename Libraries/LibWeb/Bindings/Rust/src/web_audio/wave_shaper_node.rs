@@ -21,7 +21,6 @@ use super::audio_node::{
     inherits_audio_node,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
@@ -51,8 +50,6 @@ pub(crate) struct WaveShaperNode {
 }
 
 inherits_audio_node!(WaveShaperNode, AudioNode);
-
-impl GetTheParent for WaveShaperNode {}
 
 pub(crate) struct WaveShaperOptions {
     pub parent: AudioNodeOptions,

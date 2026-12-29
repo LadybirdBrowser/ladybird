@@ -16,7 +16,6 @@ use super::audio_node::{
     inherits_audio_node,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -29,8 +28,6 @@ pub(crate) struct AudioDestinationNode {
 }
 
 inherits_audio_node!(AudioDestinationNode, AudioNode);
-
-impl GetTheParent for AudioDestinationNode {}
 
 impl AudioDestinationNode {
     // https://webaudio.github.io/web-audio-api/#dom-audiodestinationnode-maxchannelcount

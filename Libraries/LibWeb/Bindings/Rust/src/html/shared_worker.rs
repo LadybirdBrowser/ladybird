@@ -20,7 +20,7 @@ use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::relevant_settings_object;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::fetch::request::RequestCredentials;
@@ -63,8 +63,6 @@ impl Wrappable for SharedWorker {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for SharedWorker {}
 
 impl SharedWorker {
     // https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworker

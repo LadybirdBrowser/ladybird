@@ -25,7 +25,6 @@ use super::audio_buffer::AudioBuffer;
 use super::audio_node::{AnyAudioNode, AudioNode, ChannelCountMode};
 use super::audio_processing_event::AudioProcessingEvent;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
@@ -61,8 +60,6 @@ impl Wrappable for ScriptProcessorNode {
         node.node.finalize_node();
     }
 }
-
-impl GetTheParent for ScriptProcessorNode {}
 
 struct PipeClient {
     vm: NonNull<Vm>,

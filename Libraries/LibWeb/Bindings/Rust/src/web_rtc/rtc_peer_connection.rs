@@ -42,7 +42,7 @@ use crate::bindings::conversions::{DOMStringOrDOMStringSequence, UsvString};
 use crate::bindings::environment_settings_object::{
     CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
 };
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_task};
 use crate::bindings::world::{BrandedCallContext, Promise, StoredPromise, StoredValue, ToWorldValue, Value};
@@ -325,8 +325,6 @@ impl Wrappable for RTCPeerConnection {
         self.event_target.as_cpp_parent()
     }
 }
-
-impl GetTheParent for RTCPeerConnection {}
 
 /// An operation of the operations chain of a connection, https://w3c.github.io/webrtc-pc/#dfn-operations-chain
 enum Operation {
