@@ -863,6 +863,12 @@ impl TabAccess {
 
     /// Returns whether the tab lost its activeTab grant on navigation or close.
     pub fn tab_did_change(&mut self, tab_id: u64, url: Option<&str>) -> bool {
+        // An unannounced tab has no TabRemoved event. Recently closed values have their own target.
+        if url.is_none()
+            && let Some(values) = &mut self.session_values
+        {
+            values.forget(sessions::Target::Tab(tab_id));
+        }
         if let Some(origin) = self.active_tabs.get(&tab_id)
             && url.and_then(web_origin).as_ref() != Some(origin)
         {
@@ -2514,6 +2520,37 @@ mod tests {
         let mut without = self::access(&[]);
         assert!(!without.grant_active_tab(1, page));
         assert!(!without.may_inject_into(page, None, false, Some(1)));
+    }
+
+    #[test]
+    fn closing_a_duplicate_before_its_first_window_report_releases_its_session_quota() {
+        use super::super::{storage::SESSION_QUOTA_BYTES, window_model::WindowModel};
+
+        let mut access = access(&["sessions"]);
+        let reported = &tabs()[..1];
+        let values = access.session_values.as_mut().unwrap();
+        // Including the key and both JSON quotes, the duplicate fills the remaining half of the quota.
+        let value = Value::String("x".repeat(SESSION_QUOTA_BYTES / 2 - 3));
+        values
+            .handle(
+                "setTabValue",
+                &[json!(1), json!("k"), value],
+                reported,
+                &[],
+                Caller::default(),
+            )
+            .unwrap();
+        let mut model = WindowModel::default();
+        assert!(model.tab_opened(2, false, true, 0).is_empty());
+        values.duplicate_tab(1, 2);
+        let write = |access: &mut TabAccess| {
+            access.handle_request("sessions.setTabValue", r#"[1,"other",1]"#, reported, &windows(), None)
+        };
+        access.tab_did_change(2, Some("https://a.example/"));
+        assert!(write(&mut access).is_err());
+        access.tab_did_change(2, None);
+        assert!(model.tab_closed(2, true, 1).is_empty());
+        write(&mut access).unwrap();
     }
 
     #[test]
