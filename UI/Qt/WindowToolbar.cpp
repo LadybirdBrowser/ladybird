@@ -1719,7 +1719,7 @@ void WindowToolbar::update_field_panel()
     auto margins_at_rest = field_margins_at_rest();
     auto field_height = m_location_edit_container->sizeHint().height() - m_location_edit_layout->contentsMargins().top() - m_location_edit_layout->contentsMargins().bottom();
     // In the sidebar the focus ring extends into the space below the navigation buttons.
-    auto overlap = m_arrangement == ToolbarArrangement::Sidebar ? margins_at_rest.top() : 0;
+    auto overlap = m_arrangement == ToolbarArrangement::Sidebar ? field_overlap_in_sidebar() : 0;
     m_field_slot->setFixedHeight(field_height + margins_at_rest.top() + margins_at_rest.bottom() - overlap);
     if (!m_field_slot->isVisible()) {
         m_field_panel->hide();
@@ -1905,6 +1905,12 @@ int WindowToolbar::toolbar_height(bool)
 QSize WindowToolbar::window_control_button_size()
 {
     return { browser_chrome_layout_policy().toolbar_height, browser_chrome_layout_policy().toolbar_height };
+}
+
+// In the sidebar, the room for the address field's focus ring reaches this far into the row above the field.
+int WindowToolbar::field_overlap_in_sidebar()
+{
+    return TOOLBAR_LOCATION_FOCUS_RING_ROOM;
 }
 
 BrowserWindow& WindowToolbar::browser_window() const
