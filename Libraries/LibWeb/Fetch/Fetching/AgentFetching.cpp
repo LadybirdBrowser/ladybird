@@ -26,17 +26,21 @@
 #include <LibFetch/Fetch/Fetching/RequestHeaders.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/CORS.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/Fetch/Infrastructure/NetworkPartitionKey.h>
 #include <LibFetch/Loader/LoaderConfig.h>
+#include <LibFetch/MixedContent/AbstractOperations.h>
 #include <LibFetch/ReferrerPolicy/AbstractOperations.h>
+#include <LibFetch/UpgradeInsecureRequests/AbstractOperations.h>
 #include <LibGC/Heap.h>
 #include <LibHTTP/Cache/Utilities.h>
 #include <LibHTTP/Method.h>
 #include <LibRequests/Request.h>
 #include <LibRequests/RequestTimingInfo.h>
+#include <LibTextCodec/Encoder.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
@@ -91,11 +95,54 @@ bool web_html_consume_a_preloaded_resource(DOM::Document&, Infrastructure::Reque
 
 // Called by Bindings/Rust/src/html/preload_entry.rs.
 void web_fetch_call_on_preloaded_response_available(GC::Function<void(RefPtr<Infrastructure::Response>)>& on_response_available, Infrastructure::Response* response);
+void web_fetch_request_fields_to_match_with_vary(Infrastructure::Request const&, void* fields, void (*on_field)(void* fields, ReadonlyBytes name, ReadonlyBytes value));
 }
 
 void web_fetch_call_on_preloaded_response_available(GC::Function<void(RefPtr<Infrastructure::Response>)>& on_response_available, Infrastructure::Response* response)
 {
     on_response_available.function()(response);
+}
+
+// The header fields that fetching the request now would send, as far as they can differ from those of an earlier request
+// of the same client that has the same preload key.
+void web_fetch_request_fields_to_match_with_vary(Infrastructure::Request const& original_request, void* fields, void (*on_field)(void* fields, ReadonlyBytes name, ReadonlyBytes value))
+{
+    auto request = original_request.clone();
+    if (!request->client_snapshot())
+        populate_request_from_client(request, resolve_fetch_client(request));
+    auto loader_config = current_loader_config();
+
+    // https://fetch.spec.whatwg.org/#concept-main-fetch
+    // 5. Upgrade request to a potentially trustworthy URL, if appropriate.
+    UpgradeInsecureRequests::upgrade_request_to_a_potentially_trustworthy_url_if_appropriate(request);
+
+    // 6. Upgrade a mixed content request to a potentially trustworthy URL, if appropriate.
+    MixedContent::upgrade_a_mixed_content_request_to_a_potentially_trustworthy_url_if_appropriate(request);
+
+    // 8. If request’s referrer policy is the empty string, then set request’s referrer policy to request’s policy
+    //    container’s referrer policy.
+    if (request->referrer_policy() == ReferrerPolicy::ReferrerPolicy::EmptyString)
+        request->set_referrer_policy(request->policy_container().get<NonnullRefPtr<HTML::PolicyContainer const>>()->referrer_policy);
+
+    // 9. If request’s referrer is not "no-referrer", then set request’s referrer to the result of invoking determine
+    //    request’s referrer.
+    auto const* referrer = request->referrer().get_pointer<Infrastructure::Request::Referrer>();
+    if (!referrer || *referrer != Infrastructure::Request::Referrer::NoReferrer) {
+        if (auto determined_referrer = ReferrerPolicy::determine_requests_referrer(request); determined_referrer.has_value())
+            request->header_list()->append({ "Referer"sv, TextCodec::isomorphic_encode(determined_referrer->serialize()) });
+    }
+
+    append_accept_header_if_missing(request);
+    append_accept_language_header_if_missing(request, loader_config->config);
+    if (!request->header_list()->contains("User-Agent"sv))
+        request->header_list()->append({ "User-Agent"sv, Infrastructure::default_user_agent_value(loader_config->config, *request).to_byte_string() });
+    if (loader_config->config.enable_global_privacy_control)
+        request->header_list()->append({ "Sec-GPC"sv, "1"sv });
+    append_fetch_metadata_headers_for_request(*request);
+    update_request_headers_for_webdriver_bidi(*HTML::surrounding_agent().network_activity_observers, *request);
+
+    for (auto const& header : *request->header_list())
+        on_field(fields, header.name.bytes(), header.value.bytes());
 }
 
 // The view of the body of response, for the document that loads it, which takes the channel the body's bytes arrive

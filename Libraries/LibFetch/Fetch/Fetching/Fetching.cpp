@@ -2446,7 +2446,7 @@ NonnullRefPtr<PendingResponse> http_network_or_cache_fetch(Infrastructure::Fetch
 
         // 23. Run the WebDriver BiDi before request sent steps with request.
         // AD-HOC: Their update of the request's headers applies to httpRequest, which is the request Fetch sends.
-        update_request_headers_for_webdriver_bidi(*http_fetch_params);
+        update_request_headers_for_webdriver_bidi(http_fetch_params->engine_record()->network_activity_observers(), *http_request);
         if (can_wait_at_network_phase(*http_fetch_params, Engine::NetworkPhase::BeforeRequestSent)) {
             auto returned_pending_response = PendingResponse::create(fetch_params);
             wait_at_network_phase(*http_fetch_params, Engine::NetworkPhase::BeforeRequestSent, nullptr, request, [fetch_params = NonnullRefPtr { fetch_params }, http_fetch_params, stored_response, http_cache, is_authentication_fetch, is_new_connection_fetch, include_credentials, returned_pending_response](Engine::NetworkDecision const& decision, RefPtr<Infrastructure::Response> continued_response) {
