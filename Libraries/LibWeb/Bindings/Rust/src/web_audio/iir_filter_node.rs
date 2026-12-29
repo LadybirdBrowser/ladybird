@@ -11,7 +11,6 @@ use libjs_rust::api::TypedArrayBase;
 use libjs_rust::api::{Gc, Trace};
 use libweb_webaudio::rendering::render_nodes::create_iir_filter_render_node;
 
-use super::audio_array::{copy_float32_array, float32_array_length, overwrite_float32_array};
 use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
 };
@@ -19,7 +18,6 @@ use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
 
 // https://webaudio.github.io/web-audio-api/#IIRFilterNode
@@ -158,21 +156,7 @@ impl IIRFilterNode {
         mag_response: Gc<TypedArrayBase>,
         phase_response: Gc<TypedArrayBase>,
     ) -> WebIdlResult<()> {
-        // Given the current filter parameter settings, synchronously calculates the frequency response for the specified
-        // frequencies. The three parameters MUST be Float32Arrays of the same length, or an InvalidAccessError MUST be
-        // thrown.
-        let length = float32_array_length(&frequency_hz);
-        if float32_array_length(&mag_response) != length || float32_array_length(&phase_response) != length {
-            return Err(Exception::Thrown(with_call_context(
-                cx.vm(),
-                self.node.context_value().realm(),
-                |cx| Exception::dom("InvalidAccessError", "Arrays must have the same length").throw(cx),
-            )));
-        }
-        let frequencies = copy_float32_array(&frequency_hz);
-        let mut magnitudes = vec![0.; length];
-        let mut phases = vec![0.; length];
-        let nyquist_frequency = self.node.context_value().nyquist_frequency();
+        let nyquist_frequency = f64::from(self.node.context_value().nyquist_frequency());
 
         // https://webaudio.github.io/web-audio-api/#IIRFilterNode-filter-definition
         // NB: H(z) = (sum_{m=0}^{M} b_m z^{-m}) / (sum_{n=0}^{N} a_n z^{-n}), evaluated at z = e^{j omega}. A polynomial in
@@ -195,18 +179,8 @@ impl IIRFilterNode {
             }
             result
         };
-        for index in 0..length {
-            let frequency = f64::from(frequencies[index]);
-
-            // If a value in the frequencyHz parameter is not within [0, sampleRate/2], where sampleRate is the value of
-            // the sampleRate property of the AudioContext, the corresponding value at the same index of the magResponse
-            // and phaseResponse arrays MUST be NaN.
-            if frequency.is_nan() || frequency < 0. || frequency > f64::from(nyquist_frequency) {
-                magnitudes[index] = f32::NAN;
-                phases[index] = f32::NAN;
-                continue;
-            }
-            let omega = std::f64::consts::PI * frequency / f64::from(nyquist_frequency);
+        let response_at = |frequency: f32| {
+            let omega = std::f64::consts::PI * f64::from(frequency) / nyquist_frequency;
             let z_inverse = ComplexNumber {
                 real: ak::math::cos(omega),
                 imaginary: -ak::math::sin(omega),
@@ -221,11 +195,12 @@ impl IIRFilterNode {
                 imaginary: (numerator.imaginary * denominator.real - numerator.real * denominator.imaginary)
                     / denominator_magnitude_squared,
             };
-            magnitudes[index] = ak::math::hypot(response.real, response.imaginary) as f32;
-            phases[index] = ak::math::atan2(response.imaginary, response.real) as f32;
-        }
-        overwrite_float32_array(&mag_response, &magnitudes);
-        overwrite_float32_array(&phase_response, &phases);
-        Ok(())
+            (
+                ak::math::hypot(response.real, response.imaginary) as f32,
+                ak::math::atan2(response.imaginary, response.real) as f32,
+            )
+        };
+        self.node
+            .fill_frequency_response(cx, &frequency_hz, &mag_response, &phase_response, response_at)
     }
 }
