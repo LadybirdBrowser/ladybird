@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<!-- Each group uses the one before it twice, so the last one stands for 2^40 instances of the first. -->
+<svg><defs id="defs"></defs><use id="use"/></svg>
+<script>
+    let markup = `<g id="group0"><rect width="1" height="1"/></g>`;
+    for (let i = 1; i <= 40; ++i)
+        markup += `<g id="group${i}"><use href="#group${i - 1}"/><use href="#group${i - 1}"/></g>`;
+    defs.innerHTML = markup;
+    use.setAttribute("href", "#group40");
+    document.body.offsetWidth;
+</script>

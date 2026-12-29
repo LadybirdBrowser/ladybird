@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<!-- Each group uses the one after it twice. All of them are inserted at once, so when a use element is inserted, the
+     ones in the groups after its own are still waiting for that. -->
+<body>
+<script>
+    let markup = "";
+    for (let i = 40; i >= 1; --i)
+        markup += `<g id="group${i}"><use href="#group${i - 1}"/><use href="#group${i - 1}"/></g>`;
+    markup += `<g id="group0"><rect width="1" height="1"/></g>`;
+    const container = document.createElement("div");
+    container.innerHTML = `<svg><use href="#group40"/><defs>${markup}</defs></svg>`;
+    document.body.appendChild(container);
+    document.body.offsetWidth;
+</script>
