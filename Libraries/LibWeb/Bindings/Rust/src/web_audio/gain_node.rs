@@ -18,7 +18,7 @@ use super::audio_node::{
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 
@@ -46,11 +46,7 @@ impl Wrappable for GainNode {
     }
 }
 
-impl GetTheParent for GainNode {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for GainNode {}
 
 pub(crate) struct GainOptions {
     pub parent: AudioNodeOptions,

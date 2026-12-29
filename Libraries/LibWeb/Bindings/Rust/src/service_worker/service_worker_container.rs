@@ -125,11 +125,7 @@ impl Wrappable for ServiceWorkerContainer {
     }
 }
 
-impl GetTheParent for ServiceWorkerContainer {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for ServiceWorkerContainer {}
 
 /// What the methods of a container read of its service worker client.
 pub(crate) struct ServiceWorkerClient {

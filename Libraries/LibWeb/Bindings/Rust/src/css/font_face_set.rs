@@ -94,11 +94,7 @@ impl Wrappable for FontFaceSet {
     }
 }
 
-impl GetTheParent for FontFaceSet {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for FontFaceSet {}
 
 impl FontFaceSet {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, environment: CppEnvironmentSettingsObject) -> Ref<Self> {

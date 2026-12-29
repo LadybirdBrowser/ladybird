@@ -108,11 +108,7 @@ impl Wrappable for FileReader {
     }
 }
 
-impl GetTheParent for FileReader {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for FileReader {}
 
 /// The steps of a task that FileReader::queue_a_task() queues, with what they capture.
 #[derive(Clone, Copy)]

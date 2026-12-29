@@ -37,11 +37,7 @@ impl Wrappable for AudioTrackList {
     }
 }
 
-impl GetTheParent for AudioTrackList {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for AudioTrackList {}
 
 impl AudioTrackList {
     /// A new list, of the media element if any.

@@ -58,11 +58,7 @@ impl Wrappable for CloseWatcher {
     }
 }
 
-impl GetTheParent for CloseWatcher {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for CloseWatcher {}
 
 /// Registers how libweb_rust fires the cancel and close events at a CloseWatcher object, which each agent does as it
 /// starts.

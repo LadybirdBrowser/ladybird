@@ -23,7 +23,7 @@ use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
@@ -66,11 +66,7 @@ impl Wrappable for WaveShaperNode {
     }
 }
 
-impl GetTheParent for WaveShaperNode {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for WaveShaperNode {}
 
 pub(crate) struct WaveShaperOptions {
     pub parent: AudioNodeOptions,

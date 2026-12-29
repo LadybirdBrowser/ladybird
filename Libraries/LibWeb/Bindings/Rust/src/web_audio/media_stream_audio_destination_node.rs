@@ -20,7 +20,7 @@ use super::audio_node::{
 };
 use super::base_audio_context::AnyBaseAudioContext;
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::media_capture::media_stream::MediaStream;
@@ -59,11 +59,7 @@ impl Wrappable for MediaStreamAudioDestinationNode {
     }
 }
 
-impl GetTheParent for MediaStreamAudioDestinationNode {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for MediaStreamAudioDestinationNode {}
 
 unsafe extern "C" {
     fn web_audio_media_destination_create_state(

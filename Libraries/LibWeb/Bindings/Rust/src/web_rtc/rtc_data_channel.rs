@@ -111,11 +111,7 @@ impl Wrappable for RTCDataChannel {
     }
 }
 
-impl GetTheParent for RTCDataChannel {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for RTCDataChannel {}
 
 /// What the underlying data transport of a channel reported.
 pub(super) enum RTCDataChannelTransportEvent {

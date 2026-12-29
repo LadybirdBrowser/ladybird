@@ -56,11 +56,7 @@ impl Wrappable for TextTrackCue {
     }
 }
 
-impl GetTheParent for TextTrackCue {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for TextTrackCue {}
 
 impl TextTrackCue {
     pub(crate) fn new(start_time: f64, end_time: f64) -> Self {

@@ -58,11 +58,7 @@ impl Wrappable for ScreenOrientation {
     }
 }
 
-impl GetTheParent for ScreenOrientation {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for ScreenOrientation {}
 
 impl ScreenOrientation {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {

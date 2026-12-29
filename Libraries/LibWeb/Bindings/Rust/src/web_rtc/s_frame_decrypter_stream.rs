@@ -30,11 +30,7 @@ impl Wrappable for SFrameDecrypterStream {
     }
 }
 
-impl GetTheParent for SFrameDecrypterStream {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for SFrameDecrypterStream {}
 
 impl SFrameDecrypterStream {
     pub(crate) fn construct(

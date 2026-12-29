@@ -814,11 +814,7 @@ impl Wrappable for MediaDevices {
     }
 }
 
-impl GetTheParent for MediaDevices {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for MediaDevices {}
 
 fn take_list<'vm, T: Trace + Clone + 'static>(vm: &'vm Vm, list: &GcRefCell<Vec<T>>) -> MarkedVec<'vm, T> {
     let taken = MarkedVec::with_capacity(vm, list.borrow().len());

@@ -53,11 +53,7 @@ impl Wrappable for SpeechRecognition {
     }
 }
 
-impl GetTheParent for SpeechRecognition {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for SpeechRecognition {}
 
 #[expect(
     clippy::unnecessary_wraps,

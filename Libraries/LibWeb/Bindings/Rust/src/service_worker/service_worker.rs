@@ -86,11 +86,7 @@ impl Wrappable for ServiceWorker {
     }
 }
 
-impl GetTheParent for ServiceWorker {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for ServiceWorker {}
 
 thread_local! {
     static SERVICE_WORKER_OBJECTS: RefCell<LiveObjects<ServiceWorker>> = const { RefCell::new(LiveObjects::new()) };

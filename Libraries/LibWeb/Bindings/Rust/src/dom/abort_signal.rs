@@ -143,11 +143,7 @@ impl Wrappable for AbortSignal {
     }
 }
 
-impl GetTheParent for AbortSignal {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for AbortSignal {}
 
 impl EventListenerListChanged for AbortSignal {
     fn event_listener_list_changed(this: Ref<Self>) {

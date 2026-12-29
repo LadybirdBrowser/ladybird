@@ -206,11 +206,7 @@ impl Wrappable for OffscreenCanvas {
     }
 }
 
-impl GetTheParent for OffscreenCanvas {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for OffscreenCanvas {}
 
 fn invalid_state_error(message: &str) -> Exception {
     Exception::Dom("InvalidStateError", Utf16String::from_utf8(message))

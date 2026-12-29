@@ -33,7 +33,7 @@ use super::audio_param_map::AudioParamMap;
 use super::audio_worklet_global_scope::{AudioWorkletGlobalScope, PendingProcessorConstructionData};
 use super::audio_worklet_processor::AudioWorkletProcessor;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, Wrapped, allocate, inherits};
 use crate::bindings::interface::{
     cell_into_abi, implementation_if_wrapper, with_temporary_execution_context,
@@ -85,11 +85,7 @@ impl Wrappable for AudioWorkletNode {
     }
 }
 
-impl GetTheParent for AudioWorkletNode {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for AudioWorkletNode {}
 
 pub(crate) struct AudioWorkletNodeOptions {
     pub parent: AudioNodeOptions,

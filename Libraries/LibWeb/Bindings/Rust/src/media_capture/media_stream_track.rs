@@ -123,11 +123,7 @@ impl Wrappable for MediaStreamTrack {
     }
 }
 
-impl GetTheParent for MediaStreamTrack {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for MediaStreamTrack {}
 
 impl EventListenerListChanged for MediaStreamTrack {
     fn event_listener_list_changed(this: Ref<Self>) {

@@ -52,11 +52,7 @@ impl Wrappable for PictureInPictureWindow {
     }
 }
 
-impl GetTheParent for PictureInPictureWindow {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for PictureInPictureWindow {}
 
 impl PictureInPictureWindow {
     fn create(vm: &Vm, video: CppElement, size: IntSize, traversable: CppCell) -> Ref<Self> {

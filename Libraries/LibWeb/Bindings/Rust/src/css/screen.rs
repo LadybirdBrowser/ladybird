@@ -65,11 +65,7 @@ impl Wrappable for Screen {
     }
 }
 
-impl GetTheParent for Screen {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for Screen {}
 
 impl Screen {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, window: CppCell) -> Ref<Self> {

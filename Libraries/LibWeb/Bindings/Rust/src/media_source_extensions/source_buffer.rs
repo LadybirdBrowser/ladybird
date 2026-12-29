@@ -423,11 +423,7 @@ impl Wrappable for SourceBuffer {
     }
 }
 
-impl GetTheParent for SourceBuffer {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for SourceBuffer {}
 
 /// The TextTrackKind of a Media::Track::Kind, numbered as KIND_STRINGS in html/media_track.rs numbers them.
 fn media_track_kind_to_text_track_kind(kind: u8) -> TextTrackKind {

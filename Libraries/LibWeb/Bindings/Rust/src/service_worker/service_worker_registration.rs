@@ -83,11 +83,7 @@ impl Wrappable for ServiceWorkerRegistration {
     }
 }
 
-impl GetTheParent for ServiceWorkerRegistration {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for ServiceWorkerRegistration {}
 
 thread_local! {
     static REGISTRATION_OBJECTS: RefCell<LiveObjects<ServiceWorkerRegistration>> =

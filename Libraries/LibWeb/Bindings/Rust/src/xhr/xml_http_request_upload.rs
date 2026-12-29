@@ -31,11 +31,7 @@ impl Wrappable for XMLHttpRequestUpload {
     }
 }
 
-impl GetTheParent for XMLHttpRequestUpload {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for XMLHttpRequestUpload {}
 
 impl XMLHttpRequestUpload {
     pub(crate) fn create(vm: &Vm) -> Ref<Self> {

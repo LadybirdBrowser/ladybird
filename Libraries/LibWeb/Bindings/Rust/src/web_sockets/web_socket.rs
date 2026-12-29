@@ -120,11 +120,7 @@ impl Wrappable for WebSocket {
     }
 }
 
-impl GetTheParent for WebSocket {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for WebSocket {}
 
 impl EventListenerListChanged for WebSocket {
     fn event_listener_list_changed(this: Ref<Self>) {

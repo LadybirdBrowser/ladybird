@@ -16,7 +16,7 @@ use libweb_rust::dom::node::NodeCell;
 use super::media_stream_track::{AnyMediaStreamTrack, MediaStreamTrack, MediaStreamTrackKind};
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi, inherits};
 use crate::bindings::world::BrandedCallContext;
 
@@ -40,11 +40,7 @@ impl Wrappable for CanvasCaptureMediaStreamTrack {
     }
 }
 
-impl GetTheParent for CanvasCaptureMediaStreamTrack {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for CanvasCaptureMediaStreamTrack {}
 
 impl CanvasCaptureMediaStreamTrack {
     pub(super) fn create(vm: &Vm, canvas: DomNode, label: Utf16String, muted: bool) -> Ref<Self> {

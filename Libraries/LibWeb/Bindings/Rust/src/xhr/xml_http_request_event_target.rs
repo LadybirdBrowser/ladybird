@@ -28,11 +28,7 @@ impl Wrappable for XMLHttpRequestEventTarget {
     }
 }
 
-impl GetTheParent for XMLHttpRequestEventTarget {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for XMLHttpRequestEventTarget {}
 
 impl XMLHttpRequestEventTarget {
     pub(crate) fn new() -> Self {

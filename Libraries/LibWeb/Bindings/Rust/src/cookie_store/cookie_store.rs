@@ -816,11 +816,7 @@ impl Wrappable for CookieStore {
     }
 }
 
-impl GetTheParent for CookieStore {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for CookieStore {}
 
 impl CookieStore {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {
