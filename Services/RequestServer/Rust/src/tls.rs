@@ -371,6 +371,24 @@ impl SystemTrust {
     }
 }
 
+#[cfg(windows)]
+static SYSTEM_TRUST: Mutex<SystemTrust> = Mutex::new(SystemTrust::new());
+
+/// Has another thread read the certificates that Windows trusts, which the first connection would otherwise do before
+/// its handshake. A connection that comes before they are read waits for the rest.
+#[cfg(windows)]
+pub fn read_certificates_of_system_ahead() {
+    // NB: Without the thread, the first connection reads them.
+    let _ = std::thread::Builder::new()
+        .name("System certificates".to_owned())
+        .spawn(|| {
+            SYSTEM_TRUST
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .update(Instant::now(), certificates_trusted_by_system);
+        });
+}
+
 /// curl can read the certificates that Windows trusts by itself (CURLSSLOPT_NATIVE_CA), but it then parses all of them
 /// for every connection, before the handshake starts. It also opens their stores for writing, which the system refuses
 /// to a low-integrity process, as RequestServer is in its sandbox. Opening the stores read-only still works, so we read
@@ -380,8 +398,6 @@ impl SystemTrust {
 /// `ssl_context` must be a live SSL context.
 #[cfg(windows)]
 unsafe fn trust_certificates_of_system(ssl_context: *mut SSL_CTX) {
-    static SYSTEM_TRUST: Mutex<SystemTrust> = Mutex::new(SystemTrust::new());
-
     let mut system_trust = SYSTEM_TRUST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     system_trust.update(Instant::now(), certificates_trusted_by_system);
 
