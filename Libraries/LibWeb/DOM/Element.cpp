@@ -529,7 +529,7 @@ bool web_rust_dom_element_set_outer_html(Node*, FlatPtr html);
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-innerhtml
 Optional<Utf16String> Element::inner_html() const
 {
-    return serialize_fragment(HTML::RequireWellFormed::Yes);
+    return serialize_fragment(HTML::RequireWellFormed::No);
 }
 
 bool Element::is_focused() const
@@ -1109,7 +1109,7 @@ bool Element::is_actually_disabled() const
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
 Optional<Utf16String> Element::outer_html() const
 {
-    return serialize_fragment(HTML::RequireWellFormed::Yes, FragmentSerializationMode::Outer);
+    return serialize_fragment(HTML::RequireWellFormed::No, FragmentSerializationMode::Outer);
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
