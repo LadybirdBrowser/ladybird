@@ -100,12 +100,9 @@ fn serialize_an_plus_b(sink: &mut TextSink, pattern: AnPlusBPattern) {
 }
 
 fn serialize_selector_list(sink: &mut TextSink, selectors: SelectorListView<'_>, context: &NamespaceContext<'_>) {
-    for (index, selector) in selectors.iter().enumerate() {
-        if index != 0 {
-            sink.push_ascii(", ");
-        }
+    sink.push_separated(selectors.iter(), ", ", |sink, selector| {
         serialize_selector(sink, selector, context);
-    }
+    });
 }
 
 fn serialize_simple_selector(sink: &mut TextSink, selector: &SimpleSelector, context: &NamespaceContext<'_>) {
@@ -184,24 +181,18 @@ fn serialize_simple_selector(sink: &mut TextSink, selector: &SimpleSelector, con
                     serialize_identifier(sink, pseudo_class.identifier.unwrap());
                 }
                 PseudoClassParameterType::LanguageRanges => {
-                    for (index, language) in pseudo_class.languages.iter().enumerate() {
-                        if index != 0 {
-                            sink.push_ascii(", ");
-                        }
+                    sink.push_separated(pseudo_class.languages.iter(), ", ", |sink, language| {
                         if language.is_string {
                             serialize_a_string(sink, &StringUnits::Utf16(language.value));
                         } else {
                             serialize_identifier(sink, language.value);
                         }
-                    }
+                    });
                 }
                 PseudoClassParameterType::LevelList => {
-                    for (index, level) in pseudo_class.levels.iter().enumerate() {
-                        if index != 0 {
-                            sink.push_ascii(", ");
-                        }
+                    sink.push_separated(pseudo_class.levels.iter(), ", ", |sink, level| {
                         sink.push_ascii(&level.to_string());
-                    }
+                    });
                 }
             }
             sink.push_ascii(")");
@@ -222,12 +213,9 @@ fn serialize_simple_selector(sink: &mut TextSink, selector: &SimpleSelector, con
                 }
                 PseudoElementValue::Identifiers(identifiers) => {
                     sink.push_ascii("(");
-                    for (index, identifier) in identifiers.iter().enumerate() {
-                        if index != 0 {
-                            sink.push_ascii(" ");
-                        }
+                    sink.push_separated(identifiers.iter(), " ", |sink, identifier| {
                         serialize_identifier(sink, identifier);
-                    }
+                    });
                     sink.push_ascii(")");
                 }
                 PseudoElementValue::Universal => sink.push_ascii("(*)"),
@@ -318,12 +306,9 @@ pub fn serialize_a_group_of_selectors(
     // To serialize a group of selectors serialize each selector in the group of selectors and then serialize a
     // comma-separated list of these serializations.
     let mut sink = TextSink::new();
-    for (index, selector) in selectors.selectors.iter().enumerate() {
-        if index != 0 {
-            sink.push_ascii(", ");
-        }
-        serialize_selector(&mut sink, selector, &context);
-    }
+    sink.push_separated(selectors.selectors.iter(), ", ", |sink, selector| {
+        serialize_selector(sink, selector, &context);
+    });
     sink.into_utf16_string()
 }
 

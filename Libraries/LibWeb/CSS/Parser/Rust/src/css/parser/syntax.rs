@@ -103,12 +103,9 @@ fn serialize_syntax(syntax: &SyntaxNode, sink: &mut TextSink) {
             });
         }
         SyntaxNode::Alternatives(alternatives) => {
-            for (index, alternative) in alternatives.iter().enumerate() {
-                if index > 0 {
-                    sink.push_ascii(" | ");
-                }
+            sink.push_separated(alternatives.iter(), " | ", |sink, alternative| {
                 serialize_syntax(alternative, sink);
-            }
+            });
         }
     }
 }

@@ -4270,12 +4270,9 @@ pub(crate) fn parse_keyframe_selector_list(source: TokenizerInput<'_>) -> Option
 /// The text of a list of page selectors.
 pub(crate) fn serialized_page_selectors(list: &PageSelectorList) -> ak::Utf16String {
     let mut text = TextSink::new();
-    for (index, selector) in list.selectors.iter().enumerate() {
-        if index != 0 {
-            text.push_ascii(", ");
-        }
+    text.push_separated(list.selectors.iter(), ", ", |text, selector| {
         if let Some(name) = &selector.name {
-            serialize_an_identifier(&mut text, &StringUnits::Utf16(name));
+            serialize_an_identifier(text, &StringUnits::Utf16(name));
         }
         for pseudo_class in &selector.pseudo_classes {
             let name = match pseudo_class {
@@ -4286,7 +4283,7 @@ pub(crate) fn serialized_page_selectors(list: &PageSelectorList) -> ak::Utf16Str
             };
             text.push_ascii(name);
         }
-    }
+    });
     text.into_utf16_string()
 }
 

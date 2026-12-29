@@ -7245,17 +7245,10 @@ pub fn parse_an_intersection_observer_margin(
 /// percentages serialize as the numeric value followed by "%".
 pub fn serialize_intersection_observer_margins(margins: &[IntersectionObserverMargin; 4]) -> ak::Utf16String {
     let mut sink = crate::css::serialize::TextSink::new();
-    for (index, margin) in margins.iter().enumerate() {
-        if index != 0 {
-            sink.push_ascii(" ");
-        }
-        crate::css::serialize::serialize_a_number(
-            &mut sink,
-            margin.value,
-            crate::css::serialize::SerializationMode::Normal,
-        );
+    sink.push_separated(margins.iter(), " ", |sink, margin| {
+        crate::css::serialize::serialize_a_number(sink, margin.value, crate::css::serialize::SerializationMode::Normal);
         sink.push_ascii(if margin.is_percentage { "%" } else { "px" });
-    }
+    });
     sink.into_utf16_string()
 }
 
