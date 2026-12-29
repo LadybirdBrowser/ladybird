@@ -15,6 +15,7 @@ visits after invalid calls: 4
 unexpected visit: false
 ancient time: true
 ancient search: true
+addUrl callback placeholders: accepted
 invalid deletion rejected
 invalid deletion rejected
 invalid deletion rejected

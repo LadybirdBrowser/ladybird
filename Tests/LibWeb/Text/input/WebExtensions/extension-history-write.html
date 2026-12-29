@@ -10,9 +10,9 @@
         document.body.appendChild(iframe);
         await nextMessage(message => message.ready);
         let nextId = 0;
-        const call = async (method, query) => {
+        const call = async (method, query, ...optional) => {
             const id = ++nextId;
-            iframe.contentWindow.postMessage({ id, method, query }, "*");
+            iframe.contentWindow.postMessage({ id, method, query, optional }, "*");
             const reply = await nextMessage(message => message.id === id);
             if (reply.error) throw new Error(reply.error);
             return reply.result;
@@ -80,7 +80,9 @@
         );
 
         const other = `https://${host}/other`;
-        await call("addUrl", { url: other });
+        await call("addUrl", { url: other }, undefined);
+        await call("addUrl", { url: other }, null);
+        println("addUrl callback placeholders: accepted");
         for (const details of [{}, { url: "invalid" }, { url, title: "Wrong" }]) {
             try {
                 await call("deleteUrl", details);
@@ -90,10 +92,10 @@
             }
         }
         println(`pages before deletion: ${(await search()).length}`);
-        println(`deleteUrl: ${await call("deleteUrl", { url: url + "#fragment" })}`);
+        println(`deleteUrl: ${await call("deleteUrl", { url: url + "#fragment" }, null)}`);
         const { removed } = await nextMessage(message => message.removed?.urls.includes(url));
         println(`removed only this page: ${!removed.allHistory && removed.urls.length === 1}`);
-        await call("deleteUrl", { url });
+        await call("deleteUrl", { url }, undefined);
         await call("deleteUrl", { url: "about:blank" });
         const remaining = await search();
         println(`kept the other page: ${remaining.length === 1 && remaining[0].url === other}`);
