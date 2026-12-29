@@ -5,7 +5,7 @@
  */
 
 use crate::cow_map::CowMap;
-use crate::css::css_enums::{overflow, positioning, writing_mode};
+use crate::css::css_enums::{direction, overflow, positioning, writing_mode};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::css::display::FfiDisplay;
 use crate::layout::LayoutNodeArena;
@@ -16,7 +16,7 @@ use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::{self, NodeShape};
 use crate::layout::svg_formatting_context::SvgGeometry;
 use crate::layout::used_transform::TransformGeometry;
-use crate::layout::used_values::FfiCssPixelSize;
+use crate::layout::used_values::{FfiCssPixelPoint, FfiCssPixelSize};
 use crate::painting::paint_read::{GeometryRead, PaintRead, PaintRow};
 use crate::painting::record::change_ticks::RowPaintChange;
 use crate::painting::scrollable_overflow::physical_overflow_directions_of_style;
@@ -214,10 +214,113 @@ struct InlineBoxUnions {
     border_box: CssPixelRect,
 }
 
+/// The preserved spaces that lines end in and that hang if they don't fit.
+struct HangingSpaces<'a> {
+    plane: &'a PhysicalPlane<'a>,
+    content: &'a InlineContent,
+    content_size: FfiCssPixelSize,
+    /// The fragments that end in such spaces, in order, and the inline size of the spaces in each.
+    fragments: Vec<(u32, CssPixels)>,
+}
+
+impl<'a> HangingSpaces<'a> {
+    fn of(plane: &'a PhysicalPlane<'a>, content: &'a InlineContent, content_size: FfiCssPixelSize) -> Self {
+        let zero = CssPixels::default();
+        let mut fragments = Vec::new();
+        for line in &content.lines {
+            let mut remaining = line.hanging_preserved_space_inline_size;
+            if remaining <= zero {
+                continue;
+            }
+            let first_on_line = fragments.len();
+            for index in (line.first_fragment..line.first_fragment + line.fragment_count).rev() {
+                let fragment = &content.fragments[index as usize];
+                let inline_size = remaining.min(fragment.inline_length);
+                if fragment.is_text_overflow_ellipsis || inline_size <= zero {
+                    continue;
+                }
+                fragments.push((index, inline_size));
+                remaining -= inline_size;
+                if remaining <= zero {
+                    break;
+                }
+            }
+            fragments[first_on_line..].reverse();
+        }
+        Self {
+            plane,
+            content,
+            content_size,
+            fragments,
+        }
+    }
+
+    /// `rect`, which is relative to the content box and holds the fragments of `fragment_indices` on the line, without
+    /// what the spaces in them let hang out of the content box. `relpos_delta` is how far relative positioning moved
+    /// `rect` itself.
+    fn without_overflow(
+        &self,
+        rect: CssPixelRect,
+        relpos_delta: FfiCssPixelPoint,
+        line_index: u32,
+        fragment_indices: impl Iterator<Item = u32>,
+    ) -> CssPixelRect {
+        // https://drafts.csswg.org/css-text-3/#hanging
+        // An overflowing hanging glyph should typically be considered ink overflow so as to avoid creating unnecessary
+        // scrollbars
+        if self.fragments.is_empty() {
+            return rect;
+        }
+        let mut hanging = CssPixels::default();
+        for index in fragment_indices {
+            if let Ok(position) = self.fragments.binary_search_by_key(&index, |&(index, _)| index) {
+                hanging += self.fragments[position].1;
+            }
+        }
+        if hanging <= CssPixels::default() {
+            return rect;
+        }
+        let delta = self.plane.delta(relpos_delta);
+        let line = &self.content.lines[line_index as usize];
+        let line_end = if line.direction == direction::RTL {
+            Side::Left
+        } else {
+            Side::Right
+        };
+        // NB: Relative positioning moves the spaces after they were cut off at the edge of the content box. What holds
+        //     nothing but such spaces past that edge ends up empty, at the edge.
+        let cut = |start: CssPixels, end: CssPixels, content_edge: CssPixels| {
+            let end_without_spaces = end - hanging;
+            let end = if end_without_spaces > start {
+                end.min(content_edge.max(end_without_spaces))
+            } else {
+                end.min(content_edge)
+            };
+            (start.min(end), end)
+        };
+        let (mut left, mut right) = (rect.left(), rect.right());
+        let (mut top, mut bottom) = (rect.top(), rect.bottom());
+        match Frame::of(self.content.writing_mode).physical_side(line_end) {
+            Side::Right => (left, right) = cut(left, right, self.content_size.width + delta.x),
+            Side::Bottom => (top, bottom) = cut(top, bottom, self.content_size.height + delta.y),
+            Side::Left => {
+                let (start, end) = cut(-right, -left, -delta.x);
+                (left, right) = (-end, -start);
+            }
+            Side::Top => {
+                let (start, end) = cut(-bottom, -top, -delta.y);
+                (top, bottom) = (-end, -start);
+            }
+        }
+        CssPixelRect::new(left, top, right - left, bottom - top)
+    }
+}
+
 fn inline_box_unions(
     plane: &PhysicalPlane<'_>,
     content: &InlineContent,
     link: &FragmentLink,
+    hanging_spaces: &HangingSpaces<'_>,
     content_origin: CssPixelPoint,
 ) -> Option<InlineBoxUnions> {
     let padding_widths = link.fragment.sides.padding;
@@ -236,7 +339,12 @@ fn inline_box_unions(
         if piece.is_geometry_only_placeholder && piece.fragment_count != 0 {
             continue;
         }
-        let border_rect = plane.piece_border_box_rect(piece);
+        let border_rect = hanging_spaces.without_overflow(
+            plane.piece_border_box_rect(piece),
+            piece.relpos_delta,
+            piece.line_index,
+            piece.fragment_indices(),
+        );
         if piece.is_geometry_only_placeholder {
             let padding_rect = inflated_by(border_rect, padding_widths);
             unite(&mut padding_union, padding_rect);
@@ -315,15 +423,26 @@ fn scrollable_overflow_of<'link>(
         .as_deref()
         .filter(|_| node_painting::has_lines(arena, node));
     let plane = line_content.map(|content| PhysicalPlane::of(content, own.content_size));
-    if let (Some(content), Some(plane)) = (line_content, &plane) {
+    let hanging_spaces = line_content
+        .zip(plane.as_ref())
+        .map(|(content, plane)| HangingSpaces::of(plane, content, own.content_size));
+    if let (Some(content), Some(plane), Some(hanging_spaces)) = (line_content, &plane, &hanging_spaces) {
         let origin = own.content_box.location();
         // A block that interrupts inline layout contributes through its own transformed box. Its line record and
         // inline fragments describe its untransformed position, not an additional CSS line box.
         let line_rects = content
             .lines
             .iter()
-            .filter(|line| !line.has_block_level_box)
-            .map(|line| plane.rect(line.rect));
+            .enumerate()
+            .filter(|(_, line)| !line.has_block_level_box)
+            .map(|(index, line)| {
+                hanging_spaces.without_overflow(
+                    plane.rect(line.rect),
+                    FfiCssPixelPoint::default(),
+                    index as u32,
+                    line.first_fragment..line.first_fragment + line.fragment_count,
+                )
+            });
         let elided_content_rects = content.elided_content_rects().iter().map(|&(_, rect)| plane.rect(rect));
         let lines_after_clamp_point = content.lines_after_clamp_point_rect().map(|rect| plane.rect(rect));
         for line_rect in line_rects.chain(elided_content_rects).chain(lines_after_clamp_point) {
@@ -334,12 +453,20 @@ fn scrollable_overflow_of<'link>(
                 in_flow_and_floated_content_bounds.unite_vertically(line_rect);
             }
         }
-        for text_fragment in &content.fragments {
+        for (index, text_fragment) in content.fragments.iter().enumerate() {
             if content.lines[text_fragment.line_index as usize].has_block_level_box {
                 continue;
             }
-            let mut fragment_rect = plane.fragment_rect(text_fragment).translated_by(origin);
-            if arena.node_is_in_focused_text_control(text_fragment.layout_node)
+            let whole_rect = plane.fragment_rect(text_fragment);
+            let mut fragment_rect = hanging_spaces.without_overflow(
+                whole_rect,
+                text_fragment.relpos_delta,
+                text_fragment.line_index,
+                std::iter::once(index as u32),
+            );
+            // NB: A caret among spaces that hang out of the text control stays at its edge.
+            if fragment_rect == whole_rect
+                && arena.node_is_in_focused_text_control(text_fragment.layout_node)
                 && let Some(style_source_style) = arena.node_style_if_live(text_fragment.style_source)
             {
                 // NB: Reserve one pixel of reachable inline-axis overflow for an end-of-line caret. This keeps the
@@ -358,7 +485,7 @@ fn scrollable_overflow_of<'link>(
                     fragment_rect.set_bottom(fragment_rect.bottom() + one);
                 }
             }
-            fragment_rect = clip_in_flow(fragment_rect);
+            fragment_rect = clip_in_flow(fragment_rect.translated_by(origin));
             scrollable_overflow_rect.unite(fragment_rect);
             if box_is_scroll_container {
                 in_flow_and_floated_content_bounds.unite(fragment_rect);
@@ -451,10 +578,11 @@ fn scrollable_overflow_of<'link>(
 
         let mut contained = ContainedBoxesRelativeToContainerPaddingBox::of(link, &own);
         if child_is_fragmented_inline {
-            let (Some(content), Some(plane)) = (line_content, &plane) else {
+            let (Some(content), Some(plane), Some(hanging_spaces)) = (line_content, &plane, &hanging_spaces) else {
                 continue;
             };
-            let Some(unions) = inline_box_unions(plane, content, link, own.content_box.location()) else {
+            let Some(unions) = inline_box_unions(plane, content, link, hanging_spaces, own.content_box.location())
+            else {
                 continue;
             };
             contained.padding_box = unions.padding_box;

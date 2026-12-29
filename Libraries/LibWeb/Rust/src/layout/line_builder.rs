@@ -2334,6 +2334,9 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         }
         line.reorder_bidi_fragments(self.context());
         line.measure_hanging_spaces();
+        line.measure_hanging_preserved_spaces(|style_source| {
+            self.context().style(style_source).text_wrap_mode() == text_wrap_mode::WRAP
+        });
         if let Some(inline_size) = composition_inline_size {
             line.compress_to_inline_size(inline_size);
         }
