@@ -160,12 +160,6 @@ impl CSSMathSum {
     }
 
     pub(crate) fn create_calculation_node(&self) -> WebIdlResult<Arc<CalcNode>> {
-        let child_nodes = self
-            .values
-            .values()
-            .iter()
-            .map(AnyCSSNumericValue::create_calculation_node)
-            .collect::<WebIdlResult<Vec<_>>>()?;
-        Ok(Arc::new(CalcNode::Sum(child_nodes)))
+        Ok(Arc::new(CalcNode::Sum(self.values.create_calculation_nodes()?)))
     }
 }

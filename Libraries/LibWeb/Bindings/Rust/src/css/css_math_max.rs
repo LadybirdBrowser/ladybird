@@ -100,12 +100,6 @@ impl CSSMathMax {
     }
 
     pub(crate) fn create_calculation_node(&self) -> WebIdlResult<Arc<CalcNode>> {
-        let child_nodes = self
-            .values
-            .values()
-            .iter()
-            .map(AnyCSSNumericValue::create_calculation_node)
-            .collect::<WebIdlResult<Vec<_>>>()?;
-        Ok(Arc::new(CalcNode::Max(child_nodes)))
+        Ok(Arc::new(CalcNode::Max(self.values.create_calculation_nodes()?)))
     }
 }

@@ -6,7 +6,10 @@
 
 //! CSSNumericArray, https://drafts.css-houdini.org/css-typed-om-1/#cssnumericarray
 
+use std::sync::Arc;
+
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libweb_rust::typed_om::CalcNode;
 
 use super::css_numeric_value::AnyCSSNumericValue;
 use crate::bindings::WebIdlResult;
@@ -29,6 +32,13 @@ impl CSSNumericArray {
 
     pub(crate) fn values(&self) -> &[AnyCSSNumericValue] {
         &self.values
+    }
+
+    pub(crate) fn create_calculation_nodes(&self) -> WebIdlResult<Vec<Arc<CalcNode>>> {
+        self.values
+            .iter()
+            .map(AnyCSSNumericValue::create_calculation_node)
+            .collect()
     }
 
     // https://drafts.css-houdini.org/css-typed-om-1/#dom-cssnumericarray-length
