@@ -123,7 +123,7 @@ static u16 events_of(FFI::FfiPlacementEvent const& event)
 
 // Which window each tab is in, where, and which window has the focus, as the Hub derives it from the reports of the UI's
 // windows and the lifetime of views. See window_model.rs.
-static FFI::WindowModel& window_model()
+FFI::WindowModel& window_model()
 {
     static FFI::WindowModel* model = FFI::web_extensions_window_model_create();
     return *model;
