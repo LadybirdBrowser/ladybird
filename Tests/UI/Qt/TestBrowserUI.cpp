@@ -597,6 +597,40 @@ TEST_CASE(vertical_tabs_share_the_toolbar_background)
     }
 }
 
+TEST_CASE(ladybird_button_keeps_its_place_as_the_sidebar_toggles)
+{
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    auto& tabs = window.tab_widget();
+    VERIFY(QTest::qWaitFor([&] { return tabs.isVisible(); }));
+    tabs.set_vertical_tabs_enabled(true);
+    auto* navigation = tabs.findChild<QWidget*>("LadybirdNavigationButtons");
+    VERIFY(navigation);
+
+    auto toggle = [&](bool expanded) {
+        tabs.set_vertical_tabs_expanded(expanded);
+        auto* animation = tabs.findChild<QAbstractAnimation*>("LadybirdSidebarToggleAnimation");
+        if (animation && animation->state() == QAbstractAnimation::Running) {
+            animation->setCurrentTime(animation->duration() - 1);
+            auto navigation_x = navigation->mapTo(&tabs, QPoint()).x();
+            animation->setCurrentTime(animation->duration());
+            // The toolbar reaches its place as the animation ends, rather than after it.
+            if (!expanded)
+                EXPECT_EQ(navigation->mapTo(&tabs, QPoint()).x(), navigation_x);
+        }
+        VERIFY(QTest::qWaitFor([&] { return !tabs.vertical_tabs_are_toggling() && window.ladybird_button().isVisible(); }));
+        QCoreApplication::sendPostedEvents();
+        return window.ladybird_button().mapTo(&tabs, QPoint()).x();
+    };
+
+    for (bool everything_in_sidebar : { false, true }) {
+        tabs.set_everything_in_sidebar(everything_in_sidebar);
+        auto expanded_x = toggle(true);
+        EXPECT_EQ(toggle(false), expanded_x);
+        EXPECT_EQ(toggle(true), expanded_x);
+    }
+}
+
 TEST_CASE(toolbar_buttons_have_equal_outer_margins)
 {
     auto& window = new_window_with_blank_tabs(1);
