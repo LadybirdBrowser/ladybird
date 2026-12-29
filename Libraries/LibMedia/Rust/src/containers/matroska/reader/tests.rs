@@ -18,6 +18,7 @@ use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
 use crate::limits::{MAX_CODEC_CONFIGURATION_SIZE, MAX_METADATA_STRING_SIZE};
 use crate::media_stream::{ByteRange, MediaStream};
 use crate::readonly_bytes_cursor::ReadonlyBytesCursor;
+use crate::seek_mode::SeekMode;
 use crate::test_support::read_test_file;
 use crate::test_support::streams::wait_for_buffered_ranges;
 use crate::track_type::TrackType as MediaTrackType;
@@ -530,6 +531,7 @@ fn reader_reads_segment_with_no_declared_size_and_no_cues() {
 
     let reader = reader_from_stream(&stream).unwrap();
     assert_eq!(reader.track_count().unwrap(), 1);
+    reader.load_cues(&mut *stream.create_cursor()).unwrap();
     assert!(reader.cue_points_for_track(1).is_none());
 }
 
@@ -542,6 +544,7 @@ fn reader_reads_cluster_with_no_declared_size() {
 
     let reader = reader_from_stream(&stream).unwrap();
     assert_eq!(reader.track_count().unwrap(), 1);
+    reader.load_cues(&mut *stream.create_cursor()).unwrap();
     assert!(reader.cue_points_for_track(1).is_none());
 }
 
@@ -554,6 +557,7 @@ fn reader_reads_segment_that_ends_before_its_declared_size() {
 
     let reader = reader_from_stream(&stream).unwrap();
     assert_eq!(reader.track_count().unwrap(), 1);
+    reader.load_cues(&mut *stream.create_cursor()).unwrap();
     assert!(reader.cue_points_for_track(1).is_none());
 }
 
@@ -566,6 +570,7 @@ fn reader_follows_linked_seek_heads() {
     stream.close();
 
     let reader = reader_from_stream(&stream).unwrap();
+    reader.load_cues(&mut *stream.create_cursor()).unwrap();
     let cue_points = reader.cue_points_for_track(1);
     assert!(cue_points.is_some());
     let cue_points = cue_points.unwrap();
@@ -579,6 +584,7 @@ fn reader_limits_linked_seek_head_traversal() {
     let stream = IncrementallyPopulatedStream::create_from_data(&file.data);
 
     let reader = reader_from_stream(&stream).unwrap();
+    reader.load_cues(&mut *stream.create_cursor()).unwrap();
     let cue_points = reader.cue_points_for_track(1);
     assert!(cue_points.is_some());
     assert_eq!(cue_points.unwrap().len(), 1);
@@ -641,7 +647,8 @@ fn cue_point_with_cluster_position(cluster_position: usize) -> TrackCuePoint {
 fn cue_cluster_positions_past_the_representable_size_are_corrupted() {
     let mut reader = Reader::new();
     reader.segment_contents_position = 16;
-    reader.cues.insert(1, vec![cue_point_with_cluster_position(usize::MAX)]);
+    let cues = Cues::from([(1, vec![cue_point_with_cluster_position(usize::MAX)])]);
+    assert!(reader.cues.set(cues).is_ok());
     let result = reader.create_sample_iterator_at_byte_position(100, Some(1));
     assert_eq!(
         result.err().map(|error| error.category()),
@@ -675,6 +682,7 @@ fn reader_ignores_cue_positions_for_undeclared_tracks() {
     ]));
 
     let reader = reader_from_stream(&stream).unwrap();
+    reader.load_cues(&mut *stream.create_cursor()).unwrap();
     let cue_points = reader.cue_points_for_track(1);
     assert!(cue_points.is_some());
     assert_eq!(cue_points.unwrap().len(), 2);
@@ -1272,6 +1280,61 @@ fn create_incremental_demuxer(
 }
 
 #[test]
+fn playback_from_the_start_does_not_wait_for_the_cues() {
+    let file_data = read_test_file("./vp9_in_webm.webm");
+    let stream = IncrementallyPopulatedStream::create_empty();
+    stream.set_expected_size(file_data.len() as u64);
+    stream.add_chunk_at(0, &file_data[..CUES_START]);
+    // Reading anything else fails rather than waiting for it.
+    stream.make_missing_data_permanently_unavailable();
+
+    let demuxer = create_demuxer(&stream).unwrap();
+    let track = demuxer
+        .get_preferred_track_for_type(MediaTrackType::Video)
+        .unwrap()
+        .unwrap();
+    let mut context = demuxer.create_context_for_track(&track).unwrap();
+    let start = Duration::zero();
+    let first_timestamp = context.get_next_sample_for_track().unwrap().presentation_timestamp();
+    context
+        .seek_to_most_recent_keyframe(start, DemuxerSeekOptions::Force)
+        .unwrap();
+    assert_eq!(
+        context.get_next_sample_for_track().unwrap().presentation_timestamp(),
+        first_timestamp
+    );
+
+    // A fast seek makes do without the cues, and any other seek fails until they can be read.
+    let target = Duration::from_milliseconds(500);
+    assert_eq!(
+        demuxer.select_fast_seek_target_for_track(&track, target, SeekMode::FastBefore),
+        target
+    );
+    let result = context.seek_to_most_recent_keyframe(target, DemuxerSeekOptions::None);
+    assert!(matches!(result, Err(error) if error.category() == DecoderErrorCategory::PermanentlyUnavailable));
+
+    stream.add_chunk_at(CUES_START as u64, &file_data[CUES_START..]);
+    context
+        .seek_to_most_recent_keyframe(target, DemuxerSeekOptions::None)
+        .unwrap();
+    assert!(demuxer.select_fast_seek_target_for_track(&track, target, SeekMode::FastBefore) < target);
+}
+
+#[test]
+fn damaged_cues_are_not_used() {
+    let mut data = make_matroska_with_cue_points_for_tracks(&[vec![1], vec![1]]);
+    let cues_position = data
+        .windows(4)
+        .position(|bytes| bytes == CUES_ID.to_be_bytes())
+        .unwrap();
+    data[cues_position + 4..].fill(0);
+    let stream = IncrementallyPopulatedStream::create_from_data(&data);
+    let reader = reader_from_stream(&stream).unwrap();
+    reader.load_cues(&mut *stream.create_cursor()).unwrap();
+    assert!(reader.cue_points_for_track(1).is_none());
+}
+
+#[test]
 fn buffered_time_ranges_full_file() {
     let event_loop = ManuallyPumpedEventLoop::create();
     let file_data = read_test_file("./vp9_in_webm.webm");
@@ -1406,6 +1469,50 @@ fn buffered_time_ranges_gap_then_fill() {
     assert_eq!(ranges_filled[0].start, Duration::zero());
     assert_eq!(ranges_filled[0].end, Duration::from_nanoseconds(4999666666));
     assert!(demuxer.scan_state().reached_end_of_stream);
+}
+
+#[test]
+fn buffered_time_ranges_after_a_gap_appear_once_the_cues_arrive() {
+    // Clusters 0 to 3, and a part of the file from cluster 7 on that grows until it has the cues.
+    const FIRST_CHUNK_END: usize = 31913;
+    const SECOND_CHUNK_START: usize = 71977;
+    const SECOND_CHUNK_MIDDLE: usize = 100000;
+
+    let file_data = read_test_file("./big_buck_bunny_5s.webm");
+    let stream = IncrementallyPopulatedStream::create_empty();
+    stream.set_expected_size(file_data.len() as u64);
+    stream.add_chunk_at(0, &file_data[..FIRST_CHUNK_END]);
+    stream.add_chunk_at(
+        SECOND_CHUNK_START as u64,
+        &file_data[SECOND_CHUNK_START..SECOND_CHUNK_MIDDLE],
+    );
+    let mut reader = reader_from_stream(&stream).unwrap();
+    let mut scan_cursor = stream.create_cursor();
+    scan_cursor.set_is_blocking(false);
+
+    let mut scan = |second_chunk_end: usize| {
+        let byte_ranges = [
+            ByteRange {
+                start: 0,
+                end: FIRST_CHUNK_END,
+            },
+            ByteRange {
+                start: SECOND_CHUNK_START,
+                end: second_chunk_end,
+            },
+        ];
+        let scans = reader.buffered_time_ranges_by_track(&mut *scan_cursor, &byte_ranges);
+        DemuxerScanState::create_from_track_scans(scans, reader.duration().unwrap_or(Duration::zero()), false)
+            .buffered_ranges()
+    };
+
+    // Without the cues, there is no telling where the first cluster after the gap starts.
+    assert_eq!(scan(SECOND_CHUNK_MIDDLE).size(), 1);
+
+    stream.add_chunk_at(SECOND_CHUNK_MIDDLE as u64, &file_data[SECOND_CHUNK_MIDDLE..]);
+    let ranges = scan(file_data.len());
+    assert_eq!(ranges.size(), 2);
+    assert_eq!(ranges[1].start, Duration::from_milliseconds(3500));
 }
 
 #[test]

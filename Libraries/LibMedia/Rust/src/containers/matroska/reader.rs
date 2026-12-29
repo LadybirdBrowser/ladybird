@@ -35,7 +35,7 @@ use ak::{dbgln, warnln};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 const MATROSKA_DEBUG: bool = false;
 const MATROSKA_TRACE_DEBUG: bool = false;
@@ -55,6 +55,7 @@ pub type ElementConsumer<'a> = &'a mut dyn FnMut(&mut Streamer<'_>, u64) -> Deco
 
 const MAX_SEEK_HEADS_TO_PARSE: usize = 8;
 
+#[derive(Clone)]
 struct BufferedRange {
     start: usize,
     end: usize,
@@ -62,6 +63,10 @@ struct BufferedRange {
     track_intervals: HashMap<u64, Range>,
 }
 
+/// The cue points of each track that has any, sorted by timestamp.
+type Cues = HashMap<u64, Vec<TrackCuePoint>>;
+
+#[derive(Clone)]
 pub struct Reader {
     header: Option<EBMLHeader>,
 
@@ -77,8 +82,8 @@ pub struct Reader {
 
     first_cluster_position: usize,
 
-    // The vectors must be sorted by timestamp at all times.
-    cues: HashMap<u64, Vec<TrackCuePoint>>,
+    // Empty until something needs the cues, which tend to be at the end of the file. Clones of the reader share them.
+    cues: Arc<OnceLock<Cues>>,
 
     buffered_ranges: Vec<BufferedRange>,
 }
@@ -94,7 +99,7 @@ impl Reader {
             segment_information: SegmentInformation::default(),
             tracks: InsertionOrderedMap::default(),
             first_cluster_position: 0,
-            cues: HashMap::new(),
+            cues: Arc::default(),
             buffered_ranges: Vec::new(),
         }
     }
@@ -320,7 +325,16 @@ impl Reader {
         };
         self.first_cluster_position = first_cluster_position;
 
-        self.parse_cues(streamer)?;
+        // OPTIMIZATION: Fetching the end of the file takes another request, which playback from the start does not need
+        //               to wait for. Only read the cues now if they are among what is read anyway.
+        if self
+            .seek_entries
+            .get(&CUES_ID)
+            .is_some_and(|cues_position| *cues_position < first_cluster_position)
+        {
+            let cues = self.parse_cues(streamer)?;
+            let _ = self.cues.set(cues);
+        }
 
         Ok(())
     }
@@ -1230,7 +1244,7 @@ impl Reader {
         if self.first_cluster_position >= position {
             cluster_position = Some(self.first_cluster_position);
         } else {
-            for (track_number_with_cues, cue_points) in &self.cues {
+            for (track_number_with_cues, cue_points) in self.cues.get().into_iter().flatten() {
                 if track_number.is_some_and(|track_number| track_number != *track_number_with_cues) {
                     continue;
                 }
@@ -1285,22 +1299,56 @@ impl Reader {
         ))
     }
 
-    fn parse_cues(&mut self, streamer: &mut Streamer<'_>) -> DecoderErrorOr<()> {
-        assert!(self.cues.is_empty());
+    /// Reads the cues unless that was done before, waiting for the data if necessary. If this fails, they can be read
+    /// later. A file whose cues are damaged is treated as one without any.
+    pub fn load_cues(&self, stream_cursor: &mut dyn MediaStreamCursor) -> DecoderErrorOr<()> {
+        if self.cues.get().is_some() {
+            return Ok(());
+        }
+        let cues = match self.clone().parse_cues(&mut Streamer::new(stream_cursor)) {
+            Ok(cues) => cues,
+            Err(error)
+                if matches!(
+                    error.category(),
+                    DecoderErrorCategory::Corrupted | DecoderErrorCategory::EndOfStream
+                ) =>
+            {
+                dbgln!("Not using the cues of a Matroska file: {}", error.description());
+                Cues::new()
+            }
+            Err(error) => return Err(error),
+        };
+        let _ = self.cues.set(cues);
+        Ok(())
+    }
+
+    /// Reads the cues unless that was done before, if all of them can be read with a cursor that does not wait for data.
+    pub fn load_cues_if_available(&self, non_blocking_cursor: &mut dyn MediaStreamCursor) {
+        // NB: To such a cursor, data that is yet to arrive looks like the end of the stream, so finding no cues does not
+        //     mean that there are none.
+        if self.cues.get().is_none()
+            && let Ok(cues) = self.clone().parse_cues(&mut Streamer::new(non_blocking_cursor))
+            && !cues.is_empty()
+        {
+            let _ = self.cues.set(cues);
+        }
+    }
+
+    fn parse_cues(&mut self, streamer: &mut Streamer<'_>) -> DecoderErrorOr<Cues> {
+        let mut cues = Cues::new();
 
         let position = self.find_first_top_level_element_with_id(streamer, "Cues", CUES_ID)?;
         let Some(position) = position else {
-            return Ok(());
+            return Ok(cues);
         };
         streamer.seek_to_position(position)?;
         if streamer.read_element_id()? != CUES_ID {
             dbgln!("Unexpected Matroska element when seeking to the Cues element, skipping parsing.");
-            return Ok(());
+            return Ok(cues);
         }
 
         let timestamp_scale = self.segment_information.timestamp_scale();
         let tracks = &self.tracks;
-        let cues = &mut self.cues;
         Reader::parse_master_element(streamer, "Cues", &mut |streamer, element_id| {
             match element_id as u32 {
                 CUE_POINT_ID => {
@@ -1329,7 +1377,7 @@ impl Reader {
             Ok(ElementIterationDecision::Continue)
         })?;
 
-        Ok(())
+        Ok(cues)
     }
 
     pub fn find_cue_point_index_at_or_before(
@@ -1415,13 +1463,18 @@ impl Reader {
         let seek_pre_roll = iterator.track_block_contexts.get(&track_number).unwrap().seek_pre_roll;
         timestamp -= Duration::from_nanoseconds(clamp_to::<i64, _>(seek_pre_roll));
 
+        // OPTIMIZATION: The start of the file can be found without the cues.
+        if timestamp > Duration::zero() {
+            self.load_cues(stream_cursor)?;
+        }
+
         let mut cue_points = self.cue_points_for_track(track_number);
         let mut seek_target = CuePointTarget::Block;
 
         // If no cues are present for the track, use the first track's cues.
-        if cue_points.is_none() && !self.cues.is_empty() {
+        if cue_points.is_none() && self.cues.get().is_some_and(|cues| !cues.is_empty()) {
             let first_track_number = self.tracks.first_key().unwrap();
-            cue_points = self.cues.get(&first_track_number).map(Vec::as_slice);
+            cue_points = self.cue_points_for_track(first_track_number);
             seek_target = CuePointTarget::Cluster;
         }
 
@@ -1454,8 +1507,9 @@ impl Reader {
         Ok(keyframe.unwrap_or(iterator))
     }
 
+    /// The cue points of a track, if the cues were read and have any for it.
     pub fn cue_points_for_track(&self, track_number: u64) -> Option<&[TrackCuePoint]> {
-        self.cues.get(&track_number).map(Vec::as_slice)
+        self.cues.get()?.get(&track_number).map(Vec::as_slice)
     }
 
     pub fn earliest_possible_position(&self, cursor: &mut dyn MediaStreamCursor) -> Duration {
@@ -1495,9 +1549,20 @@ impl Reader {
         cursor: &mut dyn MediaStreamCursor,
         byte_ranges: &[ByteRange],
     ) -> Vec<BufferedRangesScan> {
-        let create_iterator = |reader: &Reader, position: usize| -> Option<SampleIterator> {
-            reader.create_sample_iterator_at_byte_position(position, None).ok()
-        };
+        // The stream may drop the end of the file later, so take the cues while they are there. Looking for cues that the
+        // file does not point to would take too long to do every time.
+        if self.seek_entries.contains_key(&CUES_ID) {
+            self.load_cues_if_available(cursor);
+        }
+
+        let create_iterator =
+            |reader: &Reader, cursor: &mut dyn MediaStreamCursor, position: usize| -> Option<SampleIterator> {
+                // Only the cues say where the first cluster after a gap starts.
+                if position > reader.first_cluster_position {
+                    reader.load_cues_if_available(cursor);
+                }
+                reader.create_sample_iterator_at_byte_position(position, None).ok()
+            };
 
         let mut cached_range_index: usize = 0;
         let mut byte_range_index: usize = 0;
@@ -1520,7 +1585,7 @@ impl Reader {
                 let new_cached_range = BufferedRange {
                     start: byte_range.start,
                     end: byte_range.end,
-                    iterator: create_iterator(self, byte_range.start),
+                    iterator: create_iterator(self, cursor, byte_range.start),
                     track_intervals: HashMap::new(),
                 };
                 self.buffered_ranges.insert(cached_range_index, new_cached_range);
@@ -1533,11 +1598,17 @@ impl Reader {
             if byte_range.start == self.buffered_ranges[cached_range_index].start {
                 if byte_range.end >= self.buffered_ranges[cached_range_index].end {
                     self.buffered_ranges[cached_range_index].end = byte_range.end;
+                    // The cues may have arrived since the range was first seen without them.
+                    if self.buffered_ranges[cached_range_index].iterator.is_none() && self.cues.get().is_some() {
+                        self.buffered_ranges[cached_range_index].iterator = self
+                            .create_sample_iterator_at_byte_position(byte_range.start, None)
+                            .ok();
+                    }
                 } else {
                     self.buffered_ranges[cached_range_index] = BufferedRange {
                         start: byte_range.start,
                         end: byte_range.end,
-                        iterator: create_iterator(self, byte_range.start),
+                        iterator: create_iterator(self, cursor, byte_range.start),
                         track_intervals: HashMap::new(),
                     };
                 }
@@ -1559,7 +1630,7 @@ impl Reader {
             }
 
             // The range has shifted forward. We'll need to re-read from the new start position.
-            let mut new_iterator = create_iterator(self, byte_range.start);
+            let mut new_iterator = create_iterator(self, cursor, byte_range.start);
 
             // If the cached range's last read is still contained in the new byte range, we can keep using its end time.
             // Just grab the first frame at the new byte range's start and update the cached range's start from it.
