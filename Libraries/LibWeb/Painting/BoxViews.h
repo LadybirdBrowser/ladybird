@@ -40,7 +40,6 @@ WEB_API Optional<CSSPixelRect> scrollable_overflow_rect(Layout::Node const&);
 
 WEB_API bool is_visible(Layout::Node const&);
 WEB_API bool has_stacking_context(Layout::Node const&);
-WEB_API CSS::Display display(Layout::Node const&);
 WEB_API bool is_navigable_container_viewport_paintable(Layout::Node const&);
 
 // What maps the CSS-pixel geometry of the document's boxes to and from its viewport: the document's visual context tree,

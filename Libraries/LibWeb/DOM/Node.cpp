@@ -717,7 +717,7 @@ void Node::serialize_tree_as_json(JsonObjectSerializer<Utf16StringBuilder>& obje
         }
 
         if (box && Painting::has_committed_box(*box)) {
-            MUST(object.add("display"sv, Painting::display(*box).to_string()));
+            MUST(object.add("display"sv, Utf16String::adopt_raw(CSS::ComputedValuesFFI::rust_display_to_string(as<Layout::NodeWithStyle>(*box).style_group<CSS::ComputedValues::BoxValues>().display))));
             if (Painting::could_be_scrolled_by_wheel_event(*box)) {
                 MUST(object.add("scrollable"sv, true));
             }

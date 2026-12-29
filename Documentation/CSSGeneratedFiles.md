@@ -207,29 +207,24 @@ Each custom descriptor object has the following fields
 ## Keywords.json
 
 This is a single JSON array of strings, each of which is a CSS keyword, for example `auto`, `none`, `medium`, or `currentcolor`.
-This generates `Keyword.h` and `Keyword.cpp`.
+This generates `Keyword.h`.
 All keyword values used by any property or media-feature need to be defined here.
 
 The generated code provides:
 - A `Keyword` enum as used by `KeywordStyleValue`
-- `Optional<Keyword> keyword_from_string(StringView)` to attempt to convert a string into a Keyword
-- `StringView string_from_keyword(Keyword)` to convert a Keyword back into a string
-- `bool is_css_wide_keyword(StringView)` which returns whether the string is one of the special "CSS-wide keywords"
 
 ## Enums.json
 
 This is a single JSON object, with enum names as keys and the values being arrays of keyword names.
-This generates `Enums.h` and `Enums.cpp`.
+This generates `Enums.h`.
 
 We often want to define an enum that's a set of a few keywords.
-`Enums.json` allows you to generate these enums automatically, along with functions to convert them to a string.
+`Enums.json` allows you to generate these enums automatically.
 These enums also can be used in property definitions in `Properties.json` by putting their name in the `valid-types` array.
 This helps reduce repetition, for example the `border-*-style` properties all accept the same set of keywords, so they
 are implemented as a `line-style` enum.
 
-The generated code provides these for each enum, using "foo" as an example:
-- A `Foo` enum for its values
-- `StringView to_string(Foo)` to convert the `Foo` directly to a string
+The generated code provides an enum for each entry, for example a `Foo` enum for "foo".
 
 ## PseudoClasses.json
 

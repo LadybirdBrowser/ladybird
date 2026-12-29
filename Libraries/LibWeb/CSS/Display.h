@@ -9,52 +9,23 @@
 
 #include <AK/Assertions.h>
 #include <AK/GenericShorthands.h>
-#include <AK/String.h>
 #include <LibWeb/CSS/Enums.h>
-#include <LibWeb/Forward.h>
+#include <LibWeb/ComputedValuesRustFFI.h>
 
 namespace Web::CSS {
 
 class Display {
 public:
-    Display() = default;
-    ~Display() = default;
-
-    String to_string() const;
-
-    bool operator==(Display const& other) const
+    explicit Display(ComputedValuesFFI::FfiDisplay display)
+        : m_value(display)
     {
-        if (m_type != other.m_type)
-            return false;
-        switch (m_type) {
-        case Type::Box:
-            return m_value.box == other.m_value.box;
-        case Type::Internal:
-            return m_value.internal == other.m_value.internal;
-        case Type::OutsideAndInside:
-            return m_value.outside_inside.outside == other.m_value.outside_inside.outside
-                && m_value.outside_inside.inside == other.m_value.outside_inside.inside
-                && m_value.outside_inside.list_item == other.m_value.outside_inside.list_item;
-        }
-        VERIFY_NOT_REACHED();
     }
 
-    enum class ListItem : u8 {
-        No,
-        Yes,
-    };
-
-    enum class Type : u8 {
-        OutsideAndInside,
-        Internal,
-        Box,
-    };
-
-    bool is_internal() const { return m_type == Type::Internal; }
+    bool is_internal() const { return m_value.tag == ComputedValuesFFI::DISPLAY_TAG_INTERNAL; }
     DisplayInternal internal() const
     {
         VERIFY(is_internal());
-        return m_value.internal;
+        return static_cast<DisplayInternal>(m_value.internal);
     }
 
     // https://drafts.csswg.org/css-ruby-1/#ruby-display
@@ -63,112 +34,26 @@ public:
     bool is_table_cell() const { return is_internal() && internal() == DisplayInternal::TableCell; }
     bool is_table_caption() const { return is_internal() && internal() == DisplayInternal::TableCaption; }
 
-    bool is_none() const { return m_type == Type::Box && m_value.box == DisplayBox::None; }
-    bool is_contents() const { return m_type == Type::Box && m_value.box == DisplayBox::Contents; }
+    bool is_none() const { return is_box(DisplayBox::None); }
+    bool is_contents() const { return is_box(DisplayBox::Contents); }
 
-    Type type() const { return m_type; }
+    bool is_block_outside() const { return is_outside(DisplayOutside::Block); }
+    bool is_inline_outside() const { return is_outside(DisplayOutside::Inline) || is_internal_ruby(); }
 
-    bool is_outside_and_inside() const { return m_type == Type::OutsideAndInside; }
-
-    DisplayOutside outside() const
-    {
-        VERIFY(is_outside_and_inside());
-        return m_value.outside_inside.outside;
-    }
-
-    bool is_block_outside() const { return is_outside_and_inside() && outside() == DisplayOutside::Block; }
-    bool is_inline_outside() const { return (is_outside_and_inside() && outside() == DisplayOutside::Inline) || is_internal_ruby(); }
-
-    ListItem list_item() const
-    {
-        VERIFY(is_outside_and_inside());
-        return m_value.outside_inside.list_item;
-    }
-
-    bool is_list_item() const { return is_outside_and_inside() && list_item() == ListItem::Yes; }
-
-    DisplayInside inside() const
-    {
-        VERIFY(is_outside_and_inside());
-        return m_value.outside_inside.inside;
-    }
+    bool is_list_item() const { return is_outside_and_inside() && m_value.list_item; }
 
     // FIXME: Implement ruby layout. Until then a ruby container and the boxes inside it hold their contents as inline
     //        boxes do, so bases and annotations stay in the line, one after the other.
-    bool is_flow_inside() const { return (is_outside_and_inside() && first_is_one_of(inside(), DisplayInside::Flow, DisplayInside::Ruby)) || is_internal_ruby(); }
-    bool is_table_inside() const { return is_outside_and_inside() && inside() == DisplayInside::Table; }
-    bool is_flex_inside() const { return is_outside_and_inside() && first_is_one_of(inside(), DisplayInside::Flex, DisplayInside::WebkitBox); }
-    bool is_grid_inside() const { return is_outside_and_inside() && first_is_one_of(inside(), DisplayInside::Grid, DisplayInside::GridLanes); }
-
-    enum class Short {
-        None,
-        Contents,
-        Block,
-        Flow,
-        FlowRoot,
-        Inline,
-        InlineBlock,
-        RunIn,
-        ListItem,
-        InlineListItem,
-        Flex,
-        InlineFlex,
-        Grid,
-        InlineGrid,
-        GridLanes,
-        InlineGridLanes,
-        Ruby,
-        Table,
-        InlineTable,
-        Math,
-    };
-
-    static Display from_short(Short short_);
-    Optional<Keyword> to_keyword() const;
-
-    Display(DisplayOutside outside, DisplayInside inside)
-        : m_type(Type::OutsideAndInside)
-    {
-        m_value.outside_inside = {
-            .outside = outside,
-            .inside = inside,
-            .list_item = ListItem::No,
-        };
-    }
-
-    Display(DisplayOutside outside, DisplayInside inside, ListItem list_item)
-        : m_type(Type::OutsideAndInside)
-    {
-        m_value.outside_inside = {
-            .outside = outside,
-            .inside = inside,
-            .list_item = list_item,
-        };
-    }
-
-    explicit Display(DisplayInternal internal)
-        : m_type(Type::Internal)
-    {
-        m_value.internal = internal;
-    }
-
-    explicit Display(DisplayBox box)
-        : m_type(Type::Box)
-    {
-        m_value.box = box;
-    }
+    bool is_flow_inside() const { return is_inside(DisplayInside::Flow) || is_inside(DisplayInside::Ruby) || is_internal_ruby(); }
+    bool is_table_inside() const { return is_inside(DisplayInside::Table); }
 
 private:
-    Type m_type {};
-    union {
-        struct {
-            DisplayOutside outside;
-            DisplayInside inside;
-            ListItem list_item;
-        } outside_inside;
-        DisplayInternal internal;
-        DisplayBox box;
-    } m_value {};
+    bool is_box(DisplayBox box) const { return m_value.tag == ComputedValuesFFI::DISPLAY_TAG_BOX && m_value.box_value == to_underlying(box); }
+    bool is_outside_and_inside() const { return m_value.tag == ComputedValuesFFI::DISPLAY_TAG_OUTSIDE_AND_INSIDE; }
+    bool is_outside(DisplayOutside outside) const { return is_outside_and_inside() && m_value.outside == to_underlying(outside); }
+    bool is_inside(DisplayInside inside) const { return is_outside_and_inside() && m_value.inside == to_underlying(inside); }
+
+    ComputedValuesFFI::FfiDisplay m_value;
 };
 
 }

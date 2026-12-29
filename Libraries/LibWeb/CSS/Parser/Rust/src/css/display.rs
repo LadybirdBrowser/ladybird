@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The CSS `display` value and its predicates, mirroring `Web::CSS::Display`.
+//! The CSS `display` value and its predicates.
 
 use crate::css::css_enums::{
     display_box, display_inside, display_internal, display_outside, keyword, keyword_to_display_internal,
@@ -32,13 +32,11 @@ const DISPLAY_INTERNAL_TABLE_CAPTION: u8 = display_internal::TABLE_CAPTION;
 const DISPLAY_OUTSIDE_BLOCK: u8 = display_outside::BLOCK;
 const DISPLAY_OUTSIDE_INLINE: u8 = display_outside::INLINE;
 
-/// Mirror of the CSS Display value; the C++ tagged union crosses as explicit
-/// fields, with the unused fields zeroed so equality is field-wise. `tag` uses
-/// the same discriminants as Display::Type.
+/// A CSS `display` value. The fields that its `tag` does not use are zero, so equality is field-wise.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FfiDisplay {
-    /// 0 = outside-and-inside, 1 = internal, 2 = box.
+    /// One of the `DISPLAY_TAG` constants.
     pub tag: u8,
     pub outside: u8,
     pub inside: u8,

@@ -11,12 +11,11 @@ function (generate_css_implementation)
         arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/Descriptors.json"
     )
 
-    invoke_py_generator(
-        "Enums.cpp"
+    invoke_py_header_generator(
+        "Enums.h"
         "generate_libweb_css_enums.py"
         "${LIBWEB_INPUT_FOLDER}/CSS/Enums.json"
         "CSS/Enums.h"
-        "CSS/Enums.cpp"
         arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/Enums.json"
     )
 
@@ -58,12 +57,11 @@ function (generate_css_implementation)
         arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/TransformFunctions.json"
     )
 
-    invoke_py_generator(
-        "Keyword.cpp"
+    invoke_py_header_generator(
+        "Keyword.h"
         "generate_libweb_css_keyword.py"
         "${LIBWEB_INPUT_FOLDER}/CSS/Keywords.json"
         "CSS/Keyword.h"
-        "CSS/Keyword.cpp"
         arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/Keywords.json"
         dependencies "${LADYBIRD_SOURCE_DIR}/Meta/Utils/utils.py"
     )

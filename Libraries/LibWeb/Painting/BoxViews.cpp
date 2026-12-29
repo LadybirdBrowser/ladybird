@@ -134,13 +134,6 @@ bool has_stacking_context(Layout::Node const& node)
     return Layout::RustFFI::render_state_row_has_stacking_context(node.document_host(), committed_row_slot(node));
 }
 
-CSS::Display display(Layout::Node const& node)
-{
-    if (!has_committed_box(node))
-        return {};
-    return as<Layout::NodeWithStyle>(node).display();
-}
-
 bool is_navigable_container_viewport_paintable(Layout::Node const& node)
 {
     return has_committed_box(node) && node.kind() == Layout::RustFFI::NodeKind::NavigableContainerViewport;

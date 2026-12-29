@@ -705,7 +705,7 @@ int Element::client_top() const
     auto const* box_values = style_group<CSS::ComputedValues::BoxValues>();
     if (!box_values)
         return 0;
-    auto display = CSS::display_from_ffi_display(box_values->display);
+    auto display = CSS::Display { box_values->display };
     if (display.is_none() || display.is_contents())
         return 0;
     if (display.is_inline_outside() && display.is_flow_inside())
@@ -734,7 +734,7 @@ int Element::client_left() const
     auto const* box_values = style_group<CSS::ComputedValues::BoxValues>();
     if (!box_values)
         return 0;
-    auto display = CSS::display_from_ffi_display(box_values->display);
+    auto display = CSS::Display { box_values->display };
     if (display.is_none() || display.is_contents())
         return 0;
     if (display.is_inline_outside() && display.is_flow_inside())
@@ -760,7 +760,7 @@ double Element::current_css_zoom() const
     // rendered.
     const_cast<Document&>(document()).update_style_for_element(AbstractElement { const_cast<Element&>(*this) }, Document::StyleUpdateMode::OnlyIfNeeded);
     auto const* box_values = style_group<CSS::ComputedValues::BoxValues>();
-    if (!box_values || CSS::display_from_ffi_display(box_values->display).is_none())
+    if (!box_values || CSS::Display { box_values->display }.is_none())
         return 1.0;
     // NB: Nor is it rendered where a display: none ancestor hides it, which its own style does not tell.
     if (CSS::StyleEngineFFI::rust_css_has_inclusive_ancestor_hidden_by_display_none(this))
@@ -1105,7 +1105,7 @@ void Element::request_fullscreen(GC::Ptr<WebIDL::Promise> promise, FullscreenReq
 bool Element::has_display_contents() const
 {
     auto const* box_values = style_group<CSS::ComputedValues::BoxValues>();
-    return box_values && CSS::display_from_ffi_display(box_values->display).is_contents();
+    return box_values && CSS::Display { box_values->display }.is_contents();
 }
 
 GC::Ptr<HTML::CustomElementDefinition> Element::custom_element_definition() const

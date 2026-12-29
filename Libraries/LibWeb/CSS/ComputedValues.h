@@ -145,23 +145,6 @@ enum class StyleRecordDependencyFlag : u8 {
 };
 AK_ENUM_BITWISE_OPERATORS(StyleRecordDependencyFlag);
 
-inline Display display_from_ffi_display(ComputedValuesFFI::FfiDisplay const& display)
-{
-    switch (static_cast<Display::Type>(display.tag)) {
-    case Display::Type::OutsideAndInside:
-        return Display {
-            static_cast<DisplayOutside>(display.outside),
-            static_cast<DisplayInside>(display.inside),
-            display.list_item ? Display::ListItem::Yes : Display::ListItem::No,
-        };
-    case Display::Type::Internal:
-        return Display { static_cast<DisplayInternal>(display.internal) };
-    case Display::Type::Box:
-        return Display { static_cast<DisplayBox>(display.box_value) };
-    }
-    VERIFY_NOT_REACHED();
-}
-
 // The inherited longhands a style holds as bits beside its inherited groups, each read at its
 // field's shift and width.
 inline u8 inherited_bits_field(ComputedValuesFFI::InheritedBits bits, u32 shift, u32 width)
@@ -294,8 +277,7 @@ public:
 
     ContentVisibility content_visibility() const { return static_cast<ContentVisibility>(m_noninherited.misc_layout->content_visibility); }
     ReadonlySpan<ComputedValuesFFI::ComputedCursor> cursor() const { return m_inherited.ui->cursor_span(); }
-    Display display() const { return display_from_ffi_display(m_noninherited.box->display); }
-    Display display_before_box_type_transformation() const { return display_from_ffi_display(m_noninherited.box->display_before_box_type_transformation); }
+    Display display() const { return Display { m_noninherited.box->display }; }
     Positioning position() const { return position_from_reset_bits(m_noninherited.reset_bits); }
     Appearance appearance() const { return static_cast<Appearance>(m_noninherited.misc_layout->appearance); }
     bool native_appearance_disabled() const { return m_noninherited.misc_layout->native_appearance_disabled; }
