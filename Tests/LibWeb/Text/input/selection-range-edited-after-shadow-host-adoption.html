@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<span id="before">before</span>
+<span id="host"><template shadowrootmode="open">shadow</template></span>
+<span id="after">after</span>
+<script>
+    test(() => {
+        getSelection().setBaseAndExtent(before.firstChild, 0, host.shadowRoot.firstChild, 3);
+        const range = getSelection().getRangeAt(0);
+        document.implementation.createHTMLDocument().body.append(host);
+        range.selectNodeContents(after);
+        const [composed] = getSelection().getComposedRanges();
+        println(composed.startContainer === after && composed.endContainer === after);
+        println(internals.selectedTextForClipboard());
+    });
+</script>

@@ -2,7 +2,6 @@ Harness status: OK
 
 Found 2 tests
 
-1 Pass
-1 Fail
-Fail	isPointInRange() test for collapsed selection
+2 Pass
+Pass	isPointInRange() test for collapsed selection
 Pass	isPointInRange() test for non-collapsed selection

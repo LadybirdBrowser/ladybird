@@ -1,0 +1,25 @@
+Selected: shadow 1 to light 2, forward
+remove(): host 0 to shadow 1, backward
+Selected: shadow 1 to light 2, backward
+remove(): host 0 to shadow 1, forward
+Selected: shadow 1 to host 1, forward
+remove(): host 0 to shadow 1, backward
+Selected: shadow 1 to host 1, backward
+remove(): host 0 to shadow 1, forward
+Selected: shadow 1 to light 2, forward
+replaceChildren(): host 0 to shadow 1, backward
+Selected: shadow 1 to light 2, backward
+replaceChildren(): host 0 to shadow 1, forward
+Selected: shadow 1 to host 1, forward
+replaceChildren(): host 0 to shadow 1, backward
+Selected: shadow 1 to host 1, backward
+replaceChildren(): host 0 to shadow 1, forward
+One of two children removed: shadow 1 to host 1, forward
+Both children removed: host 0 to shadow 1, backward
+Extended: shadow 1 to shadow 3, forward
+remove() with the start in an earlier host: earlier 1 to host 0, forward
+remove() with the end in the removed host: collapsed
+replaceChildren() with the start in an earlier host: earlier 1 to host 0, forward
+replaceChildren() with the end in the removed host: collapsed
+remove() that swaps the start and end: 1 selectionchange event
+replaceChildren() that swaps the start and end: 1 selectionchange event

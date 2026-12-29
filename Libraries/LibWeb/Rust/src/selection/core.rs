@@ -29,7 +29,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::range::{
     RangeCell, RangeException, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point,
-    range_boundary_points, start_and_end_after_setting,
+    range_boundary_points, set_is_composed_range_of_selection, start_and_end_after_setting,
 };
 use crate::dom::trace::WrappableMember;
 use crate::html::text_control::selected_text_of_active_text_control;
@@ -52,6 +52,15 @@ pub enum SelectionDirection {
     Forwards,
     Backwards,
     Directionless,
+}
+
+/// Which points of a selection to tell, which differ where its anchor and focus are in different trees.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SelectionPoints {
+    /// Those of the range of the selection, which script sees.
+    OfRange,
+    /// Those of what the user selected.
+    Composed,
 }
 
 /// An exception that a method of a selection throws.
@@ -83,6 +92,11 @@ pub struct SelectionCore {
     // https://w3c.github.io/selection-api/#dfn-empty
     // Each selection can be associated with a single range. The DOM::Range, or none.
     range: WrappableMember,
+
+    // NB: A Range from the anchor to the focus, or the other way around, where they are in different trees, or none.
+    //     A Range that script sees can't span trees, so the range above is collapsed then, and this one says what the
+    //     user selected.
+    composed_range: WrappableMember,
 
     // NB: The document that the selection is associated with.
     document: NodeMember,
@@ -154,6 +168,20 @@ fn position(main_thread: &MainThread<'_>, a: BoundaryPoint, b: BoundaryPoint) ->
     position_of_boundary_point((a.0.read(main_thread), a.1), (b.0.read(main_thread), b.1))
 }
 
+/// The range that `member`, a field of a selection, holds.
+fn range_of_member(member: &WrappableMember) -> Option<&RangeCell> {
+    // SAFETY: The selection keeps its ranges alive.
+    member.get().map(|range| unsafe { range.cast().as_ref() })
+}
+
+fn points_of_range(main_thread: &MainThread<'_>, range: &RangeCell) -> (BoundaryPoint, BoundaryPoint) {
+    let ((start_node, start_offset), (end_node, end_offset)) = range_boundary_points(main_thread, range);
+    (
+        (NodeRef::from(start_node), start_offset),
+        (NodeRef::from(end_node), end_offset),
+    )
+}
+
 /// The start and the end of a new range, whose start and end are (document, 0), after its start and its end are set to
 /// `start` and `end` in turn, or the DOMException that setting one of them throws, with the offset that caused it.
 fn new_range_points(
@@ -184,6 +212,7 @@ impl SelectionCore {
         let (_, document) = unsafe { main_thread_and_node(document) };
         Self {
             range: WrappableMember::null(),
+            composed_range: WrappableMember::null(),
             document: NodeMember::new(document.pointer()),
             direction: Cell::new(SelectionDirection::Directionless),
             focus_affinity: Cell::new(0),
@@ -226,14 +255,52 @@ impl SelectionCore {
     }
 
     pub(crate) fn points(&self, main_thread: &MainThread<'_>) -> Option<(BoundaryPoint, BoundaryPoint)> {
-        let range = self.range()?;
-        // SAFETY: The selection keeps its range alive.
-        let ((start_node, start_offset), (end_node, end_offset)) =
-            range_boundary_points(main_thread, unsafe { range.as_ref() });
-        Some((
-            (NodeRef::from(start_node), start_offset),
-            (NodeRef::from(end_node), end_offset),
-        ))
+        range_of_member(&self.range).map(|range| points_of_range(main_thread, range))
+    }
+
+    /// The start and end of what the user selected, which can be in different trees, where points() is collapsed.
+    pub(crate) fn composed_points(&self, main_thread: &MainThread<'_>) -> Option<(BoundaryPoint, BoundaryPoint)> {
+        range_of_member(&self.composed_range)
+            .or_else(|| range_of_member(&self.range))
+            .map(|range| points_of_range(main_thread, range))
+    }
+
+    pub(crate) fn composed_anchor_point(&self, main_thread: &MainThread<'_>) -> Option<BoundaryPoint> {
+        let (start, end) = self.composed_points(main_thread)?;
+        Some(match self.direction.get() {
+            SelectionDirection::Forwards => start,
+            _ => end,
+        })
+    }
+
+    pub(crate) fn composed_focus_point(&self, main_thread: &MainThread<'_>) -> Option<BoundaryPoint> {
+        let (start, end) = self.composed_points(main_thread)?;
+        Some(match self.direction.get() {
+            SelectionDirection::Forwards => end,
+            _ => start,
+        })
+    }
+
+    /// Whether the user selected nothing.
+    pub(crate) fn is_composed_collapsed(&self, main_thread: &MainThread<'_>) -> bool {
+        self.composed_points(main_thread)
+            .is_none_or(|(start, end)| start == end)
+    }
+
+    /// Has the anchor and the focus stay as they are where the start and the end of what the user selected are swapped.
+    pub(crate) fn reverse_direction(&self) {
+        self.direction.set(match self.direction.get() {
+            SelectionDirection::Forwards => SelectionDirection::Backwards,
+            _ => SelectionDirection::Forwards,
+        });
+    }
+
+    /// Has the selection be what its range holds.
+    pub(crate) fn forget_composed_range(&self) {
+        if let Some(range) = range_of_member(&self.composed_range) {
+            set_is_composed_range_of_selection(range, false);
+            self.composed_range.clear();
+        }
     }
 
     fn start(&self, main_thread: &MainThread<'_>) -> Option<BoundaryPoint> {
@@ -276,19 +343,50 @@ impl SelectionCore {
     /// they set the start and the end of their new range.
     fn set_new_range(&self, main_thread: &mut MainThread<'_>, (start, end): (BoundaryPoint, BoundaryPoint)) {
         let range = hooks::create_range(main_thread, start.0, start.1, end.0, end.1);
-        self.set_range(main_thread, Some(range));
+        self.set_range(main_thread, Some(range), None);
     }
 
-    fn set_range(&self, main_thread: &mut MainThread<'_>, range: Option<NonNull<RangeCell>>) {
+    /// As set_new_range(), for a selection of `start` to `end`, which are in the same shadow-including tree.
+    fn set_new_range_between(
+        &self,
+        main_thread: &mut MainThread<'_>,
+        points: (BoundaryPoint, BoundaryPoint),
+        (start, end): (BoundaryPoint, BoundaryPoint),
+    ) {
+        if root(main_thread, start.0) == root(main_thread, end.0) {
+            self.set_new_range(main_thread, points);
+            return;
+        }
+        let (range_start, range_end) = points;
+        // NB: The ranges stay alive on the stack, where the conservative scan finds them.
+        let range = hooks::create_range(main_thread, range_start.0, range_start.1, range_end.0, range_end.1);
+        let composed_range = hooks::create_range(main_thread, start.0, start.1, end.0, end.1);
+        self.set_range(main_thread, Some(range), Some(composed_range));
+    }
+
+    fn set_range(
+        &self,
+        main_thread: &mut MainThread<'_>,
+        range: Option<NonNull<RangeCell>>,
+        composed_range: Option<NonNull<RangeCell>>,
+    ) {
         let old_range = self.range();
         if old_range == range {
             return;
         }
+        let old_points = self.points(main_thread);
+        self.forget_composed_range();
 
         // SAFETY: The caller holds the live range, if any, which the selection then keeps alive.
         match range {
             Some(range) => self.range.set(range.cast()),
             None => self.range.clear(),
+        }
+        if let Some(composed_range) = composed_range {
+            self.composed_range.set(composed_range.cast());
+        }
+        if let Some(composed_range) = range_of_member(&self.composed_range) {
+            set_is_composed_range_of_selection(composed_range, true);
         }
         self.focus_affinity.set(0);
         self.preferred_inline_coordinate.set(None);
@@ -296,15 +394,10 @@ impl SelectionCore {
         // NB: The old range stays alive on the stack, where the conservative scan finds it.
         hooks::selection_range_changed(main_thread, self.document(), old_range, range);
 
-        let touched_nodes = [old_range, range].into_iter().flatten().flat_map(|range| {
-            // SAFETY: The old range stays alive on the stack, and the selection keeps the new one alive.
-            let ((start, start_offset), (end, end_offset)) =
-                range_boundary_points(main_thread, unsafe { range.as_ref() });
-            crate::dom::element_visibility::nodes_touched_by_range(
-                (NodeRef::from(start), start_offset),
-                (NodeRef::from(end), end_offset),
-            )
-        });
+        let touched_nodes = [old_points, self.points(main_thread)]
+            .into_iter()
+            .flatten()
+            .flat_map(|(start, end)| crate::dom::element_visibility::nodes_touched_by_range(start, end));
         crate::dom::element_visibility::update_relevance_to_the_user_around(
             main_thread,
             self.document(),
@@ -340,7 +433,7 @@ impl SelectionCore {
         }
 
         // 3. Set this's range to range by a strong reference (not by making a copy).
-        self.set_range(main_thread, Some(range));
+        self.set_range(main_thread, Some(range), None);
 
         // AD-HOC: WPT selection/removeAllRanges.html and selection/addRange.htm expect this
         self.direction.set(SelectionDirection::Forwards);
@@ -349,7 +442,7 @@ impl SelectionCore {
     fn remove_range_steps(&self, main_thread: &mut MainThread<'_>, range: NonNull<RangeCell>) -> bool {
         // The method must make this empty by disassociating its range if this's range is range.
         if self.range() == Some(range) {
-            self.set_range(main_thread, None);
+            self.set_range(main_thread, None, None);
             return true;
         }
 
@@ -360,7 +453,7 @@ impl SelectionCore {
     /// https://w3c.github.io/selection-api/#dom-selection-removeallranges
     pub(crate) fn remove_all_ranges(&self, main_thread: &mut MainThread<'_>) {
         // The method must make this empty by disassociating its range if this has an associated range.
-        self.set_range(main_thread, None);
+        self.set_range(main_thread, None, None);
     }
 
     /// The start and the end of the static range that getComposedRanges() returns, or none where it returns an empty
@@ -384,7 +477,8 @@ impl SelectionCore {
         // 2. Otherwise, let startNode be start node of the range associated with this, and let startOffset be start
         //    offset of the range.
         // 4. Let endNode be end node of the range associated with this, and let endOffset be end offset of the range.
-        let ((mut start_node, mut start_offset), (mut end_node, mut end_offset)) = self.points(main_thread)?;
+        // NB: The range is collapsed where the anchor and focus are in different trees, which this method is to tell.
+        let ((mut start_node, mut start_offset), (mut end_node, mut end_offset)) = self.composed_points(main_thread)?;
 
         // 3. While startNode is a node, startNode's root is a shadow root, and startNode's root is not a
         //    shadow-including inclusive ancestor of any of options["shadowRoots"], repeat these steps:
@@ -482,7 +576,7 @@ impl SelectionCore {
         }
 
         // 2. If this is empty, throw an InvalidStateError exception and abort these steps.
-        let (Some(old_anchor), Some(start)) = (self.anchor_point(main_thread), self.start(main_thread)) else {
+        let Some(old_anchor) = self.composed_anchor_point(main_thread) else {
             return Err(SelectionError::Selection(SelectionException::ExtendEmpty));
         };
 
@@ -498,7 +592,9 @@ impl SelectionCore {
 
         // 5. If node's root is not the same as the this's range's root, set the start newRange's start and end to
         //    newFocus.
-        let points = if root(main_thread, node) != root(main_thread, start.0)
+        // NB: The range is collapsed where the anchor and focus were in different trees, so this asks for the root of
+        //     the anchor.
+        let points = if root(main_thread, node) != root(main_thread, old_anchor.0)
             || !old_anchor_and_new_focus_have_the_same_shadow_including_root
         {
             new_range_points(main_thread, document, new_focus, new_focus)?
@@ -516,13 +612,20 @@ impl SelectionCore {
         // NB: Setting the range lets go of the old one, which the anchor is in. The conservative scan finds the
         //     anchor's node on the stack, which keeps it alive until the direction is set, as in C++.
 
+        let new_focus_is_before_old_anchor = old_anchor_and_new_focus_have_the_same_shadow_including_root
+            && position(main_thread, new_focus, old_anchor) == RelativeBoundaryPointPosition::Before;
+
         // 8. Set this's range to newRange.
-        self.set_new_range(main_thread, points);
+        if !old_anchor_and_new_focus_have_the_same_shadow_including_root {
+            self.set_new_range(main_thread, points);
+        } else if new_focus_is_before_old_anchor {
+            self.set_new_range_between(main_thread, points, (new_focus, old_anchor));
+        } else {
+            self.set_new_range_between(main_thread, points, (old_anchor, new_focus));
+        }
 
         // 9. If newFocus is before oldAnchor, set this's direction to backwards. Otherwise, set it to forwards.
-        if old_anchor_and_new_focus_have_the_same_shadow_including_root
-            && position(main_thread, new_focus, old_anchor) == RelativeBoundaryPointPosition::Before
-        {
+        if new_focus_is_before_old_anchor {
             self.direction.set(SelectionDirection::Backwards);
         } else {
             self.direction.set(SelectionDirection::Forwards);
@@ -563,14 +666,15 @@ impl SelectionCore {
         // 5. If anchor is before focus, set the start the newRange's start to anchor and its end to focus. Otherwise,
         //    set the start them to focus and anchor respectively.
         let position_of_anchor_relative_to_focus = position(main_thread, anchor, focus);
-        let points = if position_of_anchor_relative_to_focus == RelativeBoundaryPointPosition::Before {
-            new_range_points(main_thread, document, anchor, focus)?
+        let (start, end) = if position_of_anchor_relative_to_focus == RelativeBoundaryPointPosition::Before {
+            (anchor, focus)
         } else {
-            new_range_points(main_thread, document, focus, anchor)?
+            (focus, anchor)
         };
+        let points = new_range_points(main_thread, document, start, end)?;
 
         // 6. Set this's range to newRange.
-        self.set_new_range(main_thread, points);
+        self.set_new_range_between(main_thread, points, (start, end));
 
         // 7. If focus is before anchor, set this's direction to backwards. Otherwise, set it to forwards
         // NOTE: "Otherwise" can be seen as "focus is equal to or after anchor".
@@ -678,10 +782,13 @@ fn node_of(main_thread: &MainThread<'_>, node: &NodeCell) -> NodeRef {
 /// # Safety
 ///
 /// See above.
-pub unsafe fn anchor(cx: impl OnMainThread, core: &SelectionCore) -> Option<(&NodeCell, u32)> {
+pub unsafe fn anchor(cx: impl OnMainThread, core: &SelectionCore, points: SelectionPoints) -> Option<(&NodeCell, u32)> {
     let main_thread = MainThread::of(cx);
-    core.anchor_point(&main_thread)
-        .map(|(node, offset)| (unsafe { &*core::ptr::from_ref(node.cell()) }, offset))
+    let anchor = match points {
+        SelectionPoints::OfRange => core.anchor_point(&main_thread),
+        SelectionPoints::Composed => core.composed_anchor_point(&main_thread),
+    };
+    anchor.map(|(node, offset)| (unsafe { &*core::ptr::from_ref(node.cell()) }, offset))
 }
 
 /// The focus of the selection, https://w3c.github.io/selection-api/#dfn-focus
@@ -689,10 +796,13 @@ pub unsafe fn anchor(cx: impl OnMainThread, core: &SelectionCore) -> Option<(&No
 /// # Safety
 ///
 /// See above.
-pub unsafe fn focus(cx: impl OnMainThread, core: &SelectionCore) -> Option<(&NodeCell, u32)> {
+pub unsafe fn focus(cx: impl OnMainThread, core: &SelectionCore, points: SelectionPoints) -> Option<(&NodeCell, u32)> {
     let main_thread = MainThread::of(cx);
-    core.focus_point(&main_thread)
-        .map(|(node, offset)| (unsafe { &*core::ptr::from_ref(node.cell()) }, offset))
+    let focus = match points {
+        SelectionPoints::OfRange => core.focus_point(&main_thread),
+        SelectionPoints::Composed => core.composed_focus_point(&main_thread),
+    };
+    focus.map(|(node, offset)| (unsafe { &*core::ptr::from_ref(node.cell()) }, offset))
 }
 
 /// The start and the end of the static range that getComposedRanges() returns, or none where it returns an empty array.
@@ -728,8 +838,7 @@ pub(crate) fn selected_string(main_thread: &mut MainThread<'_>, core: &Selection
     if let Some(text) = selected_text_of_active_text_control(main_thread, document) {
         return text;
     }
-    // SAFETY: The selection keeps the range alive.
-    let Some(range) = core.range().map(|range| unsafe { range.as_ref() }) else {
+    let Some(range) = range_of_member(&core.range) else {
         return ak::Utf16String::default();
     };
     if core.is_collapsed_steps(main_thread) {
@@ -744,9 +853,12 @@ pub fn document_cell(core: &SelectionCore) -> NonNull<c_void> {
     NonNull::from(core.document().cell()).cast()
 }
 
-pub fn is_collapsed(cx: impl OnMainThread, core: &SelectionCore) -> bool {
+pub fn is_collapsed(cx: impl OnMainThread, core: &SelectionCore, points: SelectionPoints) -> bool {
     let main_thread = MainThread::of(cx);
-    core.is_collapsed_steps(&main_thread)
+    match points {
+        SelectionPoints::OfRange => core.is_collapsed_steps(&main_thread),
+        SelectionPoints::Composed => core.is_composed_collapsed(&main_thread),
+    }
 }
 
 pub fn add_range(cx: impl OnMainThread, core: &SelectionCore, range: &RangeCell) {

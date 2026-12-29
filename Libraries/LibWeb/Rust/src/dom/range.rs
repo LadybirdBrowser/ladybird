@@ -36,6 +36,7 @@ use super::pre_insert::{is_character_data, is_text};
 use super::queries::ConcatenatedUnits;
 use super::strings::units_slice;
 use super::weak_cells::WeakCoreListField;
+use crate::selection::core::selection_object_of;
 use crate::stage::MainThread;
 
 /// How many bytes into the cell of a range object of the Rust bindings its core starts, which the bindings assert.
@@ -48,6 +49,9 @@ const RANGE_BOUNDARY_POINT_SET_BY_MUTATION: u8 = 1 << 0;
 pub const RANGE_IS_LIVE: u8 = 1 << 1;
 /// https://w3c.github.io/selection-api/#dfn-selection
 const RANGE_IS_ASSOCIATED_WITH_SELECTION: u8 = 1 << 2;
+
+/// The range holds the anchor and focus of a selection that are in different trees.
+const RANGE_IS_COMPOSED: u8 = 1 << 3;
 
 /// https://dom.spec.whatwg.org/#concept-range
 #[derive(Trace)]
@@ -342,7 +346,7 @@ fn for_each_live_range(
     unsafe { live_ranges.for_each_core(|range: &LiveRangeCore| callback(&range.range)) };
 }
 
-pub(super) fn move_live_ranges(_main_thread: &MainThread<'_>, old_document: NodeRef, document: NodeRef) {
+pub(super) fn move_live_ranges(main_thread: &MainThread<'_>, old_document: NodeRef, document: NodeRef) {
     // SAFETY: The core of each object of either set is a LiveRangeCore, and nothing can change the sets or read them
     //         while the main thread token is borrowed.
     unsafe {
@@ -356,6 +360,13 @@ pub(super) fn move_live_ranges(_main_thread: &MainThread<'_>, old_document: Node
                 is_adopted
             },
         );
+    }
+    if let Some(selection) = selection_object_of(old_document)
+        && selection
+            .points(main_thread)
+            .is_some_and(|((start_node, _), _)| start_node.document() == document)
+    {
+        selection.forget_composed_range();
     }
 }
 
@@ -382,6 +393,22 @@ fn update_associated_selection(main_thread: &mut MainThread<'_>, range: &LiveRan
     }
 }
 
+/// Has the selection of `document` be what `range` holds, if that is its range.
+fn forget_composed_range_of_selection_with(document: NodeRef, range: NonNull<RangeCell>) {
+    if let Some(selection) = selection_object_of(document)
+        && selection.range() == Some(range)
+    {
+        selection.forget_composed_range();
+    }
+}
+
+/// Has `range` hold the anchor and focus of a selection that are in different trees, or stop doing so.
+pub(crate) fn set_is_composed_range_of_selection(range: &RangeCell, is_composed: bool) {
+    range
+        .core()
+        .set_flag(RANGE_IS_COMPOSED | RANGE_IS_ASSOCIATED_WITH_SELECTION, is_composed);
+}
+
 /// Tells the owner document, the selection and the highlights of `range` that its start or end was set.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
@@ -389,6 +416,7 @@ pub(crate) fn boundary_points_set(main_thread: &mut MainThread<'_>, range: NonNu
     // SAFETY: The caller keeps the range alive.
     let core = unsafe { range.as_ref() }.live_core();
     let previous_owner_document = core.owner_document();
+    forget_composed_range_of_selection_with(previous_owner_document, range);
     update_owner_document(main_thread, core);
     update_associated_selection(main_thread, core);
     highlighted_range_changed(main_thread, previous_owner_document, range);
@@ -538,6 +566,11 @@ pub fn position_of_boundary_point(
         };
     }
 
+    // NB: The steps below only compare nodes of one tree.
+    if node_a.root() != node_b.root() {
+        return position_of_boundary_point_in_different_trees((node_a, offset_a), (node_b, offset_b));
+    }
+
     // 3. If nodeA is following nodeB, then if the position of (nodeB, offsetB) relative to (nodeA, offsetA) is before,
     //    return after, and if it is after, return before.
     if node_a.is_following(node_b) {
@@ -566,6 +599,44 @@ pub fn position_of_boundary_point(
 
     // 5. Return before.
     Before
+}
+
+/// The position of one boundary point relative to another, whose nodes have the same shadow-including root but not the
+/// same root. A shadow root comes before the children of its host, as in shadow-including tree order.
+/// https://dom.spec.whatwg.org/#concept-shadow-including-tree-order
+fn position_of_boundary_point_in_different_trees(
+    (node_a, offset_a): (Node<'_>, u32),
+    (node_b, offset_b): (Node<'_>, u32),
+) -> RelativeBoundaryPointPosition {
+    // The places that lead from the shadow-including root to a boundary point, which order an offset of 0, the shadow
+    // root, the first child, an offset of 1, the second child, and so on.
+    let places_to = |mut node: Node<'_>, node_offset: u32| {
+        let mut places = SmallVec::<[usize; 32]>::new();
+        places.push(match node_offset {
+            0 => 0,
+            _ => 2 * node_offset as usize + 1,
+        });
+        loop {
+            if let Some(parent) = node.parent() {
+                places.push(2 * node.index() + 2);
+                node = parent;
+            } else if node.is_shadow_root()
+                && let Some(host) = node.host()
+            {
+                places.push(1);
+                node = host;
+            } else {
+                break;
+            }
+        }
+        places.reverse();
+        places
+    };
+    match places_to(node_a, offset_a).cmp(&places_to(node_b, offset_b)) {
+        core::cmp::Ordering::Less => RelativeBoundaryPointPosition::Before,
+        core::cmp::Ordering::Equal => RelativeBoundaryPointPosition::Equal,
+        core::cmp::Ordering::Greater => RelativeBoundaryPointPosition::After,
+    }
 }
 
 /// A node's index, worked out the first time it is asked for.
@@ -644,6 +715,36 @@ pub(crate) fn live_range_pre_remove_steps_for_all_children(main_thread: &mut Mai
     }
 }
 
+fn shadow_including_inclusive_ancestors(node: Node<'_>) -> impl Iterator<Item = NodeRef> {
+    core::iter::successors(Some(NodeRef::from(node)), |node| node.parent_or_shadow_host())
+}
+
+/// Swaps the start and the end of `range`, whose boundary points the removal of children of `parent` has updated, where
+/// it holds an anchor and focus in different trees whose order that has changed: its end is before the first child of
+/// a host now, which comes before the shadow tree that its start is in. Answers whether it swapped them, and marks the
+/// range if so.
+fn keep_composed_range_in_order(main_thread: &MainThread<'_>, range: &RangeCore, parent: Node<'_>) -> bool {
+    if !range.has_flag(RANGE_IS_COMPOSED) {
+        return false;
+    }
+    let (start_node, start_offset) = range.start(main_thread);
+    let (end_node, end_offset) = range.end(main_thread);
+    if end_node != parent
+        || end_offset != 0
+        || start_node == parent
+        || !shadow_including_inclusive_ancestors(start_node).any(|ancestor| ancestor == NodeRef::from(parent))
+    {
+        return false;
+    }
+    range.set_start(end_node.pointer(), end_offset);
+    range.set_end(start_node.pointer(), start_offset);
+    if let Some(selection) = selection_object_of(NodeRef::from(parent.document())) {
+        selection.reverse_direction();
+    }
+    range.mark_boundary_point_set_by_mutation();
+    true
+}
+
 /// The live range pre-remove steps given `node`, but for telling the selection and highlights of the live ranges whose
 /// start or end they set, which they mark instead. Answers whether they marked any.
 /// https://dom.spec.whatwg.org/#live-range-pre-remove-steps
@@ -696,12 +797,17 @@ fn run_live_range_pre_remove_steps(main_thread: &MainThread<'_>, node: Node<'_>)
     //    by 1.
     // OPTIMIZATION: These steps are independent between ranges, so the live ranges are walked only once.
     for_each_live_range(main_thread, live_ranges, |range| {
-        if is_inclusive_descendant_of_node(range.start(main_thread).0) {
+        let mut is_removed = |other: Node<'_>| {
+            is_inclusive_descendant_of_node(other)
+                || (range.has_flag(RANGE_IS_COMPOSED)
+                    && shadow_including_inclusive_ancestors(other).any(|ancestor| ancestor == node_ref))
+        };
+        if is_removed(range.start(main_thread).0) {
             range.set_start(parent_pointer, index.get());
             range.mark_boundary_point_set_by_mutation();
             any_boundary_point_set = true;
         }
-        if is_inclusive_descendant_of_node(range.end(main_thread).0) {
+        if is_removed(range.end(main_thread).0) {
             range.set_end(parent_pointer, index.get());
             range.mark_boundary_point_set_by_mutation();
             any_boundary_point_set = true;
@@ -712,6 +818,7 @@ fn run_live_range_pre_remove_steps(main_thread: &MainThread<'_>, node: Node<'_>)
         if range.end_container() == parent_pointer && range.end_offset.get() > index.get() {
             range.end_offset.set(range.end_offset.get() - 1);
         }
+        any_boundary_point_set |= keep_composed_range_in_order(main_thread, range, parent);
     });
     any_boundary_point_set
 }
@@ -740,10 +847,16 @@ fn run_live_range_pre_remove_steps_for_all_children(main_thread: &MainThread<'_>
     };
     let mut any_boundary_point_set = false;
     for_each_live_range(main_thread, live_ranges, |range| {
+        let mut is_removed = |other: Node<'_>| {
+            is_descendant_of_parent(other)
+                || (range.has_flag(RANGE_IS_COMPOSED)
+                    && shadow_including_inclusive_ancestors(other)
+                        .any(|ancestor| ancestor.parent() == Some(parent_ref)))
+        };
         let (start_node, _) = range.start(main_thread);
         if start_node == parent {
             range.start_offset.set(0);
-        } else if is_descendant_of_parent(start_node) {
+        } else if is_removed(start_node) {
             range.set_start(parent_pointer, 0);
             range.mark_boundary_point_set_by_mutation();
             any_boundary_point_set = true;
@@ -751,11 +864,12 @@ fn run_live_range_pre_remove_steps_for_all_children(main_thread: &MainThread<'_>
         let (end_node, _) = range.end(main_thread);
         if end_node == parent {
             range.end_offset.set(0);
-        } else if is_descendant_of_parent(end_node) {
+        } else if is_removed(end_node) {
             range.set_end(parent_pointer, 0);
             range.mark_boundary_point_set_by_mutation();
             any_boundary_point_set = true;
         }
+        any_boundary_point_set |= keep_composed_range_in_order(main_thread, range, parent);
     });
     any_boundary_point_set
 }
@@ -1641,6 +1755,7 @@ pub unsafe fn range_set_boundary_points(
 pub fn range_collapse(cx: impl OnMainThread, this: &RangeCell, to_start: bool) {
     let mut main_thread = MainThread::of(cx);
     collapse(this.core(), to_start);
+    forget_composed_range_of_selection_with(this.live_core().owner_document(), NonNull::from(this));
     boundary_points_set_in_owner_document(&mut main_thread, NonNull::from(this));
 }
 

@@ -2,11 +2,11 @@ Harness status: OK
 
 Found 6 tests
 
-2 Pass
-4 Fail
-Fail	Range is fully in shadow tree. Removing shadow host collapses composed StaticRange. Note it does not update previously returned composed StaticRange.
+5 Pass
+1 Fail
+Pass	Range is fully in shadow tree. Removing shadow host collapses composed StaticRange. Note it does not update previously returned composed StaticRange.
 Fail	Range is fully in shadow tree. Removing parent of shadow host collapses composed StaticRange.
 Pass	Range is in light DOM. Removing startContainer rescopes new composed range to its parent.
-Fail	Range is across shadow trees. Replacing shadowRoot content rescopes new composed range to the shadowRoot.
-Fail	Range is across shadow trees. Removing ancestor shadow host rescopes composed range end to parent.
+Pass	Range is across shadow trees. Replacing shadowRoot content rescopes new composed range to the shadowRoot.
+Pass	Range is across shadow trees. Removing ancestor shadow host rescopes composed range end to parent.
 Pass	Range is between two light slotted contents. Removing start container rescopes to its parent in light tree.
