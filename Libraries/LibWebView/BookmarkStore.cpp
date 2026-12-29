@@ -360,6 +360,16 @@ Optional<String> BookmarkStore::try_insert_item(BookmarkItem item, Optional<Stri
     return insert_item(move(item), target_folder_id, index);
 }
 
+bool BookmarkStore::can_replace_item(BookmarkItem const& replacement, size_t maximum_serialized_bytes) const
+{
+    auto items = m_items;
+    auto item = find_item_by_id_impl(items, replacement.id);
+    if (!item.has_value())
+        return false;
+    *item = replacement;
+    return serialize_bookmark_items(items, {}).serialized().byte_count() <= maximum_serialized_bytes;
+}
+
 String BookmarkStore::insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index)
 {
     auto& folder = find_target_folder(m_items, target_folder_id);

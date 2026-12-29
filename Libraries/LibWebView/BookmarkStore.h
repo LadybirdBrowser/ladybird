@@ -106,6 +106,7 @@ public:
     String add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id = {}, bool favicon_is_site_fallback = false, Optional<size_t> index = {});
     String add_folder(Optional<String> title, Optional<String const&> target_folder_id = {}, Optional<size_t> index = {});
     Optional<String> try_insert_item(BookmarkItem, Optional<String const&> target_folder_id, Optional<size_t> index, size_t maximum_serialized_bytes);
+    bool can_replace_item(BookmarkItem const&, size_t maximum_serialized_bytes) const;
 
     void edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback = false);
     void edit_folder(StringView id, Optional<String> title);

@@ -101,9 +101,13 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
         return "Bookmark not found"_string;
     auto title = edit.get_string("title"sv).copy();
     auto text = edit.get_string("url"sv);
+    auto updated = *item;
     if (item->is_folder()) {
         if (text.has_value())
             return "Cannot give a bookmark folder a URL"_string;
+        updated.folder().title = title;
+        if (!store.can_replace_item(updated, FFI::MAX_TREE_JSON_LENGTH))
+            return "Bookmark tree is too large"_string;
         store.edit_folder(id, move(title));
     } else {
         auto const& bookmark = item->bookmark();
@@ -116,6 +120,10 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
         }
         if (!title.has_value())
             title = bookmark.title;
+        updated.bookmark().url = url;
+        updated.bookmark().title = title;
+        if (!store.can_replace_item(updated, FFI::MAX_TREE_JSON_LENGTH))
+            return "Bookmark tree is too large"_string;
         store.edit_bookmark(id, move(url), move(title), {});
     }
     return edited_item(store, id);

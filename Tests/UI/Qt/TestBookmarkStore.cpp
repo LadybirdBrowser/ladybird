@@ -80,6 +80,14 @@ TEST_CASE(loaded_and_imported_items_get_ids_of_their_own)
     EXPECT_EQ(bookmarks.serialize_items().serialized().byte_count(), serialized_size);
     EXPECT(bookmarks.try_insert_item(move(candidate), {}, {}, serialized_size + 256).has_value());
     EXPECT(bookmarks.find_item_by_id("bounded"sv).has_value());
+    auto existing = bookmarks.find_item_by_id("bounded"sv);
+    VERIFY(existing.has_value());
+    auto replacement = *existing;
+    replacement.folder().title = "A much longer folder title"_string;
+    auto current_size = bookmarks.serialize_items().serialized().byte_count();
+    EXPECT(!bookmarks.can_replace_item(replacement, current_size));
+    EXPECT(bookmarks.can_replace_item(replacement, current_size + 256));
+    EXPECT_EQ(bookmarks.serialize_items().serialized().byte_count(), current_size);
 }
 
 TEST_CASE(editing_a_bookmark_replaces_the_favicon_for_a_new_page)
