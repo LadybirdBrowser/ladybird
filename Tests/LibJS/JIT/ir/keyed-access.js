@@ -157,6 +157,25 @@ jit.compile(append);
 // CHECK-NEXT: BranchIndexInBounds
 // CHECK: AppendElement
 
+// The path that grows the array need not test a constant index for its sign.
+function writeThird(a, v) {
+    a[2] = v;
+}
+jit.prepare(writeThird);
+for (let i = 0; i < 10; ++i) writeThird([1, 2], i);
+jit.compile(writeThird);
+
+// CHECK-FUNCTION: writeThird
+// CHECK-PASS: frame initialization
+// CHECK: BranchIndexInBounds (#i32:2,
+// CHECK: CallArrayPush
+// CHECK-COUNT-0: BranchInt32GreaterThanEquals
+
+const pair = [1, 2];
+writeThird(pair, 3);
+writeThird(pair, 4);
+if (pair.length !== 3 || pair[2] !== 4) throw new Error("constant index append");
+
 // Holey elements check for holes.
 
 function holey(a, i) {
