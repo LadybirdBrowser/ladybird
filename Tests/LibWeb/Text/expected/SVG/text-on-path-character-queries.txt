@@ -1,0 +1,24 @@
+<textPath path="M 10 50 V 90 H 200">XXXXXX</textPath>
+  10.0,50.0 to 10.0,60.0, 90.0 degrees, extent 8.0,50.0 10.0x10.0, found 0
+  10.0,60.0 to 10.0,70.0, 90.0 degrees, extent 8.0,60.0 10.0x10.0, found 1
+  10.0,70.0 to 10.0,80.0, 90.0 degrees, extent 8.0,70.0 10.0x10.0, found 2
+  10.0,80.0 to 10.0,90.0, 90.0 degrees, extent 8.0,80.0 10.0x10.0, found 4
+  10.0,90.0 to 20.0,90.0, 0.0 degrees, extent 10.0,82.0 10.0x10.0, found 4
+  20.0,90.0 to 30.0,90.0, 0.0 degrees, extent 20.0,82.0 10.0x10.0, found 5
+<textPath path="M 10 50 H 90" side="right">XXX</textPath>
+  90.0,50.0 to 80.0,50.0, 180.0 degrees, extent 80.0,48.0 10.0x10.0, found 0
+  80.0,50.0 to 70.0,50.0, 180.0 degrees, extent 70.0,48.0 10.0x10.0, found 1
+  70.0,50.0 to 60.0,50.0, 180.0 degrees, extent 60.0,48.0 10.0x10.0, found 2
+XX<textPath path="M 10 50 V 90">XX</textPath>
+  0.0,0.0 to 10.0,0.0, 0.0 degrees, extent 0.0,-8.0 10.0x10.0, found 0
+  10.0,0.0 to 20.0,0.0, 0.0 degrees, extent 10.0,-8.0 10.0x10.0, found 1
+  10.0,50.0 to 10.0,60.0, 90.0 degrees, extent 8.0,50.0 10.0x10.0, found 2
+  10.0,60.0 to 10.0,70.0, 90.0 degrees, extent 8.0,60.0 10.0x10.0, found 3
+<textPath path="M 10 50 V 90">X<tspan dy="5">X</tspan>X</textPath>
+  10.0,50.0 to 10.0,60.0, 90.0 degrees, extent 8.0,50.0 10.0x10.0, found 0
+  5.0,60.0 to 5.0,70.0, 90.0 degrees, extent 3.0,60.0 10.0x10.0, found 1
+  5.0,70.0 to 5.0,80.0, 90.0 degrees, extent 3.0,70.0 10.0x10.0, found 2
+<textPath path="M 10 50 H 20 M 100 50 H 200">XXX</textPath>
+  10.0,50.0 to 20.0,50.0, 0.0 degrees, extent 10.0,42.0 10.0x10.0, found 0
+  100.0,50.0 to 110.0,50.0, 0.0 degrees, extent 100.0,42.0 10.0x10.0, found 1
+  110.0,50.0 to 120.0,50.0, 0.0 degrees, extent 110.0,42.0 10.0x10.0, found 2

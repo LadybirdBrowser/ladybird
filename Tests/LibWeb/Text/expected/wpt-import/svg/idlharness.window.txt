@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 1780 tests
 
-1669 Pass
-111 Fail
+1676 Pass
+104 Fail
 Pass	idl_test setup
 Pass	idl_test validation
 Pass	Partial interface Document: original interface defined
@@ -1112,7 +1112,7 @@ Pass	SVGTextContentElement interface: operation getSubStringLength(unsigned long
 Pass	SVGTextContentElement interface: operation getStartPositionOfChar(unsigned long)
 Pass	SVGTextContentElement interface: operation getEndPositionOfChar(unsigned long)
 Pass	SVGTextContentElement interface: operation getExtentOfChar(unsigned long)
-Fail	SVGTextContentElement interface: operation getRotationOfChar(unsigned long)
+Pass	SVGTextContentElement interface: operation getRotationOfChar(unsigned long)
 Pass	SVGTextContentElement interface: operation getCharNumAtPosition(optional DOMPointInit)
 Fail	SVGTextContentElement interface: operation selectSubString(unsigned long, unsigned long)
 Pass	SVGTextPositioningElement interface: existence and properties of interface object
@@ -1154,8 +1154,8 @@ Pass	SVGTextContentElement interface: objects.text must inherit property "getEnd
 Pass	SVGTextContentElement interface: calling getEndPositionOfChar(unsigned long) on objects.text with too few arguments must throw TypeError
 Pass	SVGTextContentElement interface: objects.text must inherit property "getExtentOfChar(unsigned long)" with the proper type
 Pass	SVGTextContentElement interface: calling getExtentOfChar(unsigned long) on objects.text with too few arguments must throw TypeError
-Fail	SVGTextContentElement interface: objects.text must inherit property "getRotationOfChar(unsigned long)" with the proper type
-Fail	SVGTextContentElement interface: calling getRotationOfChar(unsigned long) on objects.text with too few arguments must throw TypeError
+Pass	SVGTextContentElement interface: objects.text must inherit property "getRotationOfChar(unsigned long)" with the proper type
+Pass	SVGTextContentElement interface: calling getRotationOfChar(unsigned long) on objects.text with too few arguments must throw TypeError
 Pass	SVGTextContentElement interface: objects.text must inherit property "getCharNumAtPosition(optional DOMPointInit)" with the proper type
 Pass	SVGTextContentElement interface: calling getCharNumAtPosition(optional DOMPointInit) on objects.text with too few arguments must throw TypeError
 Fail	SVGTextContentElement interface: objects.text must inherit property "selectSubString(unsigned long, unsigned long)" with the proper type
@@ -1200,8 +1200,8 @@ Pass	SVGTextContentElement interface: objects.tspan must inherit property "getEn
 Pass	SVGTextContentElement interface: calling getEndPositionOfChar(unsigned long) on objects.tspan with too few arguments must throw TypeError
 Pass	SVGTextContentElement interface: objects.tspan must inherit property "getExtentOfChar(unsigned long)" with the proper type
 Pass	SVGTextContentElement interface: calling getExtentOfChar(unsigned long) on objects.tspan with too few arguments must throw TypeError
-Fail	SVGTextContentElement interface: objects.tspan must inherit property "getRotationOfChar(unsigned long)" with the proper type
-Fail	SVGTextContentElement interface: calling getRotationOfChar(unsigned long) on objects.tspan with too few arguments must throw TypeError
+Pass	SVGTextContentElement interface: objects.tspan must inherit property "getRotationOfChar(unsigned long)" with the proper type
+Pass	SVGTextContentElement interface: calling getRotationOfChar(unsigned long) on objects.tspan with too few arguments must throw TypeError
 Pass	SVGTextContentElement interface: objects.tspan must inherit property "getCharNumAtPosition(optional DOMPointInit)" with the proper type
 Pass	SVGTextContentElement interface: calling getCharNumAtPosition(optional DOMPointInit) on objects.tspan with too few arguments must throw TypeError
 Fail	SVGTextContentElement interface: objects.tspan must inherit property "selectSubString(unsigned long, unsigned long)" with the proper type
@@ -1267,8 +1267,8 @@ Pass	SVGTextContentElement interface: objects.textPath must inherit property "ge
 Pass	SVGTextContentElement interface: calling getEndPositionOfChar(unsigned long) on objects.textPath with too few arguments must throw TypeError
 Pass	SVGTextContentElement interface: objects.textPath must inherit property "getExtentOfChar(unsigned long)" with the proper type
 Pass	SVGTextContentElement interface: calling getExtentOfChar(unsigned long) on objects.textPath with too few arguments must throw TypeError
-Fail	SVGTextContentElement interface: objects.textPath must inherit property "getRotationOfChar(unsigned long)" with the proper type
-Fail	SVGTextContentElement interface: calling getRotationOfChar(unsigned long) on objects.textPath with too few arguments must throw TypeError
+Pass	SVGTextContentElement interface: objects.textPath must inherit property "getRotationOfChar(unsigned long)" with the proper type
+Pass	SVGTextContentElement interface: calling getRotationOfChar(unsigned long) on objects.textPath with too few arguments must throw TypeError
 Pass	SVGTextContentElement interface: objects.textPath must inherit property "getCharNumAtPosition(optional DOMPointInit)" with the proper type
 Pass	SVGTextContentElement interface: calling getCharNumAtPosition(optional DOMPointInit) on objects.textPath with too few arguments must throw TypeError
 Fail	SVGTextContentElement interface: objects.textPath must inherit property "selectSubString(unsigned long, unsigned long)" with the proper type

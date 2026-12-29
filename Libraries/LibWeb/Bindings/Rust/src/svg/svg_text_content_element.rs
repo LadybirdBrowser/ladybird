@@ -176,8 +176,6 @@ pub(crate) fn get_start_position_of_char(
 
     // 3. Let p be the alignment point of the typographic character that correspond to the character at index charnum,
     //    in the coordinate system of the current element.
-    // FIXME: The glyph cells of text on a path are measured before the glyphs are laid along the path, so the point
-    //        isn't on the path.
     // 4. Return a newly created, detached SVGPoint object representing the point p.
     Ok(allocate(cx.vm(), |_| {
         DOMPoint::new(f64::from(cluster.x), f64::from(cluster.alignment_point_y), 0.0, 1.0)
@@ -201,15 +199,16 @@ pub(crate) fn get_end_position_of_char(
     // 3. Let p be the alignment point of cluster that correspond to the character at index charnum, in the coordinate
     //    system of the current element.
     // 4. Let direction be a unit vector in the direction of the cluster's advance. [...]
-    // FIXME: Every advance is taken to run along the x axis, which holds for the left-to-right horizontal text that
-    //        layout shapes, off a path.
+    // FIXME: Every advance is taken to run along the x axis of the cell, which holds for the left-to-right horizontal
+    //        text that layout shapes.
+    let (sin, cos) = ak::math::sincos(cluster.rotation);
     // 5. Let advance be cluster's advance.
     // 6. Set p to p + advance · direction.
     // 7. Return a newly created, detached SVGPoint object representing the point p.
     Ok(allocate(cx.vm(), |_| {
         DOMPoint::new(
-            f64::from(cluster.x + cluster.width),
-            f64::from(cluster.alignment_point_y),
+            f64::from(cluster.x + cluster.width * cos),
+            f64::from(cluster.alignment_point_y + cluster.width * sin),
             0.0,
             1.0,
         )
@@ -236,17 +235,31 @@ pub(crate) fn get_extent_of_char(
     //    cell for cluster.
     // 4. Let rect be the rectangle that forms the tightest bounding box around quad in the current element's
     //    coordinate system.
-    // FIXME: The glyph cells of text on a path are measured before the glyphs are laid along the path, so they are
-    //        neither moved onto it nor rotated along it.
+    let [x, y, width, height] = if cluster.rotation == 0.0 {
+        [cluster.x, cluster.y, cluster.width, cluster.height]
+    } else {
+        let (sin, cos) = ak::math::sincos(cluster.rotation);
+        let top = cluster.y - cluster.alignment_point_y;
+        let bottom = top + cluster.height;
+        [
+            cluster.x + (cluster.width * cos).min(0.0) + (-top * sin).min(-bottom * sin),
+            cluster.alignment_point_y + (cluster.width * sin).min(0.0) + (top * cos).min(bottom * cos),
+            // NB: Negative letter spacing can make the advance of a character negative.
+            (cluster.width * cos).abs() + (cluster.height * sin).abs(),
+            (cluster.width * sin).abs() + (cluster.height * cos).abs(),
+        ]
+    };
     // 5. Return a newly created DOMRect object representing the rectangle rect.
     Ok(allocate(cx.vm(), |_| {
-        DOMRect::new(
-            f64::from(cluster.x),
-            f64::from(cluster.y),
-            f64::from(cluster.width),
-            f64::from(cluster.height),
-        )
+        DOMRect::new(f64::from(x), f64::from(y), f64::from(width), f64::from(height))
     }))
+}
+
+// https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getRotationOfChar
+pub(crate) fn get_rotation_of_char(this: &DomNode, cx: &BrandedCallContext<'_>, charnum: u32) -> WebIdlResult<f32> {
+    // NB: The rotation of the glyph cell is in radians, while the method returns degrees.
+    let cluster = cell_at(&character_cells(this, cx), charnum)?;
+    Ok(cluster.rotation.to_degrees())
 }
 
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getCharNumAtPosition
@@ -275,12 +288,19 @@ pub(crate) fn get_char_num_at_position(
         // 1. If the character at index charnum corresponds to a typographic character and it is the first character in
         //    document order to correspond to that typographic character, and point in this element's coordinate system
         //    is within the glyph cell for the typographic character, then set result to charnum.
-        if !cell.starts_typographic_character {
+        // NB: No glyph is rendered for a character that is off the path its text is on.
+        if !cell.starts_typographic_character || cell.is_off_path {
             continue;
         }
         // NB: A point is within a glyph cell from its left and top edges up to, but not including, its right and bottom
         //     edges.
-        if x >= cell.x && x < cell.x + cell.width && y >= cell.y && y < cell.y + cell.height {
+        // NB: The point is turned back around the alignment point, to where the cell is upright.
+        let (sin, cos) = ak::math::sincos(cell.rotation);
+        let (from_start_x, from_start_y) = (x - cell.x, y - cell.alignment_point_y);
+        let along = from_start_x * cos + from_start_y * sin;
+        let across = from_start_y * cos - from_start_x * sin;
+        let top = cell.y - cell.alignment_point_y;
+        if along >= 0.0 && along < cell.width && across >= top && across < top + cell.height {
             result = i32::try_from(charnum).unwrap_or(i32::MAX);
         }
     }
