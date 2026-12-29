@@ -106,6 +106,33 @@ fn rewind_to(
     Ok(())
 }
 
+fn read_media_data_header(streamer: &mut Streamer<'_>, segment: &mut MediaSegment) -> DecoderErrorOr<()> {
+    let position_before_header = streamer.position();
+    let media_data_header = read_top_level_box_header(streamer)?;
+    segment.position = segment
+        .position
+        .wrapping_add(streamer.position().wrapping_sub(position_before_header));
+
+    if media_data_header.r#type != MEDIA_DATA_BOX {
+        return Err(DecoderError::format(
+            DecoderErrorCategory::Corrupted,
+            format_args!(
+                "Found a {} box where a Media Data box was expected",
+                media_data_header.r#type
+            ),
+        ));
+    }
+    segment.media_data_start = segment.position;
+    let media_data_size = media_data_header.content_size.unwrap();
+    let Some(media_data_end) = segment.media_data_start.checked_add(media_data_size) else {
+        return Err(DecoderError::corrupted("Media Data box size is too large"));
+    };
+    segment.media_data_end = media_data_end;
+    segment.next_media_data_header_position = segment.media_data_end;
+    segment.has_media_data_box = true;
+    Ok(())
+}
+
 fn read_sample(
     streamer: &mut Streamer<'_>,
     segment: &mut MediaSegment,
@@ -117,29 +144,7 @@ fn read_sample(
 
     while !segment.has_media_data_box || sample.data_position.wrapping_add(sample.data_size) > segment.media_data_end {
         skip_to(streamer, segment, segment.next_media_data_header_position)?;
-        let position_before_header = streamer.position();
-        let media_data_header = read_top_level_box_header(streamer)?;
-        segment.position = segment
-            .position
-            .wrapping_add(streamer.position().wrapping_sub(position_before_header));
-
-        if media_data_header.r#type != MEDIA_DATA_BOX {
-            return Err(DecoderError::format(
-                DecoderErrorCategory::Corrupted,
-                format_args!(
-                    "Found a {} box where a Media Data box was expected",
-                    media_data_header.r#type
-                ),
-            ));
-        }
-        segment.media_data_start = segment.position;
-        let media_data_size = media_data_header.content_size.unwrap();
-        let Some(media_data_end) = segment.media_data_start.checked_add(media_data_size) else {
-            return Err(DecoderError::corrupted("Media Data box size is too large"));
-        };
-        segment.media_data_end = media_data_end;
-        segment.next_media_data_header_position = segment.media_data_end;
-        segment.has_media_data_box = true;
+        read_media_data_header(streamer, segment)?;
     }
 
     //   - The Media Data Boxes do not contain all the samples referenced by the Track Fragment
@@ -565,34 +570,7 @@ impl ByteStreamParser for ISOBMFFByteStreamParser {
         if !segment.has_media_data_box {
             let cursor_position = streamer.position();
             let segment_position = segment.position;
-            let read_media_data_header =
-                |streamer: &mut Streamer<'_>, segment: &mut MediaSegment| -> DecoderErrorOr<()> {
-                    let position_before_header = streamer.position();
-                    let media_data_header = read_top_level_box_header(streamer)?;
-                    segment.position = segment
-                        .position
-                        .wrapping_add(streamer.position().wrapping_sub(position_before_header));
-                    if media_data_header.r#type != MEDIA_DATA_BOX {
-                        return Err(DecoderError::format(
-                            DecoderErrorCategory::Corrupted,
-                            format_args!(
-                                "Found a {} box where a Media Data box was expected",
-                                media_data_header.r#type
-                            ),
-                        ));
-                    }
-                    segment.media_data_start = segment.position;
-                    let media_data_size = media_data_header.content_size.unwrap();
-                    let Some(media_data_end) = segment.media_data_start.checked_add(media_data_size) else {
-                        return Err(DecoderError::corrupted("Media Data box size is too large"));
-                    };
-                    segment.media_data_end = media_data_end;
-                    segment.next_media_data_header_position = segment.media_data_end;
-                    segment.has_media_data_box = true;
-                    Ok(())
-                };
-            let read_result = read_media_data_header(&mut streamer, segment);
-            if let Err(error) = read_result {
+            if let Err(error) = read_media_data_header(&mut streamer, segment) {
                 if error.category() != DecoderErrorCategory::EndOfStream {
                     return Err(error);
                 }
