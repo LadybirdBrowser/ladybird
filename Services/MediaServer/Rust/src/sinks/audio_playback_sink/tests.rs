@@ -272,16 +272,17 @@ fn audio_playback_sink_reopens_a_lost_output_and_plays_on() {
     assert!(fixture.outputs.stream().is_playing());
 }
 
+fn create_sink(event_loop: &Arc<ManuallyPumpedEventLoop>) -> (Arc<FakeOutputs>, Arc<AudioPlaybackSink>) {
+    let outputs = FakeOutputs::create();
+    let factory = FakeOutputs::factory_for(outputs.clone(), event_loop.handle());
+    let sink = AudioPlaybackSink::try_create(event_loop.handle(), Some(Box::new(|_, _| {})), factory).unwrap();
+    (outputs, sink)
+}
+
 #[test]
 fn audio_playback_sink_reopens_its_output_after_loss_with_a_seek_in_flight() {
     let event_loop = ManuallyPumpedEventLoop::create();
-    let outputs = FakeOutputs::create();
-    let sink = AudioPlaybackSink::try_create(
-        event_loop.handle(),
-        Some(Box::new(|_, _| {})),
-        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
-    )
-    .unwrap();
+    let (outputs, sink) = create_sink(&event_loop);
     sink.start();
     sink.resume();
     assert!(event_loop.pump_until(
@@ -308,13 +309,7 @@ fn audio_playback_sink_reopens_its_output_after_loss_with_a_seek_in_flight() {
 #[test]
 fn audio_playback_sink_reopens_an_output_whose_requests_succeeded_before_its_loss_was_reported() {
     let event_loop = ManuallyPumpedEventLoop::create();
-    let outputs = FakeOutputs::create();
-    let sink = AudioPlaybackSink::try_create(
-        event_loop.handle(),
-        Some(Box::new(|_, _| {})),
-        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
-    )
-    .unwrap();
+    let (outputs, sink) = create_sink(&event_loop);
     sink.start();
     sink.resume();
     assert!(event_loop.pump_until(
@@ -345,13 +340,7 @@ fn audio_playback_sink_reopens_an_output_whose_requests_succeeded_before_its_los
 #[test]
 fn audio_playback_sink_plays_the_first_audio_of_a_seek_target_once_its_stream_has_stopped_for_the_seek() {
     let event_loop = ManuallyPumpedEventLoop::create();
-    let outputs = FakeOutputs::create();
-    let sink = AudioPlaybackSink::try_create(
-        event_loop.handle(),
-        Some(Box::new(|_, _| {})),
-        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
-    )
-    .unwrap();
+    let (outputs, sink) = create_sink(&event_loop);
     // The sink holds the first four blocks, so it takes the last two only once the seek has let go of those.
     let producer = ScriptedAudioProducer::create(
         &[
@@ -391,20 +380,8 @@ fn audio_playback_sink_plays_the_first_audio_of_a_seek_target_once_its_stream_ha
 #[test]
 fn audio_playback_sink_can_be_started_again_after_its_input_refused_the_format_of_its_output() {
     let event_loop = ManuallyPumpedEventLoop::create();
-    let outputs = FakeOutputs::create();
-    let sink = AudioPlaybackSink::try_create(
-        event_loop.handle(),
-        Some(Box::new(|_, _| {})),
-        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
-    )
-    .unwrap();
-    let error_count = Arc::new(AtomicU32::new(0));
-    sink.set_on_audio_output_error(Some(Box::new({
-        let error_count = error_count.clone();
-        move |_| {
-            error_count.fetch_add(1, Ordering::SeqCst);
-        }
-    })));
+    let (outputs, sink) = create_sink(&event_loop);
+    let error_count = count_output_errors(&*sink);
     let producer = RecordingAudioProducer::create();
     let input: Arc<dyn AudioProducer> = producer.clone();
     sink.connect_input(&input).unwrap();
@@ -425,13 +402,7 @@ fn audio_playback_sink_can_be_started_again_after_its_input_refused_the_format_o
 #[test]
 fn audio_playback_sink_does_not_give_a_refused_format_to_its_next_input() {
     let event_loop = ManuallyPumpedEventLoop::create();
-    let outputs = FakeOutputs::create();
-    let sink = AudioPlaybackSink::try_create(
-        event_loop.handle(),
-        Some(Box::new(|_, _| {})),
-        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
-    )
-    .unwrap();
+    let (outputs, sink) = create_sink(&event_loop);
     sink.set_on_audio_output_error(Some(Box::new(|_| {})));
     let refusing_producer = RecordingAudioProducer::create();
     refusing_producer
@@ -453,20 +424,8 @@ fn audio_playback_sink_does_not_give_a_refused_format_to_its_next_input() {
 #[test]
 fn audio_playback_sink_can_be_started_again_after_its_output_failed_to_open() {
     let event_loop = ManuallyPumpedEventLoop::create();
-    let outputs = FakeOutputs::create();
-    let sink = AudioPlaybackSink::try_create(
-        event_loop.handle(),
-        Some(Box::new(|_, _| {})),
-        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
-    )
-    .unwrap();
-    let error_count = Arc::new(AtomicU32::new(0));
-    sink.set_on_audio_output_error(Some(Box::new({
-        let error_count = error_count.clone();
-        move |_| {
-            error_count.fetch_add(1, Ordering::SeqCst);
-        }
-    })));
+    let (outputs, sink) = create_sink(&event_loop);
+    let error_count = count_output_errors(&*sink);
     let input: Arc<dyn AudioProducer> = RecordingAudioProducer::create();
     sink.connect_input(&input).unwrap();
 
