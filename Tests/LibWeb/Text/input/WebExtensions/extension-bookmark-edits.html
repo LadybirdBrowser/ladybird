@@ -116,10 +116,23 @@
         await reject("extra move argument", "move", first.id, { index: 0 }, "invalid");
         await move(nested, { parentId: other.id }, other.id, 0);
         await move(page, { parentId: other.id, index: 0 }, other.id, 0);
-        await move(nested, { parentId: toolbar }, toolbar, 2);
-        await move(folder, {}, toolbar, 2);
+        await move(nested, { parentId: toolbar }, toolbar, 4);
+        await move(folder, {}, toolbar, 4);
         println(`after moves: ${await children(toolbar)}, remaining in Articles: ${await children(parentId)}`);
         println(`redundant move: ${messages.some(message => message.event === "onMoved" && message.id === first.id)}`);
+
+        const datedSource = { id: "date-source", type: "folder", title: "Source", dateAdded: 1, lastModified: 0, children: [{ id: "date-item", type: "bookmark", url: "https://date.test/", dateAdded: 1, lastModified: 0 }] };
+        const datedTarget = { id: "date-target", type: "folder", title: "Target", dateAdded: 1, lastModified: 0, children: [] };
+        const dateError = await internals.changeHistoryForTesting(
+            "bookmarks-set",
+            JSON.stringify({ extension: id, items: [datedSource, datedTarget] })
+        );
+        if (dateError) throw new Error(dateError);
+        const datedMove = await call("move", "date-item", { parentId: "date-target" });
+        await event("onMoved", "date-item");
+        const [sourceAfterMove] = await call("get", "date-source");
+        const [targetAfterMove] = await call("get", "date-target");
+        println(`move folder dates: ${sourceAfterMove.dateGroupModified > 0 && targetAfterMove.dateGroupModified > 0 && datedMove.parentId === "date-target"}`);
 
         const staleItem = { id: "stale", type: "folder", title: "Old", dateAdded: 1, lastModified: 0, children: [] };
         const staleError = await internals.changeHistoryForTesting(

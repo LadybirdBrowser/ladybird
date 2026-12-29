@@ -50,10 +50,11 @@ optional move callback: 0
 extra move argument: rejected
 move from 2 to 0: old true, new true, stored true
 move from 1 to 0: old true, new true, stored true
-move from 1 to 2: old true, new true, stored true
-move from 0 to 2: old true, new true, stored true
-after moves: Other, Nested, Articles, remaining in Articles: First
+move from 1 to 4: old true, new true, stored true
+move from 0 to 4: old true, new true, stored true
+after moves: Other, Optional callback, Optional callback, Nested, Articles, remaining in Articles: First
 redundant move: false
+move folder dates: true
 updated old timestamp: true
 created folder "Last" at 0, matching event: true, stored: true
 created folder "Move candidate" at 1, matching event: true, stored: true
