@@ -380,11 +380,8 @@ fn runtime_layout() -> RuntimeLayout {
         property_lookup_cache_entry_size: offset(size_of::<PropertyLookupCacheEntry>()),
         property_lookup_cache_entry_key: offset(offset_of!(PropertyLookupCacheEntry, key)),
         property_lookup_cache_entry_new_shape: offset(offset_of!(PropertyLookupCacheEntry, new_shape)),
-        keyed_property_lookup_cache_hash_multiplier:
-            crate::bytecode::executable::KEYED_PROPERTY_LOOKUP_CACHE_HASH_MULTIPLIER,
         keyed_lookup_cache_entries: 0,
         keyed_store_cache_entries: 0,
-        keyed_lookup_cache_index_bits: 0,
         keyed_lookup_cache_name: 0,
     }
 }
@@ -405,7 +402,6 @@ pub fn runtime_info(
     let keyed_lookup_cache = vm.keyed_property_lookup_cache().jit_layout();
     layout.keyed_lookup_cache_entries = keyed_lookup_cache.entries;
     layout.keyed_store_cache_entries = vm.keyed_property_store_cache().jit_layout().entries;
-    layout.keyed_lookup_cache_index_bits = keyed_lookup_cache.index_bits;
     layout.keyed_lookup_cache_name = keyed_lookup_cache.property_name;
     layout.single_ascii_character_strings = vm.single_ascii_character_strings_address();
     layout.utf16_static_string_data = ak::static_string_data_address().expose_provenance() as u64;

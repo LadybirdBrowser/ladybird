@@ -3347,16 +3347,12 @@ pub struct RuntimeLayout {
     /// which is null for objects that always are eligible.
     pub object_methods_property_enumeration_check: u32,
     /// The VM's shared lookup cache for named and keyed accesses, or 0
-    /// if JIT code does not probe it. The primary slot
-    /// uses the top `keyed_lookup_cache_index_bits` bits of the product of
-    /// the hash multiplier and the shape address XORed with both halves of
-    /// the tagged property key. Each pair is aligned to twice the entry size,
-    /// so XORing the slot address with the entry size selects the other slot.
+    /// if JIT code does not probe it. See
+    /// `libjs_abi::keyed_property_cache` for the two hashes of a shape and name.
     pub keyed_lookup_cache_entries: u64,
     /// The VM's shared store cache, laid out and probed like the lookup
     /// cache. It records additions and changes to writable data properties.
     pub keyed_store_cache_entries: u64,
-    pub keyed_lookup_cache_index_bits: u32,
     /// The offset of the name in a shared entry. Its other fields have
     /// the same offsets as in a `PropertyLookupCacheEntry`.
     pub keyed_lookup_cache_name: u32,
@@ -3372,6 +3368,4 @@ pub struct RuntimeLayout {
     /// `PropertyLookupCache::Entry::new_shape` (cell pointer): the shape an
     /// `AddOwnProperty` entry transitions to.
     pub property_lookup_cache_entry_new_shape: u32,
-    /// Fibonacci multiplier for the VM's shared keyed caches.
-    pub keyed_property_lookup_cache_hash_multiplier: u32,
 }

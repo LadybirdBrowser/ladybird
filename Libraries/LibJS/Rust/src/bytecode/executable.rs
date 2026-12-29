@@ -13,6 +13,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use ak::Utf16FlyString;
+use libjs_abi::keyed_property_cache;
 
 use crate::breakpoint::BreakpointID;
 use crate::bytecode::class_blueprint::ClassBlueprint;
@@ -622,10 +623,6 @@ impl Default for StaticPropertyLookupCaches {
     }
 }
 
-pub const KEYED_PROPERTY_LOOKUP_CACHE_HASH_MULTIPLIER: u32 = 0x9e37_79b9;
-const KEYED_PROPERTY_LOOKUP_CACHE_INDEX_BITS: u32 = 11;
-pub const KEYED_PROPERTY_LOOKUP_CACHE_ENTRY_COUNT: usize = 1 << KEYED_PROPERTY_LOOKUP_CACHE_INDEX_BITS;
-
 /// One remembered lookup of a property by name on a shape. Like the entries of a PropertyLookupCache, it does not keep
 /// its cells alive; the VM's sweep callback clears the entries whose cells died.
 #[derive(Clone, Copy)]
@@ -730,106 +727,87 @@ const _: () = {
 /// an entry are where a PropertyLookupCacheEntry has them.
 pub struct KeyedPropertyLookupCacheLayout {
     pub entries: u64,
-    pub index_bits: u32,
     pub property_name: u32,
 }
 
-/// Keep the displaced entry beside its replacement. With each pair aligned, compiled code
-/// can switch slots by toggling one bit of the entry address.
-#[derive(Default)]
-#[repr(C, align(128))]
-struct KeyedPropertyLookupPair {
-    slots: [KeyedPropertyLookupCacheEntry; 2],
-}
-
-const _: () = assert!(size_of::<KeyedPropertyLookupPair>() == 2 * size_of::<KeyedPropertyLookupCacheEntry>());
-
-impl KeyedPropertyLookupPair {
-    fn candidates(&self, index: usize) -> [&KeyedPropertyLookupCacheEntry; 2] {
-        let first = index & 1;
-        [&self.slots[first], &self.slots[first ^ 1]]
+impl KeyedPropertyLookupCacheEntry {
+    fn matches(&self, shape: Gc<Shape>, property_name: &PropertyKey) -> bool {
+        self.lookup.shape == Some(shape) && self.property_name.as_ref() == Some(property_name)
     }
 }
 
-/// The VM-wide cache of string and symbol GetByValue lookups. Lookups are copied out, so that no entry is borrowed while
-/// the lookup it caches runs.
+/// The VM uses one cache for reads and one for writes, keyed by shape and property name.
+/// Return copies so no entry stays borrowed while running the operation it describes.
 pub struct KeyedPropertyLookupCache {
-    entries: RefCell<Box<[KeyedPropertyLookupPair]>>,
+    entries: RefCell<Box<[KeyedPropertyLookupCacheEntry]>>,
 }
 
 impl KeyedPropertyLookupCache {
     pub fn new() -> Self {
         Self {
             entries: RefCell::new(
-                (0..KEYED_PROPERTY_LOOKUP_CACHE_ENTRY_COUNT / 2)
-                    .map(|_| KeyedPropertyLookupPair::default())
+                (0..keyed_property_cache::ENTRY_COUNT)
+                    .map(|_| KeyedPropertyLookupCacheEntry::default())
                     .collect(),
             ),
         }
     }
 
-    /// The index of the first slot to probe for the lookup of `property_name` on `shape`. The JIT
-    /// computes the same Fibonacci hash from the shape address and the key's tagged word.
-    fn entry_index_for(shape: Gc<Shape>, property_name: &PropertyKey) -> usize {
-        // Short ASCII names store up to seven characters inline. Without the high half, names
-        // of equal length sharing their first three characters all collide on little-endian hosts.
-        let name = property_name.raw_bits() as u64;
-        let hash = (shape.as_ptr().addr() as u32) ^ (name as u32) ^ ((name >> 32) as u32);
-        (hash.wrapping_mul(KEYED_PROPERTY_LOOKUP_CACHE_HASH_MULTIPLIER)
-            >> (32 - KEYED_PROPERTY_LOOKUP_CACHE_INDEX_BITS)) as usize
+    fn candidates(shape: Gc<Shape>, property_name: &PropertyKey) -> [usize; 2] {
+        keyed_property_cache::indices(shape.as_ptr().addr() as u64, property_name.raw_bits() as u64)
     }
 
     /// Where JIT code finds the entries and their names. The entries stay where they are for as long as the VM lives.
     pub fn jit_layout(&self) -> KeyedPropertyLookupCacheLayout {
         KeyedPropertyLookupCacheLayout {
             entries: self.entries.borrow().as_ptr() as u64,
-            index_bits: KEYED_PROPERTY_LOOKUP_CACHE_INDEX_BITS,
             property_name: core::mem::offset_of!(KeyedPropertyLookupCacheEntry, property_name) as u32,
         }
     }
 
     #[inline]
     pub fn lookup(&self, shape: Gc<Shape>, property_name: &PropertyKey) -> Option<KeyedPropertyLookup> {
-        let index = Self::entry_index_for(shape, property_name);
         let entries = self.entries.borrow();
-        entries[index / 2]
-            .candidates(index)
+        Self::candidates(shape, property_name)
             .into_iter()
-            .find(|entry| entry.lookup.shape == Some(shape) && entry.property_name.as_ref() == Some(property_name))
+            .map(|index| &entries[index])
+            .find(|entry| entry.matches(shape, property_name))
             .map(|entry| entry.lookup)
             .filter(|lookup| lookup.shape_dictionary_generation == shape.dictionary_generation())
     }
 
     pub fn set_entry(&self, lookup: KeyedPropertyLookup, property_name: &PropertyKey) {
         let shape = lookup.shape.expect("a keyed lookup has a shape");
-        let index = Self::entry_index_for(shape, property_name);
         let mut entries = self.entries.borrow_mut();
-        let pair = &mut entries[index / 2];
-        let first = index & 1;
-        let [primary, other] = pair.candidates(index);
-        let matches = |entry: &KeyedPropertyLookupCacheEntry| {
-            entry.lookup.shape == lookup.shape && entry.property_name.as_ref() == Some(property_name)
-        };
-        // Refresh either copy in place. A new lookup takes the first slot,
-        // displacing its previous occupant into the other slot.
-        let slot = if matches(other) {
-            first ^ 1
-        } else {
-            if primary.lookup.shape.is_some() && !matches(primary) {
-                pair.slots.swap(0, 1);
+        let [first, second] = Self::candidates(shape, property_name);
+        for slot in [first, second] {
+            if entries[slot].matches(shape, property_name) {
+                entries[slot].lookup = lookup;
+                return;
             }
+        }
+
+        // Use either free slot. If both are occupied, give the displaced
+        // entry its own second slot so collisions do not always evict it.
+        let slot = if entries[first].lookup.shape.is_some() && entries[second].lookup.shape.is_none() {
+            second
+        } else {
             first
         };
-        let entry = &mut pair.slots[slot];
-        entry.lookup = lookup;
-        if entry.property_name.as_ref() != Some(property_name) {
-            entry.property_name = Some(property_name.clone());
+        let old = &entries[slot];
+        if let (Some(shape), Some(name)) = (old.lookup.shape, &old.property_name) {
+            let [_, fallback] = Self::candidates(shape, name);
+            entries.swap(slot, fallback);
         }
+        entries[slot] = KeyedPropertyLookupCacheEntry {
+            lookup,
+            property_name: Some(property_name.clone()),
+        };
     }
 
     /// Forgets the entries with a cell that died in this collection.
     pub fn remove_dead_entries(&self, sweep: &Sweep<'_>) {
-        for entry in self.entries.borrow_mut().iter_mut().flat_map(|pair| &mut pair.slots) {
+        for entry in self.entries.borrow_mut().iter_mut() {
             let lookup = &entry.lookup;
             // NB: Entries of the keyed property store cache for puts it does not make have a shape but no type.
             if lookup.shape.is_some_and(|shape| sweep.is_dead_or_moving(shape))

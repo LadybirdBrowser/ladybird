@@ -18,6 +18,36 @@ pub mod locations;
 /// The tag added to a symbol's address in a PropertyKey (see runtime::property_key).
 pub const PROPERTY_KEY_SYMBOL_FLAG: usize = 2;
 
+/// How the JIT and runtime find the same slots in the VM's keyed caches.
+pub mod keyed_property_cache {
+    pub const INDEX_BITS: u32 = 11;
+    pub const ENTRY_COUNT: usize = 1 << INDEX_BITS;
+
+    // Use the high bits of a multiplicative hash (xxHash's PRIME32_4).
+    pub const MULTIPLIER: u32 = 0x27d4_eb2f;
+
+    // Short strings store up to seven characters inline. XOR would cancel
+    // repeated bytes four characters apart.
+    pub const fn fold_name(name: u64) -> u32 {
+        (name as u32).wrapping_add((name >> 32) as u32)
+    }
+
+    pub const fn indices(shape: u64, name: u64) -> [usize; 2] {
+        const fn index(hash: u32) -> usize {
+            (hash.wrapping_mul(MULTIPLIER) >> (32 - INDEX_BITS)) as usize
+        }
+
+        // Mix in the shape before adding the low bits for the second probe.
+        // Names whose halves add up to the same value can then use different slots.
+        let shape = shape as u32;
+        let high = shape.wrapping_add((name >> 32) as u32);
+        [
+            index(shape ^ fold_name(name)),
+            index(high.wrapping_mul(MULTIPLIER).wrapping_add(name as u32)),
+        ]
+    }
+}
+
 /// The NaN-boxed encoding of a JS::Value, from LibGC/NanBoxedValue.h and LibJS/Runtime/Value.h.
 pub mod value {
     pub const CANON_NAN_BITS: u64 = 0x7FF8_0000_0000_0000;
