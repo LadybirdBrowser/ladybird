@@ -21,11 +21,30 @@ async function duplicateAndEdit(tabId, key, value) {
         browser.tabs.onCreated.removeListener(created);
     }
 }
+async function optionalValueCallsWithoutSlice(tabId) {
+    const slice = Array.prototype.slice;
+    Array.prototype.slice = () => {
+        throw new Error("slice called");
+    };
+    let get;
+    let remove;
+    try {
+        get = browser.sessions.getTabValue(tabId, "key", null);
+        remove = browser.sessions.removeTabValue(tabId, "unused", undefined);
+    } finally {
+        Array.prototype.slice = slice;
+    }
+    return [await get, await remove];
+}
 addEventListener("message", async event => {
     const { id, name, args } = event.data;
     try {
         if (name === "duplicateAndEdit") {
             parent.postMessage({ id, result: await duplicateAndEdit(...args) }, "*");
+            return;
+        }
+        if (name === "optionalValueCallsWithoutSlice") {
+            parent.postMessage({ id, result: await optionalValueCallsWithoutSlice(...args) }, "*");
             return;
         }
         const method = name.startsWith("tabs.") ? browser.tabs[name.slice(5)] : browser.sessions[name];
