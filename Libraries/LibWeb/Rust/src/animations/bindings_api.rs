@@ -16,6 +16,7 @@ use super::composite_order::composite_order;
 use super::easing::CompactEasing;
 use super::effect::{AnimationEffectCell, EffectHandle};
 use super::effect::{EffectTimingAtLocalTime, resolve_effect_timing};
+use super::ffi::animations_effect_invalidate;
 use super::ffi::element_tree_order;
 use super::ffi::{SCROLLER_NEAREST, retained_view_inset};
 use super::ffi::{
@@ -292,11 +293,6 @@ impl KeyframeSetRef {
     }
 }
 
-fn invalidate_effect(effect: &AnimationEffectCell) {
-    effect.borrow_mut().forget_what_the_host_concluded();
-    super::compositor_update::set_needs_animated_style_update(effect);
-}
-
 /// Sets the host's `DOM::Element` that `effect` targets, or none, and where `update`, notes what its keyframes read of
 /// the element and invalidates the style the effect produces.
 pub(crate) fn set_effect_target_element(effect: &EffectHandle, element: Option<NonNull<c_void>>, update: bool) {
@@ -312,7 +308,7 @@ pub(crate) fn set_effect_target_element(effect: &EffectHandle, element: Option<N
     if let Some(target) = element {
         note_attr_names_read_by_keyframes(effect, target);
     }
-    invalidate_effect(effect);
+    animations_effect_invalidate(effect);
     // FIXME: We don't remove the animated style from the old target element as part of normal animated style update and
     //        it will remain "stuck" until its style is fully invalidated for some other reason.
 }
@@ -382,7 +378,7 @@ impl EffectRecordRef {
 
     /// Invalidates the style the effect produces, forgetting what the host concluded of it.
     pub fn invalidate(&self) {
-        invalidate_effect(&self.0);
+        animations_effect_invalidate(&self.0);
     }
 
     /// Sets the host's `DOM::Element` that the effect targets, or none, and where `update`, notes what its keyframes

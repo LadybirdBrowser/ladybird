@@ -53,7 +53,6 @@
 #include <LibWeb/MathML/MathMLElement.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/SVG/SVGUseElement.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
@@ -208,18 +207,8 @@ StyleEngineFFI::FfiTransitionStepFacts StyleEngineFFI::web_css_transition_step_f
     return {
         .transition_generation = document.transition_generation(),
         .has_last_animation_frame_timestamp = document.last_animation_frame_timestamp().has_value(),
-        .needs_animated_style_update = document.needs_animated_style_update(),
         .is_in_rendering_update = event_loop.running_rendering_task() || event_loop.has_rendering_update_in_flight_of(document),
     };
-}
-
-void StyleEngineFFI::web_css_request_frame_for_started_transitions(DOM::Node const* document_node, bool needed_animated_style_update)
-{
-    auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
-    set_rendering_pending(document, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    document.page().client().request_frame();
-    if (!needed_animated_style_update)
-        document.clear_needs_animated_style_update();
 }
 
 JsonValue StyleComputer::collect_devtools_applied_style_rules(Layout::BegunRead const& read, DOM::AbstractElement abstract_element, bool include_inherited, bool include_user_agent_styles)

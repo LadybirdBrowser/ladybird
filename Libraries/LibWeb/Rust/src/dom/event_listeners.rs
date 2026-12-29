@@ -458,6 +458,11 @@ unsafe extern "C" {
     fn web_page_update_needs_beforeunload_check(document: RawNodeRef);
 }
 
+pub(crate) fn request_rendering_update(_: &mut MainThread<'_>, document: NodeRef) {
+    // SAFETY: The document is live.
+    unsafe { web_page_request_rendering_update(document) };
+}
+
 fn invalidate_compositor_wheel_event_listener_state(
     main_thread: &mut MainThread<'_>,
     target: EventTargetRef,
@@ -525,10 +530,8 @@ pub(super) fn event_listener_list_changed(
             if added =>
         {
             // SAFETY: The document is live.
-            unsafe {
-                web_dom_document_prepare_to_observe_css_animation_events(document);
-                web_page_request_rendering_update(document);
-            }
+            unsafe { web_dom_document_prepare_to_observe_css_animation_events(document) };
+            request_rendering_update(main_thread, document);
         }
         fly_string_raw!("beforeunload") if is_window => {
             // SAFETY: The document is live.

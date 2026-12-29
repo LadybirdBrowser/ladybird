@@ -128,9 +128,6 @@ public:
     bool is_compositor_driven() const { return has_flag(RustFFI::EffectFlag::CompositorDriven); }
     bool is_compositor_replaced() const { return has_flag(RustFFI::EffectFlag::CompositorReplaced); }
 
-    // Invalidates the style the effect produces, forgetting what the host concluded of it.
-    void invalidate() const;
-
     bool can_skip_per_frame_style_update() const { return RustFFI::animations_effect_can_skip_per_frame_style_update(&record()); }
 };
 

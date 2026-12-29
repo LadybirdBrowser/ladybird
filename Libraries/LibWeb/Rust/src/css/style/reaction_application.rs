@@ -24,6 +24,9 @@ use super::publication::PendingDemandInput;
 use super::style_computer;
 use super::style_invalidation::StyleInvalidation;
 use super::style_nodes::node_for_style_node;
+use crate::animations::animated_style_updates::{
+    sample_effects_needing_style_update, throttled_animation_visibility_changed,
+};
 use crate::animations::element_animations::AnimationOwnerSlot;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::selector::PseudoElementType;
@@ -151,7 +154,6 @@ unsafe extern "C" {
     fn web_css_run_style_update(application: *mut HostStyleReactionApplication, flown: bool);
     fn web_css_has_pending_style_update(application: *mut HostStyleReactionApplication) -> bool;
     fn web_css_note_style_update_has_reactions(application: *mut HostStyleReactionApplication);
-    fn web_css_sample_animations_for_style_update(application: *mut HostStyleReactionApplication);
     fn web_css_begin_style_update_pass(application: *mut HostStyleReactionApplication, first: bool);
     #[expect(improper_ctypes, reason = "C++ holds the read opaque, by pointer")]
     fn web_css_apply_animated_style_to_layout_node(
@@ -167,7 +169,6 @@ unsafe extern "C" {
         read: &BegunRead,
         invalidation: u32,
     );
-    fn web_css_throttled_animation_visibility_changed(document: RawNodeRef);
     #[expect(improper_ctypes, reason = "C++ holds the read opaque, by pointer")]
     fn web_css_schedule_accumulated_visual_context_update(
         element: RawNodeRef,
@@ -833,8 +834,7 @@ impl Application<'_> {
                 }
             }
             if has(MainEffects::VISIBILITY_FLIP) {
-                // SAFETY: The document is live.
-                unsafe { web_css_throttled_animation_visibility_changed(document) };
+                throttled_animation_visibility_changed(main_thread, document);
             }
         }
         invalidation.merge(self.publish_transition_steps(main_thread));
@@ -882,13 +882,11 @@ fn update_style(
     let mut counts = FfiStyleReactionCounts::default();
     let mut taken = application.take_transaction(drains_flown_transaction);
     let is_empty = |installation: &StyleInstallation| installation.swaps.is_empty() && installation.effects.is_empty();
-    // SAFETY: The host lends its application for the call that updates the style.
-    unsafe {
-        if !is_empty(&taken) {
-            web_css_note_style_update_has_reactions(application.host_application);
-        }
-        web_css_sample_animations_for_style_update(application.host_application);
+    if !is_empty(&taken) {
+        // SAFETY: The host lends its application for the call that updates the style.
+        unsafe { web_css_note_style_update_has_reactions(application.host_application) };
     }
+    sample_effects_needing_style_update(main_thread, application.document);
     if is_empty(&taken) && application.takes_another_transaction() {
         taken = application.take_transaction(false);
     }

@@ -9,8 +9,9 @@
 use core::cell::RefCell;
 use std::rc::Rc;
 
+use super::animated_style_updates::AnimatedStyleUpdates;
 use super::animation::{AnimationCell, AnimationHandle, AnimationKind, WaitsForUpdate, WeakAnimationSet};
-use super::compositor_update::{ForcedCompositorFrames, set_needs_animated_style_update};
+use super::compositor_update::{ForcedCompositorFrames, request_observation_sample, set_needs_animated_style_update};
 use super::effect::{AnimationEffectCell, EffectFlag, EffectHandle, WeakEffectSet};
 use super::named_timelines::NamedTimelines;
 use super::pending_animation_events::PendingAnimationEvents;
@@ -32,6 +33,7 @@ pub struct DocumentAnimations {
     following_named_timelines: WeakAnimationSet,
     /// The animations that a rendering update left as they are, since they are in skipped contents.
     pub(crate) held_in_skipped_contents: WeakAnimationSet,
+    pub(super) style_updates: Rc<AnimatedStyleUpdates>,
     /// The effects whose animated style the next animated style update samples.
     needing_animated_style_update: WeakEffectSet,
     /// The effects asked for an observation sample while an animated style update ran, which they are asked for as it
@@ -87,32 +89,7 @@ pub enum DocumentAnimationSetKind {
     FollowingNamedTimelines,
 }
 
-/// One of the sets of effects a document knows of.
-#[expect(dead_code, reason = "C++ constructs the variants")]
-#[repr(u8)]
-#[derive(Clone, Copy)]
-pub enum DocumentEffectSetKind {
-    /// The effects whose animated style the next animated style update samples.
-    NeedingAnimatedStyleUpdate,
-    /// The effects to ask for an observation sample as the current animated style update finishes.
-    NeedingAnimatedStyleUpdateAfterCurrentUpdate,
-    /// The effects dirtied beside the transaction of a style update that flew, which the next style update samples.
-    SetAsideWhileFlownStyleUpdateDrains,
-}
-
 impl DocumentAnimations {
-    pub(crate) fn effect_set_mut(&mut self, kind: DocumentEffectSetKind) -> &mut WeakEffectSet {
-        match kind {
-            DocumentEffectSetKind::NeedingAnimatedStyleUpdate => &mut self.needing_animated_style_update,
-            DocumentEffectSetKind::NeedingAnimatedStyleUpdateAfterCurrentUpdate => {
-                &mut self.needing_animated_style_update_after_current_update
-            }
-            DocumentEffectSetKind::SetAsideWhileFlownStyleUpdateDrains => {
-                &mut self.needing_animated_style_update_beside_flown_style_update
-            }
-        }
-    }
-
     /// Begins the outermost style stabilization epoch, during which the document has created no animations and queued
     /// no events yet.
     pub(crate) fn begin_style_stabilization_epoch(&mut self) {
@@ -252,6 +229,28 @@ impl DocumentAnimations {
     /// The effects asked for an observation sample while an animated style update ran.
     pub(crate) fn needing_animated_style_update_after_current_update(&mut self) -> &mut WeakEffectSet {
         &mut self.needing_animated_style_update_after_current_update
+    }
+
+    pub(super) fn forget_effects_needing_animated_style_update(&mut self) {
+        self.needing_animated_style_update.take_each(|_| {});
+        self.needing_animated_style_update_after_current_update
+            .take_each(|_| {});
+    }
+
+    /// Asks for an observation sample of each effect that asked for one while the animated style update that finishes
+    /// ran.
+    ///
+    /// # Safety
+    /// `this` must be what a live document knows of animations, which asking for a sample reaches.
+    pub(super) unsafe fn request_samples_asked_for_during_update(this: *mut Self) {
+        let mut effects = Vec::new();
+        // SAFETY: Guaranteed by the caller, and the borrow ends here.
+        unsafe { &mut *this }
+            .needing_animated_style_update_after_current_update
+            .take_each(|effect| effects.push(effect.clone()));
+        for effect in &effects {
+            request_observation_sample(effect);
+        }
     }
 
     /// Sets aside the effects the next animated style update samples while the transaction of a style update that

@@ -30,6 +30,7 @@
 #include <LibMediaCodecs/Limits.h>
 #include <LibThreading/Thread.h>
 #include <LibURL/Parser.h>
+#include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -2097,7 +2098,7 @@ void web_internals_update_compositor_animations(HTML::Window& window)
 
 bool web_internals_run_empty_animation_style_update_for_testing(HTML::Window& window)
 {
-    return window.associated_document().run_empty_animation_style_update_for_testing();
+    return Animations::RustFFI::animations_document_run_empty_animation_style_update_for_testing(&window.associated_document());
 }
 
 void web_internals_arm_compositor_animation_timers_for_testing(HTML::Window& window)
@@ -2115,9 +2116,9 @@ void web_internals_force_visual_context_tree_rebuild_on_next_compositor_animatio
     window.associated_document().force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing();
 }
 
-void web_internals_request_reentrant_animation_style_flush_for_testing(HTML::Window& window, GC::Cell& node)
+void web_internals_request_reentrant_animation_style_flush_for_testing(HTML::Window&, GC::Cell& node)
 {
-    window.associated_document().request_reentrant_animation_style_flush_for_testing(as<DOM::Node>(node));
+    Animations::RustFFI::animations_request_reentrant_animation_style_flush_for_testing(&as<DOM::Node>(node));
 }
 
 void web_internals_request_full_layout_tree_update(HTML::Window& window)

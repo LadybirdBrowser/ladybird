@@ -14,7 +14,7 @@ use super::animation::{
 };
 use super::clock_plan::ClockPlanAnimation;
 use super::composite_order::composite_order;
-use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations, DocumentEffectSetKind};
+use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
 use super::easing::CompactEasing;
 use super::effect::{
     AnimationEffectCell, AnimationEffectId, AnimationEffectRecord, EffectFlag, EffectHandle, resolve_effect_timing,
@@ -462,6 +462,13 @@ pub extern "C" fn animations_effect_has_flag(effect: &AnimationEffectCell, flag:
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_effect_forget_what_the_host_concluded(effect: &AnimationEffectCell) {
     effect.borrow_mut().forget_what_the_host_concluded();
+}
+
+/// Has the next animated style update sample `effect`, which changed.
+#[unsafe(no_mangle)]
+pub extern "C" fn animations_effect_invalidate(effect: &AnimationEffectCell) {
+    effect.borrow_mut().forget_what_the_host_concluded();
+    super::compositor_update::set_needs_animated_style_update(effect);
 }
 
 /// Whether a frame can skip the style update of `effect`.
@@ -2334,17 +2341,6 @@ pub extern "C" fn animations_document_animations_visit_edges(
             .borrow()
             .for_each_element(|element| unsafe { visit(context, element.as_ptr(), HostCellKind::Element) });
     }
-}
-
-/// Adds `effect` to the set `kind` of the effects a document knows of, answering whether the set did not hold it yet.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_effect_set_insert(
-    animations: &mut DocumentAnimations,
-    kind: DocumentEffectSetKind,
-    effect: RcRef<'_, AnimationEffectCell>,
-) -> bool {
-    let effect = EffectHandle::retained_from_lent(effect);
-    animations.effect_set_mut(kind).insert(&effect)
 }
 
 /// Drops the entries of the animations in `set` that died, as the host begins to enumerate it.

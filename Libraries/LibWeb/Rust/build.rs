@@ -1798,10 +1798,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     animations_config
         .export
         .exclude
-        .push("web_animation_set_needs_animated_style_update".to_string());
-    animations_config
-        .export
-        .exclude
         .push("web_animation_perform_host_effect".to_string());
     for name in [
         "web_animation_in_execution_context",
@@ -1815,6 +1811,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     for name in [
         "web_animation_document_animations",
         "web_animation_document_clock",
+        "web_animation_document_is_in_hidden_navigable",
+        "web_animation_request_rendering_update",
         "web_animation_prepare_to_take_frame_in",
         "web_animation_find_scroll_timeline_boxes",
         "web_animation_scroll_timeline_source",
@@ -1835,6 +1833,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             animation_timing_dir.join("time_value.rs"),
             animation_timing_dir.join("effect_timing.rs"),
             animation_timing_dir.join("playback.rs"),
+            manifest_dir.join("src/animations/animated_style_updates.rs"),
             manifest_dir.join("src/animations/animation.rs"),
             manifest_dir.join("src/animations/animation_effect.rs"),
             manifest_dir.join("src/animations/effect.rs"),

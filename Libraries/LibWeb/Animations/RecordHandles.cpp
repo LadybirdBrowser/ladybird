@@ -32,6 +32,8 @@
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Namespace.h>
+#include <LibWeb/Page/Page.h>
+#include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/SVG/SVGAnimationElement.h>
 #include <LibWeb/SVG/SVGElement.h>
 
@@ -76,21 +78,8 @@ Optional<CSS::PseudoElement> EffectRef::pseudo_element_type() const
     return static_cast<CSS::PseudoElement>(pseudo_element.kind);
 }
 
-void EffectRef::invalidate() const
-{
-    RustFFI::animations_effect_forget_what_the_host_concluded(&record());
-    if (auto* target = this->target())
-        target->document().set_needs_animated_style_update(*this);
-}
-
 // What the animation records ask of the host.
-extern "C" void web_animation_set_needs_animated_style_update(void const* effect, DOM::Element* target);
 extern "C" RustFFI::FfiTargetFacts web_animation_target_facts(DOM::Element* target, u32 wanted);
-
-void web_animation_set_needs_animated_style_update(void const* effect, DOM::Element* target)
-{
-    target->document().set_needs_animated_style_update(EffectRef { *static_cast<RustFFI::AnimationEffectCell const*>(effect) });
-}
 
 // Whether an SVG element in the target's inclusive subtree can be referenced from boxes elsewhere in the document,
 // which then show its style however its own ancestors hide it.
@@ -377,7 +366,7 @@ static void invalidate_effect(AnimationRef const& animation, ChangesPlan changes
         return;
     if (changes_plan == ChangesPlan::Yes)
         note_plan_change(*effect);
-    effect->invalidate();
+    RustFFI::animations_effect_invalidate(&effect->record());
 }
 
 void web_animation_perform_host_effect(RustFFI::FfiHostEffect const* host_effect)
@@ -439,7 +428,7 @@ void web_animation_perform_host_effect(RustFFI::FfiHostEffect const* host_effect
             HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(target->document());
         if (keyframe_effect->can_skip_per_frame_style_update()) {
             if (auto* target = keyframe_effect->target())
-                target->document().note_throttled_animation_style_update();
+                RustFFI::animations_document_note_throttled_animation_style_update(&target->document());
         } else if (effect.invalidate) {
             invalidate_effect(animation, ChangesPlan::No);
         }
@@ -475,8 +464,10 @@ void web_animation_perform_host_effect(RustFFI::FfiHostEffect const* host_effect
 // NB: What the timelines associated with a document ask of it and of its layout.
 extern "C" {
 
-// Declared in Rust/src/animations/timeline_host.rs.
+// Declared in Rust/src/animations.
 RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document*);
+bool web_animation_document_is_in_hidden_navigable(DOM::Document*);
+void web_animation_request_rendering_update(DOM::Document*);
 RustFFI::FfiDocumentClock web_animation_document_clock(DOM::Document*);
 void web_animation_prepare_to_take_frame_in(DOM::Document*);
 }
@@ -484,6 +475,18 @@ void web_animation_prepare_to_take_frame_in(DOM::Document*);
 RustFFI::DocumentAnimations* web_animation_document_animations(DOM::Document* document)
 {
     return &document->document_animations();
+}
+
+bool web_animation_document_is_in_hidden_navigable(DOM::Document* document)
+{
+    auto navigable = document->navigable();
+    return navigable && navigable->has_inclusive_ancestor_with_visibility_hidden();
+}
+
+void web_animation_request_rendering_update(DOM::Document* document)
+{
+    set_rendering_pending(*document, RenderingPendingReason::NeedsRenderingUpdate, 1);
+    document->page().client().request_frame_for(*document);
 }
 
 void web_animation_prepare_to_take_frame_in(DOM::Document* document)

@@ -33,6 +33,9 @@ use super::scope_sheets::layout_node_arena_host;
 use super::sheet_input;
 use super::style_nodes::node_for_style_node;
 use super::{StyleNodeID, StyleRecordView, TransitionBaseline, TransitionBaselines};
+use crate::animations::animated_style_updates::{
+    animations_of, clear_needs_animated_style_update, needs_animated_style_update,
+};
 use crate::animations::animation::OwningElement;
 use crate::animations::animation_effect;
 use crate::animations::effect::{AnimationEffectCell, EffectHandle};
@@ -72,6 +75,7 @@ use crate::dom::element_style::{
     set_style_uses_tree_counting_function,
 };
 use crate::dom::entry_node::EntryNode;
+use crate::dom::event_listeners::request_rendering_update;
 use crate::dom::node::NodeCell;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
@@ -88,14 +92,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub struct FfiTransitionStepFacts {
     pub transition_generation: u64,
     pub has_last_animation_frame_timestamp: bool,
-    pub needs_animated_style_update: bool,
     pub is_in_rendering_update: bool,
 }
 
 unsafe extern "C" {
     fn web_css_timeline_declarations_generation(document: &NodeCell) -> u64;
     fn web_css_transition_step_facts(document: &NodeCell) -> FfiTransitionStepFacts;
-    fn web_css_request_frame_for_started_transitions(document: &NodeCell, needed_animated_style_update: bool);
     /// Runs `run` with the document's side of the environment that styles compute in, which lives for the call.
     fn web_css_with_style_computation_environment(
         document: &NodeCell,
@@ -667,11 +669,6 @@ pub(super) fn commit_transition_stabilization_epoch(document: NodeRef, host: &Do
     if style_computer.transition_baselines_recorded.take() {
         host.queue_change(ArenaChange::Style(StyleChange::ReleaseTransitionBaselines));
     }
-}
-
-fn animations_of(document: NodeRef) -> *mut crate::animations::document_animations::DocumentAnimations {
-    // SAFETY: The document is live, and the reference ends here.
-    std::ptr::from_mut(unsafe { document_animations(document.as_host_pointer()) })
 }
 
 fn owning_element(target: AbstractElement) -> OwningElement {
@@ -1361,6 +1358,7 @@ fn start_needed_transitions(
     let document = target.element.document();
     // SAFETY: The document is live.
     let facts = unsafe { web_css_transition_step_facts(document.cell()) };
+    let needed_animated_style_update = needs_animated_style_update(document);
 
     // NB: We know that a DocumentTimeline's current time is always in milliseconds
     let current_time = default_document_timeline(document.as_host_pointer()).current_time()?;
@@ -1429,9 +1427,9 @@ fn start_needed_transitions(
         if outcome.started_transitions {
             // NB: Construction does not invalidate animated style because the effects were just evaluated. Request the
             //     first animation frame directly so timeline updates can schedule subsequent animated style updates.
-            // SAFETY: The document is live.
-            unsafe {
-                web_css_request_frame_for_started_transitions(document.cell(), facts.needs_animated_style_update);
+            request_rendering_update(main_thread, document);
+            if !needed_animated_style_update {
+                clear_needs_animated_style_update(document);
             }
         }
         Some(working_set)

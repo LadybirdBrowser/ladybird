@@ -1395,7 +1395,6 @@ RustFFI::DocumentPendingWork Document::pending_work()
         .has_dirty_style_attributes = has_dirty_style_attributes(),
         .has_recorded_style_input = style_computer && style_computer->style_engine().has_recorded_input(),
         .needs_media_rule_evaluation = m_needs_media_rule_evaluation,
-        .needs_animated_style_update = m_needs_animated_style_update,
         .needs_scroll_container_resnap = m_needs_scroll_container_resnap,
         .may_have_scroll_snap_areas = m_may_have_scroll_snap_areas,
         .css_transitions_may_observe_style_changes = style_computer && style_computer->style_engine().css_transitions_may_observe_style_changes(),
@@ -1414,9 +1413,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
         return false;
     case RustFFI::DocumentLayoutStep::NoteStyleReadBetweenRenderingUpdates:
         note_style_read_between_rendering_updates();
-        return false;
-    case RustFFI::DocumentLayoutStep::FlushThrottledAnimationStyleUpdate:
-        flush_throttled_animation_style_update();
         return false;
     case RustFFI::DocumentLayoutStep::SynchronizeDirtyStyleAttributes:
         synchronize_dirty_style_attributes();
@@ -1487,7 +1483,7 @@ void Document::flush_deferred_style_change_event()
 bool Document::needs_style_update_after_layout(Layout::BegunRead const& read)
 {
     return has_size_containers_needing_evaluation_after_layout(read)
-        || m_needs_animated_style_update
+        || needs_animated_style_update()
         || style_computer().style_engine().has_pending_transaction(read);
 }
 
@@ -1630,112 +1626,9 @@ void Document::invalidate_style_for_viewport_change(CSSPixelSize previous_viewpo
     }
 }
 
-void Document::sample_animation_effects_needing_style_update()
+bool Document::needs_animated_style_update() const
 {
-    if (!m_needs_animated_style_update)
-        return;
-    Layout::ForcedReadScope read { *this };
-
-    VERIFY(!m_is_updating_animated_style);
-    m_is_updating_animated_style = true;
-    ScopeGuard clear_is_updating_animated_style = [&] {
-        finish_animated_style_update();
-    };
-    m_needs_animated_style_update = false;
-
-    auto outcome = Animations::RustFFI::animations_document_sample_effects_needing_style_update(this, m_force_throttled_animation_style_update, m_has_throttled_animation_style_update);
-
-    if (!outcome.sampled) {
-        m_force_throttled_animation_style_update = false;
-        return;
-    }
-
-    m_has_throttled_animation_style_update = outcome.has_throttled_animation_style_update;
-    if (m_force_throttled_animation_style_update)
-        m_last_forced_throttled_animation_style_update_task_generation = relevant_settings_object().responsible_event_loop().task_generation();
-    m_force_throttled_animation_style_update = false;
-}
-
-void Document::note_animations_that_can_skip_per_frame_style_updates()
-{
-    if (!m_needs_throttled_animation_style_update_check || m_has_throttled_animation_style_update || !layout_is_up_to_date())
-        return;
-    m_needs_throttled_animation_style_update_check = false;
-    if (Animations::RustFFI::animations_document_animations_query(m_animations, Animations::RustFFI::DocumentAnimationsQuery::AnyCanSkipPerFrameStyleUpdate))
-        note_throttled_animation_style_update();
-}
-
-void Document::flush_throttled_animation_style_update()
-{
-    note_animations_that_can_skip_per_frame_style_updates();
-    if (!m_has_throttled_animation_style_update)
-        return;
-    auto task_generation = relevant_settings_object().responsible_event_loop().task_generation();
-    if (!m_needs_animated_style_update
-        && m_last_forced_throttled_animation_style_update_task_generation == task_generation)
-        return;
-    m_has_throttled_animation_style_update = false;
-    m_force_throttled_animation_style_update = true;
-    m_needs_animated_style_update = true;
-}
-
-void Document::flush_throttled_animation_style_update_for_node(Node const& node)
-{
-    Layout::ForcedReadScope read { *this };
-    // Only an animation that can skip a per-frame style update has anything for this read to catch
-    // up on. Sampling and painting record whether any can, as do reads after a visibility or layout
-    // tree change, and the document-wide flush above already trusts that record, so walking every
-    // associated animation to find none is wasted on every synchronous geometry read of a page that
-    // animates.
-    note_animations_that_can_skip_per_frame_style_updates();
-    if (!m_has_throttled_animation_style_update)
-        return;
-
-    auto task_generation = relevant_settings_object().responsible_event_loop().task_generation();
-    auto flush_animations_targeting = [&](Node const& target) {
-        auto const* element = as_if<Element>(target);
-        if (!element)
-            return;
-        if (auto const* animations = element->element_animations_if_created())
-            Animations::RustFFI::animations_element_animations_request_observation_samples(animations, m_animations, m_is_updating_animated_style, task_generation);
-    };
-
-    // An animation changes what this read sees only if its target is the node itself, one of its
-    // shadow-including ancestors, or one of its shadow-including descendants. An element's own
-    // animation list answers the first two directions along the ancestor chain, and the count of
-    // animations in a subtree prunes the third to the branches that hold one. A page with hundreds
-    // of throttled animations therefore costs a read that is far away from all of them one walk to
-    // the root, instead of two ancestor tests against every animation in the document.
-    for (auto const* ancestor = &node; ancestor; ancestor = ancestor->parent_or_shadow_host())
-        flush_animations_targeting(*ancestor);
-
-    if (node.associated_animation_count_in_subtree() != 0) {
-        const_cast<Node&>(node).for_each_shadow_including_descendant([&](Node& descendant) {
-            if (descendant.associated_animation_count_in_subtree() == 0)
-                return TraversalDecision::SkipChildrenAndContinue;
-            flush_animations_targeting(descendant);
-            return TraversalDecision::Continue;
-        });
-    }
-}
-
-void Document::request_reentrant_animation_style_flush_for_testing(Node const& node)
-{
-    VERIFY(!m_is_updating_animated_style);
-    m_is_updating_animated_style = true;
-    ScopeGuard clear_is_updating_animated_style = [&] {
-        finish_animated_style_update();
-    };
-    flush_throttled_animation_style_update_for_node(node);
-}
-
-bool Document::run_empty_animation_style_update_for_testing()
-{
-    VERIFY(!m_is_updating_animated_style);
-    m_needs_animated_style_update = true;
-    Animations::RustFFI::animations_document_animations_change_effect_sets(m_animations, Animations::RustFFI::EffectSetsChange::Clear);
-    sample_animation_effects_needing_style_update();
-    return m_has_throttled_animation_style_update;
+    return Animations::RustFFI::animations_document_needs_animated_style_update(this);
 }
 
 void Document::stop_compositor_animation_timers()
@@ -1764,56 +1657,6 @@ bool Document::compositor_animation_wakeup_timer_is_active() const
 bool Document::compositor_animation_observation_timer_is_active() const
 {
     return m_compositor_animation_observation_timer && m_compositor_animation_observation_timer->is_active();
-}
-
-void Document::throttled_animation_visibility_changed()
-{
-    if (!m_has_throttled_animation_style_update) {
-        m_needs_throttled_animation_style_update_check = true;
-        return;
-    }
-    flush_throttled_animation_style_update();
-    set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    page().client().request_frame_for(*this);
-}
-
-void Document::set_aside_effects_needing_animated_style_update()
-{
-    Animations::RustFFI::animations_document_animations_change_effect_sets(m_animations, Animations::RustFFI::EffectSetsChange::SetAside);
-}
-
-void Document::restore_effects_needing_animated_style_update()
-{
-    Animations::RustFFI::animations_document_animations_change_effect_sets(m_animations, Animations::RustFFI::EffectSetsChange::Restore);
-}
-
-void Document::clear_needs_animated_style_update()
-{
-    m_needs_animated_style_update = false;
-    Animations::RustFFI::animations_document_animations_change_effect_sets(m_animations, Animations::RustFFI::EffectSetsChange::Clear);
-}
-
-void Document::set_needs_animated_style_update(Animations::EffectRef const& effect)
-{
-    Animations::RustFFI::animations_document_effect_set_insert(m_animations, Animations::RustFFI::DocumentEffectSetKind::NeedingAnimatedStyleUpdate, &effect.record());
-    if (m_needs_animated_style_update)
-        return;
-
-    m_needs_animated_style_update = true;
-
-    auto navigable = this->navigable();
-    if (navigable && navigable->has_inclusive_ancestor_with_visibility_hidden())
-        return;
-
-    set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
-    page().client().request_frame_for(*this);
-}
-
-void Document::finish_animated_style_update()
-{
-    VERIFY(m_is_updating_animated_style);
-    m_is_updating_animated_style = false;
-    Animations::RustFFI::animations_document_animations_change_effect_sets(m_animations, Animations::RustFFI::EffectSetsChange::FinishUpdate);
 }
 
 // What preparing the paint and hit testing properties, which the render state does as they are read, asks of the
@@ -3089,7 +2932,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
             web_html_window_timers_document_visibility_state_changed(*window);
         return;
     case ResumeRendering:
-        flush_throttled_animation_style_update();
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
         page().client().request_frame_for(*this);
         return;
@@ -3839,11 +3681,6 @@ struct CompositorAnimationUpdatePass {
         pass.viewport_mapping = Painting::viewport_mapping(pass.document);
     }
 
-    static void note_throttled_animation_style_update(void* context)
-    {
-        of(context).document->note_throttled_animation_style_update();
-    }
-
     static void keep_alive(void* context, Animations::RustFFI::AnimationCell const* animation)
     {
         Animations::web_animation_keep_alive_in(&of(context).animations, animation);
@@ -3992,7 +3829,6 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
         .viewport_size = viewport_rect().size(),
         .viewport_mapping = &pass.viewport_mapping,
         .force_dark_applies = navigable && navigable->force_dark_applies_to_active_document(),
-        .has_throttled_animation_style_update = m_has_throttled_animation_style_update,
         .time_origin = relevant_settings_object().time_origin(),
         .has_last_animation_frame_timestamp = last_animation_frame_timestamp.has_value(),
         .last_animation_frame_timestamp = last_animation_frame_timestamp.value_or(0),
@@ -4003,7 +3839,6 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
         .request_frame = CompositorAnimationUpdatePass::request_frame,
         .release_frame = CompositorAnimationUpdatePass::release_frame,
         .refresh_viewport_mapping = CompositorAnimationUpdatePass::refresh_viewport_mapping,
-        .note_throttled_animation_style_update = CompositorAnimationUpdatePass::note_throttled_animation_style_update,
     };
     auto outcome = Animations::RustFFI::animations_document_update_compositor_animations(m_animations, &host, m_document_core.intersection_observers.ptr(), web_rust_document_intersection_observers_collect);
 
@@ -5158,11 +4993,6 @@ void web_dom_document_pending_work(Node* document, DocumentPendingWork* work)
 bool web_dom_document_layout_step(Node* document, DocumentLayoutStep step)
 {
     return as<Document>(*document).take_layout_step(step);
-}
-
-void web_dom_document_flush_throttled_animation_style_update_for_node(Node* document, Node* node)
-{
-    as<Document>(*document).flush_throttled_animation_style_update_for_node(*node);
 }
 
 void web_dom_document_viewport_and_page_facts(Node* node, ViewportAndPageFacts* facts)
