@@ -57,13 +57,17 @@ impl StyleEngine {
                     .is_some_and(|verdict| verdict.matches)
         });
         let mut cascade = Cascade::new();
-        cascade.cascade_pseudo_element(
-            state,
-            index,
-            node,
-            &matches,
-            super::PseudoElementTarget::of_kind(pseudo.unwrap_or(ELEMENT_PSEUDO_KIND)),
-        );
+        let target = super::PseudoElementTarget::of_kind(pseudo.unwrap_or(ELEMENT_PSEUDO_KIND));
+        // NB: Match rules on the host, but include the UA's inline style on the element backing the pseudo-element.
+        let node = if let Some(kind) = pseudo
+            && let Some(backing) = state.backing_elements(node, 1 << kind).next()
+        {
+            cascade.cascade_backing_element(state, index, backing, &matches, target, false);
+            backing
+        } else {
+            cascade.cascade_pseudo_element(state, index, node, &matches, target);
+            node
+        };
 
         let is_select = pseudo.is_none()
             && state.element_construction_facts(node) & bridge::element_construction_fact::IS_HTML_SELECT_ELEMENT != 0;

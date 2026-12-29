@@ -1,0 +1,28 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #plain::slider-fill {
+        background-color: revert;
+    }
+    #animated::slider-thumb,
+    #animated::slider-fill {
+        background-color: red;
+    }
+</style>
+<input id="plain" type="range" />
+<input id="animated" type="range" style="color: AccentColor" />
+<script>
+    test(() => {
+        const accent = getComputedStyle(animated).color;
+        const usesAccent = (input, part) => getComputedStyle(input, part).backgroundColor === accent;
+        println(`Reverting the fill restores the system accent color: ${usesAccent(plain, "::slider-fill")}`);
+
+        const keyframes = { backgroundColor: ["revert", "revert"] };
+        for (const pseudoElement of ["::slider-thumb", "::slider-fill"]) {
+            animated.animate(keyframes, { duration: 1000, pseudoElement }).pause();
+            println(
+                `Keyframe revert restores the accent color on ${pseudoElement}: ${usesAccent(animated, pseudoElement)}`
+            );
+        }
+    });
+</script>

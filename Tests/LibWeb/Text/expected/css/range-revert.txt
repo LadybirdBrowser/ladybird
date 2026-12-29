@@ -1,0 +1,3 @@
+Reverting the fill restores the system accent color: true
+Keyframe revert restores the accent color on ::slider-thumb: true
+Keyframe revert restores the accent color on ::slider-fill: true
