@@ -28,6 +28,14 @@ fn this_array_buffer(vm: &Vm) -> ThrowCompletionOr<Gc<ArrayBuffer>> {
     typed_this_value::<ArrayBuffer>(vm, "ArrayBuffer")
 }
 
+fn this_unshared_array_buffer(vm: &Vm) -> ThrowCompletionOr<Gc<ArrayBuffer>> {
+    let array_buffer_object = this_array_buffer(vm)?;
+    if array_buffer_object.is_shared_array_buffer() {
+        return vm.throw_completion(ErrorKind::TypeError, ErrorType::SharedArrayBuffer, &[]);
+    }
+    Ok(array_buffer_object)
+}
+
 /// The native getter of %ArrayBuffer.prototype.byteLength%, which JIT code calls through a runtime helper.
 pub(crate) static BYTE_LENGTH_GETTER: RawNativeFunctionPointer = raw_native!(ArrayBufferPrototype::byte_length_getter);
 
@@ -93,12 +101,8 @@ impl ArrayBufferPrototype {
     fn detached_getter(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be the this value.
         // 2. Perform ? RequireInternalSlot(O, [[ArrayBufferData]]).
-        let array_buffer_object = this_array_buffer(vm)?;
-
         // 3. If IsSharedArrayBuffer(O) is true, throw a TypeError exception.
-        if array_buffer_object.is_shared_array_buffer() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::SharedArrayBuffer, &[]);
-        }
+        let array_buffer_object = this_unshared_array_buffer(vm)?;
 
         // 4. Return IsDetachedBuffer(O).
         Ok(Value::from_bool(array_buffer_object.is_detached()))
@@ -108,12 +112,8 @@ impl ArrayBufferPrototype {
     fn max_byte_length(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be the this value.
         // 2. Perform ? RequireInternalSlot(O, [[ArrayBufferData]]).
-        let array_buffer_object = this_array_buffer(vm)?;
-
         // 3. If IsSharedArrayBuffer(O) is true, throw a TypeError exception.
-        if array_buffer_object.is_shared_array_buffer() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::SharedArrayBuffer, &[]);
-        }
+        let array_buffer_object = this_unshared_array_buffer(vm)?;
 
         // 4. If IsDetachedBuffer(O) is true, return +0𝔽.
         if array_buffer_object.is_detached() {
@@ -139,12 +139,8 @@ impl ArrayBufferPrototype {
     fn resizable(vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. Let O be the this value.
         // 2. Perform ? RequireInternalSlot(O, [[ArrayBufferData]]).
-        let array_buffer_object = this_array_buffer(vm)?;
-
         // 3. If IsSharedArrayBuffer(O) is true, throw a TypeError exception.
-        if array_buffer_object.is_shared_array_buffer() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::SharedArrayBuffer, &[]);
-        }
+        let array_buffer_object = this_unshared_array_buffer(vm)?;
 
         // 4. If IsFixedLengthArrayBuffer(O) is false, return true; otherwise return false.
         Ok(Value::from_bool(!array_buffer_object.is_fixed_length()))
@@ -224,12 +220,8 @@ impl ArrayBufferPrototype {
 
         // 1. Let O be the this value.
         // 2. Perform ? RequireInternalSlot(O, [[ArrayBufferData]]).
-        let array_buffer_object = this_array_buffer(vm)?;
-
         // 3. If IsSharedArrayBuffer(O) is true, throw a TypeError exception.
-        if array_buffer_object.is_shared_array_buffer() {
-            return vm.throw_completion(ErrorKind::TypeError, ErrorType::SharedArrayBuffer, &[]);
-        }
+        let array_buffer_object = this_unshared_array_buffer(vm)?;
 
         // 4. If IsDetachedBuffer(O) is true, throw a TypeError exception.
         if array_buffer_object.is_detached() {
