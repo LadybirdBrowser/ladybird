@@ -16,14 +16,10 @@ use crate::dom::range::{
     RangeCell, RangeException, RelativeBoundaryPointPosition, compare_point, position_of_boundary_point,
     range_boundary_points,
 };
-use crate::editing::clipboard::used_user_select_of_node;
+use crate::dom::user_select::{contains_selection, user_select_used_value};
 use crate::selection::caret_navigation::mouse_paragraph_bounds;
 use crate::selection::core::get_selection;
 use crate::stage::MainThread;
-
-fn is_contain_element(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
-    node.is_element() && used_user_select_of_node(main_thread, node) == user_select::CONTAIN
-}
 
 fn length(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
     node.read(main_thread).length()
@@ -71,14 +67,14 @@ pub(crate) fn set_user_selection(
         //     contain ancestor. We stop the search early when we reach an element that contains both the anchor and
         //     the focus node, as this means they are inside the same contain element, or not in a contain element at
         //     all. This takes care of the "selection trying to escape from a contain" case.
-        while !is_contain_element(main_thread, potential_contain_node)
+        while !contains_selection(main_thread, potential_contain_node)
             && let Some(parent) = potential_contain_node.parent()
             && !potential_contain_node.is_inclusive_ancestor_of(focus_node)
         {
             potential_contain_node = parent;
         }
 
-        if is_contain_element(main_thread, potential_contain_node)
+        if contains_selection(main_thread, potential_contain_node)
             && !potential_contain_node.is_inclusive_ancestor_of(focus_node)
         {
             if is_before(focus_node, potential_contain_node) {
@@ -99,13 +95,13 @@ pub(crate) fn set_user_selection(
             //     ancestor identified in step 1. If target_node wasn't a common ancestor, we would not be here.
             let target_node = potential_contain_node;
             potential_contain_node = focus_node;
-            while !is_contain_element(main_thread, potential_contain_node)
+            while !contains_selection(main_thread, potential_contain_node)
                 && let Some(parent) = potential_contain_node.parent()
                 && potential_contain_node != target_node
             {
                 potential_contain_node = parent;
             }
-            if is_contain_element(main_thread, potential_contain_node)
+            if contains_selection(main_thread, potential_contain_node)
                 && !potential_contain_node.is_inclusive_ancestor_of(anchor_node)
             {
                 let moved = if is_before(potential_contain_node, anchor_node) {
@@ -134,7 +130,7 @@ pub(crate) fn set_user_selection(
             // A selection started outside of this element must not end in this element. If the user attempts to create
             // such a selection, the UA must instead end the selection range at the element boundary.
             while let Some(parent) = focus_node.parent()
-                && used_user_select_of_node(main_thread, parent) == user_select::NONE
+                && user_select_used_value(main_thread, parent) == user_select::NONE
             {
                 focus_node = parent;
             }
@@ -156,7 +152,7 @@ pub(crate) fn set_user_selection(
             // element is selected and the used value of 'user-select' on its parent is 'all', then the parent must be
             // included in the selection, recursively.
             while let Some(parent) = focus_node.parent()
-                && used_user_select_of_node(main_thread, parent) == user_select::ALL
+                && user_select_used_value(main_thread, parent) == user_select::ALL
             {
                 if anchor_node == focus_node {
                     anchor_node = parent;

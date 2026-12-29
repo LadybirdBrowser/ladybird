@@ -12,21 +12,15 @@
 //! reaches first has none. A lane styles those in its fork, as the host does once it covers them.
 
 use super::StyleEngine;
-use super::bridge::element_construction_fact;
+use super::bridge::{ElementBoxKind, element_construction_fact};
+use super::input_types::StateFact;
 use super::tree::StyleNodeID;
 use crate::css::computed_value_views::ComputedValuesView;
+use crate::css::css_enums::user_select;
 use crate::dom::flat_tree::FlatTree;
+use crate::dom::user_select::{own_used_value, used_value_from_ancestors};
 use crate::layout::node_data::DomPaintFact;
 use std::collections::HashSet;
-
-/// The used value of `user-select`, as `DOM::Node::user_select_used_value` decides it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum UsedUserSelect {
-    Text,
-    None,
-    All,
-    Contain,
-}
 
 impl StyleEngine {
     /// The parent of `node`, as `DOM::Node::parent` answers it: a shadow root has none.
@@ -74,54 +68,77 @@ impl StyleEngine {
     pub(crate) fn drag_has_no_box_of_its_own(&self, node: StyleNodeID) -> bool {
         node.element_index().is_some()
             && self
-                .computed_group_sets
-                .assigned_style_record(node)
-                .and_then(|record| self.computed_group_sets.style_record_view(record.raw()))
-                .is_some_and(|view| ComputedValuesView::of(view.payloads).display().is_contents())
+                .drag_computed_values(node)
+                .is_some_and(|values| values.display().is_contents())
     }
 
-    /// The used value of `user-select` on `element`, as `DOM::Node::user_select_used_value` decides it. An inert element
-    /// is not selectable, and an editing host or a mutable form control contains the selection, whatever its style says.
-    /// Inertness doesn't pass down the way `none` does, since the inert flag of each element already tells it.
-    ///
-    /// NB: The mirror tells an editing host from the elements in it by nothing, and a form control not at all, so every
-    ///     editable element answers `Contain`, and a text control that is not editable answers as its style says. A
-    ///     drag that reaches either stays in a text control's user agent shadow tree, or is the host's by the answer.
-    pub(crate) fn drag_used_user_select(&self, element: StyleNodeID) -> UsedUserSelect {
-        use crate::css::css_enums::user_select;
-        if self.drag_is_inert(element) {
-            return UsedUserSelect::None;
+    /// The computed values of `element`, if it has a style.
+    fn drag_computed_values(&self, element: StyleNodeID) -> Option<ComputedValuesView<'_>> {
+        let record = self.computed_group_sets.assigned_style_record(element)?;
+        let view = self.computed_group_sets.style_record_view(record.raw())?;
+        Some(ComputedValuesView::of(view.payloads))
+    }
+
+    /// Whether `element` is an editing host, or an input or textarea element that is mutable.
+    fn drag_is_editing_host_or_mutable_text_control(&self, element: StyleNodeID) -> bool {
+        let construction_facts = self.retained.element_construction_facts(element);
+        if construction_facts & element_construction_fact::IS_EDITING_HOST != 0 {
+            return true;
         }
-        let mut node = element;
-        loop {
-            if self.tree().dom_paint_facts(node) & DomPaintFact::EditableOrEditingHost as u8 != 0 {
-                return match node == element {
-                    true => UsedUserSelect::Contain,
-                    false => UsedUserSelect::Text,
-                };
-            }
-            let view = self
-                .computed_group_sets
-                .assigned_style_record(node)
-                .and_then(|record| self.computed_group_sets.style_record_view(record.raw()));
-            let Some(view) = view else {
-                return UsedUserSelect::None;
-            };
-            let computed = ComputedValuesView::of(view.payloads).misc_interaction().user_select;
-            match computed {
-                user_select::NONE => return UsedUserSelect::None,
-                user_select::ALL => return UsedUserSelect::All,
-                user_select::CONTAIN if node == element => return UsedUserSelect::Contain,
-                user_select::AUTO => {}
-                _ => return UsedUserSelect::Text,
-            }
-            match self.retained.inheritance_parent(node) {
-                Some(parent) if parent.element_index().is_some() && !self.retained.is_relation_only(parent) => {
-                    node = parent;
-                }
-                _ => return UsedUserSelect::Text,
+        let has_state = |state| {
+            self.retained
+                .projection
+                .written_facts(element)
+                .is_some_and(|facts| facts.states().contains(state))
+        };
+        match self.retained.element_box_kind(element) {
+            // NB: The readonly attribute applies to exactly these.
+            ElementBoxKind::TextArea | ElementBoxKind::InputText => has_state(StateFact::ReadWrite),
+            _ => {
+                construction_facts & element_construction_fact::IS_HTML_INPUT_ELEMENT != 0
+                    && !has_state(StateFact::Disabled)
             }
         }
+    }
+
+    /// The used value of `user-select` that `element` has whatever its ancestors have, or none where they decide.
+    fn drag_own_used_user_select(&self, element: StyleNodeID) -> Option<u8> {
+        self.drag_computed_values(element)
+            .map_or(Some(user_select::NONE), |values| {
+                own_used_value(
+                    values.misc_interaction().user_select,
+                    self.drag_is_editing_host_or_mutable_text_control(element),
+                )
+            })
+    }
+
+    /// Whether the used value of `user-select` of `node` is `contain`, which no ancestor decides.
+    pub(crate) fn drag_contains_selection(&self, node: StyleNodeID) -> bool {
+        node.element_index().is_some()
+            && !self.retained.is_relation_only(node)
+            && !self.drag_is_inert(node)
+            && self.drag_own_used_user_select(node) == Some(user_select::CONTAIN)
+    }
+
+    /// The used value of `user-select` of `node`, which is no text node, as `dom::user_select::user_select_used_value`
+    /// decides it.
+    pub(crate) fn drag_used_user_select(&self, node: StyleNodeID) -> u8 {
+        if self.drag_is_inert(node) {
+            return user_select::NONE;
+        }
+        // NB: The document and shadow roots have no style.
+        if self.retained.is_relation_only(node) {
+            return user_select::TEXT;
+        }
+        used_value_from_ancestors(
+            node,
+            |element| self.drag_own_used_user_select(element),
+            |element| {
+                self.retained
+                    .inheritance_parent(element)
+                    .filter(|&parent| parent.element_index().is_some() && !self.retained.is_relation_only(parent))
+            },
+        )
     }
 }
 
