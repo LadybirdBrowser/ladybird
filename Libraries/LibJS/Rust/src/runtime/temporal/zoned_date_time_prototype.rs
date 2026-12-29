@@ -36,11 +36,12 @@ use crate::runtime::realm::Realm;
 use crate::runtime::temporal::abstract_operations::{
     ArithmeticOperation, DateType, Direction, Disambiguation, DurationOperation, OffsetOption, SecondsPrecision,
     ShowCalendar, ShowOffset, ShowTimeZoneName, Unit, UnitDefault, UnitGroup, UnitValue, get_direction_option,
-    get_temporal_disambiguation_option, get_temporal_fractional_second_digits_option, get_temporal_offset_option,
-    get_temporal_overflow_option, get_temporal_show_calendar_name_option, get_temporal_show_offset_option,
-    get_temporal_show_time_zone_name_option, get_temporal_unit_valued_option, is_partial_temporal_object,
-    iso_date_to_fields, maximum_temporal_duration_rounding_increment, temporal_unit_to_string,
-    to_seconds_string_precision_record, validate_temporal_rounding_increment, validate_temporal_unit_value,
+    get_options_or_string_option, get_temporal_disambiguation_option, get_temporal_fractional_second_digits_option,
+    get_temporal_offset_option, get_temporal_overflow_option, get_temporal_show_calendar_name_option,
+    get_temporal_show_offset_option, get_temporal_show_time_zone_name_option, get_temporal_unit_valued_option,
+    is_partial_temporal_object, iso_date_to_fields, maximum_temporal_duration_rounding_increment,
+    temporal_unit_to_string, to_seconds_string_precision_record, validate_temporal_rounding_increment,
+    validate_temporal_unit_value,
 };
 use crate::runtime::temporal::calendar::{
     CalendarField, CalendarFieldListOrPartial, ISO8601_CALENDAR, calendar_equals, calendar_iso_to_date,
@@ -1021,8 +1022,6 @@ impl ZonedDateTimePrototype {
 
     // 6.3.39 Temporal.ZonedDateTime.prototype.round ( roundTo ), https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime.prototype.round
     fn round(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a builtin runs in a realm");
-
         let round_to_value = vm.argument(0);
 
         // 1. Let zonedDateTime be the this value.
@@ -1035,24 +1034,12 @@ impl ZonedDateTimePrototype {
         }
 
         // 4. If roundTo is a String, then
-        let round_to = if round_to_value.is_string() {
-            // a. Let paramString be roundTo.
-            let param_string = round_to_value;
-
-            // b. Set roundTo to OrdinaryObjectCreate(null).
-            let round_to = Object::create(vm, realm, None);
-
-            // c. Perform ! CreateDataPropertyOrThrow(roundTo, "smallestUnit", paramString).
-            round_to
-                .create_data_property_or_throw(vm, &NAMES.smallestUnit, param_string)
-                .must();
-            round_to
-        }
+        //     a. Let paramString be roundTo.
+        //     b. Set roundTo to OrdinaryObjectCreate(null).
+        //     c. Perform ! CreateDataPropertyOrThrow(roundTo, "smallestUnit", paramString).
         // 5. Else,
-        else {
-            // a. Set roundTo to ? GetOptionsObject(roundTo).
-            get_options_object(vm, round_to_value)?
-        };
+        //     a. Set roundTo to ? GetOptionsObject(roundTo).
+        let round_to = get_options_or_string_option(vm, round_to_value, &NAMES.smallestUnit)?;
 
         // 6. NOTE: The following steps read options and perform independent validation in alphabetical order
         //    (GetRoundingIncrementOption reads "roundingIncrement" and GetRoundingModeOption reads "roundingMode").
@@ -1394,8 +1381,6 @@ impl ZonedDateTimePrototype {
 
     // 6.3.46 Temporal.ZonedDateTime.prototype.getTimeZoneTransition ( directionParam ), https://tc39.es/proposal-temporal/#sec-temporal.zoneddatetime.prototype.gettimezonetransition
     fn get_time_zone_transition(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a builtin runs in a realm");
-
         let direction_param_value = vm.argument(0);
 
         // 1. Let zonedDateTime be the this value.
@@ -1415,24 +1400,12 @@ impl ZonedDateTimePrototype {
         }
 
         // 5. If directionParam is a String, then
-        let direction_param = if direction_param_value.is_string() {
-            // a. Let paramString be directionParam.
-            let param_string = direction_param_value;
-
-            // b. Set directionParam to OrdinaryObjectCreate(null).
-            let direction_param = Object::create(vm, realm, None);
-
-            // c. Perform ! CreateDataPropertyOrThrow(directionParam, "direction", paramString).
-            direction_param
-                .create_data_property_or_throw(vm, &NAMES.direction, param_string)
-                .must();
-            direction_param
-        }
+        //     a. Let paramString be directionParam.
+        //     b. Set directionParam to OrdinaryObjectCreate(null).
+        //     c. Perform ! CreateDataPropertyOrThrow(directionParam, "direction", paramString).
         // 6. Else,
-        else {
-            // a. Set directionParam to ? GetOptionsObject(directionParam).
-            get_options_object(vm, direction_param_value)?
-        };
+        //     a. Set directionParam to ? GetOptionsObject(directionParam).
+        let direction_param = get_options_or_string_option(vm, direction_param_value, &NAMES.direction)?;
 
         // 7. Let direction be ? GetDirectionOption(directionParam).
         let direction = get_direction_option(vm, &direction_param)?;

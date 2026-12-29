@@ -35,8 +35,9 @@ use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::temporal::abstract_operations::{
     ArithmeticOperation, DurationOperation, SecondsPrecision, Unit, UnitDefault, UnitGroup, UnitValue,
-    get_temporal_fractional_second_digits_option, get_temporal_unit_valued_option, temporal_unit_to_string,
-    to_seconds_string_precision_record, validate_temporal_rounding_increment, validate_temporal_unit_value,
+    get_options_or_string_option, get_temporal_fractional_second_digits_option, get_temporal_unit_valued_option,
+    temporal_unit_to_string, to_seconds_string_precision_record, validate_temporal_rounding_increment,
+    validate_temporal_unit_value,
 };
 use crate::runtime::temporal::calendar::ISO8601_CALENDAR;
 use crate::runtime::temporal::instant::{
@@ -224,8 +225,6 @@ impl InstantPrototype {
 
     // 8.3.9 Temporal.Instant.prototype.round ( roundTo ), https://tc39.es/proposal-temporal/#sec-temporal.instant.prototype.round
     fn round(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a builtin runs in a realm");
-
         let round_to_value = vm.argument(0);
 
         // 1. Let instant be the this value.
@@ -238,24 +237,12 @@ impl InstantPrototype {
         }
 
         // 4. If roundTo is a String, then
-        let round_to = if round_to_value.is_string() {
-            // a. Let paramString be roundTo.
-            let param_string = round_to_value;
-
-            // b. Set roundTo to OrdinaryObjectCreate(null).
-            let round_to = Object::create(vm, realm, None);
-
-            // c. Perform ! CreateDataPropertyOrThrow(roundTo, "smallestUnit", paramString).
-            round_to
-                .create_data_property_or_throw(vm, &NAMES.smallestUnit, param_string)
-                .must();
-            round_to
-        }
+        //     a. Let paramString be roundTo.
+        //     b. Set roundTo to OrdinaryObjectCreate(null).
+        //     c. Perform ! CreateDataPropertyOrThrow(roundTo, "smallestUnit", paramString).
         // 5. Else,
-        else {
-            // a. Set roundTo to ? GetOptionsObject(roundTo).
-            get_options_object(vm, round_to_value)?
-        };
+        //     a. Set roundTo to ? GetOptionsObject(roundTo).
+        let round_to = get_options_or_string_option(vm, round_to_value, &NAMES.smallestUnit)?;
 
         // 6. NOTE: The following steps read options and perform independent validation in alphabetical order
         //    (GetRoundingIncrementOption reads "roundingIncrement" and GetRoundingModeOption reads "roundingMode").

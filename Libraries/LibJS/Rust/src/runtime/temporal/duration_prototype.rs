@@ -33,10 +33,11 @@ use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::temporal::abstract_operations::{
     ArithmeticOperation, Overflow, Precision, Unit, UnitCategory, UnitDefault, UnitGroup, UnitValue,
-    get_temporal_fractional_second_digits_option, get_temporal_relative_to_option, get_temporal_unit_valued_option,
-    is_calendar_unit, larger_of_two_temporal_units, maximum_temporal_duration_rounding_increment,
-    round_number_to_increment, temporal_unit_category, temporal_unit_to_string, to_seconds_string_precision_record,
-    validate_temporal_rounding_increment, validate_temporal_unit_value,
+    get_options_or_string_option, get_temporal_fractional_second_digits_option, get_temporal_relative_to_option,
+    get_temporal_unit_valued_option, is_calendar_unit, larger_of_two_temporal_units,
+    maximum_temporal_duration_rounding_increment, round_number_to_increment, temporal_unit_category,
+    temporal_unit_to_string, to_seconds_string_precision_record, validate_temporal_rounding_increment,
+    validate_temporal_unit_value,
 };
 use crate::runtime::temporal::calendar::calendar_date_add;
 use crate::runtime::temporal::duration::{
@@ -85,29 +86,6 @@ fn typed_this_duration(vm: &Vm) -> ThrowCompletionOr<Gc<Duration>> {
 
 fn string_value(vm: &Vm, string: &str) -> Value {
     Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(string)))
-}
-
-/// Duration.prototype.round ( roundTo ) and Duration.prototype.total ( totalOf ) take either an options object, or a
-/// string that becomes the value of `key` in a new options object.
-fn get_options_or_string_option(vm: &Vm, value: Value, key: &PropertyKey) -> ThrowCompletionOr<Gc<Object>> {
-    let realm = vm.current_realm().expect("a builtin runs in a realm");
-
-    // 4. If roundTo is a String, then
-    if value.is_string() {
-        // a. Let paramString be roundTo.
-        let param_string = value;
-
-        // b. Set roundTo to OrdinaryObjectCreate(null).
-        let options = Object::create(vm, realm, None);
-
-        // c. Perform ! CreateDataPropertyOrThrow(roundTo, "smallestUnit", paramString).
-        options.create_data_property_or_throw(vm, key, param_string).must();
-        return Ok(options);
-    }
-
-    // 5. Else,
-    // a. Set roundTo to ? GetOptionsObject(roundTo).
-    get_options_object(vm, value)
 }
 
 impl DurationPrototype {
