@@ -86,6 +86,25 @@ test("scaled indices keep their arithmetic where it may overflow", () => {
         expect(read(heap, start)).toBe(expected(heap, start));
 });
 
+test("checks of the same base leave the checks they do not cover", () => {
+    const heap = new Int32Array(64).map((_, index) => index + 1);
+    const cases = [
+        // A shift as an unsigned number makes a negative index a large one.
+        ["const a = heap[(i + 4) | 0]; return [a, heap[((i >>> 2) + 1) | 0]];", 0, -4, [1, undefined]],
+        // The last index that the first access allows is one past the end for the second.
+        ["const a = heap[(i - 193) | 0]; return [a, heap[i >> 2]];", 200, 256, [64, undefined]],
+        // Only one arm of the branch checks the index.
+        ["let a = 0; if (i & 1) a = heap[i]; return [a, heap[i]];", 1, 64, [0, undefined]],
+        // The sum does not overflow, but may be one past the end.
+        ["const a = heap[i & 63]; return [a, heap[(i & 63) + 1]];", 0, 63, [64, undefined]],
+    ];
+    for (const [body, inside, past, expected] of cases) {
+        // NB: The array has to be a constant for the JIT to know its length.
+        const read = new Function("heap", `return function (i) { i |= 0; ${body} }`)(heap);
+        expect(compiled(read, inside)(past)).toEqual(expected);
+    }
+});
+
 test("indices at the end of long chains of arithmetic", () => {
     const steps = 40000;
     for (const step of ["t = (t + x) | 0;", "t = (x + t) | 0;"]) {
