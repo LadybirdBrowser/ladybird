@@ -248,8 +248,6 @@ impl Uint8ArrayPrototypeHelpers {
 
     // 23.3.2.1 Uint8Array.prototype.setFromBase64 ( string [ , options ] ), https://tc39.es/ecma262/#sec-uint8array.prototype.setfrombase64
     fn set_from_base64(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a builtin runs in a realm");
-
         let string_value = vm.argument(0);
         let options_value = vm.argument(1);
 
@@ -290,46 +288,12 @@ impl Uint8ArrayPrototypeHelpers {
         let string = string_value.as_string().utf16_string();
         let result = from_base64(vm, &string, alphabet, last_chunk_handling, Some(byte_length));
 
-        // 15. Let bytes be result.[[Bytes]].
-        let bytes = result.bytes;
-
-        // 16. Let written be the number of elements in bytes.
-        let written = bytes.len();
-
-        // 17. NOTE: FromBase64 does not invoke any user code, so the ArrayBuffer backing into cannot have been detached or shrunk.
-        // 18. Assert: written ≤ byteLength.
-        assert!(written <= byte_length);
-
-        // 19. Perform SetUint8ArrayBytes(into, bytes).
-        set_uint8_array_bytes(vm, &into, &bytes);
-
-        // 20. If result.[[Error]] is not NONE, then
-        if let Some(error) = result.error {
-            // a. Return ThrowCompletion(result.[[Error]]).
-            return Err(error);
-        }
-
-        // 21. Let resultObject be OrdinaryObjectCreate(%Object.prototype%).
-        let result_object = Object::create(vm, realm, Some(realm.object_prototype()));
-
-        // 22. Perform ! CreateDataPropertyOrThrow(resultObject, "read", 𝔽(result.[[Read]])).
-        result_object
-            .create_data_property(vm, &NAMES.read, Value::from_f64(result.read as f64), None, None)
-            .must();
-
-        // 23. Perform ! CreateDataPropertyOrThrow(resultObject, "written", 𝔽(written)).
-        result_object
-            .create_data_property(vm, &NAMES.written, Value::from_f64(written as f64), None, None)
-            .must();
-
-        // 24. Return resultObject.
-        Ok(Value::from_object(result_object))
+        // 15. - 24.
+        write_decoded_bytes(vm, &into, byte_length, result)
     }
 
     // 23.3.2.2 Uint8Array.prototype.setFromHex ( string ), https://tc39.es/ecma262/#sec-uint8array.prototype.setfromhex
     fn set_from_hex(vm: &Vm) -> ThrowCompletionOr<Value> {
-        let realm = vm.current_realm().expect("a builtin runs in a realm");
-
         let string_value = vm.argument(0);
 
         // 1. Let into be the this value.
@@ -356,40 +320,8 @@ impl Uint8ArrayPrototypeHelpers {
         let string = string_value.as_string().utf16_string();
         let result = from_hex(vm, Utf16View::of_string(&string), Some(byte_length));
 
-        // 8. Let bytes be result.[[Bytes]].
-        let bytes = result.bytes;
-
-        // 9. Let written be the number of elements in bytes.
-        let written = bytes.len();
-
-        // 10. NOTE: FromHex does not invoke any user code, so the ArrayBuffer backing into cannot have been detached or shrunk.
-        // 11. Assert: written ≤ byteLength.
-        assert!(written <= byte_length);
-
-        // 12. Perform SetUint8ArrayBytes(into, bytes).
-        set_uint8_array_bytes(vm, &into, &bytes);
-
-        // 13. If result.[[Error]] is not NONE, then
-        if let Some(error) = result.error {
-            // a. Return ThrowCompletion(result.[[Error]]).
-            return Err(error);
-        }
-
-        // 14. Let resultObject be OrdinaryObjectCreate(%Object.prototype%).
-        let result_object = Object::create(vm, realm, Some(realm.object_prototype()));
-
-        // 15. Perform ! CreateDataPropertyOrThrow(resultObject, "read", 𝔽(result.[[Read]])).
-        result_object
-            .create_data_property(vm, &NAMES.read, Value::from_f64(result.read as f64), None, None)
-            .must();
-
-        // 16. Perform ! CreateDataPropertyOrThrow(resultObject, "written", 𝔽(written)).
-        result_object
-            .create_data_property(vm, &NAMES.written, Value::from_f64(written as f64), None, None)
-            .must();
-
-        // 17. Return resultObject.
-        Ok(Value::from_object(result_object))
+        // 8. - 17.
+        write_decoded_bytes(vm, &into, byte_length, result)
     }
 
     // 23.3.2.3 Uint8Array.prototype.toBase64 ( [ options ] ), https://tc39.es/ecma262/#sec-uint8array.prototype.tobase64
@@ -545,6 +477,52 @@ pub fn set_uint8_array_bytes(vm: &Vm, into: &TypedArrayBase, bytes: &[u8]) {
     }
 
     // 5. Return UNUSED.
+}
+
+/// Steps 8 to 17 of Uint8Array.prototype.setFromHex(), which are steps 15 to 24 of setFromBase64() as well: writes what
+/// was decoded into `into`, which has room for `byte_length` bytes, and returns how much was read and written.
+fn write_decoded_bytes(
+    vm: &Vm,
+    into: &TypedArrayBase,
+    byte_length: usize,
+    result: DecodeResult,
+) -> ThrowCompletionOr<Value> {
+    let realm = vm.current_realm().expect("a builtin runs in a realm");
+
+    // 8. Let bytes be result.[[Bytes]].
+    let bytes = result.bytes;
+
+    // 9. Let written be the number of elements in bytes.
+    let written = bytes.len();
+
+    // 10. NOTE: FromHex does not invoke any user code, so the ArrayBuffer backing into cannot have been detached or shrunk.
+    // 11. Assert: written ≤ byteLength.
+    assert!(written <= byte_length);
+
+    // 12. Perform SetUint8ArrayBytes(into, bytes).
+    set_uint8_array_bytes(vm, into, &bytes);
+
+    // 13. If result.[[Error]] is not NONE, then
+    if let Some(error) = result.error {
+        // a. Return ThrowCompletion(result.[[Error]]).
+        return Err(error);
+    }
+
+    // 14. Let resultObject be OrdinaryObjectCreate(%Object.prototype%).
+    let result_object = Object::create(vm, realm, Some(realm.object_prototype()));
+
+    // 15. Perform ! CreateDataPropertyOrThrow(resultObject, "read", 𝔽(result.[[Read]])).
+    result_object
+        .create_data_property(vm, &NAMES.read, Value::from_f64(result.read as f64), None, None)
+        .must();
+
+    // 16. Perform ! CreateDataPropertyOrThrow(resultObject, "written", 𝔽(written)).
+    result_object
+        .create_data_property(vm, &NAMES.written, Value::from_f64(written as f64), None, None)
+        .must();
+
+    // 17. Return resultObject.
+    Ok(Value::from_object(result_object))
 }
 
 // 23.3.3.7 FromBase64 ( string, alphabet, lastChunkHandling [ , maxLength ] ), https://tc39.es/ecma262/#sec-frombase64
