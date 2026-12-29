@@ -4,50 +4,23 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{can_be_held_weakly, ordinary_create_from_constructor_of};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class};
+use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 use crate::runtime::weak_ref::WeakRef;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct WeakRefConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    WeakRefConstructor,
-    initialize: WeakRefConstructor::initialize,
-    call: WeakRefConstructor::call,
-    construct: WeakRefConstructor::construct
-);
+define_constructor!(WeakRefConstructor, WeakRef);
 
 impl WeakRefConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<WeakRefConstructor> {
-        realm.create_object(vm, |_| WeakRefConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.WeakRef.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 26.1.2.1 WeakRef.prototype, https://tc39.es/ecma262/#sec-weak-ref.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().weak_ref_prototype(vm));

@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -22,36 +19,13 @@ use crate::runtime::intl::abstract_operations::{
 };
 use crate::runtime::intl::display_names::{DisplayNames, Type};
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct DisplayNamesConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    DisplayNamesConstructor,
-    initialize: DisplayNamesConstructor::initialize,
-    call: DisplayNamesConstructor::call,
-    construct: DisplayNamesConstructor::construct
-);
+define_constructor!(DisplayNamesConstructor, DisplayNames);
 
 impl DisplayNamesConstructor {
     // 12.1 The Intl.DisplayNames Constructor, https://tc39.es/ecma402/#sec-intl-displaynames-constructor
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DisplayNamesConstructor> {
-        realm.create_object(vm, |_| DisplayNamesConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.DisplayNames.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 12.2.1 Intl.DisplayNames.prototype, https://tc39.es/ecma402/#sec-Intl.DisplayNames.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().intl_display_names_prototype(vm));

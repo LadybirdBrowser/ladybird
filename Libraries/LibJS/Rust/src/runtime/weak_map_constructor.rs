@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -19,38 +16,15 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::get_iterator_values;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class};
+use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::weak_map::WeakMap;
 use crate::utf16::utf16_formatted;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct WeakMapConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    WeakMapConstructor,
-    initialize: WeakMapConstructor::initialize,
-    call: WeakMapConstructor::call,
-    construct: WeakMapConstructor::construct
-);
+define_constructor!(WeakMapConstructor, WeakMap);
 
 impl WeakMapConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<WeakMapConstructor> {
-        realm.create_object(vm, |_| WeakMapConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.WeakMap.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 24.3.2.1 WeakMap.prototype, https://tc39.es/ecma262/#sec-weakmap.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().weak_map_prototype(vm));

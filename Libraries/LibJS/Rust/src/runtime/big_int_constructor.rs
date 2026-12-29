@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -19,7 +16,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 use crate::runtime::value::PreferredType;
@@ -28,32 +25,9 @@ use crate::runtime::value::PreferredType;
 pub(crate) static AS_INT_N_FUNCTION: RawNativeFunctionPointer = raw_native!(BigIntConstructor::as_int_n);
 pub(crate) static AS_UINT_N_FUNCTION: RawNativeFunctionPointer = raw_native!(BigIntConstructor::as_uint_n);
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct BigIntConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    BigIntConstructor,
-    initialize: BigIntConstructor::initialize,
-    call: BigIntConstructor::call,
-    construct: BigIntConstructor::construct
-);
+define_constructor!(BigIntConstructor, BigInt);
 
 impl BigIntConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<BigIntConstructor> {
-        realm.create_object(vm, |_| BigIntConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.BigInt.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 21.2.2.3 BigInt.prototype, https://tc39.es/ecma262/#sec-bigint.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().bigint_prototype(vm));

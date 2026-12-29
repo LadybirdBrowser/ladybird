@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -21,35 +18,12 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class};
+use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct DataViewConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    DataViewConstructor,
-    initialize: DataViewConstructor::initialize,
-    call: DataViewConstructor::call,
-    construct: DataViewConstructor::construct
-);
+define_constructor!(DataViewConstructor, DataView);
 
 impl DataViewConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DataViewConstructor> {
-        realm.create_object(vm, |_| DataViewConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.DataView.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 25.3.3.1 DataView.prototype, https://tc39.es/ecma262/#sec-dataview.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().data_view_prototype(vm));

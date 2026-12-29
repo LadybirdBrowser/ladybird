@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -19,9 +16,7 @@ use crate::runtime::date_parser::DateParser;
 use crate::runtime::date_prototype::{this_time_value, to_date_string};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{
-    NativeFunction, RawNativeFunctionPointer, define_native_function_class, raw_native,
-};
+use crate::runtime::native_function::{NativeFunction, RawNativeFunctionPointer, define_constructor, raw_native};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -55,18 +50,7 @@ pub(crate) static NOW_FUNCTION: RawNativeFunctionPointer = raw_native!(DateConst
 /// %Date.parse%, which JIT code calls without a native frame.
 pub(crate) static PARSE_FUNCTION: RawNativeFunctionPointer = raw_native!(DateConstructor::parse);
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct DateConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    DateConstructor,
-    initialize: DateConstructor::initialize,
-    call: DateConstructor::call,
-    construct: DateConstructor::construct
-);
+define_constructor!(DateConstructor, Date);
 
 /// The argument at `index` as a Number, or `fallback` if there is no such argument.
 fn argument_or(vm: &Vm, index: usize, fallback: f64) -> ThrowCompletionOr<f64> {
@@ -77,18 +61,6 @@ fn argument_or(vm: &Vm, index: usize, fallback: f64) -> ThrowCompletionOr<f64> {
 }
 
 impl DateConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<DateConstructor> {
-        realm.create_object(vm, |_| DateConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Date.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

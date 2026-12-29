@@ -32,24 +32,13 @@ use crate::runtime::iterator::{
     try_or_close_iterators,
 };
 use crate::runtime::iterator_helper::{IteratorHelper, IteratorHelperClosure};
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::ordinary_has_instance;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct IteratorConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    IteratorConstructor,
-    initialize: IteratorConstructor::initialize,
-    call: IteratorConstructor::call,
-    construct: IteratorConstructor::construct
-);
+define_constructor!(IteratorConstructor, Iterator);
 
 fn current_realm(vm: &Vm) -> Gc<Realm> {
     vm.current_realm()
@@ -58,18 +47,6 @@ fn current_realm(vm: &Vm) -> Gc<Realm> {
 
 impl IteratorConstructor {
     // 27.1.3.1 The Iterator Constructor, https://tc39.es/ecma262/#sec-iterator-constructor
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<IteratorConstructor> {
-        realm.create_object(vm, |_| IteratorConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Iterator.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

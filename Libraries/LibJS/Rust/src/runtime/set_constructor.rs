@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -20,38 +17,15 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::get_iterator_values;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class};
+use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::set::Set;
 use crate::runtime::set_prototype;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct SetConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    SetConstructor,
-    initialize: SetConstructor::initialize,
-    call: SetConstructor::call,
-    construct: SetConstructor::construct
-);
+define_constructor!(SetConstructor, Set);
 
 impl SetConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<SetConstructor> {
-        realm.create_object(vm, |_| SetConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Set.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 24.2.2.1 Set.prototype, https://tc39.es/ecma262/#sec-set.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().set_prototype(vm));

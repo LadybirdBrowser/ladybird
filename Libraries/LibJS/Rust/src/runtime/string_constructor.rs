@@ -4,10 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
 use libjs_abi::Builtin;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -21,7 +19,7 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -31,32 +29,9 @@ use crate::runtime::symbol_prototype::SymbolPrototype;
 use crate::runtime::value::PreferredType;
 use crate::utf16::{Utf16StringBuilder, Utf16View};
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct StringConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    StringConstructor,
-    initialize: StringConstructor::initialize,
-    call: StringConstructor::call,
-    construct: StringConstructor::construct
-);
+define_constructor!(StringConstructor, String);
 
 impl StringConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<StringConstructor> {
-        realm.create_object(vm, |_| StringConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.String.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

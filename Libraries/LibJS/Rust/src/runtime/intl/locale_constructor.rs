@@ -5,9 +5,7 @@
  */
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -24,7 +22,7 @@ use crate::runtime::intl::abstract_operations::{
 };
 use crate::runtime::intl::locale::{Locale, as_locale, get_locale_variants, weekday_to_u_value};
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class};
+use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl::{self as unicode, Keyword, LocaleID};
@@ -342,33 +340,10 @@ fn make_locale_record(
     Ok(result)
 }
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct LocaleConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    LocaleConstructor,
-    initialize: LocaleConstructor::initialize,
-    call: LocaleConstructor::call,
-    construct: LocaleConstructor::construct
-);
+define_constructor!(LocaleConstructor, Locale);
 
 impl LocaleConstructor {
     // 15.1 The Intl.Locale Constructor, https://tc39.es/ecma402/#sec-intl-locale-constructor
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<LocaleConstructor> {
-        realm.create_object(vm, |_| LocaleConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Locale.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 14.2.1 Intl.Locale.prototype, https://tc39.es/ecma402/#sec-Intl.Locale.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().intl_locale_prototype(vm));

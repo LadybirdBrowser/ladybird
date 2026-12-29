@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -18,40 +15,15 @@ use crate::runtime::data_view::DataView;
 use crate::runtime::error::{ErrorKind, RangeError};
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::native_function::{
-    NativeFunction, RawNativeFunctionPointer, define_native_function_class, raw_native,
-};
+use crate::runtime::native_function::{NativeFunction, RawNativeFunctionPointer, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
 
 /// ArrayBuffer.isView, which JIT code calls through a runtime helper.
 pub(crate) static IS_VIEW_FUNCTION: RawNativeFunctionPointer = raw_native!(ArrayBufferConstructor::is_view);
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct ArrayBufferConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    ArrayBufferConstructor,
-    initialize: ArrayBufferConstructor::initialize,
-    call: ArrayBufferConstructor::call,
-    construct: ArrayBufferConstructor::construct
-);
+define_constructor!(ArrayBufferConstructor, ArrayBuffer);
 
 impl ArrayBufferConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ArrayBufferConstructor> {
-        realm.create_object(vm, |_| ArrayBufferConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.ArrayBuffer.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 25.1.5.2 ArrayBuffer.prototype, https://tc39.es/ecma262/#sec-arraybuffer.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().array_buffer_prototype(vm));

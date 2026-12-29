@@ -7,9 +7,7 @@
 //! %Temporal.ZonedDateTime%.
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
@@ -20,7 +18,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::abstract_operations::get_available_named_time_zone_identifier;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
@@ -32,32 +30,9 @@ use crate::runtime::temporal::zoned_date_time::{create_temporal_zoned_date_time,
 use crate::utf16::Utf16View;
 
 // 6.1 The Temporal.ZonedDateTime Constructor, https://tc39.es/proposal-temporal/#sec-temporal-zoneddatetime-constructor
-#[repr(C)]
-#[derive(Trace)]
-pub struct ZonedDateTimeConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    ZonedDateTimeConstructor,
-    initialize: ZonedDateTimeConstructor::initialize,
-    call: ZonedDateTimeConstructor::call,
-    construct: ZonedDateTimeConstructor::construct
-);
+define_constructor!(ZonedDateTimeConstructor, ZonedDateTime);
 
 impl ZonedDateTimeConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ZonedDateTimeConstructor> {
-        realm.create_object(vm, |_| ZonedDateTimeConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.ZonedDateTime.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

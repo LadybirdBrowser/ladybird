@@ -6,9 +6,6 @@
 
 //! %Temporal.PlainDate%.
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
@@ -18,7 +15,7 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
 use crate::runtime::temporal::abstract_operations::{ascii_view, to_integer_with_truncation};
 use crate::runtime::temporal::calendar::{ISO8601_CALENDAR, canonicalize_calendar};
@@ -28,32 +25,9 @@ use crate::runtime::temporal::plain_date::{
 use crate::utf16::Utf16View;
 
 // 3.1 The Temporal.PlainDate Constructor, https://tc39.es/proposal-temporal/#sec-temporal-plaindate-constructor
-#[repr(C)]
-#[derive(Trace)]
-pub struct PlainDateConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    PlainDateConstructor,
-    initialize: PlainDateConstructor::initialize,
-    call: PlainDateConstructor::call,
-    construct: PlainDateConstructor::construct
-);
+define_constructor!(PlainDateConstructor, PlainDate);
 
 impl PlainDateConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<PlainDateConstructor> {
-        realm.create_object(vm, |_| PlainDateConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.PlainDate.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

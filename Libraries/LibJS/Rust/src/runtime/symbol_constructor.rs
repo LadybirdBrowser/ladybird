@@ -5,9 +5,7 @@
  */
 
 use ak::Utf16String;
-use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -17,38 +15,15 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::realm::Realm;
 use crate::runtime::symbol::{Kind, Symbol};
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct SymbolConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    SymbolConstructor,
-    initialize: SymbolConstructor::initialize,
-    call: SymbolConstructor::call,
-    construct: SymbolConstructor::construct
-);
+define_constructor!(SymbolConstructor, Symbol);
 
 impl SymbolConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<SymbolConstructor> {
-        realm.create_object(vm, |_| SymbolConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Symbol.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
 

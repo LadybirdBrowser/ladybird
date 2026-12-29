@@ -6,10 +6,8 @@
 
 use ak::Utf16String;
 use liballocator::Vector;
-use libgc_api::Trace;
 
 use crate::compile::ParsedDynamicFunction;
-use crate::gc::class::{GcCell, define_cell};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::{CompilationType, Vm};
 use crate::layout::cell::Gc;
@@ -18,43 +16,19 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::parser_error::ParserError;
 use crate::runtime::abstract_operations::{IntrinsicDefaultPrototype, get_prototype_from_constructor};
-use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class};
+use crate::runtime::native_function::{NativeFunction, define_constructor};
 use crate::runtime::realm::Realm;
 use crate::runtime::shared_function_instance_data::{FunctionKind, SharedFunctionInstanceData};
 use crate::source_code::SourceCode;
 use crate::utf16::Utf16View;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct FunctionConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    FunctionConstructor,
-    initialize: FunctionConstructor::initialize,
-    call: FunctionConstructor::call,
-    construct: FunctionConstructor::construct
-);
+define_constructor!(FunctionConstructor, Function);
 
 impl FunctionConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<FunctionConstructor> {
-        realm.create_object(vm, |_| FunctionConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Function.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 20.2.2.2 Function.prototype, https://tc39.es/ecma262/#sec-function.prototype
         object.define_constructor_prototype(vm, realm.function_prototype());

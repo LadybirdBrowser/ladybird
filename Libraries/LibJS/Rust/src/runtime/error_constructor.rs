@@ -6,7 +6,7 @@
 
 use libgc_api::Trace;
 
-use crate::gc::class::{GcCell, define_cell};
+use crate::gc::class::GcCell;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -23,24 +23,13 @@ use crate::runtime::error_prototype::stack_string_of;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, define_native_function_class, raw_native};
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct ErrorConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    ErrorConstructor,
-    initialize: ErrorConstructor::initialize,
-    call: ErrorConstructor::call,
-    construct: ErrorConstructor::construct
-);
+define_constructor!(ErrorConstructor, Error);
 
 pub(crate) static IS_ERROR_FUNCTION: RawNativeFunctionPointer = raw_native!(ErrorConstructor::is_error);
 
@@ -61,18 +50,6 @@ pub fn is_error(argument: Value) -> bool {
 }
 
 impl ErrorConstructor {
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ErrorConstructor> {
-        realm.create_object(vm, |_| ErrorConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.Error.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 20.5.2.1 Error.prototype, https://tc39.es/ecma262/#sec-error.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().error_prototype(vm));

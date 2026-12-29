@@ -4,9 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libgc_api::Trace;
-
-use crate::gc::class::{GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -22,38 +19,15 @@ use crate::runtime::intl::abstract_operations::{
 };
 use crate::runtime::intl::relative_time_format::RelativeTimeFormat;
 use crate::runtime::intrinsics::Intrinsics;
-use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
+use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
 use crate::runtime::realm::Realm;
 use crate::unicode::relative_time_format as unicode_relative_time_format;
 use crate::utf16::Utf16View;
 
-#[repr(C)]
-#[derive(Trace)]
-pub struct RelativeTimeFormatConstructor {
-    base: NativeFunction,
-}
-
-define_native_function_class!(
-    RelativeTimeFormatConstructor,
-    initialize: RelativeTimeFormatConstructor::initialize,
-    call: RelativeTimeFormatConstructor::call,
-    construct: RelativeTimeFormatConstructor::construct
-);
+define_constructor!(RelativeTimeFormatConstructor, RelativeTimeFormat);
 
 impl RelativeTimeFormatConstructor {
     // 18.1 The Intl.RelativeTimeFormat Constructor, https://tc39.es/ecma402/#sec-intl-relativetimeformat-constructor
-    pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<RelativeTimeFormatConstructor> {
-        realm.create_object(vm, |_| RelativeTimeFormatConstructor {
-            base: NativeFunction::new_with_prototype(
-                vm,
-                Self::CLASS,
-                realm,
-                realm.function_prototype(),
-                Some(NAMES.RelativeTimeFormat.as_string().clone()),
-            ),
-        })
-    }
-
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         // 18.2.1 Intl.RelativeTimeFormat.prototype, https://tc39.es/ecma402/#sec-Intl.RelativeTimeFormat.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().intl_relative_time_format_prototype(vm));
