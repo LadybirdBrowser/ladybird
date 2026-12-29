@@ -18,6 +18,7 @@ use crate::ir::Float64Function;
 use crate::snapshot::KeyedFeedbackSnapshot;
 use crate::snapshot::keyed_feedback_bits;
 use ak::math;
+use libjs_abi::keyed_property_cache;
 use libjs_runtime_macros::jit_abi;
 use std::cell::Cell;
 
@@ -1430,14 +1431,12 @@ fn fake_object_layout() -> RuntimeLayout {
         // NB: Tests that look in the VM's keyed lookup cache set its entries.
         keyed_lookup_cache_entries: 0,
         keyed_store_cache_entries: 0,
-        keyed_lookup_cache_index_bits: 11,
         keyed_lookup_cache_name: 48,
         property_lookup_cache_polymorphic_tag: 1,
         property_lookup_cache_polymorphic_entry_count: 4,
         property_lookup_cache_entry_size: 64,
         property_lookup_cache_entry_key: 48,
         property_lookup_cache_entry_new_shape: 16,
-        keyed_property_lookup_cache_hash_multiplier: 0x9e37_79b9,
     }
 }
 
@@ -3220,11 +3219,9 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
     let validity = [1u64];
     let shape = fake.shape.as_ptr() as u64;
     let layout = fake_object_layout();
-    let mut storage = vec![0u64; (8 << 11) + 16];
-    let alignment = storage.as_ptr().align_offset(128);
-    let entries = &mut storage[alignment..];
-    let start = keyed_cache_index(shape, NAME) * 8;
-    entries[start..start + 7].copy_from_slice(&[
+    let mut entries = vec![[0u64; 8]; keyed_property_cache::ENTRY_COUNT];
+    let [index, _] = keyed_property_cache::indices(shape, NAME);
+    entries[index][..7].copy_from_slice(&[
         // With the receiver's dictionary generation.
         u64::from(layout.property_lookup_cache_entry_type_get_property_in_prototype_chain) | 5 << 32,
         0,
@@ -5020,24 +5017,16 @@ fn typeof_of_every_kind_of_value() {
     assert_eq!(type_of(fake_function(None)), strings.function);
 }
 
-fn keyed_cache_index(shape: u64, name: u64) -> usize {
-    let mixed = (shape ^ name ^ (name >> 32)) as u32;
-    (mixed.wrapping_mul(0x9e37_79b9) >> 21) as usize
-}
-
 #[test]
 fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
-    const ENTRY_WORDS: usize = 8;
     const NAME: u64 = 0x1234_5678_0000_5001;
     let mut fake = FakeCachedObject::new(&[value::int32(10), value::int32(11)]);
     // The access's own cache has nothing.
     fake.caches[1] = 0;
-    let mut storage = vec![0u64; (ENTRY_WORDS << 11) + 16];
-    let start = storage.as_ptr().align_offset(128);
-    let cache = &mut storage[start..];
+    let mut cache = vec![[0u64; 8]; keyed_property_cache::ENTRY_COUNT];
     fake.keyed_lookup_cache.set(cache.as_ptr() as u64);
     let shape = fake.shape.as_ptr() as u64;
-    let index = keyed_cache_index(shape, NAME);
+    let [primary, secondary] = keyed_property_cache::indices(shape, NAME);
     let (key, other_key) = (FakeKeyString::new(NAME), FakeKeyString::new(0x6001));
     let get = |fake: &FakeCachedObject, key: u64| {
         let (result, _) = fake.run(get_element_of_argument(1), &[fake.value(), key]);
@@ -5046,7 +5035,7 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
     };
     assert_eq!(get(&fake, key.value()), MARKER);
     // An own property of the shape, with the shape's dictionary generation.
-    let entry = &mut cache[index * ENTRY_WORDS..(index + 1) * ENTRY_WORDS];
+    let entry = &mut cache[primary];
     entry[0] = 3 | 5 << 32;
     entry[1] = 1;
     entry[3] = shape;
@@ -5063,33 +5052,28 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
     fake.caches[1] = 0;
     fake.property_key_name = NAME;
     assert_eq!(fake.get(fake.value()), value::int32(11));
-    // A colliding lookup displaced the entry to the other slot.
-    let other = (index ^ 1) * ENTRY_WORDS;
-    let primary = index * ENTRY_WORDS;
-    for word in 0..ENTRY_WORDS {
-        cache.swap(primary + word, other + word);
-    }
+    // The JIT should also find the entry in the second slot.
+    cache.swap(primary, secondary);
     assert_eq!(fake.get(fake.value()), value::int32(11));
     assert_eq!(get(&fake, key.value()), value::int32(11));
-    let index = index ^ 1;
     // Other names, keys that are not names, other generations and other
     // kinds of entries miss.
     assert_eq!(get(&fake, other_key.value()), MARKER);
     assert_eq!(get(&fake, value::TRUE), MARKER);
-    cache[index * ENTRY_WORDS] = 3 | 6 << 32;
+    cache[secondary][0] = 3 | 6 << 32;
     assert_eq!(fake.get(fake.value()), MARKER);
     assert_eq!(get(&fake, key.value()), MARKER);
-    cache[index * ENTRY_WORDS] = 5 | 5 << 32;
+    cache[secondary][0] = 5 | 5 << 32;
     assert_eq!(get(&fake, key.value()), MARKER);
 
     // Symbols use the same tagged addresses as PropertyKey, distinct from string identities.
     let symbol = value::tagged(value::SYMBOL_TAG) | 0x5000;
     let identity = 0x5000 | libjs_abi::PROPERTY_KEY_SYMBOL_FLAG as u64;
-    let slot = keyed_cache_index(shape, identity) * ENTRY_WORDS;
-    cache[slot] = 3 | 5 << 32;
-    cache[slot + 1] = 0;
-    cache[slot + 3] = shape;
-    cache[slot + 6] = identity;
+    let [slot, _] = keyed_property_cache::indices(shape, identity);
+    cache[slot][0] = 3 | 5 << 32;
+    cache[slot][1] = 0;
+    cache[slot][3] = shape;
+    cache[slot][6] = identity;
     assert_eq!(get(&fake, symbol), value::int32(10));
     assert_eq!(get(&fake, symbol + 8), MARKER);
     std::hint::black_box(&cache);
@@ -5097,18 +5081,15 @@ fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
 
 #[test]
 fn named_and_keyed_stores_through_the_vm_keyed_store_cache() {
-    const ENTRY_WORDS: usize = 8;
     const NAME: u64 = 0x1234_5678_0000_5001;
     const WRITES_DATA_PROPERTY: u64 = 1 << 40;
     let mut fake = FakeCachedObject::new(&[value::int32(10), value::int32(11)]);
     // The access's own cache has nothing.
     fake.caches[1] = 0;
-    let mut storage = vec![0u64; (ENTRY_WORDS << 11) + 16];
-    let start = storage.as_ptr().align_offset(128);
-    let cache = &mut storage[start..];
+    let mut cache = vec![[0u64; 8]; keyed_property_cache::ENTRY_COUNT];
     fake.keyed_store_cache.set(cache.as_ptr() as u64);
     let shape = fake.shape.as_ptr() as u64;
-    let index = keyed_cache_index(shape, NAME);
+    let [primary, secondary] = keyed_property_cache::indices(shape, NAME);
     let (key, other_key) = (FakeKeyString::new(NAME), FakeKeyString::new(0x6001));
     // Returns how often the slow path ran.
     let put = |fake: &FakeCachedObject, key: u64, value: u64| {
@@ -5131,9 +5112,8 @@ fn named_and_keyed_stores_through_the_vm_keyed_store_cache() {
     // A writable own data property of the shape, with the shape's
     // dictionary generation.
     // Put the matching entry in the second slot with the same name on a different shape in the first.
-    cache[index * ENTRY_WORDS + 6] = NAME;
-    let index = index ^ 1;
-    let entry = &mut cache[index * ENTRY_WORDS..(index + 1) * ENTRY_WORDS];
+    cache[primary][6] = NAME;
+    let entry = &mut cache[secondary];
     entry[0] = 2 | 5 << 32;
     entry[1] = 1 | WRITES_DATA_PROPERTY;
     entry[3] = shape;
@@ -5145,17 +5125,17 @@ fn named_and_keyed_stores_through_the_vm_keyed_store_cache() {
     fake.property_key_name = NAME;
     assert_eq!(fake.put(fake.value(), value::int32(30)), 0);
     assert_eq!(fake.properties[2], value::int32(30));
-    // Other names, keys that are not strings, other generations, other
+    // Other names, keys that are not names, other generations, other
     // kinds of entries and accessors miss.
     assert_eq!(put(&fake, other_key.value(), value::int32(22)), 1);
     assert_eq!(put(&fake, value::TRUE, value::int32(22)), 1);
-    cache[index * ENTRY_WORDS] = 2 | 6 << 32;
+    cache[secondary][0] = 2 | 6 << 32;
     assert_eq!(fake.put(fake.value(), value::int32(22)), 1);
     assert_eq!(put(&fake, key.value(), value::int32(22)), 1);
-    cache[index * ENTRY_WORDS] = 2 | 5 << 32;
-    cache[index * ENTRY_WORDS + 1] = 1;
+    cache[secondary][0] = 2 | 5 << 32;
+    cache[secondary][1] = 1;
     assert_eq!(put(&fake, key.value(), value::int32(22)), 1);
-    cache[index * ENTRY_WORDS + 1] = 1 | WRITES_DATA_PROPERTY;
+    cache[secondary][1] = 1 | WRITES_DATA_PROPERTY;
     let accessor = u64::from(0xFFFC_u16) << 48 | 0x1000;
     fake.properties[2] = accessor;
     assert_eq!(put(&fake, key.value(), value::int32(22)), 1);
@@ -5163,11 +5143,11 @@ fn named_and_keyed_stores_through_the_vm_keyed_store_cache() {
 
     let symbol = value::tagged(value::SYMBOL_TAG) | 0x5000;
     let identity = 0x5000 | libjs_abi::PROPERTY_KEY_SYMBOL_FLAG as u64;
-    let slot = keyed_cache_index(shape, identity) * ENTRY_WORDS;
-    cache[slot] = 2 | 5 << 32;
-    cache[slot + 1] = WRITES_DATA_PROPERTY;
-    cache[slot + 3] = shape;
-    cache[slot + 6] = identity;
+    let [slot, _] = keyed_property_cache::indices(shape, identity);
+    cache[slot][0] = 2 | 5 << 32;
+    cache[slot][1] = WRITES_DATA_PROPERTY;
+    cache[slot][3] = shape;
+    cache[slot][6] = identity;
     assert_eq!(put(&fake, symbol, value::int32(23)), 0);
     assert_eq!(fake.properties[1], value::int32(23));
     assert_eq!(put(&fake, symbol + 8, value::int32(24)), 1);
@@ -5295,17 +5275,14 @@ fn get_by_id_of_numbers_and_booleans_through_property_caches() {
 
 #[test]
 fn get_by_id_of_strings_through_megamorphic_property_caches() {
-    const ENTRY_WORDS: usize = 8;
     let mut string_prototype = FakeCachedObject::new(&[value::int32(6), value::int32(7)]);
     let address = string_prototype.object.as_ptr() as u64;
     let shape = string_prototype.shape.as_ptr() as u64;
     const NAME: u64 = 0x5001;
-    let mut storage = vec![0u64; (ENTRY_WORDS << 11) + 16];
-    let start = storage.as_ptr().align_offset(128);
-    let data = &mut storage[start..];
-    let index = keyed_cache_index(shape, NAME) * ENTRY_WORDS;
-    data[index..index + ENTRY_WORDS].copy_from_slice(&string_prototype.entry);
-    data[index + 6] = NAME;
+    let mut data = vec![[0u64; 8]; keyed_property_cache::ENTRY_COUNT];
+    let [index, _] = keyed_property_cache::indices(shape, NAME);
+    data[index].copy_from_slice(&string_prototype.entry);
+    data[index][6] = NAME;
     string_prototype.megamorphic_in_snapshot.set(true);
     string_prototype.property_key_name = NAME;
     string_prototype.keyed_lookup_cache.set(data.as_ptr() as u64);

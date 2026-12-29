@@ -24,6 +24,7 @@ use crate::ir::NodeId;
 use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectGetter;
+use libjs_abi::keyed_property_cache;
 
 /// The runtime fallback of an `in` or `hasOwnProperty` probe.
 pub(in crate::codegen) struct DeferredPropertyTest {
@@ -97,52 +98,49 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                     .load64(name, &Address::new(name, layout.primitive_string_storage as i32));
                 self.masm.bind(have_name);
                 self.masm.shr64_imm(scratch, name, 32);
-                self.masm.xor32(scratch, scratch, name);
+                self.masm.add32(scratch, scratch, name);
                 self.masm.xor32(scratch, scratch, shape);
             }
             KeyName::Identity(identity) => {
                 self.masm
-                    .xor32_imm(scratch, shape, (identity ^ (identity >> 32)) as u32);
+                    .xor32_imm(scratch, shape, keyed_property_cache::fold_name(identity));
                 self.masm.move_imm64(name, identity);
             }
         }
         self.emit_keyed_cache_entry_address(scratch, entries);
-        self.emit_match_keyed_cache_entry(scratch, name, shape, miss);
+
+        let other = self.masm.new_label();
+        let found = self.masm.new_label();
+        let key = Address::new(scratch, layout.keyed_lookup_cache_name as i32);
+        let candidate = Address::new(scratch, layout.property_lookup_cache_entry_shape as i32);
+        self.masm.branch64_memory(Condition::NotEqual, &key, name, other);
+        self.masm.branch64_memory(Condition::Equal, &candidate, shape, found);
+        // The second probe is only needed on a miss. See keyed_property_cache::indices().
+        self.masm.bind(other);
+        self.masm.shr64_imm(scratch, name, 32);
+        self.masm.add32(scratch, scratch, shape);
+        self.masm.mul32_imm(scratch, scratch, keyed_property_cache::MULTIPLIER);
+        self.masm.add32(scratch, scratch, name);
+        self.emit_keyed_cache_entry_address(scratch, entries);
+        self.masm.branch64_memory(Condition::NotEqual, &key, name, miss);
+        self.masm.branch64_memory(Condition::NotEqual, &candidate, shape, miss);
+        self.masm.bind(found);
+
         self.masm.move64(entry, scratch);
         let expected = Address::new(entry, layout.property_lookup_cache_entry_dictionary_generation as i32);
         self.branch_unless_dictionary_generation_is(shape, expected, scratch, miss);
         true
     }
 
-    /// Puts the address of an entry of a VM-wide keyed cache with `entries` in
-    /// `dst`: the one at the top bits of the Fibonacci hash of `dst`, which
-    /// has the shape and the folded name mixed.
-    pub(super) fn emit_keyed_cache_entry_address(&mut self, dst: Gpr, entries: u64) {
+    /// Turn the mixed shape and name in `dst` into the address of a slot in the VM cache.
+    fn emit_keyed_cache_entry_address(&mut self, dst: Gpr, entries: u64) {
         let layout = self.runtime.layout;
         let entry_size_log2 = layout.property_lookup_cache_entry_size.trailing_zeros();
-        let bits = layout.keyed_lookup_cache_index_bits;
-        self.masm
-            .mul32_imm(dst, dst, layout.keyed_property_lookup_cache_hash_multiplier);
+        let bits = keyed_property_cache::INDEX_BITS;
+        self.masm.mul32_imm(dst, dst, keyed_property_cache::MULTIPLIER);
         self.masm.shr32_imm(dst, dst, (32 - bits - entry_size_log2) as u8);
         self.masm.and32_imm(dst, dst, ((1u32 << bits) - 1) << entry_size_log2);
         self.masm.add64_imm(dst, dst, entries as i64);
-    }
-
-    /// Match the primary slot or its neighbor before checking the dictionary generation.
-    pub(super) fn emit_match_keyed_cache_entry(&mut self, entry: Gpr, name: Gpr, shape: Gpr, miss: Label) {
-        let layout = self.runtime.layout;
-        let other = self.masm.new_label();
-        let found = self.masm.new_label();
-        let key = Address::new(entry, layout.keyed_lookup_cache_name as i32);
-        let candidate = Address::new(entry, layout.property_lookup_cache_entry_shape as i32);
-        self.masm.branch64_memory(Condition::NotEqual, &key, name, other);
-        self.masm.branch64_memory(Condition::Equal, &candidate, shape, found);
-        self.masm.bind(other);
-        self.masm
-            .xor64_imm(entry, entry, u64::from(layout.property_lookup_cache_entry_size));
-        self.masm.branch64_memory(Condition::NotEqual, &key, name, miss);
-        self.masm.branch64_memory(Condition::NotEqual, &candidate, shape, miss);
-        self.masm.bind(found);
     }
 }
 
