@@ -785,9 +785,6 @@ impl RenderingContext<WebGL2> {
         location: Option<Ref<WebGLUniformLocation>>,
         v0: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
@@ -802,9 +799,6 @@ impl RenderingContext<WebGL2> {
         v0: u32,
         v1: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
@@ -820,9 +814,6 @@ impl RenderingContext<WebGL2> {
         v1: u32,
         v2: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
@@ -839,9 +830,6 @@ impl RenderingContext<WebGL2> {
         v2: u32,
         v3: u32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };

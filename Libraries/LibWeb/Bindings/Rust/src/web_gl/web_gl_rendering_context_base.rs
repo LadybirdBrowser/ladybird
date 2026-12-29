@@ -1442,9 +1442,6 @@ impl<V: Version> RenderingContext<V> {
         location: Option<Ref<WebGLUniformLocation>>,
         x: f32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
@@ -1459,9 +1456,6 @@ impl<V: Version> RenderingContext<V> {
         x: f32,
         y: f32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
@@ -1477,9 +1471,6 @@ impl<V: Version> RenderingContext<V> {
         y: f32,
         z: f32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
@@ -1496,9 +1487,6 @@ impl<V: Version> RenderingContext<V> {
         z: f32,
         w: f32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
@@ -1512,9 +1500,6 @@ impl<V: Version> RenderingContext<V> {
         location: Option<Ref<WebGLUniformLocation>>,
         x: i32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
@@ -1529,9 +1514,6 @@ impl<V: Version> RenderingContext<V> {
         x: i32,
         y: i32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
@@ -1547,9 +1529,6 @@ impl<V: Version> RenderingContext<V> {
         y: i32,
         z: i32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
@@ -1566,9 +1545,6 @@ impl<V: Version> RenderingContext<V> {
         z: i32,
         w: i32,
     ) -> WebIdlResult<()> {
-        let Some(location) = location else {
-            return Ok(());
-        };
         let Some(location_handle) = self.uniform_location_handle(location) else {
             return Ok(());
         };
