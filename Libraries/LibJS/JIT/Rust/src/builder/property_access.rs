@@ -1283,7 +1283,15 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let Some((expected, cell)) = entries[0].key else {
             return Ok(None);
         };
-        if entries.iter().any(|entry| entry.key != entries[0].key) || !self.may_speculate(ExitKind::UnexpectedValue) {
+        if entries.iter().any(|entry| entry.key != entries[0].key) {
+            return Ok(None);
+        }
+        // Inlining an exact function fixes its private environment. A
+        // closure check only fixes the shared function data.
+        if self.function.inline.as_ref().is_some_and(|call| call.closure.is_none()) {
+            return Ok((self.function.executable.private_environment == Some(cell)).then_some((entries, None)));
+        }
+        if !self.may_speculate(ExitKind::UnexpectedValue) {
             return Ok(None);
         }
         let environment = self.frame_field(FrameField::PrivateEnvironment)?;

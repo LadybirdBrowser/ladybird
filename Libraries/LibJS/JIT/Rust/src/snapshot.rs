@@ -118,11 +118,10 @@ pub struct ExecutableSnapshot {
     /// `FunctionFrameFields`), if known, for code that pushes frames of it.
     /// For index 0, those of the compiled function.
     pub function_fields: Option<FunctionFrameFields>,
-    /// The `[[Environment]]` of `function`, which stays the same for the
-    /// function's lifetime. Inlining candidates need no function
-    /// environment, so it is the lexical and variable environment of their
-    /// frames.
-    pub environment: Option<CellId>,
+    /// The `[[PrivateEnvironment]]` of an ECMAScript inlining candidate.
+    /// Like `function_fields.environment`, it is fixed for that function,
+    /// but other closures of the same executable can have a different one.
+    pub private_environment: Option<CellId>,
     /// Object values of captured bindings at compile time. Each load must
     /// check the value before using it as a constant, since bindings and
     /// the environments of other closures sharing the executable may differ.
