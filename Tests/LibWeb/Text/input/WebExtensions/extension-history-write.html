@@ -67,7 +67,7 @@
 
         const ancient = `https://${host}/ancient`;
         const ancientTime = new Date("1600-01-01T00:00:00Z");
-        await call("addUrl", { url: ancient, visitTime: ancientTime });
+        await call("addUrl", { url: ancient, visitTime: ancientTime.getTime() });
         const { visited: ancientVisit } = await nextMessage(message => message.visited?.url === ancient);
         println(`ancient time: ${ancientVisit.lastVisitTime === ancientTime.getTime()}`);
         const ancientPages = await call("search", {
