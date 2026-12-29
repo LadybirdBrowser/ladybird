@@ -106,7 +106,7 @@ private:
     public:
         using Cookies = HashMap<CookieStorageKey, HTTP::Cookie::Cookie>;
 
-        explicit TransientStorage(IsPrivate);
+        TransientStorage(IsPrivate, bool persistent);
 
         void set_cookies(Cookies);
         void set_cookie(CookieStorageKey, HTTP::Cookie::Cookie, CookieChange::Cause cause_of_removal_by_expired_cookie = CookieChange::Cause::Explicit);
@@ -119,10 +119,15 @@ private:
 
         Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
+        // Writes use the live cookie. A removed cookie can still have a row on disk,
+        // even after a new cookie takes its key.
+        struct PendingChange {
+            Optional<HTTP::Cookie::Cookie> removed_cookie;
+        };
         auto take_dirty_cookies() { return move(m_dirty_cookies); }
+        void restore_dirty_cookie(CookieStorageKey, PendingChange);
 
         void set_on_cookie_change(OnCookieChange on_change) { m_on_cookie_change = move(on_change); }
-        void restore_dirty_cookie(CookieStorageKey, HTTP::Cookie::Cookie);
 
         template<typename Callback>
         void for_each_cookie(Callback callback)
@@ -145,8 +150,9 @@ private:
         void send_cookie_changed_notifications(ReadonlySpan<CookieEntry>, bool inform_web_view_about_changed_domains = true);
 
         IsPrivate m_is_private { IsPrivate::No };
+        bool m_persistent { false };
         Cookies m_cookies;
-        Cookies m_dirty_cookies;
+        HashMap<CookieStorageKey, PendingChange> m_dirty_cookies;
         OnCookieChange m_on_cookie_change;
     };
 

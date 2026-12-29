@@ -92,18 +92,22 @@ TEST_CASE(persisted_policies_round_trip_on_fresh_database)
         // The store flushes dirty policies to the database on destruction.
     }
 
-    // Simulate a clock rollback between a failed timed clear and the next lookup.
+    // Simulate a clock rollback between a failed timed clear and the next lookup and renewal.
     auto since = UnixDateTime::now() + AK::Duration::from_seconds(600);
     auto update = TRY_OR_FAIL(database->prepare_statement("UPDATE HSTSPolicies SET last_observed_time = ?;"sv));
     database->execute_statement(update, {}, since + AK::Duration::from_seconds(60));
 
-    auto store = TRY_OR_FAIL(WebView::HSTSStore::create(*database));
-    TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
-    EXPECT(store->remove_policies_observed_since(since).is_error());
-    EXPECT(store->is_known_hsts_host("example.test"sv));
-    TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
-    TRY_OR_FAIL(store->remove_policies_observed_since(since));
-    EXPECT(!store->is_known_hsts_host("example.test"sv));
+    {
+        auto store = TRY_OR_FAIL(WebView::HSTSStore::create(*database));
+        TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
+        EXPECT(store->remove_policies_observed_since(since).is_error());
+        EXPECT(store->is_known_hsts_host("example.test"sv));
+        store->store_policy("example.test."_string, HTTP::HSTS::ParsedHSTSPolicy { AK::Duration::from_seconds(7200), true });
+        EXPECT(store->is_known_hsts_host("sub.example.test"sv));
+        TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
+        TRY_OR_FAIL(store->remove_policies_observed_since(since));
+        EXPECT(!store->is_known_hsts_host("example.test"sv));
+    }
     auto reopened = TRY_OR_FAIL(WebView::HSTSStore::create(*database));
     EXPECT(!reopened->is_known_hsts_host("example.test"sv));
 }

@@ -160,7 +160,7 @@ NonnullOwnPtr<CookieJar> CookieJar::create(IsPrivate is_private)
 
 CookieJar::CookieJar(Optional<PersistedStorage> persisted_storage, IsPrivate is_private)
     : m_persisted_storage(move(persisted_storage))
-    , m_transient_storage(is_private)
+    , m_transient_storage(is_private, m_persisted_storage.has_value())
 {
     if (!m_persisted_storage.has_value())
         return;
@@ -179,16 +179,17 @@ CookieJar::CookieJar(Optional<PersistedStorage> persisted_storage, IsPrivate is_
             bool write_failed = !m_persisted_storage->discard_previous_session_cookies_if_needed();
             auto now = m_transient_storage.purge_expired_cookies();
             auto dirty = m_transient_storage.take_dirty_cookies();
-            dirty.remove_all_matching([&](auto const& key, auto const& cookie) {
+            dirty.remove_all_matching([&](auto const& key, auto const& change) {
                 if (write_failed)
                     return false;
-                bool removed = !m_transient_storage.get_cookie(key).has_value();
+                auto live = m_transient_storage.get_cookie(key);
                 // Leave ordinary expirations to the single DELETE below. A replacement can have a different
                 // expiry on disk, and the clock can move back before a purged cookie's stored expiry.
-                if (removed && cookie.expiry_time != UnixDateTime::earliest()
-                    && cookie.expiry_time.milliseconds_since_epoch() < now.milliseconds_since_epoch())
+                auto const& removed = change.removed_cookie;
+                if (!live.has_value() && removed.has_value() && removed->expiry_time != UnixDateTime::earliest()
+                    && removed->expiry_time.milliseconds_since_epoch() < now.milliseconds_since_epoch())
                     return false;
-                auto result = removed ? m_persisted_storage->delete_cookie(key) : m_persisted_storage->insert_cookie(cookie);
+                auto result = live.has_value() ? m_persisted_storage->insert_cookie(*live) : m_persisted_storage->delete_cookie(key);
                 if (!result.is_error())
                     return true;
                 dbgln("Failed to save cookies: {}", result.error());
@@ -202,8 +203,8 @@ CookieJar::CookieJar(Optional<PersistedStorage> persisted_storage, IsPrivate is_
                     return;
                 dbgln("Failed to delete expired cookies: {}", result.error());
             }
-            for (auto& [key, cookie] : dirty)
-                m_transient_storage.restore_dirty_cookie(move(key), move(cookie));
+            for (auto& [key, change] : dirty)
+                m_transient_storage.restore_dirty_cookie(move(key), move(change));
         });
     m_persisted_storage->synchronization_timer->start();
 }
@@ -541,6 +542,8 @@ Optional<HTTP::Cookie::Cookie> CookieJar::set_cookie_and_return_it(URL::URL cons
 
         // 3. Update the creation-time of the newly-created cookie to match the creation-time of the old-cookie.
         cookie.creation_time = old_cookie->creation_time;
+        // As on a read, a clock rollback must not move this cookie out of a pending timed clear.
+        cookie.last_access_time = max(cookie.last_access_time, old_cookie->last_access_time);
 
         // 4. Remove the old-cookie from the cookie store.
         // NOTE: Rather than deleting then re-inserting this cookie, we update it in-place.
@@ -758,8 +761,9 @@ Vector<HTTP::Cookie::Cookie> CookieJar::get_matching_cookies(URL::URL const& url
     return cookie_list;
 }
 
-CookieJar::TransientStorage::TransientStorage(IsPrivate is_private)
+CookieJar::TransientStorage::TransientStorage(IsPrivate is_private, bool persistent)
     : m_is_private(is_private)
+    , m_persistent(persistent)
 {
 }
 
@@ -806,8 +810,9 @@ void CookieJar::TransientStorage::set_cookie(CookieStorageKey key, HTTP::Cookie:
     }
 
     auto cookie_for_notification = cookie;
-    m_cookies.set(key, cookie);
-    m_dirty_cookies.set(move(key), move(cookie));
+    if (m_persistent)
+        m_dirty_cookies.ensure(key);
+    m_cookies.set(move(key), move(cookie));
 
     // We skip notifying about updating expired cookies, as they will be notified as being
     // expired immediately after instead.
@@ -822,10 +827,9 @@ void CookieJar::TransientStorage::set_cookie(CookieStorageKey key, HTTP::Cookie:
     }
 }
 
-void CookieJar::TransientStorage::restore_dirty_cookie(CookieStorageKey key, HTTP::Cookie::Cookie cookie)
+void CookieJar::TransientStorage::restore_dirty_cookie(CookieStorageKey key, PendingChange change)
 {
-    // A cookie that changed again since it was taken is dirty already, and in its newer state.
-    m_dirty_cookies.ensure(move(key), [&] { return move(cookie); });
+    m_dirty_cookies.ensure(key, [&] { return move(change); });
 }
 
 Optional<HTTP::Cookie::Cookie const&> CookieJar::TransientStorage::get_cookie(CookieStorageKey const& key)
@@ -836,14 +840,8 @@ Optional<HTTP::Cookie::Cookie const&> CookieJar::TransientStorage::get_cookie(Co
 UnixDateTime CookieJar::TransientStorage::purge_expired_cookies(Optional<AK::Duration> offset)
 {
     auto now = UnixDateTime::now();
-    if (offset.has_value()) {
+    if (offset.has_value())
         now += *offset;
-
-        for (auto& cookie : m_dirty_cookies) {
-            if (m_cookies.contains(cookie.key))
-                cookie.value.expiry_time -= *offset;
-        }
-    }
 
     auto is_expired = [&](auto const&, auto const& cookie) { return cookie.expiry_time < now; };
 
@@ -851,14 +849,14 @@ UnixDateTime CookieJar::TransientStorage::purge_expired_cookies(Optional<AK::Dur
         // A cookie can still have a row on disk, even if it wasn't dirty. Keep its last access time
         // for timed clears and queue a deletion that survives the clock moving back before its expiry.
         for (auto const& entry : removed_entries) {
-            if (entry.value.expiry_time == UnixDateTime::earliest())
-                continue;
             if (auto dirty = m_dirty_cookies.get(entry.key); dirty.has_value()) {
-                // The replaced row may outlive this cookie. Delete it by key on the next synchronization.
-                dirty->last_access_time = entry.value.last_access_time;
-                dirty->expiry_time = UnixDateTime::earliest();
-            } else {
-                m_dirty_cookies.set(entry.key, entry.value);
+                // Keep the first removal until synchronization. A replacement can expire before the original row.
+                if (!dirty->removed_cookie.has_value()) {
+                    dirty->removed_cookie = entry.value;
+                    dirty->removed_cookie->expiry_time = UnixDateTime::earliest();
+                }
+            } else if (m_persistent && entry.value.expiry_time != UnixDateTime::earliest()) {
+                m_dirty_cookies.set(entry.key, PendingChange { entry.value });
             }
         }
 
@@ -888,33 +886,41 @@ ErrorOr<void> CookieJar::TransientStorage::expire_and_purge_cookies_matching(Fun
         if (!storage->discard_previous_session_cookies_if_needed())
             return Error::from_string_literal("Failed to delete previous session cookies");
 
-        // A cookie purged since the last synchronization can still have an unexpired row on disk.
-        for (auto const& [key, cookie] : m_dirty_cookies) {
-            if (!m_cookies.contains(key) && matches(cookie))
+        // A site may have deleted a cookie and set a new one with the same key outside the range.
+        // Delete the original row without discarding the pending write or reporting a second removal.
+        Vector<CookieStorageKey> rows_only;
+        for (auto const& [key, change] : m_dirty_cookies) {
+            if (!change.removed_cookie.has_value() || !matches(*change.removed_cookie))
+                continue;
+            auto live = m_cookies.get(key);
+            if (!live.has_value())
                 keys.append(key);
+            else if (!matches(*live))
+                rows_only.append(key);
         }
 
         // Commit before notifying observers or discarding pending changes to these cookies.
-        if (!keys.is_empty()) {
+        if (!keys.is_empty() || !rows_only.is_empty()) {
             TRY(storage->database->transaction([&]() -> ErrorOr<void> {
                 for (auto const& key : keys)
                     TRY(storage->delete_cookie(key));
+                for (auto const& key : rows_only)
+                    TRY(storage->delete_cookie(key));
                 return {};
             }));
+            for (auto const& key : rows_only)
+                m_dirty_cookies.get(key)->removed_cookie.clear();
         }
     }
 
     for (auto const& key : keys) {
-        if (storage)
-            m_dirty_cookies.remove(key);
+        m_dirty_cookies.remove(key);
         auto cookie = m_cookies.get(key);
         if (!cookie.has_value())
             continue;
         if (m_on_cookie_change && cookie->expiry_time != UnixDateTime::earliest())
             m_on_cookie_change(*cookie, { .removed = true, .cause = CookieChange::Cause::Explicit });
         cookie->expiry_time = UnixDateTime::earliest();
-        if (!storage)
-            m_dirty_cookies.set(key, *cookie);
     }
     purge_expired_cookies();
     return {};

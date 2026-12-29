@@ -206,10 +206,12 @@ void HSTSStore::TransientStorage::restore_dirty_policy(String const& domain, Sto
     m_dirty_policies.ensure(domain, [&] { return policy; });
 }
 
-void HSTSStore::TransientStorage::set_policy(String const& domain, StoredPolicy const& policy)
+void HSTSStore::TransientStorage::set_policy(String const& domain, StoredPolicy policy)
 {
-    auto now = UnixDateTime::now();
-    if (policy.expiry < now && !m_policies.contains(domain))
+    // Like a lookup, a renewal after a clock rollback must leave the policy in range for a timed clear.
+    if (auto existing = get_policy(domain); existing.has_value())
+        policy.last_observed_time = max(policy.last_observed_time, existing->last_observed_time);
+    else if (policy.expiry < UnixDateTime::now())
         return;
 
     m_policies.set(domain, policy);

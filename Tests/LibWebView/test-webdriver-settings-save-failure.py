@@ -295,7 +295,7 @@ def run_test(webdriver_binary):
                         if table == "WebStorage":
                             with db:
                                 db.execute("UPDATE WebStorage SET last_access_time = ?", (later,))
-                        else:
+                        elif table == "FileSystemEntries":
                             file_id = db.execute("SELECT id FROM FileSystemEntries WHERE kind = 0").fetchone()[0]
                             path = Path(directory) / "data" / "FileSystem" / "files" / str(file_id)
                             os.utime(path, (later / 1000, later / 1000))
@@ -327,6 +327,14 @@ def run_test(webdriver_binary):
                                 localStorage.setItem('changed', 'updated');
                                 localStorage.setItem('new', 'earlier');
                             """)
+                        elif table == "Cookies":
+                            assert script("return document.cookie.split('; ').sort()") == ["reused=1", "stored=1"]
+                            assert script("""
+                                document.cookie = 'stored=2; Max-Age=3600; Path=/';
+                                document.cookie = 'reused=; Max-Age=0; Path=/';
+                                document.cookie = 'reused=2; Max-Age=3600; Path=/';
+                                return document.cookie.split('; ').sort();
+                            """) == ["reused=2", "stored=2"]
                         else:
                             assert path is not None
                             contents = script("""
@@ -357,9 +365,10 @@ def run_test(webdriver_binary):
                             Temporal.Now.zonedDateTimeISO = () => later;
                             return !document.querySelector('#clear-browsing-data-retry').hidden;
                         """)
-                    if path is not None:
-                        # The same cutoff must still select the key with its new modification time.
-                        assert clear_data("site-data") == failure
+                    if path is not None or table == "Cookies":
+                        # Overwriting an item with the earlier clock must leave it in range.
+                        failed = clear_data("site-data")
+                        assert failed == failure, (table, failed)
                         assert stored_items() == initial, table
                     db.execute("DROP TRIGGER refuse_clear")
                     if path is not None:
@@ -380,11 +389,33 @@ def run_test(webdriver_binary):
                         # Only the key first written at the earlier time is outside the range.
                         items = db.execute("SELECT bottle_key, bottle_value FROM WebStorage").fetchall()
                         assert items == [("new", "earlier")], items
+                    elif table == "Cookies":
+                        # Only the cookie created after an explicit deletion is new. It may still await a sync.
+                        items = db.execute("SELECT name, value FROM Cookies").fetchall()
+                        assert items in ([], [("reused", "2")]), items
                     else:
                         assert stored_items() == 0, table
                     if path is not None:
                         assert not path.exists()
                     assert script("return document.querySelector('#clear-browsing-data-retry').hidden")
+                    if table == "Cookies":
+                        command("url", {"url": reconnect_url})
+                        assert script("return document.cookie") == "reused=2"
+
+            # Start with a saved cookie or HSTS policy. Settings must wait for the deletion
+            # to reach disk even though the stores normally synchronize on a timer.
+            def check_saved_item(table, insert, reconnect_url=None):
+                nonlocal session
+                status, _, raw = helpers["request"](port, "DELETE", f"/session/{session}")
+                assert status == 200, raw
+                session = None
+                now = time.time_ns() // 1_000_000
+                if reconnect_url:
+                    now += 7_200_000
+                with contextlib.closing(sqlite3.connect(Path(directory) / "data" / "Ladybird.db")) as db, db:
+                    db.execute(insert, {"now": now, "expiry": now + 3_600_000})
+                session = helpers["create_session"](port)
+                check_site_data("Ladybird.db", table, reconnect_url)
 
             with helpers["LocalHTTPServer"](("127.0.0.1", 0), Handler) as server:
                 threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -407,30 +438,22 @@ def run_test(webdriver_binary):
                         })();
                     """)
                     check_site_data("FileSystem/Index.db", "FileSystemEntries", reconnect_url=url)
+                    check_saved_item(
+                        "Cookies",
+                        "INSERT INTO Cookies (name, value, same_site, creation_time, last_access_time, expiry_time, "
+                        "domain, path, secure, http_only, host_only, persistent) "
+                        "VALUES ('stored', '1', 0, :now, :now, :expiry, '127.0.0.1', '/', 0, 0, 1, 1), "
+                        "('reused', '1', 0, :now, :now, :expiry, '127.0.0.1', '/', 0, 0, 1, 1)",
+                        reconnect_url=url,
+                    )
                 finally:
                     server.shutdown()
 
-            # Start with a saved cookie or HSTS policy. Settings must wait for the deletion
-            # to reach disk even though the stores normally synchronize on a timer.
-            saved_items = {
-                "Cookies": (
-                    "INSERT INTO Cookies (name, value, same_site, creation_time, last_access_time, expiry_time, "
-                    "domain, path, secure, http_only, host_only, persistent) "
-                    "VALUES ('stored', '1', 0, :now, :now, :expiry, 'example.test', '/', 0, 0, 1, 1)"
-                ),
-                "HSTSPolicies": (
-                    "INSERT INTO HSTSPolicies (domain, expiry_time, include_sub_domains, last_observed_time) "
-                    "VALUES ('example.test', :expiry, 0, :now)"
-                ),
-            }
-            for table, insert in saved_items.items():
-                helpers["request"](port, "DELETE", f"/session/{session}")
-                session = None
-                now = time.time_ns() // 1_000_000
-                with contextlib.closing(sqlite3.connect(Path(directory) / "data" / "Ladybird.db")) as db, db:
-                    db.execute(insert, {"now": now, "expiry": now + 3_600_000})
-                session = helpers["create_session"](port)
-                check_site_data("Ladybird.db", table)
+            check_saved_item(
+                "HSTSPolicies",
+                "INSERT INTO HSTSPolicies (domain, expiry_time, include_sub_domains, last_observed_time) "
+                "VALUES ('example.test', :expiry, 0, :now)",
+            )
 
             print("PASS: the settings page warns while settings can't be saved")
         finally:
