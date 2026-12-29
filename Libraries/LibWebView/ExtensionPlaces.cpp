@@ -456,7 +456,7 @@ String play_ui_for_testing(StringView action, StringView json)
     }
     auto& store = history_store_for_testing();
     if (action == "history-visit"sv) {
-        auto time = UnixDateTime::from_milliseconds_since_epoch(object.get_i64("time"sv).value_or(0));
+        auto time = object.get_i64("time"sv).value_or(0);
         auto title = object.get_string("title"sv);
         auto transition = object.get_bool("typed"sv).value_or(false) ? HistoryVisitTransition::Omnibox : HistoryVisitTransition::Link;
         add_visit_for_testing({ *url, title.has_value() ? Optional<String> { *title } : OptionalNone {}, time, transition });
