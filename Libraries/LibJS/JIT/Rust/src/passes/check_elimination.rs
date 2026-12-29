@@ -811,11 +811,7 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
             let location = accessed_location(graph, decisions, node_id).expect("element stores have a location");
             facts.set_contents(location, input(2));
         }
-        Op::StoreNamed { offset, .. } => {
-            let (object, value) = (input(0), input(1));
-            facts.forget_named_properties_at(offset);
-            facts.set_contents(Location::Named { object, offset }, value);
-        }
+        Op::StoreNamed { offset, .. } => facts.store_named(input(0), offset, input(1)),
         Op::AddNamed { offset, shape, .. } => {
             // NB: Values known to have the old shape may be the object, which
             //     has the new one now. No object had the new property before.
