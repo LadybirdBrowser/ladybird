@@ -595,6 +595,7 @@ impl RetainedState {
             decided.reads.reads_root_font = dependencies.root_font_reads;
             decided.reads.reads_font_metric_lengths = dependencies.font_metric_relative_length;
             decided.reads.reads_own_font_metric_lengths = dependencies.font_metric_relative_length;
+            decided.reads.reads_ideographic_advance = dependencies.ideographic_advance_relative_length;
             decided.reads.environment_reads |= dependency_environment_reads(dependencies);
             if !is_plain {
                 // Keep the winners we already classified. None substituted or rolled back, so
@@ -643,6 +644,7 @@ impl RetainedState {
             reads_font_metric_lengths,
             reads_own_font_metric_lengths,
             reads_parent_font_metric_lengths,
+            reads_ideographic_advance,
             mut environment_reads,
             substitution_reads,
             custom_property_reads,
@@ -1284,9 +1286,9 @@ impl RetainedState {
         // NB: A length relative to a metric of a first available font reads that font, so the faces still loading ahead
         //     of it start loading, as a rendered code point starts the load of the face it falls in. A font-size reads
         //     the parent's font, a root-relative length the document element's, and any other length the element's own.
-        let want_first_available_font_loads = |font: &crate::css::computed_value_types::FontValues| {
+        let want_font_metric_loads = |font: &crate::css::computed_value_types::FontValues| {
             if let Some(list) = font.frozen_font_list.list() {
-                list.want_first_available_font_loads();
+                list.want_font_metric_loads(reads_ideographic_advance);
             }
         };
         // SAFETY: The payloads and views hold live font groups.
@@ -1301,16 +1303,16 @@ impl RetainedState {
                 .deref()
         };
         if reads_own_font_metric_lengths && let Some(font) = own_font() {
-            want_first_available_font_loads(font);
+            want_font_metric_loads(font);
         }
         if reads_parent_font_metric_lengths && let Some(parent_view) = &parent_view {
-            want_first_available_font_loads(view_font(parent_view));
+            want_font_metric_loads(view_font(parent_view));
         }
         if reads_root_font == RootFontReads::Metrics {
             match &parent_view {
                 None => {
                     if let Some(font) = own_font() {
-                        want_first_available_font_loads(font);
+                        want_font_metric_loads(font);
                     }
                 }
                 Some(_) => {
@@ -1318,7 +1320,7 @@ impl RetainedState {
                         std::iter::successors(Some(node), |&ancestor| self.projection.inheritance_parent(ancestor))
                             .last();
                     if let Some(root_view) = document_element.and_then(|root| records.assigned_record_view(root)) {
-                        want_first_available_font_loads(view_font(&root_view));
+                        want_font_metric_loads(view_font(&root_view));
                     }
                 }
             }
@@ -1856,6 +1858,7 @@ impl RetainedState {
                         sibling_position: computes_element_numbers,
                         root_font: RootFontReads::None,
                         font_metrics: false,
+                        ideographic_advance: false,
                         environment: StyleEnvironment::default(),
                         substitution,
                         custom_properties,
@@ -1882,7 +1885,8 @@ impl RetainedState {
             let sibling_position =
                 computes_element_numbers || substituted_dependencies.is_none_or(reads_sibling_position);
             let root_font = reads_root_font(value.optional_data(), substituted_dependencies.flatten());
-            let font_metrics = reads_font_metrics(value.optional_data(), substituted_dependencies.flatten());
+            let (font_metrics, ideographic_advance) =
+                reads_font_metrics(value.optional_data(), substituted_dependencies.flatten());
             let environment = environment_reads(value.optional_data(), substituted_dependencies.flatten());
             let parent_reset_value = !crate::css::property_metadata::property_is_inherited(property)
                 && value
@@ -1898,6 +1902,7 @@ impl RetainedState {
                     sibling_position,
                     root_font,
                     font_metrics,
+                    ideographic_advance,
                     environment,
                     substitution,
                     custom_properties,
@@ -1946,7 +1951,7 @@ impl RetainedState {
         let element_dependent = value_dependencies.is_none_or(depends_on_element);
         let sibling_position = value_dependencies.is_none_or(reads_sibling_position);
         let root_font = reads_root_font(value.optional_data(), dependencies);
-        let font_metrics = reads_font_metrics(value.optional_data(), dependencies);
+        let (font_metrics, ideographic_advance) = reads_font_metrics(value.optional_data(), dependencies);
         let environment = environment_reads(value.optional_data(), dependencies);
         ClassifiedWinner {
             value: ResolvedWinnerValue::Written(value),
@@ -1958,6 +1963,7 @@ impl RetainedState {
                 sibling_position,
                 root_font,
                 font_metrics,
+                ideographic_advance,
                 environment,
                 substitution: 0,
                 ..WinnerReads::default()
@@ -2479,6 +2485,8 @@ struct ElementWinnerReads {
     /// Whether the winner for font-size resolves a length against a metric of the parent's first
     /// available font.
     reads_parent_font_metric_lengths: bool,
+    /// Whether a winner resolves a length against the advance of the CJK water ideograph.
+    reads_ideographic_advance: bool,
     /// What the winners compute from of the document's environment.
     environment_reads: StyleEnvironment,
     /// What the winners' substitutions read beyond the element's custom properties.
@@ -2567,6 +2575,7 @@ impl<'a> DecidedWinners<'_, 'a> {
         self.reads.reads_sibling_position |= reads.sibling_position;
         self.reads.reads_root_font = self.reads.reads_root_font.max(reads.root_font);
         self.reads.reads_font_metric_lengths |= reads.font_metrics;
+        self.reads.reads_ideographic_advance |= reads.ideographic_advance;
         // NB: A font-size reads the parent's font, and an `lh` in a line-height the parent's line height, which a
         //     `normal` one takes from the parent's font. Any other length reads the element's own font.
         if reads.font_metrics {
@@ -2731,6 +2740,8 @@ pub(in crate::css::style) struct WinnerReads {
     root_font: RootFontReads,
     /// A metric of a first available font, through a font-relative length.
     font_metrics: bool,
+    /// The advance of the CJK water ideograph, through an `ic` or `ric`.
+    ideographic_advance: bool,
     /// What of the document's environment the winner's value resolves against.
     environment: StyleEnvironment,
     /// What the winner's substitution read beyond the element's custom properties, as
@@ -2766,15 +2777,19 @@ fn reads_root_font(
 }
 
 /// Whether `value` resolves a length against a metric of the first available font of the element or
-/// its parent, by its `dependencies` where they are known.
+/// its parent, and whether it resolves one against the advance of the CJK water ideograph, by its
+/// `dependencies` where they are known.
 fn reads_font_metrics(
     value: Option<&StyleValueData>,
     dependencies: Option<crate::css::style_compute::ExternalValueDependencies>,
-) -> bool {
-    value.is_some_and(|value| {
-        dependencies
-            .unwrap_or_else(|| crate::css::style_compute::collect_external_value_dependencies(value))
-            .font_metric_relative_length
+) -> (bool, bool) {
+    value.map_or((false, false), |value| {
+        let dependencies =
+            dependencies.unwrap_or_else(|| crate::css::style_compute::collect_external_value_dependencies(value));
+        (
+            dependencies.font_metric_relative_length,
+            dependencies.ideographic_advance_relative_length,
+        )
     })
 }
 

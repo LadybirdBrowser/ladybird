@@ -1,0 +1,14 @@
+FirstFace: loaded
+SecondFace: unloaded
+BrokenFace: error
+AfterBrokenFace: loaded
+LastFace: unloaded
+NoSpaceFace: unloaded
+AfterNoSpaceFace: loaded
+LatinFace: loaded
+IdeographFace: loaded
+AfterIdeographFace: unloaded
+first: 400px
+broken: 400px
+no-space: 400px
+ideograph: 200px
