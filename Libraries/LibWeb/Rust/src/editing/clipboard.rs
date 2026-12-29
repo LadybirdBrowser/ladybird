@@ -21,7 +21,7 @@ use crate::css::css_enums::{float, keyword, positioning, user_select, visibility
 use crate::css::property_metadata::{property_id, property_name};
 use crate::css::serialize::serialize_style_value_to_utf16;
 use crate::dom::attributes::remove_an_attribute_by_name;
-use crate::dom::editability::{editing_host, is_editing_host};
+use crate::dom::editability::editing_host;
 use crate::dom::element_core::Attribute;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::flat_tree::{BoundaryPlace, Document, FlatRange, FlatTree};
@@ -38,13 +38,13 @@ use crate::dom::range::{
 use crate::dom::remove::remove;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::{BorrowedString, push_units};
+use crate::dom::user_select::{user_select_used_value, user_select_used_value_of_element};
 use crate::dom::xml_serialization::xml_serialization_of_children;
 use crate::editing::algorithms::{
     BoundaryPoint, child_at_index, create_html_element, data_consists_of, has_class, has_local_name, is_br,
     is_character_data, is_html_element, is_inline_node, is_li, is_list, is_one_of, is_prohibited_paragraph_child,
     is_text, is_void_element, next_in_pre_order, resolved_keyword, resolved_value,
 };
-use crate::editing::exec_command::is_mutable;
 use crate::editing::formatting::child_count;
 use crate::editing::history;
 use crate::editing::replacement::{
@@ -82,84 +82,6 @@ fn length_of(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
 /// normal serialization mode.
 fn serialized_resolved_value(main_thread: &mut MainThread<'_>, node: NodeRef, property: u16) -> Option<Vec<u16>> {
     resolved_value(main_thread, node, property).map(|value| serialize_style_value_to_utf16(value.data()))
-}
-
-// --- The used value of user-select ---
-
-/// The used value of 'user-select' an element passes down to the children it has, as DOM::UsedUserSelect remembers
-/// it: an element, and its used value.
-#[derive(Clone, Copy)]
-struct UsedUserSelect {
-    element: Option<NodeRef>,
-    value: u8,
-}
-
-impl Default for UsedUserSelect {
-    fn default() -> Self {
-        Self {
-            element: None,
-            value: user_select::TEXT,
-        }
-    }
-}
-
-/// https://drafts.csswg.org/css-ui/#propdef-user-select
-pub(crate) fn used_user_select_of_node(main_thread: &MainThread<'_>, node: NodeRef) -> u8 {
-    // https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
-    // NB: The user can't select the text of inert nodes. The inert flags of HTML elements tell inertness, which a
-    //     modal dialog escapes, so it doesn't pass down to children the way user-select: none does.
-    if is_inert(node) {
-        return user_select::NONE;
-    }
-
-    let element = if node.is_element() {
-        Some(node)
-    } else if is_text(node) {
-        flat_tree_parent_element(node)
-    } else {
-        return user_select::TEXT;
-    };
-    element.map_or(user_select::NONE, |element| {
-        used_user_select_for_element(main_thread, element, UsedUserSelect::default())
-    })
-}
-
-/// The used value of 'user-select' of `element`, where the used value of `inherited.element`, if any, is
-/// `inherited.value`.
-fn used_user_select_for_element(main_thread: &MainThread<'_>, element: NodeRef, inherited: UsedUserSelect) -> u8 {
-    let Some(element_view) = element.read(main_thread).as_element() else {
-        return user_select::NONE;
-    };
-    let Some(style) = element_view.installed_style() else {
-        return user_select::NONE;
-    };
-
-    // The used value is the same as the computed value, except:
-    let computed_value = style.computed_values().misc_interaction().user_select;
-
-    let is_text_control = element.class_id().is_a(NodeClassId::HTMLInputElement)
-        || element.class_id().is_a(NodeClassId::HTMLTextAreaElement);
-    if is_editing_host(main_thread, element) || (is_text_control && is_mutable(main_thread, element)) {
-        return user_select::CONTAIN;
-    }
-
-    if computed_value != user_select::AUTO {
-        return computed_value;
-    }
-
-    if let Some(parent_element) = element_view.element_to_inherit_style_from() {
-        let parent_element = NodeRef::from(parent_element.node());
-        let parent_used_value = if Some(parent_element) == inherited.element {
-            inherited.value
-        } else {
-            used_user_select_for_element(main_thread, parent_element, UsedUserSelect::default())
-        };
-        if parent_used_value == user_select::ALL || parent_used_value == user_select::NONE {
-            return parent_used_value;
-        }
-    }
-
-    user_select::TEXT
 }
 
 // --- Rendered text ---
@@ -263,7 +185,7 @@ struct RangeTextSerializer<'a, 'm> {
 impl RangeTextSerializer<'_, '_> {
     fn serialize(mut self, common_ancestor: NodeRef) -> Vec<u16> {
         let mut table = SelectedTableParts::default();
-        self.collect(common_ancestor, false, &mut table, UsedUserSelect::default());
+        self.collect(common_ancestor, false, &mut table, None);
         if self.out.pending_break_is_explicit {
             self.out.flush_pending_breaks();
         }
@@ -347,7 +269,7 @@ impl RangeTextSerializer<'_, '_> {
         if !self.has_style_or_parent_with_style(row) {
             return user_select::NONE;
         }
-        used_user_select_of_node(self.main_thread, node)
+        user_select_used_value(self.main_thread, node)
     }
 
     fn has_visible_table_content(&self, node: NodeRef, node_is_fully_contained: bool) -> bool {
@@ -522,7 +444,7 @@ impl RangeTextSerializer<'_, '_> {
         node: NodeRef,
         node_is_fully_contained: bool,
         table: &mut SelectedTableParts,
-        mut inherited: UsedUserSelect,
+        mut inherited: Option<(NodeRef, u8)>,
     ) {
         let layout_row = self.layout_row(node);
         let mut nested_table = SelectedTableParts::default();
@@ -604,15 +526,12 @@ impl RangeTextSerializer<'_, '_> {
             };
             // NB: The row of the layout node of a node is never one generated for a pseudo-element, and it stands for
             //     the node.
-            let can_use_parent_value = inherited.element.is_some()
-                && flat_tree_parent_element(node) == inherited.element
-                && self.has_style_or_parent_with_style(row);
-            let used_value = if can_use_parent_value {
-                inherited.value
-            } else {
-                self.layout_user_select(row, node)
-            };
-            if used_value == user_select::NONE || (can_use_parent_value && is_inert(node)) {
+            let parent_value = inherited
+                .filter(|&(element, _)| flat_tree_parent_element(node) == Some(element))
+                .filter(|_| self.has_style_or_parent_with_style(row))
+                .map(|(_, value)| value);
+            let used_value = parent_value.unwrap_or_else(|| self.layout_user_select(row, node));
+            if used_value == user_select::NONE || (parent_value.is_some() && is_inert(node)) {
                 return;
             }
             // Copied text is the text the page shows, as the selection's stringification is: Whitespace collapsed as
@@ -650,10 +569,10 @@ impl RangeTextSerializer<'_, '_> {
             }
         } else {
             if self.destination == TextDestination::Selection && node.first_child().is_some() && node.is_element() {
-                inherited = UsedUserSelect {
-                    element: Some(node),
-                    value: used_user_select_for_element(self.main_thread, node, inherited),
-                };
+                inherited = Some((
+                    node,
+                    user_select_used_value_of_element(self.main_thread, node, inherited),
+                ));
             }
             for (child, child_is_fully_contained) in self.children_intersecting_range(node, node_is_fully_contained) {
                 let table = if starts_table { &mut nested_table } else { &mut *table };

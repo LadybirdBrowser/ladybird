@@ -21,9 +21,10 @@
 use core::cmp::Ordering;
 
 use super::{Lane, RenderState, hover};
+use crate::css::css_enums::user_select;
 use crate::css::css_pixels::{CssPixelPoint, CssPixels};
 use crate::css::style::StyleEngine;
-use crate::css::style::drag_selection::{SelectionStyles, UsedUserSelect};
+use crate::css::style::drag_selection::SelectionStyles;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::flat_tree::{BoundaryPlace, FlatRange, FlatTree};
 use crate::layout::LayoutNodeArena;
@@ -253,7 +254,7 @@ fn focus_after_user_select(
         let contained = std::iter::successors(Some(start), |&node| engine.drag_parent(node))
             .take_while(|&node| Some(node) != common)
             .filter(|node| node.element_index().is_some())
-            .any(|element| engine.drag_used_user_select(element) == UsedUserSelect::Contain);
+            .any(|element| engine.drag_contains_selection(element));
         if contained {
             return Err(LeftToHost("a user-select: contain between the anchor and the focus"));
         }
@@ -266,15 +267,15 @@ fn focus_after_user_select(
     };
     let used = engine
         .drag_style_element(decides)
-        .map_or(UsedUserSelect::None, |element| engine.drag_used_user_select(element));
+        .map_or(user_select::NONE, |element| engine.drag_used_user_select(element));
     match used {
-        UsedUserSelect::All => Err(LeftToHost("a focus user-select: all widens")),
-        UsedUserSelect::None if container == anchor_container => {
+        user_select::ALL => Err(LeftToHost("a focus user-select: all widens")),
+        user_select::NONE if container == anchor_container => {
             Err(LeftToHost("a focus user-select: none keeps at the anchor"))
         }
-        UsedUserSelect::None => {
+        user_select::NONE => {
             let is_none = |node: &StyleNodeID| {
-                node.element_index().is_some() && engine.drag_used_user_select(*node) == UsedUserSelect::None
+                node.element_index().is_some() && engine.drag_used_user_select(*node) == user_select::NONE
             };
             let outermost = std::iter::successors(engine.drag_parent(container), |&node| engine.drag_parent(node))
                 .take_while(is_none)
@@ -288,7 +289,7 @@ fn focus_after_user_select(
             }
             .ok_or(LeftToHost("a focus user-select: none moves out of the tree"))
         }
-        UsedUserSelect::Text | UsedUserSelect::Contain => Ok(focus),
+        _ => Ok(focus),
     }
 }
 
@@ -297,7 +298,7 @@ struct Highlight<'a> {
     engine: &'a StyleEngine,
     arena: &'a LayoutNodeArena,
     selection_styles: &'a SelectionStyles,
-    used_user_select: HashMap<StyleNodeID, UsedUserSelect>,
+    used_user_select: HashMap<StyleNodeID, u8>,
     entries: Vec<FfiSelectionEntry>,
     /// The elements of the entries whose rows have yet to get their `::selection` styles.
     unstyled: HashSet<StyleNodeID>,
@@ -320,7 +321,7 @@ impl Highlight<'_> {
             .used_user_select
             .entry(element)
             .or_insert_with(|| engine.drag_used_user_select(element))
-            == UsedUserSelect::None
+            == user_select::NONE
     }
 
     fn mark(&mut self, node: StyleNodeID, state: u8) {
