@@ -3541,6 +3541,8 @@ void WebContentPage::did_request_close_of_traversable(Web::HTML::CrossProcessId 
     auto endpoint = endpoint_hosting_navigable_represented_by(navigable_id);
     if (!endpoint)
         return;
+    if (auto view = traversable().view(); view.has_value())
+        view->end_extension_discard();
     endpoint->async_close_traversable_from_script(navigable_id);
 }
 
