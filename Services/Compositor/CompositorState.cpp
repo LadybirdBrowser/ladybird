@@ -68,9 +68,7 @@ CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_co
 {
 #ifdef USE_DIRECTX
     if (m_skia_backend_context) {
-        auto fence = Direct3DCompletionFence::create(m_skia_backend_context->direct3d_context(), [this] {
-            check_gpu_completions();
-        });
+        auto fence = Direct3DCompletionFence::create(m_skia_backend_context->direct3d_context(), [this] { check_gpu_completions(); }, [this] { m_skia_backend_context->exit_if_gpu_was_lost(); });
         if (fence.is_error())
             dbgln("Compositor: Polling for finished GPU work, as there is no fence to tell of it: {}", fence.error());
         else
@@ -267,8 +265,10 @@ static void flush_surface_for_presentation([[maybe_unused]] Gfx::PaintingSurface
 void CompositorState::finish_gpu_work()
 {
 #ifdef USE_DIRECTX
-    if (auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context(); skia_backend_context && skia_backend_context->sk_context())
-        skia_backend_context->sk_context()->flushAndSubmit(GrSyncCpu::kYes);
+    if (auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context(); skia_backend_context && skia_backend_context->sk_context()) {
+        skia_backend_context->sk_context()->flush();
+        skia_backend_context->submit(GrSyncCpu::kYes);
+    }
 #endif
 }
 
