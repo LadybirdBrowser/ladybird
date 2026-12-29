@@ -1203,6 +1203,11 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
 
     style_value_config.export.exclude.push("StringHeader".to_string());
     style_value_config.export.exclude.push("StaticCssString".to_string());
+    // An entry holds a list of entries, which the generated header cannot put in order.
+    style_value_config
+        .export
+        .exclude
+        .push("RetainedGridTrackEntry".to_string());
     style_value_config
         .export
         .exclude
@@ -1214,7 +1219,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     style_value_config
         .after_includes
         .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleValueFFI { struct StringHeader; }");
+        .push_str("\nnamespace Web::CSS::StyleValueFFI { struct RetainedGridTrackEntry; struct StringHeader; }");
 
     // The effects whose descriptions and samples cross here are named by their identities.
     declare_animation_effect_id_of_animations_header(&mut style_value_config);

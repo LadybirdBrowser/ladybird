@@ -1918,7 +1918,7 @@ fn empty_retained_style_value() -> RetainedStyleValueData {
 }
 
 fn empty_grid_line_names() -> CssStringList {
-    CssStringList::from_strings(Vec::new())
+    CssStringList::from_vec(Vec::new())
 }
 
 fn grid_line_names_entry(names: &CssStringList) -> RetainedGridTrackEntry {
@@ -1932,7 +1932,7 @@ fn grid_line_names_entry(names: &CssStringList) -> RetainedGridTrackEntry {
         repeat_count: empty_retained_style_value(),
         repeat_is_subgrid: false,
         repeat_preserve_line_name_sets: false,
-        repeat_entries: RetainedGridTrackEntryList::from_retained_entries(Vec::new()),
+        repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
     }
 }
 
@@ -2059,7 +2059,7 @@ fn interpolate_grid_track_entries(
                     repeat_count: from.track.repeat_count.clone_retained(),
                     repeat_is_subgrid: false,
                     repeat_preserve_line_name_sets: false,
-                    repeat_entries: RetainedGridTrackEntryList::from_retained_entries(nested),
+                    repeat_entries: RetainedGridTrackEntryList::from_vec(nested),
                 }
             }
             (GridTrackEntryKind::Repeat, _) | (_, GridTrackEntryKind::Repeat) => return None,
@@ -2073,7 +2073,7 @@ fn interpolate_grid_track_entries(
                 repeat_count: empty_retained_style_value(),
                 repeat_is_subgrid: false,
                 repeat_preserve_line_name_sets: false,
-                repeat_entries: RetainedGridTrackEntryList::from_retained_entries(Vec::new()),
+                repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
             },
             (GridTrackEntryKind::Size, GridTrackEntryKind::Size) => RetainedGridTrackEntry {
                 kind: GridTrackEntryKind::Size,
@@ -2090,7 +2090,7 @@ fn interpolate_grid_track_entries(
                 repeat_count: empty_retained_style_value(),
                 repeat_is_subgrid: false,
                 repeat_preserve_line_name_sets: false,
-                repeat_entries: RetainedGridTrackEntryList::from_retained_entries(Vec::new()),
+                repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
             },
             _ => {
                 if delta < 0.5 {
@@ -2188,7 +2188,7 @@ fn composite_grid_track_entries(
                     repeat_count: underlying.track.repeat_count.clone_retained(),
                     repeat_is_subgrid: false,
                     repeat_preserve_line_name_sets: false,
-                    repeat_entries: RetainedGridTrackEntryList::from_retained_entries(nested),
+                    repeat_entries: RetainedGridTrackEntryList::from_vec(nested),
                 }
             }
             (GridTrackEntryKind::Repeat, _) | (_, GridTrackEntryKind::Repeat) => return None,
@@ -2202,7 +2202,7 @@ fn composite_grid_track_entries(
                 repeat_count: empty_retained_style_value(),
                 repeat_is_subgrid: false,
                 repeat_preserve_line_name_sets: false,
-                repeat_entries: RetainedGridTrackEntryList::from_retained_entries(Vec::new()),
+                repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
             },
             (GridTrackEntryKind::Size, GridTrackEntryKind::Size) => RetainedGridTrackEntry {
                 kind: GridTrackEntryKind::Size,
@@ -2218,7 +2218,7 @@ fn composite_grid_track_entries(
                 repeat_count: empty_retained_style_value(),
                 repeat_is_subgrid: false,
                 repeat_preserve_line_name_sets: false,
-                repeat_entries: RetainedGridTrackEntryList::from_retained_entries(Vec::new()),
+                repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
             },
             _ => animated.track.clone(),
         };
@@ -4310,7 +4310,7 @@ fn composite_scalar_value(
             StyleValueData::GridTrackSizeList(StyleValueBox::new(GridTrackSizeListPayload {
                 is_subgrid: false,
                 preserve_line_name_sets: false,
-                entries: RetainedGridTrackEntryList::from_retained_entries(entries),
+                entries: RetainedGridTrackEntryList::from_vec(entries),
             }))
         }
         (
@@ -8145,7 +8145,7 @@ fn interpolate_grid_track_size_list(
         GridTrackSizeListPayload {
             is_subgrid: false,
             preserve_line_name_sets: false,
-            entries: RetainedGridTrackEntryList::from_retained_entries(entries),
+            entries: RetainedGridTrackEntryList::from_vec(entries),
         },
     )))
 }

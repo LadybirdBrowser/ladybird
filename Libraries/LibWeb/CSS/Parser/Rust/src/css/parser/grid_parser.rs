@@ -42,7 +42,7 @@ fn grid_track_list(
     StyleValueData::GridTrackSizeList(StyleValueBox::new(GridTrackSizeListPayload {
         is_subgrid,
         preserve_line_name_sets,
-        entries: RetainedGridTrackEntryList::from_retained_entries(entries),
+        entries: RetainedGridTrackEntryList::from_vec(entries),
     }))
 }
 

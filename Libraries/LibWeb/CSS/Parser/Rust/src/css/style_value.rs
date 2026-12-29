@@ -1455,10 +1455,11 @@ pub enum GridTrackEntryKind {
 /// A Rust-owned array of retained grid track list entries.
 #[repr(C)]
 pub struct RetainedGridTrackEntryList {
-    // Opaque at the FFI boundary to avoid a circular C++ definition with RetainedGridTrackEntry.
-    pointer: *mut c_void,
+    pointer: *mut RetainedGridTrackEntry,
     length: usize,
 }
+
+retained_list!(RetainedGridTrackEntryList, RetainedGridTrackEntry);
 
 /// A retained, Rust-owned grid track list entry.
 #[repr(C)]
@@ -1476,34 +1477,12 @@ pub struct RetainedGridTrackEntry {
     pub repeat_entries: RetainedGridTrackEntryList,
 }
 
-impl RetainedGridTrackEntryList {
-    #[inline]
-    pub fn as_slice(&self) -> &[RetainedGridTrackEntry] {
-        if self.pointer.is_null() {
-            return &[];
-        }
-        unsafe { ak::slice_from_raw_parts(self.pointer.cast(), self.length) }
-    }
-
-    pub fn from_retained_entries(entries: Vec<RetainedGridTrackEntry>) -> Self {
-        let slice = entries.into_boxed_slice();
-        let length = slice.len();
-        let pointer = Box::into_raw(slice).cast();
-        Self { pointer, length }
-    }
-}
-
-impl Clone for RetainedGridTrackEntryList {
-    fn clone(&self) -> Self {
-        Self::from_retained_entries(self.as_slice().to_vec())
-    }
-}
-
 impl RetainedGridTrackEntry {
-    pub fn line_names(names: Vec<CssString>) -> Self {
+    /// An entry of the given kind that has nothing in it yet.
+    pub fn empty(kind: GridTrackEntryKind) -> Self {
         Self {
-            kind: GridTrackEntryKind::LineNames,
-            names: CssStringList::from_strings(names),
+            kind,
+            names: CssStringList::from_vec(Vec::new()),
             size_value: RetainedStyleValueData::none(),
             min_value: RetainedStyleValueData::none(),
             max_value: RetainedStyleValueData::none(),
@@ -1511,41 +1490,29 @@ impl RetainedGridTrackEntry {
             repeat_count: RetainedStyleValueData::none(),
             repeat_is_subgrid: false,
             repeat_preserve_line_name_sets: false,
-            repeat_entries: RetainedGridTrackEntryList::from_retained_entries(Vec::new()),
+            repeat_entries: RetainedGridTrackEntryList::from_vec(Vec::new()),
+        }
+    }
+
+    pub fn line_names(names: Vec<CssString>) -> Self {
+        Self {
+            names: CssStringList::from_vec(names),
+            ..Self::empty(GridTrackEntryKind::LineNames)
         }
     }
 
     pub fn size(value: StyleValueData) -> Self {
-        Self::retained_size(RetainedStyleValueData::from_owned(value))
-    }
-
-    fn retained_size(size_value: RetainedStyleValueData) -> Self {
         Self {
-            kind: GridTrackEntryKind::Size,
-            names: CssStringList::from_strings(Vec::new()),
-            size_value,
-            min_value: RetainedStyleValueData::none(),
-            max_value: RetainedStyleValueData::none(),
-            repeat_type: 0,
-            repeat_count: RetainedStyleValueData::none(),
-            repeat_is_subgrid: false,
-            repeat_preserve_line_name_sets: false,
-            repeat_entries: RetainedGridTrackEntryList::from_retained_entries(Vec::new()),
+            size_value: RetainedStyleValueData::from_owned(value),
+            ..Self::empty(GridTrackEntryKind::Size)
         }
     }
 
     pub fn minmax(min: StyleValueData, max: StyleValueData) -> Self {
         Self {
-            kind: GridTrackEntryKind::MinMax,
-            names: CssStringList::from_strings(Vec::new()),
-            size_value: RetainedStyleValueData::none(),
             min_value: RetainedStyleValueData::from_owned(min),
             max_value: RetainedStyleValueData::from_owned(max),
-            repeat_type: 0,
-            repeat_count: RetainedStyleValueData::none(),
-            repeat_is_subgrid: false,
-            repeat_preserve_line_name_sets: false,
-            repeat_entries: RetainedGridTrackEntryList::from_retained_entries(Vec::new()),
+            ..Self::empty(GridTrackEntryKind::MinMax)
         }
     }
 
@@ -1557,35 +1524,17 @@ impl RetainedGridTrackEntry {
         repeat_entries: Vec<Self>,
     ) -> Self {
         Self {
-            kind: GridTrackEntryKind::Repeat,
-            names: CssStringList::from_strings(Vec::new()),
-            size_value: RetainedStyleValueData::none(),
-            min_value: RetainedStyleValueData::none(),
-            max_value: RetainedStyleValueData::none(),
             repeat_type,
             repeat_count: repeat_count.map_or_else(RetainedStyleValueData::none, RetainedStyleValueData::from_owned),
             repeat_is_subgrid,
             repeat_preserve_line_name_sets,
-            repeat_entries: RetainedGridTrackEntryList::from_retained_entries(repeat_entries),
+            repeat_entries: RetainedGridTrackEntryList::from_vec(repeat_entries),
+            ..Self::empty(GridTrackEntryKind::Repeat)
         }
     }
 
     pub fn repeat_entries(&self) -> &[RetainedGridTrackEntry] {
         self.repeat_entries.as_slice()
-    }
-}
-
-impl Drop for RetainedGridTrackEntryList {
-    fn drop(&mut self) {
-        if !self.pointer.is_null() {
-            // SAFETY: The handle owns exactly this boxed slice of initialized entries.
-            drop(unsafe {
-                Box::from_raw(std::ptr::slice_from_raw_parts_mut(
-                    self.pointer.cast::<RetainedGridTrackEntry>(),
-                    self.length,
-                ))
-            });
-        }
     }
 }
 
@@ -1664,16 +1613,6 @@ impl RetainedNumericRangeList {
 // SAFETY: The list owns its boxed slice and only exposes shared access to its elements.
 unsafe impl Send for RetainedStyleValueDataList where RetainedStyleValueData: Send {}
 unsafe impl Sync for RetainedStyleValueDataList where RetainedStyleValueData: Sync {}
-// SAFETY: As above.
-unsafe impl Send for RetainedGridTrackEntryList where RetainedGridTrackEntry: Send {}
-unsafe impl Sync for RetainedGridTrackEntryList where RetainedGridTrackEntry: Sync {}
-
-impl PartialEq for RetainedGridTrackEntryList {
-    fn eq(&self, other: &Self) -> bool {
-        self.as_slice() == other.as_slice()
-    }
-}
-
 /// The shared leading fields of every color variant payload: the optional color type and the
 /// color syntax. Placing this first in each color payload lets C++ read it without knowing
 /// which color variant it has.
@@ -3624,15 +3563,16 @@ pub(crate) unsafe fn style_value_create_grid_track_size_list(
 ) -> *const StyleValueData {
     let entries = unsafe { ak::slice_from_raw_parts(track_sizes, length) }
         .iter()
-        .map(|&track_size| {
-            RetainedGridTrackEntry::retained_size(unsafe { RetainedStyleValueData::from_retained_pointer(track_size) })
+        .map(|&track_size| RetainedGridTrackEntry {
+            size_value: unsafe { RetainedStyleValueData::from_retained_pointer(track_size) },
+            ..RetainedGridTrackEntry::empty(GridTrackEntryKind::Size)
         })
         .collect();
     StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::GridTrackSizeList(
         StyleValueBox::new(GridTrackSizeListPayload {
             is_subgrid: false,
             preserve_line_name_sets: false,
-            entries: RetainedGridTrackEntryList::from_retained_entries(entries),
+            entries: RetainedGridTrackEntryList::from_vec(entries),
         }),
     )))
 }

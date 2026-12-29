@@ -137,7 +137,7 @@ fn counter_style_value(name: &str) -> StyleValueArc {
         is_symbols: false,
         name: CssString::from_utf16(&name),
         symbols_type: 0,
-        symbols: CssStringList::from_strings(Vec::new()),
+        symbols: CssStringList::from_vec(Vec::new()),
     })))
 }
 
