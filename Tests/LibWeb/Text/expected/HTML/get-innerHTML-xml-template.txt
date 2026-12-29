@@ -1,0 +1,6 @@
+<p xmlns="http://www.w3.org/1999/xhtml">a</p><template xmlns="http://www.w3.org/1999/xhtml"><b></b></template>
+<template xmlns="http://www.w3.org/1999/xhtml" id="outer"><p>a</p><template><b></b></template></template>
+<b xmlns="http://www.w3.org/1999/xhtml"></b>
+<i xmlns="http://www.w3.org/1999/xhtml"></i>text
+<i xmlns="http://www.w3.org/1999/xhtml"></i>text
+<g xmlns="http://www.w3.org/2000/svg"/>
