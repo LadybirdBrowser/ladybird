@@ -227,27 +227,20 @@ pub(crate) trait AlgorithmMethods: Trace {
         None
     }
 
-    fn encrypt(&self, _cx: &BrandedCallContext<'_>, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
         Err(Exception::dom("NotSupportedError", "encrypt is not supported"))
     }
 
-    fn decrypt(&self, _cx: &BrandedCallContext<'_>, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
         Err(Exception::dom("NotSupportedError", "decrypt is not supported"))
     }
 
-    fn sign(
-        &self,
-        _: &BrandedCallContext<'_>,
-        _algorithm: &AlgorithmParams,
-        _key: Ref<CryptoKey>,
-        _data: &Bytes,
-    ) -> WebIdlResult<Bytes> {
+    fn sign(&self, _algorithm: &AlgorithmParams, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
         Err(Exception::dom("NotSupportedError", "sign is not supported"))
     }
 
     fn verify(
         &self,
-        _: &BrandedCallContext<'_>,
         _algorithm: &AlgorithmParams,
         _key: Ref<CryptoKey>,
         _signature: &Bytes,
@@ -256,13 +249,12 @@ pub(crate) trait AlgorithmMethods: Trace {
         Err(Exception::dom("NotSupportedError", "verify is not supported"))
     }
 
-    fn digest(&self, _realm: Gc<Realm>, _algorithm: &AlgorithmParams, _data: &Bytes) -> WebIdlResult<Bytes> {
+    fn digest(&self, _algorithm: &AlgorithmParams, _data: &Bytes) -> WebIdlResult<Bytes> {
         Err(Exception::dom("NotSupportedError", "digest is not supported"))
     }
 
     fn derive_bits(
         &self,
-        _: &BrandedCallContext<'_>,
         _algorithm: &AlgorithmParams,
         _key: Ref<CryptoKey>,
         _length: Option<u32>,
@@ -301,78 +293,62 @@ pub(crate) trait AlgorithmMethods: Trace {
         Err(Exception::dom("NotSupportedError", "exportKey is not supported"))
     }
 
-    fn get_key_length(&self, _realm: Gc<Realm>, _algorithm: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
+    fn get_key_length(&self, _algorithm: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
         Err(Exception::dom("NotSupportedError", "getKeyLength is not supported"))
     }
 
-    fn get_shared_key_length(&self, _realm: Gc<Realm>) -> WebIdlResult<u32> {
+    fn get_shared_key_length(&self) -> WebIdlResult<u32> {
         Err(Exception::dom(
             "NotSupportedError",
             "getSharedKeyLength is not supported",
         ))
     }
 
-    fn wrap_key(&self, _realm: Gc<Realm>, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
+    fn wrap_key(&self, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
         Err(Exception::dom("NotSupportedError", "wrapKey is not supported"))
     }
 
-    fn unwrap_key(&self, _realm: Gc<Realm>, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
+    fn unwrap_key(&self, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
         Err(Exception::dom("NotSupportedError", "unwwrapKey is not supported"))
     }
 
-    fn encapsulate(
-        &self,
-        _realm: Gc<Realm>,
-        _params: &AlgorithmParams,
-        _key: Ref<CryptoKey>,
-    ) -> WebIdlResult<EncapsulatedBitsData> {
+    fn encapsulate(&self, _params: &AlgorithmParams, _key: Ref<CryptoKey>) -> WebIdlResult<EncapsulatedBitsData> {
         Err(Exception::dom("NotSupportedError", "encapsulate is not supported"))
     }
 
-    fn decapsulate(
-        &self,
-        _realm: Gc<Realm>,
-        _params: &AlgorithmParams,
-        _key: Ref<CryptoKey>,
-        _data: &Bytes,
-    ) -> WebIdlResult<Bytes> {
+    fn decapsulate(&self, _params: &AlgorithmParams, _key: Ref<CryptoKey>, _data: &Bytes) -> WebIdlResult<Bytes> {
         Err(Exception::dom("NotSupportedError", "decalpsulate is not supported"))
     }
 
-    fn validate_encrypt_parameters(&self, _realm: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_encrypt_parameters(&self) -> WebIdlResult<()> {
         Ok(())
     }
 
-    fn validate_decrypt_parameters(&self, _realm: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_decrypt_parameters(&self) -> WebIdlResult<()> {
         Ok(())
     }
 
-    fn validate_sign_parameters(&self, _realm: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_sign_parameters(&self) -> WebIdlResult<()> {
         Ok(())
     }
 
-    fn validate_verify_parameters(&self, _realm: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_verify_parameters(&self) -> WebIdlResult<()> {
         Ok(())
     }
 
-    fn validate_digest_parameters(&self, _realm: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_digest_parameters(&self) -> WebIdlResult<()> {
         Ok(())
     }
 
-    fn validate_generate_key_parameters(&self, _realm: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_generate_key_parameters(&self) -> WebIdlResult<()> {
         Ok(())
     }
 
-    fn validate_import_key_parameters(&self, _realm: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_import_key_parameters(&self) -> WebIdlResult<()> {
         Ok(())
     }
 
-    fn validate_derive_bits_parameters(
-        &self,
-        _realm: Gc<Realm>,
-        _: &AlgorithmParams,
-        _length: Option<u32>,
-    ) -> WebIdlResult<()> {
+    fn validate_derive_bits_parameters(&self, _: &AlgorithmParams, _length: Option<u32>) -> WebIdlResult<()> {
         Ok(())
     }
 }
@@ -463,7 +439,7 @@ pub(crate) struct Sha;
 
 impl AlgorithmMethods for Sha {
     // https://w3c.github.io/webcrypto/#sha-operations-digest
-    fn digest(&self, _: Gc<Realm>, algorithm: &AlgorithmParams, data: &Bytes) -> WebIdlResult<Bytes> {
+    fn digest(&self, algorithm: &AlgorithmParams, data: &Bytes) -> WebIdlResult<Bytes> {
         let algorithm_name = &algorithm.name;
 
         let hash_kind = if matches!(algorithm_name.as_units(), Utf16StringUnits::Ascii(b"SHA-1")) {
@@ -524,7 +500,7 @@ impl AlgorithmMethods for Sha {
 
 impl AlgorithmMethods for CShakeParams {
     // https://wicg.github.io/webcrypto-modern-algos/#cshake-operations-digest
-    fn validate_digest_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_digest_parameters(&self) -> WebIdlResult<()> {
         // NB: Step 5 throws an OperationError for the parameters that our cSHAKE does not support.
         let normalized_algorithm = self;
 
@@ -540,7 +516,7 @@ impl AlgorithmMethods for CShakeParams {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#cshake-operations-digest
-    fn digest(&self, _: Gc<Realm>, algorithm: &AlgorithmParams, data: &Bytes) -> WebIdlResult<Bytes> {
+    fn digest(&self, algorithm: &AlgorithmParams, data: &Bytes) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self;
 
         // 1. Let outputLength be the outputLength member of normalizedAlgorithm.
@@ -910,13 +886,7 @@ pub(crate) struct Hmac;
 
 impl AlgorithmMethods for Hmac {
     // https://w3c.github.io/webcrypto/#hmac-operations-sign
-    fn sign(
-        &self,
-        _: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        message: &Bytes,
-    ) -> WebIdlResult<Bytes> {
+    fn sign(&self, _: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
         // 1. Let mac be the result of performing the HMAC function described in Section 2 of [NIST-SP800-224] using the
         //    key represented by the [[handle]] internal slot of key, the hash function identified by the hash attribute
         //    of the [[algorithm]] internal slot of key and message as the message M.
@@ -934,7 +904,6 @@ impl AlgorithmMethods for Hmac {
     // https://w3c.github.io/webcrypto/#hmac-operations-verify
     fn verify(
         &self,
-        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -1055,7 +1024,7 @@ impl AlgorithmMethods for Hmac {
 
 impl AlgorithmMethods for HmacKeyGenParams {
     // https://w3c.github.io/webcrypto/#hmac-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_generate_key_parameters(&self) -> WebIdlResult<()> {
         let normalized_algorithm = self;
 
         // NB: Step 2 throws an error when the length member of normalizedAlgorithm is not present and we do not know the
@@ -1139,7 +1108,7 @@ impl AlgorithmMethods for HmacKeyGenParams {
 
 impl AlgorithmMethods for HmacImportParams {
     // https://w3c.github.io/webcrypto/#hmac-operations-import-key
-    fn validate_import_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_import_key_parameters(&self) -> WebIdlResult<()> {
         let normalized_algorithm = self;
 
         // 1. If the length member of normalizedAlgorithm is present and is zero, then throw a DataError.
@@ -1167,7 +1136,7 @@ impl AlgorithmMethods for HmacImportParams {
         let normalized_algorithm = self;
 
         // NB: Step 1 is performed by validate_import_key_parameters().
-        self.validate_import_key_parameters(cx.realm())?;
+        self.validate_import_key_parameters()?;
 
         // 2. Let keyData be the key data to be imported.
         // 3. If usages contains an entry which is not "sign" or "verify", then throw a SyntaxError.
@@ -1334,7 +1303,7 @@ impl AlgorithmMethods for HmacImportParams {
     }
 
     // https://w3c.github.io/webcrypto/#hmac-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
+    fn get_key_length(&self, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
         let normalized_derived_key_algorithm = self;
 
         // 1. If the length member of normalizedDerivedKeyAlgorithm is not present:
@@ -1427,7 +1396,7 @@ impl KmacImportParams {
 
 impl AlgorithmMethods for KmacParams {
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-sign
-    fn validate_sign_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_sign_parameters(&self) -> WebIdlResult<()> {
         // NB: Step 2 fails for the output lengths and customizations that our KMAC does not support.
         let normalized_algorithm = self;
 
@@ -1443,13 +1412,7 @@ impl AlgorithmMethods for KmacParams {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-sign
-    fn sign(
-        &self,
-        _: &BrandedCallContext<'_>,
-        algorithm: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        message: &Bytes,
-    ) -> WebIdlResult<Bytes> {
+    fn sign(&self, algorithm: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self;
 
         // 1. Let customization be the Keccak decoding of the customization member of normalizedAlgorithm if present, or
@@ -1483,7 +1446,7 @@ impl AlgorithmMethods for KmacParams {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-verify
-    fn validate_verify_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_verify_parameters(&self) -> WebIdlResult<()> {
         // NB: Step 2 fails for the output lengths and customizations that our KMAC does not support.
         let normalized_algorithm = self;
 
@@ -1501,7 +1464,6 @@ impl AlgorithmMethods for KmacParams {
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-verify
     fn verify(
         &self,
-        _: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -1546,7 +1508,7 @@ impl AlgorithmMethods for KmacParams {
 
 impl AlgorithmMethods for KmacKeyGenParams {
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_generate_key_parameters(&self) -> WebIdlResult<()> {
         // NB: Generating a key of a length that our KMAC does not support fails.
         let normalized_algorithm = self;
         if let Some(length) = normalized_algorithm.length {
@@ -1620,7 +1582,7 @@ impl AlgorithmMethods for KmacKeyGenParams {
 
 impl AlgorithmMethods for KmacImportParams {
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-import-key
-    fn validate_import_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_import_key_parameters(&self) -> WebIdlResult<()> {
         // NB: Importing a key of a length that our KMAC does not support fails.
         let normalized_algorithm = self;
         if let Some(length) = normalized_algorithm.length {
@@ -1775,7 +1737,7 @@ impl AlgorithmMethods for KmacImportParams {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, algorithm: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
+    fn get_key_length(&self, algorithm: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
         let normalized_algorithm = self;
 
         // 1. If the length member of normalizedAlgorithm is present:
@@ -2043,7 +2005,7 @@ impl AlgorithmMethods for Hkdf {
     }
 
     // https://w3c.github.io/webcrypto/#hkdf-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
+    fn get_key_length(&self, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
         // 1. Return null.
         Ok(None)
     }
@@ -2051,12 +2013,7 @@ impl AlgorithmMethods for Hkdf {
 
 impl AlgorithmMethods for HkdfParams {
     // https://w3c.github.io/webcrypto/#hkdf-operations-derive-bits
-    fn validate_derive_bits_parameters(
-        &self,
-        _: Gc<Realm>,
-        _: &AlgorithmParams,
-        length_optional: Option<u32>,
-    ) -> WebIdlResult<()> {
+    fn validate_derive_bits_parameters(&self, _: &AlgorithmParams, length_optional: Option<u32>) -> WebIdlResult<()> {
         let normalized_algorithm = self;
 
         // 1. If length is null or is not a multiple of 8, then throw an OperationError.
@@ -2088,7 +2045,6 @@ impl AlgorithmMethods for HkdfParams {
     // https://w3c.github.io/webcrypto/#hkdf-operations-derive-bits
     fn derive_bits(
         &self,
-        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length_optional: Option<u32>,
@@ -2096,7 +2052,7 @@ impl AlgorithmMethods for HkdfParams {
         let normalized_algorithm = self;
 
         // NB: Steps 1 to 3 are performed by validate_derive_bits_parameters().
-        self.validate_derive_bits_parameters(cx.realm(), algorithm, length_optional)?;
+        self.validate_derive_bits_parameters(algorithm, length_optional)?;
         let hash_kind = sha_hash_kind(&normalized_algorithm.hash.name)
             .map_err(|message| Exception::Dom("NotSupportedError", message))?;
 
@@ -2146,12 +2102,7 @@ pub(crate) struct Pbkdf2;
 
 impl AlgorithmMethods for Pbkdf2Params {
     // https://w3c.github.io/webcrypto/#pbkdf2-operations-derive-bits
-    fn validate_derive_bits_parameters(
-        &self,
-        _: Gc<Realm>,
-        _: &AlgorithmParams,
-        length_optional: Option<u32>,
-    ) -> WebIdlResult<()> {
+    fn validate_derive_bits_parameters(&self, _: &AlgorithmParams, length_optional: Option<u32>) -> WebIdlResult<()> {
         let normalized_algorithm = self;
 
         // 1. If length is null or is not a multiple of 8, then throw an OperationError.
@@ -2177,7 +2128,6 @@ impl AlgorithmMethods for Pbkdf2Params {
     // https://w3c.github.io/webcrypto/#pbkdf2-operations-derive-bits
     fn derive_bits(
         &self,
-        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length_optional: Option<u32>,
@@ -2185,7 +2135,7 @@ impl AlgorithmMethods for Pbkdf2Params {
         let normalized_algorithm = self;
 
         // NB: Steps 1 and 2 are performed by validate_derive_bits_parameters().
-        self.validate_derive_bits_parameters(cx.realm(), algorithm, length_optional)?;
+        self.validate_derive_bits_parameters(algorithm, length_optional)?;
 
         // FIXME: 3. If length is zero, return an empty byte sequence.
         // 4. Let prf be the HMAC function described in Section 2 of [NIST-SP800-224] using the hash function described
@@ -2227,7 +2177,7 @@ impl AlgorithmMethods for Pbkdf2Params {
 
 impl AlgorithmMethods for Pbkdf2 {
     // https://w3c.github.io/webcrypto/#pbkdf2-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
+    fn get_key_length(&self, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
         // 1. Return null.
         Ok(None)
     }
@@ -2323,7 +2273,7 @@ impl AlgorithmMethods for Argon2 {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#argon2-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
+    fn get_key_length(&self, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
         // 1. Return null.
         Ok(None)
     }
@@ -2331,12 +2281,7 @@ impl AlgorithmMethods for Argon2 {
 
 impl AlgorithmMethods for Argon2Params {
     // https://wicg.github.io/webcrypto-modern-algos/#argon2-operations-derive-bits
-    fn validate_derive_bits_parameters(
-        &self,
-        _: Gc<Realm>,
-        _: &AlgorithmParams,
-        length: Option<u32>,
-    ) -> WebIdlResult<()> {
+    fn validate_derive_bits_parameters(&self, _: &AlgorithmParams, length: Option<u32>) -> WebIdlResult<()> {
         let normalized_algorithm = self;
 
         // 1. If length is null, or is less than 32 (4*8), or is not a multiple of 8, then throw an OperationError.
@@ -2385,14 +2330,13 @@ impl AlgorithmMethods for Argon2Params {
     // https://wicg.github.io/webcrypto-modern-algos/#argon2-operations-derive-bits
     fn derive_bits(
         &self,
-        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length: Option<u32>,
     ) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self;
         // NB: Steps 1 to 5 are performed by validate_derive_bits_parameters().
-        self.validate_derive_bits_parameters(cx.realm(), algorithm, length)?;
+        self.validate_derive_bits_parameters(algorithm, length)?;
 
         // 6. If the name member of normalizedAlgorithm is a case-sensitive string match for "Argon2d":
         //    Let type be 0.
@@ -3032,15 +2976,15 @@ impl Aes {
 }
 
 impl AlgorithmMethods for Aes {
-    fn validate_encrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_encrypt_parameters(&self) -> WebIdlResult<()> {
         self.validate_cipher_parameters()
     }
 
-    fn validate_decrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_decrypt_parameters(&self) -> WebIdlResult<()> {
         self.validate_cipher_parameters()
     }
 
-    fn encrypt(&self, _: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         match &self.parameters {
             AesParameters::Cbc(normalized_algorithm) => aes_cbc_encrypt(normalized_algorithm, key, plaintext),
             AesParameters::Ctr(normalized_algorithm) => aes_ctr_encrypt(normalized_algorithm, key, plaintext),
@@ -3050,7 +2994,7 @@ impl AlgorithmMethods for Aes {
         }
     }
 
-    fn decrypt(&self, _: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         match &self.parameters {
             AesParameters::Cbc(normalized_algorithm) => aes_cbc_decrypt(normalized_algorithm, key, ciphertext),
             AesParameters::Ctr(normalized_algorithm) => aes_ctr_decrypt(normalized_algorithm, key, ciphertext),
@@ -3188,7 +3132,7 @@ impl AlgorithmMethods for Aes {
     }
 
     // https://w3c.github.io/webcrypto/#aes-gcm-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_generate_key_parameters(&self) -> WebIdlResult<()> {
         // 2. If the length member of normalizedAlgorithm is not equal to one of 128, 192 or 256, then throw an OperationError.
         let AesParameters::KeyGen(length) = &self.parameters else {
             unreachable!("the operation uses KeyGen parameters")
@@ -3219,7 +3163,7 @@ impl AlgorithmMethods for Aes {
         reject_usages_other_than(self.mode.usages(), key_usages)?;
 
         // NB: Step 2 is performed by validate_generate_key_parameters().
-        self.validate_generate_key_parameters(cx.realm())?;
+        self.validate_generate_key_parameters()?;
         let AesParameters::KeyGen(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses KeyGen parameters")
         };
@@ -3324,7 +3268,7 @@ impl AlgorithmMethods for Aes {
     }
 
     // https://w3c.github.io/webcrypto/#aes-gcm-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
+    fn get_key_length(&self, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
         // 1. If the length member of normalizedDerivedKeyAlgorithm is not 128, 192 or 256, then throw an
         //    OperationError.
         let AesParameters::DerivedKey(normalized_algorithm) = &self.parameters else {
@@ -3340,7 +3284,7 @@ impl AlgorithmMethods for Aes {
     }
 
     // https://w3c.github.io/webcrypto/#aes-kw-operations-wrap-key
-    fn wrap_key(&self, _: Gc<Realm>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    fn wrap_key(&self, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         // 1. If plaintext is not a multiple of 64 bits in length, then throw an OperationError.
         if !plaintext.as_slice().len().is_multiple_of(8) {
             return Err(Exception::dom("OperationError", "Invalid plaintext length"));
@@ -3359,7 +3303,7 @@ impl AlgorithmMethods for Aes {
     }
 
     // https://w3c.github.io/webcrypto/#aes-kw-operations-unwrap-key
-    fn unwrap_key(&self, _: Gc<Realm>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    fn unwrap_key(&self, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         // NOTE: The spec does not mention this, but we need to check
         if ciphertext.as_slice().len() < 8 {
             return Err(Exception::dom("OperationError", "Invalid ciphertext length"));
@@ -3398,7 +3342,7 @@ impl ChaCha20Poly1305 {
 
 impl AlgorithmMethods for ChaCha20Poly1305 {
     // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-encrypt
-    fn validate_encrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_encrypt_parameters(&self) -> WebIdlResult<()> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses AEAD parameters");
 
         // 1. If the iv member of normalizedAlgorithm does not have a length of 12 bytes, then throw an OperationError.
@@ -3415,11 +3359,11 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-encrypt
-    fn encrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses AEAD parameters");
 
         // NB: Steps 1 and 2 are performed by validate_encrypt_parameters().
-        self.validate_encrypt_parameters(cx.realm())?;
+        self.validate_encrypt_parameters()?;
 
         // 3. Let additionalData be the additionalData member of normalizedAlgorithm if present or the empty octet string otherwise.
         let additional_data = bytes_or_empty(normalized_algorithm.additional_data.as_ref());
@@ -3449,7 +3393,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-decrypt
-    fn validate_decrypt_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_decrypt_parameters(&self) -> WebIdlResult<()> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses AEAD parameters");
 
         // 1. If the iv member of normalizedAlgorithm does not have a length of 12 bytes, then throw an OperationError.
@@ -3466,11 +3410,11 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-decrypt
-    fn decrypt(&self, cx: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses AEAD parameters");
 
         // NB: Steps 1 and 2 are performed by validate_decrypt_parameters().
-        self.validate_decrypt_parameters(cx.realm())?;
+        self.validate_decrypt_parameters()?;
 
         // 3. If ciphertext has a length less than 128 bits, then throw an OperationError.
         if ciphertext.as_slice().len() < 16 {
@@ -3735,7 +3679,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-get-key-length
-    fn get_key_length(&self, _: Gc<Realm>, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
+    fn get_key_length(&self, _: &AlgorithmParams) -> WebIdlResult<Option<u32>> {
         // 1. Return 256.
         Ok(Some(256))
     }
@@ -4260,27 +4204,21 @@ impl Rsa {
 }
 
 impl AlgorithmMethods for Rsa {
-    fn encrypt(&self, _: &BrandedCallContext<'_>, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
+    fn encrypt(&self, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         let RsaParameters::Oaep(normalized_algorithm) = &self.parameters else {
             unreachable!("only RSA-OAEP encrypts")
         };
         rsa_oaep_encrypt(normalized_algorithm, key, plaintext)
     }
 
-    fn decrypt(&self, _: &BrandedCallContext<'_>, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
+    fn decrypt(&self, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         let RsaParameters::Oaep(normalized_algorithm) = &self.parameters else {
             unreachable!("only RSA-OAEP decrypts")
         };
         rsa_oaep_decrypt(normalized_algorithm, key, ciphertext)
     }
 
-    fn sign(
-        &self,
-        _: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        message: &Bytes,
-    ) -> WebIdlResult<Bytes> {
+    fn sign(&self, _: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
         match &self.parameters {
             RsaParameters::Pss(pss_params) => rsa_pss_sign(pss_params, key, message),
             _ => rsassa_pkcs1_sign(key, message),
@@ -4289,7 +4227,6 @@ impl AlgorithmMethods for Rsa {
 
     fn verify(
         &self,
-        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -4302,7 +4239,7 @@ impl AlgorithmMethods for Rsa {
     }
 
     // https://w3c.github.io/webcrypto/#rsa-oaep-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_generate_key_parameters(&self) -> WebIdlResult<()> {
         // 2. Perform the validate RSA key generation parameters algorithm with normalizedAlgorithm.
         let RsaParameters::KeyGen(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses RSA key generation parameters")
@@ -5253,7 +5190,7 @@ impl Ec {
 
 impl AlgorithmMethods for Ec {
     // https://w3c.github.io/webcrypto/#ecdsa-operations-sign
-    fn validate_sign_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_sign_parameters(&self) -> WebIdlResult<()> {
         // NB: Step 3 fails for the hash functions that our ECDSA does not support.
         let EcParameters::SignOrVerify(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses EC signature parameters")
@@ -5265,13 +5202,7 @@ impl AlgorithmMethods for Ec {
     }
 
     // https://w3c.github.io/webcrypto/#ecdsa-operations-sign
-    fn sign(
-        &self,
-        _: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        message: &Bytes,
-    ) -> WebIdlResult<Bytes> {
+    fn sign(&self, _: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
         let EcParameters::SignOrVerify(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses EC SignOrVerify parameters")
         };
@@ -5325,7 +5256,7 @@ impl AlgorithmMethods for Ec {
     }
 
     // https://w3c.github.io/webcrypto/#ecdsa-operations-verify
-    fn validate_verify_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_verify_parameters(&self) -> WebIdlResult<()> {
         // NB: Step 3 fails for the hash functions that our ECDSA does not support.
         let EcParameters::SignOrVerify(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses EC signature parameters")
@@ -5339,7 +5270,6 @@ impl AlgorithmMethods for Ec {
     // https://w3c.github.io/webcrypto/#ecdsa-operations-verify
     fn verify(
         &self,
-        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -5399,7 +5329,6 @@ impl AlgorithmMethods for Ec {
     // https://w3c.github.io/webcrypto/#ecdh-operations-derive-bits
     fn validate_derive_bits_parameters(
         &self,
-        _: Gc<Realm>,
         algorithm: &AlgorithmParams,
         length_optional: Option<u32>,
     ) -> WebIdlResult<()> {
@@ -5436,7 +5365,6 @@ impl AlgorithmMethods for Ec {
     // https://w3c.github.io/webcrypto/#ecdh-operations-derive-bits
     fn derive_bits(
         &self,
-        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length_optional: Option<u32>,
@@ -5446,7 +5374,7 @@ impl AlgorithmMethods for Ec {
         };
 
         // NB: Steps 1 to 5 are performed by validate_derive_bits_parameters().
-        self.validate_derive_bits_parameters(cx.realm(), algorithm, length_optional)?;
+        self.validate_derive_bits_parameters(algorithm, length_optional)?;
         let public_key = normalized_algorithm.public_key;
 
         // 6. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
@@ -5523,7 +5451,7 @@ impl AlgorithmMethods for Ec {
     }
 
     // https://w3c.github.io/webcrypto/#ecdsa-operations-generate-key
-    fn validate_generate_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_generate_key_parameters(&self) -> WebIdlResult<()> {
         // NB: Step 2 throws a NotSupportedError when the namedCurve member of normalizedAlgorithm is not "P-256", "P-384" or
         //     "P-521".
         let EcParameters::KeyGen(normalized_algorithm) = &self.parameters else {
@@ -5627,7 +5555,7 @@ impl AlgorithmMethods for Ec {
     }
 
     // https://w3c.github.io/webcrypto/#ecdsa-operations-import-key
-    fn validate_import_key_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_import_key_parameters(&self) -> WebIdlResult<()> {
         let EcParameters::Import(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses EC Import parameters")
         };
@@ -5660,7 +5588,7 @@ impl AlgorithmMethods for Ec {
         };
 
         // NB: Step 1 is performed by validate_import_key_parameters().
-        self.validate_import_key_parameters(cx.realm())?;
+        self.validate_import_key_parameters()?;
 
         // NB: This is a parameter to the function.
         // 2. Let keyData be the key data to be imported.
@@ -6206,13 +6134,7 @@ impl Okp {
 
 impl AlgorithmMethods for Okp {
     // https://wicg.github.io/webcrypto-secure-curves/#ed448-operations
-    fn sign(
-        &self,
-        _: &BrandedCallContext<'_>,
-        _: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        message: &Bytes,
-    ) -> WebIdlResult<Bytes> {
+    fn sign(&self, _: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
         // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
         require_private_key(key)?;
 
@@ -6244,7 +6166,6 @@ impl AlgorithmMethods for Okp {
     // https://wicg.github.io/webcrypto-secure-curves/#ed448-operations
     fn verify(
         &self,
-        _: &BrandedCallContext<'_>,
         _: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -6293,7 +6214,6 @@ impl AlgorithmMethods for Okp {
     //     the length at the end. So SubtleCrypto.supports() rejects parameters that can only fail for X448 as well.
     fn validate_derive_bits_parameters(
         &self,
-        _: Gc<Realm>,
         algorithm: &AlgorithmParams,
         length_optional: Option<u32>,
     ) -> WebIdlResult<()> {
@@ -6327,7 +6247,6 @@ impl AlgorithmMethods for Okp {
     // https://w3c.github.io/webcrypto/#x25519-operations-derive-bits
     fn derive_bits(
         &self,
-        cx: &BrandedCallContext<'_>,
         algorithm: &AlgorithmParams,
         key: Ref<CryptoKey>,
         length_optional: Option<u32>,
@@ -6337,7 +6256,7 @@ impl AlgorithmMethods for Okp {
         };
 
         // NB: Steps 1 to 4 are performed by validate_derive_bits_parameters().
-        self.validate_derive_bits_parameters(cx.realm(), algorithm, length_optional)?;
+        self.validate_derive_bits_parameters(algorithm, length_optional)?;
         let public_key = normalized_algorithm.public_key;
 
         // 5. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
@@ -6838,7 +6757,7 @@ impl MlDsa {
 
 impl AlgorithmMethods for MlDsa {
     // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-sign
-    fn validate_sign_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_sign_parameters(&self) -> WebIdlResult<()> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses ContextParams");
 
         // 1. If the context member of normalizedAlgorithm is present and has a length greater than 255 bytes, then throw
@@ -6855,17 +6774,11 @@ impl AlgorithmMethods for MlDsa {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-sign
-    fn sign(
-        &self,
-        cx: &BrandedCallContext<'_>,
-        params: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        message: &Bytes,
-    ) -> WebIdlResult<Bytes> {
+    fn sign(&self, params: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses ContextParams");
 
         // NB: Step 1 is performed by validate_sign_parameters().
-        self.validate_sign_parameters(cx.realm())?;
+        self.validate_sign_parameters()?;
 
         // 2. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
         require_private_key(key)?;
@@ -6899,7 +6812,7 @@ impl AlgorithmMethods for MlDsa {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-verify
-    fn validate_verify_parameters(&self, _: Gc<Realm>) -> WebIdlResult<()> {
+    fn validate_verify_parameters(&self) -> WebIdlResult<()> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses ContextParams");
 
         // 1. If the context member of normalizedAlgorithm is present and has a length greater than 255 bytes, then throw
@@ -6918,7 +6831,6 @@ impl AlgorithmMethods for MlDsa {
     // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-verify
     fn verify(
         &self,
-        cx: &BrandedCallContext<'_>,
         params: &AlgorithmParams,
         key: Ref<CryptoKey>,
         signature: &Bytes,
@@ -6927,7 +6839,7 @@ impl AlgorithmMethods for MlDsa {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses ContextParams");
 
         // NB: Step 1 is performed by validate_verify_parameters().
-        self.validate_verify_parameters(cx.realm())?;
+        self.validate_verify_parameters()?;
 
         // 2. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
         require_public_key(key)?;
@@ -8182,12 +8094,7 @@ impl AlgorithmMethods for Kem {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-operations-encapsulate
-    fn encapsulate(
-        &self,
-        _: Gc<Realm>,
-        params: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-    ) -> WebIdlResult<EncapsulatedBitsData> {
+    fn encapsulate(&self, params: &AlgorithmParams, key: Ref<CryptoKey>) -> WebIdlResult<EncapsulatedBitsData> {
         // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
         if key.key_type() != KeyType::Public {
             return Err(Exception::dom("InvalidAccessError", "Invalid key type"));
@@ -8222,13 +8129,7 @@ impl AlgorithmMethods for Kem {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-operations-decapsulate
-    fn decapsulate(
-        &self,
-        _: Gc<Realm>,
-        params: &AlgorithmParams,
-        key: Ref<CryptoKey>,
-        ciphertext: &Bytes,
-    ) -> WebIdlResult<Bytes> {
+    fn decapsulate(&self, params: &AlgorithmParams, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
         if key.key_type() != KeyType::Private {
             return Err(Exception::dom("InvalidAccessError", "Invalid key type"));
@@ -8255,7 +8156,7 @@ impl AlgorithmMethods for Kem {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#ml-kem-operations-get-shared-key-length
-    fn get_shared_key_length(&self, _: Gc<Realm>) -> WebIdlResult<u32> {
+    fn get_shared_key_length(&self) -> WebIdlResult<u32> {
         // 1. Return 256.
         Ok(256)
     }
