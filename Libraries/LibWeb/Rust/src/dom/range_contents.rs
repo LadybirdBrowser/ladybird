@@ -46,7 +46,6 @@ use super::replace::replace_all_collecting;
 use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_node_list;
 use super::strings::BorrowedString;
-use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::stage::MainThread;
 
 /// The range method range_change_contents() runs.
@@ -227,7 +226,7 @@ impl Contents<'_, '_> {
         // NB: Cloning a node without a document clones it into node's node document, with a null fallbackRegistry.
         let mut cloning = Cloning {
             exception: &mut *self.exception,
-            fallback_registry: RawCustomElementRegistry::null(),
+            fallback_registry: None,
             document: node.document(),
         };
         Ok(clone_a_node(

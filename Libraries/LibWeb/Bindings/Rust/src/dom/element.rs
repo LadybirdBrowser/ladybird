@@ -46,13 +46,12 @@ use crate::css::css::{
     ScrollToOptions,
 };
 use crate::css::style_property_map_read_only::StylePropertyMapReadOnly;
-use crate::dom::document::registry_pointer;
 use crate::dom::dom_token_list::{DOMTokenList, reflected_token_list};
 use crate::dom::named_node_map::NamedNodeMap;
 use crate::dom::shadow_root::{ShadowRootMode, SlotAssignmentMode};
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_list::DOMRectList;
-use crate::html::custom_element_registry::CustomElementRegistry;
+use crate::html::custom_element_registry::{CustomElementRegistry, handle_of_registry};
 use crate::html::environments::realm_execution_context_of_raw_settings_object;
 use crate::html::html_insertion::{
     FragmentFastPath, FragmentParserMode, InsertionOptions, create_body_element, create_body_element_with_registry_of,
@@ -83,7 +82,6 @@ use libweb_rust::dom::bindings::{
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::{NodeClassId, node_classes};
 use libweb_rust::dom::qualified_name;
-use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode};
 
 /// https://dom.spec.whatwg.org/#concept-element
@@ -831,10 +829,9 @@ pub(crate) fn attach_shadow(
         serializable: init.serializable,
         custom_element_registry: init
             .custom_element_registry
-            .map(|registry| RawCustomElementRegistry::from_raw(registry_pointer(registry))),
+            .map(|registry| registry.map(handle_of_registry)),
     };
-    // SAFETY: The registry is null or live.
-    match unsafe { dom_bindings::attach_shadow(cx, this.cell(), &init) } {
+    match dom_bindings::attach_shadow(cx, this.cell(), &init) {
         Ok(shadow_root) => Ok(node_of(shadow_root)),
         Err(error) => Err(Exception::dom("NotSupportedError", error.message())),
     }

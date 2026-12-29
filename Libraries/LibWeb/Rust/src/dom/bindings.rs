@@ -258,7 +258,6 @@ use crate::html::custom_element_registry;
 use crate::html::custom_element_registry::CustomElementDefinition;
 use crate::html::custom_element_registry::CustomElementRegistry;
 pub use crate::html::custom_element_registry::InitializeError;
-use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::declarative_refresh;
 use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
@@ -3979,7 +3978,7 @@ pub unsafe fn clone_node(
     //     fallbackRegistry. Deeper walks use the list to root suspended parents and their copies.
     let mut cloning = Cloning {
         exception,
-        fallback_registry: RawCustomElementRegistry::null(),
+        fallback_registry: None,
         document: node.document(),
     };
     // SAFETY: Guaranteed by the caller.
@@ -5245,9 +5244,9 @@ pub fn begin_upgrading_an_element(
     custom_element_algorithms::begin_upgrading_an_element(&mut main_thread, element, definition)
 }
 
-/// The custom element registry of `element`, or null.
-pub fn custom_element_registry_of_element(cx: impl OnMainThread, element: &NodeCell) -> RawCustomElementRegistry {
-    custom_element_registry::look_up_a_custom_element_registry(node(cx, element)).into()
+/// https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-registry
+pub fn look_up_a_custom_element_registry(cx: impl OnMainThread, node: &NodeCell) -> Option<CustomElementRegistry> {
+    custom_element_registry::look_up_a_custom_element_registry(self::node(cx, node))
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
@@ -5326,17 +5325,12 @@ pub fn run_focusing_steps(cx: impl OnMainThread, new_focus_target: &NodeCell) {
     html_focus::run_focusing_steps_for(&mut main_thread, new_focus_target);
 }
 
-/// # Safety
-///
-/// `registry` must be null or live.
-pub unsafe fn set_custom_element_registry_of_document(
+pub fn set_custom_element_registry_of_document(
     cx: impl OnMainThread,
     document: &NodeCell,
-    registry: RawCustomElementRegistry,
+    registry: CustomElementRegistry,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let registry = unsafe { registry.get() };
-    custom_element_registry::set_custom_element_registry_of_document(node(cx, document), registry);
+    custom_element_registry::set_custom_element_registry_of_document(node(cx, document), Some(registry));
 }
 
 /// https://wicg.github.io/scroll-to-text-fragment/#document-text-directive-user-activation
@@ -5349,15 +5343,6 @@ pub fn set_text_directive_user_activation(cx: impl OnMainThread, document: &Node
 /// https://html.spec.whatwg.org/multipage/semantics.html#shared-declarative-refresh-steps
 pub fn shared_declarative_refresh_steps(cx: impl OnMainThread, document: &NodeCell, input: &ak::Utf16String) {
     declarative_refresh::shared_declarative_refresh_steps(node(cx, document), input.as_units(), None);
-}
-
-/// The custom element registry of `document`, or null.
-pub fn custom_element_registry_of_document(cx: impl OnMainThread, document: &NodeCell) -> RawCustomElementRegistry {
-    node(cx, document)
-        .document_core()
-        .custom_element_registry()
-        .get()
-        .into()
 }
 
 /// The custom element definition of `element`, if it has one.
@@ -5445,20 +5430,14 @@ pub fn finish_constructing_an_autonomous_custom_element(
 }
 
 /// Steps 9.6 to 9.9 of https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
-///
-/// # Safety
-///
-/// `registry` must be null or live.
-pub unsafe fn finish_html_element_constructor(
+pub fn finish_html_element_constructor(
     cx: impl OnMainThread,
     element: &NodeCell,
-    registry: RawCustomElementRegistry,
+    registry: Option<CustomElementRegistry>,
     definition: CustomElementDefinition,
     is_value: Option<&ak::Utf16FlyString>,
 ) {
     let (mut main_thread, element) = main_thread_and_node(cx, element);
-    // SAFETY: Guaranteed by the caller.
-    let registry = unsafe { registry.get() };
     custom_element_algorithms::finish_html_element_constructor(
         &mut main_thread,
         element,
@@ -5497,24 +5476,18 @@ pub fn create_element_for_html_constructor(
 }
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#upgrade-particular-elements-within-a-document
-///
-/// # Safety
-///
-/// `registry` must be live.
-pub unsafe fn upgrade_particular_elements_within_a_document(
+pub fn upgrade_particular_elements_within_a_document(
     cx: impl OnMainThread,
-    registry: RawCustomElementRegistry,
+    registry: CustomElementRegistry,
     document: &NodeCell,
     definition: CustomElementDefinition,
     local_name: &ak::Utf16FlyString,
     name: Option<&ak::Utf16FlyString>,
 ) {
     let (mut main_thread, document) = main_thread_and_node(cx, document);
-    // SAFETY: Guaranteed by the caller.
-    let registry = unsafe { registry.get() };
     custom_element_registry::upgrade_particular_elements_within_a_document(
         &mut main_thread,
-        registry.expect("the caller passes a registry"),
+        registry,
         document,
         definition,
         local_name,
@@ -5523,52 +5496,32 @@ pub unsafe fn upgrade_particular_elements_within_a_document(
 }
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-upgrade
-///
-/// # Safety
-///
-/// `registry` must be live.
-pub unsafe fn custom_element_registry_upgrade(
-    cx: impl OnMainThread,
-    registry: RawCustomElementRegistry,
-    root: &NodeCell,
-) {
+pub fn custom_element_registry_upgrade(cx: impl OnMainThread, registry: CustomElementRegistry, root: &NodeCell) {
     let (mut main_thread, root) = main_thread_and_node(cx, root);
-    // SAFETY: Guaranteed by the caller.
-    let registry = unsafe { registry.get() }.expect("the caller passes a registry");
     custom_element_registry::upgrade(&mut main_thread, registry, root);
 }
 
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-customelementregistry-initialize
-///
-/// # Safety
-///
-/// `registry` must be live.
-pub unsafe fn custom_element_registry_initialize(
+pub fn custom_element_registry_initialize(
     cx: impl OnMainThread,
-    registry: RawCustomElementRegistry,
+    registry: CustomElementRegistry,
     root: &NodeCell,
 ) -> Result<(), InitializeError> {
     let (mut main_thread, root) = main_thread_and_node(cx, root);
-    // SAFETY: Guaranteed by the caller.
-    let registry = unsafe { registry.get() }.expect("the caller passes a registry");
     custom_element_registry::initialize(&mut main_thread, registry, root)
 }
 
 /// The options that createElement() and createElementNS() get.
 /// https://dom.spec.whatwg.org/#dictdef-elementcreationoptions
 pub struct ElementCreationOptions<'a> {
-    pub custom_element_registry: Option<RawCustomElementRegistry>,
+    pub custom_element_registry: Option<Option<CustomElementRegistry>>,
     pub is: Option<&'a ak::Utf16String>,
 }
 
 impl ElementCreationOptions<'_> {
-    /// # Safety
-    ///
-    /// The registry must be null or live.
-    unsafe fn to_dictionary(&self) -> document_steps::ElementCreationOptions {
+    fn to_dictionary(&self) -> document_steps::ElementCreationOptions {
         document_steps::ElementCreationOptions {
-            // SAFETY: Guaranteed by the caller.
-            custom_element_registry: self.custom_element_registry.map(|registry| unsafe { registry.get() }),
+            custom_element_registry: self.custom_element_registry,
             is: self.is.map(|is| fly_string_of(BorrowedString::of(is))),
         }
     }
@@ -5576,65 +5529,54 @@ impl ElementCreationOptions<'_> {
 
 /// https://dom.spec.whatwg.org/#dom-document-createelement
 ///
-/// # Safety
-///
-/// The registry of the options must be null or live. Creating the element may run script, and the returned element is
-/// only guaranteed to stay alive until the caller next calls into C++, so the caller must root it before then.
-pub unsafe fn create_element(
+/// Creating the element may run script.
+pub fn create_element(
     cx: impl OnMainThread,
     this: &NodeCell,
     local_name: &ak::Utf16String,
     options: &ElementCreationOptions<'_>,
-) -> Result<NonNull<NodeCell>, CreateElementError> {
+) -> Result<NodeRef, CreateElementError> {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
-    // SAFETY: Guaranteed by the caller.
-    let options = unsafe { options.to_dictionary() };
+    let options = options.to_dictionary();
     document_steps::create_element(&mut main_thread, document, BorrowedString::of(local_name), options)
-        .map(|element| NonNull::from(element.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createelementns
 ///
-/// # Safety
-///
-/// The registry of the options must be null or live. Creating the element may run script, and the returned element is
-/// only guaranteed to stay alive until the caller next calls into C++, so the caller must root it before then.
-pub unsafe fn create_element_ns(
+/// Creating the element may run script.
+pub fn create_element_ns(
     cx: impl OnMainThread,
     this: &NodeCell,
     namespace: Option<&ak::Utf16String>,
     qualified_name: &ak::Utf16String,
     options: &ElementCreationOptions<'_>,
-) -> Result<NonNull<NodeCell>, CreateElementError> {
+) -> Result<NodeRef, CreateElementError> {
     // NB: The parts of a qualified name are interned strings.
     let namespace = namespace.map(|namespace| fly_string_of(BorrowedString::of(namespace)));
     let qualified_name = fly_string_of(BorrowedString::of(qualified_name));
     let (mut main_thread, document) = main_thread_and_node(cx, this);
-    // SAFETY: Guaranteed by the caller.
-    let options = unsafe { options.to_dictionary() };
+    let options = options.to_dictionary();
     document_steps::internal_create_element_ns(&mut main_thread, document, namespace.as_ref(), &qualified_name, options)
-        .map(|element| NonNull::from(element.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-importnode
 ///
 /// # Safety
 ///
-/// `custom_element_registry` must be null or live, and `exception` must hold no exception. The returned node is only
+/// `exception` must hold no exception. The returned node is only
 /// guaranteed to stay alive until the caller next calls into C++, so the caller must root it before then.
 pub unsafe fn import_node(
     cx: impl OnMainThread,
     this: &NodeCell,
     node: &NodeCell,
-    custom_element_registry: RawCustomElementRegistry,
+    custom_element_registry: Option<CustomElementRegistry>,
     self_only: bool,
     exception: &mut HookException,
 ) -> Result<NodeRef, ImportNodeError> {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     let node = self::node(cx, node);
     let options = document_steps::ImportNodeOptions {
-        // SAFETY: Guaranteed by the caller.
-        custom_element_registry: unsafe { custom_element_registry.get() },
+        custom_element_registry,
         self_only,
     };
     // SAFETY: `cx` proves the call runs on the main thread.

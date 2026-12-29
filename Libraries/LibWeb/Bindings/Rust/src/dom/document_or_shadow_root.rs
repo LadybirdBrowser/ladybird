@@ -27,19 +27,11 @@ use crate::dom::element::CppElement;
 use crate::dom::html_collection::HTMLCollection;
 use crate::dom::node::node_of;
 use crate::dom::node_list::NodeList;
-use crate::html::custom_element_registry::CustomElementRegistry;
+use crate::html::custom_element_registry::{CustomElementRegistry, registry_of};
 use crate::html::custom_state_set::CustomStateSet;
-
-/// The objects of a node that web_dom_node_object() reads.
-#[derive(Clone, Copy)]
-#[repr(u8)]
-pub(crate) enum NodeObject {
-    CustomElementRegistry = 0,
-}
 
 unsafe extern "C" {
     fn web_dom_active_element(document_or_shadow_root: *mut c_void) -> *mut c_void;
-    pub(crate) fn web_dom_node_object(node: *mut c_void, which: NodeObject) -> *mut c_void;
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-documentorshadowroot-activeelement
@@ -84,12 +76,9 @@ fn new_collection_of(this: &DomNode, recipe: CollectionRecipe) -> Ref<HTMLCollec
 /// https://dom.spec.whatwg.org/#dom-documentorshadowroot-customelementregistry
 pub(crate) fn custom_element_registry(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Option<Ref<CustomElementRegistry>>> {
-    // SAFETY: The node is a live document, shadow root or element.
-    let registry = unsafe { web_dom_node_object(this.as_ptr(), NodeObject::CustomElementRegistry) };
-    // SAFETY: LibWeb returns the cell of a live CustomElementRegistry, or null.
-    Ok((!registry.is_null()).then(|| unsafe { cell_from_abi(registry) }))
+    Ok(dom_bindings::look_up_a_custom_element_registry(cx, this.cell()).map(registry_of))
 }
 
 /// https://drafts.csswg.org/cssom/#dom-documentorshadowroot-stylesheets

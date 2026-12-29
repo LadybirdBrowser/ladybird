@@ -16,18 +16,15 @@ use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, Gc, Object, RawNativeFunctionResult, ThrowCompletionOr, Value, Vm, object_from_abi};
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
-use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 
 use crate::bindings::custom_element_prototype::remember_custom_element_definition_prototype;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::realm_window_associated_document;
-use crate::bindings::interface::{InterfaceCell, prototype_from_new_target, set_prototype_from_new_target};
+use crate::bindings::interface::{prototype_from_new_target, set_prototype_from_new_target};
 use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::{set_prototype_of_main_world_wrapper, wrap_wrappable_in_realm};
-use crate::dom::document_or_shadow_root::{NodeObject, web_dom_node_object};
 use crate::html::custom_element_algorithms::active_custom_element_constructor_registry;
-use crate::html::custom_element_registry::CustomElementRegistry;
-use crate::html::custom_element_registry::handle_of_definition;
+use crate::html::custom_element_registry::{handle_of_definition, handle_of_registry, registry_of};
 
 /// What the [HTMLConstructor] steps of an interface need of it, which its generated bindings give.
 pub struct HtmlConstructorInterface {
@@ -78,27 +75,17 @@ fn html_constructor(
     // 2. Let registry be null.
     // 3. If the surrounding agent's active custom element constructor map[NewTarget] exists, then set registry to the
     //    surrounding agent's active custom element constructor map[NewTarget].
-    let registry = match active_custom_element_constructor_registry(new_target) {
-        Some(registry) => registry.as_ptr(),
-        // 4. Otherwise, set registry to current global object's associated Document's custom element registry.
+    // 4. Otherwise, set registry to current global object's associated Document's custom element registry.
+    let registry = active_custom_element_constructor_registry(new_target).or_else(|| {
         // SAFETY: The current global object is a Window, whose associated Document is live.
-        None => unsafe {
-            web_dom_node_object(
-                realm_window_associated_document(realm),
-                NodeObject::CustomElementRegistry,
-            )
-        },
-    };
+        let document = unsafe { DomNode::from_ptr(realm_window_associated_document(realm)) };
+        let document = document.expect("a Window has an associated Document");
+        dom_bindings::look_up_a_custom_element_registry(on_main_thread(vm), document.cell()).map(registry_of)
+    });
 
     // 5. Let definition be the item in registry's custom element definition set with constructor equal to NewTarget.
     //    If there is no such item, then throw a TypeError.
-    // SAFETY: A registry is a live CustomElementRegistry.
-    let definition = NonNull::new(registry.cast::<InterfaceCell>()).and_then(|registry| unsafe {
-        registry
-            .as_ref()
-            .implementation::<CustomElementRegistry>()
-            .definition_with_constructor(new_target)
-    });
+    let definition = registry.and_then(|registry| registry.definition_with_constructor(new_target));
     let Some(definition) = definition else {
         return throw_type_error(
             vm,
@@ -174,7 +161,7 @@ fn html_constructor(
             dom_bindings::finish_html_element_constructor(
                 on_main_thread(vm),
                 element.as_ref(),
-                RawCustomElementRegistry::from_raw(registry),
+                registry.map(handle_of_registry),
                 handle_of_definition(definition),
                 is_value,
             );

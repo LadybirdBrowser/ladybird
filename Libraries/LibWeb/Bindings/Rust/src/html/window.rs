@@ -68,7 +68,7 @@ use crate::css::visual_viewport::VisualViewport;
 use crate::dom::document::{self, CppDocument, document_of};
 use crate::dom::event::AnyEvent;
 use crate::html::bar_prop::BarProp;
-use crate::html::custom_element_registry::CustomElementRegistry;
+use crate::html::custom_element_registry::{CustomElementRegistry, registry_of};
 use crate::html::environments::{entry_settings_object, incumbent_settings_object, incumbent_window};
 use crate::html::external::External;
 use crate::html::history::{History, HistoryHandlingBehavior};
@@ -1535,12 +1535,10 @@ pub(crate) fn custom_elements(
     // 1. Assert: this's associated Document's custom element registry is a CustomElementRegistry object.
     // Note: A Window's associated Document is always created with a new CustomElementRegistry object.
     let document = window_state(this).associated_document();
-    let registry = dom_bindings::custom_element_registry_of_document(cx, document.cell()).as_ptr();
-    assert!(!registry.is_null());
+    let registry = dom_bindings::look_up_a_custom_element_registry(cx, document.cell());
 
     // 2. Return this's associated Document's custom element registry.
-    // SAFETY: The registry is the cell of a live CustomElementRegistry.
-    Ok(Some(unsafe { cell_from_abi(registry) }))
+    Ok(Some(registry_of(registry.expect("a Window's document has a registry"))))
 }
 
 /// https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-name
