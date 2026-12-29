@@ -18,7 +18,8 @@ use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
     TemplateMatch, append_replacement_part, call, call_function_object, checked_js_string_length_product,
-    checked_js_string_length_sum, construct, max_js_string_length, replace_with_template, require_object_coercible,
+    checked_js_string_length_sum, clamp_relative_index, construct, max_js_string_length, replace_with_template,
+    require_object_coercible,
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
@@ -2277,23 +2278,15 @@ impl StringPrototype {
 
     /// `S.substr(intStart, intLength)` of the string `S`, an integral `intStart` and an integral `intLength`, or `None`
     /// for an undefined length, which runs no code.
-    pub fn substr_string(vm: &Vm, string: Gc<PrimitiveString>, mut int_start: f64, int_length: Option<f64>) -> Value {
+    pub fn substr_string(vm: &Vm, string: Gc<PrimitiveString>, int_start: f64, int_length: Option<f64>) -> Value {
         // 3. Let size be the length of S.
         let size = string.length_in_utf16_code_units();
         let size_f64 = size as f64;
 
         // 5. If intStart is -∞, set intStart to 0.
-        if int_start == f64::NEG_INFINITY {
-            int_start = 0.0;
-        }
         // 6. Else if intStart < 0, set intStart to max(size + intStart, 0).
-        else if int_start < 0.0 {
-            int_start = (size_f64 + int_start).max(0.0);
-        }
         // 7. Else, set intStart to min(intStart, size).
-        else {
-            int_start = int_start.min(size_f64);
-        }
+        let int_start = clamp_relative_index(int_start, size_f64);
 
         // NB: The caller took step 8, but for an undefined length, which is size.
         let int_length = int_length.unwrap_or(size_f64);

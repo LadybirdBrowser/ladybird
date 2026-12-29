@@ -297,6 +297,20 @@ pub fn length_of_array_like(vm: &Vm, object: &Object) -> ThrowCompletionOr<u64> 
         .to_length(vm)
 }
 
+/// The index that `relative_index`, an integer or an infinity, stands for in a list of `length` elements, where a
+/// negative one counts from the end. The builtins with a start and an end, such as slice(), find both this way.
+#[inline]
+pub(crate) fn clamp_relative_index(relative_index: f64, length: f64) -> f64 {
+    // NB: This gives 0 for -∞ as well, which the specification handles in a step of its own.
+    if relative_index < 0.0 {
+        (length + relative_index).max(0.0)
+    } else if relative_index < length {
+        relative_index
+    } else {
+        length
+    }
+}
+
 // 7.3.20 CreateListFromArrayLike ( obj [ , elementTypes ] ), https://tc39.es/ecma262/#sec-createlistfromarraylike
 pub fn create_list_from_array_like<'vm>(
     vm: &'vm Vm,

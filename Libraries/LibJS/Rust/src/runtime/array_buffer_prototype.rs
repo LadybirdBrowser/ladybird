@@ -11,7 +11,7 @@ use crate::interpreter::vm::{HandledByHost, Vm};
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::{construct, species_constructor};
+use crate::runtime::abstract_operations::{clamp_relative_index, construct, species_constructor};
 use crate::runtime::array_buffer::{
     ArrayBuffer, PreserveResizability, array_buffer_copy_and_detach, create_byte_data_block,
 };
@@ -317,17 +317,9 @@ impl ArrayBufferPrototype {
         let relative_start = start.to_integer_or_infinity(vm)?;
 
         // 7. If relativeStart is -∞, let first be 0.
-        let first = if relative_start == f64::NEG_INFINITY {
-            0.0
-        }
         // 8. Else if relativeStart < 0, let first be max(len + relativeStart, 0).
-        else if relative_start < 0.0 {
-            (length + relative_start).max(0.0)
-        }
         // 9. Else, let first be min(relativeStart, len).
-        else {
-            relative_start.min(length)
-        };
+        let first = clamp_relative_index(relative_start, length);
 
         // 10. If end is undefined, let relativeEnd be len; else let relativeEnd be ? ToIntegerOrInfinity(end).
         let relative_end = if end.is_undefined() {
@@ -337,17 +329,9 @@ impl ArrayBufferPrototype {
         };
 
         // 11. If relativeEnd is -∞, let final be 0.
-        let final_ = if relative_end == f64::NEG_INFINITY {
-            0.0
-        }
         // 12. Else if relativeEnd < 0, let final be max(len + relativeEnd, 0).
-        else if relative_end < 0.0 {
-            (length + relative_end).max(0.0)
-        }
         // 13. Else, let final be min(relativeEnd, len).
-        else {
-            relative_end.min(length)
-        };
+        let final_ = clamp_relative_index(relative_end, length);
 
         // 14. Let newLen be max(final - first, 0).
         let new_length = (final_ - first).max(0.0);

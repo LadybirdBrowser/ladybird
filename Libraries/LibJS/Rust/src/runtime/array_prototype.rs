@@ -19,8 +19,8 @@ use crate::layout::object::{IndexedStorageKind, Object};
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
-    call_function_object, checked_js_string_length_sum, construct, get_function_realm, length_of_array_like,
-    max_js_string_length,
+    call_function_object, checked_js_string_length_sum, clamp_relative_index, construct, get_function_realm,
+    length_of_array_like, max_js_string_length,
 };
 use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes, sort_indexed_properties};
 use crate::runtime::array_iterator::ArrayIterator;
@@ -440,19 +440,11 @@ impl ArrayPrototype {
 
         let relative_target = vm.argument(0).to_integer_or_infinity(vm)?;
 
-        let mut to = if relative_target < 0.0 {
-            max(length + relative_target, 0.0)
-        } else {
-            min(relative_target, length)
-        };
+        let mut to = clamp_relative_index(relative_target, length);
 
         let relative_start = vm.argument(1).to_integer_or_infinity(vm)?;
 
-        let mut from = if relative_start < 0.0 {
-            max(length + relative_start, 0.0)
-        } else {
-            min(relative_start, length)
-        };
+        let mut from = clamp_relative_index(relative_start, length);
 
         let relative_end = if vm.argument(2).is_undefined() {
             length
@@ -460,11 +452,7 @@ impl ArrayPrototype {
             vm.argument(2).to_integer_or_infinity(vm)?
         };
 
-        let final_ = if relative_end < 0.0 {
-            max(length + relative_end, 0.0)
-        } else {
-            min(relative_end, length)
-        };
+        let final_ = clamp_relative_index(relative_end, length);
 
         let count = min(final_ - from, length - to);
 
@@ -519,35 +507,22 @@ impl ArrayPrototype {
 
         let length = length_of_array_like(vm, &this_object)?;
 
-        let mut relative_start = 0.0;
-        let mut relative_end = length as f64;
-
-        if vm.argument_count() >= 2 {
-            relative_start = vm.argument(1).to_integer_or_infinity(vm)?;
-            if relative_start == f64::NEG_INFINITY {
-                relative_start = 0.0;
-            }
-        }
+        let relative_start = if vm.argument_count() >= 2 {
+            vm.argument(1).to_integer_or_infinity(vm)?
+        } else {
+            0.0
+        };
 
         // If end is undefined, let relativeEnd be len; else let relativeEnd be ? ToIntegerOrInfinity(end).
-        if vm.argument_count() >= 3 && !vm.argument(2).is_undefined() {
-            relative_end = vm.argument(2).to_integer_or_infinity(vm)?;
-            if relative_end == f64::NEG_INFINITY {
-                relative_end = 0.0;
-            }
-        }
-
-        let from = if relative_start < 0.0 {
-            max(length as f64 + relative_start, 0.0)
+        let relative_end = if vm.argument(2).is_undefined() {
+            length as f64
         } else {
-            min(relative_start, length as f64)
-        } as u64;
+            vm.argument(2).to_integer_or_infinity(vm)?
+        };
 
-        let to = if relative_end < 0.0 {
-            max(length as f64 + relative_end, 0.0)
-        } else {
-            min(relative_end, length as f64)
-        } as u64;
+        let from = clamp_relative_index(relative_start, length as f64) as u64;
+
+        let to = clamp_relative_index(relative_end, length as f64) as u64;
 
         // OPTIMIZATION: A whole-array fill can allocate its final storage once and dirty the cards of
         //               existing storage in one go. Check after coercing the bounds, which can run JavaScript.
@@ -1020,7 +995,7 @@ impl ArrayPrototype {
 
         let relative_start = vm.argument(0).to_integer_or_infinity(vm)?;
 
-        let actual_start = slice_index(relative_start, initial_length as f64);
+        let actual_start = clamp_relative_index(relative_start, initial_length as f64);
 
         let relative_end = if vm.argument(1).is_undefined() {
             initial_length as f64
@@ -1028,7 +1003,7 @@ impl ArrayPrototype {
             vm.argument(1).to_integer_or_infinity(vm)?
         };
 
-        let final_ = slice_index(relative_end, initial_length as f64);
+        let final_ = clamp_relative_index(relative_end, initial_length as f64);
 
         let count = max(final_ - actual_start, 0.0);
 
@@ -1156,17 +1131,9 @@ impl ArrayPrototype {
         let relative_start = vm.argument(0).to_integer_or_infinity(vm)?;
 
         // 4. If relativeStart = -∞, let actualStart be 0.
-        let actual_start = if relative_start == f64::NEG_INFINITY {
-            0
-        }
         // 5. Else if relativeStart < 0, let actualStart be max(len + relativeStart, 0).
-        else if relative_start < 0.0 {
-            max(initial_length as i64 as f64 + relative_start, 0.0) as u64
-        }
         // 6. Else, let actualStart be min(relativeStart, len).
-        else {
-            min(relative_start, initial_length as f64) as u64
-        };
+        let actual_start = clamp_relative_index(relative_start, initial_length as f64) as u64;
 
         // 7. Let itemCount be the number of elements in items.
         let item_count: u64 = if vm.argument_count() >= 2 {
@@ -1554,17 +1521,9 @@ impl ArrayPrototype {
         let relative_start = start.to_integer_or_infinity(vm)?;
 
         // 4. If relativeStart is -∞, let actualStart be 0.
-        let actual_start = if relative_start == f64::NEG_INFINITY {
-            0
-        }
         // 5. Else if relativeStart < 0, let actualStart be max(len + relativeStart, 0).
-        else if relative_start < 0.0 {
-            max(length as f64 + relative_start, 0.0) as u64
-        }
         // 6. Else, let actualStart be min(relativeStart, len).
-        else {
-            min(relative_start, length as f64) as u64
-        };
+        let actual_start = clamp_relative_index(relative_start, length as f64) as u64;
 
         // Sanity check
         assert!(actual_start <= length);
@@ -1921,17 +1880,6 @@ fn array_species_create_result(vm: &Vm, original_array: &Object, length: u64) ->
     construct(vm, constructor.as_function(), &[number(length)], None).map(ArraySpeciesResult::Constructed)
 }
 
-/// The index where Array.prototype.slice starts or ends, for a relative start or end and the length of the array.
-fn slice_index(relative: f64, length: f64) -> f64 {
-    if relative == f64::NEG_INFINITY {
-        0.0
-    } else if relative < 0.0 {
-        max(length + relative, 0.0)
-    } else {
-        min(relative, length)
-    }
-}
-
 /// OPTIMIZATION: Array.prototype.slice(start, end) of a simple packed array of the initial array shape, whose
 ///               ArraySpeciesCreate the realm already knows is ArrayCreate, for int32 values of start and end: the new
 ///               array with the elements of the slice, which the steps of the builtin make without running code or
@@ -1960,8 +1908,8 @@ pub(crate) fn try_slice_packed_array(
     if length > i32::MAX as u32 {
         return None;
     }
-    let start = slice_index(f64::from(start), f64::from(length)) as u32;
-    let end = slice_index(f64::from(end), f64::from(length)) as u32;
+    let start = clamp_relative_index(f64::from(start), f64::from(length)) as u32;
+    let end = clamp_relative_index(f64::from(end), f64::from(length)) as u32;
     let count = end.saturating_sub(start);
     Some(Value::from_object(Array::create_from_packed_range(
         vm, realm, &array, start, count,
