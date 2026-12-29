@@ -59,15 +59,6 @@ function (generate_css_implementation)
     )
 
     invoke_py_generator(
-        "Units.cpp"
-        "generate_libweb_css_units.py"
-        "${LIBWEB_INPUT_FOLDER}/CSS/Units.json"
-        "CSS/Units.h"
-        "CSS/Units.cpp"
-        arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/Units.json"
-    )
-
-    invoke_py_generator(
         "Keyword.cpp"
         "generate_libweb_css_keyword.py"
         "${LIBWEB_INPUT_FOLDER}/CSS/Keywords.json"

@@ -21,7 +21,7 @@ inline Utf16View url_text_from_rust_data(StyleValueFFI::RetainedString const& st
 }
 
 // Rebuilds a URL from the Rust-owned payload fields.
-inline URL url_from_rust_data(StyleValueFFI::RetainedString const& url_string, u8 url_type, StyleValueFFI::RetainedRequestUrlModifierList const& modifier_list)
+inline URL url_from_rust_data(StyleValueFFI::RetainedString const& url_string, StyleValueFFI::RetainedRequestUrlModifierList const& modifier_list)
 {
     Vector<RequestURLModifier> modifiers;
     modifiers.ensure_capacity(modifier_list.length);
@@ -39,7 +39,7 @@ inline URL url_from_rust_data(StyleValueFFI::RetainedString const& url_string, u
             break;
         }
     }
-    return URL(url_text_from_rust_data(url_string), static_cast<URL::Type>(url_type), move(modifiers));
+    return URL(url_text_from_rust_data(url_string), move(modifiers));
 }
 
 }

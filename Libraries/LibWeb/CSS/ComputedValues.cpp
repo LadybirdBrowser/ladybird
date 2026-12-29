@@ -11,11 +11,7 @@
 #include <LibWeb/CSS/InstalledStyle.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleScope.h>
-#include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
-#include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
-#include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 #include <LibWeb/DOM/Document.h>
@@ -62,8 +58,6 @@ static_assert(alignof(RustStyleValueHandle) == alignof(StyleValueFFI::StyleValue
 
 // The Rust border group's four leading side facts share BorderData's layout.
 static_assert(sizeof(Gfx::Color) == sizeof(u32));
-static_assert(to_underlying(ColorSyntax::Legacy) == 0);
-static_assert(to_underlying(ColorSyntax::Modern) == 1);
 static_assert(to_underlying(MixBlendMode::Normal) == 0);
 static_assert(to_underlying(Isolation::Auto) == 0);
 static_assert(sizeof(LineStyle) == sizeof(u8));
@@ -184,11 +178,6 @@ static_assert(to_underlying(StyleGroupIndex::Count) == 22);
 static_assert(to_underlying(TransformBox::ViewBox) == 4);
 static_assert(to_underlying(TransformStyle::Flat) == 0);
 static_assert(to_underlying(BackfaceVisibility::Visible) == 0);
-static_assert(to_underlying(ColorStyleValue::ColorType::RGB) == 0);
-static_assert(to_underlying(ColorStyleValue::ColorType::HSL) == 4);
-static_assert(to_underlying(ColorStyleValue::ColorType::HWB) == 5);
-static_assert(to_underlying(ColorSyntax::Legacy) == 0);
-static_assert(to_underlying(ColorSyntax::Modern) == 1);
 static_assert(to_underlying(StyleValueList::Separator::Space) == 0);
 static_assert(to_underlying(StyleValueList::Separator::Comma) == 1);
 static_assert(to_underlying(PaintOrder::Fill) == 0);

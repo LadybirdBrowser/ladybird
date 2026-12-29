@@ -26,7 +26,6 @@ set(SOURCES
     CSS/CSSStyleProperties.cpp
     CSS/CustomPropertyData.cpp
     CSS/Display.cpp
-    CSS/EasingFunction.cpp
     CSS/Fetch.cpp
     CSS/FontLoading.cpp
     CSS/Invalidation/AttributeInvalidator.cpp
@@ -36,7 +35,6 @@ set(SOURCES
     CSS/Invalidation/LinkInvalidator.cpp
     CSS/Invalidation/MediaQueryInvalidator.cpp
     CSS/Invalidation/PseudoClassInvalidator.cpp
-    CSS/Length.cpp
     CSS/MediaList.cpp
     CSS/Parser/ErrorReporter.cpp
     CSS/Parser/Helpers.cpp
@@ -44,9 +42,6 @@ set(SOURCES
     CSS/Parser/RustValueParsing.cpp
     CSS/Parser/RustSyntaxParsing.cpp
     CSS/Screen.cpp
-    CSS/Selector.cpp
-    CSS/Serialize.cpp
-    CSS/Sizing.cpp
     CSS/StyleComputer.cpp
     CSS/StyleEngineBridge.cpp
     CSS/StyleEngineInput.cpp
@@ -57,9 +52,7 @@ set(SOURCES
     CSS/StyleSheetIdentifier.cpp
     CSS/StyleSheetImport.cpp
     CSS/StyleSheetState.cpp
-    CSS/StyleValues/ColorStyleValue.cpp
     CSS/StyleValues/CursorStyleValue.cpp
-    CSS/StyleValues/LengthStyleValue.cpp
     CSS/StyleValues/StyleValue.cpp
     CSS/Supports.cpp
     CSS/URL.cpp
@@ -417,7 +410,6 @@ set(GENERATED_SOURCES
     CSS/PseudoClass.h
     CSS/PseudoElement.cpp
     CSS/TransformFunctions.h
-    CSS/Units.cpp
     HTML/MediaControlsDOM.cpp
     PictureInPicture/PictureInPicturePlayerDOM.cpp
     WebExtensions/ExtensionAPISurfaceScriptSource.cpp

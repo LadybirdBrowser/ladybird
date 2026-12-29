@@ -18,6 +18,7 @@ use std::hash::{Hash, Hasher};
 
 use crate::css::css_tokenizer::{ParserSource, ParserTokenKind, SourcePosition, TokenizerInput};
 use crate::css::parser::arbitrary_substitution::{SubstitutionFunctionsPresence, may_substitute_an_attribute_value};
+use crate::css::parser::color_parser::make_legacy_color;
 use crate::css::parser::component_value::{
     ComponentKind, ComponentSerializationMode, ComponentValue, ComponentValueList,
 };
@@ -3565,16 +3566,6 @@ pub extern "C" fn rust_style_value_create_keyword(keyword: u16) -> *const StyleV
     StyleValueArc::into_raw(shared_style_value(StyleValueData::Keyword { keyword }))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_number(value: f64) -> *const StyleValueData {
-    StyleValueArc::into_raw(shared_style_value(StyleValueData::Number { value }))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_length(value: f64, unit: u8) -> *const StyleValueData {
-    StyleValueArc::into_raw(shared_style_value(StyleValueData::Length { value, unit }))
-}
-
 /// Takes ownership of one strong reference to each track size.
 pub(crate) unsafe fn style_value_create_grid_track_size_list(
     track_sizes: *const *const StyleValueData,
@@ -3612,6 +3603,12 @@ pub(crate) fn style_value_grid_track_size_list_single_size(data: &StyleValueData
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn rust_style_value_create_legacy_color(argb: u32) -> *const StyleValueData {
+    let [alpha, red, green, blue] = argb.to_be_bytes();
+    StyleValueArc::into_raw(StyleValueArc::new(make_legacy_color([red, green, blue, alpha], None)))
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn rust_style_value_create_guaranteed_invalid() -> *const StyleValueData {
     StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::GuaranteedInvalid))
 }
@@ -3632,39 +3629,6 @@ pub(crate) fn unresolved_style_value_from_source(
         false,
         RetainedStyleValueData::none(),
     ))
-}
-
-/// Takes ownership of one strong reference to each non-null value and one leaked reference to
-/// the name when present.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn rust_style_value_create_color_function(
-    has_color_type: bool,
-    color_type: u8,
-    color_syntax: u8,
-    channel_0: OwnedStyleValue,
-    channel_1: OwnedStyleValue,
-    channel_2: OwnedStyleValue,
-    alpha: OwnedStyleValue,
-    has_name: bool,
-    name: usize,
-    origin_color: OwnedStyleValue,
-) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::ColorFunction(StyleValueBox::new(
-        ColorFunctionPayload {
-            color_base: ColorBase {
-                has_color_type,
-                color_type,
-                color_syntax,
-            },
-            channel_0: RetainedStyleValueData::from_arc(channel_0.into_arc()),
-            channel_1: RetainedStyleValueData::from_arc(channel_1.into_arc()),
-            channel_2: RetainedStyleValueData::from_arc(channel_2.into_arc()),
-            alpha: RetainedStyleValueData::from_optional_arc(alpha.into_option()),
-            has_name,
-            name: unsafe { CssString::from_leaked_raw(name) },
-            origin_color: RetainedStyleValueData::from_optional_arc(origin_color.into_option()),
-        },
-    ))))
 }
 
 /// # Safety

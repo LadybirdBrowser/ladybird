@@ -25,7 +25,7 @@ use std::sync::Arc;
 use crate::animations::keyframes::KeyframeValue;
 use crate::css::color_interpolation::{carry_forward_missing_components, substitute_missing_components};
 use crate::css::custom_properties::CustomPropertyValueToFinalize;
-use crate::css::easing::{Easing, FfiEasingDescriptor, FfiLinearEasingPoint};
+use crate::css::easing::Easing;
 use crate::css::property_metadata::{property_animation_type, property_id, property_numeric_ranges};
 use crate::css::style::effect_descriptions::PublishedEffect;
 pub(crate) use crate::css::style_compute::FontMetricReads;
@@ -133,99 +133,6 @@ const STROKE_DASHARRAY_RANGES: &[NumericRangeOverride] = &[
         max: f32::MAX as f64,
     },
 ];
-
-/// Construct a CSS value from resolved animation easing parameters.
-///
-/// # Safety
-/// The descriptor and its control-point slice must remain valid during the call.
-#[cfg(test)]
-pub(crate) unsafe fn style_value_from_easing(descriptor: &FfiEasingDescriptor) -> *const StyleValueData {
-    use crate::css::easing::FfiEasingKind;
-    use crate::css::style_value::{RetainedLinearEasingStop, RetainedLinearEasingStopList};
-    let retain = |value| RetainedStyleValueData::from_arc(StyleValueArc::new(value));
-    let mut stops = Vec::new();
-    let mut x1 = RetainedStyleValueData::none();
-    let mut y1 = RetainedStyleValueData::none();
-    let mut x2 = RetainedStyleValueData::none();
-    let mut y2 = RetainedStyleValueData::none();
-    let mut number_of_intervals = RetainedStyleValueData::none();
-    match descriptor.kind {
-        FfiEasingKind::Linear => {
-            assert!(descriptor.linear_point_count > 0);
-            let points = unsafe { ak::slice_from_raw_parts(descriptor.linear_points, descriptor.linear_point_count) };
-            stops = points
-                .iter()
-                .map(|point| {
-                    RetainedLinearEasingStop::from_retained_values(
-                        retain(StyleValueData::Number { value: point.output }),
-                        retain(StyleValueData::Percentage {
-                            value: point.input * 100.0,
-                        }),
-                    )
-                })
-                .collect();
-        }
-        FfiEasingKind::CubicBezier => {
-            x1 = retain(StyleValueData::Number { value: descriptor.x1 });
-            y1 = retain(StyleValueData::Number { value: descriptor.y1 });
-            x2 = retain(StyleValueData::Number { value: descriptor.x2 });
-            y2 = retain(StyleValueData::Number { value: descriptor.y2 });
-        }
-        FfiEasingKind::Steps => {
-            number_of_intervals = retain(StyleValueData::Integer {
-                value: descriptor.interval_count,
-            });
-        }
-    }
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Easing(StyleValueBox::new(
-        crate::css::style_value::EasingPayload {
-            kind: descriptor.kind as u8,
-            linear_stops: RetainedLinearEasingStopList::from_vec(stops),
-            x1,
-            y1,
-            x2,
-            y2,
-            number_of_intervals,
-            step_position: descriptor.step_position,
-            is_keyword: false,
-        },
-    ))))
-}
-
-/// Describes the easing a computed timing function value names, appending a linear easing's
-/// control points through `append_point`. Returns false for a value that names none.
-///
-/// # Safety
-/// `append_point` must accept `points` for the duration of the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_easing_from_style_value(
-    value: &StyleValueData,
-    descriptor: &mut FfiEasingDescriptor,
-    points: *mut std::ffi::c_void,
-    append_point: unsafe extern "C" fn(*mut std::ffi::c_void, FfiLinearEasingPoint),
-) -> bool {
-    let Some(easing) = crate::css::style::effect_descriptions::easing_from_computed_timing_function(value) else {
-        return false;
-    };
-    descriptor.kind = easing.kind();
-    match easing {
-        Easing::Linear(linear_points) => {
-            for point in linear_points {
-                unsafe { append_point(points, point) };
-            }
-        }
-        Easing::CubicBezier { x1, y1, x2, y2 } => {
-            (descriptor.x1, descriptor.y1, descriptor.x2, descriptor.y2) = (x1, y1, x2, y2);
-        }
-        Easing::Steps {
-            interval_count,
-            position,
-        } => {
-            (descriptor.interval_count, descriptor.step_position) = (interval_count, position);
-        }
-    }
-    true
-}
 
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -8851,7 +8758,6 @@ pub(crate) fn evaluate_prepared_animations(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::css::easing::FfiEasingKind;
 
     #[test]
     fn preserves_lower_custom_property_effects_for_single_endpoint_intervals() {
@@ -9184,42 +9090,6 @@ mod tests {
             resolve_numbers_as_integers: false,
             accepted_ranges: RetainedNumericRangeList::empty(),
         }))
-    }
-
-    #[test]
-    fn constructs_easing_values_without_child_wrappers() {
-        let points = [
-            FfiLinearEasingPoint {
-                input: 0.0,
-                output: 0.0,
-            },
-            FfiLinearEasingPoint {
-                input: 1.0,
-                output: 1.0,
-            },
-        ];
-        for (kind, expected) in [
-            (FfiEasingKind::Linear, "linear(0 0%, 1 100%)"),
-            (FfiEasingKind::CubicBezier, "cubic-bezier(0, 0, 1, 1)"),
-            (FfiEasingKind::Steps, "steps(4)"),
-        ] {
-            let descriptor = FfiEasingDescriptor {
-                kind,
-                linear_points: points.as_ptr(),
-                linear_point_count: points.len(),
-                x1: 0.0,
-                y1: 0.0,
-                x2: 1.0,
-                y2: 1.0,
-                interval_count: 4,
-                step_position: 1,
-            };
-            let value = unsafe { StyleValueArc::from_raw(style_value_from_easing(&descriptor)) };
-            assert_eq!(
-                crate::css::serialize::serialize_style_value_to_utf16(&value),
-                expected.encode_utf16().collect::<Vec<_>>()
-            );
-        }
     }
 
     #[test]

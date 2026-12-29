@@ -178,7 +178,6 @@ namespace Web::CSS {
 enum class ElementBoxKind : u8;
 
 class CustomPropertyData;
-class ColorStyleValue;
 class ComputedValues;
 class ComputedStyleRecordView;
 class CSSStyleProperties;
@@ -187,11 +186,6 @@ class StyleSheetState;
 class CursorStyleValue;
 class Display;
 class KeywordStyleValue;
-class Length;
-class LengthStyleValue;
-class NumberStyleValue;
-class Percentage;
-class PercentageStyleValue;
 class PropertyNameAndID;
 class StyleComputer;
 class StyleScope;
@@ -203,7 +197,6 @@ class URL;
 enum class Keyword : u16;
 enum class LayoutTreeRebuildRoot : u8;
 enum class PropertyID : u16;
-enum class ValueType : u8;
 
 enum class AbsoluteSize : u8;
 enum class AnchorSize : u8;

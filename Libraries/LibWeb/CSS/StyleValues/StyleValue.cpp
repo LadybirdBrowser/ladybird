@@ -12,12 +12,8 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
-#include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
-#include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
@@ -85,11 +81,11 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Calculated:
         return adopt_ref(*new (nothrow) StyleValue(Type::Calculated, data));
     case StyleValueFFI::StyleValueData::Tag::ColorFunction:
-        return adopt_ref(*new (nothrow) ColorStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Color, data));
     case StyleValueFFI::StyleValueData::Tag::ColorInterpolationMethod:
         return adopt_ref(*new (nothrow) StyleValue(Type::ColorInterpolationMethod, data));
     case StyleValueFFI::StyleValueData::Tag::ColorMix:
-        return adopt_ref(*new (nothrow) ColorStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Color, data));
     case StyleValueFFI::StyleValueData::Tag::ColorScheme:
         return adopt_ref(*new (nothrow) StyleValue(Type::ColorScheme, data));
     case StyleValueFFI::StyleValueData::Tag::ConicGradient:
@@ -109,7 +105,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Counter:
         return adopt_ref(*new (nothrow) StyleValue(Type::Counter, data));
     case StyleValueFFI::StyleValueData::Tag::ContrastColor:
-        return adopt_ref(*new (nothrow) ColorStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Color, data));
     case StyleValueFFI::StyleValueData::Tag::Content:
         return adopt_ref(*new (nothrow) StyleValue(Type::Content, data));
     case StyleValueFFI::StyleValueData::Tag::Edge:
@@ -124,7 +120,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
         return KeywordStyleValue::create(keyword);
     }
     case StyleValueFFI::StyleValueData::Tag::Number:
-        return adopt_ref(*new (nothrow) NumberStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Number, data));
     case StyleValueFFI::StyleValueData::Tag::Integer:
         return adopt_ref(*new (nothrow) StyleValue(Type::Integer, data));
     case StyleValueFFI::StyleValueData::Tag::Image:
@@ -132,7 +128,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::ImageSet:
         return adopt_ref(*new (nothrow) StyleValue(Type::ImageSet, data));
     case StyleValueFFI::StyleValueData::Tag::LightDark:
-        return adopt_ref(*new (nothrow) ColorStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Color, data));
     case StyleValueFFI::StyleValueData::Tag::LinearGradient:
         return adopt_ref(*new (nothrow) StyleValue(Type::LinearGradient, data));
     case StyleValueFFI::StyleValueData::Tag::Angle:
@@ -160,9 +156,9 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::GuaranteedInvalid:
         return adopt_ref(*new (nothrow) StyleValue(Type::GuaranteedInvalid, data));
     case StyleValueFFI::StyleValueData::Tag::Length:
-        return adopt_ref(*new (nothrow) LengthStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Length, data));
     case StyleValueFFI::StyleValueData::Tag::Percentage:
-        return adopt_ref(*new (nothrow) PercentageStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Percentage, data));
     case StyleValueFFI::StyleValueData::Tag::Resolution:
         return adopt_ref(*new (nothrow) StyleValue(Type::Resolution, data));
     case StyleValueFFI::StyleValueData::Tag::Time:
@@ -235,11 +231,6 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::create_guaranteed_inva
 bool StyleValue::color_depends_on_context() const
 {
     return ComputedValuesFFI::rust_style_value_color_depends_on_context(m_value.operator->());
-}
-
-bool StyleValue::contains_anchor_function() const
-{
-    return StyleValueFFI::rust_style_value_contains_anchor_function(m_value.operator->());
 }
 
 void StyleValue::serialize(StringBuilder& builder, SerializationMode mode) const

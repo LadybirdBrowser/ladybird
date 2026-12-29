@@ -31,11 +31,7 @@ public:
 
     ~RequestURLModifier() = default;
     void modify_request(NonnullRefPtr<Fetch::Infrastructure::Request>) const;
-    Type type() const { return m_type; }
     using Value = Variant<CrossOriginModifierValue, ReferrerPolicyModifierValue, Utf16FlyString>;
-    Value const& value() const { return m_value; }
-    String to_string() const;
-    Utf16String to_utf16_string() const;
 
 private:
     RequestURLModifier(Type, Value);
@@ -47,34 +43,16 @@ private:
 // https://drafts.csswg.org/css-values-4/#urls
 class WEB_API URL {
 public:
-    enum class Type : u8 {
-        Url,
-        Src,
-    };
-
-    URL(String url, Type = Type::Url, Vector<RequestURLModifier> = {});
-    URL(Utf16String url, Type = Type::Url, Vector<RequestURLModifier> = {});
-    URL(Utf16View url, Type = Type::Url, Vector<RequestURLModifier> = {});
+    URL(String url, Vector<RequestURLModifier> = {});
+    URL(Utf16String url, Vector<RequestURLModifier> = {});
+    URL(Utf16View url, Vector<RequestURLModifier> = {});
 
     Utf16String const& url() const { return m_url; }
-    Type type() const { return m_type; }
     Vector<RequestURLModifier> const& request_url_modifiers() const { return m_request_url_modifiers; }
 
-    String to_string() const;
-    Utf16String to_utf16_string() const;
-
 private:
-    Type m_type;
     Utf16String m_url;
     Vector<RequestURLModifier> m_request_url_modifiers;
 };
 
 }
-
-template<>
-struct AK::Formatter<Web::CSS::URL> : AK::Formatter<StringView> {
-    ErrorOr<void> format(FormatBuilder& builder, Web::CSS::URL const& value)
-    {
-        return Formatter<StringView>::format(builder, value.to_string());
-    }
-};

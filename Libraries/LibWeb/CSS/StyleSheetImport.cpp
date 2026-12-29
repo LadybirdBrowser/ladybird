@@ -110,7 +110,7 @@ URL const& StyleSheetImport::url() const
 {
     if (!m_cached_url.has_value()) {
         auto const& url = *static_cast<StyleValueFFI::StyleValueData const*>(m_rule.url_data())->url._0;
-        m_cached_url = url_from_rust_data(url.url, url.url_type, url.modifiers);
+        m_cached_url = url_from_rust_data(url.url, url.modifiers);
     }
     return *m_cached_url;
 }
@@ -150,7 +150,7 @@ void StyleSheetImport::set_parent_style_sheet(StyleSheetState* parent_style_shee
 // https://drafts.csswg.org/css-cascade-4/#fetch-an-import
 void StyleSheetImport::fetch()
 {
-    dbgln_if(CSS_LOADER_DEBUG, "StyleSheetImport: Loading import URL: {}", url());
+    dbgln_if(CSS_LOADER_DEBUG, "StyleSheetImport: Loading import URL: {}", url().url());
     // To fetch an @import, given an @import rule rule:
 
     // 1. Let parentStylesheet be rule’s parent CSS style sheet. [CSSOM]
