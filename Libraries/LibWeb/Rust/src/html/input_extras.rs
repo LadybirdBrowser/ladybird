@@ -16,7 +16,7 @@ use libgc_api::Trace;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
-use crate::dom::trace::WrappableMember;
+use crate::dom::trace::InterfaceObjectMember;
 use crate::html::data_list_suggestions::ShownSuggestions;
 use crate::html::image_button::ImageButtonState;
 use crate::html::input_shadow_tree::InputShadowParts;
@@ -35,7 +35,7 @@ pub(crate) struct InputExtras {
     pub(crate) shown_suggestions: ShownSuggestions,
     /// The FileList of the selected files, or null while nothing has needed one.
     /// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
-    pub(crate) selected_files: WrappableMember,
+    pub(crate) selected_files: InterfaceObjectMember,
 }
 
 /// The state of an input element that only inputs of some types keep, which an input that never needed any keeps none

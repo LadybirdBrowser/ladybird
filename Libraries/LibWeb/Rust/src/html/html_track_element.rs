@@ -27,7 +27,7 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::dom::trace::WrappableMember;
+use crate::dom::trace::{InterfaceObjectRef, WrappableMember};
 use crate::html::media::media_core;
 use crate::stage::MainThread;
 
@@ -80,7 +80,9 @@ pub(crate) fn parent_is_media_element(track: NodeRef) -> bool {
 }
 
 fn text_tracks_of_media_element(node: Option<NodeRef>) -> Option<NonNull<c_void>> {
-    as_media_element(node).and_then(|media_element| media_core(&media_element).text_tracks.get())
+    as_media_element(node)
+        .and_then(|media_element| media_core(&media_element).text_tracks.get())
+        .map(InterfaceObjectRef::cell)
 }
 
 pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, track: NodeRef) {

@@ -38,8 +38,7 @@ use crate::dom::hooks::WindowStep;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
-use crate::dom::trace::InterfaceObjectRef;
-use crate::dom::trace::WrappableMember;
+use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef};
 use crate::html::dialog;
 use crate::html::popover;
 use crate::html::window::WindowCore;
@@ -59,7 +58,7 @@ enum CloseWatcherAction {
     Dialog(NodeMember),
     /// The internal close watcher of a CloseWatcher object, which the Rust bindings own.
     /// https://html.spec.whatwg.org/multipage/interaction.html#internal-close-watcher
-    Script(WrappableMember),
+    Script(InterfaceObjectMember),
 }
 
 /// A CloseWatcherAction held on the stack, across script.
@@ -80,9 +79,7 @@ impl CloseWatcherAction {
             Self::Dialog(dialog) => HeldAction::Dialog(
                 unsafe { NodeRef::from_member(dialog) }.expect("a dialog close watcher has its dialog"),
             ),
-            Self::Script(object) => {
-                HeldAction::Script(unsafe { object.interface_object() }.expect("a script close watcher has its object"))
-            }
+            Self::Script(object) => HeldAction::Script(object.get().expect("a script close watcher has its object")),
         }
     }
 
@@ -562,12 +559,10 @@ pub fn establish_for_script(
     //      the cancelable attribute initialized to canPreventClose.
     //    - closeAction being to fire an event named close at this.
     //    - getEnabledState being to return true.
-    let member = WrappableMember::null();
-    member.set(object.cell());
     Ok(establish_a_close_watcher(
         &mut main_thread,
         window,
-        CloseWatcherAction::Script(member),
+        CloseWatcherAction::Script(object.into()),
     ))
 }
 

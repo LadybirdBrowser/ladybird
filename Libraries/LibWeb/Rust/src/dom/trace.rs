@@ -136,17 +136,6 @@ impl WrappableMember {
         let compressed = libgc_api::member::compress(heap_region_base(), cell.as_ptr().expose_provenance());
         libgc_api::member::store_member(&self.0, compressed);
     }
-
-    /// The object that the field holds, if any.
-    ///
-    /// # Safety
-    ///
-    /// The field must be one that a live cell traces, and hold only what an [`InterfaceObjectRef`] did.
-    #[inline(always)]
-    pub(crate) unsafe fn interface_object(&self) -> Option<InterfaceObjectRef> {
-        // SAFETY: The cell keeps the object alive, and the caller guarantees that it is one.
-        self.get().map(|cell| unsafe { InterfaceObjectRef::from_cell(cell) })
-    }
 }
 
 /// Laid out as C++'s GC::Member<GC::ForeignCell>.
@@ -193,6 +182,41 @@ impl InterfaceObjectRef {
     #[inline(always)]
     pub fn cell(self) -> NonNull<c_void> {
         self.0
+    }
+}
+
+/// A field that holds an object of an interface that the Rust bindings implement, or null, laid out as C++'s GC::Member.
+#[derive(Default, Trace)]
+#[repr(transparent)]
+pub(crate) struct InterfaceObjectMember(WrappableMember);
+
+impl InterfaceObjectMember {
+    #[inline(always)]
+    pub(crate) const fn null() -> Self {
+        Self(WrappableMember::null())
+    }
+
+    #[inline(always)]
+    pub(crate) fn get(&self) -> Option<InterfaceObjectRef> {
+        self.0.get().map(InterfaceObjectRef)
+    }
+
+    #[inline(always)]
+    pub(crate) fn set(&self, object: InterfaceObjectRef) {
+        self.0.set(object.0);
+    }
+
+    #[inline(always)]
+    pub(crate) fn clear(&self) {
+        self.0.clear();
+    }
+}
+
+impl From<InterfaceObjectRef> for InterfaceObjectMember {
+    fn from(object: InterfaceObjectRef) -> Self {
+        let member = Self::null();
+        member.set(object);
+        member
     }
 }
 

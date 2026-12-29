@@ -32,7 +32,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 use crate::bindings::conversions::BufferSource;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, interface_cell};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::string_to_code_points;
@@ -1403,11 +1403,9 @@ impl SourceBuffer {
                     let media_element = media_source.media_element();
 
                     //        7. Add new text track to the textTracks attribute on media element.
-                    // SAFETY: The media element returns the live cell of its list of text tracks.
-                    let media_element_text_tracks = unsafe {
-                        InterfaceCell::from_raw(media_element_track_list(media_element, TrackListKind::Text))
-                    }
-                    .object::<TextTrackList>();
+                    let media_element_text_tracks =
+                        interface_cell(&media_element_track_list(media_element, TrackListKind::Text))
+                            .object::<TextTrackList>();
                     media_element_text_tracks.add_track(vm, new_text_track);
                     // NOTE: This should trigger TextTrackList [HTML] logic to queue a task to fire an event named addtrack
                     //       using TrackEvent with the track attribute initialized to new text track, at the TextTrackList
