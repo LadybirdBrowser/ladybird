@@ -5,6 +5,7 @@
  */
 
 #include <AK/ScopeGuard.h>
+#include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
@@ -79,7 +80,7 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
             return document_style_record.value(); },
         .finish_layout_tree_build = [](void* context, bool replaced_tree) {
             auto& document = *static_cast<Document*>(context);
-            document.m_needs_throttled_animation_style_update_check = true;
+            Animations::RustFFI::animations_document_note_layout_tree_build(&document);
             if (replaced_tree)
                 document.m_has_paint_state = true; },
         .reconcile_stale_list_item_counters_after_tree_build = [](void* context, Layout::RustFFI::FfiNodeIdentity const* rebuilt_roots, size_t count) -> bool { return RustFFI::rust_dom_document_reconcile_stale_list_item_counters_after_tree_build(static_cast<Document*>(context), rebuilt_roots, count); },
@@ -90,7 +91,7 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
             auto navigable = document.navigable();
             return {
                 .document_is_top_level = navigable && navigable->is_top_level_traversable(),
-                .needs_animated_style_update = document.m_needs_animated_style_update,
+                .needs_animated_style_update = document.needs_animated_style_update(),
                 .has_pending_style_update = document.style_computer().style_engine().has_pending_transaction(*read),
                 .has_flown_style_update = document.has_flown_style_update(),
                 .list_items_await_renumbering = RustFFI::rust_dom_document_has_pending_list_item_renumbers(&document),

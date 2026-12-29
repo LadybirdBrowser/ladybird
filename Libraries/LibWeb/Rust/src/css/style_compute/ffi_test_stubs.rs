@@ -22,10 +22,6 @@ extern "C" fn web_css_note_style_update_has_reactions(_application: *mut HostSty
     unreachable!("no unit test applies style reactions");
 }
 #[unsafe(no_mangle)]
-extern "C" fn web_css_sample_animations_for_style_update(_application: *mut HostStyleReactionApplication) {
-    unreachable!("no unit test applies style reactions");
-}
-#[unsafe(no_mangle)]
 extern "C" fn web_css_begin_style_update_pass(_application: *mut HostStyleReactionApplication, _first: bool) {
     unreachable!("no unit test applies style reactions");
 }

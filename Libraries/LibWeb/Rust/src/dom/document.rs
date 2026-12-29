@@ -13,6 +13,9 @@
 
 //! https://dom.spec.whatwg.org/#interface-document
 
+use crate::animations::animated_style_updates::flush_throttled_animation_style_update;
+use crate::animations::animated_style_updates::flush_throttled_animation_style_update_for_node;
+use crate::animations::animated_style_updates::needs_animated_style_update;
 use crate::dom::entry_node::EntryNode;
 use crate::html::offset_parent::flat_tree_parent_element;
 use core::ffi::c_void;
@@ -145,7 +148,6 @@ unsafe extern "C" {
     fn web_dom_document_layout_state(document: RawNodeRef, state: &mut DocumentLayoutState);
     fn web_dom_document_pending_work(document: RawNodeRef, work: &mut DocumentPendingWork);
     fn web_dom_document_layout_step(document: RawNodeRef, step: DocumentLayoutStep) -> bool;
-    fn web_dom_document_flush_throttled_animation_style_update_for_node(document: RawNodeRef, node: RawNodeRef);
     fn web_dom_document_node_navigable_changed(
         document: RawNodeRef,
         previous_navigable: RawNullableNavigableRef,
@@ -1575,7 +1577,6 @@ pub struct DocumentPendingWork {
     /// Whether the style engine is still to submit input that the host recorded for it.
     pub has_recorded_style_input: bool,
     pub needs_media_rule_evaluation: bool,
-    pub needs_animated_style_update: bool,
     pub needs_scroll_container_resnap: bool,
     pub may_have_scroll_snap_areas: bool,
     pub css_transitions_may_observe_style_changes: bool,
@@ -1588,7 +1589,6 @@ pub enum DocumentLayoutStep {
     ObserveIntersectionsInLayoutInFlight,
     DrainFlownStyleUpdate,
     NoteStyleReadBetweenRenderingUpdates,
-    FlushThrottledAnimationStyleUpdate,
     SynchronizeDirtyStyleAttributes,
     UpdateStyle,
     /// Answers whether the pending style input may move layout.
@@ -1885,7 +1885,7 @@ fn pending_work_concerns(document: NodeRef, work: &DocumentPendingWork) -> Geome
         Concern::StyleTransaction,
     );
     concerns.note(work.needs_media_rule_evaluation, Concern::MediaRuleEvaluation);
-    concerns.note(work.needs_animated_style_update, Concern::AnimatedStyleUpdate);
+    concerns.note(needs_animated_style_update(document), Concern::AnimatedStyleUpdate);
     concerns.note(has_pending_list_box_updates(host), Concern::ListBoxUpdate);
     concerns.note(
         has_size_containers_needing_evaluation_after_layout(host, read),
@@ -2037,12 +2037,6 @@ fn relayout_position_options_after_scroll(document: NodeRef) {
     }
 }
 
-/// Catches up with the animations whose style a throttled update skipped that `node` and its subtree show.
-fn flush_throttled_animation_style_update_for_node(_: &mut MainThread<'_>, document: NodeRef, node: NodeRef) {
-    // SAFETY: The document and the node are live.
-    unsafe { web_dom_document_flush_throttled_animation_style_update_for_node(document, node) };
-}
-
 fn layout_for_geometry_read(main_thread: &mut MainThread<'_>, element: NodeRef) -> LayoutForGeometryRead {
     use DocumentLayoutStep as Step;
     let document = element.document();
@@ -2052,7 +2046,7 @@ fn layout_for_geometry_read(main_thread: &mut MainThread<'_>, element: NodeRef) 
         return LayoutForGeometryRead::UpToDate;
     }
     layout_step(main_thread, document, Step::NoteStyleReadBetweenRenderingUpdates);
-    flush_throttled_animation_style_update_for_node(main_thread, document, element);
+    flush_throttled_animation_style_update_for_node(main_thread, element);
     relayout_position_options_after_scroll(document);
     let concerns = geometry_read_concerns(main_thread, document);
     if !concerns.stop_read(GeometryReadPath::TakeUpToDateLayout)
@@ -2267,7 +2261,7 @@ fn bring_layout_up_to_date_for_node(main_thread: &mut MainThread<'_>, node: Node
 
     if reason != UpdateLayoutReason::HTMLEventLoopRenderingUpdate {
         layout_step(main_thread, document, Step::NoteStyleReadBetweenRenderingUpdates);
-        flush_throttled_animation_style_update_for_node(main_thread, document, node);
+        flush_throttled_animation_style_update_for_node(main_thread, node);
     }
 
     // Nothing is waiting anywhere, so committed layout already answers the read and the pipeline
@@ -2429,7 +2423,7 @@ fn update_style_and_layout_once(
         && reason != UpdateLayoutReason::ChildDocumentStyleUpdate
         && animation_sampling_scope == ThrottledAnimationSamplingScope::Document
     {
-        layout_step(main_thread, document, Step::FlushThrottledAnimationStyleUpdate);
+        flush_throttled_animation_style_update(main_thread, document);
     }
 
     // The stabilization epoch defers microtask checkpoints. It ends after the re-snap below, so that a checkpoint that

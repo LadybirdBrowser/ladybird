@@ -10,6 +10,7 @@
 #include <AK/HashTable.h>
 #include <AK/ScopeGuard.h>
 #include <LibWeb/Animations/RecordHandles.h>
+#include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/FontComputer.h>
@@ -171,11 +172,6 @@ void StyleEngineFFI::web_css_note_style_update_has_reactions(StyleReactionApplic
     application->document->note_style_stabilization_has_style_reactions();
 }
 
-void StyleEngineFFI::web_css_sample_animations_for_style_update(StyleReactionApplication* application)
-{
-    application->document->sample_animation_effects_needing_style_update();
-}
-
 // A pass of the current style change event. The outer stabilization epoch advanced the transition generation once,
 // before any style, animation, or layout feedback ran.
 void StyleEngineFFI::web_css_begin_style_update_pass(StyleReactionApplication* application, bool first)
@@ -219,11 +215,6 @@ void StyleEngineFFI::web_css_apply_animated_style_to_layout_node(DOM::Node* elem
     auto target = abstract_element_from_rust(element, pseudo_element);
     if (auto* layout_node = unsafe_layout_node_of(target, *read))
         layout_node->apply_animated_style(target.element().installed_style(target.pseudo_element()), *invalidation);
-}
-
-void StyleEngineFFI::web_css_throttled_animation_visibility_changed(DOM::Node* document)
-{
-    as<DOM::Document>(*document).throttled_animation_visibility_changed();
 }
 
 void StyleEngineFFI::web_css_repaint_layout_node_after_animated_style_change(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, u32 invalidation)
@@ -305,7 +296,7 @@ Optional<StyleUpdateInputs> begin_style_update_inputs(Layout::BegunRead const& r
         && !document.style_computer().style_engine().has_pending_transaction(read)) {
         if (!document.needs_animated_style_update())
             return {};
-        document.sample_animation_effects_needing_style_update();
+        Animations::RustFFI::animations_document_sample_effects_needing_style_update(&document);
         if (!document.style_computer().style_engine().has_pending_transaction(read))
             return {};
     }
@@ -411,7 +402,7 @@ static void update_style(Layout::BegunRead const& read, DOM::Document& document,
     // The animations the update ticked are sampled before the transaction is taken, as they are ahead of the seal of
     // one that flies: the records it computes inherit their values, and what they feed back joins the transaction.
     if constexpr (!drains_flown_transaction)
-        document.sample_animation_effects_needing_style_update();
+        Animations::RustFFI::animations_document_sample_effects_needing_style_update(&document);
 
     // A style flush is a transaction boundary. Everything recorded since the last one crosses into StyleEngine as one
     // batch.
@@ -448,7 +439,7 @@ static void update_style(Layout::BegunRead const& read, DOM::Document& document,
 
     document.set_has_completed_style_update();
     apply_document_style_invalidation_after_style_change(document, decode_style_invalidation(applied.invalidation));
-    document.sample_animation_effects_needing_style_update();
+    Animations::RustFFI::animations_document_sample_effects_needing_style_update(&document);
     if (auto* arena = document.layout_node_arena_if_created())
         Layout::RustFFI::render_state_refresh_line_and_letter_styles(arena->host());
 
@@ -490,7 +481,7 @@ static Optional<StyleUpdateInputs> let_style_update_fly(Layout::BegunRead const&
         return {};
     // The animations the update ticked are sampled ahead of the seal, so that their values, and the inherited style
     // they feed back, fly with the transaction.
-    document.sample_animation_effects_needing_style_update();
+    Animations::RustFFI::animations_document_sample_effects_needing_style_update(&document);
     if (!style_computer.style_engine().has_pending_transaction(read))
         return {};
     prepare_for_style_engine_transaction(read, document);
@@ -740,7 +731,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
             && (!document.has_completed_style_update()
                 || document.style_computer().style_engine().has_pending_transaction(read));
         if (!can_run_regular_style_update)
-            document.sample_animation_effects_needing_style_update();
+            Animations::RustFFI::animations_document_sample_effects_needing_style_update(&document);
         // NB: A style update stops after a number of passes with what they fed back still pending, as a chain of
         //     custom property animations does that moves one level per pass. The read wants them all.
         auto const stopped_passes = [&] { return document.style_update_statistics().style_update_pass_guard_hits; };
@@ -872,15 +863,9 @@ void Document::drain_style_update_that_flew(Layout::BegunRead const& read)
 {
     // The animations dirtied beside the transaction are the next style update's, as are the writes made beside it: the
     // drain samples those its own reactions create.
-    set_aside_effects_needing_animated_style_update();
-    bool needed_beside = exchange(m_needs_animated_style_update, false);
-    bool forced_beside = exchange(m_force_throttled_animation_style_update, false);
-    auto css_animations_begin = Animations::RustFFI::animations_document_set_css_animations_begin(m_animations, Animations::RustFFI::CssAnimationsBegin::WithTheUpdate);
+    auto beside_flown_update = Animations::RustFFI::animations_document_begin_flown_style_drain(this);
     CSS::update_style(read, *this, CSS::FlownStyleUpdate { m_flown_style_update_inputs.release_value() });
-    Animations::RustFFI::animations_document_set_css_animations_begin(m_animations, css_animations_begin);
-    restore_effects_needing_animated_style_update();
-    m_needs_animated_style_update |= needed_beside;
-    m_force_throttled_animation_style_update |= forced_beside;
+    Animations::RustFFI::animations_document_end_flown_style_drain(this, beside_flown_update);
     HTML::main_thread_event_loop().did_drain_style_update_beside_rendering_update(*this);
 }
 
@@ -947,7 +932,7 @@ bool Document::update_style_for_element(AbstractElement const& abstract_element,
     Layout::ForcedReadScope read { style_computer().style_engine().render_document() };
     drain_flown_style_update(read);
     update_highlight_style_observability();
-    flush_throttled_animation_style_update_for_node(abstract_element.element());
+    Animations::RustFFI::animations_flush_throttled_animation_style_update_for_node(&abstract_element.element());
     note_style_read_between_rendering_updates();
     auto result = CSS::update_style_for_element(read, *this, abstract_element, mode);
     if (CSS::web_css_request_wanted_pending_faces())

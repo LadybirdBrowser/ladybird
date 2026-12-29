@@ -7,6 +7,7 @@
 //! What the animated style updates and the rendering updates of a document decide of the animations associated with
 //! it.
 
+use super::animated_style_updates::animations_of;
 use super::animation::{AnimationCell, AnimationHandle, WaitsForUpdate};
 use super::animation_effect::{AnimationUpdateContext, update_computed_properties};
 use super::composite_order::composite_order;
@@ -24,35 +25,23 @@ use super::host_timing::FfiAnimationKind;
 use super::throttling::{
     can_skip_per_frame_animation_tick, can_skip_per_frame_style_update, is_held_in_skipped_contents,
 };
-use super::timeline_host::document_animations;
 use super::timing::{AnimationPlayState, OptionalNumber, TimeValueType};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
 use std::ffi::c_void;
-
-/// What sampling the effects that need an animated style update of a document found.
-#[repr(C)]
-pub struct FfiAnimatedStyleSampleOutcome {
-    /// Whether there were any effects to sample.
-    pub sampled: bool,
-    /// Whether an effect that can skip its per-frame style update was left unsampled.
-    pub has_throttled_animation_style_update: bool,
-}
 
 /// Samples the effects whose animated style the next animated style update of `document` samples, in the composite order
 /// of their animations, or, where `force_throttled`, those of every animation associated with it that is not idle,
 /// and the idle ones that need it, skipping those that can skip their per-frame style update and that no observation
 /// asked for unless `force_throttled`. `has_throttled` is whether an earlier update left a throttled effect unsampled.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_document_sample_effects_needing_style_update(
-    document: EntryNode<'_>,
+/// Answers whether one is left unsampled now, or nothing where there were no effects to sample.
+pub(super) fn sample_effects(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
     force_throttled: bool,
     has_throttled: bool,
-) -> FfiAnimatedStyleSampleOutcome {
-    let (mut main_thread, document) = document.enter();
-    // SAFETY: The document is live, and the reference ends here.
-    let document_animations = std::ptr::from_mut(unsafe { document_animations(document.as_host_pointer()) });
+) -> Option<bool> {
+    let document_animations = animations_of(document);
     let mut effects: Vec<(AnimationHandle, EffectHandle)> = Vec::new();
     {
         // SAFETY: As above, and the borrow ends before the effects are sampled.
@@ -86,10 +75,7 @@ pub extern "C" fn animations_document_sample_effects_needing_style_update(
     if effects.is_empty() {
         // A compositor-driven effect can remain throttled when every dirty effect was canceled before this sample.
         // Preserve the flag so a later style or geometry read can still request a current main-thread sample.
-        return FfiAnimatedStyleSampleOutcome {
-            sampled: false,
-            has_throttled_animation_style_update: has_throttled,
-        };
+        return None;
     }
 
     let has_requested_observation_sample = effects
@@ -101,12 +87,12 @@ pub extern "C" fn animations_document_sample_effects_needing_style_update(
     // sample, all of them are.
     let at_all_observed_times = force_throttled || has_requested_observation_sample;
     // NB: The animations of the effects stay alive for as long as the update holds them.
-    let has_throttled_animation_style_update = AnimationRoots::scope(|roots| {
+    Some(AnimationRoots::scope(|roots| {
         for (animation, _) in &effects {
             roots.keep_alive(animation);
         }
         let sampled = DocumentAnimations::at_observed_times(document_animations, at_all_observed_times, || {
-            AnimationUpdateContext::update(&mut main_thread, |main_thread, context| {
+            AnimationUpdateContext::update(main_thread, |main_thread, context| {
                 sample_effects_in_composite_order(main_thread, effects, force_throttled, has_throttled, context)
             })
         });
@@ -125,11 +111,7 @@ pub extern "C" fn animations_document_sample_effects_needing_style_update(
             });
         }
         sampled.has_throttled_animation_style_update
-    });
-    FfiAnimatedStyleSampleOutcome {
-        sampled: true,
-        has_throttled_animation_style_update,
-    }
+    }))
 }
 
 /// Whether no other animation is associated with the target of `animation`.
@@ -190,69 +172,14 @@ fn sample_effects_in_composite_order(
     }
 }
 
-/// A change of the sets of the effects a document's animated style updates sample.
-#[expect(dead_code, reason = "C++ constructs the variants")]
-#[repr(u8)]
-#[derive(Clone, Copy)]
-pub enum EffectSetsChange {
-    /// Sets aside the effects the next animated style update samples while the transaction of a style update that
-    /// flew drains.
-    SetAside,
-    /// Restores the effects set aside.
-    Restore,
-    /// Forgets the effects the next animated style update samples, and those to ask for an observation sample.
-    Clear,
-    /// Asks for an observation sample of each effect that asked for one while the animated style update that finishes
-    /// ran.
-    FinishUpdate,
-}
-
-/// Makes `change` to the sets of the effects the animated style updates of a document sample.
-///
-/// # Safety
-/// `animations` must be what a live document knows of animations, which the host may reach as it is asked for
-/// samples.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_animations_change_effect_sets(
-    animations: *mut DocumentAnimations,
-    change: EffectSetsChange,
-) {
-    // SAFETY: Guaranteed by the caller, and the borrow ends before the host is called.
-    let document = unsafe { &mut *animations };
-    match change {
-        EffectSetsChange::SetAside => document.set_aside_effects_needing_animated_style_update(false),
-        EffectSetsChange::Restore => document.set_aside_effects_needing_animated_style_update(true),
-        EffectSetsChange::Clear => {
-            document.needing_animated_style_update().take_each(|_| {});
-            document
-                .needing_animated_style_update_after_current_update()
-                .take_each(|_| {});
-        }
-        EffectSetsChange::FinishUpdate => {
-            let mut effects = Vec::new();
-            document
-                .needing_animated_style_update_after_current_update()
-                .take_each(|effect| effects.push(effect.clone()));
-            for effect in &effects {
-                request_observation_sample(effect);
-            }
-        }
-    }
-}
-
 /// Asks for an observation sample of each effect of the animations associated with an element, whose lists
 /// `element` are, on behalf of a read of its style or layout in the task of generation `task_generation`: those
 /// the next animated style update of the document samples anyway, unless `is_updating_animated_style`, and those that
 /// can skip their per-frame style update, after the current update where `is_updating_animated_style`, and once per
 /// task otherwise.
-///
-/// # Safety
-/// `document` must be what the live document of the element knows of animations, which the host may reach as it is
-/// asked for samples.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_element_animations_request_observation_samples(
+pub(super) fn request_observation_samples(
     element: &ElementAnimations,
-    document: *mut DocumentAnimations,
+    document: NodeRef,
     is_updating_animated_style: bool,
     task_generation: u64,
 ) {
@@ -264,11 +191,12 @@ pub unsafe extern "C" fn animations_element_animations_request_observation_sampl
             Some((animation.clone(), effect))
         })
         .collect();
+    let document = animations_of(document);
     for (animation, effect) in &effects {
         // NB: An effect that changed since it was last sampled, such as one script seeked after an earlier read in
         //     this task, is sampled for the read whether or not it can skip per-frame style updates now: the sample
         //     decides that again, from a layout that may have moved since.
-        // SAFETY: Guaranteed by the caller; the borrow ends before the host is called.
+        // SAFETY: The document is live, and the borrow ends before a sample is asked for.
         if !is_updating_animated_style
             && unsafe { &mut *document }
                 .needing_animated_style_update()
@@ -281,7 +209,7 @@ pub unsafe extern "C" fn animations_element_animations_request_observation_sampl
             continue;
         }
         if is_updating_animated_style {
-            // SAFETY: Guaranteed by the caller.
+            // SAFETY: As above.
             unsafe { &mut *document }
                 .needing_animated_style_update_after_current_update()
                 .insert(effect);
@@ -301,8 +229,6 @@ pub unsafe extern "C" fn animations_element_animations_request_observation_sampl
 pub enum DocumentAnimationsQuery {
     /// The number of the animations associated with the document.
     AssociatedCount,
-    /// Whether the associated effect of one of them can skip its per-frame style update, as one or zero.
-    AnyCanSkipPerFrameStyleUpdate,
     /// Whether a scroll timeline is associated with the document, or an animation looked up the timelines its elements
     /// declare by name, as one or zero.
     AnyScrollTimeline,
@@ -323,15 +249,6 @@ pub unsafe extern "C" fn animations_document_animations_query(
         DocumentAnimationsQuery::AssociatedCount => {
             document.set_mut(DocumentAnimationSetKind::Associated).iter().count()
         }
-        DocumentAnimationsQuery::AnyCanSkipPerFrameStyleUpdate => usize::from(
-            document
-                .set_mut(DocumentAnimationSetKind::Associated)
-                .iter()
-                .any(|animation| {
-                    let effect = animation.borrow().effect().cloned();
-                    effect.is_some_and(|effect| can_skip_per_frame_style_update(&effect))
-                }),
-        ),
         DocumentAnimationsQuery::AnyScrollTimeline => usize::from(
             document
                 .timelines

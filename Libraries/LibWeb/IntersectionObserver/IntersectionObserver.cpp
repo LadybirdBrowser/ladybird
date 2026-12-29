@@ -6,6 +6,7 @@
  */
 
 #include <LibGC/Heap.h>
+#include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -69,7 +70,7 @@ GC::Ref<WebIDL::CallbackType> create_lazy_load_intersection_observer_callback(DO
 
 void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element* target)
 {
-    target->document().flush_throttled_animation_style_update_for_node(*target);
+    Animations::RustFFI::animations_flush_throttled_animation_style_update_for_node(target);
     if (!document)
         return;
     set_rendering_pending(*document, RenderingPendingReason::NeedsRenderingUpdate, 1);

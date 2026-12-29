@@ -429,20 +429,13 @@ public:
         GC::Ref<Document> m_document;
         WritesSetAside m_writes_set_aside;
     };
-    void note_throttled_animation_style_update() { m_has_throttled_animation_style_update = true; }
-    void note_animations_that_can_skip_per_frame_style_updates();
-    void flush_throttled_animation_style_update();
-    void flush_throttled_animation_style_update_for_node(Node const&);
     void schedule_compositor_animation_wakeup(double delay_ms);
     void stop_compositor_animation_timers();
     void arm_compositor_animation_timers_for_testing();
     void fire_compositor_animation_wakeup_for_testing(double frame_time_ms);
     void force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing();
-    void request_reentrant_animation_style_flush_for_testing(Node const&);
-    bool run_empty_animation_style_update_for_testing();
     bool compositor_animation_wakeup_timer_is_active() const;
     bool compositor_animation_observation_timer_is_active() const;
-    void throttled_animation_visibility_changed();
     // Restyle the elements whose style read an axis of the viewport that moved from previous_viewport_size.
     void invalidate_style_for_viewport_change(CSSPixelSize previous_viewport_size);
     // Restyle the elements whose style computed from what `changes` names of the document's environment.
@@ -472,10 +465,8 @@ public:
     // Answers what the step answers, or false where it answers nothing.
     bool take_layout_step(RustFFI::DocumentLayoutStep);
     void clear_devtools_layout_inspection_data();
-    void sample_animation_effects_needing_style_update();
     void update_style_computer_viewport_rect();
-    bool needs_animated_style_update() const { return m_needs_animated_style_update; }
-    void clear_needs_animated_style_update();
+    bool needs_animated_style_update() const;
     void set_cursor_may_be_stale() { m_cursor_may_be_stale = true; }
     [[nodiscard]] bool take_cursor_may_be_stale() { return exchange(m_cursor_may_be_stale, false); }
     [[nodiscard]] bool is_running_update_layout() const;
@@ -955,8 +946,6 @@ public:
 
     GC::Ptr<Element const> scrolling_element() const;
 
-    void set_needs_animated_style_update(Animations::EffectRef const&);
-
     // What the style updates of the document measured, for the style update capture tools, and how often a style
     // update stopped at its pass guard.
     struct StyleUpdateStatistics {
@@ -1215,7 +1204,6 @@ private:
     friend class CSS::StyleScope;
     friend struct CompositorAnimationUpdatePass;
 
-    void finish_animated_style_update();
     void service_compositor_animation_wakeup(double timestamp);
 
     void drain_style_update_that_flew(Layout::BegunRead const&);
@@ -1224,9 +1212,6 @@ private:
         Flies,
     };
     FirstLayoutRound let_first_layout_round_fly();
-    // Sets the effects whose animated style the next animated style update samples aside, and back again.
-    void set_aside_effects_needing_animated_style_update();
-    void restore_effects_needing_animated_style_update();
 
     void set_needs_repaint(InvalidateDisplayList = InvalidateDisplayList::PaintCommandsAndHitTestList);
 
@@ -1385,7 +1370,6 @@ private:
 
     bool m_is_pdf_viewer { false };
 
-    bool m_needs_animated_style_update { false };
     bool m_cursor_may_be_stale { false };
     bool m_reads_layout_as_it_flew { false };
     bool m_flown_layout_may_go_on { false };
@@ -1394,11 +1378,6 @@ private:
     u64 m_svg_paint_resource_changes { 0 };
     u64 m_svg_paint_resource_changes_when_style_flew { 0 };
     u64 m_svg_paint_resource_changes_when_layout_flew { 0 };
-    bool m_is_updating_animated_style { false };
-    bool m_has_throttled_animation_style_update { false };
-    bool m_needs_throttled_animation_style_update_check { false };
-    bool m_force_throttled_animation_style_update { false };
-    Optional<u64> m_last_forced_throttled_animation_style_update_task_generation;
     // The inputs the style update that flew was sealed with, which its drain takes its reactions in against.
     Optional<CSS::StyleUpdateInputs> m_flown_style_update_inputs;
 

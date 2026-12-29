@@ -37,6 +37,7 @@ use super::script;
 use super::the_end;
 use super::window::fire_a_page_transition_event;
 use super::xml_parser;
+use crate::animations::animated_style_updates::flush_throttled_animation_style_update;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::dispatch::fire_an_event;
 use crate::dom::dispatch::fire_an_event_at_the_window;
@@ -284,6 +285,7 @@ fn update_the_visibility_state(main_thread: &mut MainThread<'_>, document: NodeR
     );
 
     if core.visibility_state() == DOCUMENT_VISIBILITY_STATE_VISIBLE {
+        flush_throttled_animation_style_update(main_thread, document);
         run(main_thread, document, Operation::ResumeRendering);
     } else {
         run(main_thread, document, Operation::TellFontsDocumentBecameHidden);

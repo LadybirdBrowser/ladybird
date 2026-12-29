@@ -8,6 +8,7 @@
 //! update decides it, and the wakeups that keep the main thread's view of them current. The host answers what the
 //! layout, paint and observer state of the document says of their targets.
 
+use super::animated_style_updates;
 use super::animation::{AnimationCell, AnimationHandle};
 use super::composite_order::composite_order;
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
@@ -162,7 +163,6 @@ pub struct FfiCompositorUpdateHost {
     pub viewport_size: FfiCssPixelSize,
     pub viewport_mapping: *const FfiViewportMapping<'static>,
     pub force_dark_applies: bool,
-    pub has_throttled_animation_style_update: bool,
     pub time_origin: f64,
     pub has_last_animation_frame_timestamp: bool,
     pub last_animation_frame_timestamp: f64,
@@ -187,7 +187,6 @@ pub struct FfiCompositorUpdateHost {
         unsafe extern "C" fn(context: *mut c_void, layout_node: NodeSlotId, kind: FfiCompositorFrameKind),
     /// Maps the viewport again, through the visual contexts forcing a node changed.
     pub refresh_viewport_mapping: unsafe extern "C" fn(context: *mut c_void),
-    pub note_throttled_animation_style_update: unsafe extern "C" fn(context: *mut c_void),
 }
 
 /// What an update of a document's compositor animations leaves the host to do.
@@ -286,10 +285,6 @@ pub unsafe extern "C" fn animations_resolve_compositor_keyframe_value(
     }
 }
 
-unsafe extern "C" {
-    fn web_animation_set_needs_animated_style_update(effect: *const c_void, target: NonNull<c_void>);
-}
-
 /// Asks the next style update for an observation sample of `effect`.
 pub(crate) fn request_observation_sample(effect: &AnimationEffectCell) {
     if effect.borrow_mut().set_flag(EffectFlag::NeedsObservationSample, true) {
@@ -301,8 +296,14 @@ pub(crate) fn request_observation_sample(effect: &AnimationEffectCell) {
 pub(crate) fn set_needs_animated_style_update(effect: &AnimationEffectCell) {
     let target = effect.borrow().target_element();
     if let Some(target) = target {
-        // SAFETY: The effect keeps its target alive.
-        unsafe { web_animation_set_needs_animated_style_update(std::ptr::from_ref(effect).cast(), target) };
+        // SAFETY: The effect keeps its target alive, and what lends the effect holds a reference to it.
+        let (target, effect) = unsafe {
+            (
+                NodeRef::from_cell_unchecked(target.cast()),
+                EffectHandle::retained_from_host(effect),
+            )
+        };
+        animated_style_updates::set_needs_animated_style_update(target.document(), &effect);
     }
 }
 
@@ -1616,7 +1617,8 @@ unsafe fn update_compositor_animations<'a>(
 
     let mut outcome = FfiCompositorUpdateOutcome::default();
     let mut wakeup_delay = None;
-    let mut has_throttled_animation_style_update = host.has_throttled_animation_style_update;
+    // SAFETY: Guaranteed by the caller, and the borrow ends here.
+    let style_updates = unsafe { &*animations }.style_updates.clone();
     let mut only_translates_horizontally_cache: HashMap<AnimationEffectId, bool> = HashMap::new();
     for candidate in &mut candidates {
         let effect = &candidate.effect;
@@ -1663,9 +1665,8 @@ unsafe fn update_compositor_animations<'a>(
             request_observation_sample(effect);
             outcome.requested_withdrawn_effect_sample = true;
         }
-        if !has_throttled_animation_style_update && can_skip_per_frame_style_update(effect) {
-            call(host.note_throttled_animation_style_update);
-            has_throttled_animation_style_update = true;
+        if !style_updates.has_throttled.get() && can_skip_per_frame_style_update(effect) {
+            style_updates.has_throttled.set(true);
         }
     }
     if let Some(delay) = wakeup_delay {
@@ -1980,15 +1981,4 @@ pub unsafe extern "C" fn animations_document_service_compositor_animation_wakeup
         outcome.next_wakeup_delay = delay;
     }
     outcome
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    #[unsafe(no_mangle)]
-    extern "C" fn web_animation_set_needs_animated_style_update(
-        _effect: *const std::ffi::c_void,
-        _target: std::ptr::NonNull<std::ffi::c_void>,
-    ) {
-        unreachable!("the tests update no compositor animations")
-    }
 }
