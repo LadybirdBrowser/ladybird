@@ -203,6 +203,7 @@ if (NOT WIN32)
         TestExtensionCommands.cpp
         TestExtensionIdentity.cpp
         TestExtensionMessagesAtStart.cpp
+        TestExtensionWebRequests.cpp
         TestExternalURLNavigation.cpp
         TestFavicon.cpp
         TestFileDownloader.cpp

@@ -1,0 +1,14 @@
+same-site: tab same-site, script same-site, message same-site
+    onBeforeRequest, onBeforeSendHeaders, onHeadersReceived, onCompleted
+cross-site: tab cross-site, script cross-site, message cross-site
+    onBeforeRequest, onBeforeSendHeaders, onHeadersReceived, onCompleted
+own-file: tab own-file, script own-file, message own-file
+    onBeforeRequest
+child: tab parent, script child, message child
+    onBeforeRequest, onBeforeSendHeaders, onHeadersReceived, onCompleted
+synchronous: tab synchronous, script synchronous, message synchronous
+    onBeforeRequest, onBeforeSendHeaders, onHeadersReceived, onCompleted
+shown: tab shown, script shown, message shown
+    onBeforeRequest, onBeforeSendHeaders, onHeadersReceived, onCompleted
+private: tab private, script private, message private
+    onBeforeRequest, onBeforeSendHeaders, onHeadersReceived, onCompleted

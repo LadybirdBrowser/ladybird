@@ -154,6 +154,28 @@ struct Listener {
     with_request_body: bool,
 }
 
+/// The tab and the window of a request, and whether it's of a private window.
+#[derive(Clone, Copy)]
+pub struct RequestPlace {
+    pub tab_id: i64,
+    pub window_id: i64,
+    pub incognito: bool,
+}
+
+impl Listener {
+    /// Whether the event of the request goes to the listener, of an extension that may see the request.
+    fn matches(&self, event: &str, url: &Url, resource_type: &str, place: RequestPlace) -> bool {
+        self.event == event
+            && self.urls.matches(url)
+            && self
+                .types
+                .is_none_or(|types| resource_type_bit(resource_type).is_some_and(|bit| types & bit != 0))
+            && self.tab_id.is_none_or(|tab_id| tab_id == place.tab_id)
+            && self.window_id.is_none_or(|window_id| window_id == place.window_id)
+            && self.incognito.is_none_or(|incognito| incognito == place.incognito)
+    }
+}
+
 /// A request that the extension may see, as RequestServer described it.
 pub struct RequestInfo<'a> {
     pub web_request_id: u64,
@@ -767,6 +789,28 @@ impl WebRequestListeners {
             && self.may_see_request(&url, document_url.as_ref(), normalized_resource_type(resource_type))
     }
 
+    /// Whether the event of the request goes to any listener.
+    pub fn has_recipients(
+        &self,
+        event: &str,
+        url: &str,
+        resource_type: &str,
+        document_url: Option<&str>,
+        place: RequestPlace,
+    ) -> bool {
+        let Some(url) = parse_url(url) else {
+            return false;
+        };
+        let document_url = document_url.and_then(parse_url);
+        let resource_type = normalized_resource_type(resource_type);
+        self.may_see_request(&url, document_url.as_ref(), resource_type)
+            && self
+                .listeners
+                .values()
+                .flat_map(BTreeMap::values)
+                .any(|listener| listener.matches(event, &url, resource_type, place))
+    }
+
     /// The listeners that the event of the request goes to, by document.
     pub fn recipients(&self, event: &str, request: &RequestInfo) -> Vec<Recipient> {
         let Some(url) = parse_url(request.url) else {
@@ -884,6 +928,11 @@ impl WebRequestListeners {
                 details
             });
 
+        let place = RequestPlace {
+            tab_id: request.tab_id,
+            window_id: request.window_id,
+            incognito: request.incognito,
+        };
         let mut recipients = Vec::new();
         for (document, listeners) in &self.listeners {
             for (blocking, with_headers, with_request_body) in [
@@ -897,21 +946,10 @@ impl WebRequestListeners {
                 let ids: Vec<u64> = listeners
                     .iter()
                     .filter(|(_, listener)| {
-                        listener.event == event
-                            && listener.blocking == blocking
+                        listener.blocking == blocking
                             && listener.with_headers == with_headers
                             && (listener.with_request_body && details_with_request_body.is_some()) == with_request_body
-                            && listener.urls.matches(&url)
-                            && listener.types.is_none_or(|types| {
-                                resource_type_bit(resource_type).is_some_and(|bit| types & bit != 0)
-                            })
-                            && listener.tab_id.is_none_or(|tab_id| tab_id == request.tab_id)
-                            && listener
-                                .window_id
-                                .is_none_or(|window_id| window_id == request.window_id)
-                            && listener
-                                .incognito
-                                .is_none_or(|incognito| incognito == request.incognito)
+                            && listener.matches(event, &url, resource_type, place)
                     })
                     .map(|(id, _)| *id)
                     .collect();
@@ -1249,8 +1287,21 @@ mod tests {
     }
 
     fn recipient_ids(listeners: &WebRequestListeners, request: &RequestInfo) -> Vec<(bool, Value)> {
-        listeners
-            .recipients("onBeforeRequest", request)
+        let recipients = listeners.recipients("onBeforeRequest", request);
+        let place = RequestPlace {
+            tab_id: request.tab_id,
+            window_id: request.window_id,
+            incognito: request.incognito,
+        };
+        let has_recipients = listeners.has_recipients(
+            "onBeforeRequest",
+            request.url,
+            request.resource_type,
+            request.document_url,
+            place,
+        );
+        assert_eq!(has_recipients, !recipients.is_empty());
+        recipients
             .into_iter()
             .map(|recipient| {
                 let arguments: Value = serde_json::from_str(&recipient.arguments_json).unwrap();
