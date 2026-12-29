@@ -325,9 +325,24 @@ pub trait PortableMacroAssembler: Sized {
     /// at `limit` (unsigned).
     fn branch_if_stack_pointer_below(&mut self, limit: &Address, target: Label);
     fn branch64_imm(&mut self, condition: Condition, lhs: Gpr, imm: i64, target: Label);
-    /// Compares the high 16 bits of the value with an immediate, which must fit in a byte as a signed number, for
-    /// equality or inequality. May clobber `temp`, which can be the value register.
-    fn branch_high16(&mut self, condition: Condition, value: Gpr, imm: u16, temp: Gpr, target: Label);
+    /// Extracts the high 16 bits of `value` into `dst` for one or more
+    /// calls to `branch_extracted_high16()`. The encoding is target-specific.
+    fn extract_high16_for_compare(&mut self, dst: Gpr, value: Gpr) {
+        self.sar64_imm(dst, value, 48);
+    }
+
+    /// Compares the result of `extract_high16_for_compare()` for equality or
+    /// inequality with an immediate that fits in a byte as a signed number.
+    fn branch_extracted_high16(&mut self, condition: Condition, extracted: Gpr, imm: u16, target: Label) {
+        self.branch32_imm(condition, extracted, i32::from(imm.cast_signed()), target);
+    }
+
+    /// A single high word comparison. May clobber `temp`, which can be the value register.
+    fn branch_high16(&mut self, condition: Condition, value: Gpr, imm: u16, temp: Gpr, target: Label) {
+        self.extract_high16_for_compare(temp, value);
+        self.branch_extracted_high16(condition, temp, imm, target);
+    }
+
     /// Like `branch_high16()`, for the high 32 bits.
     fn branch_high32(&mut self, condition: Condition, value: Gpr, imm: u32, temp: Gpr, target: Label);
     /// Compares `lhs` with `cell`, which the code holds where `finish()` lists it.
