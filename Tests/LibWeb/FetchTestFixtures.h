@@ -523,6 +523,7 @@ public:
     {
         // The client can hear of its RequestServer's death after the resource loader is gone.
         m_client->on_request_server_died = nullptr;
+        Web::ResourceLoader::the().stop_all_requests();
         Web::ResourceLoader::shut_down();
     }
 
