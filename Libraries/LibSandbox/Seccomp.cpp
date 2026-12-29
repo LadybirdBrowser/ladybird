@@ -2661,10 +2661,22 @@ void SeccompPolicy::allow_datagram_network()
     SECCOMP_APPEND_PATH_SYSCALL_IF_DEFINED(*this, bind);
 
 #ifdef __NR_setsockopt
-    static constexpr Array<u32, 3> socket_options { SO_REUSEADDR, SO_REUSEPORT, SO_BROADCAST };
+    // webrtc-rs uses quinn-udp to prevent fragmentation, read destination addresses and ECN bits,
+    // and coalesce incoming datagrams.
+    static constexpr Array<u32, 4> socket_options { SO_REUSEADDR, SO_REUSEPORT, SO_BROADCAST, SO_TIMESTAMPNS };
     append_allow_socket_options(__NR_setsockopt, SOL_SOCKET, socket_options);
-    static constexpr Array<u32, 1> ipv4_options { IP_ADD_MEMBERSHIP };
+    // mDNS sends queries and replies on the interface that joined the multicast group.
+    static constexpr Array<u32, 7> ipv4_options { IP_ADD_MEMBERSHIP, IP_MULTICAST_IF, IP_MTU_DISCOVER, IP_PKTINFO, IP_RECVERR, IP_RECVTOS, IP_TOS };
     append_allow_socket_options(__NR_setsockopt, IPPROTO_IP, ipv4_options);
+    static constexpr Array<u32, 7> ipv6_options { IPV6_V6ONLY, IPV6_MTU_DISCOVER, IPV6_DONTFRAG, IPV6_RECVPKTINFO, IPV6_RECVERR, IPV6_RECVTCLASS, IPV6_TCLASS };
+    append_allow_socket_options(__NR_setsockopt, IPPROTO_IPV6, ipv6_options);
+    static constexpr Array<u32, 2> udp_options { UDP_GRO, UDP_SEGMENT };
+    append_allow_socket_options(__NR_setsockopt, IPPROTO_UDP, udp_options);
+#endif
+#ifdef __NR_getsockopt
+    // quinn-udp checks whether IPv6 sockets also accept IPv4.
+    static constexpr Array<u32, 1> ipv6_queries { IPV6_V6ONLY };
+    append_allow_socket_options(__NR_getsockopt, IPPROTO_IPV6, ipv6_queries);
 #endif
 }
 
