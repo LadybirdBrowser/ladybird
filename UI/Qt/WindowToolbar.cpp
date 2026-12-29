@@ -864,6 +864,15 @@ static constexpr int toolbar_edge_margin(bool has_custom_window_controls)
     return has_custom_window_controls ? 0 : TOOLBAR_HORIZONTAL_MARGIN;
 }
 
+// Without window controls before it, the Ladybird button in the sidebar slot starts the toolbar. The button's room for
+// its focus ring then takes part of the margin, as it does in the open sidebar, so that the button keeps its place.
+static constexpr int toolbar_leading_margin(bool window_controls_lead, bool sidebar_slot_is_shown)
+{
+    if (window_controls_lead)
+        return toolbar_edge_margin(!use_native_macos_window_controls());
+    return sidebar_slot_is_shown ? TOOLBAR_HORIZONTAL_MARGIN - LADYBIRD_BUTTON_FOCUS_RING_ROOM : TOOLBAR_HORIZONTAL_MARGIN;
+}
+
 static constexpr int DOWNLOADS_POPOVER_WIDTH = 380;
 static constexpr size_t DOWNLOADS_POPOVER_FULLY_VISIBLE_ROWS = 3;
 static constexpr int DOWNLOAD_LINK_CLICK_GRACE_PERIOD_MS = 1000;
@@ -2045,6 +2054,11 @@ QToolButton* WindowToolbar::create_navigation_history_toolbar_button(QWidget& pa
     return button;
 }
 
+int WindowToolbar::toolbar_left_margin() const
+{
+    return toolbar_leading_margin(m_window_controls_visible && m_window_controls_on_left, !m_sidebar_slot->isHidden()) + m_leading_room;
+}
+
 int WindowToolbar::toolbar_right_margin() const
 {
     if (!use_native_macos_window_controls() && m_window_controls_visible && !m_window_controls_on_left)
@@ -2078,7 +2092,7 @@ void WindowToolbar::set_window_controls_visible(bool visible)
     m_window_controls_separator->setVisible(has_custom_window_controls);
     m_window_controls->setVisible(has_native_window_controls || has_custom_window_controls);
     m_toolbar->setFixedHeight(toolbar_height(visible));
-    m_toolbar->layout()->setContentsMargins(toolbar_edge_margin(has_custom_window_controls && m_window_controls_on_left), 0, toolbar_right_margin(), 0);
+    m_toolbar->layout()->setContentsMargins(toolbar_left_margin(), 0, toolbar_right_margin(), 0);
     m_toolbar->layout()->invalidate();
 }
 
@@ -2089,15 +2103,14 @@ int WindowToolbar::lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons
 {
     auto toolbar_spacing = m_toolbar->layout()->spacing();
     auto controls_lead = window_controls_visible && m_window_controls_on_left;
-    auto lead = toolbar_edge_margin(!use_native_macos_window_controls() && controls_lead);
+    auto lead = toolbar_leading_margin(controls_lead, true);
     if (controls_lead) {
         lead += m_window_controls->sizeHint().expandedTo(m_window_controls->minimumSize()).width() + toolbar_spacing;
         if constexpr (!use_native_macos_window_controls())
             lead += m_window_controls_separator->width() + toolbar_spacing;
     }
-    // Custom window controls take the place of the leading margin, so the lead counts from the margin the toolbar has
-    // now.
-    lead -= toolbar_edge_margin(!use_native_macos_window_controls() && m_window_controls_visible && m_window_controls_on_left);
+    // The leading margin depends on what starts the toolbar, so the lead counts from the margin the toolbar has now.
+    lead -= toolbar_left_margin() - m_leading_room;
 
     auto slot_width = m_sidebar_slot->layout()->sizeHint().width();
     auto slot_spacing = m_sidebar_slot->layout()->spacing();
@@ -2111,14 +2124,18 @@ int WindowToolbar::lead_beside_collapsed_sidebar(QWidget const& ladybird_buttons
 // While the sidebar opens or closes, the toolbar's contents keep clear of where the collapsed sidebar's buttons sit.
 void WindowToolbar::set_leading_room(int room)
 {
+    m_leading_room = room;
+    update_left_margin();
+}
+
+void WindowToolbar::update_left_margin()
+{
     if (m_arrangement == ToolbarArrangement::Sidebar)
         return;
-    auto has_custom_window_controls = !use_native_macos_window_controls() && m_window_controls_visible;
-    auto left_margin = toolbar_edge_margin(has_custom_window_controls && m_window_controls_on_left) + room;
     auto margins = m_toolbar->layout()->contentsMargins();
-    if (margins.left() == left_margin)
+    if (margins.left() == toolbar_left_margin())
         return;
-    margins.setLeft(left_margin);
+    margins.setLeft(toolbar_left_margin());
     m_toolbar->layout()->setContentsMargins(margins);
     // NB: The toolbar moves along with the sidebar's edge at once, so its contents must too, or they lag a frame behind.
     m_toolbar->layout()->activate();
@@ -2126,6 +2143,8 @@ void WindowToolbar::set_leading_room(int room)
 
 void WindowToolbar::activate_layout()
 {
+    // The margin depends on whether the sidebar slot is shown.
+    update_left_margin();
     m_toolbar->layout()->activate();
 }
 
