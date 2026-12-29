@@ -17,9 +17,7 @@ use libweb_webaudio::rendering::media_stream_source_render_node::create_media_st
 use libweb_webaudio::rendering::node_message::{NodeMessage, SetMediaStreamSourceRing, SharedCppObject};
 
 use super::audio_context::AudioContext;
-use super::audio_node::{
-    AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
-};
+use super::audio_node::{AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
@@ -116,13 +114,11 @@ impl MediaStreamAudioSourceNode {
         node.node.event_target().set_owner(node);
 
         // https://webaudio.github.io/web-audio-api/#MediaStreamAudioSourceNode
-        let default_options = AudioNodeDefaultOptions {
-            channel_count: 2,
-            channel_count_mode: ChannelCountMode::Max,
-            channel_interpretation: ChannelInterpretation::Speakers,
-        };
-        node.node
-            .initialize_audio_node_options(cx, &AudioNodeOptions::default(), &default_options)?;
+        node.node.initialize_audio_node_options(
+            cx,
+            &AudioNodeOptions::default(),
+            &AudioNodeDefaultOptions::default(),
+        )?;
 
         // 5. Set an internal slot [[input track]] on this MediaStreamAudioSourceNode to be the first element of tracks.
         //    This is the track used as the input audio for this MediaStreamAudioSourceNode.

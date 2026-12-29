@@ -8,10 +8,7 @@ use libjs_rust::api::TypedArrayBase;
 use libjs_rust::api::{Gc, Trace};
 use libweb_webaudio::rendering::render_nodes::create_iir_filter_render_node;
 
-use super::audio_node::{
-    AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
-    inherits_audio_node,
-};
+use super::audio_node::{AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, inherits_audio_node};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -104,15 +101,9 @@ impl IIRFilterNode {
         node.node.event_target().set_owner(node);
 
         // https://webaudio.github.io/web-audio-api/#IIRFilterNode
-        let default_options = AudioNodeDefaultOptions {
-            channel_count: 2,
-            channel_count_mode: ChannelCountMode::Max,
-            channel_interpretation: ChannelInterpretation::Speakers,
-        };
-
         // FIXME: Set tail-time to yes
         node.node
-            .initialize_audio_node_options(cx, &options.parent, &default_options)?;
+            .initialize_audio_node_options(cx, &options.parent, &AudioNodeDefaultOptions::default())?;
         node.node.queue_render_node_creation(create_iir_filter_render_node(
             node.node.node_id(),
             BaseAudioContext::RENDER_QUANTUM_SIZE as usize,

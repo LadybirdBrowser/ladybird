@@ -25,9 +25,7 @@ use libweb_webaudio::rendering::audio_worklet_render_node::create_audio_worklet_
 use libweb_webaudio::rendering::render_node::RenderAudioParam;
 
 use super::audio_array::{float32_array_length, overwrite_float32_array};
-use super::audio_node::{
-    AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
-};
+use super::audio_node::{AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions};
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_param_map::AudioParamMap;
 use super::audio_worklet_global_scope::{AudioWorkletGlobalScope, PendingProcessorConstructionData};
@@ -213,13 +211,8 @@ impl AudioWorkletNode {
         });
         node.node.set_this(AnyAudioNode::AudioWorkletNode(node));
         node.node.event_target().set_owner(node);
-        let default_options = AudioNodeDefaultOptions {
-            channel_count: 2,
-            channel_count_mode: ChannelCountMode::Max,
-            channel_interpretation: ChannelInterpretation::Speakers,
-        };
         node.node
-            .initialize_audio_node_options(cx, &options.parent, &default_options)?;
+            .initialize_audio_node_options(cx, &options.parent, &AudioNodeDefaultOptions::default())?;
 
         // 3. Let map be a new AudioParamMap; for each descriptor in the parameter descriptors, create an
         //    AudioParam and append it to map; apply parameterData overrides.

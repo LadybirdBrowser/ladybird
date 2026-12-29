@@ -11,8 +11,7 @@ use libjs_rust::api::Trace;
 use libweb_webaudio::rendering::render_nodes::create_stereo_panner_render_node;
 
 use super::audio_node::{
-    AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
-    inherits_audio_node,
+    AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, inherits_audio_node,
 };
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
@@ -73,9 +72,8 @@ impl StereoPannerNode {
         // Default options for channel count and interpretation
         // https://webaudio.github.io/web-audio-api/#stereopannernode
         let default_options = AudioNodeDefaultOptions {
-            channel_count: 2,
             channel_count_mode: ChannelCountMode::ClampedMax,
-            channel_interpretation: ChannelInterpretation::Speakers,
+            ..Default::default()
         };
 
         // FIXME: Set tail-time to no

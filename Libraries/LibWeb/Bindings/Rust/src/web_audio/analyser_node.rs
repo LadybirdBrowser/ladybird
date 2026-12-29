@@ -22,10 +22,7 @@ use libweb_webaudio::rendering::fft::{FFT, FFTDirection};
 use libweb_webaudio::rendering::node_message::SharedCppObject;
 
 use super::audio_array::overwrite_float32_array;
-use super::audio_node::{
-    AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
-    inherits_audio_node,
-};
+use super::audio_node::{AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, inherits_audio_node};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -108,15 +105,9 @@ impl AnalyserNode {
 
         // Default options for channel count and interpretation
         // https://webaudio.github.io/web-audio-api/#AnalyserNode
-        let default_options = AudioNodeDefaultOptions {
-            channel_count: 2,
-            channel_count_mode: ChannelCountMode::Max,
-            channel_interpretation: ChannelInterpretation::Speakers,
-        };
-
         // FIXME: Set tail-time to no
         node.node
-            .initialize_audio_node_options(cx, &options.parent, &default_options)?;
+            .initialize_audio_node_options(cx, &options.parent, &AudioNodeDefaultOptions::default())?;
         node.history.borrow_mut().resize(MAX_FFT_SIZE as usize, 0.);
         let mut callbacks = std::mem::MaybeUninit::uninit();
         let ring = unsafe { web_audio_analyser_create_ring(callbacks.as_mut_ptr()) };

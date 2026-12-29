@@ -15,10 +15,7 @@ use libweb_webaudio::rendering::node_message::{NodeMessage, SetBufferSourceParam
 use libweb_webaudio::rendering::render_nodes::create_audio_buffer_source_render_node;
 
 use super::audio_buffer::AudioBuffer;
-use super::audio_node::{
-    AnyAudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
-    inherits_audio_node,
-};
+use super::audio_node::{AnyAudioNode, AudioNodeDefaultOptions, AudioNodeOptions, inherits_audio_node};
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState, BaseAudioContext};
@@ -274,16 +271,12 @@ impl AudioBufferSourceNode {
 
         // Default options for channel count and interpretation
         // https://webaudio.github.io/web-audio-api/#AudioBufferSourceNode
-        let default_options = AudioNodeDefaultOptions {
-            channel_count: 2,
-            channel_count_mode: ChannelCountMode::Max,
-            channel_interpretation: ChannelInterpretation::Speakers,
-        };
-
         // FIXME: Set tail-time to no
-        node.node
-            .parent()
-            .initialize_audio_node_options(cx, &AudioNodeOptions::default(), &default_options)?;
+        node.node.parent().initialize_audio_node_options(
+            cx,
+            &AudioNodeOptions::default(),
+            &AudioNodeDefaultOptions::default(),
+        )?;
         node.node
             .parent()
             .queue_render_node_creation(create_audio_buffer_source_render_node(

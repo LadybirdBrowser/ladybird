@@ -15,9 +15,7 @@ use libweb_webaudio::rendering::node_message::SharedCppObject;
 use libweb_webaudio::rendering::render_node::NodeHandle;
 
 use super::audio_context::AudioContext;
-use super::audio_node::{
-    AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
-};
+use super::audio_node::{AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode};
 use super::base_audio_context::AnyBaseAudioContext;
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi, inherits};
@@ -102,9 +100,8 @@ impl MediaStreamAudioDestinationNode {
 
         // https://webaudio.github.io/web-audio-api/#MediaStreamAudioDestinationNode
         let default_options = AudioNodeDefaultOptions {
-            channel_count: 2,
             channel_count_mode: ChannelCountMode::Explicit,
-            channel_interpretation: ChannelInterpretation::Speakers,
+            ..Default::default()
         };
         node.node.initialize_audio_node_options(cx, options, &default_options)?;
         let sample_rate = context.parent().sample_rate_value() as u32;
