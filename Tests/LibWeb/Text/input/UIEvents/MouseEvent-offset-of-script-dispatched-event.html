@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    #box { position: absolute; left: 40px; top: 60px; width: 200px; height: 100px; border: 5px solid; padding: 7px; }
+    #transformed { position: absolute; left: 300px; top: 60px; width: 100px; height: 100px; transform: translate(20px, 10px); }
+    #scroller { position: absolute; left: 40px; top: 260px; width: 100px; height: 100px; overflow: hidden; }
+    #scrolled { height: 500px; }
+    #host { position: absolute; left: 400px; top: 260px; width: 100px; height: 100px; }
+    #fractional { position: absolute; left: 10.5px; top: 20.25px; width: 50px; height: 50px; }
+    #button { position: absolute; left: 250px; top: 300px; }
+    #none { display: none; }
+    #spacer { height: 3000px; }
+</style>
+<div id="box"></div>
+<div id="transformed"></div>
+<div id="scroller"><div id="scrolled"></div></div>
+<div id="host"></div>
+<div id="fractional"></div>
+<button id="button"></button>
+<div id="none"></div>
+<div id="spacer"></div>
+<script src="../include.js"></script>
+<script>
+    function createEvent(clientX = 100, clientY = 120, type = "mousemove", constructor = MouseEvent) {
+        return new constructor(type, { clientX, clientY, bubbles: true, composed: true });
+    }
+
+    function printOffset(description, event) {
+        println(`${description}: ${event.offsetX}, ${event.offsetY}`);
+    }
+
+    function dispatch(description, target, event, listeningTarget = target) {
+        listeningTarget.addEventListener(event.type, event => printOffset(description, event), { once: true });
+        target.dispatchEvent(event);
+    }
+
+    test(() => {
+        const event = createEvent();
+        printOffset("Before dispatch", event);
+        dispatch("In a listener of the target", box, event);
+        printOffset("After dispatch", event);
+        dispatch("Dispatched again to another target", transformed, event);
+        dispatch("In a listener of an ancestor", box, createEvent(), document);
+
+        box.addEventListener("mousemove", event => {
+            box.style.left = "50px";
+            printOffset("After the listener moved the target", event);
+            box.style.left = "";
+        }, { once: true });
+        box.dispatchEvent(createEvent());
+
+        scroller.scrollTop = 50;
+        dispatch("In a scrolled container", scrolled, createEvent(60, 300));
+
+        const shadowRoot = host.attachShadow({ mode: "open" });
+        const inner = document.createElement("div");
+        inner.style = "position: absolute; left: 10px; top: 10px; width: 20px; height: 20px";
+        shadowRoot.append(inner);
+        dispatch("In a shadow tree", inner, createEvent(420, 280));
+        dispatch("At the host of the shadow tree", inner, createEvent(420, 280), host);
+
+        dispatch("Target at a fractional position", fractional, createEvent(30, 40));
+        dispatch("Fractional pointermove", box, createEvent(100.25, 120.25, "pointermove", PointerEvent));
+        dispatch("Fractional click", box, createEvent(100.25, 120.25, "click", PointerEvent));
+        dispatch("WheelEvent", box, createEvent(100, 120, "wheel", WheelEvent));
+
+        dispatch("Target without a box", none, createEvent());
+        dispatch("Disconnected target", document.createElement("div"), createEvent());
+        dispatch("Window as the target", window, createEvent());
+
+        const initializedEvent = document.createEvent("MouseEvent");
+        initializedEvent.initMouseEvent("mousemove", true, true, window, 0, 1, 2, 100, 120);
+        printOffset("initMouseEvent() before dispatch", initializedEvent);
+        println(`initMouseEvent() page position: ${initializedEvent.pageX}, ${initializedEvent.pageY}`);
+        dispatch("initMouseEvent() in a listener", box, initializedEvent);
+
+        button.addEventListener("click", event => printOffset("click() call", event), { once: true });
+        button.click();
+
+        let userClick;
+        box.addEventListener("click", event => userClick = event, { once: true });
+        internals.click(100, 120);
+        printOffset("Click of the user", userClick);
+        dispatch("Click of the user, dispatched again to another target", transformed, userClick);
+
+        scrollTo(0, 30);
+        dispatch("In a scrolled page", box, createEvent());
+        scrollTo(0, 0);
+    });
+</script>

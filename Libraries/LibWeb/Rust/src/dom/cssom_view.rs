@@ -2653,6 +2653,18 @@ pub fn with_mouse_event_geometry<R>(
     body(&MouseEventGeometry::of_document(&main_thread, document))
 }
 
+/// Where a mouse event at `viewport_position` is relative to its target, or none if the target has no layout node. Brings
+/// the layout of the target up to date.
+pub fn mouse_event_position_in_target(
+    cx: impl OnMainThread,
+    target: &NodeCell,
+    viewport_position: CssPixelPoint,
+) -> Option<PositionInEventTarget> {
+    let (mut main_thread, node) = crate::dom::bindings::main_thread_and_node(cx, target);
+    update_layout_if_needed_for_node(&mut main_thread, node, UpdateLayoutReason::MouseEventOffset);
+    MouseEventGeometry::of_document(&main_thread, node.document()).position_in_target(target, viewport_position)
+}
+
 /// The offsetX and offsetY of a mouse event at `viewport_position` whose target has the box in `slot`, or none if that
 /// box is not committed.
 /// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx

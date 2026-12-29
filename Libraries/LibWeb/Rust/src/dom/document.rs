@@ -1465,6 +1465,7 @@ pub enum UpdateLayoutReason {
     InspectDevToolsLayoutData,
     InternalsHitTest,
     MediaQueryListMatches,
+    MouseEventOffset,
     NavigableSelectedText,
     NavigableViewportScroll,
     ProcessScreenshot,
@@ -1496,6 +1497,7 @@ impl UpdateLayoutReason {
                 self,
                 Self::ElementIsFocusableScrollContainer
                     | Self::HTMLTextAreaElementHardWrap
+                    | Self::MouseEventOffset
                     | Self::ResolvedCSSStyleDeclarationProperty
                     | Self::SVGGraphicsElementGetCTM
                     | Self::SVGGraphicsElementGetScreenCTM
