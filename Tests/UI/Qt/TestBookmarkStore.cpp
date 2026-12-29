@@ -77,7 +77,9 @@ TEST_CASE(loaded_and_imported_items_get_ids_of_their_own)
         .last_modified = UnixDateTime::now(),
         .data = WebView::BookmarkItem::Folder { .title = "Bounded"_string, .children = {} },
     };
-    EXPECT(!bookmarks.try_insert_item(candidate, {}, {}, serialized_size).has_value());
+    bool limit_exceeded = false;
+    EXPECT(!bookmarks.try_insert_item(candidate, {}, {}, serialized_size, &limit_exceeded).has_value());
+    EXPECT(limit_exceeded);
     EXPECT(!bookmarks.find_item_by_id("bounded"sv).has_value());
     EXPECT_EQ(bookmarks.serialize_items().serialized().byte_count(), serialized_size);
     EXPECT(bookmarks.try_insert_item(move(candidate), {}, {}, serialized_size + 256).has_value());
@@ -277,6 +279,17 @@ TEST_CASE(moving_several_items_keeps_the_given_order_and_notifies_once)
     auto unreadable = WebView::BookmarkStore::create(qPrintable(path), *favicons);
     EXPECT(!unreadable.add_folder("Unsaved"_string).has_value());
     EXPECT(unreadable.root_items().is_empty());
+
+    auto malformed_path = directory.filePath("MalformedBookmarks.json");
+    QByteArray malformed_contents = R"({"version":2,"items":{}})";
+    QFile malformed_file { malformed_path };
+    VERIFY(malformed_file.open(QIODevice::WriteOnly));
+    VERIFY(malformed_file.write(malformed_contents) == malformed_contents.size());
+    malformed_file.close();
+    auto malformed = WebView::BookmarkStore::create(qPrintable(malformed_path), *favicons);
+    EXPECT(!malformed.add_folder("Unsaved"_string).has_value());
+    VERIFY(malformed_file.open(QIODevice::ReadOnly));
+    EXPECT(malformed_file.readAll() == malformed_contents);
 }
 
 TEST_CASE(moving_a_folder_along_with_items_in_it_keeps_them_in_it)

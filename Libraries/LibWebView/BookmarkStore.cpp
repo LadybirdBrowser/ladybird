@@ -219,6 +219,8 @@ BookmarkStore BookmarkStore::create(ByteString bookmarks_path, FaviconStore& fav
 
     if (auto items = bookmarks_json.value().get_array(ITEMS_KEY); items.has_value())
         store.load_items(*items);
+    else
+        store.m_load_failed = true;
     return store;
 }
 
@@ -338,7 +340,7 @@ static bool update_folder_dates(Vector<BookmarkItem>& items, HashTable<String> c
     return changed;
 }
 
-Optional<String> BookmarkStore::try_insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index, size_t maximum_serialized_bytes)
+Optional<String> BookmarkStore::try_insert_item(BookmarkItem item, Optional<String const&> target_folder_id, Optional<size_t> index, size_t maximum_serialized_bytes, bool* limit_exceeded)
 {
     auto items = m_items;
     auto& folder = find_target_folder(items, target_folder_id);
@@ -349,10 +351,16 @@ Optional<String> BookmarkStore::try_insert_item(BookmarkItem item, Optional<Stri
         changed_folders.set(*target_folder_id);
         update_folder_dates(items, changed_folders, folder[at].last_modified);
     }
-    if (count_bookmark_items(items) > FFI::MAX_BOOKMARK_ITEMS)
+    if (count_bookmark_items(items) > FFI::MAX_BOOKMARK_ITEMS) {
+        if (limit_exceeded)
+            *limit_exceeded = true;
         return {};
-    if (serialize_bookmark_items(items, {}).serialized().byte_count() > maximum_serialized_bytes)
+    }
+    if (serialize_bookmark_items(items, {}).serialized().byte_count() > maximum_serialized_bytes) {
+        if (limit_exceeded)
+            *limit_exceeded = true;
         return {};
+    }
     return insert_item(move(item), target_folder_id, index);
 }
 
