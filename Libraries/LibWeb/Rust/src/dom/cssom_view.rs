@@ -2709,6 +2709,8 @@ fn mouse_event_offset_in_box(
     viewport_mapping: &ResolvedViewportMapping,
     viewport_position: CssPixelPoint,
 ) -> Option<CssPixelPoint> {
+    // INTEROP: SVG content has no padding edge. Its offset is relative to the outermost svg element around it.
+    let slot = host.read_rows(forced_read(), false, |rows| style_queries::closest_css_box(rows, slot));
     if !render_state_has_paintable_row(host, slot) {
         return None;
     }
