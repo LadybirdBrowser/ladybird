@@ -130,12 +130,6 @@ fn drop_hook_exception(exception: &mut HookException) {
     (hooks.drop_hook_exception)(exception);
 }
 
-/// The callbacks of slots, which fire only where a slot assignment changes.
-#[repr(C)]
-pub struct SlotHooks {
-    pub signal_a_slot_change: extern "C" fn(slot: RawNodeRef),
-}
-
 /// The callbacks, as DOM/Node.cpp registers them. A callback is a safe function where the types of its parameters carry
 /// all it needs: a RawNodeRef is a live node on the main thread, and nothing else it takes holds a raw pointer or the raw
 /// word of a string. Only the wrappers in this module call those, and take the main thread token mutably to do so. Each takes the nodes it acts on as DOM::Node pointers, null only
@@ -145,8 +139,7 @@ pub struct DomHooks {
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
     pub preserve_main_world_wrapper: extern "C" fn(node: RawNodeRef),
     pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
-    /// The callbacks of slots.
-    pub slots: SlotHooks,
+    pub signal_a_slot_change: extern "C" fn(slot: RawNodeRef),
     pub selected_range_changed: extern "C" fn(document: RawNodeRef),
     pub update_primary_selection: extern "C" fn(document: RawNodeRef),
     pub request_frame_for_pending_repaint: extern "C" fn(document: RawNodeRef),
@@ -349,7 +342,6 @@ pub struct EditingHooks {
 #[repr(C)]
 pub struct ElementStepHooks {
     pub document_title_changed: extern "C" fn(document: RawNodeRef),
-    pub disabled_state_may_have_changed: extern "C" fn(element: RawNodeRef),
     pub click_labeled_control: extern "C" fn(label: RawNodeRef, event: RawEventRef, control: RawNodeRef) -> bool,
     pub create_dom_token_list: extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
     pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
@@ -871,14 +863,6 @@ pub(crate) fn document_title_changed(main_thread: &mut MainThread<'_>, document:
     (hooks(main_thread).element_steps.document_title_changed)(document);
 }
 
-/// Has the painted output of `element`, a form-associated element, follow its disabled state, which may have changed.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn disabled_state_may_have_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    (hooks(main_thread).element_steps.disabled_state_may_have_changed)(element);
-}
-
 /// Fires a click event at `control`, the labeled control of `label`, a label element whose activation behavior runs for
 /// `event`, a MouseEvent, as other browsers do: a copy of `event` that keeps its properties, with its offsets relative
 /// to `control`. Answers false, and fires nothing, for a click that ended a drag selection, which leaves the selected
@@ -899,23 +883,8 @@ pub(crate) fn click_labeled_control(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputStep {
-    /// Updates what shows the checkedness of the target, which just changed to the flag: its style and its painting.
-    CheckednessChanged,
-    /// Updates what shows the indeterminateness of the target, which just changed to the flag: its style and its
-    /// painting.
-    IndeterminatenessChanged,
-    /// Updates what shows whether the target, a checkbox or a radio button, is being activated.
-    BeingActivatedChanged,
     /// Tells the style engine what the replaced content of the target shows, which may have changed.
     RecordReplacedContentInput,
-    /// Whether the style that the target installed needs its shadow tree.
-    InstalledStyleNeedsShadowTree,
-    /// Restyles the target, whose placeholder may have started or stopped showing.
-    InvalidateStyleAfterPlaceholderShownChange,
-    /// Whether the computed appearance of the target is textfield.
-    ComputedAppearanceIsTextfield,
-    /// Whether the computed appearance of the target is none.
-    ComputedAppearanceIsNone,
     /// Listens for the mousedown events at the other node, the container of the date and time fields of the target.
     ListenForDateTimeFieldsMousedown,
     /// Listens for the events at the other node, the stepper button of the target that steps down where the flag says
@@ -1416,9 +1385,6 @@ pub(crate) fn marquee_step(main_thread: &mut MainThread<'_>, marquee: NodeRef, s
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TopLayerStep {
-    /// Has the style engine respond to the rendered in the top layer flag of the element, which changed: it records
-    /// the facts the layout tree build reads of the element, and restyles what depends on the top layer boundary.
-    RenderedInTopLayerChanged,
     /// Answers whether the element is rendered.
     /// https://html.spec.whatwg.org/multipage/rendering.html#being-rendered
     IsRendered,
@@ -2613,7 +2579,7 @@ pub(crate) fn throw_not_supported_error(
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn signal_a_slot_change(main_thread: &mut MainThread<'_>, slot: NodeRef) {
-    (hooks(main_thread).slots.signal_a_slot_change)(slot);
+    (hooks(main_thread).signal_a_slot_change)(slot);
 }
 
 #[inline]

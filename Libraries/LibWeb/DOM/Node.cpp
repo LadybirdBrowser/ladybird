@@ -24,7 +24,6 @@
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
-#include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -1127,17 +1126,6 @@ public:
         document.report_container_state_of_child_navigables();
     }
 
-    static void disabled_state_may_have_changed(Node* element)
-    {
-        auto& html_element = as<HTML::HTMLElement>(*element);
-        if (auto* input = as_if<HTML::HTMLInputElement>(html_element))
-            Painting::push_form_control_paint_facts(*input);
-        html_element.set_needs_repaint();
-        // NB: A disabled control is barred from constraint validation.
-        if (HTML::is_form_associated_element(html_element))
-            CSS::StyleEngineFFI::style_engine_invalidate_after_validity_change(&html_element);
-    }
-
     static void set_link_color(Node* document, RustFFI::LinkColor kind, bool has_color, u32 color)
     {
         auto& node_document = as<Document>(*document);
@@ -1217,13 +1205,6 @@ public:
     static bool top_layer_step(Node* node, RustFFI::TopLayerStep step)
     {
         switch (step) {
-        case RustFFI::TopLayerStep::RenderedInTopLayerChanged: {
-            // NB: libweb_rust has told the style mirror of the move before this, see Rust/src/dom/top_layer.rs.
-            auto& element = as<Element>(*node);
-            // NB: Changing the top layer boundary moves ancestor state even when focus and the pointer stay put.
-            CSS::Invalidation::invalidate_style_after_subtree_place_changed(element, element.flat_tree_parent());
-            return false;
-        }
         case RustFFI::TopLayerStep::IsRendered:
             return node->is_rendered();
         }
@@ -1710,9 +1691,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .tell_pointers_of_removal = RustDOMHooks::tell_pointers_of_removal,
     .preserve_main_world_wrapper = Bindings::web_bindings_preserve_main_world_wrapper_of_node,
     .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
-    .slots = {
-        .signal_a_slot_change = web_mutation_observer_signal_a_slot_change,
-    },
+    .signal_a_slot_change = web_mutation_observer_signal_a_slot_change,
     .selected_range_changed = RustRangeHooks::selected_range_changed,
     .update_primary_selection = [](Node* document) { as<Document>(*document).page().update_primary_selection(); },
     .request_frame_for_pending_repaint = [](Node* document) { as<Document>(*document).request_frame_for_pending_repaint(); },
@@ -1734,7 +1713,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .append_presentational_hints = RustDOMHooks::append_presentational_hints,
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
-        .disabled_state_may_have_changed = RustDOMHooks::disabled_state_may_have_changed,
         .click_labeled_control = RustDOMHooks::click_labeled_control,
         .create_dom_token_list = web_dom_token_list_create_reflected,
         .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,

@@ -12,8 +12,12 @@
 //! The element keeps the parts of the tree of a text input in its payload, see html/html_input_element.rs, and the other
 //! parts of these trees in its InputExtras.
 
+use crate::css::css_enums;
 use crate::css::selector::PseudoElementType;
 use crate::css::state_invalidation::invalidate_after_validity_change;
+use crate::css::state_invalidation::record_current_state;
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::computed_style_read::is_in_display_none_subtree;
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
@@ -452,12 +456,7 @@ pub(crate) fn update_text_input_decorations(main_thread: &mut MainThread<'_>, in
 fn update_text_decorations(main_thread: &mut MainThread<'_>, input: NodeRef, placeholder_update: PlaceholderUpdate) {
     // Whether the placeholder shows is decided by the control's value, which no attribute carries,
     // so `:placeholder-shown` moves with it and the style engine has to be told.
-    hooks::input_step(
-        main_thread,
-        input,
-        InputStep::InvalidateStyleAfterPlaceholderShownChange,
-        false,
-    );
+    record_current_state(main_thread, input, FfiStateFact::PlaceholderShown);
 
     if let Some(button) = shadow_parts(input).and_then(|parts| part(&parts.search_clear_button)) {
         if text_control_core(&input).value.units().is_empty() {
@@ -563,7 +562,7 @@ fn update_text_input_shadow_tree(
         return;
     };
     // The `textfield` appearance is used to hide the stepper buttons.
-    let style = if hooks::input_step(main_thread, input, InputStep::ComputedAppearanceIsTextfield, false) {
+    let style = if computed_appearance_is(main_thread, input, css_enums::appearance::TEXTFIELD) {
         STEPPER_BUTTON_STYLE_WHEN_HIDDEN
     } else {
         STEPPER_BUTTON_STYLE_WHEN_VISIBLE
@@ -970,7 +969,7 @@ fn update_slider_shadow_tree_elements(main_thread: &mut MainThread<'_>, input: N
     // NB: Only the native slider rounds its track and shows how far the value is along it; a slider with
     //     `appearance: none` leaves both for the author to style. Writing the thumb container's style can update
     //     style, which can change the appearance, so it is read after that write.
-    let is_native = !hooks::input_step(main_thread, input, InputStep::ComputedAppearanceIsNone, false);
+    let is_native = !computed_appearance_is(main_thread, input, css_enums::appearance::NONE);
 
     if let Some(track) = track {
         // NB: A slider with `appearance: none` draws no band for its track, and its track wraps the thumb, so that a
@@ -1033,7 +1032,7 @@ fn update_slider_ticks(main_thread: &mut MainThread<'_>, input: NodeRef) {
     };
 
     let mut positions = Vec::new();
-    let is_native = !hooks::input_step(main_thread, input, InputStep::ComputedAppearanceIsNone, false);
+    let is_native = !computed_appearance_is(main_thread, input, css_enums::appearance::NONE);
     if is_native
         && has_attribute(as_element(main_thread, input), ak::fly_string_raw!("list"))
         && let Some(data_list) = suggestions_source_element(main_thread, input)
@@ -1183,9 +1182,7 @@ pub(crate) fn update_image_button_alt_text_shadow_tree(main_thread: &mut MainThr
     // Whether an image button renders as its alternative text decides which box it asks for.
     record_element_facts(main_thread, input, ELEMENT_FACTS_BOX_KIND);
 
-    if input.shadow_root().is_none()
-        && !hooks::input_step(main_thread, input, InputStep::InstalledStyleNeedsShadowTree, false)
-    {
+    if input.shadow_root().is_none() && !installed_style_needs_shadow_tree(main_thread, input) {
         return;
     }
 
@@ -1297,9 +1294,23 @@ pub(crate) fn update_file_input_shadow_tree(main_thread: &mut MainThread<'_>, in
     hooks::input_step(main_thread, input, InputStep::RecordReplacedContentInput, false);
 }
 
+/// Whether the style that `input` installed needs its shadow tree.
+pub(super) fn installed_style_needs_shadow_tree(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
+    as_element(main_thread, input)
+        .installed_style()
+        .is_some_and(|style| !is_in_display_none_subtree(style))
+}
+
+/// Whether the computed value of the appearance property of `input` is `appearance`.
+fn computed_appearance_is(main_thread: &MainThread<'_>, input: NodeRef, appearance: u8) -> bool {
+    as_element(main_thread, input)
+        .installed_style()
+        .is_some_and(|style| style.computed_values().appearance() == appearance)
+}
+
 /// Has the shadow tree of `input` follow its computed properties, which changed.
 pub(crate) fn computed_properties_changed(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    if hooks::input_step(main_thread, input, InputStep::InstalledStyleNeedsShadowTree, false) {
+    if installed_style_needs_shadow_tree(main_thread, input) {
         create_shadow_tree_if_needed(main_thread, input);
     }
     update_shadow_tree(main_thread, input);

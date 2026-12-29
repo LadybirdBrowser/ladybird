@@ -16,7 +16,7 @@ use crate::dom::element_core::{
     ELEMENT_EXTRA_FULLSCREEN, ELEMENT_STATE_BEING_ACTIVATED, ELEMENT_STATE_MARKED_ON_FOCUS_WITHIN_CHAIN,
     INPUT_TYPE_STATE_CHECKBOX, INPUT_TYPE_STATE_HIDDEN, INPUT_TYPE_STATE_RADIO_BUTTON,
 };
-use crate::dom::hooks::{self, InputStep};
+use crate::dom::layout_invalidation::set_needs_repaint;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -26,7 +26,9 @@ use crate::dom::top_layer::rendered_in_top_layer;
 use crate::html::constraint_validation::{is_candidate_for_constraint_validation, satisfies_its_constraints};
 use crate::html::dialog;
 use crate::html::focus::{focused_area, should_indicate_focus};
-use crate::html::form_controls::{is_actually_disabled, is_disabled_form_control, is_submit_button};
+use crate::html::form_controls::{
+    is_actually_disabled, is_disabled_form_control, is_submit_button, push_form_control_paint_facts,
+};
 use crate::html::form_owner::{associated_elements, default_button, form_owner, is_form_associated_element};
 use crate::html::gauges::{MeterValueState, meter_values};
 use crate::html::hyperlink::href_value;
@@ -299,7 +301,8 @@ pub(crate) fn set_being_activated(main_thread: &mut MainThread<'_>, element: Nod
             INPUT_TYPE_STATE_CHECKBOX | INPUT_TYPE_STATE_RADIO_BUTTON
         )
     {
-        hooks::input_step(main_thread, element, InputStep::BeingActivatedChanged, active);
+        push_form_control_paint_facts(main_thread, element);
+        set_needs_repaint(main_thread, element);
     }
 
     // NB: A label element is being activated together with its labeled control.

@@ -561,8 +561,8 @@ fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_
     }
 
     update_rendering_and_behavior_to_type_state(main_thread, input, old_state, new_state);
-    let should_materialize_shadow_tree = input.shadow_root().is_some()
-        || hooks::input_step(main_thread, input, InputStep::InstalledStyleNeedsShadowTree, false);
+    let should_materialize_shadow_tree =
+        input.shadow_root().is_some() || input_shadow_tree::installed_style_needs_shadow_tree(main_thread, input);
     image_button::update_image_client(input);
     input_shadow_tree::type_changed(main_thread, input, old_state, should_materialize_shadow_tree);
 

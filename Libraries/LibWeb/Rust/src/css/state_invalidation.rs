@@ -8,7 +8,6 @@
 //! hears the state it now has.
 
 use crate::dom::entry_node::EntryNode;
-use crate::dom::entry_node::LentNode;
 use std::collections::HashSet;
 use std::iter::once;
 
@@ -24,6 +23,7 @@ use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::flat_tree_parent;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots::is_slot;
 use crate::dom::subtree_insertion_scope::{
@@ -155,6 +155,10 @@ pub(crate) fn invalidate_after_pseudo_class_state_change(
 
 /// Has the style engine hear whether `element` is in the state `fact` now.
 pub(crate) fn record_current_state(main_thread: &MainThread<'_>, element: NodeRef, fact: FfiStateFact) {
+    // OPTIMIZATION: No style engine tracks an element that is not connected, so there is no use for its state.
+    if !element.is_connected() {
+        return;
+    }
     let value = element_matches_state(main_thread, element, StateFact::ALL[fact as usize]);
     record_element_state_changed(element, fact, value);
 }
@@ -288,14 +292,6 @@ fn record_states_implied_by_attribute(
     }
 }
 
-/// See [`subtree_holds_focus_within_source`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_subtree_holds_focus_within_source(subtree: EntryNode<'_>, source: &LentNode) -> bool {
-    let (main_thread, subtree) = subtree.enter();
-    let source = source.hold(&main_thread);
-    subtree_holds_focus_within_source(subtree, source)
-}
-
 /// Whether moving `subtree` would move the `:focus-within` chain of `source`.
 /// A shadow root does not itself occur on the path from its children to its host.
 pub(crate) fn subtree_holds_focus_within_source(subtree: NodeRef, source: NodeRef) -> bool {
@@ -306,14 +302,6 @@ pub(crate) fn subtree_holds_focus_within_source(subtree: NodeRef, source: NodeRe
     }
     let shadow_root = subtree.is_shadow_root();
     focus_within_chain(Some(source)).any(|node| node == subtree || (shadow_root && node.parent() == Some(subtree)))
-}
-
-/// Has the style engine hear whether each element `:focus-within` would hold on with `from` as the focused area matches
-/// `:focus-within` now, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_republish_focus_within_chain(from: EntryNode<'_>) {
-    let (_, from) = from.enter();
-    republish_focus_within(from);
 }
 
 /// Ask the elements on this chain for their current match. A change to a slot
@@ -339,6 +327,26 @@ pub(crate) fn invalidate_after_subtree_connecting(subtree: NodeRef) {
     }
     if subtree_holds_focus_within_source(subtree, source) {
         republish_focus_within(source);
+    }
+}
+
+/// Has the style engine hear which elements have the focus within them, after `subtree`, whose parent in the flat tree
+/// is still the same, started or stopped being rendered in the top layer.
+// A state that propagates to ancestors is a statement about the subtree below them, so moving a
+// subtree that holds one moves the state: the chain above where it was stops holding it and the
+// chain above where it landed starts, and no feature of any element in either chain moved to say
+// so. The source has not moved relative to itself, so each element is asked its own answer rather
+// than being told a transition.
+pub(crate) fn invalidate_after_subtree_place_changed(subtree: NodeRef) {
+    let Some(source) = focused_area(subtree.document()) else {
+        return;
+    };
+    if !subtree_holds_focus_within_source(subtree, source) {
+        return;
+    }
+    republish_focus_within(source);
+    if let Some(parent) = flat_tree_parent(subtree) {
+        republish_focus_within(parent);
     }
 }
 
@@ -421,20 +429,6 @@ pub(crate) fn invalidate_after_validity_change(_: &mut MainThread<'_>, element: 
         }
         ancestor = node.parent();
     }
-}
-
-/// See [`invalidate_after_validity_change`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_invalidate_after_validity_change(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    invalidate_after_validity_change(&mut main_thread, element);
-}
-
-/// Has the style engine hear whether `element` is in the state `fact` now, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_element_state(element: EntryNode<'_>, fact: FfiStateFact) {
-    let (main_thread, element) = element.enter();
-    record_current_state(&main_thread, element, fact);
 }
 
 /// Has the style engine hear whether the focused element of `document` indicates focus, which whether it takes keyboard

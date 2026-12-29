@@ -33,7 +33,6 @@ set(SOURCES
     CSS/Invalidation/FormControlInvalidator.cpp
     CSS/Invalidation/LinkInvalidator.cpp
     CSS/Invalidation/MediaQueryInvalidator.cpp
-    CSS/Invalidation/PseudoClassInvalidator.cpp
     CSS/MediaList.cpp
     CSS/Parser/ErrorReporter.cpp
     CSS/Parser/Helpers.cpp
@@ -170,7 +169,6 @@ set(SOURCES
     HTML/MediaStatistics.cpp
     HTML/HTMLObjectElement.cpp
     HTML/HTMLScriptElement.cpp
-    HTML/HTMLTextAreaElement.cpp
     HTML/HTMLTrackElement.cpp
     HTML/HTMLVideoElement.cpp
     HTML/ImageBitmap.cpp
