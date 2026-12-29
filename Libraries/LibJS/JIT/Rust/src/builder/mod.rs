@@ -731,6 +731,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             graph: Graph {
                 argument_slots,
                 legacy_arguments,
+                stress_exits: snapshot.options.stress.exit_countdown != 0,
                 heap_region_offset_mask: snapshot.runtime.heap_region_offset_mask,
                 heap_region_base: snapshot.runtime.heap_region_base,
                 ..Graph::with_capacity_for(bytecode_size, zone)
