@@ -170,11 +170,6 @@ fn node_cell(node: &CppCell) -> &NodeCell {
     unsafe { &*node.as_ptr().cast_const().cast::<NodeCell>() }
 }
 
-fn cell_of(node: &NodeCell) -> CppCell {
-    // SAFETY: A reference to a node's cell is that of a live cell.
-    unsafe { CppCell::from_raw(core::ptr::from_ref(node).cast_mut().cast()) }
-}
-
 fn observer_cell(observer: Ref<MutationObserver>) -> &'static MutationObserverCell {
     // SAFETY: The caller keeps the observer alive for as long as libweb_rust looks at the reference, which it only
     //         compresses.
@@ -209,7 +204,7 @@ impl MutationObserver {
     ) -> WebIdlResult<()> {
         let target = DomNode::of_wrapper(&target.wrapper(), NodeClassId::Node)
             .expect("the bindings converted the value to a Node");
-        let target = cell_of(target.cell());
+        let target = CppCell::of_node(target.cell());
 
         // 1. If either options["attributeOldValue"] or options["attributeFilter"] exists, and options["attributes"] does not exist, then set options["attributes"] to true.
         if (options.attribute_old_value.is_some() || options.attribute_filter.is_some()) && options.attributes.is_none()
@@ -471,11 +466,11 @@ pub extern "C" fn web_mutation_observer_enqueue_records(
         let record = allocate(vm, |_| {
             MutationRecord::new(MutationRecordInit {
                 r#type: record_type.clone(),
-                target: cell_of(target),
+                target: CppCell::of_node(target),
                 added_nodes,
                 removed_nodes,
-                previous_sibling: previous_sibling.map(cell_of),
-                next_sibling: next_sibling.map(cell_of),
+                previous_sibling: previous_sibling.map(CppCell::of_node),
+                next_sibling: next_sibling.map(CppCell::of_node),
                 attribute_name: attribute_name.clone(),
                 attribute_namespace: attribute_namespace.clone(),
                 old_value: if interested_observer.mapped_old_value {
@@ -512,7 +507,7 @@ pub unsafe extern "C" fn web_mutation_observer_transient_registered_observer_add
     let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
     let observer = unsafe { cell_from_abi::<MutationObserver>(observer.cast_mut()) };
-    let node = cell_of(node);
+    let node = CppCell::of_node(node);
 
     // 6. Append a weak reference to node to observer’s transient node set.
     {
@@ -545,7 +540,7 @@ pub extern "C" fn web_mutation_observer_signal_a_slot_change(slot: &NodeCell) {
     // 1. Append slot to slot’s relevant agent’s signal slots.
     // NB: The signal slots are a set, so a slot that is in it already stays where it is.
     {
-        let slot = cell_of(slot);
+        let slot = CppCell::of_node(slot);
         let mut signal_slots = agent.mutation_observers.signal_slots.borrow_mut(vm);
         if !signal_slots
             .iter()

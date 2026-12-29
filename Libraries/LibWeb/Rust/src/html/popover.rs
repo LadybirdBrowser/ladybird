@@ -9,9 +9,8 @@
 //! The popover visibility state and the popover showing or hiding flag of an HTML element are in its prefix, where the
 //! style engine reads the former. The rest of the state of a popover, from the first time it is shown, and the showing
 //! auto and hint popover lists of a document are in their rarer extras, see dom/rare_extras.rs. C++ keeps the focusing
-//! steps and the toggle events, which the algorithms here reach through hooks.
+//! steps, which the algorithms here reach through hooks.
 
-use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::OnceCell;
 
@@ -24,10 +23,9 @@ use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::dispatch::fire_beforetoggle_event;
 use crate::dom::document::is_fully_active;
 use crate::dom::element::set_implicit_anchor_element;
-use crate::dom::hooks;
-use crate::dom::hooks::ToggleTaskTracker;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodePointer;
@@ -44,13 +42,13 @@ use crate::dom::top_layer;
 use crate::html::button::popover_target_element;
 use crate::html::close_watcher;
 use crate::html::close_watcher::ElementCloseWatcher;
-use crate::html::details;
 use crate::html::dialog;
 use crate::html::focus;
 use crate::html::focus::FocusTrigger;
 use crate::html::focus::RequestedFocusVisibility;
 use crate::html::focus::ScrollIntoViewOnFocus;
 use crate::html::presentational_hints::attribute;
+use crate::html::toggle_task_tracker::{ToggleTaskTracker, queue_a_toggle_event_task};
 use crate::stage::MainThread;
 
 /// The raw word of the interned string of the popover attribute.
@@ -113,12 +111,8 @@ struct PopoverExtras {
     has_close_watcher: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/interactive-elements.html#previously-focused-element
     previously_focused_element: NodeMember,
-    /// The task of the popover toggle task tracker, as the id of the task in its task queue, or 0 where the tracker is
-    /// null.
     /// https://html.spec.whatwg.org/multipage/popover.html#the-popover-attribute:toggle-task-tracker
-    toggle_task_id: Cell<u64>,
-    /// Whether the old state of the popover toggle task tracker is "open", rather than "closed".
-    toggle_old_state_is_open: Cell<bool>,
+    toggle_task_tracker: ToggleTaskTracker,
     /// https://html.spec.whatwg.org/multipage/popover.html#opened-in-popover-mode
     opened_in_popover_mode: Cell<Option<OpenedInPopoverMode>>,
 }
@@ -164,8 +158,7 @@ fn ensure_popover_extras<'a>(main_thread: &mut MainThread<'_>, element: NodeRef)
                 previously_focused_element: NodeMember::null(),
                 // Every HTML element has a popover toggle task tracker, which is a toggle task tracker or null,
                 // initially null.
-                toggle_task_id: Cell::new(0),
-                toggle_old_state_is_open: Cell::new(false),
+                toggle_task_tracker: ToggleTaskTracker::default(),
                 // Every HTML element has an opened in popover mode, which is either null or a string, initially null.
                 opened_in_popover_mode: Cell::new(None),
             })
@@ -514,7 +507,7 @@ pub(crate) fn show_popover(
     //    initialized to true, the oldState attribute initialized to "closed", the newState attribute initialized to
     //    "open" at element, and the source attribute initialized to source at element is false, then run
     //    cleanupShowingFlag and return.
-    if !hooks::fire_beforetoggle_event(main_thread, element, true, false, source) {
+    if !fire_beforetoggle_event(main_thread, element, true, false, source) {
         cleanup_showing_flag();
         return Ok(());
     }
@@ -868,7 +861,7 @@ pub(crate) fn hide_popover(
     if fire_events == FireEvents::Yes {
         // 1. Fire an event named beforetoggle, using ToggleEvent, with the oldState attribute initialized to "open",
         //    the newState attribute initialized to "closed", and the source attribute set to source at element.
-        hooks::fire_beforetoggle_event(main_thread, element, false, true, source);
+        fire_beforetoggle_event(main_thread, element, false, true, source);
 
         // AD-HOC: Without the document's hiding popover nesting count, which keeps event listeners from showing a
         //         popover while one is hidden, a beforetoggle event listener can show popovers above element. Those are
@@ -1354,43 +1347,23 @@ fn nearest_inclusive_target_popover(main_thread: &MainThread<'_>, node: NodeRef)
 fn queue_a_popover_toggle_event_task(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    mut old_state_is_open: bool,
+    old_state_is_open: bool,
     new_state_is_open: bool,
     source: Option<NodeRef>,
 ) {
-    let extras = ensure_popover_extras(main_thread, element);
-
-    // 1. If element's popover toggle task tracker is not null, then:
-    let task_id = extras.toggle_task_id.get();
-    if task_id != 0 {
-        // 1. Set oldState to element's popover toggle task tracker's old state.
-        old_state_is_open = extras.toggle_old_state_is_open.get();
-
-        // 2. Remove element's popover toggle task tracker's task from its task queue.
-        hooks::remove_task(main_thread, task_id);
-
-        // 3. Set element's popover toggle task tracker to null.
-        extras.toggle_task_id.set(0);
-    }
-
-    // 2. Queue an element task given the DOM manipulation task source and element to run the following steps:
-    //    1. Fire an event named toggle at element, using ToggleEvent, with the oldState attribute initialized to
-    //       oldState, the newState attribute initialized to newState, and the source attribute initialized to source.
-    //    2. Set element's popover toggle task tracker to null.
-    // NB: C++ runs the task, whose second step calls rust_html_toggle_task_ran().
-    let task_id = hooks::queue_toggle_event_task(
+    ensure_popover_extras(main_thread, element);
+    queue_a_toggle_event_task(
         main_thread,
         element,
-        ToggleTaskTracker::Popover,
         old_state_is_open,
         new_state_is_open,
         source,
+        |element| {
+            &popover_extras(*element)
+                .expect("the extras stay once ensured")
+                .toggle_task_tracker
+        },
     );
-
-    // 3. Set element's popover toggle task tracker to a struct with task set to the just-queued task and old state set
-    //    to oldState.
-    extras.toggle_task_id.set(task_id);
-    extras.toggle_old_state_is_open.set(old_state_is_open);
 }
 
 /// https://html.spec.whatwg.org/multipage/popover.html#topmost-auto-popover
@@ -1597,26 +1570,6 @@ pub(crate) fn close_watcher_close_action(main_thread: &mut MainThread<'_>, eleme
         IgnorePopoverAttribute::No,
         None,
     ));
-}
-
-/// The last step of the task that a toggle event task queued for `element` with `tracker`, which sets that toggle task
-/// tracker of the element to null.
-/// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task
-/// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-dialog-toggle-event-task
-/// https://html.spec.whatwg.org/multipage/popover.html#queue-a-popover-toggle-event-task
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_toggle_task_ran(element: EntryNode<'_>, tracker: ToggleTaskTracker) {
-    let (_, element) = element.enter();
-    match tracker {
-        ToggleTaskTracker::Details => details::toggle_task_ran(element),
-        ToggleTaskTracker::Dialog => dialog::toggle_task_ran(element),
-        ToggleTaskTracker::Popover => {
-            // 2. Set element's popover toggle task tracker to null.
-            if let Some(extras) = popover_extras(element) {
-                extras.toggle_task_id.set(0);
-            }
-        }
-    }
 }
 
 /// Runs check popover validity given `element`, whether it is `expected_to_be_showing`, false for throwExceptions, and

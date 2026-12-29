@@ -8,23 +8,21 @@
 //!
 //! An input element whose list attribute names a datalist element shows its options as suggestions, such as the ticks
 //! of a slider. The steps here tell those inputs when the options of a datalist element may have changed, in a task
-//! that hooks::data_list_step() queues.
+//! of their own.
 
-use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
 use crate::dom::element::as_element;
 use crate::dom::element_core::DATA_LIST_INPUT_NOTIFICATION_QUEUED;
 use crate::dom::element_steps::ChildrenChangeKind;
-use crate::dom::hooks;
-use crate::dom::hooks::DataListStep;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
+use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
+use crate::html::event_loop::task::{TaskSource, queue_a_global_task, queue_an_element_task};
 use crate::html::input_shadow_tree;
 use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
@@ -63,7 +61,18 @@ pub(crate) fn notify_inputs_using_this_as_suggestions_source(main_thread: &mut M
         return;
     }
     set_input_notification_queued(data_list, true);
-    hooks::data_list_step(main_thread, data_list, DataListStep::QueueInputNotification, data_list);
+    queue_an_element_task(
+        main_thread,
+        data_list,
+        TaskSource::DOMManipulation,
+        |main_thread, data_list| {
+            set_input_notification_queued(data_list, false);
+            let id_holder = data_list.element_core().expect("a datalist element is an element");
+            notify_inputs(main_thread, data_list.root(), |list| {
+                id_holder.id().is_some_and(|id| units_equal(id.units(), list.units()))
+            });
+        },
+    );
 }
 
 /// Tells the inputs that use the datalist element that `node` is in, if any, as their suggestions source element that
@@ -99,19 +108,14 @@ pub(crate) fn children_changed_steps(
 /// The removing steps of datalist elements.
 pub(crate) fn removing_steps(
     main_thread: &mut MainThread<'_>,
-    data_list: NodeRef,
+    _data_list: NodeRef,
     _is_subtree_root: IsSubtreeRoot,
     _old_ancestor: NodeRef,
     old_root: NodeRef,
 ) {
     // NB: An input whose suggestions source element was this datalist, in a tree it has left, shows the suggestions of
     //     whatever element its list attribute now names.
-    hooks::data_list_step(
-        main_thread,
-        data_list,
-        DataListStep::QueueInputNotificationInTree,
-        old_root,
-    );
+    queue_notification_of_inputs_with_a_list(main_thread, old_root);
 }
 
 /// The attribute change steps of datalist elements.
@@ -125,52 +129,28 @@ pub(crate) fn attribute_change_steps(
     // NB: An input whose suggestions source element was this datalist, under an id it no longer has, shows the
     //     suggestions of whatever element its list attribute now names.
     if value_changed && matches!(name.local_name().units(), Utf16StringUnits::Ascii(b"id")) {
-        hooks::data_list_step(
-            main_thread,
-            data_list,
-            DataListStep::QueueInputNotificationInTree,
-            data_list.root(),
-        );
+        queue_notification_of_inputs_with_a_list(main_thread, data_list.root());
     }
 }
 
-/// Runs the task that tells input elements that their suggestions source element changed, for C++. Without `root`, the
-/// task was queued for `data_list`: it clears the flag that says so, and tells each input element in the root of
-/// `data_list` whose list attribute is its id. With `root`, it tells each input element in `root` that has a list
-/// attribute.
-///
-/// # Safety
-///
-/// The nodes must be live, the first a datalist element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_data_list_input_notification_ran(
-    data_list: EntryNode<'_>,
-    root: RawNullableNodeRef,
-) {
-    let (mut main_thread, data_list) = data_list.enter();
-    let root: Option<NodeRef> = root.into();
-    let id_holder = match root {
-        Some(_) => None,
-        None => {
-            set_input_notification_queued(data_list, false);
-            Some(data_list.element_core().expect("a datalist element is an element"))
-        }
-    };
-    let root = root.unwrap_or_else(|| data_list.root());
+/// Queues a task that tells each input element in the tree of `root` that has a list attribute that its suggestions
+/// source element changed.
+fn queue_notification_of_inputs_with_a_list(main_thread: &mut MainThread<'_>, root: NodeRef) {
+    queue_a_global_task(main_thread, root, TaskSource::DOMManipulation, |main_thread, root| {
+        notify_inputs(main_thread, root, |_| true);
+    });
+}
+
+/// Tells each input element in the subtree of `root` whose list attribute `matches` that its suggestions source element
+/// changed.
+fn notify_inputs(main_thread: &mut MainThread<'_>, root: NodeRef, matches: impl Fn(&StringField) -> bool) {
     let mut current = Some(root);
     while let Some(node) = current {
         current = node.next_in_subtree(root);
-        if node.class_id() != NodeClassId::HTMLInputElement {
-            continue;
-        }
-        let list = attribute(as_element(&main_thread, node), ak::fly_string_raw!("list"));
-        let matches = match (id_holder, list) {
-            (Some(core), Some(list)) => core.id().is_some_and(|id| units_equal(id.units(), list.units())),
-            (None, list) => list.is_some(),
-            (Some(_), None) => false,
-        };
-        if matches {
-            input_shadow_tree::suggestions_source_element_did_change(&mut main_thread, node);
+        if node.class_id() == NodeClassId::HTMLInputElement
+            && attribute(as_element(main_thread, node), ak::fly_string_raw!("list")).is_some_and(&matches)
+        {
+            input_shadow_tree::suggestions_source_element_did_change(main_thread, node);
         }
     }
 }

@@ -7,20 +7,19 @@
 
 //! ToggleEvent, https://html.spec.whatwg.org/multipage/interaction.html#toggleevent
 
-use core::ffi::c_void;
-
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::event::EventRef;
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::dom::event::inherits_event;
-use crate::dom::event::{Event, EventInit};
+use crate::dom::event::{AnyEvent, Event, EventInit};
 
 /// The dictionary ToggleEventInit of HTML/ToggleEvent.idl.
 pub(crate) struct ToggleEventInit {
@@ -98,26 +97,29 @@ impl ToggleEvent {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_toggle_event_create(
-    r#type: LentUtf16FlyString<'_>,
-    bubbles: bool,
+/// See [`libweb_rust::dom::dispatch::EventHooks`].
+pub(crate) fn create_toggle_event(
+    event_type: Utf16FlyString,
     cancelable: bool,
-    composed: bool,
-    old_state: LentUtf16FlyString<'_>,
-    new_state: LentUtf16FlyString<'_>,
-    source: Option<&LentCppCell<cpp_class::Element>>,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let event_init = EventInit {
-        bubbles,
-        cancelable,
-        composed,
+    old_state_is_open: bool,
+    new_state_is_open: bool,
+    source: Option<&NodeCell>,
+) -> EventRef {
+    let state = |is_open| match is_open {
+        true => ak::fly_string!("open").into(),
+        false => ak::fly_string!("closed").into(),
     };
-    let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let old_state: Utf16String = old_state.to_utf16_fly_string().into();
-    let new_state: Utf16String = new_state.to_utf16_fly_string().into();
-    let source = source.map(CppCell::from_lent);
-    let event = ToggleEvent::create(vm, &r#type, &event_init, old_state, new_state, source);
-    cell_into_abi(event)
+    let event_init = EventInit {
+        cancelable,
+        ..EventInit::default()
+    };
+    let event = ToggleEvent::create(
+        Vm::of_this_thread(),
+        &event_type.into(),
+        &event_init,
+        state(old_state_is_open),
+        state(new_state_is_open),
+        source.map(CppCell::of_node),
+    );
+    AnyEvent::from(event).event_ref()
 }

@@ -7,17 +7,16 @@
 
 //! FormDataEvent, https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#the-formdataevent-interface
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::bindings::InterfaceObjectRef;
+use libweb_rust::dom::event::EventRef;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::interface::{Ref, Wrappable, allocate, interface_cell};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
-use crate::dom::event::{Event, EventInit};
+use crate::dom::event::{AnyEvent, Event, EventInit};
 use crate::xhr::form_data::FormData;
 
 /// The dictionary FormDataEventInit of HTML/FormDataEvent.idl.
@@ -61,24 +60,15 @@ impl FormDataEvent {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_form_data_event_create(
-    r#type: LentUtf16FlyString<'_>,
-    bubbles: bool,
-    cancelable: bool,
-    composed: bool,
-    form_data: &InterfaceCell,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
+/// See [`libweb_rust::dom::dispatch::EventHooks`].
+pub(crate) fn create_formdata_event(form_data: InterfaceObjectRef) -> EventRef {
     let event_init = FormDataEventInit {
         parent: EventInit {
-            bubbles,
-            cancelable,
-            composed,
+            bubbles: true,
+            ..EventInit::default()
         },
-        form_data: form_data.object::<FormData>(),
+        form_data: interface_cell(&form_data).object::<FormData>(),
     };
-    let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = FormDataEvent::create(vm, &r#type, event_init);
-    cell_into_abi(event)
+    let event = FormDataEvent::create(Vm::of_this_thread(), &ak::fly_string!("formdata").into(), event_init);
+    AnyEvent::from(event).event_ref()
 }

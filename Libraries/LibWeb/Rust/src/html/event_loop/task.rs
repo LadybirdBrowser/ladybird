@@ -12,19 +12,20 @@
 use crate::dom::entry_node::EntryNode;
 use core::ffi::c_void;
 
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::{NodeRef, RawNodeRef, RawNullableNodeRef};
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Queues a global task on the relevant global object of `node`.
+    /// Queues a global task on the relevant global object of `node`, and answers the id of the task.
     ///
     /// Takes ownership of `steps` and `discard_steps`, a `Box<NodeTaskSteps>` each, where the latter may be null.
     fn web_html_queue_a_global_task(
         node: RawNodeRef,
+        other: RawNullableNodeRef,
         task_source: TaskSource,
         steps: *mut c_void,
         discard_steps: *mut c_void,
-    );
+    ) -> u64;
 
     /// Queues a task whose document is null, which passes `node` to `steps`.
     ///
@@ -60,10 +61,15 @@ pub enum TaskSource {
 }
 
 // NB: The garbage collector does not trace these, so they must not capture a cell.
-type NodeTaskSteps = Box<dyn FnOnce(&mut MainThread<'_>, NodeRef)>;
+type NodeTaskSteps = Box<dyn FnOnce(&mut MainThread<'_>, NodeRef, Option<NodeRef>)>;
 
-fn into_raw(steps: NodeTaskSteps) -> *mut c_void {
+fn into_raw(steps: impl FnOnce(&mut MainThread<'_>, NodeRef, Option<NodeRef>) + 'static) -> *mut c_void {
+    let steps: NodeTaskSteps = Box::new(steps);
     Box::into_raw(Box::new(steps)).cast()
+}
+
+fn into_raw_of_one_node(steps: impl FnOnce(&mut MainThread<'_>, NodeRef) + 'static) -> *mut c_void {
+    into_raw(|main_thread, node, _| steps(main_thread, node))
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#queue-an-element-task
@@ -78,6 +84,27 @@ pub(crate) fn queue_an_element_task(
     queue_a_global_task(main_thread, element, task_source, steps);
 }
 
+/// Queues an element task that also passes `other` to `steps`, and answers the id of the task.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#queue-an-element-task
+pub(crate) fn queue_an_element_task_with_another_node(
+    _: &mut MainThread<'_>,
+    element: NodeRef,
+    other: Option<NodeRef>,
+    task_source: TaskSource,
+    steps: impl FnOnce(&mut MainThread<'_>, NodeRef, Option<NodeRef>) + 'static,
+) -> u64 {
+    // SAFETY: The nodes are live, and C++ takes the steps.
+    unsafe {
+        web_html_queue_a_global_task(
+            element,
+            other.into(),
+            task_source,
+            into_raw(steps),
+            core::ptr::null_mut(),
+        )
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
 pub(crate) fn queue_a_media_element_task(
     _: &mut MainThread<'_>,
@@ -86,7 +113,7 @@ pub(crate) fn queue_a_media_element_task(
     steps: impl FnOnce(&mut MainThread<'_>, NodeRef) + 'static,
 ) {
     // SAFETY: The element is a live media element, and C++ takes the steps.
-    unsafe { web_html_queue_a_media_element_task(element, retention, into_raw(Box::new(steps))) };
+    unsafe { web_html_queue_a_media_element_task(element, retention, into_raw_of_one_node(steps)) };
 }
 
 /// Queues a global task on the relevant global object of `node`, which the task passes to `steps`.
@@ -99,7 +126,13 @@ pub(crate) fn queue_a_global_task(
 ) {
     // SAFETY: The node is live, and C++ takes the steps.
     unsafe {
-        web_html_queue_a_global_task(node, task_source, into_raw(Box::new(steps)), core::ptr::null_mut());
+        web_html_queue_a_global_task(
+            node,
+            None.into(),
+            task_source,
+            into_raw_of_one_node(steps),
+            core::ptr::null_mut(),
+        );
     }
 }
 
@@ -113,7 +146,7 @@ pub(crate) fn queue_a_task_without_a_document(
     steps: impl FnOnce(&mut MainThread<'_>, NodeRef) + 'static,
 ) {
     // SAFETY: The node is live, and C++ takes the steps.
-    unsafe { web_html_queue_a_task_without_a_document(node, task_source, into_raw(Box::new(steps))) };
+    unsafe { web_html_queue_a_task_without_a_document(node, task_source, into_raw_of_one_node(steps)) };
 }
 
 /// Runs `discard_steps` if the event loop drops the task.
@@ -128,23 +161,28 @@ pub(crate) fn queue_an_element_task_with_discard_steps(
     unsafe {
         web_html_queue_a_global_task(
             element,
+            None.into(),
             task_source,
-            into_raw(Box::new(steps)),
-            into_raw(Box::new(discard_steps)),
+            into_raw_of_one_node(steps),
+            into_raw_of_one_node(discard_steps),
         );
     }
 }
 
 /// # Safety
 ///
-/// `node` must be a live node, `steps` must be steps that web_html_queue_a_global_task() was given, which this
+/// The nodes must be live, `steps` must be steps that web_html_queue_a_global_task() was given, which this
 /// takes ownership of, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_run_node_task_steps(node: EntryNode<'_>, steps: *mut c_void) {
+pub unsafe extern "C" fn rust_html_run_node_task_steps(
+    node: EntryNode<'_>,
+    other: RawNullableNodeRef,
+    steps: *mut c_void,
+) {
     let (mut main_thread, node) = node.enter();
     // SAFETY: Guaranteed by the caller.
     let steps = unsafe { Box::from_raw(steps.cast::<NodeTaskSteps>()) };
-    steps(&mut main_thread, node);
+    steps(&mut main_thread, node, other.into());
 }
 
 /// # Safety

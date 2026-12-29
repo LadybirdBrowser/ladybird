@@ -9,13 +9,12 @@
 //!
 //! A button element keeps its type attribute state as the class state of its core, see dom/element_core.rs, and its
 //! explicitly set attr-elements in its rare extras, see attr_associated.rs. The popover algorithms are in popover.rs.
-//! The form submission and reset, and the command event stay in C++, which the activation behavior reaches through
-//! hooks.
 
 use ak::Utf16StringUnits;
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::dispatch::fire_command_event;
 use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element_core::BUTTON_TYPE_STATE_AUTO;
@@ -27,7 +26,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::event::EventRef;
-use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -365,7 +363,7 @@ pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: Nod
         // NOTE: DOM standard issue #1328 tracks how to better standardize associated event data in a way which makes
         //       sense on Events. Currently an event attribute initialized to a value cannot also have a getter, and so
         //       an internal slot (or map of additional fields) is required to properly specify this.
-        let continue_ = hooks::fire_command_event(main_thread, target, element, &command);
+        let continue_ = fire_command_event(main_thread, target, element, command.clone());
 
         // 4. If continue is false, then return.
         if !continue_ {

@@ -9,7 +9,6 @@
 #include <LibWeb/FileAPI/File.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/FormControlInfrastructure.h>
-#include <LibWeb/HTML/FormDataEvent.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -24,15 +23,6 @@ void web_html_form_element_submittable_elements(HTMLFormElement&, void* elements
 
 // Defined in Bindings/Rust/src/html/form_submission.rs.
 void web_html_entry_list_take(void* list, void* context, void (*on_entry)(void*, XHR::FormDataEntryABI));
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-form-data-set
-void fire_formdata_event(HTMLFormElement& form, XHR::FormData& form_data)
-{
-    // 7. Fire an event named formdata at form using FormDataEvent, with the formData attribute initialized to form data
-    //    and the bubbles attribute initialized to true.
-    auto form_data_event = create_form_data_event(HTML::EventNames::formdata, { .bubbles = true }, form_data);
-    form.dispatch_event(form_data_event);
 }
 
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#plan-to-navigate
