@@ -3835,11 +3835,13 @@ impl<'a> SyntaxParseBuilder<'a> {
                 container_conditions = Some(Arc::new(ContainerConditionsData {
                     conditions: conditions
                         .into_iter()
-                        .map(|condition| ContainerConditionData {
-                            name: condition.name.map(|name| CssString::from_utf16(&name)),
-                            query: condition
-                                .query
-                                .map(|expression| expression_query_handle(expression, QueryKind::Size)),
+                        .map(|condition| {
+                            ContainerConditionData::new(
+                                condition.name.map(|name| CssString::from_utf16(&name)),
+                                condition
+                                    .query
+                                    .map(|expression| expression_query_handle(expression, QueryKind::Size)),
+                            )
                         })
                         .collect(),
                 }));
