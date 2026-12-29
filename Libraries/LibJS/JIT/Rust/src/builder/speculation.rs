@@ -698,6 +698,13 @@ impl<'a> GraphBuilder<'a, '_> {
     /// `lhs op rhs` of two `Repr::Int32` values, which exits where the
     /// result is not an int32.
     pub(super) fn int32_binary(&mut self, op: BinaryOp, lhs: NodeId, rhs: NodeId) -> NodeId {
+        // An unsigned shift can only overflow when shifting a negative int32 by zero.
+        if op == BinaryOp::UnsignedRightShift
+            && (self.graph.int32_constant(rhs).is_some_and(|count| count & 31 != 0)
+                || self.graph.is_non_negative_int32(lhs))
+        {
+            return self.emit(Op::Int32WrappingBinary { op }, &[lhs, rhs], Some(Repr::Int32));
+        }
         let node = self.emit(Op::Int32Binary { op }, &[lhs, rhs], Some(Repr::Int32));
         if op.int32_can_overflow() {
             let frame_state = self.eager_frame_state();

@@ -653,6 +653,21 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                 data.inputs.assign(&[bits]);
                 continue;
             }
+            // Int32 shifts only read the low five bits of their count.
+            if let Op::Int32Binary { op } | Op::Int32WrappingBinary { op } = graph.node(node).op
+                && matches!(
+                    op,
+                    BinaryOp::LeftShift | BinaryOp::RightShift | BinaryOp::UnsignedRightShift
+                )
+                && let count = graph.node(inputs[1])
+                && let Op::Int32Binary {
+                    op: BinaryOp::BitwiseAnd,
+                } = count.op
+                && int32_of(graph, count.inputs[1]).is_some_and(|mask| mask & 31 == 31)
+            {
+                let unmasked = count.inputs[0];
+                graph.nodes[node.index()].inputs[1] = unmasked;
+            }
             // NB: Int32 operations take constant right-hand sides as
             //     immediates, so commutative ones get their constants there.
             if let Op::Int32Binary { op } | Op::Int32WrappingBinary { op } = graph.node(node).op
