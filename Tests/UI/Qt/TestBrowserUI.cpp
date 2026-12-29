@@ -38,6 +38,7 @@
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/JavaScriptDialog.h>
 #include <UI/Qt/LadybirdButton.h>
+#include <UI/Qt/Menu.h>
 #include <UI/Qt/PermissionPromptPopover.h>
 #include <UI/Qt/Popover.h>
 #include <UI/Qt/RemoteDownloads.h>
@@ -731,6 +732,43 @@ TEST_CASE(page_menu_shows_copy_for_selected_white_space)
     EXPECT(menu_shows(menu, *Application::the().copy_selection_action()));
     EXPECT(!menu_shows(menu, *Application::the().reload_action()));
     menu.deleteLater();
+}
+
+TEST_CASE(page_titles_do_not_give_menu_items_a_role)
+{
+    auto& app = Application::the();
+    auto& history = *app.history_menu();
+    auto& store = Application::bookmark_store();
+    QObject context;
+    for (auto const& title : { "Settings"_string, "About"_string, "Quit now"_string }) {
+        auto expect_no_role = [&](QMenu const& menu) {
+            for (auto* action : menu.actions()) {
+                if (action->text() == qstring_from_ak_string(title)) {
+                    EXPECT(action->menuRole() == QAction::NoRole);
+                    return;
+                }
+            }
+            FAIL("The item is missing");
+        };
+
+        WebView::HistoryEntry entry;
+        entry.url = "https://example.org/"_string;
+        entry.title = title;
+        update_history_menu(history, &context, { move(entry) }, {});
+        expect_no_role(history);
+
+        auto bookmark = store.add_bookmark(URL::about_blank(), title, {}).release_value();
+        expect_no_role(*app.bookmarks_menu());
+        store.remove_item(bookmark);
+
+        auto folder = store.add_folder(title).release_value();
+        expect_no_role(*app.bookmarks_menu());
+        store.remove_item(folder);
+    }
+    update_history_menu(history, nullptr, {}, {});
+
+    EXPECT(app.open_settings_action()->menuRole() == QAction::PreferencesRole);
+    EXPECT(app.quit_action()->menuRole() == QAction::QuitRole);
 }
 
 TEST_CASE(web_content_does_not_override_tab_selection_shortcuts)

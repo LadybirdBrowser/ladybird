@@ -41,6 +41,9 @@ static constexpr size_t RECENT_HISTORY_MENU_ITEM_LIMIT = 15;
 QAction* create_action(QObject& parent, StringView text, Function<void()> callback)
 {
     auto* action = new QAction(qstring_from_ak_string(text), &parent);
+    // By default, Qt guesses the role from the text, which can move an item with a page's title into the application menu
+    // on macOS.
+    action->setMenuRole(QAction::NoRole);
     action->setShortcutVisibleInContextMenu(true);
     if (callback) {
         QObject::connect(action, &QAction::triggered, action, [callback = move(callback)] {
@@ -341,6 +344,7 @@ void update_history_menu(QMenu& menu, QObject* context, Vector<WebView::HistoryE
     }
     while (entry_actions.size() < shown_entry_count) {
         auto* action = new QAction(&menu);
+        action->setMenuRole(QAction::NoRole);
         insert_dynamic_history_action(menu, separator, *action);
         entry_actions.append(action);
     }
