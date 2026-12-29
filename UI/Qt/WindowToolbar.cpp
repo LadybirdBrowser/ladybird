@@ -1386,7 +1386,7 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
         auto const native_controls_width = NATIVE_MACOS_WINDOW_CONTROLS_WIDTH + NATIVE_MACOS_WINDOW_CONTROLS_GAP;
         m_window_controls = create_window_controls_spacer(*m_toolbar, "LadybirdToolbarWindowControls", { native_controls_width, 38 });
     } else {
-        auto window_control_buttons = create_window_control_buttons(*m_toolbar, "LadybirdToolbarWindowControls", { 16, 16 }, { 38, 38 });
+        auto window_control_buttons = create_window_control_buttons(*m_toolbar, "LadybirdToolbarWindowControls", { 16, 16 }, window_control_button_size());
         m_window_controls = window_control_buttons.container;
         m_minimize_window_button = window_control_buttons.minimize;
         m_maximize_window_button = window_control_buttons.maximize;
@@ -1899,6 +1899,12 @@ void WindowToolbar::set_field_clip(Optional<QRect> clip)
 int WindowToolbar::toolbar_height(bool)
 {
     return browser_chrome_layout_policy().toolbar_height;
+}
+
+// The window controls fill the toolbar's height, so that they reach the top of the window as well as its side.
+QSize WindowToolbar::window_control_button_size()
+{
+    return { browser_chrome_layout_policy().toolbar_height, browser_chrome_layout_policy().toolbar_height };
 }
 
 BrowserWindow& WindowToolbar::browser_window() const
