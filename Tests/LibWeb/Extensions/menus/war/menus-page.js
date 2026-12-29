@@ -87,6 +87,7 @@ const commands = {
             ["update ID", () => browser.menus.update("page", { ...renamed, id: "other" })],
             ["unknown update key", () => chrome.contextMenus.update("page", { ...renamed, context: undefined })],
             ["extra update argument", () => browser.menus.update("page", renamed, {})],
+            ["extra argument before callback", () => browser.menus.update("page", renamed, null, () => {})],
             ["array", () => browser.menus.update("page", [])],
         ]) {
             try {

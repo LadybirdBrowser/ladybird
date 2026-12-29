@@ -3703,6 +3703,16 @@
             if (typeof onclick === "function") call(MapPrototypeSet, menuItemOnclicks, id, onclick);
             else call(MapPrototypeDelete, menuItemOnclicks, id);
         };
+        const updateMenu = promiseFunction(
+            takesCallbacks,
+            atMostArguments("menus.update", 2, args => {
+                let onclick;
+                const properties = propertiesOf("update", args[1], value => (onclick = value));
+                return call(PromisePrototypeThen, request("menus", "update", [args[0], properties]), () => {
+                    if (onclick !== undefined) setOnclick(args[0], onclick);
+                });
+            })
+        );
         return {
             ACTION_MENU_TOP_LEVEL_LIMIT: 6,
             // NB: create() returns the ID of the item, and calls its callback once the Hub made the item.
@@ -3744,16 +3754,10 @@
                 );
                 return id;
             },
-            update: promiseFunction(
-                takesCallbacks,
-                atMostArguments("menus.update", 2, args => {
-                    let onclick;
-                    const properties = propertiesOf("update", args[1], value => (onclick = value));
-                    return call(PromisePrototypeThen, request("menus", "update", [args[0], properties]), () => {
-                        if (onclick !== undefined) setOnclick(args[0], onclick);
-                    });
-                })
-            ),
+            update(...args) {
+                if (args.length > 3) throw new TypeErrorConstructor("Incorrect argument types for menus.update.");
+                return updateMenu(...args);
+            },
             // NB: The Hub answers with the IDs of the items that it removed, the item and those under it.
             remove: menusFunction("remove", atMostArguments("menus.remove", 1, firstArgument), removed => {
                 for (let i = 0; i < removed.length; ++i) call(MapPrototypeDelete, menuItemOnclicks, removed[i]);
