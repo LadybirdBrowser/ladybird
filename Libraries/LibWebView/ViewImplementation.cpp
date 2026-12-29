@@ -950,7 +950,11 @@ DiscardBlockers ViewImplementation::discard_blockers(DiscardReason reason, Monot
         // Other tabs in the group can still address this document through their WindowProxies.
         // A dialog can keep waiting for the user's answer even after the page has saved its state.
         auto group = traversable().active_browsing_context().group();
-        if (!page().is_open() || traversable().has_open_dialog() || (group && group->browsing_context_set().size() > 1))
+        auto const& hosted_state = traversable().hosted_state();
+        auto is_closing = page().detached_close_pending() || (hosted_state.has_value() && hosted_state->is_closing);
+        // The tab has yet to show what it was asked to load.
+        auto is_navigating = traversable().is_checking_if_unloading_is_canceled() || traversable().has_uncommitted_navigation();
+        if (!page().is_open() || is_closing || is_navigating || traversable().has_open_dialog() || (group && group->browsing_context_set().size() > 1))
             blockers |= DiscardBlockers::NotRestorable;
     }
     if (traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden)
@@ -1131,6 +1135,13 @@ void ViewImplementation::end_discard_request()
         on_complete();
 }
 
+// A traversal or a close waits in the history queue, and would find the page gone if the discard got there first.
+void ViewImplementation::end_extension_discard()
+{
+    if (m_on_extension_discard_complete)
+        end_discard_request();
+}
+
 void ViewImplementation::request_discard(DiscardReason reason)
 {
     // A user request can supersede an extension's request while its pages are saving or the UI is deciding.
@@ -1187,27 +1198,37 @@ void ViewImplementation::did_save_history_for_discard()
     if (m_discard_reason != DiscardReason::Extension || m_history_save_failed)
         return finish_discard_request();
 
-    // An extension discard keeps the traversable. A page may enqueue more history changes while
-    // saving its state or waiting for a child frame to catch up. Let those finish too, within
-    // the original timeout, so a reload never waits for a reply from a discarded page.
-    if (traversable().has_pending_history_steps()) {
-        traversable().append_history_queue_steps([weak_this = make_weak_ptr(), generation = m_discard_generation](NonnullRefPtr<Core::Promise<Empty>> promise) {
-            promise->resolve({});
-            if (weak_this && generation == weak_this->m_discard_generation)
-                weak_this->did_save_history_for_discard();
-        });
-        return;
-    }
-
-    // Take the top-level viewport snapshot last. Commit as soon as it arrives, after
-    // rechecking the documents and the tab's eligibility. All saves share one deadline.
+    // An extension discard keeps the traversable. Let the history changes the pages have made so far finish first, within
+    // the original timeout, so a reload never waits for a reply from a discarded page. Then take the top-level viewport
+    // snapshot last.
     m_pending_history_saves = 1;
-    page().async_save_session_history_entry_states([weak_this = make_weak_ptr(), generation = m_discard_generation](IPC::ReplyOr<void> reply) {
-        if (!weak_this || generation != weak_this->m_discard_generation)
-            return;
-        weak_this->m_pending_history_saves = 0;
-        weak_this->m_history_save_failed = reply.is_error();
-        weak_this->finish_discard_request();
+    run_after_queued_history_steps_of_discard([this] {
+        page().async_save_session_history_entry_states([weak_this = make_weak_ptr(), generation = m_discard_generation](IPC::ReplyOr<void> reply) {
+            if (!weak_this || generation != weak_this->m_discard_generation)
+                return;
+            if (reply.is_error()) {
+                weak_this->m_history_save_failed = true;
+                return weak_this->finish_discard_request();
+            }
+            // The page can go on changing its history until it's closed, so close it from the queue: The changes made
+            // before the snapshot are done by then, and the queue drops the later ones, as their page is gone.
+            weak_this->run_after_queued_history_steps_of_discard([view = weak_this.ptr()] {
+                view->m_pending_history_saves = 0;
+                view->finish_discard_request();
+            });
+        });
+    });
+}
+
+void ViewImplementation::run_after_queued_history_steps_of_discard(Function<void()> steps)
+{
+    traversable().append_history_queue_steps([weak_this = make_weak_ptr(), generation = m_discard_generation, steps = move(steps)](NonnullRefPtr<Core::Promise<Empty>> promise) mutable {
+        // The step ahead can still be on the stack, called by a page that the discard closes.
+        Core::deferred_invoke([weak_this = move(weak_this), generation, steps = move(steps), promise = move(promise)] {
+            if (weak_this && generation == weak_this->m_discard_generation)
+                steps();
+            promise->resolve({});
+        });
     });
 }
 
@@ -5138,8 +5159,7 @@ void ViewImplementation::set_loading_state(bool is_loading)
     m_is_loading = is_loading;
     if (is_loading) {
         // Don't unload a page that took the place of the one the extension asked about.
-        if (m_on_extension_discard_complete)
-            end_discard_request();
+        end_extension_discard();
         m_finished_loading_time.clear();
     } else {
         m_finished_loading_time = MonotonicTime::now();
@@ -6099,9 +6119,8 @@ Optional<u64> ViewImplementation::commit_discard()
 {
     // A child frame can finish navigating while the UI decides or the pages save
     // their history, even if the history queue is already empty again.
-    auto history_changed = m_discard_reason == DiscardReason::Extension
-        && (traversable().has_pending_history_steps() || traversable().active_document_ids() != m_documents_to_discard);
-    if (history_changed || discard_blockers(m_discard_reason, MonotonicTime::now()) != DiscardBlockers::None) {
+    auto documents_changed = m_discard_reason == DiscardReason::Extension && traversable().active_document_ids() != m_documents_to_discard;
+    if (documents_changed || discard_blockers(m_discard_reason, MonotonicTime::now()) != DiscardBlockers::None) {
         end_discard_request();
         TabDiscarder::did_hide_a_tab();
         return {};
@@ -6463,6 +6482,7 @@ void ViewImplementation::retry_navigation(NavigationToRetry retry, Web::Bindings
 
 bool ViewImplementation::ensure_page_for_discarded_tab()
 {
+    end_extension_discard();
     // A history traversal can have nowhere to go. Reuse the stand-in until a
     // document actually becomes active, so selecting the tab can still load it.
     return !m_document_discarded || page().is_open() || create_page_for_lost_document();
@@ -7613,6 +7633,7 @@ void ViewImplementation::request_close()
     }
 
     if (needs_beforeunload_check()) {
+        end_extension_discard();
         m_was_asked_to_close = true;
         did_change_activity();
         page().async_request_close();
@@ -7624,6 +7645,7 @@ void ViewImplementation::request_close()
 
 void ViewImplementation::force_close()
 {
+    end_extension_discard();
     m_was_asked_to_close = true;
     did_change_activity();
     page().async_force_close();
