@@ -43,25 +43,7 @@ const FLAGS_OF_HOST_OBJECTS_ONLY: u32 = JS_HOST_CLASS_IMMUTABLE_PROTOTYPE
     | JS_HOST_CLASS_NOT_CACHEABLE_ACROSS_REALMS
     | JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH;
 
-static HOST_OBJECT_HOOKS_THAT_ARE_ALL_ORDINARY: JSHostObjectHooks = JSHostObjectHooks {
-    get_prototype_of: None,
-    set_prototype_of: None,
-    is_extensible: None,
-    prevent_extensions: None,
-    get_own_property: None,
-    define_own_property: None,
-    has_property: None,
-    get: None,
-    set: None,
-    delete_property: None,
-    own_property_keys: None,
-    is_cacheable_for_inherited_property: None,
-    error_data: None,
-    get_indexed_value: None,
-    has_own_index: None,
-    index_of_object: None,
-    preserve_identity: None,
-};
+static HOST_OBJECT_HOOKS_THAT_ARE_ALL_ORDINARY: JSHostObjectHooks = JSHostObjectHooks::ORDINARY;
 
 static HOST_ARRAY_HOOKS_THAT_ARE_ALL_ORDINARY: JSHostArrayHooks = JSHostArrayHooks {
     prevent_extensions: None,
