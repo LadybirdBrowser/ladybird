@@ -8,6 +8,7 @@
 //! are disabled.
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html
 
+use crate::css::state_invalidation::record_disabled_state;
 use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
@@ -218,10 +219,9 @@ fn is_in_disabled_field_set(main_thread: &MainThread<'_>, element: NodeRef) -> b
     let mut child = element;
     while let Some(ancestor) = child.parent() {
         if ancestor.class_id() == NodeClassId::HTMLFieldSetElement && has_disabled_attribute(main_thread, ancestor) {
-            let first_legend_element_child = ancestor
-                .children()
-                .find(|node| node.class_id() == NodeClassId::HTMLLegendElement);
-            if child == element || first_legend_element_child != Some(child) {
+            let is_legend = |node: &NodeRef| node.class_id() == NodeClassId::HTMLLegendElement;
+            // OPTIMIZATION: Only look for the first legend element child where the element is in a legend at all.
+            if child == element || !is_legend(&child) || ancestor.children().find(is_legend) != Some(child) {
                 return true;
             }
         }
@@ -340,12 +340,13 @@ fn update_disabled_state_of_form_associated_custom_element(main_thread: &mut Mai
 /// Has the form-associated elements among the descendants of `field_set`, a fieldset element, refresh their disabled
 /// state, which its disabled attribute and its first legend element child decide.
 pub(crate) fn refresh_disabled_state_of_descendant_form_controls(main_thread: &mut MainThread<'_>, field_set: NodeRef) {
-    // NB: Neither step below changes the tree.
+    // NB: None of the steps below changes the tree.
     let mut current = field_set.next_in_subtree(field_set);
     while let Some(node) = current {
         current = node.next_in_subtree(field_set);
         if node.class_id().is_a(NodeClassId::HTMLElement) && is_form_associated_element(node) {
             update_face_disabled_state(main_thread, node);
+            record_disabled_state(main_thread, node);
             hooks::disabled_state_may_have_changed(main_thread, node);
         }
     }

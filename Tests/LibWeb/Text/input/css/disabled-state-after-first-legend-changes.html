@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    input:disabled { color: rgb(255, 0, 0); }
+    input:enabled { color: rgb(0, 128, 0); }
+</style>
+<fieldset disabled><legend><input></legend></fieldset>
+<fieldset disabled><legend><input></legend></fieldset>
+<script>
+    test(() => {
+        const [fieldset, otherFieldset] = document.querySelectorAll("fieldset");
+        const inputs = [...document.querySelectorAll("input")];
+        const legend = document.createElement("legend");
+        const report = when => {
+            const states = inputs.map(input => `${input.matches(":disabled")} ${getComputedStyle(input).color}`);
+            println(`${when}: ${states.join(", ")}`);
+        };
+
+        report("Each in the first legend");
+        fieldset.prepend(legend);
+        report("Legend inserted before it");
+        fieldset.moveBefore(legend, null);
+        report("Legend moved after it");
+        fieldset.moveBefore(legend, fieldset.firstChild);
+        report("Legend moved before it");
+        otherFieldset.moveBefore(legend, otherFieldset.firstChild);
+        report("Legend moved to the other fieldset");
+        legend.remove();
+        report("Legend removed");
+    });
+</script>

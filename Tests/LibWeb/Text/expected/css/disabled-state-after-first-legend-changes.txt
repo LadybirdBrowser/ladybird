@@ -1,0 +1,6 @@
+Each in the first legend: false rgb(0, 128, 0), false rgb(0, 128, 0)
+Legend inserted before it: true rgb(255, 0, 0), false rgb(0, 128, 0)
+Legend moved after it: false rgb(0, 128, 0), false rgb(0, 128, 0)
+Legend moved before it: true rgb(255, 0, 0), false rgb(0, 128, 0)
+Legend moved to the other fieldset: false rgb(0, 128, 0), true rgb(255, 0, 0)
+Legend removed: false rgb(0, 128, 0), false rgb(0, 128, 0)
