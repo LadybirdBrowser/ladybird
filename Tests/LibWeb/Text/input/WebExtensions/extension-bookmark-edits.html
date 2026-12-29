@@ -73,6 +73,11 @@
         await update(page, { url: renamed.url });
         const renamedFolder = await update(folder, { title: "Articles" });
         println(`renamed folder: ${renamedFolder.title}, onChanged: ${JSON.stringify(await event("onChanged", folder.id))}`);
+        for (const placeholder of [null, undefined]) {
+            const unchanged = await call("update", folder.id, { title: "Articles" }, placeholder);
+            println(`optional update callback: ${unchanged.title}`);
+        }
+        await reject("extra update argument", "update", folder.id, { title: "Articles" }, "invalid");
         await reject("missing item", "update", "missing", { title: "Missing" });
         await reject("root folder", "update", toolbar, { title: "Changed" });
         await reject("URL for folder", "update", parentId, { url: "https://example.test/" });

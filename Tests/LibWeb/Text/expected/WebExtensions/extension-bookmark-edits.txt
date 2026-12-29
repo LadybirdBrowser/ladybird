@@ -24,6 +24,9 @@ onChanged: {"url":"https://updated.test/path#part"}
 cleared title: "", kept URL: true
 onChanged: {"title":""}
 renamed folder: Articles, onChanged: {"title":"Articles"}
+optional update callback: Articles
+optional update callback: Articles
+extra update argument: rejected
 missing item: rejected
 root folder: rejected
 URL for folder: rejected
