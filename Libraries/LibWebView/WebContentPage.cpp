@@ -1761,6 +1761,7 @@ void WebContentPage::did_request_extension_resource(URL::URL url, ByteString met
             auto frame = ExtensionWebRequests::frame_of_document(*this, *client_document_id);
             web_request.frame_id = frame.frame_id;
             web_request.parent_frame_id = frame.parent_frame_id;
+            web_request.document_id = frame.document_id;
         }
     }
     // NB: The process can only narrow what it loads by naming the URL that redirected: the extension's own process may

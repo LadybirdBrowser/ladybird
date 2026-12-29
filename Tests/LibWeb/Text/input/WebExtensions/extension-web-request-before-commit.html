@@ -1,0 +1,108 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A document can make requests before it's the active one of its tab or frame, such as the preloads of its Link
+    // header. A listener that gets the event of one reaches that document, rather than the one that it replaces.
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("web-request-commit"));
+        const error = await internals.setExtensionPrivateBrowsingAllowed(id, true);
+        if (error) throw new Error(error);
+
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => (frame.onload = resolve));
+        frame.src = `moz-extension://${uuid}/war/ask.html`;
+        document.body.appendChild(frame);
+        await loaded;
+        const ask = message =>
+            new Promise(resolve => {
+                addEventListener("message", function listener(event) {
+                    if (event.source !== frame.contentWindow) return;
+                    removeEventListener("message", listener);
+                    resolve(event.data.answer);
+                });
+                frame.contentWindow.postMessage(message, "*");
+            });
+
+        const server = httpTestServer();
+        const run = crypto.randomUUID();
+        const resource = async (name, host, parameters, contentType, body, headers = {}) => {
+            const url = new URL(
+                await server.createEcho("GET", `/before-commit-${name}-${run}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": contentType, ...headers },
+                    body,
+                })
+            );
+            url.hostname = `${host}.commit.localhost`;
+            for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
+            return url.href;
+        };
+        const probed = (name, host) =>
+            resource(`${name}-script`, host, { extension: id, probe: name }, "text/javascript", "");
+        const page = (name, host, body, headers) =>
+            resource(name, host, { page: name }, "text/html", `<!doctype html>${body}`, headers);
+        const preloadingPage = async (name, host, script) =>
+            page(name, host, name, { Link: `<${script ?? (await probed(name, host))}>; rel=preload; as=script` });
+        const report = async (name, completes = true) => {
+            const [reached, events] = await ask({ name, completes });
+            println(`${name}: ${reached}`);
+            println(`    ${events}`);
+        };
+
+        const ready = new Promise(resolve => {
+            addEventListener("message", event => event.data === "ready" && resolve());
+        });
+        const tab = window.open(
+            await page("start", "a", `<script>onload = () => opener.postMessage("ready", "*");<\/script>`)
+        );
+        await ready;
+
+        tab.location = await preloadingPage("same-site", "a");
+        await report("same-site");
+
+        tab.location = await preloadingPage("cross-site", "b");
+        await report("cross-site");
+
+        // NB: Only onBeforeRequest tells of a request for a file of an extension.
+        const ownFile = `moz-extension://${uuid}/war/ask.js?extension=${encodeURIComponent(id)}&probe=own-file`;
+        tab.location = await preloadingPage("own-file", "a", ownFile);
+        await report("own-file", false);
+
+        const child = await preloadingPage("child", "a");
+        tab.location = await page("parent", "b", `<iframe src="${child}"></iframe>`);
+        await report("child");
+
+        const synchronous = await probed("synchronous", "a");
+        tab.location = await page(
+            "synchronous",
+            "a",
+            `<script>
+                const request = new XMLHttpRequest();
+                request.open("GET", ${JSON.stringify(synchronous)}, false);
+                request.send();
+            <\/script>`
+        );
+        await report("synchronous");
+
+        const later = await probed("shown", "b");
+        tab.location = await page(
+            "shown",
+            "b",
+            `<script>onload = () => setTimeout(() => fetch(${JSON.stringify(later)}));<\/script>`
+        );
+        await report("shown");
+        tab.close();
+
+        const reported = JSON.parse(
+            await internals.reportWindowForTesting(JSON.stringify({ private: true, tabs: ["private"], current: 0 }))
+        );
+        await ask({ navigate: reported.tabs[0], url: await preloadingPage("private", "a") });
+        await report("private");
+        await internals.reportWindowForTesting(
+            JSON.stringify({ window: reported.window, closing: true, tabs: [], close: reported.tabs })
+        );
+
+        frame.remove();
+        await internals.unloadExtension(id);
+    });
+</script>
