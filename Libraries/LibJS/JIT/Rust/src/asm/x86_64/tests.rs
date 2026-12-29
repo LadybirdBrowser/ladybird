@@ -545,8 +545,18 @@ mod macro_assembler {
             "and rax, qword ptr [8]" => |m| m.and64_imm(RAX, RAX, 0xffff_0000_0000_0000);
             "mov rax, rbx; or rax, qword ptr [0x10]" => |m| m.or64_imm(RAX, RBX, 0xffff_0000_0000_0000);
             "mov rax, rbx; sub rax, qword ptr [0x10]" => |m| m.sub64_imm(RAX, RBX, 1 << 40);
-            "mov r11, rbx; mov r10, rcx; mov rcx, rdx; shl r11, cl; mov rcx, r10; mov rax, r11" => |m| m.shl64(RAX, RBX, RDX);
-            "mov eax, ebx; shl eax, cl" => |m| m.shl32(RAX, RBX, RCX);
+            "mov r11, rbx; mov r10, rcx; mov rcx, rdx; shl r11, cl; mov rcx, r10; mov rax, r11" => |m| {
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V2);
+                m.shl64(RAX, RBX, RDX);
+            };
+            "mov eax, ebx; shl eax, cl" => |m| {
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V2);
+                m.shl32(RAX, RBX, RCX);
+            };
+            "shlx ecx, ebx, edx" => |m| {
+                m.assembler.cpu_features = Some(CpuFeatures::X86_64_V3);
+                m.shl32(RCX, RBX, RDX);
+            };
             "mov eax, eax" => |m| m.shl32_imm(RAX, RAX, 32);
             "cmp rbx, rcx; setl al; movzx eax, al" => |m| m.compare64_set(Condition::LessThan, RAX, RBX, RCX);
             "cmp edi, esi; mov eax, ecx; cmovl eax, edx" => |m| m.select32(Condition::LessThan, RDI, RSI, RAX, RDX, RCX);

@@ -2530,7 +2530,7 @@ fn slow_paths_save_no_more_registers_than_the_saves_area_holds() {
 }
 
 #[test]
-fn x86_64_shifts_find_their_amount_in_cl() {
+fn x86_64_shifts_need_no_scratch_registers() {
     let program = assemble_without_labels(vec![
         Instruction::Enter,
         Instruction::BitwiseXorRhsInt32 {
@@ -2554,8 +2554,11 @@ fn x86_64_shifts_find_their_amount_in_cl() {
         compile_for::<crate::asm::x86_64::MacroAssembler>(&snapshot, &|_| true, &mut crate::scratch::Scratch::new())
             .unwrap();
     let text = crate::asm::disassembler::x86_64(&compiled.code[..compiled.data_offset as usize]).join("\n");
-    // NB: The macro assembler shifts amounts in other registers in a scratch register, saving RCX in another.
-    assert!(text.contains(", cl"), "{text}");
+    if crate::asm::x86_64::CpuFeatures::host().bmi2 {
+        assert!(text.contains("shlx "), "{text}");
+    } else {
+        assert!(text.contains(", cl"), "{text}");
+    }
     assert!(!text.contains("r11d, cl") && !text.contains("mov r10, rcx"), "{text}");
 }
 
