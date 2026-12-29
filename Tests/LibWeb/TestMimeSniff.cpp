@@ -37,6 +37,32 @@ TEST_CASE(determine_computed_mime_type_given_no_sniff_is_set)
     EXPECT_EQ("text/html"sv, computed_mime_type.serialized());
 }
 
+TEST_CASE(determine_computed_mime_type_given_no_sniff_is_set_and_supplied_type_is_unknown)
+{
+    auto sniff = [](StringView data, Optional<Web::MimeSniff::MimeType> supplied_type, bool no_sniff) {
+        Web::MimeSniff::SniffingConfiguration configuration {
+            .sniffing_context = Web::MimeSniff::SniffingContext::Browsing,
+            .supplied_type = move(supplied_type),
+            .no_sniff = no_sniff,
+        };
+        return Web::MimeSniff::Resource::sniff(data.bytes(), move(configuration)).serialized();
+    };
+
+    Vector<Optional<Web::MimeSniff::MimeType>> supplied_types;
+    supplied_types.append({});
+    supplied_types.append(Web::MimeSniff::MimeType::parse("unknown/unknown"sv));
+    supplied_types.append(Web::MimeSniff::MimeType::parse("application/unknown"sv));
+    supplied_types.append(Web::MimeSniff::MimeType::parse("*/*"sv));
+
+    for (auto const& supplied_type : supplied_types) {
+        EXPECT_EQ("text/html"sv, sniff("<!DOCTYPE html>"sv, supplied_type, false));
+        EXPECT_EQ("text/plain"sv, sniff("<!DOCTYPE html>"sv, supplied_type, true));
+        EXPECT_EQ("text/xml"sv, sniff("<?xml"sv, supplied_type, false));
+        EXPECT_EQ("text/plain"sv, sniff("<?xml"sv, supplied_type, true));
+        EXPECT_EQ("image/gif"sv, sniff("GIF87a"sv, supplied_type, true));
+    }
+}
+
 TEST_CASE(determine_computed_mime_type_given_no_sniff_is_unset)
 {
     auto supplied_type = Web::MimeSniff::MimeType::create("application"_string, "x-this-is-a-test"_string);
