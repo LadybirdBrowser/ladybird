@@ -608,6 +608,11 @@ void ApplyHistoryStep::append_the_claimed_target_entry_again(CanonicalNavigable&
 
 void ApplyHistoryStep::update_nonchanging_navigables()
 {
+    // NB: The run goes on each time that one of its jobs ends, which several can do once they are all complete.
+    if (m_updated_nonchanging_navigables)
+        return;
+    m_updated_nonchanging_navigables = true;
+
     // 17. Let (scriptHistoryLength, scriptHistoryIndex) be the result of getting the history object length and index
     //     given traversable and targetStep.
     auto history_object_length_and_index = m_session_history.get_the_history_object_length_and_index(target_step());

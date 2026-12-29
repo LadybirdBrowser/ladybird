@@ -220,6 +220,7 @@ private:
     //         traversal queue before the next continuation checks for them.
     ChangingNavigable* m_continuation_being_applied { nullptr };
     HashTable<Web::HTML::CrossProcessId> m_navigables_that_must_wait_before_handling_sync_navigation;
+    bool m_updated_nonchanging_navigables { false };
     size_t m_completed_nonchanging_jobs { 0 };
 
     // How far the run lets synchronous navigation steps jump.

@@ -580,6 +580,34 @@ TEST_CASE(new_frame_beside_the_one_that_got_no_document)
     EXPECT_EQ(test.requests_for("/g1"sv), requests);
 }
 
+TEST_CASE(frame_is_removed_as_its_frames_are_created)
+{
+    // The history steps for the new frames are under way when the frames go. Each of them ends once.
+    HistoryTest test;
+    test.serve("/outer", "<iframe onload='parent.parent.loaded()'></iframe><iframe onload='parent.parent.loaded()'></iframe><iframe></iframe>");
+    test.load("/a"sv);
+    // The page removes the frame at a point that the steps reach in most of the loads only.
+    for (int i = 0; i < 30; ++i) {
+        test.load("/page"sv);
+        test.run_and_wait(R"~~~(
+            const outer = document.createElement("iframe");
+            outer.src = "/outer";
+            await new Promise(resolve => {
+                let loads = 0;
+                window.loaded = () => {
+                    if (++loads != 2)
+                        return;
+                    outer.remove();
+                    resolve();
+                };
+                document.body.append(outer);
+            });
+        )~~~"sv);
+        test.settle();
+        EXPECT_EQ(test.displayed(), "/page"sv);
+    }
+}
+
 TEST_CASE(back_that_the_page_gets_no_document_for)
 {
     // The next press asks for the same entry again, as the tab is still where it was.
