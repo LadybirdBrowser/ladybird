@@ -169,6 +169,10 @@ impl MouseSelection {
         if !anchor.is_connected() {
             return None;
         }
+        // A lane does not know of comments, so it would take the end of a node that only has comments for its start.
+        if anchor_offset != 0 && anchor.first_child().is_some() && anchor.children().find_map(style_node_of).is_none() {
+            return None;
+        }
         Some(SelectionDrag {
             anchor: style_node_of(anchor)?,
             anchor_offset,

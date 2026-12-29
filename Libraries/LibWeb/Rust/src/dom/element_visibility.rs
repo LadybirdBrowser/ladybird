@@ -33,6 +33,7 @@ use crate::dom::element_core::{
     ELEMENT_STATE_PROXIMITY_TO_THE_VIEWPORT_IS_DETERMINED,
 };
 use crate::dom::entry_node::EntryNode;
+use crate::dom::flat_tree::FlatRange;
 use crate::dom::hooks::{self, FocusStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -331,8 +332,10 @@ impl ElementsWithRelevantContents {
         }
 
         // Either the element or its contents are selected, where selection is described in the selection API.
-        if let Some((start, end)) = selection_object_of(document).and_then(|selection| selection.points(main_thread)) {
-            for node in nodes_touched_by_range(start, end) {
+        if let Some((start, end)) =
+            selection_object_of(document).and_then(|selection| selection.composed_points(main_thread))
+        {
+            for node in nodes_touched_by_selection(main_thread, start, end) {
                 elements.insert_around(node);
             }
         }
@@ -479,9 +482,26 @@ pub(crate) fn update_relevance_to_the_user_around(
 
 /// Does [`update_relevance_to_the_user_around`] for what the selection of `document` selects.
 pub(crate) fn update_relevance_to_the_user_of_selection(main_thread: &MainThread<'_>, document: NodeRef) {
-    if let Some((start, end)) = selection_object_of(document).and_then(|selection| selection.points(main_thread)) {
-        update_relevance_to_the_user_around(main_thread, document, nodes_touched_by_range(start, end));
+    if let Some((start, end)) =
+        selection_object_of(document).and_then(|selection| selection.composed_points(main_thread))
+    {
+        let nodes = core::iter::once_with(|| nodes_touched_by_selection(main_thread, start, end)).flatten();
+        update_relevance_to_the_user_around(main_thread, document, nodes);
     }
+}
+
+/// The nodes a selection from `start` to `end` touches in the flat tree: its boundary point nodes and the nodes it
+/// includes.
+pub(crate) fn nodes_touched_by_selection(
+    main_thread: &MainThread<'_>,
+    start: (NodeRef, u32),
+    end: (NodeRef, u32),
+) -> Vec<NodeRef> {
+    let mut nodes = vec![start.0, end.0];
+    if let Some(range) = FlatRange::between(main_thread, start, end) {
+        nodes.extend(range.nodes());
+    }
+    nodes
 }
 
 /// The nodes a range from `start` to `end` touches: its boundary point nodes and the nodes it includes.

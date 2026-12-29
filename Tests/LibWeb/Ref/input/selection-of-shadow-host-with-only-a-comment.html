@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/selection-of-shadow-host-with-only-a-comment-ref.html">
+<style>
+::selection {
+    background-color: green;
+    color: white;
+}
+</style>
+<div id="host"><template shadowrootmode="open"><style>::selection { background-color: green; color: white; }</style>Text</template><!-- comment --></div>
+<script>
+    getSelection().selectAllChildren(host);
+</script>

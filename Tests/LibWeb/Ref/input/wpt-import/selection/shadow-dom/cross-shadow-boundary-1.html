@@ -1,0 +1,10 @@
+<!doctype html>
+<head>
+<link rel="match" href="../../../../expected/wpt-import/selection/shadow-dom/cross-shadow-boundary-1-ref.html"/>
+</head>
+OuterText
+<div id="host"></div>
+<script>
+  document.getElementById("host").attachShadow({mode: "open"}).innerHTML = "innerText";
+  getSelection().selectAllChildren(document.body);
+</script>

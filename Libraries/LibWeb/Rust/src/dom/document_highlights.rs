@@ -30,8 +30,9 @@ use super::node_core::{
     DOCUMENT_HIGHLIGHT_CUSTOM_STATES_ARE_STALE, DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE,
     DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS, DOCUMENT_HIGHLIGHT_HAS_CUSTOM_RANGES,
     DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STATES_ARE_STALE, DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STYLE_NEEDS_UPDATE,
-    DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE, DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STATES_ARE_STALE,
-    DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_NEEDS_UPDATE, DOCUMENT_STYLE_HAS_SPELLING_MARKERS,
+    DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE, DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE,
+    DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STATES_ARE_STALE, DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_NEEDS_UPDATE,
+    DOCUMENT_STYLE_HAS_SPELLING_MARKERS,
 };
 use super::node_ref::NodeRef;
 use super::queries::shadow_including_root;
@@ -48,7 +49,7 @@ use crate::painting::paint_changes::{
     set_has_registered_custom_highlight_ranges, user_select_generation,
 };
 use crate::render_state::{BegunRead, DocumentHost};
-use crate::selection::core::selection_range_of;
+use crate::selection::core::{BoundaryPoint, get_selection, selection_range_of};
 use crate::stage::{MainThread, OnMainThread};
 
 /// A custom highlight that a document registered, lent by its registry.
@@ -239,6 +240,17 @@ fn invalidate(main_thread: &mut MainThread<'_>, document: NodeRef, stale_flags: 
 pub(crate) fn inertness_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if selection_range_of(document).is_some() {
         invalidate(main_thread, document, DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE);
+    }
+}
+
+/// Notes that a slot of `document` shows other nodes, or in another order, which changes what the selection covers.
+pub(crate) fn slot_assignment_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    if selection_range_of(document).is_some() {
+        invalidate(
+            main_thread,
+            document,
+            DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE | DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE,
+        );
     }
 }
 
@@ -562,6 +574,14 @@ fn update_spelling_error_states(
     }
 }
 
+/// The start and end of what the user selected in `document`, if anything.
+fn composed_selection_points_of(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+) -> Option<(BoundaryPoint, BoundaryPoint)> {
+    get_selection(document)?.composed_points(main_thread)
+}
+
 fn custom_highlight_versions(host: &DocumentHost, document: NodeRef, read: &BegunRead) -> CustomHighlightVersions {
     CustomHighlightVersions {
         dom_tree: dom_tree_version(document),
@@ -618,7 +638,8 @@ pub unsafe extern "C" fn rust_dom_update_highlight_states_if_needed(document: En
     let mut repaints = false;
     let user_select_changed = take_user_select_change(host, document, read);
     if take_flag(document, DOCUMENT_HIGHLIGHT_SELECTION_STATES_ARE_STALE) || user_select_changed {
-        paint_selection(main_thread, host, document, read, selection_range_of(document));
+        let points = composed_selection_points_of(main_thread, document);
+        paint_selection(main_thread, host, document, read, points);
         repaints = true;
     }
     if take_flag(document, DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STATES_ARE_STALE) {
@@ -666,8 +687,8 @@ pub unsafe extern "C" fn rust_dom_update_highlights_after_layout_commit(
         return false;
     };
     // A tree update can replace layout nodes referenced by selection state.
-    if let Some(range) = selection_range_of(document) {
-        paint_selection(main_thread, host, document, read, Some(range));
+    if let Some(points) = composed_selection_points_of(main_thread, document) {
+        paint_selection(main_thread, host, document, read, Some(points));
     }
     collapse_active_match_if_its_text_changed(main_thread, document);
     let dropped_all_matches = remove_highlighted_matches_whose_text_changed(main_thread, document);
