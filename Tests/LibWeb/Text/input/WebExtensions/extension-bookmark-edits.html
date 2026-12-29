@@ -145,6 +145,13 @@
         const leaf = await create({ parentId: nested.id, url: "https://leaf.test/" });
         await remove("removeTree", leaf);
         println(`empty: ${(await call("getChildren", nested.id)).length === 0}`);
+        for (const [method, placeholder] of [["remove", null], ["removeTree", undefined]]) {
+            const node = await create({ title: `Callback ${method}` });
+            const result = await call(method, node.id, placeholder);
+            await event("onRemoved", node.id);
+            println(`optional ${method} callback: ${result}`);
+        }
+        await reject("extra remove argument", "remove", nested.id, "invalid");
         const datedSource = { id: "date-source", type: "folder", title: "Source", dateAdded: 1, lastModified: 0, children: [{ id: "date-item", type: "bookmark", url: "https://date.test/", dateAdded: 1, lastModified: 0 }] };
         const datedTarget = { id: "date-target", type: "folder", title: "Target", dateAdded: 1, lastModified: 0, children: [] };
         const dateError = await internals.changeHistoryForTesting(
