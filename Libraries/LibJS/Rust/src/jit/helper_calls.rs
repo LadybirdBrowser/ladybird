@@ -54,7 +54,7 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::function_prototype::FunctionPrototype;
 use crate::runtime::function_prototype::source_text_of_function;
 use crate::runtime::global_object::GlobalObject;
-use crate::runtime::iterator::create_iterator_result_object;
+use crate::runtime::iterator::create_iterator_result_of_step;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::map_constructor::MapConstructor;
@@ -2237,21 +2237,13 @@ extern "C" fn typed_array_values(vm: &Vm, typed_array: u64) -> ValueResult {
     ValueResult(typed_array_iterator(vm, typed_array, PropertyKind::Value))
 }
 
-/// The iterator result object that the builtin `next` of Map, Set and String iterators makes of a step.
-fn iterator_next_result(vm: &Vm, done: bool, value: Value) -> u64 {
-    let realm = vm.current_realm().expect("JIT code runs in a realm");
-    Value::from_object(create_iterator_result_object(vm, realm, value, done)).0
-}
-
 /// `map_iterator.next()`, or the empty value if the `this` value is no Map iterator.
 #[jit_abi]
 extern "C" fn map_iterator_next(vm: &Vm, iterator: u64) -> ValueResult {
     let Some(iterator) = this_object::<MapIterator>(iterator) else {
         return ValueResult::DECLINED;
     };
-    let (mut done, mut value) = (false, Value::UNDEFINED);
-    iterator.next(vm, &mut done, &mut value).must();
-    ValueResult(iterator_next_result(vm, done, value))
+    ValueResult(create_iterator_result_of_step(vm, iterator.step(vm)).0)
 }
 
 /// `set_iterator.next()`, or the empty value if the `this` value is no Set iterator.
@@ -2260,9 +2252,7 @@ extern "C" fn set_iterator_next(vm: &Vm, iterator: u64) -> ValueResult {
     let Some(iterator) = this_object::<SetIterator>(iterator) else {
         return ValueResult::DECLINED;
     };
-    let (mut done, mut value) = (false, Value::UNDEFINED);
-    iterator.next(vm, &mut done, &mut value).must();
-    ValueResult(iterator_next_result(vm, done, value))
+    ValueResult(create_iterator_result_of_step(vm, iterator.step(vm)).0)
 }
 
 /// `string_iterator.next()`, or the empty value if the `this` value is no String iterator.
@@ -2271,9 +2261,7 @@ extern "C" fn string_iterator_next(vm: &Vm, iterator: u64) -> ValueResult {
     let Some(iterator) = this_object::<StringIterator>(iterator) else {
         return ValueResult::DECLINED;
     };
-    let (mut done, mut value) = (false, Value::UNDEFINED);
-    iterator.next(vm, &mut done, &mut value).must();
-    ValueResult(iterator_next_result(vm, done, value))
+    ValueResult(create_iterator_result_of_step(vm, iterator.step(vm)).0)
 }
 
 /// The value of the next step of a Map iterator, whose builtin next method the runtime does not call to take it (see
