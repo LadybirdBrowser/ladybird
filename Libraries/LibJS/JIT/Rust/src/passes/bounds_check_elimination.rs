@@ -151,6 +151,13 @@ struct Ranges<'a, 'd> {
 
 impl Ranges<'_, '_> {
     fn of(&mut self, value: NodeId) -> Option<Range> {
+        // A constant needs no entry in the range cache.
+        if self.graph.node(value).repr != Some(Repr::Int32) {
+            return None;
+        }
+        if let Some(constant) = self.constant(value) {
+            return Range::new(constant, constant);
+        }
         if let Some(range) = self.assumed.get(&value) {
             return Some(*range);
         }
@@ -176,12 +183,6 @@ impl Ranges<'_, '_> {
 
     fn compute(&mut self, value: NodeId) -> Option<Range> {
         let node = self.graph.node(value);
-        if node.repr != Some(Repr::Int32) {
-            return None;
-        }
-        if let Some(constant) = self.constant(value) {
-            return Range::new(constant, constant);
-        }
         // NB: A value past its bounds check is below the count, and other
         //     refinements keep the range of what they refine.
         if bounds_index(&node.op) {
@@ -531,14 +532,13 @@ fn entering_counters<'w>(
     work: &'w Zone,
 ) -> ZoneMap<'w, NodeId, Range> {
     let mut entering = ZoneMap::new_in(work);
-    if graph.osr_entries.is_empty() {
+    if graph.osr_entries.is_empty() || phi_blocks.is_empty() {
         return entering;
     }
-    let osr_only = osr_only_blocks(graph, work);
-    let mut block_of = ZoneMap::new_in(work);
-    for (index, block) in graph.blocks.iter().enumerate() {
-        for node in &block.body {
-            block_of.insert(*node, index);
+    let mut osr_only = ZoneBitSet::new_in(graph.nodes.len(), work);
+    for block in osr_only_blocks(graph, work).iter() {
+        for node in &graph.blocks[block].body {
+            osr_only.insert(node.index());
         }
     }
     let none = ZoneMap::new_in(work);
@@ -586,10 +586,7 @@ fn entering_counters<'w>(
             let failed_before = graph
                 .exit_sites
                 .contains(&(state.executable, state.pc, ExitKind::OutOfBounds));
-            if node.op == Op::CheckInt32
-                && !failed_before
-                && block_of.get(&value).is_some_and(|block| osr_only.contains(*block))
-            {
+            if node.op == Op::CheckInt32 && !failed_before && osr_only.contains(value.index()) {
                 let range = Range::new(0, bound - 1).expect("the bound is a positive int32");
                 match entering.get_mut(&value) {
                     Some(assumed) => assumed.max = assumed.max.min(range.max),
@@ -755,28 +752,30 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
     // NB: Only the entering counters that the removed checks, the
     //     rewritten shifts and the operations that stop checking for overflow
     //     relied on get checked where they enter.
-    let mut used = ZoneBitSet::new_in(graph.nodes.len(), work);
-    let mut visited = ZoneBitSet::new_in(graph.nodes.len(), work);
-    let mut pending = ZoneVec::new_in(work);
-    for check in &passing[implied..] {
-        ranges.assumptions_of(graph.node(*check).inputs[0], &mut used, &mut visited, &mut pending);
-    }
-    for (shift, ..) in &scaled {
-        ranges.assumptions_of(*shift, &mut used, &mut visited, &mut pending);
-    }
-    for (node, start, end) in &exact {
-        ranges.assumptions_of(*node, &mut used, &mut visited, &mut pending);
-        for count in &exact_counts[*start..*end] {
-            ranges.assumptions_of(*count, &mut used, &mut visited, &mut pending);
+    let mut guards = ZoneVec::new_in(work);
+    if !entering.is_empty() {
+        let mut used = ZoneBitSet::new_in(graph.nodes.len(), work);
+        let mut visited = ZoneBitSet::new_in(graph.nodes.len(), work);
+        let mut pending = ZoneVec::new_in(work);
+        for check in &passing[implied..] {
+            ranges.assumptions_of(graph.node(*check).inputs[0], &mut used, &mut visited, &mut pending);
         }
+        for (shift, ..) in &scaled {
+            ranges.assumptions_of(*shift, &mut used, &mut visited, &mut pending);
+        }
+        for (node, start, end) in &exact {
+            ranges.assumptions_of(*node, &mut used, &mut visited, &mut pending);
+            for count in &exact_counts[*start..*end] {
+                ranges.assumptions_of(*count, &mut used, &mut visited, &mut pending);
+            }
+        }
+        guards.extend(
+            entering
+                .iter()
+                .filter(|(value, _)| used.contains(value.index()))
+                .map(|(value, range)| (*value, range.max + 1)),
+        );
     }
-    let guards = ZoneVec::from_iter_in(
-        entering
-            .iter()
-            .filter(|(value, _)| used.contains(value.index()))
-            .map(|(value, range)| (*value, range.max + 1)),
-        work,
-    );
 
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
