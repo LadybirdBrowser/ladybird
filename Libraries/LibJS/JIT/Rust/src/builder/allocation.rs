@@ -258,41 +258,39 @@ mod tests {
     /// `return { first: a0, second: 10, first: 10 }` from object shape cache 0, then
     /// `{}` without a cache.
     fn literal_program() -> crate::bytecode::test_support::Program {
-        assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::NewObject { dst: r(5), cache: 0 },
-                Instruction::InitObjectLiteralProperty {
-                    object: r(5),
-                    property: PropertyKeyTableIndex(0),
-                    src: a(0),
-                    shape_cache_index: 0,
-                    property_offset: 0,
-                    is_last: false,
-                },
-                Instruction::InitObjectLiteralProperty {
-                    object: r(5),
-                    property: PropertyKeyTableIndex(1),
-                    src: c(1),
-                    shape_cache_index: 0,
-                    property_offset: 1,
-                    is_last: false,
-                },
-                Instruction::InitObjectLiteralProperty {
-                    object: r(5),
-                    property: PropertyKeyTableIndex(0),
-                    src: c(1),
-                    shape_cache_index: 0,
-                    property_offset: 0,
-                    is_last: true,
-                },
-                Instruction::NewObject {
-                    dst: r(6),
-                    cache: NO_OBJECT_SHAPE_CACHE,
-                },
-                Instruction::Return { value: r(5) },
-            ]
-        })
+        assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::NewObject { dst: r(5), cache: 0 },
+            Instruction::InitObjectLiteralProperty {
+                object: r(5),
+                property: PropertyKeyTableIndex(0),
+                src: a(0),
+                shape_cache_index: 0,
+                property_offset: 0,
+                is_last: false,
+            },
+            Instruction::InitObjectLiteralProperty {
+                object: r(5),
+                property: PropertyKeyTableIndex(1),
+                src: c(1),
+                shape_cache_index: 0,
+                property_offset: 1,
+                is_last: false,
+            },
+            Instruction::InitObjectLiteralProperty {
+                object: r(5),
+                property: PropertyKeyTableIndex(0),
+                src: c(1),
+                shape_cache_index: 0,
+                property_offset: 0,
+                is_last: true,
+            },
+            Instruction::NewObject {
+                dst: r(6),
+                cache: NO_OBJECT_SHAPE_CACHE,
+            },
+            Instruction::Return { value: r(5) },
+        ])
     }
 
     fn ops<'z>(graph: &crate::ir::Graph<'z>) -> Vec<Op<'z>> {
@@ -351,23 +349,21 @@ mod tests {
     #[test]
     fn environments_with_a_template_are_allocated_in_place() {
         const SHAPE: CellId = CellId::from_address(0x3000);
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::CreateVariableEnvironment { dst: r(5), layout: 0 },
-                Instruction::CreateLexicalEnvironment {
-                    dst: r(6),
-                    parent: r(5),
-                    layout: 0,
-                },
-                Instruction::CreateLexicalEnvironment {
-                    dst: r(7),
-                    parent: r(6),
-                    layout: 1,
-                },
-                Instruction::Return { value: r(7) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::CreateVariableEnvironment { dst: r(5), layout: 0 },
+            Instruction::CreateLexicalEnvironment {
+                dst: r(6),
+                parent: r(5),
+                layout: 0,
+            },
+            Instruction::CreateLexicalEnvironment {
+                dst: r(7),
+                parent: r(6),
+                layout: 1,
+            },
+            Instruction::Return { value: r(7) },
+        ]);
         let mut snapshot = snapshot_for(&program, test_layout());
         snapshot.runtime.create_lexical_environment = 1;
         let template = crate::snapshot::LexicalEnvironmentTemplateSnapshot {

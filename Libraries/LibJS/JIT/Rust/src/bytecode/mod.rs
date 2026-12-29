@@ -175,6 +175,20 @@ pub(crate) mod test_support {
         assemble_with_handlers(build, &[])
     }
 
+    /// Encodes instructions that point at no other instruction.
+    pub fn assemble_without_labels(instructions: Vec<Instruction<'static>>) -> Program {
+        assemble(|_| instructions.clone())
+    }
+
+    /// A program that returns `r(5)`, which `instruction` writes.
+    pub fn assemble_returning_r5(instruction: Instruction<'static>) -> Program {
+        assemble_without_labels(vec![
+            Instruction::Enter,
+            instruction,
+            Instruction::Return { value: r(5) },
+        ])
+    }
+
     /// Like `assemble()`, with exception handlers given as instruction indices
     /// `(start, end, handler)`, where `end` is exclusive.
     pub fn assemble_with_handlers(

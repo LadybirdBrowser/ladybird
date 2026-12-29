@@ -315,19 +315,17 @@ mod tests {
 
     #[test]
     fn straight_line() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Mov { dst: r(5), src: c(0) },
-                Instruction::Add {
-                    arith_feedback: 0,
-                    dst: r(6),
-                    lhs: r(5),
-                    rhs: a(0),
-                },
-                Instruction::Mov { dst: r(5), src: c(1) },
-                Instruction::Return { value: r(6) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Mov { dst: r(5), src: c(0) },
+            Instruction::Add {
+                arith_feedback: 0,
+                dst: r(6),
+                lhs: r(5),
+                rhs: a(0),
+            },
+            Instruction::Mov { dst: r(5), src: c(1) },
+            Instruction::Return { value: r(6) },
+        ]);
         let analysis = Analysis::new(&program);
         assert_eq!(analysis.live_in(0), [a(0)]);
         assert_eq!(analysis.live_out(0), [r(5), a(0)]);
@@ -503,15 +501,13 @@ mod tests {
 
     #[test]
     fn inout_operands_are_both_used_and_defined() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Increment {
-                    arith_feedback: 0,
-                    dst: r(5),
-                },
-                Instruction::Return { value: r(5) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Increment {
+                arith_feedback: 0,
+                dst: r(5),
+            },
+            Instruction::Return { value: r(5) },
+        ]);
         let analysis = Analysis::new(&program);
         assert_eq!(analysis.live_in(0), [r(5)]);
         assert_eq!(analysis.live_out(0), [r(5)]);

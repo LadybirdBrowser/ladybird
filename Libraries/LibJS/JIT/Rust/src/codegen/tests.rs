@@ -1118,14 +1118,12 @@ mod execution {
 
     #[test]
     fn enter_initializes_the_frame_and_slow_paths_get_values() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Mov { dst: r(5), src: c(1) },
-                add(r(6), r(5), a(0)),
-                Instruction::Return { value: r(6) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::Mov { dst: r(5), src: c(1) },
+            add(r(6), r(5), a(0)),
+            Instruction::Return { value: r(6) },
+        ]);
         let (result, machine) = run(&program, &[value::int32(5)]);
         assert_eq!(result, returned(value::int32(15)));
         // The slow path got the Mov's value as its operand, so the frame
@@ -1513,32 +1511,30 @@ mod execution {
 
     #[test]
     fn return_turns_empty_into_undefined_but_end_does_not() {
-        let program = assemble(|_| vec![Instruction::Enter, Instruction::Return { value: r(5) }]);
+        let program = assemble_without_labels(vec![Instruction::Enter, Instruction::Return { value: r(5) }]);
         assert_eq!(run(&program, &[0]).0, returned(value::UNDEFINED));
-        let program = assemble(|_| vec![Instruction::End { value: a(0) }]);
+        let program = assemble_without_labels(vec![Instruction::End { value: a(0) }]);
         assert_eq!(run(&program, &[value::EMPTY]).0, returned(value::EMPTY));
     }
 
     #[test]
     fn calls_and_values_live_across_them() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Mov { dst: r(6), src: a(0) },
-                Instruction::Call {
-                    call_feedback: 0,
-                    dst: r(7),
-                    callee: c(1),
-                    this_value: c(0),
-                    argument_count: 2,
-                    arguments: crate::test_zone().alloc_slice_copy(&[r(6), c(1)]),
-                },
-                // r6 still holds the argument, which lived across the call.
-                Instruction::IsCallable { dst: l(1), value: r(6) },
-                add(l(0), r(7), r(6)),
-                Instruction::Return { value: l(0) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::Mov { dst: r(6), src: a(0) },
+            Instruction::Call {
+                call_feedback: 0,
+                dst: r(7),
+                callee: c(1),
+                this_value: c(0),
+                argument_count: 2,
+                arguments: crate::test_zone().alloc_slice_copy(&[r(6), c(1)]),
+            },
+            // r6 still holds the argument, which lived across the call.
+            Instruction::IsCallable { dst: l(1), value: r(6) },
+            add(l(0), r(7), r(6)),
+            Instruction::Return { value: l(0) },
+        ]);
         let (result, _) = run(&program, &[value::int32(7)]);
         // callee 10 + arguments 7 + 10, plus 7.
         assert_eq!(result, returned(value::int32(34)));
@@ -1546,19 +1542,17 @@ mod execution {
 
     #[test]
     fn record_conventions() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::ToLength { dst: r(5), value: a(0) },
-                Instruction::ConcatString { dst: r(5), src: c(1) },
-                Instruction::NewArray {
-                    dst: r(6),
-                    element_count: 3,
-                    elements: crate::test_zone().alloc_slice_copy(&[r(5), c(1), a(0)]),
-                },
-                Instruction::Return { value: r(6) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::ToLength { dst: r(5), value: a(0) },
+            Instruction::ConcatString { dst: r(5), src: c(1) },
+            Instruction::NewArray {
+                dst: r(6),
+                element_count: 3,
+                elements: crate::test_zone().alloc_slice_copy(&[r(5), c(1), a(0)]),
+            },
+            Instruction::Return { value: r(6) },
+        ]);
         // NB: ToLength's fast path passes int32 values that are not negative
         //     through, so a negative one takes the slow path.
         let (result, machine) = run(&program, &[value::int32(-4)]);
@@ -1570,14 +1564,12 @@ mod execution {
 
     #[test]
     fn slow_paths_that_do_not_continue_return_to_the_interpreter() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                add(r(5), a(0), a(0)),
-                add(r(6), r(5), r(5)),
-                Instruction::Return { value: r(6) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            add(r(5), a(0), a(0)),
+            add(r(6), r(5), r(5)),
+            Instruction::Return { value: r(6) },
+        ]);
         let add_pc = program.offsets[2];
         let run_failing = |control: i64| {
             run_with(&program, test_layout(), &[value::int32(1)], &[], |machine| {
@@ -1602,15 +1594,13 @@ mod execution {
     fn slow_paths_that_do_not_continue_write_their_frame_state() {
         // l0 is no operand of the first Exp, so compiled code keeps it out
         // of the frame unless the slow path leaves.
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Mov { dst: l(0), src: a(0) },
-                add(r(5), a(0), a(0)),
-                add(r(6), r(5), l(0)),
-                Instruction::Return { value: r(6) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::Mov { dst: l(0), src: a(0) },
+            add(r(5), a(0), a(0)),
+            add(r(6), r(5), l(0)),
+            Instruction::Return { value: r(6) },
+        ]);
         let add_pc = program.offsets[2];
         let run_failing = |control: Option<i64>| {
             run_with(&program, test_layout(), &[value::int32(7)], &[], |machine| {
@@ -1635,16 +1625,14 @@ mod execution {
 
     #[test]
     fn instructions_that_never_ran_exit_with_their_frame_state() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Mov { dst: r(5), src: c(1) },
-                Instruction::Mov { dst: r(6), src: a(0) },
-                Instruction::Mov { dst: l(0), src: r(6) },
-                add(r(7), r(5), r(6)),
-                Instruction::Return { value: l(0) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::Mov { dst: r(5), src: c(1) },
+            Instruction::Mov { dst: r(6), src: a(0) },
+            Instruction::Mov { dst: l(0), src: r(6) },
+            add(r(7), r(5), r(6)),
+            Instruction::Return { value: l(0) },
+        ]);
         let (result, machine) = run_with(&program, test_layout(), &[value::int32(42)], &[4], |_| {});
         assert_eq!(result.status, RESUME);
         assert_eq!(machine.state.borrow().exits_taken, [0]);
@@ -1657,17 +1645,15 @@ mod execution {
     #[test]
     fn exit_values_survive_in_spill_slots_across_calls() {
         // r6 lives across a call in a spill slot, then the next instruction exits.
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                add(r(6), a(0), c(1)),
-                Instruction::ConcatString { dst: r(5), src: c(1) },
-                Instruction::Mov { dst: l(0), src: r(6) },
-                Instruction::Mov { dst: l(1), src: r(5) },
-                add(r(7), l(0), l(1)),
-                Instruction::Return { value: r(7) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            add(r(6), a(0), c(1)),
+            Instruction::ConcatString { dst: r(5), src: c(1) },
+            Instruction::Mov { dst: l(0), src: r(6) },
+            Instruction::Mov { dst: l(1), src: r(5) },
+            add(r(7), l(0), l(1)),
+            Instruction::Return { value: r(7) },
+        ]);
         let (result, machine) = run_with(&program, test_layout(), &[value::int32(5)], &[5], |_| {});
         assert_eq!(result.status, RESUME);
         assert_eq!(machine.slot(l(0)), value::int32(15));
@@ -1678,17 +1664,15 @@ mod execution {
     #[test]
     fn exit_values_survive_in_frame_slots_that_nothing_writes_across_calls() {
         // r6 holds the argument across a call, and its frame slot holds it for the exit after the call.
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Mov { dst: r(6), src: a(0) },
-                Instruction::ConcatString { dst: r(5), src: c(1) },
-                Instruction::Mov { dst: l(0), src: r(6) },
-                Instruction::Mov { dst: l(1), src: r(5) },
-                add(r(7), l(0), l(1)),
-                Instruction::Return { value: r(7) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::Mov { dst: r(6), src: a(0) },
+            Instruction::ConcatString { dst: r(5), src: c(1) },
+            Instruction::Mov { dst: l(0), src: r(6) },
+            Instruction::Mov { dst: l(1), src: r(5) },
+            add(r(7), l(0), l(1)),
+            Instruction::Return { value: r(7) },
+        ]);
         let (_, compiled) = compile_program(&program, test_layout(), &[5]);
         assert!(compiled.artifact().sites().any(|site| {
             site.frame(0)
@@ -1712,17 +1696,15 @@ mod execution {
         let function_object = fake_heap::cell(&[0, u64::from(FUNCTION_FLAG)]);
         let plain_object = fake_heap::cell(&[0, 0]);
         let object_tag = u64::from(value::OBJECT_TAG) << 48;
-        let program = assemble(|_| {
-            vec![
-                Instruction::GetLexicalEnvironment { dst: r(5) },
-                Instruction::LeavePrivateEnvironment,
-                Instruction::IsCallable { dst: r(6), value: a(0) },
-                Instruction::SetLexicalEnvironment { environment: c(0) },
-                Instruction::IsCallable { dst: r(7), value: r(5) },
-                Instruction::SetLexicalEnvironment { environment: r(5) },
-                Instruction::Return { value: r(6) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::GetLexicalEnvironment { dst: r(5) },
+            Instruction::LeavePrivateEnvironment,
+            Instruction::IsCallable { dst: r(6), value: a(0) },
+            Instruction::SetLexicalEnvironment { environment: c(0) },
+            Instruction::IsCallable { dst: r(7), value: r(5) },
+            Instruction::SetLexicalEnvironment { environment: r(5) },
+            Instruction::Return { value: r(6) },
+        ]);
         for (argument, expected) in [
             (function_object.as_ptr() as u64 | object_tag, value::TRUE),
             (plain_object.as_ptr() as u64 | object_tag, value::FALSE),
@@ -2295,7 +2277,7 @@ mod execution {
 
     #[test]
     fn stack_overflow_at_entry_resumes_in_the_interpreter() {
-        let program = assemble(|_| vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
+        let program = assemble_without_labels(vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
         let (result, machine) = run_with(&program, test_layout(), &[value::int32(1)], &[], |machine| {
             machine.vm[1] = u64::MAX - 1;
             // NB: The code has to make the frame the running one before it resumes in the interpreter.
@@ -2366,7 +2348,7 @@ fn jumps_skip_blocks_that_only_jump_on() {
 fn prologues_check_the_stack_limit_before_they_move_the_stack_pointer() {
     // NB: A frame larger than the headroom below the native stack limit could otherwise skip past the guard page at
     //     the end of the stack, and the prologue would write past it.
-    let program = assemble(|_| vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
+    let program = assemble_without_labels(vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
     let mut snapshot = crate::builder::tests::snapshot_for(&program, test_layout());
     snapshot.runtime = runtime();
     let x86_64 =
@@ -2624,24 +2606,22 @@ fn slow_paths_save_no_more_registers_than_the_saves_area_holds() {
 
 #[test]
 fn x86_64_shifts_find_their_amount_in_cl() {
-    let program = assemble(|_| {
-        vec![
-            Instruction::Enter,
-            Instruction::BitwiseXorRhsInt32 {
-                arith_feedback: 1,
-                dst: r(4),
-                lhs: a(0),
-                rhs: 5,
-            },
-            Instruction::LeftShift {
-                arith_feedback: 0,
-                dst: r(5),
-                lhs: a(0),
-                rhs: r(4),
-            },
-            Instruction::Return { value: r(5) },
-        ]
-    });
+    let program = assemble_without_labels(vec![
+        Instruction::Enter,
+        Instruction::BitwiseXorRhsInt32 {
+            arith_feedback: 1,
+            dst: r(4),
+            lhs: a(0),
+            rhs: 5,
+        },
+        Instruction::LeftShift {
+            arith_feedback: 0,
+            dst: r(5),
+            lhs: a(0),
+            rhs: r(4),
+        },
+        Instruction::Return { value: r(5) },
+    ]);
     let mut snapshot = crate::builder::tests::snapshot_for(&program, test_layout());
     snapshot.runtime = runtime();
     snapshot.executables[0].feedback.arith = snapshot.add(&[crate::snapshot::arith_feedback::INT32; 2]);
@@ -2656,7 +2636,7 @@ fn x86_64_shifts_find_their_amount_in_cl() {
 
 #[test]
 fn dumps_ir_and_code_on_request() {
-    let program = assemble(|_| vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
+    let program = assemble_without_labels(vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
     let mut snapshot = crate::builder::tests::snapshot_for(&program, test_layout());
     snapshot.runtime = runtime();
     snapshot.options.dump_ir = true;
@@ -2672,17 +2652,15 @@ fn dumps_ir_and_code_on_request() {
 
 #[test]
 fn missing_slow_paths_fail_compilation_cleanly() {
-    let program = assemble(|_| {
-        vec![
-            Instruction::Mod {
-                arith_feedback: 0,
-                dst: r(5),
-                lhs: a(0),
-                rhs: a(0),
-            },
-            Instruction::Return { value: r(5) },
-        ]
-    });
+    let program = assemble_without_labels(vec![
+        Instruction::Mod {
+            arith_feedback: 0,
+            dst: r(5),
+            lhs: a(0),
+            rhs: a(0),
+        },
+        Instruction::Return { value: r(5) },
+    ]);
     let mut snapshot = crate::builder::tests::snapshot_for(&program, test_layout());
     snapshot.runtime = runtime();
     let failure = compile_for::<crate::asm::MacroAssembler>(&snapshot, &|_| true, &mut crate::scratch::Scratch::new())
@@ -2785,15 +2763,13 @@ mod property_access {
 
     #[test]
     fn monomorphic_gets_hit_and_exit_on_misses() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Mov { dst: r(6), src: c(1) },
-                get_by_id(r(5), a(0), 0),
-                add(r(7), r(5), r(6)),
-                Instruction::Return { value: r(7) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::Mov { dst: r(6), src: c(1) },
+            get_by_id(r(5), a(0), 0),
+            add(r(7), r(5), r(6)),
+            Instruction::Return { value: r(7) },
+        ]);
         // The entry records generation 0, but the shape is not a dictionary,
         // so its generation word is never checked.
         let shape = Cell::new([5, 0, 0]);
@@ -2826,7 +2802,7 @@ mod property_access {
 
     #[test]
     fn polymorphic_gets_dispatch_on_the_shape() {
-        let program = assemble(|_| vec![get_by_id(r(5), a(0), 0), Instruction::Return { value: r(5) }]);
+        let program = assemble_without_labels(vec![get_by_id(r(5), a(0), 0), Instruction::Return { value: r(5) }]);
         let shapes = [Cell::new([0; 3]), Cell::new([0; 3]), Cell::new([0; 3])];
         let caches = || {
             vec![cache(vec![
@@ -2852,7 +2828,7 @@ mod property_access {
 
     #[test]
     fn prototype_chain_gets_and_dictionary_shapes() {
-        let program = assemble(|_| vec![get_by_id(r(5), a(0), 0), Instruction::Return { value: r(5) }]);
+        let program = assemble_without_labels(vec![get_by_id(r(5), a(0), 0), Instruction::Return { value: r(5) }]);
         let receiver_shape = Cell::new([7, 0, 0]);
         let holder_shape = Cell::new([0; 3]);
         let holder = Object::new(&holder_shape, &[0, value::int32(42)]);
@@ -2962,21 +2938,19 @@ mod property_access {
 
             /// Runs `a0.push(10)`, and returns its result and the exits taken.
             fn push(&self, array: &FakeObject) -> (JitResult, Vec<ExitKind>) {
-                let program = assemble(|_| {
-                    vec![
-                        Instruction::Enter,
-                        get_by_id(r(6), a(0), 0),
-                        Instruction::Call {
-                            call_feedback: 0,
-                            dst: r(5),
-                            callee: r(6),
-                            this_value: a(0),
-                            argument_count: 1,
-                            arguments: crate::test_zone().alloc_slice_copy(&[c(1)]),
-                        },
-                        Instruction::Return { value: r(5) },
-                    ]
-                });
+                let program = assemble_without_labels(vec![
+                    Instruction::Enter,
+                    get_by_id(r(6), a(0), 0),
+                    Instruction::Call {
+                        call_feedback: 0,
+                        dst: r(5),
+                        callee: r(6),
+                        this_value: a(0),
+                        argument_count: 1,
+                        arguments: crate::test_zone().alloc_slice_copy(&[c(1)]),
+                    },
+                    Instruction::Return { value: r(5) },
+                ]);
                 let mut entry = own(GetPropertyInPrototypeChain, self.array_shape.address(), 0);
                 entry.prototype = Some(CellId::from_address(self.array_prototype.address()));
                 entry.prototype_chain_validity = Some(self.validity.id());
@@ -3074,26 +3048,24 @@ mod property_access {
 
     #[test]
     fn stores_forward_to_loads_and_calls_force_shape_checks_again() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                put_by_id(a(0), c(1), 0),
-                get_by_id(r(5), a(0), 1),
-                get_by_id(r(6), a(0), 1),
-                Instruction::Call {
-                    call_feedback: 0,
-                    dst: l(1),
-                    callee: c(0),
-                    this_value: c(0),
-                    argument_count: 0,
-                    arguments: &[],
-                },
-                get_by_id(r(7), a(0), 1),
-                add(l(0), r(5), r(7)),
-                add(l(0), l(0), r(6)),
-                Instruction::Return { value: l(0) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            put_by_id(a(0), c(1), 0),
+            get_by_id(r(5), a(0), 1),
+            get_by_id(r(6), a(0), 1),
+            Instruction::Call {
+                call_feedback: 0,
+                dst: l(1),
+                callee: c(0),
+                this_value: c(0),
+                argument_count: 0,
+                arguments: &[],
+            },
+            get_by_id(r(7), a(0), 1),
+            add(l(0), r(5), r(7)),
+            add(l(0), l(0), r(6)),
+            Instruction::Return { value: l(0) },
+        ]);
         let shape = Cell::new([0; 3]);
         let other_shape = Cell::new([0; 3]);
         let caches = || {
@@ -3126,7 +3098,7 @@ mod property_access {
 
     #[test]
     fn stores_exit_on_accessors_and_unknown_shapes() {
-        let program = assemble(|_| vec![put_by_id(a(0), c(1), 0), Instruction::End { value: a(0) }]);
+        let program = assemble_without_labels(vec![put_by_id(a(0), c(1), 0), Instruction::End { value: a(0) }]);
         let shape = Cell::new([0; 3]);
         let caches = || vec![cache(vec![own(ChangeOwnProperty, shape.address(), 0)])];
         let object = Object::new(&shape, &[accessor()]);
@@ -3149,14 +3121,12 @@ fn aarch64_property_access_disassembles() {
     use crate::snapshot::PropertyCacheEntryType::GetOwnProperty;
     use crate::snapshot::PropertyCacheEntryType::GetPropertyInPrototypeChain;
 
-    let program = assemble(|_| {
-        vec![
-            get_by_id(r(5), a(0), 0),
-            get_by_id(r(6), r(5), 1),
-            put_by_id(r(6), r(5), 2),
-            Instruction::Return { value: r(6) },
-        ]
-    });
+    let program = assemble_without_labels(vec![
+        get_by_id(r(5), a(0), 0),
+        get_by_id(r(6), r(5), 1),
+        put_by_id(r(6), r(5), 2),
+        Instruction::Return { value: r(6) },
+    ]);
     let mut snapshot = crate::builder::tests::snapshot_for(&program, test_layout());
     snapshot.runtime = runtime();
     const BASE: u64 = 1 << 39;
@@ -3219,37 +3189,33 @@ mod inlining {
 
     /// `return callee(10) + r6` with the callee in a0.
     fn caller() -> Program {
-        assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Mov { dst: r(6), src: c(1) },
-                call(r(5), a(0), c(0), vec![c(1)]),
-                Instruction::Add {
-                    arith_feedback: 0,
-                    dst: r(7),
-                    lhs: r(5),
-                    rhs: r(6),
-                },
-                Instruction::Return { value: r(7) },
-            ]
-        })
+        assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::Mov { dst: r(6), src: c(1) },
+            call(r(5), a(0), c(0), vec![c(1)]),
+            Instruction::Add {
+                arith_feedback: 0,
+                dst: r(7),
+                lhs: r(5),
+                rhs: r(6),
+            },
+            Instruction::Return { value: r(7) },
+        ])
     }
 
     /// `function twice(v) { let x = v + v; return x; }`
     fn twice() -> Program {
-        assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Mov { dst: l(0), src: a(0) },
-                Instruction::Exp {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: l(0),
-                    rhs: l(0),
-                },
-                Instruction::Return { value: r(5) },
-            ]
-        })
+        assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::Mov { dst: l(0), src: a(0) },
+            Instruction::Exp {
+                arith_feedback: 0,
+                dst: r(5),
+                lhs: l(0),
+                rhs: l(0),
+            },
+            Instruction::Return { value: r(5) },
+        ])
     }
 
     /// Runs `caller` with `callee` inlined, passing `callee_value(function)`
@@ -3309,25 +3275,23 @@ mod inlining {
     #[test]
     fn slow_paths_in_inlined_callees_write_their_frames_only_if_they_leave() {
         // l1 is no operand of the Exp, which reads a0.
-        let callee = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Mov { dst: l(1), src: a(0) },
-                Instruction::Exp {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: a(0),
-                    rhs: a(0),
-                },
-                Instruction::Add {
-                    arith_feedback: 0,
-                    dst: r(6),
-                    lhs: r(5),
-                    rhs: l(1),
-                },
-                Instruction::Return { value: r(6) },
-            ]
-        });
+        let callee = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::Mov { dst: l(1), src: a(0) },
+            Instruction::Exp {
+                arith_feedback: 0,
+                dst: r(5),
+                lhs: a(0),
+                rhs: a(0),
+            },
+            Instruction::Add {
+                arith_feedback: 0,
+                dst: r(6),
+                lhs: r(5),
+                rhs: l(1),
+            },
+            Instruction::Return { value: r(6) },
+        ]);
         let exp_pc = callee.offsets[2];
         let slot = |machine: &Machine, operand: Operand| {
             machine.interpreter_stack[FRAME_HEADER_WORDS + operand.raw() as usize]
@@ -3363,17 +3327,11 @@ mod inlining {
 
     #[test]
     fn slow_paths_of_arithmetic_in_inlined_callees_run_in_published_frames() {
-        let callee = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Add {
-                    arith_feedback: 0,
-                    dst: r(5),
-                    lhs: a(0),
-                    rhs: c(0),
-                },
-                Instruction::Return { value: r(5) },
-            ]
+        let callee = assemble_returning_r5(Instruction::Add {
+            arith_feedback: 0,
+            dst: r(5),
+            lhs: a(0),
+            rhs: c(0),
         });
         // 10 + 5 in the callee, then 10 more in the caller, without pushing a frame.
         let (result, machine, compiled) = run_inlined(
@@ -3508,37 +3466,35 @@ mod virtual_arguments {
     /// `arguments.length + arguments[a2] + arguments.length`, with an
     /// unmapped arguments object.
     fn program() -> Program {
-        assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::CreateArguments {
-                    dst: Some(l(0)),
-                    kind: libjs_abi::ArgumentsKind::Unmapped as u8,
-                },
-                Instruction::GetLength {
-                    keyed_feedback: 0,
-                    dst: r(5),
-                    base: l(0),
-                    cache: 0,
-                },
-                Instruction::GetByValue {
-                    keyed_feedback: 0,
-                    dst: r(6),
-                    base: l(0),
-                    property: argument(2),
-                    cache: 0,
-                },
-                add(r(7), r(5), r(6)),
-                Instruction::GetLength {
-                    keyed_feedback: 0,
-                    dst: r(6),
-                    base: l(0),
-                    cache: 0,
-                },
-                add(r(7), r(7), r(6)),
-                Instruction::Return { value: r(7) },
-            ]
-        })
+        assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::CreateArguments {
+                dst: Some(l(0)),
+                kind: libjs_abi::ArgumentsKind::Unmapped as u8,
+            },
+            Instruction::GetLength {
+                keyed_feedback: 0,
+                dst: r(5),
+                base: l(0),
+                cache: 0,
+            },
+            Instruction::GetByValue {
+                keyed_feedback: 0,
+                dst: r(6),
+                base: l(0),
+                property: argument(2),
+                cache: 0,
+            },
+            add(r(7), r(5), r(6)),
+            Instruction::GetLength {
+                keyed_feedback: 0,
+                dst: r(6),
+                base: l(0),
+                cache: 0,
+            },
+            add(r(7), r(7), r(6)),
+            Instruction::Return { value: r(7) },
+        ])
     }
 
     /// Runs `program()` with two passed arguments and `index` as the third.
@@ -3783,13 +3739,7 @@ mod direct_calls {
 
     /// `return callee.call(a2, a1, 10)` with the callee in a0.
     fn caller() -> Program {
-        assemble(|_| {
-            vec![
-                Instruction::Enter,
-                call(r(5), argument(0), argument(2), vec![argument(1), c(1)]),
-                Instruction::Return { value: r(5) },
-            ]
-        })
+        assemble_returning_r5(call(r(5), argument(0), argument(2), vec![argument(1), c(1)]))
     }
 
     fn compile_caller(target: DirectCallTarget) -> (Snapshot, CompiledCode) {
@@ -3810,17 +3760,15 @@ mod direct_calls {
     #[test]
     fn direct_call_fallbacks_keep_the_callers_live_values() {
         let callee = Callee::new();
-        let program = assemble(|_| {
-            vec![
-                Instruction::Enter,
-                Instruction::Mov {
-                    dst: l(0),
-                    src: argument(1),
-                },
-                call(r(5), argument(0), argument(2), vec![argument(1), c(1)]),
-                Instruction::Return { value: l(0) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Enter,
+            Instruction::Mov {
+                dst: l(0),
+                src: argument(1),
+            },
+            call(r(5), argument(0), argument(2), vec![argument(1), c(1)]),
+            Instruction::Return { value: l(0) },
+        ]);
         let (_, compiled) = compile_direct_call(&program, callee.target(true, false));
         assert!(compiled.artifact().sites().any(|site| {
             site.kind() == SiteKind::Leave && site.frame(0).values().any(|(slot, _)| slot == l(0).raw())
@@ -4652,13 +4600,7 @@ mod direct_calls {
 
         #[test]
         fn apply_copies_packed_arguments_within_capacity() {
-            let caller = assemble(|_| {
-                vec![
-                    Instruction::Enter,
-                    call(r(5), argument(0), argument(2), vec![c(1), argument(1)]),
-                    Instruction::Return { value: r(5) },
-                ]
-            });
+            let caller = assemble_returning_r5(call(r(5), argument(0), argument(2), vec![c(1), argument(1)]));
             let mut callee = DynamicCallee::new(1, CAN_INLINE_CALL | STRICT | USES_THIS);
             let apply = fake_heap::cell(&[0]).as_ptr() as u64;
             let (snapshot, compiled) = compile_program_with(&caller, caller_layout(), &[], |snapshot| {
@@ -4832,7 +4774,7 @@ mod direct_calls {
         #[test]
         fn direct_calls_enter_compiled_callees() {
             // `function (a) { return a; }`, compiled for real.
-            let callee_program = assemble(|_| vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
+            let callee_program = assemble_without_labels(vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
             let callee_layout = test_layout();
             let (_, callee_code) = compile_program(&callee_program, callee_layout, &[]);
             let code = crate::asm::executable_code::ExecutableCode::new(&callee_code.code);
@@ -4860,13 +4802,7 @@ fn aarch64_direct_calls_disassemble() {
     use crate::snapshot::DirectCallTarget;
     use crate::snapshot::InlinedFunctionSnapshot;
 
-    let caller = assemble(|_| {
-        vec![
-            Instruction::Enter,
-            call(r(5), r(6), r(7), vec![c(1)]),
-            Instruction::Return { value: r(5) },
-        ]
-    });
+    let caller = assemble_returning_r5(call(r(5), r(6), r(7), vec![c(1)]));
     let mut snapshot = crate::builder::tests::snapshot_for(&caller, test_layout());
     snapshot.runtime = runtime();
     let target = DirectCallTarget {
@@ -4909,24 +4845,12 @@ fn aarch64_inlined_calls_disassemble() {
     use crate::builder::tests::inlining::function;
     use crate::builder::tests::inlining::snapshot_with_callee;
 
-    let caller = assemble(|_| {
-        vec![
-            Instruction::Enter,
-            call(r(5), a(0), c(0), vec![c(1)]),
-            Instruction::Return { value: r(5) },
-        ]
-    });
-    let callee = assemble(|_| {
-        vec![
-            Instruction::Enter,
-            Instruction::Exp {
-                arith_feedback: 0,
-                dst: r(5),
-                lhs: a(0),
-                rhs: a(0),
-            },
-            Instruction::Return { value: r(5) },
-        ]
+    let caller = assemble_returning_r5(call(r(5), a(0), c(0), vec![c(1)]));
+    let callee = assemble_returning_r5(Instruction::Exp {
+        arith_feedback: 0,
+        dst: r(5),
+        lhs: a(0),
+        rhs: a(0),
     });
     let mut snapshot = snapshot_with_callee(&caller, &callee, function(true, false));
     snapshot.runtime = runtime();
