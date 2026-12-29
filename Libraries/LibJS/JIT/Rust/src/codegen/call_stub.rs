@@ -199,6 +199,7 @@ pub(super) fn generate_stub<M: PortableMacroAssembler>(
             deferred_large_conversions: ZoneVec::new_in(&zone),
             absorbed_initializations: ZoneVec::new_in(&zone),
             inline_initializations: ZoneSet::new_in(&zone),
+            fresh_initializations: ZoneSet::new_in(&zone),
             // NB: The stub lowers no nodes.
             verify: false,
             emitting: None,

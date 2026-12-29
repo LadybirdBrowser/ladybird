@@ -404,6 +404,8 @@ struct Codegen<'a, 'c, M: PortableMacroAssembler> {
     absorbed_initializations: ZoneVec<'a, NodeId>,
     /// `InitializeNamed` nodes right after the allocation of their object, which still has its properties inline.
     inline_initializations: ZoneSet<'a, NodeId>,
+    /// Those of them that need no write barrier.
+    fresh_initializations: ZoneSet<'a, NodeId>,
     /// The slots of the compiled function's frame that hold its arguments
     /// object, which the code never created, when the node being emitted
     /// (in the compiled function or an inlined callee) leaves the code after
@@ -584,6 +586,7 @@ pub fn generate<'a, M: PortableMacroAssembler>(
         deferred_large_conversions: ZoneVec::new_in(work),
         absorbed_initializations: ZoneVec::new_in(work),
         inline_initializations: ZoneSet::new_in(work),
+        fresh_initializations: ZoneSet::new_in(work),
         leave_arguments: ZoneVec::new_in(work),
         leave_stubs: ZoneVec::new_in(work),
         leave_frame: None,
