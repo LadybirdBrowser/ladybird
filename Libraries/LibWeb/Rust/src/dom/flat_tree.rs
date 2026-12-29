@@ -33,6 +33,11 @@ pub(crate) trait FlatTree: Copy {
     fn dom_parent(self, node: Self::Node) -> Option<Self::Node>;
     fn first_dom_child(self, node: Self::Node) -> Option<Self::Node>;
     fn is_character_data(self, node: Self::Node) -> bool;
+
+    /// `node` and its ancestors in the flat tree.
+    fn inclusive_ancestors(self, node: Self::Node) -> impl Iterator<Item = Self::Node> {
+        core::iter::successors(Some(node), move |&node| self.parent(node))
+    }
 }
 
 /// The flat tree of a document.
@@ -163,6 +168,17 @@ impl Document {
             }
         })
     }
+
+    /// Whether `a` and `b` are in the same flat tree, or among nodes that no slot shows in it.
+    pub(crate) fn has_both(self, a: NodeRef, b: NodeRef) -> bool {
+        let place_of = |node| BoundaryPlace::of_boundary_point(self, (node, 0));
+        place_of(a).is_in_tree_of(&place_of(b))
+    }
+
+    /// Whether `ancestor` is `node` or an ancestor of it.
+    pub(crate) fn is_inclusive_ancestor(self, ancestor: NodeRef, node: NodeRef) -> bool {
+        self.inclusive_ancestors(node).any(|node| node == ancestor)
+    }
 }
 
 /// A boundary point with its place in a tree.
@@ -230,6 +246,10 @@ impl<N: Copy + PartialEq> BoundaryPlace<N> {
     pub(crate) fn child_on_path_from(&self, ancestor: N) -> Option<N> {
         let index = self.path.iter().position(|&node| node == ancestor)?;
         self.path.get(index + 1).copied()
+    }
+
+    pub(crate) fn is_in_tree_of(&self, other: &Self) -> bool {
+        self.path[0] == other.path[0]
     }
 
     /// How many nodes the paths to this place and `other` have in common.
@@ -323,6 +343,20 @@ impl FlatRange {
             }
         }
         next_shown_node().is_none().then_some(shown)
+    }
+
+    /// Whether the boundary point is in the range, its start and end included.
+    pub(crate) fn contains(&self, point: (NodeRef, u32)) -> bool {
+        let place = BoundaryPlace::of_boundary_point(self.tree, point);
+        let compare_to_place = |boundary: &BoundaryPlace| boundary.compare(self.tree, &place);
+        compare_to_place(&self.start).is_some_and(Ordering::is_le)
+            && compare_to_place(&self.end).is_some_and(Ordering::is_ge)
+    }
+
+    /// Whether the range starts at or before the start of `node`, and ends after it.
+    pub(crate) fn contains_start_of(&self, node: NodeRef) -> bool {
+        let place = BoundaryPlace::of_boundary_point(self.tree, (node, 0));
+        self.contains((node, 0)) && self.end.compare(self.tree, &place) == Some(Ordering::Greater)
     }
 
     pub(crate) fn common_ancestor(&self) -> NodeRef {

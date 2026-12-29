@@ -31,21 +31,6 @@ impl StyleEngine {
         }
     }
 
-    /// `node` and its ancestors, up to the root of its tree.
-    fn drag_ancestry(&self, node: StyleNodeID) -> impl Iterator<Item = StyleNodeID> + '_ {
-        std::iter::successors(Some(node), |&node| self.drag_parent(node))
-    }
-
-    /// The root of the tree `node` is in.
-    pub(crate) fn drag_root(&self, node: StyleNodeID) -> StyleNodeID {
-        self.drag_ancestry(node).last().unwrap_or(node)
-    }
-
-    /// Whether `ancestor` is `node` or an ancestor of it.
-    pub(crate) fn drag_is_inclusive_ancestor(&self, ancestor: StyleNodeID, node: StyleNodeID) -> bool {
-        self.drag_ancestry(node).any(|node| node == ancestor)
-    }
-
     /// The node right after `node`, which then is the last node of nothing it holds.
     pub(crate) fn drag_next_sibling(&self, node: StyleNodeID) -> Option<StyleNodeID> {
         self.retained.next_sibling_in_dom_order(node)
@@ -64,12 +49,13 @@ impl StyleEngine {
         }
     }
 
-    /// Whether `node` is an element with `display: contents`, which generates no box.
+    /// Whether `node` is a shadow root, or an element with `display: contents`, which generate no box.
     pub(crate) fn drag_has_no_box_of_its_own(&self, node: StyleNodeID) -> bool {
         node.element_index().is_some()
-            && self
-                .drag_computed_values(node)
-                .is_some_and(|values| values.display().is_contents())
+            && (self.retained.host_of(node).is_some()
+                || self
+                    .drag_computed_values(node)
+                    .is_some_and(|values| values.display().is_contents()))
     }
 
     /// The computed values of `element`, if it has a style.

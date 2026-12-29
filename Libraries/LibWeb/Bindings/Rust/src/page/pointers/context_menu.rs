@@ -55,6 +55,8 @@ pub(crate) struct ContextMenuText {
     misspelled_word: usize,
     /// The range of the selection where the menu opens, or null.
     selected_range: *mut c_void,
+    /// Whether something is selected where the menu opens, which has no range where it spans shadow roots.
+    has_selection: bool,
 }
 
 impl ContextMenu {
@@ -166,6 +168,7 @@ impl Pointers {
         let mut text = ContextMenuText {
             misspelled_word: 0,
             selected_range: null_mut(),
+            has_selection: false,
         };
         let Some(document) = self.active_document.get() else {
             return text;
@@ -201,6 +204,7 @@ impl Pointers {
             // NB: The rects of the selected range contain the mouse even where the link covers the selected text.
             return text;
         }
+        text.has_selection = context_menu::has_selection(on_main_thread(vm), document.cell(), position);
         let viewport_position = position.map(|position| position.in_layout_viewport);
         if let Some(range) = context_menu::selected_range(on_main_thread(vm), document.cell(), viewport_position) {
             text.selected_range = range.as_ptr().cast();

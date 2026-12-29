@@ -19,4 +19,6 @@ right-click over editable-under-transparent: page target=DIV
 right-click over ancestor-listener: page target=DIV
 right-click over selected-caption: page target=DIV
 right-click over selected-input-caption: page target=DIV
+right-click over selected-shadow-caption: page target=DIV
+right-click over unselectable text of selected-shadow-caption: image target=IMG
 right-click over window-listener: image target=IMG

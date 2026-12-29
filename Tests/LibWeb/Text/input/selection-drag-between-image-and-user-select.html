@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<p>text <span id="target">target</span> more <img draggable="false" width="40" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="> text</p>
+<script>
+    test(() => {
+        const image = document.querySelector("img");
+        const drag = (from, to) => {
+            const [start, end] = [from.getBoundingClientRect(), to.getBoundingClientRect()];
+            internals.mouseDown(start.left + start.width / 2, start.top + 5);
+            internals.mouseMove(end.left + end.width / 2, end.top + 5);
+            internals.mouseUp(end.left + end.width / 2, end.top + 5);
+            const { focusNode, focusOffset } = getSelection();
+            println(`  ${JSON.stringify(internals.selectedTextForClipboard())}, focus: ${focusNode.nodeName} ${focusOffset}`);
+            getSelection().removeAllRanges();
+        };
+        for (const value of ["contain", "none", "all"]) {
+            target.style.userSelect = value;
+            println(value);
+            drag(image, target);
+            if (value === "contain")
+                drag(target, image);
+        }
+    });
+</script>

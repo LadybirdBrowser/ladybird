@@ -1,0 +1,7 @@
+contain
+  " more ", focus: P 2
+  "get", focus: SPAN 1
+none
+  " more ", focus: P 2
+all
+  "target more ", focus: SPAN 0

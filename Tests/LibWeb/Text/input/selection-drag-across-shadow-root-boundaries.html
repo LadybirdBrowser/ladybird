@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<span id="before">before</span>
+<span id="host"><template shadowrootmode="open"><span id="first">first</span> <slot></slot></template><span id="slotted">slotted</span></span>
+<span id="after">after</span>
+<span id="otherHost"><template shadowrootmode="open"><span id="other">other</span></template></span>
+<script>
+    test(() => {
+        const first = host.shadowRoot.getElementById("first");
+        const other = otherHost.shadowRoot.getElementById("other");
+
+        function drag(from, to) {
+            const { left, top } = from.getBoundingClientRect();
+            const { right } = to.getBoundingClientRect();
+            for (const [start, end] of [[left + 1, right - 1], [right - 1, left + 1]]) {
+                internals.mouseDown(start, top + 5);
+                internals.mouseMove(end, top + 5);
+                internals.mouseUp(end, top + 5);
+                println(internals.selectedTextForClipboard());
+                getSelection().removeAllRanges();
+            }
+        }
+
+        drag(before, first);
+        drag(before, after);
+        drag(first, slotted);
+        drag(first, other);
+    });
+</script>

@@ -6,16 +6,15 @@
 
 //! The selection that the user makes with the pointer, as the used value of `user-select` constrains it.
 
+use core::cmp::Ordering;
+
 use ak::Utf16StringUnits;
 
-use crate::css::css_enums::user_select;
-use crate::dom::node::Node;
+use crate::css::css_enums::{positioning, user_select};
+use crate::dom::flat_tree::{BoundaryPlace, Document, FlatTree};
 use crate::dom::node_ref::NodeRef;
-use crate::dom::queries::is_before;
-use crate::dom::range::{
-    RangeCell, RangeException, RelativeBoundaryPointPosition, compare_point, position_of_boundary_point,
-    range_boundary_points,
-};
+use crate::dom::range::{RangeCell, range_boundary_points};
+use crate::dom::slots::{assigned_node, assigned_node_count, is_slot};
 use crate::dom::user_select::{contains_selection, user_select_used_value};
 use crate::selection::caret_navigation::mouse_paragraph_bounds;
 use crate::selection::core::get_selection;
@@ -23,6 +22,128 @@ use crate::stage::MainThread;
 
 fn length(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
     node.read(main_thread).length()
+}
+
+/// Whether `node` starts before `place` in `tree`.
+fn starts_before<T: FlatTree>(tree: T, node: T::Node, place: &BoundaryPlace<T::Node>) -> bool {
+    let start = BoundaryPlace::in_flat_tree(tree, node, 0, tree.first_dom_child(node));
+    start.compare(tree, place) == Some(Ordering::Less)
+}
+
+/// Whether a drag of the user's that hits a box in `position` leaves the selection as it is.
+///
+/// AD-HOC: The spec ends a selection that a user drags into a user-select: none element at that element's boundary.
+///         But over the empty part of an absolutely positioned user-select: none box, the selection stays as it is:
+///         Such a box can cover text that it comes after in the tree, as an overlay, and its boundary would then
+///         take the selection over all of that text.
+///         https://drafts.csswg.org/css-ui/#valdef-user-select-none
+pub(crate) fn is_unselectable_overlay(
+    is_text_fragment: bool,
+    position: u8,
+    used_user_select: impl FnOnce() -> u8,
+) -> bool {
+    !is_text_fragment
+        && matches!(position, positioning::ABSOLUTE | positioning::FIXED)
+        && used_user_select() == user_select::NONE
+}
+
+/// An element with `user-select: contain` that has only one of the anchor and the focus of a selection in it.
+pub(crate) enum ContainElement<N> {
+    AroundAnchor(N),
+    AroundFocus(N),
+}
+
+/// The element with `user-select: contain` that limits a selection from `anchor` to `focus`, if any: the innermost one
+/// that the selection would leave, or else the innermost one that it would enter.
+/// https://drafts.csswg.org/css-ui/#valdef-user-select-contain
+pub(crate) fn contain_element_between<T: FlatTree>(
+    tree: T,
+    anchor: T::Node,
+    focus: T::Node,
+    is_contain_element: impl Fn(T::Node) -> bool,
+) -> Option<ContainElement<T::Node>> {
+    let ancestors_of = |node| tree.inclusive_ancestors(node).collect::<Vec<_>>();
+    let (around_anchor, around_focus) = (ancestors_of(anchor), ancestors_of(focus));
+    let shared = around_anchor
+        .iter()
+        .rev()
+        .zip(around_focus.iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let innermost_in = |ancestors: &[T::Node]| {
+        let unshared = &ancestors[..ancestors.len() - shared];
+        unshared.iter().copied().find(|&node| is_contain_element(node))
+    };
+    innermost_in(&around_anchor)
+        .map(ContainElement::AroundAnchor)
+        .or_else(|| innermost_in(&around_focus).map(ContainElement::AroundFocus))
+}
+
+/// The outermost node that `user-select: none` keeps a focus in `focus` out of, and whether the focus goes after it
+/// rather than before it, on the side that faces `anchor`. Where that node is in another tree than a focus and an
+/// anchor that share one, it is the slot that shows the focus there, whose edges are in their tree too.
+/// https://drafts.csswg.org/css-ui/#valdef-user-select-none
+pub(crate) fn unselectable_node_around<T: FlatTree>(
+    tree: T,
+    focus: T::Node,
+    anchor: &BoundaryPlace<T::Node>,
+    is_unselectable_element: impl Fn(T::Node) -> bool,
+) -> (T::Node, bool) {
+    // NB: The element can hold the shadow tree that the focus is in, or be the slot it is in, but can't hold the anchor
+    //     as well then.
+    let element_around = |node| {
+        let parent = tree.parent(node)?;
+        let holds_anchor = || tree.inclusive_ancestors(anchor.container).any(|node| node == parent);
+        (tree.dom_parent(node) == Some(parent) || !holds_anchor()).then_some(parent)
+    };
+    let root_of = |node| core::iter::successors(Some(node), |&node| tree.dom_parent(node)).last();
+    let is_in_tree_of_focus = |node| root_of(node) == root_of(focus);
+    let mut outermost = focus;
+    let mut slot = None;
+    while let Some(element) = element_around(outermost).filter(|&element| is_unselectable_element(element)) {
+        if is_in_tree_of_focus(outermost) && !is_in_tree_of_focus(element) {
+            slot = Some(element);
+        }
+        outermost = element;
+    }
+    if is_in_tree_of_focus(anchor.container) && !is_in_tree_of_focus(outermost) {
+        outermost = slot.unwrap_or(outermost);
+    }
+    (outermost, starts_before(tree, outermost, anchor))
+}
+
+/// The boundary point at the start or end of the nodes assigned to the slot that `node` is, or that is its only child and
+/// shown in it.
+fn edge_of_assigned_nodes(main_thread: &MainThread<'_>, node: NodeRef, at_end: bool) -> Option<(NodeRef, usize)> {
+    let only_child = node
+        .first_child()
+        .filter(|&child| child.next_sibling().is_none() && Document::Selectable.parent(child) == Some(node));
+    let slot = [Some(node), only_child]
+        .into_iter()
+        .flatten()
+        .find(|&node| is_slot(node))?;
+    let last = assigned_node_count(slot).checked_sub(1)?;
+    Some(edge_of(
+        main_thread,
+        assigned_node(slot, if at_end { last } else { 0 }),
+        at_end,
+    ))
+}
+
+/// The boundary point at the start or end of what `node` shows in the flat tree.
+fn edge_of(main_thread: &MainThread<'_>, node: NodeRef, at_end: bool) -> (NodeRef, usize) {
+    // NB: The boundary points in a slot are around its fallback content. Those in an element that only has a slot would
+    //     give script a node of a shadow tree, which can be closed, for a selection of nodes outside of it.
+    if let Some(edge) = edge_of_assigned_nodes(main_thread, node, at_end) {
+        return edge;
+    }
+
+    // NB: The boundary points in a host without children are all the same one.
+    let shadow_root = node.shadow_root().filter(|root| {
+        Document::Selectable.first_dom_child(node).is_none() && !root.is_user_agent_internal_shadow_root()
+    });
+    let node = shadow_root.unwrap_or(node);
+    (node, if at_end { length(main_thread, node) } else { 0 })
 }
 
 /// Sets the selection of the document of `anchor` from `anchor` to `focus`, where the used value of `user-select` at
@@ -35,87 +156,54 @@ pub(crate) fn set_user_selection(
     focus: (NodeRef, usize),
     mut user_select: u8,
 ) {
+    // NB: The anchor can be in a tree that left the document since, or in the internals of a form control.
+    if !Document::Selectable.has_both(anchor.0, focus.0) {
+        return;
+    }
+
     let (mut anchor_node, mut anchor_offset) = anchor;
     let (mut focus_node, mut focus_offset) = focus;
-
-    let move_focus_before_node = |node: NodeRef, focus_node: &mut NodeRef, focus_offset: &mut usize| -> bool {
-        let Some(parent) = node.parent() else {
-            return false;
-        };
-        *focus_node = parent;
-        *focus_offset = node.read(main_thread).index();
-        true
+    let place_of = |(node, offset): (NodeRef, usize)| {
+        BoundaryPlace::of_boundary_point(Document::Selectable, (node, offset as u32))
     };
+    let anchor_place = place_of(anchor);
 
-    let move_focus_after_node = |node: NodeRef, focus_node: &mut NodeRef, focus_offset: &mut usize| -> bool {
-        let Some(parent) = node.parent() else {
-            return false;
-        };
-        *focus_node = parent;
-        *focus_offset = node.read(main_thread).index() + 1;
-        true
+    let boundary_beside = |node: NodeRef, after: bool| {
+        // NB: The range that script sees is collapsed where its ends are in different trees.
+        if node.root() != anchor.0.root()
+            && let Some(edge) = edge_of_assigned_nodes(main_thread, node, after)
+        {
+            return Some(edge);
+        }
+        Some((node.parent()?, node.read(main_thread).index() + usize::from(after)))
     };
 
     // https://drafts.csswg.org/css-ui/#valdef-user-select-contain
     // NB: This is clamping the focus node to any node with user-select: contain that stands between it and the anchor
     //     node.
-    if focus_node != anchor_node {
+    let contain_element = contain_element_between(Document::Selectable, anchor_node, focus_node, |node| {
+        contains_selection(main_thread, node)
+    });
+    match contain_element {
         // UAs must not allow a selection which is started in this element to be extended outside of this element.
-        let mut potential_contain_node = anchor_node;
-
-        // NB: The way we do this is searching up the tree from the anchor, to find 'this element', i.e. its nearest
-        //     contain ancestor. We stop the search early when we reach an element that contains both the anchor and
-        //     the focus node, as this means they are inside the same contain element, or not in a contain element at
-        //     all. This takes care of the "selection trying to escape from a contain" case.
-        while !contains_selection(main_thread, potential_contain_node)
-            && let Some(parent) = potential_contain_node.parent()
-            && !potential_contain_node.is_inclusive_ancestor_of(focus_node)
-        {
-            potential_contain_node = parent;
-        }
-
-        if contains_selection(main_thread, potential_contain_node)
-            && !potential_contain_node.is_inclusive_ancestor_of(focus_node)
-        {
-            if is_before(focus_node, potential_contain_node) {
-                focus_offset = 0;
-            } else {
-                focus_offset = length(main_thread, potential_contain_node);
-            }
-            focus_node = potential_contain_node;
+        Some(ContainElement::AroundAnchor(element)) => {
+            let at_end = starts_before(Document::Selectable, element, &place_of(focus));
+            (focus_node, focus_offset) = edge_of(main_thread, element, at_end);
             // NB: Prevents this from being handled again further down
             user_select = user_select::CONTAIN;
-        } else {
-            // A selection started outside of this element must not end in this element. If the user attempts to create
-            // such a selection, the UA must instead end the selection range at the element boundary.
-
-            // NB: This branch takes care of the "selection trying to intrude into a contain" case. This is done by
-            //     searching up the tree from the focus node, to see if there is a contain element between it and the
-            //     common ancestor that also includes the anchor. We stop once reaching target_node, which is the common
-            //     ancestor identified in step 1. If target_node wasn't a common ancestor, we would not be here.
-            let target_node = potential_contain_node;
-            potential_contain_node = focus_node;
-            while !contains_selection(main_thread, potential_contain_node)
-                && let Some(parent) = potential_contain_node.parent()
-                && potential_contain_node != target_node
-            {
-                potential_contain_node = parent;
-            }
-            if contains_selection(main_thread, potential_contain_node)
-                && !potential_contain_node.is_inclusive_ancestor_of(anchor_node)
-            {
-                let moved = if is_before(potential_contain_node, anchor_node) {
-                    move_focus_after_node(potential_contain_node, &mut focus_node, &mut focus_offset)
-                } else {
-                    move_focus_before_node(potential_contain_node, &mut focus_node, &mut focus_offset)
-                };
-                if !moved {
-                    return;
-                }
-                // NB: Prevents this from being handled again further down
-                user_select = user_select::CONTAIN;
-            }
         }
+        // A selection started outside of this element must not end in this element. If the user attempts to create
+        // such a selection, the UA must instead end the selection range at the element boundary.
+        Some(ContainElement::AroundFocus(element)) => {
+            let goes_after = starts_before(Document::Selectable, element, &anchor_place);
+            let Some(boundary) = boundary_beside(element, goes_after) else {
+                return;
+            };
+            (focus_node, focus_offset) = boundary;
+            // NB: Prevents this from being handled again further down
+            user_select = user_select::CONTAIN;
+        }
+        None => {}
     }
 
     match user_select {
@@ -129,20 +217,14 @@ pub(crate) fn set_user_selection(
 
             // A selection started outside of this element must not end in this element. If the user attempts to create
             // such a selection, the UA must instead end the selection range at the element boundary.
-            while let Some(parent) = focus_node.parent()
-                && user_select_used_value(main_thread, parent) == user_select::NONE
-            {
-                focus_node = parent;
-            }
-            let moved = if is_before(focus_node, anchor_node) {
-                let none_element = focus_node;
-                move_focus_after_node(none_element, &mut focus_node, &mut focus_offset)
-            } else {
-                move_focus_before_node(focus_node, &mut focus_node, &mut focus_offset)
-            };
-            if !moved {
+            let (none_element, goes_after) =
+                unselectable_node_around(Document::Selectable, focus_node, &anchor_place, |element| {
+                    user_select_used_value(main_thread, element) == user_select::NONE
+                });
+            let Some(boundary) = boundary_beside(none_element, goes_after) else {
                 return;
-            }
+            };
+            (focus_node, focus_offset) = boundary;
         }
         user_select::ALL => {
             // https://drafts.csswg.org/css-ui/#valdef-user-select-all
@@ -151,28 +233,20 @@ pub(crate) fn set_user_selection(
             // element, then the selection must contain the entire element including all its descendants. If the
             // element is selected and the used value of 'user-select' on its parent is 'all', then the parent must be
             // included in the selection, recursively.
-            while let Some(parent) = focus_node.parent()
+            while let Some(parent) = Document::Selectable.parent(focus_node)
                 && user_select_used_value(main_thread, parent) == user_select::ALL
             {
-                if anchor_node == focus_node {
-                    anchor_node = parent;
-                }
                 focus_node = parent;
             }
 
-            if focus_node == anchor_node {
-                if anchor_offset > focus_offset {
-                    anchor_offset = length(main_thread, focus_node);
-                    focus_offset = 0;
-                } else {
-                    anchor_offset = 0;
-                    focus_offset = length(main_thread, focus_node);
-                }
-            } else if is_before(focus_node, anchor_node) {
-                focus_offset = 0;
+            let is_backwards = if Document::Selectable.is_inclusive_ancestor(focus_node, anchor_node) {
+                let is_backwards = place_of(focus).compare(Document::Selectable, &anchor_place) == Some(Ordering::Less);
+                (anchor_node, anchor_offset) = edge_of(main_thread, focus_node, is_backwards);
+                is_backwards
             } else {
-                focus_offset = length(main_thread, focus_node);
-            }
+                starts_before(Document::Selectable, focus_node, &anchor_place)
+            };
+            (focus_node, focus_offset) = edge_of(main_thread, focus_node, !is_backwards);
         }
         // NB: Contain is handled at the start of this function. Text imposes no constraint on the selection.
         //     https://drafts.csswg.org/css-ui/#valdef-user-select-text
@@ -256,55 +330,22 @@ pub(crate) fn extend_by_granularity(
         range_boundary_points(main_thread, origin);
     let (origin_start, origin_end) = (NodeRef::from(origin_start), NodeRef::from(origin_end));
 
+    let origin_start = (origin_start, origin_start_offset);
+    let origin_end = (origin_end, origin_end_offset);
+
+    let tree = Document::ordering_selection_between(main_thread, origin_start.0, focus_node);
+
     // Determine cursor position relative to origin.
-    let position = compare_point(main_thread, origin.core(), focus_node.read(main_thread), focus_offset);
-    if position.exception != RangeException::None {
-        return None;
-    }
-    Some(match position.value {
+    Some(if tree.compare(focus, origin_start)? == Ordering::Less {
         // Cursor is before origin: select from origin end to current granule start.
-        ..0 => ((origin_end, origin_end_offset), granule_start),
+        (origin_end, granule_start)
+    } else if tree.compare(focus, origin_end)? == Ordering::Greater {
         // Cursor is after origin: select from origin start to current granule end.
-        1.. => ((origin_start, origin_start_offset), granule_end),
+        (origin_start, granule_end)
+    } else {
         // Cursor is within origin: keep original granule selected.
-        // NB: A word keeps the focus node, which the end of a word that runs on into other text nodes is not in.
-        0 if granularity == MouseSelectionGranularity::Word => {
-            ((origin_start, origin_start_offset), (focus_node, origin_end_offset))
-        }
-        0 => ((origin_start, origin_start_offset), (origin_end, origin_end_offset)),
+        (origin_start, origin_end)
     })
-}
-
-/// Whether the focus of a selection that is extended from `anchor` takes the secondary boundary of a caret position
-/// rather than its primary one, where the caret position is at an atomic or replaced box, which exposes both of its DOM
-/// edges as possible caret positions.
-pub(crate) fn focus_takes_secondary_boundary(
-    anchor: (Node<'_>, u32),
-    primary: (Node<'_>, u32),
-    secondary: (Node<'_>, u32),
-) -> bool {
-    use RelativeBoundaryPointPosition::*;
-
-    // When extending a selection, use the edge that keeps the new focus on the side of the box away from the existing
-    // anchor.
-    let anchor_root = anchor.0.shadow_including_root();
-    if anchor_root != primary.0.shadow_including_root() || anchor_root != secondary.0.shadow_including_root() {
-        return false;
-    }
-
-    let anchor_to_primary = position_of_boundary_point(anchor, primary);
-    let anchor_to_secondary = position_of_boundary_point(anchor, secondary);
-    let primary_to_secondary = position_of_boundary_point(primary, secondary);
-
-    if anchor_to_primary == Before && anchor_to_secondary == Before {
-        return primary_to_secondary == Before;
-    }
-
-    if anchor_to_primary == After && anchor_to_secondary == After {
-        return primary_to_secondary != Before;
-    }
-
-    false
 }
 
 #[cfg(test)]

@@ -226,12 +226,26 @@
             await checkSelectionInLinkMenu(
                 "text of a link in a shadow tree",
                 ...clickInShadow,
-                isMac ? "shadow link" : "before shadow link after"
+                "before shadow link after"
             );
             getSelection().selectAllChildren(holder.firstChild);
             await checkSelectionInLinkMenu(
                 "text beside the shadow tree of a link",
                 ...clickInShadow,
+                isMac ? "shadow link" : undefined
+            );
+            const shadowText = host.shadowRoot.firstChild.firstChild;
+            getSelection().setBaseAndExtent(holder.firstChild.firstChild, 0, shadowText, 6);
+            await checkSelectionInLinkMenu(
+                "text of a link in a shadow tree that the selection ends in",
+                ...clickInShadow,
+                "before shadow"
+            );
+            getSelection().setBaseAndExtent(holder.firstChild.firstChild, 0, shadowText, 6);
+            await checkSelectionInLinkMenu(
+                "text after a selection that ends in a shadow tree",
+                inShadow.right - 2,
+                clickInShadow[1],
                 isMac ? "shadow link" : undefined
             );
             holder.remove();

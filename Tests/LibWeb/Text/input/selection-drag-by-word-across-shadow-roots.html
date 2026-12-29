@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="slotFirst"><template shadowrootmode="open"><slot></slot> <span>shadow</span></template><span>slotted</span></div>
+<div id="splitWord"><template shadowrootmode="open"><span>long</span><slot></slot></template><span>word</span></div>
+<div id="oneWord"><template shadowrootmode="open"><slot name="start"></slot><span>middle</span><slot name="end"></slot></template><span slot="start">long</span><span slot="end">word</span></div>
+<div id="editor" contenteditable><template shadowrootmode="open"><slot name="b"></slot> <slot name="a"></slot></template><span slot="a">aa</span><span slot="b">bb</span></div>
+<script>
+    test(() => {
+        const drag = (name, from, to) => {
+            const [start, end] = [from.getBoundingClientRect(), to.getBoundingClientRect()];
+            getSelection().removeAllRanges();
+            internals.mouseDown(start.left + 5, start.top + 5, 2);
+            internals.mouseMove(end.left + 10, end.top + 5);
+            internals.mouseUp(end.left + 10, end.top + 5);
+            println(`${name}: ${internals.selectedTextForClipboard().replaceAll("\n", " | ")}`);
+        };
+
+        const slotted = slotFirst.querySelector("span");
+        const [start] = oneWord.children;
+        drag("Slotted to shadow text", slotted, slotFirst.shadowRoot.querySelector("span"));
+        drag("Within a word", start, oneWord.shadowRoot.querySelector("span"));
+        drag("Forward onto a word", slotted, splitWord.shadowRoot.querySelector("span"));
+        drag("Backward onto a word", start, splitWord.querySelector("span"));
+
+        const [a, b] = editor.children;
+        drag("In an editor, a to b", a, b);
+        drag("In an editor, b to a", b, a);
+    });
+</script>

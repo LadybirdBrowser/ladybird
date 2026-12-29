@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="slotHost"><template shadowrootmode="open"><span>prefix</span> <slot style="user-select: all"></slot> <span>suffix</span></template><span>one</span> <span>two</span></div>
+<div><span>before</span> <span><template shadowrootmode="open">prefix <slot></slot> suffix</template><span id="allHost" style="user-select: all"><template shadowrootmode="open"><span>one</span> <span>two</span></template></span></span> <span>after</span></div>
+<div class="closed" style="user-select: all"><template shadowrootmode="closed"><slot></slot></template>on the host</div>
+<div class="closed"><template shadowrootmode="closed"><span style="user-select: all"><slot style="user-select: all"></slot></span></template>in the shadow tree</div>
+<div id="hiddenSlotHost"><template shadowrootmode="open"><span style="user-select: all"><template shadowrootmode="open">shown</template><slot></slot></span></template>not shown</div>
+<div id="containHost"><template shadowrootmode="open"><span>prefix</span> <span style="user-select: contain"><slot></slot></span> <span>suffix</span></template><span>one</span> <span>two</span></div>
+<div id="noneHost"><template shadowrootmode="open"><span>prefix</span> <slot style="user-select: none"></slot> <span>suffix</span></template><span>one</span> <span>two</span></div>
+<div><span>page</span> <span id="button"><template shadowrootmode="open"><span style="user-select: none">icon <slot></slot></span></template><span>label</span></span></div>
+<script>
+    test(() => {
+        const drag = (from, to) => {
+            const [start, end] = [from.getBoundingClientRect(), to.getBoundingClientRect()];
+            const isForward = start.left < end.left;
+            const x = (end.left + end.right) / 2;
+            getSelection().removeAllRanges();
+            internals.mouseDown(isForward ? start.left + 1 : start.right - 1, start.top + 5);
+            internals.mouseMove(x, end.top + 5);
+            internals.mouseUp(x, end.top + 5);
+            println(`${from.textContent} to ${to.textContent}: ${internals.selectedTextForClipboard()}`);
+        };
+
+        for (const host of [containHost, noneHost]) {
+            println(`Slot in ${host.id}`);
+            const { shadowRoot } = host;
+            const [prefix, suffix] = [shadowRoot.firstElementChild, shadowRoot.lastElementChild];
+            const [one, two] = host.querySelectorAll("span");
+            for (const [from, to] of [[prefix, two], [suffix, one]]) {
+                drag(from, to);
+                const [range] = getSelection().getComposedRanges({ shadowRoots: [shadowRoot] });
+                const { startContainer, startOffset, endContainer, endOffset } = range;
+                println(`  from ${startContainer.nodeName} ${startOffset} to ${endContainer.nodeName} ${endOffset}`);
+            }
+        }
+
+        println("Slot in an unselectable part of a component");
+        drag(button.previousElementSibling, button.firstElementChild);
+        println(`  for script: ${getSelection()}`);
+
+        println("Slot with all");
+        const [prefix, suffix] = slotHost.shadowRoot.querySelectorAll("span");
+        const [one, two] = slotHost.querySelectorAll("span");
+        drag(prefix, one);
+        drag(suffix, two);
+        drag(one, two);
+        drag(two, one);
+
+        println("Shadow host with all");
+        const [first, last] = allHost.shadowRoot.querySelectorAll("span");
+        const parent = allHost.parentNode;
+        drag(parent.previousElementSibling, first);
+        drag(parent.nextElementSibling, last);
+
+        println("Closed shadow roots");
+        for (const host of document.querySelectorAll(".closed")) {
+            const { left, top } = host.getBoundingClientRect();
+            internals.click(left + 5, top + 5);
+            const selection = getSelection();
+            println(`${selection.anchorNode.nodeName}, ${selection.focusNode.nodeName}: ${selection}`);
+            println(`Copied: ${internals.selectedTextForClipboard()}`);
+        }
+
+        println("Slot that is not shown");
+        const { left, top } = hiddenSlotHost.getBoundingClientRect();
+        internals.click(left + 5, top + 5);
+        println(`Copied: ${internals.selectedTextForClipboard()}`);
+    });
+</script>
