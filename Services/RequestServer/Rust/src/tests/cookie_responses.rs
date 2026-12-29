@@ -351,6 +351,7 @@ fn cookie_responses_cannot_target_connect_requests() {
             request_id: 0,
             url: wire_url(DEFAULT_URL),
             cache_level: RequestServer_CacheLevel::CreateConnection,
+            include_credentials: HTTP_Cookie_IncludeCredentials::Yes,
         });
         client.wait_until_messages_are_handled().await;
         service.post_unsolicited_reply(no_cookies());
@@ -866,6 +867,7 @@ fn live_request_id_cannot_be_reused_for_a_connection() {
             request_id: 0,
             url: wire_url(DEFAULT_URL),
             cache_level: RequestServer_CacheLevel::CreateConnection,
+            include_credentials: HTTP_Cookie_IncludeCredentials::Yes,
         });
         client.wait_until_closed().await;
     });

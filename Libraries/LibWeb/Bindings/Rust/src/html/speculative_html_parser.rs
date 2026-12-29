@@ -35,7 +35,7 @@ use crate::html::fetch_client::FetchClient;
 use crate::html::fetching::{
     create_a_potential_cors_request, resolve_a_module_integrity_metadata, set_up_the_module_script_request,
 };
-use crate::html::html_link_element::{fetch_priority_state, referrer_policy_state};
+use crate::html::html_link_element::{fetch_priority_state, preconnect_uses_credentials, referrer_policy_state};
 use crate::html::preload_entry::{
     PreloadEntry, PreloadEntryRef, PreloadKey, has_preloaded_resource, set_preloaded_resource,
 };
@@ -253,19 +253,24 @@ fn issue_speculative_module_script_fetch(vm: &Vm, document: &CppDocument, url: &
 
 /// NB: A preconnect or dns-prefetch link fetches nothing, so it never goes into the list of speculative fetch URLs. Its
 ///     effect is what the link element has when the normal HTML parser processes it.
-fn warm_up_connection(document: &CppDocument, action: PreloadScannerAction, url: &Url) {
+fn warm_up_connection(document: &CppDocument, url: &Url, entry: &PreloadScannerEntry<'_>) {
     if document.is_decoded_svg() {
         return;
     }
 
     // https://html.spec.whatwg.org/multipage/links.html#preconnect
     // https://html.spec.whatwg.org/multipage/links.html#link-type-dns-prefetch:fetch-and-process-the-linked-resource-2
-    if action == PreloadScannerAction::Preconnect {
+    if entry.action == PreloadScannerAction::Preconnect {
         // 4. If url's scheme is not an HTTP(S) scheme, then return.
         if !matches!(url.scheme(), "http" | "https") {
             return;
         }
-        resource_loader::preconnect(Some(document), url, &document.fallback_base_url());
+        let use_credentials = preconnect_uses_credentials(
+            cors_setting_from_preload_scanner(entry.cors_setting),
+            &document.relevant_settings_object().origin(),
+            url,
+        );
+        resource_loader::preconnect(Some(document), url, &document.fallback_base_url(), use_credentials);
         return;
     }
 
@@ -285,7 +290,7 @@ pub extern "C" fn web_html_issue_speculative_fetch(
     match entry.action {
         PreloadScannerAction::Base => unreachable!("a base element fetches nothing"),
         PreloadScannerAction::Preconnect | PreloadScannerAction::DnsPrefetch => {
-            warm_up_connection(&document, entry.action, url);
+            warm_up_connection(&document, url, entry);
         }
         PreloadScannerAction::ModulePreload => issue_speculative_modulepreload_fetch(vm, &document, url, entry),
         PreloadScannerAction::ModuleScript => issue_speculative_module_script_fetch(vm, &document, url, entry),

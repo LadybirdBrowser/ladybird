@@ -153,6 +153,9 @@ stalled_tls_connection_count = 0
 stalled_tls_server_name_counts: dict[str, int] = {}
 stalled_tls_lock = threading.Lock()
 
+tls_handshake_counts: dict[str, int] = {}
+tls_handshake_counts_lock = threading.Lock()
+
 websocket_records: dict[str, list] = {}
 ended_websocket_records: dict[str, threading.Event] = {}
 
@@ -377,6 +380,16 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *arguments, **kwargs):
         super().__init__(*arguments, directory=self.static_directory, **kwargs)
 
+    def setup(self):
+        super().setup()
+        if not isinstance(self.connection, ssl.SSLSocket):
+            return
+        # NB: This raises if the handshake fails, which closes the connection. A read after that would wait for another one.
+        self.connection.do_handshake()
+        if hostname := getattr(self.connection, "requested_server_name", None):
+            with tls_handshake_counts_lock:
+                tls_handshake_counts[hostname] = tls_handshake_counts.get(hostname, 0) + 1
+
     def _test_server(self):
         return cast(TestHTTPServer, self.server)
 
@@ -506,6 +519,18 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _serve_tls_handshake_count(self, hostname):
+        # Lets the test page discover how many TLS handshakes for a host the HTTPS server has finished so far.
+        with tls_handshake_counts_lock:
+            body = str(tls_handshake_counts.get(hostname, 0)).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _serve_aia_config(self):
         # Lets the test page discover the per-scenario HTTPS ports (each an OS-assigned port).
         config = getattr(TestHTTPRequestHandler, "aia_config", None)
@@ -580,6 +605,8 @@ class TestHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
             self._serve_aia_config()
         elif request_path == "/stalled-tls/config":
             self._serve_stalled_tls_config()
+        elif request_path.startswith("/tls-handshake-count/"):
+            self._serve_tls_handshake_count(request_path.removeprefix("/tls-handshake-count/"))
         else:
             self._serve_static_request()
 
@@ -1456,6 +1483,7 @@ def _setup_tls_test_servers(http_port, ca_cert_output):
         return context
 
     def use_host_certificate(socket, server_name, _context):
+        socket.requested_server_name = server_name
         if server_name and server_name.endswith((".localhost", ".test")):
             socket.context = context_for_host(server_name)
 

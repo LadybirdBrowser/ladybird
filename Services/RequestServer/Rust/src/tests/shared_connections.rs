@@ -6,19 +6,28 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use libhttp_rust::cache::CacheMode;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{mpsc, oneshot};
 
+use super::alternative_services::serve_every_request;
+use super::certificate_exceptions::{CA_CERTIFICATE, DEVICE_NAME_CERTIFICATE, DEVICE_NAME_KEY, options_trusting};
 use super::cookie_responses::{
     adopt, answer_cookie_request, designate_request_adopter, disconnect, take_cookie_request,
 };
 use super::harness::{
-    TestClient, TestService, default_options, network_isolation_key, run_test, start_request, wire_url,
+    POLL_INTERVAL, TemporaryDirectory, TestClient, TestService, default_options, network_isolation_key, run_test,
+    start_request, wire_url,
 };
 use super::scripted_http_server::ScriptedHttpServer;
+use super::tls_server::{ApplicationProtocol, TlsServer, TlsStream};
+use crate::curl::Easy;
+use crate::curl_sys::{CURL_CONNECT_ONLY_REUSABLE, CURLE_OK, CURLOPT_CONNECT_ONLY};
 use crate::ipc_types::{
     HTTP_CacheMode, HTTP_Cookie_IncludeCredentials as Credentials, RequestServer_CacheLevel,
     RequestServer_IsPrivate as Private, RequestServer_SiteBinding as Binding, request_server, request_server_control,
@@ -113,6 +122,21 @@ fn request(id: u64, url: &str, site: Option<&str>) -> request_server::messages::
         network_isolation_key: site.map(|s| network_isolation_key(s, Some(SITE))),
         ..start_request(id, url)
     }
+}
+
+fn preconnect(id: u64, url: &str, include_credentials: Credentials) -> request_server::messages::EnsureConnection {
+    request_server::messages::EnsureConnection {
+        request_id: id,
+        url: wire_url(url),
+        cache_level: RequestServer_CacheLevel::CreateConnection,
+        include_credentials,
+    }
+}
+
+/// Whether requests can use the connections of preconnects, which takes our patch to curl.
+fn curl_reuses_preconnected_connections() -> bool {
+    let easy = Easy::new().expect("an easy handle");
+    easy.set_long(CURLOPT_CONNECT_ONLY, CURL_CONNECT_ONLY_REUSABLE) == CURLE_OK
 }
 
 async fn finish(client: &mut TestClient, id: u64) {
@@ -306,11 +330,7 @@ fn preconnect_waits_for_a_credentialed_connection_and_disconnect_frees_it() {
         }
         server.wait_for_requests(6).await;
         let mut next = bind(&mut service, SITE, Private::No).await;
-        next.post(request_server::messages::EnsureConnection {
-            request_id: 1,
-            url: wire_url(&server.url("/")),
-            cache_level: RequestServer_CacheLevel::CreateConnection,
-        });
+        next.post(preconnect(1, &server.url("/"), Credentials::Yes));
         let other = KeepAliveServer::start().await;
         next.post(request(2, &other.url(), None));
         finish(&mut next, 2).await;
@@ -319,4 +339,113 @@ fn preconnect_waits_for_a_credentialed_connection_and_disconnect_frees_it() {
         server.wait_for_connections(7).await;
         assert_eq!(server.received_request_count(), 6);
     });
+}
+
+/// Long enough for the service to notice what has already happened on a loopback connection.
+const SETTLE_TIME: Duration = Duration::from_millis(100);
+
+#[test]
+fn request_uses_the_connection_of_a_preconnect_with_the_same_credentials() {
+    run_test(default_options(), async |mut service| {
+        if !curl_reuses_preconnected_connections() {
+            return;
+        }
+        let server = KeepAliveServer::start().await;
+        let mut client = bind(&mut service, SITE, Private::No).await;
+        client.post(preconnect(1, &server.url(), Credentials::No));
+        while server.accepted.get() < 1 {
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
+        tokio::time::sleep(SETTLE_TIME).await;
+
+        // A preconnect to where a connection is open already does not make another.
+        client.post(preconnect(2, &server.url(), Credentials::No));
+        client.post(request(3, &server.url(), Some(SITE)));
+        finish(&mut client, 3).await;
+        assert_eq!(server.accepted.get(), 1);
+
+        let mut credentialed = request(4, &server.url(), Some(SITE));
+        credentialed.include_credentials = Credentials::Yes;
+        client.post(credentialed);
+        let lookup = take_cookie_request(&mut service).await;
+        answer_cookie_request(lookup.1);
+        finish(&mut client, 4).await;
+        assert_eq!(server.accepted.get(), 2);
+    });
+}
+
+fn serve_http1_requests(stream: &mut TlsStream) {
+    while stream.read_request_head().is_some() {
+        if !stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nhi") {
+            return;
+        }
+    }
+}
+
+/// Preconnects to a TLS server and makes two requests to it, at once or when the connection is ready, and checks that
+/// it all happens over one connection.
+fn check_preconnect_over_tls(
+    application_protocol: ApplicationProtocol,
+    serve: fn(&mut TlsStream),
+    waits_for_connection: bool,
+) {
+    let directory = TemporaryDirectory::new("shared-connections");
+    let mut options = options_trusting(Some(CA_CERTIFICATE), &directory);
+    options.curl_wakes_all_pending_transfers = true;
+    run_test(options, async move |mut service| {
+        if !curl_reuses_preconnected_connections() {
+            return;
+        }
+        let connections = Arc::new(AtomicUsize::new(0));
+        let server = TlsServer::start(DEVICE_NAME_CERTIFICATE, DEVICE_NAME_KEY, application_protocol, {
+            let connections = connections.clone();
+            move |stream| {
+                connections.fetch_add(1, Ordering::Relaxed);
+                serve(stream);
+            }
+        });
+        let url = format!("https://device.test:{}/", server.port());
+
+        let mut client = service.connect_client(Binding::Unrestricted).await;
+        client.post(preconnect(1, &url, Credentials::No));
+        if waits_for_connection {
+            while connections.load(Ordering::Relaxed) < 1 {
+                tokio::time::sleep(POLL_INTERVAL).await;
+            }
+            tokio::time::sleep(SETTLE_TIME).await;
+        }
+        for id in 2..=3 {
+            client.post(request(id, &url, None));
+            finish(&mut client, id).await;
+        }
+        assert_eq!(connections.load(Ordering::Relaxed), 1);
+    });
+}
+
+#[test]
+fn request_uses_the_http2_connection_of_a_preconnect() {
+    check_preconnect_over_tls(
+        ApplicationProtocol::Http2,
+        |stream| serve_every_request(stream, &[]),
+        true,
+    );
+}
+
+#[test]
+fn request_waits_for_the_http2_connection_of_a_preconnect() {
+    check_preconnect_over_tls(
+        ApplicationProtocol::Http2,
+        |stream| serve_every_request(stream, &[]),
+        false,
+    );
+}
+
+#[test]
+fn request_uses_the_http1_connection_of_a_preconnect_over_tls() {
+    check_preconnect_over_tls(ApplicationProtocol::Unnegotiated, serve_http1_requests, true);
+}
+
+#[test]
+fn request_waits_for_the_http1_connection_of_a_preconnect_over_tls() {
+    check_preconnect_over_tls(ApplicationProtocol::Unnegotiated, serve_http1_requests, false);
 }

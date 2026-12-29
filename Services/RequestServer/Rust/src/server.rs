@@ -1223,6 +1223,7 @@ impl request_server::Handler for ClientHandler {
             url,
             request.url,
             request.cache_level,
+            request.include_credentials,
         );
         server.keep_request(client, request.request_id, connect_request);
         Ok(())
