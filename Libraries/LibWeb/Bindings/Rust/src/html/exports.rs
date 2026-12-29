@@ -23,6 +23,7 @@ use super::event_source::EventSource;
 use super::image_bitmap::ImageBitmap;
 use super::message_event::{MessageEvent, MessageEventInit, MessageEventSource};
 use super::message_port::MessagePort;
+use super::navigable_scrolling;
 use super::storage::Storage;
 use super::storage_event::{StorageEvent, StorageEventInit};
 use super::window::{PostedMessage, queue_posted_message};
@@ -50,6 +51,7 @@ use crate::html::structured_serialize::transfer_data_holder::{TransferDataHolder
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::{close_watcher, custom_element_registry, file_input, form_submission, html_media_element};
 use crate::storage_api::storage_key::StorageKey;
+use crate::webidl;
 
 /// `frame` is a Gfx::DecodedImageFrame that the caller lends for the call, which the ImageBitmap keeps a copy of as its
 /// bitmap data, or null for none.
@@ -231,6 +233,8 @@ pub extern "C" fn web_rust_create_agent_vm() {
     highlight_registry::register();
     html_media_element::register();
     mutation_observer::register();
+    navigable_scrolling::register();
+    webidl::promise::register();
     wrapper::register();
     // SAFETY: The caller's thread has no VM.
     unsafe { js_embedder_create_vm() };

@@ -36,7 +36,6 @@ use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
-use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
 use crate::css::style::computed_style_read;
@@ -49,7 +48,6 @@ use crate::html::key_input::{
     KeyboardActivationStep,
 };
 use crate::html::navigable::{LocalNavigableRef, NavigableRef, RawLocalNavigableRef, UserNavigationInvolvement};
-use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewBehavior, ScrollIntoViewMode};
 use crate::painting::vector_image_cache::FfiVectorImageKey;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
@@ -364,30 +362,6 @@ pub struct ElementStepHooks {
     // NB: C++ registers the functions of the bindings below themselves, so that the calls go from Rust to Rust.
     /// See [`clear_adopted_style_sheets`].
     pub clear_adopted_style_sheets: extern "C" fn(adopted_style_sheets: NonNull<c_void>),
-    pub scroll_into_view: unsafe extern "C" fn(
-        element: RawNullableNodeRef,
-        range: Option<&RangeCell>,
-        behavior: ScrollIntoViewBehavior,
-        block: ScrollIntoViewAlignment,
-        inline_: ScrollIntoViewAlignment,
-        scroll_mode: ScrollIntoViewMode,
-    ),
-    pub perform_a_scroll: unsafe extern "C" fn(
-        element: RawNodeRef,
-        position: &FfiCssPixelPoint,
-        behavior: u8,
-        relative_displacement: Option<&FfiCssPixelPoint>,
-        promise: *mut c_void,
-    ),
-    pub scroll_window: unsafe extern "C" fn(
-        window: RawEventTargetRef,
-        x: f64,
-        y: f64,
-        relative_displacement: Option<&FfiCssPixelPoint>,
-        promise: *mut c_void,
-    ),
-    pub resolve_promise: unsafe extern "C" fn(promise: *mut c_void),
-    pub reject_promises: unsafe extern "C" fn(promises: *const *mut c_void, count: usize, name: usize, message: usize),
     pub create_a_new_browsing_context_and_document: extern "C" fn(embedder: RawNodeRef) -> NonNull<NodeCell>,
     pub inform_the_navigation_api_about_aborting_navigation: extern "C" fn(navigable: RawLocalNavigableRef),
     pub perform_url_and_history_update_steps_of_creation: unsafe extern "C" fn(document: RawNodeRef, url: &RustUrl),
@@ -450,121 +424,6 @@ fn hooks(_main_thread: &mut MainThread<'_>) -> &'static DomHooks {
 /// Bindings/Rust/src/dom/adopted_style_sheets.rs.
 pub(crate) fn clear_adopted_style_sheets(main_thread: &mut MainThread<'_>, adopted_style_sheets: NonNull<c_void>) {
     (hooks(main_thread).element_steps.clear_adopted_style_sheets)(adopted_style_sheets);
-}
-
-/// Scrolls `element` into view as scrollIntoView() does with the behavior "auto", `block` and `inline`, see
-/// Bindings/Rust/src/html/navigable_scrolling/scroll_into_view.rs. Can run layout and script.
-#[inline]
-pub(crate) fn scroll_into_view(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    block: ScrollIntoViewAlignment,
-    inline: ScrollIntoViewAlignment,
-    scroll_mode: ScrollIntoViewMode,
-) {
-    let scroll_into_view = hooks(main_thread).element_steps.scroll_into_view;
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe {
-        scroll_into_view(
-            NullableNodeRef::from(Some(element)),
-            None,
-            ScrollIntoViewBehavior::Auto,
-            block,
-            inline,
-            scroll_mode,
-        );
-    };
-}
-
-/// Scrolls `range` into view as [`scroll_into_view`] does an element. Can run layout and script.
-#[inline]
-pub(crate) fn scroll_range_into_view(
-    main_thread: &mut MainThread<'_>,
-    range: &RangeCell,
-    block: ScrollIntoViewAlignment,
-    inline: ScrollIntoViewAlignment,
-    scroll_mode: ScrollIntoViewMode,
-) {
-    let scroll_into_view = hooks(main_thread).element_steps.scroll_into_view;
-    // SAFETY: The callback is called on the main thread with a live range.
-    unsafe {
-        scroll_into_view(
-            NullableNodeRef::from(None),
-            Some(range),
-            ScrollIntoViewBehavior::Auto,
-            block,
-            inline,
-            scroll_mode,
-        );
-    };
-}
-
-/// Performs a scroll of `element` to `position` with the Bindings::ScrollBehavior `behavior`, where its document has a
-/// navigable, and resolves `promise`, a WebIDL::Promise or null, with the promise that returns, or else resolves it, see
-/// Bindings/Rust/src/html/navigable_scrolling/exports.rs. Can run layout, and script where `promise` is not null.
-#[inline]
-pub(crate) fn perform_a_scroll(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    position: CssPixelPoint,
-    behavior: u8,
-    relative_displacement: Option<CssPixelPoint>,
-    promise: *mut c_void,
-) {
-    let relative_displacement = relative_displacement.map(FfiCssPixelPoint::from);
-    // SAFETY: The callback is called on the main thread with a live element and a live promise or null.
-    unsafe {
-        (hooks(main_thread).element_steps.perform_a_scroll)(
-            element,
-            &position.into(),
-            behavior,
-            relative_displacement.as_ref(),
-            promise,
-        );
-    }
-}
-
-/// Invokes scroll() on `window` with `x` and `y` as arguments, as for the displacement of a scrollBy() call where
-/// `relative_displacement` says so, and resolves `promise`, a WebIDL::Promise or null, with the promise that returns,
-/// see Bindings/Rust/src/html/navigable_scrolling/window_scroll.rs. Can run layout, and script where `promise` is not
-/// null.
-#[inline]
-pub(crate) fn scroll_window(
-    main_thread: &mut MainThread<'_>,
-    window: EventTargetRef,
-    x: f64,
-    y: f64,
-    relative_displacement: Option<CssPixelPoint>,
-    promise: *mut c_void,
-) {
-    let relative_displacement = relative_displacement.map(FfiCssPixelPoint::from);
-    // SAFETY: The callback is called on the main thread with a live window and a live promise or null.
-    unsafe {
-        (hooks(main_thread).element_steps.scroll_window)(window, x, y, relative_displacement.as_ref(), promise);
-    }
-}
-
-/// Resolves `promise`, a WebIDL::Promise, with undefined. Can run script.
-#[inline]
-pub(crate) fn resolve_promise(main_thread: &mut MainThread<'_>, promise: *mut c_void) {
-    // SAFETY: The callback is called on the main thread with a live promise.
-    unsafe { (hooks(main_thread).element_steps.resolve_promise)(promise) }
-}
-
-/// Rejects each of `promises`, live WebIDL::Promises, with one DOMException with `name` and `message`. Can run script.
-#[inline]
-pub(crate) fn reject_promises(main_thread: &mut MainThread<'_>, promises: &[*mut c_void], name: &str, message: &str) {
-    let name = ak::Utf16String::from_utf8(name);
-    let message = ak::Utf16String::from_utf8(message);
-    // SAFETY: The callback is called on the main thread with live promises, and the strings outlive the call.
-    unsafe {
-        (hooks(main_thread).element_steps.reject_promises)(
-            promises.as_ptr(),
-            promises.len(),
-            name.raw_identity(),
-            message.raw_identity(),
-        );
-    }
 }
 
 /// Creates a new browsing context and document given the node document of `embedder`, `embedder` and the group of its

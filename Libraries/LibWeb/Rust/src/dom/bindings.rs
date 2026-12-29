@@ -157,6 +157,7 @@ use super::prefix::ElementPrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::WrappablePrefix;
 use super::prefix::prefix_of;
+use super::promise::PromiseRef;
 use super::qualified_name::ValidationContext;
 use super::qualified_name::XML_NAMESPACE;
 use super::qualified_name::ensure as ensure_qualified_name;
@@ -6372,9 +6373,8 @@ pub fn video_picture_in_picture_window(cx: impl OnMainThread, this: &NodeCell) -
     crate::html::html_video_element::picture_in_picture_window(node(cx, this))
 }
 
-/// Adds `promise`, a live WebIDL::Promise, to the pending promises of requestPictureInPicture() of `this`, a video
-/// element.
-pub fn append_pending_picture_in_picture_promise(cx: impl OnMainThread, this: &NodeCell, promise: NonNull<c_void>) {
+/// Adds `promise` to the pending promises of requestPictureInPicture() of `this`, a video element.
+pub fn append_pending_picture_in_picture_promise(cx: impl OnMainThread, this: &NodeCell, promise: PromiseRef) {
     crate::html::html_video_element::append_pending_picture_in_picture_promise(node(cx, this), promise);
 }
 
@@ -6459,11 +6459,7 @@ pub fn queue_a_media_element_task_kept_until_runnable(
 
 /// Appends `promise` to the list of pending play promises of `this`, a media element.
 /// https://html.spec.whatwg.org/multipage/media.html#list-of-pending-play-promises
-///
-/// # Safety
-///
-/// `promise` must be a live WebIDL::Promise.
-pub unsafe fn append_media_pending_play_promise(cx: impl OnMainThread, this: &NodeCell, promise: NonNull<c_void>) {
+pub fn append_media_pending_play_promise(cx: impl OnMainThread, this: &NodeCell, promise: PromiseRef) {
     crate::html::media::append_pending_play_promise(node(cx, this), promise);
 }
 

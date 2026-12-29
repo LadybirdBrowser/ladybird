@@ -17,11 +17,11 @@ use crate::dom::cssom_view::{
     ScrollBox, document_and_host, element_bounding_client_rect, forced_read, layout_node, navigable_container_of,
     range_get_client_rects, viewport_and_page_facts, viewport_mapping_of, viewport_rect,
 };
-use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{flat_tree_parent, is_shadow_including_inclusive_descendant_of};
 use crate::dom::range::{RangeCell, start_node_and_common_ancestor};
+use crate::dom::scroll_hooks;
 use crate::layout::node_data::NodeFlag;
 use crate::layout::shell_reads::layout_row_flags;
 use crate::painting::ffi::{
@@ -84,14 +84,6 @@ pub enum ScrollIntoViewAlignment {
     Nearest,
 }
 
-/// The behavior "auto" of a scroll, laid out as Bindings::ScrollBehavior, which libweb_rust scrolls targets into view
-/// with.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-pub enum ScrollIntoViewBehavior {
-    Auto,
-}
-
 /// Whether a target is scrolled into view where it is in view already, laid out as DOM::ScrollIntoViewMode.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -118,13 +110,17 @@ pub trait ScrollIntoViewSteps {
 
 /// Scrolls `element` into view as scrollIntoView() does with the behavior "auto", `block` and `inline`.
 pub(crate) fn scroll_element_into_view(
-    main_thread: &mut MainThread<'_>,
     element: NodeRef,
     block: ScrollIntoViewAlignment,
     inline: ScrollIntoViewAlignment,
     scroll_mode: ScrollIntoViewMode,
 ) {
-    hooks::scroll_into_view(main_thread, element, block, inline, scroll_mode);
+    (scroll_hooks::hooks().scroll_into_view)(
+        ScrollIntoViewTarget::Element(element.cell()),
+        block,
+        inline,
+        scroll_mode,
+    );
 }
 
 /// What determining the scroll-into-view position knows of the scrolling box and the target.

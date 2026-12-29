@@ -43,6 +43,7 @@ use crate::dom::range::{
 };
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::rooted_nodes::with_rooted_nodes;
+use crate::dom::scroll_hooks;
 use crate::dom::strings::{BorrowedString, units_equal};
 use crate::editing::document_editing::WeakNode;
 use crate::html::details::is_slotted_into_second_slot;
@@ -52,7 +53,9 @@ use crate::html::html_element::set_attribute_value;
 use crate::html::navigable::UserNavigationInvolvement;
 use crate::html::navigable_container::node_navigable;
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
-use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode, scroll_element_into_view};
+use crate::html::scroll_into_view::{
+    ScrollIntoViewAlignment, ScrollIntoViewMode, ScrollIntoViewTarget, scroll_element_into_view,
+};
 use crate::html::text_directive::{TextDirective, invoke_text_directives, parse_the_fragment_directive};
 use crate::html::the_end;
 use crate::stage::{MainThread, OnMainThread};
@@ -506,7 +509,7 @@ fn scroll_to_the_indicated_part(
     //    10. Scroll a target into view, with target set to scrollTarget, behavior set to "auto",
     //        block set to blockPosition, and inline set to "nearest".
     if let Some(range) = range {
-        scroll_range_into_view(main_thread, range.range());
+        scroll_range_into_view(range.range());
     } else {
         scroll_element_fragment_into_view(main_thread, document, target);
         if !is_completely_loaded(document)
@@ -653,10 +656,9 @@ fn viewport_scroll_offset(document: NodeRef) -> Option<(i32, i32)> {
     node_navigable(document).map(|_| (facts.viewport_x, facts.viewport_y))
 }
 
-fn scroll_range_into_view(main_thread: &mut MainThread<'_>, range: &RangeCell) {
-    hooks::scroll_range_into_view(
-        main_thread,
-        range,
+fn scroll_range_into_view(range: &RangeCell) {
+    (scroll_hooks::hooks().scroll_into_view)(
+        ScrollIntoViewTarget::Range(range),
         ScrollIntoViewAlignment::Center,
         ScrollIntoViewAlignment::Nearest,
         ScrollIntoViewMode::Always,
@@ -682,7 +684,6 @@ fn scroll_element_fragment_into_view(main_thread: &mut MainThread<'_>, document:
     );
     let (block, inline) = snap_align_positions(main_thread, element);
     scroll_element_into_view(
-        main_thread,
         element,
         block.unwrap_or(ScrollIntoViewAlignment::Start),
         inline.unwrap_or(ScrollIntoViewAlignment::Nearest),
@@ -722,7 +723,7 @@ pub(crate) fn try_to_scroll_to_the_fragment(
         if allow_text_directive_scroll {
             update_layout(main_thread, document, UpdateLayoutReason::RangeGetClientRects);
             // SAFETY: The document keeps the range alive.
-            scroll_range_into_view(main_thread, unsafe { range.as_ref() });
+            scroll_range_into_view(unsafe { range.as_ref() });
         }
     } else {
         scroll_to_the_fragment(main_thread, document, allow_text_directive_scroll);

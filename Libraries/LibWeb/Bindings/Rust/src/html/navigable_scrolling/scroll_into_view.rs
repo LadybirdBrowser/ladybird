@@ -151,14 +151,27 @@ pub(crate) fn scroll_element_into_view(
     });
 }
 
-/// Scrolls `element` into view as scrollIntoView() does with `behavior`, `block` and `inline`, or where `element` is
-/// null, scrolls the target `range` into view with them.
-///
-/// # Safety
-///
-/// The element or the range must be live, and the call must be made on the main thread.
+/// Scrolls `target` into view, an element as scrollIntoView() does with the options.
+pub(super) fn scroll_into_view(
+    target: ScrollIntoViewTarget<'_>,
+    behavior: ScrollBehavior,
+    block: ScrollIntoViewAlignment,
+    inline: ScrollIntoViewAlignment,
+    scroll_mode: ScrollIntoViewMode,
+) {
+    match target {
+        ScrollIntoViewTarget::Element(element) => {
+            scroll_element_into_view(element, behavior, block, inline, false, None, scroll_mode);
+        }
+        ScrollIntoViewTarget::Range(_) => {
+            scroll_a_target_into_view(target, behavior, block, inline, None, None, scroll_mode);
+        }
+    }
+}
+
+/// scroll_into_view(), for C++, of `element`, or where that is null, of `range`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_scroll_into_view(
+pub extern "C" fn web_dom_scroll_into_view(
     element: Option<&NodeCell>,
     range: Option<&RangeCell>,
     behavior: ScrollBehavior,
@@ -166,17 +179,9 @@ pub unsafe extern "C" fn web_dom_scroll_into_view(
     inline: ScrollIntoViewAlignment,
     scroll_mode: ScrollIntoViewMode,
 ) {
-    match (element, range) {
-        (Some(element), _) => scroll_element_into_view(element, behavior, block, inline, false, None, scroll_mode),
-        (None, Some(range)) => scroll_a_target_into_view(
-            ScrollIntoViewTarget::Range(range),
-            behavior,
-            block,
-            inline,
-            None,
-            None,
-            scroll_mode,
-        ),
-        (None, None) => unreachable!("a target is scrolled into view"),
-    }
+    let target = element
+        .map(ScrollIntoViewTarget::Element)
+        .or(range.map(ScrollIntoViewTarget::Range))
+        .expect("a target is scrolled into view");
+    scroll_into_view(target, behavior, block, inline, scroll_mode);
 }

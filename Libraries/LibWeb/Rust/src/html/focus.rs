@@ -2713,7 +2713,7 @@ pub(crate) fn run_focusing_steps(
         } else {
             (ScrollIntoViewAlignment::Nearest, ScrollIntoViewMode::Always)
         };
-        scroll_element_into_view(main_thread, focused_area, alignment, alignment, scroll_mode);
+        scroll_element_into_view(focused_area, alignment, alignment, scroll_mode);
     });
 }
 

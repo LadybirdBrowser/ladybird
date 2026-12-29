@@ -46,6 +46,7 @@ use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::node_ref::RawNullableNodeRef;
+use crate::dom::promise::{self, PromiseMember, PromiseRef, PromiseRoots};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
@@ -98,7 +99,7 @@ struct VideoCore {
     load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
 
     picture_in_picture_window: WrappableMember,
-    pending_picture_in_picture_promises: RefCell<Vec<WrappableMember>>,
+    pending_picture_in_picture_promises: RefCell<Vec<PromiseMember>>,
 
     /// The element whose frames this element shows in place of its own, such as in a Picture-in-Picture window.
     visual_source: NodeMember,
@@ -642,24 +643,21 @@ pub(crate) fn picture_in_picture_window(video: NodeRef) -> Option<NonNull<c_void
     video_core(&video).picture_in_picture_window.get()
 }
 
-pub(crate) fn append_pending_picture_in_picture_promise(video: NodeRef, promise: NonNull<c_void>) {
-    let member = WrappableMember::null();
-    member.set(promise);
+pub(crate) fn append_pending_picture_in_picture_promise(video: NodeRef, promise: PromiseRef) {
     video_core(&video)
         .pending_picture_in_picture_promises
         .borrow_mut()
-        .push(member);
+        .push(promise.into());
 }
 
 /// https://w3c.github.io/picture-in-picture/#disable-pip
 fn run_disable_picture_in_picture_steps(main_thread: &mut MainThread<'_>, video: NodeRef) {
     // 1. Reject any pending promises returned by the requestPictureInPicture() method with InvalidStateError.
-    let pending_promises = media::roots_of(video_core(&video).pending_picture_in_picture_promises.take());
-    for promise in &pending_promises {
-        with_temporary_execution_context(main_thread, video, |main_thread| {
-            hooks::reject_promises(
-                main_thread,
-                &[promise.cell().as_ptr()],
+    let pending_promises = PromiseRoots::new(&video_core(&video).pending_picture_in_picture_promises.take());
+    for promise in pending_promises.promises() {
+        with_temporary_execution_context(main_thread, video, |_| {
+            (promise::hooks().reject)(
+                &[promise],
                 "InvalidStateError",
                 "Picture-in-Picture was disabled for the video",
             );
@@ -902,7 +900,7 @@ pub extern "C" fn rust_html_video_element_has_pending_picture_in_picture_promise
         .pending_picture_in_picture_promises
         .borrow()
         .iter()
-        .any(|pending_promise| pending_promise.get() == Some(promise))
+        .any(|pending_promise| pending_promise.get().cell() == promise)
 }
 
 #[unsafe(no_mangle)]
@@ -914,7 +912,7 @@ pub extern "C" fn rust_html_video_element_take_pending_picture_in_picture_promis
     let mut pending_promises = video_core(&video).pending_picture_in_picture_promises.borrow_mut();
     let index = pending_promises
         .iter()
-        .position(|pending_promise| pending_promise.get() == Some(promise));
+        .position(|pending_promise| pending_promise.get().cell() == promise);
     index.map(|index| pending_promises.remove(index)).is_some()
 }
 
