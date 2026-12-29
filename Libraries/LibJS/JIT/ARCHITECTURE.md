@@ -576,12 +576,15 @@ The code of blocks is in their linear order, but that of one block that jumps ba
 if it is not cold, comes right before the code of the header and falls into it where possible
 (`codegen::code_order()`), which saves a jump in each iteration.
 
-Code that many functions need, but few of them run often, is in stubs that the VM generates once,
-when it first compiles something (`codegen::generate_*_stub()`, whose addresses are in
-`RuntimeInfo`): dynamic calls and constructs, the register dump of exits, and the growth of named
-property storage. The last two are called from places where any register can hold a value, so they
-keep all of them but the pinned scratch register, through which they get their one argument. Without
-its stub, an exit dumps the registers itself, and storage grows in the runtime.
+The VM generates shared stubs for dynamic calls, constructs and register dumps when it
+first compiles code (`codegen::generate_*_stub()`, with addresses in `RuntimeInfo`). An exit can
+hold values in any register, so the register dump stub preserves all registers except the
+pinned scratch register, through which it receives its argument. Without the stub an exit
+dumps the registers itself.
+
+On a cached property addition that outgrows the object's storage, generated code calls the
+runtime to make room. Storage allocation cannot collect, so the code can finish the store
+with the same cache entry and the returned storage pointer.
 
 To be written: per-op lowering, slow path calling conventions and the operand record, the call
 stub, cache probes, the allocation contract, the entry and exit stubs.

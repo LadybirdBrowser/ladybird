@@ -1,6 +1,5 @@
-// JIT code grows the named property storage of objects that properties are
-// added to. These tests run every function many times, so that with a low JIT
-// threshold they are compiled, and check every property afterwards.
+// Exercise additions that grow named storage in compiled code. Run each function
+// enough times to compile with a low JIT threshold and check every property.
 
 const iterations = 100;
 
@@ -50,6 +49,24 @@ describe("named property storage growth in JIT code", () => {
             expect(Object.keys(object)).toHaveLength(count + 1);
             expect(object.first).toBe("first");
             for (let j = 0; j < count; ++j) expect(object[keys[j]].index).toBe(j);
+        }
+    });
+
+    test("live floating point values survive a keyed addition that grows storage", () => {
+        const keys = Array.from({ length: 64 }, (_, i) => (i % 2 ? Symbol(i) : "p" + i));
+        function build(seed) {
+            const object = {};
+            let total = seed;
+            for (let i = 0; i < keys.length; ++i) {
+                const value = total + 0.25;
+                object[keys[i]] = value;
+                total = value + 0.5;
+            }
+            return object;
+        }
+        for (let i = 0; i < iterations; ++i) {
+            const object = build(i + 0.5);
+            for (let j = 0; j < keys.length; ++j) expect(object[keys[j]]).toBe(i + (j + 1) * 0.75);
         }
     });
 

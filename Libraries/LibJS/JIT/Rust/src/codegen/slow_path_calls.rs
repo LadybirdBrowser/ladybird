@@ -147,10 +147,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// The out of line code of nodes, after the last block.
     pub(super) fn emit_deferred_code(&mut self) -> Result<(), CompileFailure> {
-        self.emit_deferred_cache_probes()?;
+        self.emit_deferred_property_tests();
         self.emit_deferred_direct_calls()?;
         self.emit_deferred_allocations();
-        self.emit_deferred_storage_growths();
         self.emit_deferred_equality_calls();
         self.emit_deferred_missing_elements();
         self.emit_deferred_large_conversions();

@@ -15,7 +15,6 @@ use super::DIRECT_CALL_TEMPS;
 use super::SlowPathCall;
 use super::call::PROXY_GET_RECORD_BYTES;
 use super::elements::store_takes_temp;
-use super::probes::PUT_BY_ID_RECORD_BYTES;
 use super::slow_path_call;
 use crate::asm::Gpr;
 use crate::asm::PortableMacroAssembler;
@@ -648,21 +647,11 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
             ..plain
         },
         // The object, its shape and the cache entry.
-        Op::ProbePropertyCache { .. } => plain.with_temps(3).saving_registers(),
-        // The object, its shape and the cache entry.
-        Op::ProbeKeyedCache { .. } => plain.with_temps(3),
+        Op::ProbePropertyCache { .. } | Op::ProbeKeyedCache { .. } => plain.with_temps(3),
         // The object, its shape, the cache entry and the named property storage of property additions.
-        // NB: It calls no runtime function: the stub that grows named property storage keeps every register
-        //     but the scratch register, and takes its inputs in the saves area.
-        Op::ProbeKeyedStore { .. } | Op::ProbeFieldDefinition { .. } => LoweringInfo {
-            uses_saves_area: true,
-            ..plain.with_temps(4)
-        },
-        // The object, its shape, the cache entry and the named property storage of property additions.
-        Op::ProbePropertyStore { .. } => LoweringInfo {
-            record: Record::Bytes(PUT_BY_ID_RECORD_BYTES),
-            ..plain.with_temps(4).saving_registers()
-        },
+        Op::ProbePropertyStore { .. } | Op::ProbeKeyedStore { .. } | Op::ProbeFieldDefinition { .. } => {
+            plain.with_temps(4).saving_registers()
+        }
         // The cache, the global declarative environment, the global object
         // and a temp.
         Op::ProbeGlobalCache { .. } | Op::ProbeGlobalStore { .. } => plain.with_temps(4),

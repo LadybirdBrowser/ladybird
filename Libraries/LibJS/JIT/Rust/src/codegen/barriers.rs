@@ -84,20 +84,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
-    /// Stores the address `pointer`, which is in another cell that this one keeps alive, into a field of a cell.
-    /// Clobbers the scratch register.
-    pub(super) fn store_pointer_in_cell(&mut self, field: &Address, pointer: Gpr) {
-        self.masm
-            .store64(&StoreAddress::with_barrier(*field, TakesBarrier), pointer);
-        self.dirty_card(field);
-    }
-
-    /// Stores null into a field of a cell that holds a pointer.
-    pub(super) fn store_null_pointer_in_cell(&mut self, field: &Address) {
-        self.masm
-            .store_imm64(&StoreAddress::with_barrier(*field, TakesBarrier), 0);
-    }
-
     /// Stores the cell pointer `cell` to the compressed cell pointer field `field` of a cell, through `temp`, which may
     /// be `cell`. Clobbers the scratch register.
     pub(super) fn store_compressed_cell_in_cell(&mut self, field: &Address, cell: Gpr, temp: Gpr) {

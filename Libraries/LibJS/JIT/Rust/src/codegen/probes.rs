@@ -9,9 +9,7 @@
 mod keyed;
 mod property;
 
-pub(super) use property::CacheRegisters;
-pub(super) use property::DeferredCacheProbe;
-pub(super) use property::PUT_BY_ID_RECORD_BYTES;
+pub(super) use keyed::DeferredPropertyTest;
 
 use super::Codegen;
 use crate::asm::Address;

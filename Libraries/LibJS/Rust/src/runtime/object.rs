@@ -1021,9 +1021,8 @@ impl Object {
     }
 
     pub fn unsafe_set_shape(&self, shape: Gc<Shape>) {
-        let old_shape = self.shape();
         self.shape.set(shape);
-        self.make_room_for_added_properties(old_shape);
+        self.ensure_named_storage_capacity(shape.property_count());
     }
 
     /// Gives an object that is about to get its properties a dictionary shape, which no other object has and which
@@ -3921,8 +3920,9 @@ impl Object {
             self.shape
                 .set(shape.create_put_transition(vm, property_key, attributes));
         }
-        let new_offset = self.shape().property_count() - 1;
-        self.make_room_for_added_properties(shape);
+        let count = self.shape().property_count();
+        self.ensure_named_storage_capacity(count);
+        let new_offset = count - 1;
         self.initialize_direct(new_offset, value);
         Some(new_offset)
     }
@@ -4957,34 +4957,15 @@ impl Object {
     }
 
     #[inline(always)]
-    fn ensure_named_storage_capacity(&self, needed: u32) {
+    pub(crate) fn ensure_named_storage_capacity(&self, needed: u32) {
         let old_capacity = self.named_storage_capacity();
         if needed <= old_capacity {
             return;
         }
-        // NB: Grow by at least 50% so named property storage uses ValueStorage's 1.5x intermediate size classes (6, 12,
-        //     24, ...).
-        let new_capacity = needed.max(old_capacity.saturating_add(old_capacity / 2));
+        // Start with four values. Objects without inline slots would
+        // otherwise allocate three times for their first three properties.
+        let new_capacity = needed.max(old_capacity.saturating_mul(2).clamp(4, value_storage::MAX_CAPACITY));
         self.move_named_storage_out_of_line(old_capacity, new_capacity);
-    }
-
-    /// Grows the storage if it has no room for the properties of the object's shape, which it got after `old_shape`.
-    #[inline(always)]
-    fn make_room_for_added_properties(&self, old_shape: Gc<Shape>) {
-        let old_capacity = self.named_storage_capacity();
-        if self.shape().property_count() > old_capacity {
-            self.grow_named_storage_for_added_properties(old_shape, old_capacity);
-        }
-    }
-
-    #[inline(never)]
-    fn grow_named_storage_for_added_properties(&self, old_shape: Gc<Shape>, old_capacity: u32) {
-        let shape = self.shape();
-        // NB: The first storage of an object without any has not been outgrown.
-        if old_capacity != 0 && old_shape.property_count() + 1 == shape.property_count() {
-            old_shape.note_object_outgrew_storage();
-        }
-        self.move_named_storage_out_of_line(old_capacity, shape.capacity_for_storage_growth(old_capacity));
     }
 
     /// NB: The capacity of the storage never shrinks, which JIT code that added properties to an object it allocated

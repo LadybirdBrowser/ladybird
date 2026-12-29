@@ -97,7 +97,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let stored = self.emit(
             Op::ProbePropertyStore {
                 executable,
-                pc: self.function.pc,
                 cache,
                 property,
             },
@@ -127,10 +126,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let value = self.read(value)?;
         let executable = self.function.index;
         let defined = if has_fixed_name {
-            let pc = self.function.pc;
             let op = Op::ProbePropertyStore {
                 executable,
-                pc,
                 cache,
                 property: u32::MAX,
             };

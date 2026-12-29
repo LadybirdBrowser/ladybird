@@ -8,8 +8,9 @@
 //! have the same layout, so named and keyed accesses can use the same code
 //! to read a property, update it or add it.
 
-use super::super::CodeAnnotation;
 use super::super::Codegen;
+use super::super::RegisterList;
+use super::super::slow_path_calls::slow_path_saved_registers;
 use super::keyed::KeyName;
 use crate::CompileFailure;
 use crate::asm::Address;
@@ -18,51 +19,17 @@ use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
-use crate::bytecode::Instruction;
 use crate::ir::NodeId;
 use crate::ir::value;
-use crate::regalloc::Location;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectGetter;
 use crate::snapshot::PropertyCacheKind;
 
-/// A probe of all entries of a property lookup cache by the runtime.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(in crate::codegen) enum CacheProbe {
-    GetById {
-        cache: u32,
-    },
-    PutById {
-        pc: u32,
-    },
-    /// The runtime's `hasOwnProperty` (if `own`) or `in` helper, which
-    /// takes the object in input 0 and the key in input 1.
-    HasProperty {
-        own: bool,
-    },
-}
-
-/// A runtime probe of a cache probe node, out of line: from `entry`, it
-/// continues at `hit` if the runtime's probe did what the node does, and at
-/// `miss` otherwise.
-pub(in crate::codegen) struct DeferredCacheProbe {
-    pub(in crate::codegen) node: NodeId,
-    pub(in crate::codegen) executable: u32,
-    pub(in crate::codegen) probe: CacheProbe,
-    pub(in crate::codegen) entry: Label,
-    pub(in crate::codegen) hit: Label,
-    pub(in crate::codegen) miss: Label,
-}
-
-/// The bytes of the record the `PutById` cache probe takes: the base and
-/// the value.
-pub(in crate::codegen) const PUT_BY_ID_RECORD_BYTES: u32 = 16;
-
 /// The registers of a cache fast path.
-pub(in crate::codegen) struct CacheRegisters {
-    pub(in crate::codegen) object: Gpr,
-    pub(in crate::codegen) shape: Gpr,
-    pub(in crate::codegen) entry: Gpr,
+pub(super) struct CacheRegisters {
+    pub(super) object: Gpr,
+    pub(super) shape: Gpr,
+    pub(super) entry: Gpr,
 }
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
@@ -302,7 +269,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// others the accessor, whose calls the graph makes. Other accessors
     /// jump to `fail`. Results jump to `done` or fall through. Clobbers the
     /// cache registers.
-    pub(in crate::codegen) fn emit_native_getter_dispatch(
+    fn emit_native_getter_dispatch(
         &mut self,
         base: Gpr,
         registers: &CacheRegisters,
@@ -340,8 +307,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// A `ProbePropertyCache` node looks up the shape of the object (or the
     /// prototype of a string, number or boolean) and returns a data property,
     /// a direct getter result, the accessor of another native getter (which
-    /// the graph calls) or `undefined` for an absent property. The runtime
-    /// probes the entries out of line if the inline probe misses.
+    /// the graph calls) or `undefined` for an absent property.
     pub(in crate::codegen) fn emit_probe_property_cache(
         &mut self,
         node: NodeId,
@@ -356,16 +322,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let object = registers.object;
         let (failure, done) = (self.probe_failure_label(), self.masm.new_label());
         let fail = failure.0;
-        let probe = self.masm.new_label();
-        self.deferred_cache_probes.push(DeferredCacheProbe {
-            node,
-            executable,
-            probe: CacheProbe::GetById { cache: cache_index },
-            entry: probe,
-            hit: done,
-            miss: fail,
-        });
-
         let base = self.input(node, 0);
         let (is_object, have_object) = (self.masm.new_label(), self.masm.new_label());
         if self.graph.known_input_tag(node, 0) != Some(value::OBJECT_TAG) {
@@ -388,9 +344,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             cache_index,
             property,
             self.runtime.layout.keyed_lookup_cache_entries,
-            probe,
+            fail,
         )?;
-        self.emit_cached_get(node, &registers, native_getters, done, probe, fail);
+        self.emit_cached_get(node, &registers, native_getters, done, fail);
         self.bind_probe_failure(output, value::EMPTY, failure, done);
         Ok(())
     }
@@ -403,7 +359,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         native_getters: &[(CellId, Option<&DirectGetter>)],
         done: Label,
         miss: Label,
-        fail: Label,
     ) {
         let &CacheRegisters { object, shape, entry } = registers;
         let layout = self.runtime.layout;
@@ -444,7 +399,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(own);
         let property = self.cached_property_address(registers, object);
         self.masm.load64(output, &property);
-        self.emit_native_getter_dispatch(base, registers, output, native_getters, done, fail);
+        self.emit_native_getter_dispatch(base, registers, output, native_getters, done, miss);
     }
 
     /// Puts the prototype for a primitive whose tag `extract_tag()` put in
@@ -475,34 +430,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
-    /// A `ProbePropertyStore` node. Only a PutById in the running frame can use the runtime probe.
+    /// A `ProbePropertyStore` node.
     pub(in crate::codegen) fn emit_probe_property_store(
         &mut self,
         node: NodeId,
         executable: u32,
-        pc: u32,
         cache_index: u32,
         name_index: u32,
     ) -> Result<(), CompileFailure> {
         let (source, output) = (self.input(node, 1), self.output(node));
         let registers = self.cache_registers(node);
         let (failure, stored, done) = (self.probe_failure_label(), self.masm.new_label(), self.masm.new_label());
-        let is_put = matches!(self.decoded(executable, pc)?.instruction, Instruction::PutById { .. });
-        let probe = if executable == 0 && is_put {
-            let probe = self.masm.new_label();
-            self.deferred_cache_probes.push(DeferredCacheProbe {
-                node,
-                executable,
-                probe: CacheProbe::PutById { pc },
-                entry: probe,
-                hit: stored,
-                miss: failure.0,
-            });
-            probe
-        } else {
-            failure.0
-        };
-
         self.unbox_object_input_or_branch(registers.object, node, 0, failure.0);
         self.probe_named_cache_entry(
             &registers,
@@ -510,9 +448,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             cache_index,
             name_index,
             self.runtime.layout.keyed_store_cache_entries,
-            probe,
+            failure.0,
         )?;
-        self.emit_cached_store(node, &registers, source, stored, probe);
+        self.emit_cached_store(node, &registers, source, stored, failure.0);
         self.masm.bind(stored);
         self.finish_store_probe(output, failure, done);
         Ok(())
@@ -551,8 +489,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.jump(stored);
 
         self.masm.bind(add);
-        let storage = self.temp(node, 3);
-        self.emit_add_own_property(node, registers, source, storage, miss);
+        self.emit_add_own_property(node, registers, source, miss);
     }
 
     /// Branches to `miss` unless the entry in register `entry` is an
@@ -566,20 +503,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
     }
 
-    /// Adds the property of the `AddOwnProperty` entry in `registers.entry`,
-    /// found for the shape of the object in `registers.object`, like
-    /// `asm_try_put_by_id_cache()` does: the object takes the entry's new
-    /// shape, and `source` goes in the new property's slot. Storage that must
-    /// grow grows out of line (see `named_storage`), or the addition is left
-    /// to `miss`. Uses `storage` and clobbers the shape register.
-    pub(super) fn emit_add_own_property(
-        &mut self,
-        node: NodeId,
-        registers: &CacheRegisters,
-        source: Gpr,
-        storage: Gpr,
-        miss: Label,
-    ) {
+    /// Adopt the new shape and initialize the slot of an `AddOwnProperty` entry.
+    pub(super) fn emit_add_own_property(&mut self, node: NodeId, registers: &CacheRegisters, source: Gpr, miss: Label) {
+        let storage = self.temp(node, 3);
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let offsets = self.runtime.offsets;
@@ -631,16 +557,35 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load32(scratch, &Address::new(storage, layout.named_properties_capacity));
         self.masm.bind(check_capacity);
-        // Keep the storage pointer for the store. Only the growth path changes it.
         let has_room = self.masm.new_label();
-        let grow = self.storage_growth(node, registers, storage, has_room, miss);
         self.masm.branch32_memory(
-            Condition::Above,
+            Condition::BelowOrEqual,
             &Address::new(shape, layout.shape_property_count as i32),
             scratch,
-            grow,
+            has_room,
         );
-
+        if self.runtime.grow_named_storage == 0 {
+            self.masm.jump(miss);
+        } else {
+            // Storage allocation cannot collect, so we can finish the cached store after
+            // the call. Preserve its inputs even if they are dead after this node.
+            let live = self
+                .allocation
+                .node(node)
+                .live_gprs
+                .with(object)
+                .with(shape)
+                .with(entry)
+                .with(source);
+            let saved: RegisterList<Gpr> = live.intersection(slow_path_saved_registers::<M>()).iter().collect();
+            self.emit_save_across_call(node, &saved);
+            self.masm.move64(scratch, shape);
+            self.masm.move64(M::ARGUMENT_GPRS[0], object);
+            self.masm.move64(M::ARGUMENT_GPRS[1], scratch);
+            self.masm.call_absolute(self.runtime.grow_named_storage);
+            self.masm.move64(storage, M::RETURN_GPRS[0]);
+            self.emit_restore_after_call(node, &saved);
+        }
         self.masm.bind(has_room);
         let shape_field = Address::new(object, offsets.object_shape as i32);
         self.store_compressed_cell_in_cell(&shape_field, shape, shape);
@@ -649,112 +594,5 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             &Address::new(entry, layout.property_lookup_cache_entry_property_offset as i32),
         );
         self.store_value_in_cell(&Address::indexed(storage, scratch, Scale::Eight, 0), source);
-    }
-
-    /// The runtime probes of the cache probe nodes, out of line.
-    pub(in crate::codegen) fn emit_deferred_cache_probes(&mut self) -> Result<(), CompileFailure> {
-        for deferred in self.deferred_cache_probes.take() {
-            self.annotate(CodeAnnotation::Deferred(deferred.node));
-            self.masm.bind(deferred.entry);
-            self.emit_cache_probe(
-                deferred.node,
-                deferred.executable,
-                deferred.probe,
-                deferred.hit,
-                deferred.miss,
-            )?;
-        }
-        Ok(())
-    }
-
-    /// Probes every entry of the cache with the runtime's probe; continues
-    /// at `resume` if it handled the instruction, and at `slow` otherwise.
-    fn emit_cache_probe(
-        &mut self,
-        node: NodeId,
-        executable: u32,
-        probe: CacheProbe,
-        resume: Label,
-        slow: Label,
-    ) -> Result<(), CompileFailure> {
-        let arguments = M::ARGUMENT_GPRS;
-        let control = M::RETURN_GPRS[0];
-        let allocation = self.allocation.node(node);
-        let output = match allocation.output {
-            Some(Location::Register(register)) => Some(Gpr(register)),
-            _ => None,
-        };
-        let saved = self.registers_live_across_call(node);
-        self.emit_save_across_call(node, &saved);
-
-        // NB: Calls preserve the scratch register, which holds the result while the registers are restored.
-        let result = self.pinned.scratch;
-        let base = self.input(node, 0);
-        match probe {
-            CacheProbe::GetById { cache } => {
-                if base != arguments[0] {
-                    self.masm.move64(arguments[0], base);
-                }
-                self.property_cache_address(arguments[1], executable, cache)?;
-                self.masm.call_absolute(self.runtime.layout.try_get_by_id_cache);
-                self.masm.move64(result, control);
-                self.emit_restore_after_call(node, &saved);
-                self.masm
-                    .branch64_imm(Condition::Equal, result, value::EMPTY as i64, slow);
-                self.masm.move64(output.expect("GetById has an output"), result);
-            }
-            CacheProbe::PutById { pc } => {
-                let source = self.input(node, 1);
-                let record = self.locals.record;
-                self.masm.store64(&self.local_address(record), base);
-                self.masm.store64(&self.local_address(record + 8), source);
-                self.masm
-                    .load_effective_address(arguments[3], &self.local_address(record));
-                let instruction = self.snapshot.executables[executable as usize]
-                    .bytecode_address
-                    .checked_add(u64::from(pc))
-                    .ok_or(CompileFailure::InvalidBytecode {
-                        pc,
-                        reason: "instruction address overflows",
-                    })?;
-                self.masm.move_imm64(arguments[2], instruction);
-                self.masm.move_imm32(arguments[1], pc);
-                self.masm.move64(arguments[0], self.pinned.vm);
-                self.masm.call_absolute(self.runtime.layout.try_put_by_id_cache);
-                self.masm.move64(result, control);
-                self.emit_restore_after_call(node, &saved);
-                self.masm.branch64_imm(Condition::NotEqual, result, 0, slow);
-            }
-            CacheProbe::HasProperty { own } => {
-                let helpers = self.runtime.intrinsic_helpers;
-                let key = self.input(node, 1);
-                // NB: hasOwnProperty takes the object first, `in` the key.
-                let (address, first, second) = if own {
-                    (helpers.has_own_property, base, key)
-                } else {
-                    (helpers.has_property, key, base)
-                };
-                // NB: Without the helper, the probe misses.
-                if address == 0 {
-                    self.masm.jump(slow);
-                    return Ok(());
-                }
-                let scratch = self.pinned.scratch;
-                self.masm.move64(scratch, second);
-                if first != arguments[1] {
-                    self.masm.move64(arguments[1], first);
-                }
-                self.masm.move64(arguments[2], scratch);
-                self.masm.move64(arguments[0], self.pinned.vm);
-                self.masm.call_absolute(address);
-                self.masm.move64(result, control);
-                self.emit_restore_after_call(node, &saved);
-                self.masm
-                    .branch64_imm(Condition::Equal, result, value::EMPTY as i64, slow);
-                self.masm.move64(output.expect("probes have an output"), result);
-            }
-        }
-        self.masm.jump(resume);
-        Ok(())
     }
 }

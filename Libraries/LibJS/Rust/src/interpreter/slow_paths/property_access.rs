@@ -15,7 +15,6 @@ use libjs_abi::value as nan_box;
 use smallvec::SmallVec;
 
 use super::{calls, feedback, strict_at, throw_error};
-use crate::bytecode::encoding::Operand;
 use crate::bytecode::executable::{
     Executable, KeyedPropertyLookup, ObjectPropertyIteratorCacheData, ObjectPropertyIteratorFastPath,
     PropertyLookupCache, PropertyLookupCacheEntryData, PropertyLookupCacheEntryType, PropertyLookupCacheTier,
@@ -25,7 +24,7 @@ use crate::bytecode::op;
 use crate::bytecode::operand::NO_CACHE_INDEX;
 use crate::bytecode::property_access::{
     self, AccessorCalls, CachedPut, CallAccessors, GetByIdMode, Got, Put, Strict, TakeAccessors, base_object_for_get,
-    call_cached_getter, get_by_value_with_keyed_cache, get_cached_property_value, get_with_property_lookup_cache,
+    call_cached_getter, get_by_value_with_keyed_cache, get_with_property_lookup_cache,
     lets_embedder_keep_object_for_added_property, property_addition_is_cacheable, put_by_property_key,
     put_by_property_key_as, put_through_cache, throw_if_nullish_put_base,
 };
@@ -418,70 +417,25 @@ pub fn get_by_value_from_jit(
     instruction: &op::GetByValue,
     values: &mut op::GetByValueValues,
 ) -> SlowPathControl {
-    values.dst = match cached_get_by_value_slot(vm, instruction, values.base, values.property) {
-        Some(value) if !value.is_accessor() => value,
-        Some(value) if can_call_cached_keyed_getter(&values.base.as_object(), value) => {
+    values.dst = match asm_try!(
+        vm,
+        pc,
+        get_by_value_impl::<TakeAccessors>(vm, instruction, values.base, values.property)
+    ) {
+        Got::Value(value) => value,
+        Got::CachedAccessor(accessor) => {
             return crate::jit::calls::call_getter_from_jit(
                 vm,
                 pc,
                 pc + op::GetByValue::LENGTH,
                 instruction.dst,
                 values.base,
-                value,
+                accessor,
                 &mut values.dst,
             );
         }
-        _ => match asm_try!(
-            vm,
-            pc,
-            get_by_value_impl::<TakeAccessors>(vm, instruction, values.base, values.property)
-        ) {
-            Got::Value(value) => value,
-            Got::CachedAccessor(accessor) => {
-                return call_found_getter_from_jit(
-                    vm,
-                    pc,
-                    pc + op::GetByValue::LENGTH,
-                    instruction.dst,
-                    values.base,
-                    accessor,
-                    &mut values.dst,
-                );
-            }
-        },
     };
     SlowPathControl::continue_at(pc + op::GetByValue::LENGTH)
-}
-
-/// A cached getter may also depend on a private slot of the receiver. An exotic object can share a shape with
-/// an ordinary object but intercept an inherited name, e.g. "-1" on a typed array. Without converting the key,
-/// leave these cases and lazy function properties to the full lookup.
-#[inline(always)]
-fn can_call_cached_keyed_getter(object: &Object, value: Value) -> bool {
-    value.as_accessor().cached_value_key().is_none()
-        && object.has_ordinary_named_property_lookup()
-        && !object.is_ecmascript_function_object()
-        && !object.has_magical_length_property()
-        && object.is_cacheable_across_realms()
-}
-
-/// Calls the getter of `accessor`, which a cache other than the instruction's own found for a get of `receiver` from
-/// JIT code, like the getters of the instruction's own cache: in an inline frame where it can, and as the full slow
-/// path calls it otherwise.
-pub(crate) fn call_found_getter_from_jit(
-    vm: &Vm,
-    pc: u32,
-    return_pc: u32,
-    dst: Operand,
-    receiver: Value,
-    accessor: Value,
-    result: &mut Value,
-) -> SlowPathControl {
-    if receiver.is_object() && can_call_cached_keyed_getter(&receiver.as_object(), accessor) {
-        return crate::jit::calls::call_getter_from_jit(vm, pc, return_pc, dst, receiver, accessor, result);
-    }
-    *result = asm_try!(vm, pc, get_cached_property_value(vm, accessor, receiver));
-    SlowPathControl::continue_at(return_pc)
 }
 
 fn get_by_value_impl<A: AccessorCalls>(

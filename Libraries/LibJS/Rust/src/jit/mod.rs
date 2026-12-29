@@ -42,7 +42,7 @@ use libgc_api::Trace;
 use libjs_jit::CompileFailure;
 use libjs_jit::asm::MacroAssembler;
 use libjs_jit::codegen;
-use libjs_jit::snapshot::{RuntimeInfo, Snapshot};
+use libjs_jit::snapshot::RuntimeInfo;
 
 use crate::bytecode::executable::Executable;
 use crate::fast_hash::HashMap;
@@ -223,8 +223,6 @@ pub struct JitState {
     construct_stub: OnceCell<Option<ExecutableMemory>>,
     /// The stub JIT code dumps the registers with (see `libjs_jit::codegen::generate_register_dump_stub()`).
     register_dump_stub: OnceCell<Option<ExecutableMemory>>,
-    /// The stub JIT code grows named property storage with (see `libjs_jit::codegen::generate_storage_growth_stub()`).
-    storage_growth_stub: OnceCell<Option<ExecutableMemory>>,
     /// The installed code that depends on things staying as they are.
     pub(crate) dependents: dependencies::Dependents,
     /// The id the next installed code gets (see `JitCode::id()`).
@@ -282,7 +280,6 @@ impl JitState {
             call_stub: OnceCell::new(),
             construct_stub: OnceCell::new(),
             register_dump_stub: OnceCell::new(),
-            storage_growth_stub: OnceCell::new(),
             dependents: dependencies::Dependents::default(),
             next_code_id: Cell::new(1),
             htmldda_objects_exist: Cell::new(false),
@@ -573,14 +570,6 @@ impl JitState {
     pub(crate) fn register_dump_stub(&self, runtime: &RuntimeInfo) -> u64 {
         self.stub(&self.register_dump_stub, "register dump stub", || {
             codegen::generate_register_dump_stub::<MacroAssembler>(runtime).map(Some)
-        })
-    }
-
-    /// The address of the stub that grows named property storage for code with this runtime info, whose lists are in
-    /// `snapshot`, or 0.
-    pub(crate) fn storage_growth_stub(&self, runtime: &RuntimeInfo, snapshot: &Snapshot) -> u64 {
-        self.stub(&self.storage_growth_stub, "storage growth stub", || {
-            codegen::generate_storage_growth_stub::<MacroAssembler>(runtime, snapshot)
         })
     }
 
