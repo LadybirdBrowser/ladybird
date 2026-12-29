@@ -94,7 +94,11 @@ impl<T: Clone + PartialEq + Hash> SharedPages<T> {
         if let Some(last) = self.pages.last_mut()
             && last.values.len() != last.values.capacity()
         {
-            Arc::make_mut(last).values.shrink_to_fit();
+            // NB: This takes a published page out of the pool or copies it, so it has to be published again.
+            let page = Arc::make_mut(last);
+            page.shared_hash = None;
+            page.values.shrink_to_fit();
+            self.needs_sharing = true;
         }
     }
 
@@ -212,5 +216,19 @@ mod tests {
         clone.share(&pool);
         pages.share(&pool);
         assert_eq!(pages.pages_shared_with(&clone), [true, true]);
+    }
+
+    #[test]
+    fn a_page_that_shrinks_after_it_was_published_is_shared_again() {
+        let pool = PagePool::<u32>::default();
+        let mut first = SharedPages::default();
+        first.push(1);
+        first.share(&pool);
+        first.shrink_to_fit();
+        first.share(&pool);
+        let mut second = SharedPages::default();
+        second.push(1);
+        second.share(&pool);
+        assert_eq!(first.pages_shared_with(&second), [true]);
     }
 }
