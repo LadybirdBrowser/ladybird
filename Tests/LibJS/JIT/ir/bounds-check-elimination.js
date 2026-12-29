@@ -109,3 +109,39 @@ if (separatePaths(4095 * 4) !== undefined) throw new Error("missing bounds check
 // CHECK-FUNCTION: elementOffsets
 // CHECK-PASS: bounds check elimination
 // CHECK-COUNT-2: CheckBounds
+
+// The four components of a pixel need one check, of the first one against the
+// count of whole pixels.
+function pixel(a, i) {
+    const j = i * 4;
+    return a[j] + a[j + 1] + a[j + 2] + a[j + 3];
+}
+
+// The first component can be read without the last one, which needs no space
+// then.
+function conditionalPixel(a, i, all) {
+    const j = i << 2;
+    const first = a[j];
+    return all ? first + a[j + 3] : first;
+}
+
+const pixels = [1, 2, 4, 8, 16];
+for (const f of [pixel, conditionalPixel]) {
+    jit.prepare(f);
+    for (let i = 0; i < 10; ++i) f(pixels, 0, !!(i & 1));
+    jit.compile(f);
+}
+if (pixel(pixels, 0) !== 15 || !Number.isNaN(pixel(pixels, 1))) throw new Error("wrong pixel");
+if (conditionalPixel(pixels, 1, false) !== 16) throw new Error("wrong first component");
+
+// CHECK-FUNCTION: pixel
+// CHECK-PASS: bounds check elimination
+// CHECK: [[BASE:v[0-9]+]]:int32 = Int32Mul
+// CHECK: [[LIMIT:v[0-9]+]]:int32 = Int32BitwiseAnd ({{v[0-9]+}}, #i32:-4)
+// CHECK: CheckBounds ([[BASE]], [[LIMIT]])
+// CHECK-NOT: CheckBounds
+
+// CHECK-FUNCTION: conditionalPixel
+// CHECK-PASS: bounds check elimination
+// CHECK-NOT: Int32BitwiseAnd
+// CHECK-COUNT-2: CheckBounds

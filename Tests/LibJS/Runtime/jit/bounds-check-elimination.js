@@ -123,3 +123,31 @@ test("indices at the end of long chains of arithmetic", () => {
         expect(read(1, 40)).toBe(undefined);
     }
 });
+
+test("groups of elements that the end of the array cuts off", () => {
+    const makers = [length => new Array(length).fill(1), length => new Int32Array(length).fill(1)];
+    const bodies = [
+        "const j = i * 4; return [a[j], a[j + 1], a[j + 2], a[j + 3]];",
+        "const j = i << 2; const first = a[j]; return all ? [first, a[j + 3]] : [first];",
+        "const j = i << 1; a[j] = 2; a[j + 1] = 2; return [a[j], a[j + 1]];",
+        "const j = i * 2, zero = a[0]; const first = all ? a[j] : 0; return [zero, first, a[j + 1]];",
+        "const j = i * 2, k = i * 4; return [a[j], a[j + 1], a[k], a[k + 1], a[k + 2], a[k + 3]];",
+    ];
+    for (const make of makers) {
+        for (const body of bodies) {
+            const source = ["a", "i", "all", body];
+            for (let length = 1; length <= 9; ++length) {
+                for (const index of [0, 1, 2, -1, 0x40000000]) {
+                    for (const all of [true, false]) {
+                        const access = compiled(new Function(...source), make(64), 0, true);
+                        const array = make(length);
+                        const expectedArray = make(length);
+                        const expected = new Function(...source)(expectedArray, index, all);
+                        expect(access(array, index, all)).toEqual(expected);
+                        expect(Array.from(array)).toEqual(Array.from(expectedArray));
+                    }
+                }
+            }
+        }
+    }
+});
