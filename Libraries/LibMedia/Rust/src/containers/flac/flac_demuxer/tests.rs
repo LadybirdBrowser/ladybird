@@ -8,8 +8,7 @@ use super::super::reader::{FrameHeader, FrameIterator, Reader, Resynchronize};
 use super::*;
 use crate::decoder_error::DecoderError;
 use crate::incrementally_populated_stream::IncrementallyPopulatedStream;
-use crate::media_stream::ReadBlocked;
-use crate::test_support::streams::TransientlyAbortingStream;
+use crate::test_support::demuxed_frames::*;
 use crate::test_support::*;
 use libaudio_rust::channel_map::ChannelMap;
 use libaudio_rust::limits::{MAX_AUDIO_SAMPLE_RATE, MIN_AUDIO_SAMPLE_RATE};
@@ -44,41 +43,8 @@ fn error_of(result: DecoderErrorOr<Arc<dyn Demuxer>>) -> DecoderError {
     }
 }
 
-fn audio_track(demuxer: &dyn Demuxer) -> (Track, Box<dyn DemuxerTrackReader>) {
-    let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap();
-    assert!(track.is_some());
-    let track = track.unwrap();
-    let reader = demuxer.create_context_for_track(&track).unwrap();
-    (track, reader)
-}
-
 fn time_of_sample(sample: u64, sample_rate: u32) -> Duration {
     Duration::from_time_units(sample as i64, 1, sample_rate)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct FrameIdentity {
-    timestamp: Duration,
-    byte_count: usize,
-}
-
-fn read_every_frame(reader: &mut dyn DemuxerTrackReader) -> Vec<FrameIdentity> {
-    let mut frames = Vec::new();
-    loop {
-        let frame = reader.get_next_sample_for_track();
-        let frame = match frame {
-            Err(error) => {
-                assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
-                break;
-            }
-            Ok(frame) => frame,
-        };
-        frames.push(FrameIdentity {
-            timestamp: frame.presentation_timestamp(),
-            byte_count: frame.data().len(),
-        });
-    }
-    frames
 }
 
 fn frame_headers_of(data: &[u8]) -> Vec<FrameHeader> {
@@ -229,131 +195,20 @@ fn demuxer_seeks_through_the_seek_table() {
     );
 }
 
-// An aborted read is retried by the next call, which delivers the frame the aborted read was after, so a pass
-// interrupted anywhere delivers the same frames as one that was not.
 #[test]
 fn demuxer_resumes_an_aborted_read_with_the_frame_it_was_reading() {
     let file_data = read_fixture("buffered-ranges/tone.flac");
-
-    let expected_frames;
-    {
-        let demuxer = demuxer_for(&file_data).unwrap();
-        let (_track, mut reader) = audio_track(&*demuxer);
-        expected_frames = read_every_frame(&mut *reader);
-    }
-
     // The data ends inside a frame, so the read that blocks has part of its frame.
-    let initial_chunk_size = (file_data.len() / 3) + 1000;
-    let stream = IncrementallyPopulatedStream::create_empty();
-    stream.set_expected_size(file_data.len() as u64);
-    stream.add_chunk_at(0, &file_data[..initial_chunk_size]);
-
-    let demuxer = FLACDemuxer::from_stream(&(stream.clone() as Arc<dyn MediaStream>)).unwrap();
-    let (_track, mut reader) = audio_track(&*demuxer);
-    let control = reader.control();
-
-    let read_blocked = Arc::new(AtomicBool::new(false));
-    let read_was_aborted = Arc::new(AtomicBool::new(false));
-    {
-        let read_blocked = read_blocked.clone();
-        control.set_read_blocked_change_handler_for_track(Some(Box::new(move |blocked| {
-            read_blocked.store(blocked == ReadBlocked::Yes, Ordering::SeqCst);
-        })));
-    }
-
-    let reader_thread = {
-        let read_was_aborted = read_was_aborted.clone();
-        std::thread::spawn(move || {
-            let mut actual_frames = Vec::new();
-            loop {
-                let frame = reader.get_next_sample_for_track();
-                let frame = match frame {
-                    Err(error) => {
-                        assert_eq!(error.category(), DecoderErrorCategory::Aborted);
-                        break;
-                    }
-                    Ok(frame) => frame,
-                };
-                actual_frames.push(FrameIdentity {
-                    timestamp: frame.presentation_timestamp(),
-                    byte_count: frame.data().len(),
-                });
-            }
-            // Like a producer, the reading thread allows reads again before it reads on.
-            reader.control().reset_blocking_reads_aborted_for_track();
-            read_was_aborted.store(true, Ordering::SeqCst);
-            actual_frames.extend(read_every_frame(&mut *reader));
-            actual_frames
-        })
-    };
-
-    while !read_blocked.load(Ordering::SeqCst) {
-        std::hint::spin_loop();
-    }
-    control.set_blocking_reads_aborted_for_track();
-    while !read_was_aborted.load(Ordering::SeqCst) {
-        std::hint::spin_loop();
-    }
-
-    stream.add_chunk_at(initial_chunk_size as u64, &file_data[initial_chunk_size..]);
-    stream.close();
-    let actual_frames = reader_thread.join().unwrap();
-
-    assert_eq!(actual_frames.len(), expected_frames.len());
-    for index in 0..actual_frames.len().min(expected_frames.len()) {
-        assert!(
-            actual_frames[index] == expected_frames[index],
-            "Frame {} differs after the abort: {}ms/{} bytes instead of {}ms/{} bytes",
-            index,
-            actual_frames[index].timestamp.to_milliseconds(),
-            actual_frames[index].byte_count,
-            expected_frames[index].timestamp.to_milliseconds(),
-            expected_frames[index].byte_count
-        );
-    }
+    let initial_byte_count = (file_data.len() / 3) + 1000;
+    expect_an_aborted_read_to_resume_with_its_frame(FLACDemuxer::from_stream, &file_data, initial_byte_count, None);
 }
 
-// An abort that is reset before the reading thread looks at it still has to leave the frame it cut short to be read.
 #[test]
 fn demuxer_resumes_after_a_transient_abort() {
     let file_data = read_fixture("buffered-ranges/tone.flac");
     let headers = frame_headers_of(&file_data);
     assert!(headers.len() > 40);
-
-    let expected_frames;
-    {
-        let demuxer = demuxer_for(&file_data).unwrap();
-        let (_track, mut reader) = audio_track(&*demuxer);
-        expected_frames = read_every_frame(&mut *reader);
-    }
-
-    let stream = TransientlyAbortingStream::create(file_data, headers[40].position, 0);
-    let demuxer = FLACDemuxer::from_stream(&(stream.clone() as Arc<dyn MediaStream>)).unwrap();
-    let (_track, mut reader) = audio_track(&*demuxer);
-
-    let mut actual_frames = Vec::new();
-    let mut aborted_read_count: usize = 0;
-    loop {
-        let frame = reader.get_next_sample_for_track();
-        let frame = match frame {
-            Err(error) => {
-                if error.category() != DecoderErrorCategory::Aborted {
-                    assert_eq!(error.category(), DecoderErrorCategory::EndOfStream);
-                    break;
-                }
-                aborted_read_count += 1;
-                continue;
-            }
-            Ok(frame) => frame,
-        };
-        actual_frames.push(FrameIdentity {
-            timestamp: frame.presentation_timestamp(),
-            byte_count: frame.data().len(),
-        });
-    }
-    assert!(stream.has_aborted_a_read());
-    assert_eq!(aborted_read_count, 1);
-    assert_eq!(actual_frames, expected_frames);
+    expect_a_transient_abort_to_resume_with_its_frame(FLACDemuxer::from_stream, &file_data, headers[40].position);
 }
 
 // A frame whose body is damaged is still delivered, since the frame after it is where its header says. A frame whose
@@ -391,12 +246,7 @@ fn demuxer_reads_on_past_damaged_frames() {
 #[test]
 fn demuxer_skips_the_tags_around_a_stream() {
     let plain_data = read_fixture("buffered-ranges/tone.flac");
-    let expected_frames;
-    {
-        let demuxer = demuxer_for(&plain_data).unwrap();
-        let (_track, mut reader) = audio_track(&*demuxer);
-        expected_frames = read_every_frame(&mut *reader);
-    }
+    let expected_frames = read_every_audio_frame(FLACDemuxer::from_stream, &plain_data);
 
     // An ID3v2 tag of 100 bytes ahead of the stream, and an ID3v1 tag after it.
     let mut tagged_data = Vec::new();
