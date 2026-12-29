@@ -4198,7 +4198,8 @@
         // NB: Only closed tabs are kept, so no closed window is listed or restored.
         if (hasPermission("sessions")) {
             const sessionsFunction = hubFunctions("sessions");
-            const allArguments = args => args;
+            // Firefox accepts an unused optional callback slot on value lookups and removals.
+            const getOrRemoveValueArguments = args => args.length === 3 && args[2] == null ? args.slice(0, 2) : args;
             const setValueArguments = args => {
                 if (args.length === 3 && args[2] === undefined)
                     throw new ErrorConstructor("An unexpected error occurred");
@@ -4210,12 +4211,12 @@
                 MAX_SESSION_RESULTS: 25,
                 getRecentlyClosed: sessionsFunction("getRecentlyClosed"),
                 restore: sessionsFunction("restore"),
-                getTabValue: sessionsFunction("getTabValue", allArguments, sessionValue),
+                getTabValue: sessionsFunction("getTabValue", getOrRemoveValueArguments, sessionValue),
                 setTabValue: sessionsFunction("setTabValue", setValueArguments, nothing),
-                removeTabValue: sessionsFunction("removeTabValue", allArguments, nothing),
-                getWindowValue: sessionsFunction("getWindowValue", allArguments, sessionValue),
+                removeTabValue: sessionsFunction("removeTabValue", getOrRemoveValueArguments, nothing),
+                getWindowValue: sessionsFunction("getWindowValue", getOrRemoveValueArguments, sessionValue),
                 setWindowValue: sessionsFunction("setWindowValue", setValueArguments, nothing),
-                removeWindowValue: sessionsFunction("removeWindowValue", allArguments, nothing),
+                removeWindowValue: sessionsFunction("removeWindowValue", getOrRemoveValueArguments, nothing),
                 onChanged: onSessionsChanged.event,
             };
         }
