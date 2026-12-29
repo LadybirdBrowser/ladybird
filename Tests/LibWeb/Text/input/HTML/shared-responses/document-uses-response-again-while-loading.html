@@ -1,0 +1,120 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<script>
+    // Runs in a page of its own, which this holds back the load event of until it is done with the first part.
+    async function runInPage({ urls, countURLs, unblockURL }) {
+        const lines = [];
+        const loadEvent = new Promise(resolve => (onload = resolve));
+        const insert = (tagName, name, attributes = {}) =>
+            new Promise(resolve => {
+                const element = document.createElement(tagName);
+                element.onload = () => resolve("loaded");
+                element.onerror = () => resolve("failed");
+                if (tagName === "link") {
+                    element.rel = "stylesheet";
+                    element.href = urls[name];
+                } else {
+                    element.src = urls[name];
+                }
+                Object.assign(element, attributes);
+                document.head.append(element);
+            });
+        const insertScript = (name, attributes) => insert("script", name, attributes);
+        const report = async (what, name, results) => {
+            const count = await (await fetch(countURLs[name])).text();
+            lines.push(`${what}: ${results.join(", ")}, requests: ${count}`);
+        };
+
+        insertScript("gate");
+
+        const stale = await Promise.all([insertScript("stale"), insertScript("stale")]);
+        await report("stale script twice at once", "stale", stale);
+        await report("stale script once more", "stale", [await insertScript("stale")]);
+        lines.push(`stale script ran ${window.staleScriptRuns} times`);
+
+        const noStore = await Promise.all([insertScript("noStore"), insertScript("noStore")]);
+        await report("no-store script twice at once", "noStore", noStore);
+        await report("no-store script once more", "noStore", [await insertScript("noStore")]);
+
+        const varying = [await insertScript("varying"), await insertScript("varying")];
+        await report("script that varies on Cookie twice", "varying", varying);
+
+        const missing = [await insertScript("missing"), await insertScript("missing")];
+        await report("missing script twice", "missing", missing);
+
+        const style = await Promise.all([insert("link", "style"), insert("link", "style")]);
+        style.push(await insert("link", "style"));
+        await report("stale style sheet three times", "style", style);
+
+        const text = await (await fetch(urls.stale)).text();
+        await report("fetch() of the stale script", "stale", [text.length > 0 ? "loaded" : "failed"]);
+
+        await report("cross-origin script without CORS", "opaque", [await insertScript("opaque")]);
+        const cors = { crossOrigin: "anonymous" };
+        await report("the same with CORS, which it does not allow", "opaque", [await insertScript("opaque", cors)]);
+
+        await report("cross-origin script without CORS", "cors", [await insertScript("cors")]);
+        await report("the same with CORS, which it allows", "cors", [await insertScript("cors", cors)]);
+        await report("the same with CORS again", "cors", [await insertScript("cors", cors)]);
+
+        await fetch(unblockURL);
+        await loadEvent;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        await report("stale script after the load event", "stale", [await insertScript("stale")]);
+        await report("stale style sheet after the load event", "style", [await insert("link", "style")]);
+
+        parent.postMessage(lines, "*");
+    }
+
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const gate = `${crypto.randomUUID()}-gate`;
+        const otherHostname = uniqueLocalhostHostname("shared-responses");
+
+        const urls = {};
+        const countURLs = {};
+        const create = async (name, headers, { hostname, ...options } = {}) => {
+            const url = new URL(
+                await server.createEcho("GET", `/shared-responses-${name}`, {
+                    status: 200,
+                    // The response is stale by the time that it arrives, so the HTTP cache never answers with it.
+                    headers: {
+                        "Content-Type": "text/javascript",
+                        "Cache-Control": "max-age=60",
+                        Age: "100",
+                        ...headers,
+                    },
+                    body: "window.scriptRan = true;",
+                    ...options,
+                })
+            );
+            countURLs[name] = server.recordedRequestCountURL(url.href);
+            if (hostname) url.hostname = hostname;
+            urls[name] = url.href;
+        };
+        await create("gate", { "Cache-Control": "no-store" }, { wait_for_unblock: gate });
+        await create("stale", {}, { body: "window.staleScriptRuns = (window.staleScriptRuns ?? 0) + 1;" });
+        await create("noStore", { "Cache-Control": "no-store" });
+        await create("varying", { Vary: "Cookie" });
+        await create("missing", {}, { status: 404 });
+        await create("style", { "Content-Type": "text/css" }, { body: "body { color: rgb(0, 128, 0); }" });
+        await create("opaque", {}, { hostname: otherHostname });
+        await create("cors", { "Access-Control-Allow-Origin": "*" }, { hostname: otherHostname });
+
+        const page = { urls, countURLs, unblockURL: `${server.baseURL}/unblock/${gate}` };
+        // The page reads the script with fetch(), so it is on the server's origin.
+        const pageURL = await server.createEcho("GET", "/shared-responses-page.html", {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html><head></head><script>(${runInPage})(${JSON.stringify(page)});</scr` + `ipt>`,
+        });
+
+        const frame = document.createElement("iframe");
+        const finished = new Promise(resolve => (window.onmessage = event => resolve(event.data)));
+        frame.src = pageURL;
+        document.body.appendChild(frame);
+        for (const line of await finished) println(line);
+        frame.remove();
+        done();
+    });
+</script>

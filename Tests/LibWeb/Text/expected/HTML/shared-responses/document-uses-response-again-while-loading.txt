@@ -1,0 +1,16 @@
+stale script twice at once: loaded, loaded, requests: 1
+stale script once more: loaded, requests: 1
+stale script ran 3 times
+no-store script twice at once: loaded, loaded, requests: 2
+no-store script once more: loaded, requests: 3
+script that varies on Cookie twice: loaded, loaded, requests: 2
+missing script twice: failed, failed, requests: 2
+stale style sheet three times: loaded, loaded, loaded, requests: 1
+fetch() of the stale script: loaded, requests: 2
+cross-origin script without CORS: loaded, requests: 1
+the same with CORS, which it does not allow: failed, requests: 2
+cross-origin script without CORS: loaded, requests: 1
+the same with CORS, which it allows: loaded, requests: 2
+the same with CORS again: loaded, requests: 2
+stale script after the load event: loaded, requests: 3
+stale style sheet after the load event: loaded, requests: 2

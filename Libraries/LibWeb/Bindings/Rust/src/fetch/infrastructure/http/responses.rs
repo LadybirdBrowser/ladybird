@@ -15,6 +15,7 @@ use crate::fetch::infrastructure::http::response_view::CppResponseView;
 
 unsafe extern "C" {
     fn web_fetch_response_record_clone(response: *mut c_void) -> *mut c_void;
+    fn web_fetch_response_record_clone_record(response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_record_create_network_error(message: usize) -> *mut c_void;
     fn web_fetch_response_record_set_unsafe_body(response: *mut c_void, bytes: *const ImmutableBytes);
     fn web_fetch_immutable_bytes(immutable_bytes: &ImmutableBytes, out_bytes: *mut ak::Span<'_, u8>);
@@ -103,6 +104,13 @@ impl CppResponse {
     pub(crate) fn clone_of(response: &CppResponseView) -> Self {
         // SAFETY: The view is live, and LibWeb hands over a reference to the clone.
         unsafe { Self::adopt(web_fetch_response_record_clone(response.as_ptr())) }
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-response-clone
+    /// NB: The body is one that holds its bytes, which the clone shares.
+    pub(crate) fn clone_response(&self) -> Self {
+        // SAFETY: This holds a reference to the response, and LibWeb hands over a reference to the clone.
+        unsafe { Self::adopt(web_fetch_response_record_clone_record(self.as_ptr())) }
     }
 
     /// https://fetch.spec.whatwg.org/#concept-network-error

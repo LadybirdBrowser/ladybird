@@ -32,6 +32,7 @@ bool web_fetch_response_body_source(ResponseView*, void* bytes, void (*on_bytes)
 
 // Declared in Bindings/Rust/src/fetch/infrastructure/http/responses.rs.
 Infrastructure::Response* web_fetch_response_record_clone(ResponseView const*);
+Infrastructure::Response* web_fetch_response_record_clone_record(Infrastructure::Response const*);
 Infrastructure::Response* web_fetch_response_record_create_network_error(FlatPtr message);
 void web_fetch_response_record_set_unsafe_body(Infrastructure::Response*, Core::ImmutableBytes const*);
 void web_fetch_immutable_bytes(Core::ImmutableBytes const&, ReadonlyBytes& out_bytes);
@@ -202,6 +203,11 @@ bool web_fetch_response_body_source(ResponseView* response, void* bytes, void (*
 Infrastructure::Response* web_fetch_response_record_clone(ResponseView const* response)
 {
     return &response->record()->clone().leak_ref();
+}
+
+Infrastructure::Response* web_fetch_response_record_clone_record(Infrastructure::Response const* response)
+{
+    return &response->clone().leak_ref();
 }
 
 Infrastructure::Response* web_fetch_response_record_create_network_error(FlatPtr message)

@@ -63,6 +63,8 @@ pub enum KeptObject {
     /// The map of preloaded resources of a document.
     /// https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
     MapOfPreloadedResources,
+    /// The responses that the requests of a document share while it loads.
+    SharedResponses,
     /// The CustomStateSet of an element.
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#states-set
     CustomStateSet,

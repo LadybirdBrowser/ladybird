@@ -165,6 +165,7 @@ enum class TheEndOperation : u8 {
     ReportFinishedLoading,
     NotifyOfReadiness,
     DiscardSpeculativePreloads,
+    StopSharingResponses,
     UpdateLayoutIfContainerIsRendered,
     SetDOMContentLoadedEventStartTime,
     LogDOMContentLoadedStatsEvent,
@@ -203,6 +204,9 @@ void web_html_the_end_stop_timeout(Platform::Timer&);
 
 // Defined in Bindings/Rust/src/html/preload_entry.rs.
 void web_html_discard_speculative_preloads(DOM::Document&);
+
+// Defined in Bindings/Rust/src/html/shared_responses.rs.
+void web_html_stop_sharing_responses(DOM::Document&);
 }
 
 HTMLParser::ParserlessCompletionToken HTMLParser::parserless_completion_token(DOM::Document const& document)
@@ -281,6 +285,9 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::DiscardSpeculativePreloads:
         web_html_discard_speculative_preloads(document);
+        return;
+    case TheEndOperation::StopSharingResponses:
+        web_html_stop_sharing_responses(document);
         return;
     case TheEndOperation::UpdateLayoutIfContainerIsRendered:
         if (auto navigable = document.navigable(); navigable && navigable->container()) {

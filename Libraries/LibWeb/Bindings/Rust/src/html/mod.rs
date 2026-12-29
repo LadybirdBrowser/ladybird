@@ -203,6 +203,7 @@ pub(crate) mod script_interrupter;
 pub(crate) mod script_registry;
 pub(crate) mod scripts;
 pub(crate) mod shared_resource_request;
+pub(crate) mod shared_responses;
 pub(crate) mod shared_worker;
 pub(crate) mod shared_worker_global_scope;
 pub(crate) mod speculative_html_parser;

@@ -1,0 +1,9 @@
+script: loaded, requests: 1
+with its integrity: loaded, requests: 1
+with another integrity: failed, requests: 1
+style sheet whose first fetch was stopped: loaded, requests: 2
+cross-origin script: requests: 1, entries: 2
+sizes: 0, 0
+script that a policy now blocks: failed, requests: 1
+redirected script: loaded, requests: 1
+redirected script again: loaded, requests: 2

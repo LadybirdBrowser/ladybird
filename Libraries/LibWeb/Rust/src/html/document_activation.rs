@@ -20,6 +20,7 @@ use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_a_global_task;
 use super::navigable_container::content_navigable_completely_finished_loading;
 use super::navigable_container::node_navigable;
+use super::the_end;
 use super::title::document_title;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks;
@@ -104,6 +105,8 @@ pub(crate) fn completely_finish_loading(main_thread: &mut MainThread<'_>, docume
         if core.navigation_cache_mode().get() != CacheMode::Default {
             run(main_thread, document, Operation::ReportContainerStateOfChildNavigables);
         }
+
+        the_end::stop_sharing_responses(document.cell());
     }
 
     begin_timelines_once_loaded(document);

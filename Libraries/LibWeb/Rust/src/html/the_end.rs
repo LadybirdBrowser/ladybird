@@ -80,6 +80,7 @@ enum Operation {
     ReportFinishedLoading,
     NotifyOfReadiness,
     DiscardSpeculativePreloads,
+    StopSharingResponses,
     UpdateLayoutIfContainerIsRendered,
     SetDOMContentLoadedEventStartTime,
     LogDOMContentLoadedStatsEvent,
@@ -276,6 +277,11 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
 /// Discards the fetches the speculative HTML parser of the Document's parser started.
 pub(crate) fn discard_speculative_preloads(document: &NodeCell) {
     run(document, Operation::DiscardSpeculativePreloads);
+}
+
+/// Lets go of the responses that the requests of the Document share while it loads, as its load has ended.
+pub(crate) fn stop_sharing_responses(document: &NodeCell) {
+    run(document, Operation::StopSharingResponses);
 }
 
 /// Run Job holds a document's service worker jobs until it has dispatched DOMContentLoaded, which a document whose parser
