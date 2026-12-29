@@ -188,12 +188,15 @@ impl Tree {
         };
         let mut tree = Tree { nodes: Vec::new() };
         tree.add_folder(ROOT_ID, None, 0, "", (0, 0));
+        let mut toolbar = None;
         for (id, index, title) in STANDARD_FOLDERS {
             let folder = tree.add_folder(id, Some(0), index, title, (0, 0));
             if id == TOOLBAR_ID {
-                tree.add_items(folder, &items).ok_or_else(unreadable)?;
+                toolbar = Some(folder);
             }
         }
+        tree.add_items(toolbar.ok_or_else(unreadable)?, &items)
+            .ok_or_else(unreadable)?;
         Ok(tree)
     }
 
