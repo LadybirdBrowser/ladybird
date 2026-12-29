@@ -31,8 +31,7 @@ pub(super) type PagePool<T> = Mutex<WeakPool<Page<T>>>;
 pub(super) struct SharedPages<T> {
     pages: Vec<Arc<Page<T>>>,
     len: usize,
-    /// Whether any page may be unpublished.
-    needs_sharing: bool,
+    unpublished: Vec<usize>,
 }
 
 impl<T> Default for SharedPages<T> {
@@ -40,7 +39,7 @@ impl<T> Default for SharedPages<T> {
         Self {
             pages: Vec::new(),
             len: 0,
-            needs_sharing: false,
+            unpublished: Vec::new(),
         }
     }
 }
@@ -60,16 +59,18 @@ impl<T: Clone + PartialEq + Hash> SharedPages<T> {
 
     pub(super) fn push(&mut self, value: T) {
         if self.len.is_multiple_of(VALUES_PER_PAGE) {
+            self.unpublished.push(self.pages.len());
             self.pages.push(Arc::new(Page {
                 values: Vec::with_capacity(VALUES_PER_PAGE),
                 shared_hash: None,
             }));
         }
         let page = Arc::make_mut(self.pages.last_mut().expect("a page has room"));
-        page.shared_hash = None;
+        if page.shared_hash.take().is_some() {
+            self.unpublished.push(self.len / VALUES_PER_PAGE);
+        }
         page.values.push(value);
         self.len += 1;
-        self.needs_sharing = true;
     }
 
     /// Keep the first `len` values alone.
@@ -82,9 +83,10 @@ impl<T: Clone + PartialEq + Hash> SharedPages<T> {
             && !len.is_multiple_of(VALUES_PER_PAGE)
         {
             let page = Arc::make_mut(last);
-            page.shared_hash = None;
+            if page.shared_hash.take().is_some() {
+                self.unpublished.push(len / VALUES_PER_PAGE);
+            }
             page.values.truncate(len % VALUES_PER_PAGE);
-            self.needs_sharing = true;
         }
         self.len = len;
     }
@@ -96,19 +98,23 @@ impl<T: Clone + PartialEq + Hash> SharedPages<T> {
         {
             // NB: This takes a published page out of the pool or copies it, so it has to be published again.
             let page = Arc::make_mut(last);
-            page.shared_hash = None;
+            if page.shared_hash.take().is_some() {
+                self.unpublished.push((self.len - 1) / VALUES_PER_PAGE);
+            }
             page.values.shrink_to_fit();
-            self.needs_sharing = true;
         }
     }
 
     /// Publish the pages to `pool`, taking an equal page another holder published instead of each.
     pub(super) fn share(&mut self, pool: &PagePool<T>) {
-        if !self.needs_sharing {
+        if self.unpublished.is_empty() {
             return;
         }
         let mut pool = pool.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        for page in &mut self.pages {
+        for index in std::mem::take(&mut self.unpublished) {
+            let Some(page) = self.pages.get_mut(index) else {
+                continue;
+            };
             if page.shared_hash.is_some() {
                 continue;
             }
@@ -122,7 +128,6 @@ impl<T: Clone + PartialEq + Hash> SharedPages<T> {
             Arc::make_mut(page).shared_hash = Some(hash);
             pool.insert(hash, page);
         }
-        self.needs_sharing = false;
     }
 
     /// The bytes of the pages, each counted the first time `sizer` reaches it, with what
@@ -132,7 +137,7 @@ impl<T: Clone + PartialEq + Hash> SharedPages<T> {
         sizer: &mut crate::heap_size::HeapSizer,
         mut value_heap: impl FnMut(&T, &mut crate::heap_size::HeapSizer) -> usize,
     ) -> usize {
-        let mut bytes = crate::heap_size::vec_bytes(&self.pages);
+        let mut bytes = crate::heap_size::vec_bytes(&self.pages) + crate::heap_size::vec_bytes(&self.unpublished);
         for page in &self.pages {
             if sizer.first_sight(Arc::as_ptr(page)) {
                 bytes += crate::heap_size::ARC_HEADER_BYTES
@@ -156,9 +161,10 @@ impl<T: Clone + PartialEq + Hash> Index<usize> for SharedPages<T> {
 impl<T: Clone + PartialEq + Hash> IndexMut<usize> for SharedPages<T> {
     fn index_mut(&mut self, index: usize) -> &mut T {
         assert!(index < self.len);
-        self.needs_sharing = true;
         let page = Arc::make_mut(&mut self.pages[index / VALUES_PER_PAGE]);
-        page.shared_hash = None;
+        if page.shared_hash.take().is_some() {
+            self.unpublished.push(index / VALUES_PER_PAGE);
+        }
         &mut page.values[index % VALUES_PER_PAGE]
     }
 }
@@ -201,6 +207,12 @@ mod tests {
         assert_eq!(first.len(), VALUES_PER_PAGE * 2 + 1);
         assert_eq!(second.len(), first.len() + 1);
         assert_eq!(second[first.len()], 9);
+        second[VALUES_PER_PAGE + 4] = 8;
+        assert_eq!(second.unpublished, [1, 2]);
+        second.truncate(VALUES_PER_PAGE + 5);
+        second.share(&pool);
+        assert!(second.unpublished.is_empty());
+        assert_eq!(second.pages_shared_with(&first), [true, false]);
         drop(second);
         assert_eq!(first.pages_shared_with(&make()), [true, true, true]);
     }

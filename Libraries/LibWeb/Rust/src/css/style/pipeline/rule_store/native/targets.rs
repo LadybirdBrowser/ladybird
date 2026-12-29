@@ -107,15 +107,17 @@ pub(in crate::css::style) type TargetPages = Mutex<WeakPool<TargetPage>>;
 #[derive(Clone, Default)]
 pub(in crate::css::style) struct NativeRuleTargets {
     pages: Vec<Option<BoundTargetPage>>,
-    needs_sharing: bool,
+    unpublished: Vec<usize>,
 }
 
 impl NativeRuleTargets {
     fn page_mut(&mut self, index: usize) -> &mut TargetPage {
-        self.needs_sharing = true;
         let page = self.pages[index / TARGETS_PER_PAGE].as_mut().unwrap();
         // NB: A page the pool knows is copied, as one another table holds is: the pool keeps no
         //     page alive, and the copy is published again where the table is next shared.
+        if page.data.shared_hash.is_some() {
+            self.unpublished.push(index / TARGETS_PER_PAGE);
+        }
         if Arc::get_mut(&mut page.data).is_none() {
             page.data = Arc::new(TargetPage::new(page.data.values.clone()));
         }
@@ -152,6 +154,7 @@ impl NativeRuleTargets {
         }
         if self.pages[page_index].is_none() {
             self.pages[page_index] = Some(BoundTargetPage::new());
+            self.unpublished.push(page_index);
         }
         let page = self.page_mut(index);
         if page.values[index % TARGETS_PER_PAGE].replace(target).is_none() {
@@ -182,11 +185,12 @@ impl NativeRuleTargets {
     }
 
     pub(in crate::css::style) fn share(&mut self, pool: &TargetPages) {
-        if !self.needs_sharing {
+        if self.unpublished.is_empty() {
             return;
         }
         let mut pool = pool.lock().unwrap();
-        for page in self.pages.iter_mut().flatten() {
+        for index in std::mem::take(&mut self.unpublished) {
+            let Some(page) = &mut self.pages[index] else { continue };
             if page.data.shared_hash.is_some() {
                 continue;
             }
@@ -201,7 +205,6 @@ impl NativeRuleTargets {
             Arc::make_mut(&mut page.data).shared_hash = Some(hash);
             pool.insert(hash, &page.data);
         }
-        self.needs_sharing = false;
     }
 }
 
