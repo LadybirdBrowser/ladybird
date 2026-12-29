@@ -612,7 +612,6 @@ ErrorOr<void> CrashReportStore::remove_websites_saved_since(UnixDateTime since) 
 {
     auto directory = TRY(open_report_directory(m_directory));
     Optional<Error> removal_error;
-    bool removed_any = false;
     Core::DirIterator iterator(directory.path().string(), Core::DirIterator::SkipDots);
     while (iterator.has_next()) {
         auto name = iterator.next_path();
@@ -622,13 +621,11 @@ ErrorOr<void> CrashReportStore::remove_websites_saved_since(UnixDateTime since) 
         if (!status.has_value() || status->modified < since)
             continue;
         auto result = remove_file_at(directory, name);
-        if (!result.is_error())
-            removed_any = true;
-        else if (result.error().code() != ENOENT && !removal_error.has_value())
+        if (result.is_error() && result.error().code() != ENOENT && !removal_error.has_value())
             removal_error = result.release_error();
     }
-    if (removed_any)
-        TRY(sync_directory(directory));
+    // A previous attempt may have unlinked the last website but failed to sync the directory.
+    TRY(sync_directory(directory));
     if (removal_error.has_value())
         return removal_error.release_value();
     if (iterator.has_error())
