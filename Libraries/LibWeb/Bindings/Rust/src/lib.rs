@@ -67,7 +67,9 @@ pub(crate) mod credential_management;
 pub(crate) mod crypto;
 #[cfg(not(test))]
 pub(crate) mod css;
+#[cfg(not(test))]
 pub(crate) mod dom;
+#[cfg(not(test))]
 pub(crate) mod domurl;
 pub(crate) mod encoding;
 #[cfg(not(test))]
@@ -78,7 +80,9 @@ pub(crate) mod entries_api;
 pub(crate) mod event_timing;
 #[cfg(not(test))]
 pub(crate) mod fetch;
+#[cfg(not(test))]
 pub(crate) mod file_api;
+#[cfg(not(test))]
 pub(crate) mod file_system;
 #[cfg(not(test))]
 pub(crate) mod gamepad;
@@ -87,7 +91,15 @@ pub(crate) mod geolocation;
 pub(crate) mod geometry;
 #[cfg(not(test))]
 pub(crate) mod high_resolution_time;
+#[cfg(not(test))]
 pub(crate) mod html;
+/// The part of it that the tests cover, which does not touch the runtime.
+#[cfg(test)]
+pub(crate) mod html {
+    pub(crate) mod canvas_path;
+    pub(crate) mod color_stops;
+    pub(crate) mod predefined_color_space;
+}
 #[cfg(not(test))]
 pub(crate) mod indexed_db;
 #[cfg(not(test))]
@@ -143,9 +155,16 @@ pub(crate) mod selection;
 pub(crate) mod server_timing;
 #[cfg(not(test))]
 pub(crate) mod service_worker;
+#[cfg(not(test))]
 pub(crate) mod speech;
 pub(crate) mod storage_api;
+#[cfg(not(test))]
 pub(crate) mod streams;
+/// The part of it that the tests cover, which does not touch the runtime.
+#[cfg(test)]
+pub(crate) mod streams {
+    pub(crate) mod queuing_strategy_init;
+}
 #[cfg(not(test))]
 pub(crate) mod svg;
 #[cfg(not(test))]
@@ -176,7 +195,9 @@ pub(crate) mod web_vtt;
 pub(crate) mod webdriver;
 #[cfg(not(test))]
 pub(crate) mod webidl;
+#[cfg(not(test))]
 pub(crate) mod x_path;
+#[cfg(not(test))]
 pub(crate) mod xhr;
 
 #[cfg(not(test))]
