@@ -6,18 +6,16 @@
  */
 
 use std::cell::Cell;
-use std::ffi::c_void;
-use std::ptr::NonNull;
 
 use libjs_rust::api::DeferGc;
 use libjs_rust::api::Trace;
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::rendering::node_message::{NodeMessage, StartSource, StopSource};
 
-use super::audio_node::AudioNode;
+use super::audio_node::{AudioNode, inherits_audio_node};
 use super::base_audio_context::{AnyBaseAudioContext, AudioContextState};
 use crate::bindings::event_target::GetTheParent;
-use crate::bindings::interface::{Inherits, Ref, Wrappable, inherits};
+use crate::bindings::interface::Inherits;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -31,19 +29,7 @@ pub(crate) struct AudioScheduledSourceNode {
     source_started: Cell<bool>,
 }
 
-inherits!(AudioScheduledSourceNode, AudioNode, node);
-
-impl Wrappable for AudioScheduledSourceNode {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.node.cpp_parent()
-    }
-
-    const FINALIZES: bool = true;
-
-    fn finalize(node: Ref<Self>) {
-        node.node.finalize_node();
-    }
-}
+inherits_audio_node!(AudioScheduledSourceNode, AudioNode);
 
 impl GetTheParent for AudioScheduledSourceNode {}
 

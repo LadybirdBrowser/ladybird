@@ -6,8 +6,6 @@
  */
 
 use std::cell::Cell;
-use std::ffi::c_void;
-use std::ptr::NonNull;
 
 use libjs_rust::api::Trace;
 use libweb_webaudio::control_message::ControlMessage;
@@ -16,11 +14,12 @@ use libweb_webaudio::rendering::render_nodes::create_panner_render_node;
 
 use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
+    inherits_audio_node,
 };
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::GetTheParent;
-use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
+use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -77,19 +76,7 @@ pub(crate) struct PannerNode {
     cone_outer_gain: Cell<f64>,
 }
 
-inherits!(PannerNode, AudioNode, node);
-
-impl Wrappable for PannerNode {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.node.cpp_parent()
-    }
-
-    const FINALIZES: bool = true;
-
-    fn finalize(node: Ref<Self>) {
-        node.node.finalize_node();
-    }
-}
+inherits_audio_node!(PannerNode, AudioNode);
 
 impl GetTheParent for PannerNode {}
 

@@ -5,8 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::ffi::c_void;
-use std::ptr::NonNull;
 use std::sync::Arc;
 
 use libjs_rust::api::Trace;
@@ -14,11 +12,12 @@ use libweb_webaudio::rendering::render_nodes::create_delay_render_node;
 
 use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
+    inherits_audio_node,
 };
 use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use crate::bindings::event_target::GetTheParent;
-use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
+use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
@@ -32,19 +31,7 @@ pub(crate) struct DelayNode {
     delay_time: Ref<AudioParam>,
 }
 
-inherits!(DelayNode, AudioNode, node);
-
-impl Wrappable for DelayNode {
-    fn cpp_parent(&self) -> Option<NonNull<c_void>> {
-        self.node.cpp_parent()
-    }
-
-    const FINALIZES: bool = true;
-
-    fn finalize(node: Ref<Self>) {
-        node.node.finalize_node();
-    }
-}
+inherits_audio_node!(DelayNode, AudioNode);
 
 impl GetTheParent for DelayNode {}
 
