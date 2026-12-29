@@ -484,13 +484,14 @@ void BookmarkStore::edit_folder(StringView id, Optional<String> title, Optional<
     if (!item.has_value() || !item->is_folder())
         return;
 
-    auto title_changed = item->folder().title != title;
+    if (item->folder().title == title)
+        return;
+
     item->folder().title = move(title);
     item->last_modified = last_modified.value_or(UnixDateTime::now());
 
     persist_bookmarks();
-    if (title_changed)
-        notify_change({ .kind = BookmarkChange::Kind::Changed, .item = *item, .title_changed = true });
+    notify_change({ .kind = BookmarkChange::Kind::Changed, .item = *item, .title_changed = true });
     notify_observers();
 }
 

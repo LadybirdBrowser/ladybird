@@ -185,6 +185,8 @@
         const updatedDate = await call("update", "stale", { title: "New" });
         await event("onChanged", "stale");
         println(`updated old timestamp: ${updatedDate.dateGroupModified > 0}`);
+        const unchangedDate = await call("update", "stale", { title: "New" });
+        println(`same title kept timestamp: ${unchangedDate.dateGroupModified === updatedDate.dateGroupModified}`);
         let deepTree = { id: "f62", type: "folder", title: "62", children: [] };
         for (let depth = 61; depth > 0; --depth)
             deepTree = { id: `f${depth}`, type: "folder", title: String(depth), children: [deepTree] };

@@ -75,6 +75,7 @@ extra remove argument: rejected
 remove folder date: true
 move folder dates: true
 updated old timestamp: true
+same title kept timestamp: true
 created folder "Last" at 0, matching event: true, stored: true
 created folder "Move candidate" at 1, matching event: true, stored: true
 move depth limit: rejected
