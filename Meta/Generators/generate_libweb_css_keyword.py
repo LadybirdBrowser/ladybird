@@ -17,7 +17,6 @@ sys.path.append(str(Path(__file__).resolve().parent.parent))
 
 from Utils.utils import title_casify
 from Utils.utils import underlying_type_for_enum
-from Utils.utils import write_case_insensitive_ascii_string_to_enum_lookup
 
 
 def keyword_name(dashy_name: str) -> str:
@@ -55,122 +54,13 @@ enum class Keyword : {underlying_type} {{
 static constexpr size_t number_of_keywords = {len(keyword_data) + 1};
 """)
 
-    out.write("""
-WEB_API Optional<Keyword> keyword_from_string(StringView);
-WEB_API Optional<Keyword> keyword_from_string(Utf16View);
-StringView string_from_keyword(Keyword);
-Utf16FlyString utf16_fly_string_from_keyword(Keyword);
-
-// https://www.w3.org/TR/css-values-4/#common-keywords
-// https://drafts.csswg.org/css-cascade-4/#valdef-all-revert
-inline bool is_css_wide_keyword(StringView name)
-{
-    return name.equals_ignoring_ascii_case("inherit"sv)
-        || name.equals_ignoring_ascii_case("initial"sv)
-        || name.equals_ignoring_ascii_case("revert"sv)
-        || name.equals_ignoring_ascii_case("revert-layer"sv)
-        || name.equals_ignoring_ascii_case("unset"sv);
-}
-
-inline bool is_css_wide_keyword(Utf16View name)
-{
-    return name.equals_ignoring_ascii_case("inherit"sv)
-        || name.equals_ignoring_ascii_case("initial"sv)
-        || name.equals_ignoring_ascii_case("revert"sv)
-        || name.equals_ignoring_ascii_case("revert-layer"sv)
-        || name.equals_ignoring_ascii_case("unset"sv);
-}
-
-inline bool is_css_wide_keyword(Keyword keyword)
-{
-    switch (keyword) {
-    case Keyword::Inherit:
-    case Keyword::Initial:
-    case Keyword::Revert:
-    case Keyword::RevertLayer:
-    case Keyword::Unset:
-        return true;
-    default:
-        return false;
-    }
-}
-
-}
-
-""")
-
-
-def write_implementation_file(out: TextIO, keyword_data: list) -> None:
-    out.write("""
-#include <AK/Assertions.h>
-#include <AK/CharacterTypes.h>
-#include <AK/Utf16FlyString.h>
-#include <LibWeb/CSS/Keyword.h>
-
-namespace Web::CSS {
-""")
-
-    write_case_insensitive_ascii_string_to_enum_lookup(
-        out,
-        "keyword_from_string_impl",
-        "Keyword",
-        {name: f"Keyword::{keyword_name(name)}" for name in keyword_data},
-    )
-
-    out.write("""
-Optional<Keyword> keyword_from_string(StringView string)
-{
-    return keyword_from_string_impl(string);
-}
-
-Optional<Keyword> keyword_from_string(Utf16View string)
-{
-    return keyword_from_string_impl(string);
-}
-
-StringView string_from_keyword(Keyword keyword) {
-    switch (keyword) {
-""")
-
-    for name in keyword_data:
-        out.write(f"""
-    case Keyword::{keyword_name(name)}:
-        return "{name}"sv;
-        """)
-
-    out.write("""
-    default:
-        return "(invalid CSS::Keyword)"sv;
-    }
-}
-
-Utf16FlyString utf16_fly_string_from_keyword(Keyword keyword) {
-    switch (keyword) {
-""")
-
-    for name in keyword_data:
-        out.write(f"""
-    case Keyword::{keyword_name(name)}:
-        return "{name}"_utf16_fly_string;
-        """)
-
-    out.write("""
-    default:
-        return "(invalid CSS::Keyword)"_utf16_fly_string;
-    }
-}
-
-} // namespace Web::CSS
-""")
+    out.write("}\n")
 
 
 def main():
     parser = argparse.ArgumentParser(description="Generate CSS Keyword", add_help=False)
     parser.add_argument("--help", action="help", help="Show this help message and exit")
     parser.add_argument("-h", "--header", required=True, help="Path to the Keyword header file to generate")
-    parser.add_argument(
-        "-c", "--implementation", required=True, help="Path to the Keyword implementation file to generate"
-    )
     parser.add_argument("-j", "--json", required=True, help="Path to the JSON file to read from")
     args = parser.parse_args()
 
@@ -179,9 +69,6 @@ def main():
 
     with open(args.header, "w", encoding="utf-8") as output_file:
         write_header_file(output_file, keyword_data)
-
-    with open(args.implementation, "w", encoding="utf-8") as output_file:
-        write_implementation_file(output_file, keyword_data)
 
 
 if __name__ == "__main__":

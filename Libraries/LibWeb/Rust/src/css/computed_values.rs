@@ -47,6 +47,7 @@ pub use crate::css::computed_value_types::{
     SurroundValues, TextResetValues, TransformValues,
 };
 use crate::css::computed_value_views::InlineLengthPercentage;
+use crate::css::display::FfiDisplay;
 use crate::css::retained_fly_string::{RetainedUtf16FlyString, RetainedUtf16FlyStringList};
 use crate::css::style_value::retained_list;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
@@ -5827,7 +5828,6 @@ impl BoxValues {
         use crate::css::css_enums::{
             baseline_source, field_sizing, resize, text_box_trim, text_overflow, vertical_align,
         };
-        use crate::css::display::FfiDisplay;
 
         Self {
             display: FfiDisplay::inline(),
@@ -6332,6 +6332,11 @@ impl ContentValues {
             matches!(item.data(), StyleValueData::Counter(counter) if counter.counter_name.units() == crate::layout::counters::LIST_ITEM_COUNTER_NAME)
         })
     }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_display_to_string(display: FfiDisplay) -> usize {
+    crate::css::serialize::display_to_string(display).into_raw()
 }
 
 /// https://drafts.csswg.org/css-fonts/#first-available-font

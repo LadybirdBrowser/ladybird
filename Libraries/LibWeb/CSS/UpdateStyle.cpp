@@ -195,7 +195,7 @@ static StyleEngineFFI::FfiReactionElement describe_reaction_element(DOM::Element
         .element = element,
         .style_node = element->style_node_id().value(),
         .has_style = element->has_style(),
-        .display_none = box_values && display_from_ffi_display(box_values->display).is_none(),
+        .display_none = box_values && Display { box_values->display }.is_none(),
     };
 }
 
@@ -662,7 +662,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
                     chain_settled = false;
                     break;
                 }
-                auto display = CSS::display_from_ffi_display(CSS::style_record_group<CSS::ComputedValues::BoxValues>(groups).display);
+                auto display = CSS::Display { CSS::style_record_group<CSS::ComputedValues::BoxValues>(groups).display };
                 if (display.is_none()) {
                     if (current == &abstract_element.element() && !abstract_element.pseudo_element().has_value()) {
                         target_is_display_none = true;

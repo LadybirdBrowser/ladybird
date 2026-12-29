@@ -25,7 +25,6 @@ set(SOURCES
     CSS/CSS.cpp
     CSS/CSSStyleProperties.cpp
     CSS/CustomPropertyData.cpp
-    CSS/Display.cpp
     CSS/Fetch.cpp
     CSS/FontLoading.cpp
     CSS/Invalidation/AttributeInvalidator.cpp
@@ -403,9 +402,9 @@ set(GENERATED_SOURCES
     ../../Services/WebRTCClient/ReceivedAudioReaderEndpoint.h
     ../../Services/WebRTCClient/ReceivedAudioWriterEndpoint.h
     CSS/DescriptorID.cpp
-    CSS/Enums.cpp
+    CSS/Enums.h
     CSS/GeneratedCSSNumericFactoryMethods.idl
-    CSS/Keyword.cpp
+    CSS/Keyword.h
     CSS/PropertyID.cpp
     CSS/PseudoClass.h
     CSS/PseudoElement.cpp

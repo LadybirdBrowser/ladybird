@@ -2688,7 +2688,6 @@ pub fn display_to_string(display: FfiDisplay) -> ak::Utf16String {
     sink.into_utf16_string()
 }
 
-/// Port of Web::CSS::Display::to_string, including to_keyword's short-form precedence.
 fn serialize_display(sink: &mut TextSink, display: FfiDisplay) {
     use crate::css::css_enums::{display_box, display_inside, display_internal, display_outside};
     use crate::css::display::{DISPLAY_TAG_BOX, DISPLAY_TAG_INTERNAL};
