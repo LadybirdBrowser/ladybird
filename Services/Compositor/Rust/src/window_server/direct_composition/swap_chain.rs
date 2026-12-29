@@ -152,17 +152,16 @@ impl CompositionSwapChain {
         Ok(())
     }
 
-    pub(super) fn show_drawing(&mut self) {
+    pub(super) fn show_drawing(&mut self, shared: &Shared) {
         if !std::mem::take(&mut self.has_drawing_to_show) {
             return;
         }
         // SAFETY: The swap chain is live, and its current buffer was drawn into.
         let result = unsafe { self.swap_chain.Present(0, DXGI_PRESENT(0)) };
         if result.is_err() {
-            ak::warnln!(
-                "Compositor: Failed to present a swap chain of a remote layer: {}",
-                windows::core::Error::from(result)
-            );
+            let error = windows::core::Error::from(result);
+            shared.exit_if_gpu_was_lost(&error);
+            ak::warnln!("Compositor: Failed to present a swap chain of a remote layer: {error}");
         }
     }
 }

@@ -16,17 +16,19 @@ mod swap_chain;
 use super::{RemoteLayer, WindowServer};
 use crate::raster_host::{FrameHandOff, RasterHost};
 use libcompositing_rust::display_list::layers::WindowServerCompositing;
+use libcore_rust::process::terminate_immediately;
 use libgfx_rust::Color;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::rc::{Rc, Weak};
+use windows::Win32::Foundation::PRESENTATION_ERROR_LOST;
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_RESOURCE_MISC_SHARED,
     D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_SUBRESOURCE_DATA, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
     ID3D11Texture2D,
 };
-use windows::Win32::Graphics::Direct3D12::ID3D12CommandQueue;
+use windows::Win32::Graphics::Direct3D12::{ID3D12CommandQueue, ID3D12Device};
 use windows::Win32::Graphics::DirectComposition::{
     DCompositionCreateDevice2, DCompositionCreateDevice3, IDCompositionDesktopDevice, IDCompositionDevice4,
     IDCompositionTexture,
@@ -34,8 +36,10 @@ use windows::Win32::Graphics::DirectComposition::{
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_PREMULTIPLIED, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
 };
-use windows::Win32::Graphics::Dxgi::{IDXGIAdapter1, IDXGIFactory2};
-use windows::core::{IUnknown, Interface};
+use windows::Win32::Graphics::Dxgi::{
+    DXGI_ERROR_DEVICE_HUNG, DXGI_ERROR_DEVICE_REMOVED, DXGI_ERROR_DEVICE_RESET, IDXGIAdapter1, IDXGIFactory2,
+};
+use windows::core::{HRESULT, IUnknown, Interface};
 
 pub use device::destroy_released_textures_of_d3d11_device;
 pub use surface::SharedTexture;
@@ -46,6 +50,28 @@ pub(super) struct GpuDevice {
     pub queue: ID3D12CommandQueue,
     /// The Skia backend context, which tells the surfaces it paints apart from others.
     pub backend_context: *const c_void,
+}
+
+impl GpuDevice {
+    /// None while the Direct3D 12 device works.
+    fn reason_device_was_removed(&self) -> Option<windows::core::Error> {
+        let mut device: Option<ID3D12Device> = None;
+        // SAFETY: The queue is live, and the device is written on success.
+        unsafe { self.queue.GetDevice(&raw mut device) }.ok()?;
+        // SAFETY: The device is live.
+        unsafe { device?.GetDeviceRemovedReason() }.err()
+    }
+}
+
+/// Whether the error says that a device, or what DirectComposition presents composition textures with, is gone for good.
+fn is_loss_of_gpu(code: HRESULT) -> bool {
+    [
+        PRESENTATION_ERROR_LOST,
+        DXGI_ERROR_DEVICE_HUNG,
+        DXGI_ERROR_DEVICE_REMOVED,
+        DXGI_ERROR_DEVICE_RESET,
+    ]
+    .contains(&code)
 }
 
 const MAXIMUM_COUNT_OF_COMPOSITION_TEXTURES_FILLED_WITH_COLORS: usize = 256;
@@ -78,8 +104,29 @@ impl Shared {
         }
         // SAFETY: The device is live.
         if let Err(error) = unsafe { self.device.Commit() } {
+            self.exit_if_gpu_was_lost(&error);
             ak::warnln!("Compositor: Unable to commit the visuals of remote layers: {error}");
         }
+    }
+
+    /// No visual, swap chain or presentation manager survives the loss of the GPU, or of what the window server composes
+    /// with, so the Compositor exits and the Browser relaunches it, as when Skia finds its context lost.
+    pub(super) fn exit_if_gpu_was_lost(&self, error: &windows::core::Error) {
+        let removal_of_d3d12_device = self.gpu.reason_device_was_removed();
+        let removal_of_d3d11_device = device::reason_d3d11_device_was_removed();
+        if !is_loss_of_gpu(error.code()) && removal_of_d3d12_device.is_none() && removal_of_d3d11_device.is_none() {
+            return;
+        }
+        let describe = |removal: Option<windows::core::Error>| {
+            removal.map_or_else(|| "not removed".to_string(), |reason| format!("removed: {reason}"))
+        };
+        ak::warnln!(
+            "Compositor: The GPU was lost, so the Compositor exits to be relaunched: {error} (Direct3D 12 device {}, \
+             Direct3D 11 device {})",
+            describe(removal_of_d3d12_device),
+            describe(removal_of_d3d11_device),
+        );
+        terminate_immediately(1);
     }
 
     /// A texture of one pixel of the color, which a visual scales up into a fill.

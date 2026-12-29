@@ -237,7 +237,7 @@ void PaintingSurface::flush_for_presentation()
 {
     auto& context = *impl().context->sk_context();
     context.flush(impl().surface.get(), SkSurfaces::BackendSurfaceAccess::kPresent, GrFlushInfo {});
-    context.submit(GrSyncCpu::kNo);
+    impl().context->submit(GrSyncCpu::kNo);
 }
 #endif
 

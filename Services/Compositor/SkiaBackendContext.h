@@ -28,6 +28,7 @@
 
 class GrDirectContext;
 class SkSurface;
+enum class GrSyncCpu : bool;
 
 namespace Gfx {
 
@@ -64,6 +65,9 @@ public:
     SkiaBackendContext() { }
     virtual ~SkiaBackendContext() { }
 
+    // Submits the flushed work, and ends the process if the GPU was lost.
+    void submit(GrSyncCpu);
+    void exit_if_gpu_was_lost() const;
     void flush_and_submit(PaintingSurface&);
     void flush_and_submit_async(PaintingSurface&, Function<void()>&&);
     // Flushes the work drawn into every surface.
@@ -85,6 +89,9 @@ public:
     virtual Direct3DContext& direct3d_context() { VERIFY_NOT_REACHED(); }
 
 private:
+    // None while the GPU works, or where only a failed submission tells of its loss.
+    virtual Optional<Error> reason_gpu_was_lost() const { return {}; }
+
     void perform_post_flush_cleanup();
     void release_caches_that_drawing_fills_again();
 
