@@ -245,9 +245,12 @@ fn dissolvable_checks<'w>(graph: &Graph, work: &'w Zone) -> ZoneBitSet<'w> {
     checks
 }
 
-/// Whether `condition` holds of the tagged constants `input` (and `other`,
+/// Whether `condition` holds of the constants `input` (and `other`,
 /// for comparisons), if they are constants.
 fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, other: Option<NodeId>) -> Option<bool> {
+    if let BranchCondition::Int32(comparison) = condition {
+        return Some(comparison.compare_int32(graph.int32_constant(input)?, graph.int32_constant(other?)?));
+    }
     if graph.node(input).repr != Some(Repr::Tagged) {
         return None;
     }
@@ -286,8 +289,8 @@ fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, 
         BranchCondition::IdentityComparable => unreachable!("either input decides it above"),
         // NB: Constant strings are made as such, but strings may become
         //     resolved when the code runs.
+        BranchCondition::Int32(_) => unreachable!("compared above"),
         BranchCondition::Bool
-        | BranchCondition::Int32(_)
         | BranchCondition::Int32Test { .. }
         | BranchCondition::Float64(_)
         | BranchCondition::ResolvedString
