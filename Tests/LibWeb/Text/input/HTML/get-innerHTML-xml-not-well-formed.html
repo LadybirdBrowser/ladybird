@@ -1,0 +1,54 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    const HTML_NAMESPACE = "http://www.w3.org/1999/xhtml";
+    const XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/";
+
+    test(() => {
+        const cases = {
+            "attribute with a colon": (_, element) => element.setAttribute("xlink:href", "#a"),
+            "xml:space without a namespace": (_, element) => element.setAttribute("xml:space", "preserve"),
+            "attribute with two colons": (_, element) => element.setAttribute("a:b:c", "1"),
+            "xmlns:x without a namespace": (_, element) => element.setAttribute("xmlns:x", "u"),
+            "prefix declared as the XMLNS namespace": (_, element) =>
+                element.setAttributeNS(XMLNS_NAMESPACE, "xmlns:p", XMLNS_NAMESPACE),
+            "prefix declared as no namespace": (_, element) => element.setAttributeNS(XMLNS_NAMESPACE, "xmlns:p", ""),
+            "element with a colon": (document, element) => element.append(document.createElement("a:b")),
+            "element with the prefix xmlns": (document, element) =>
+                element.append(document.createElementNS(XMLNS_NAMESPACE, "xmlns:a")),
+            "comment with --": (document, element) => element.append(document.createComment("a--b")),
+            "comment that ends with -": (document, element) => element.append(document.createComment("a-")),
+            "control character in text": (document, element) => element.append("a\u0001b"),
+            "CDATA section with ]]>": (document, element) => {
+                const section = document.createCDATASection("");
+                section.data = "a]]>b";
+                element.append(section);
+            },
+            "processing instruction named xml": (document, element) =>
+                element.append(document.createProcessingInstruction("xmL", "x")),
+            "processing instruction with a colon": (document, element) =>
+                element.append(document.createProcessingInstruction("a:b", "x")),
+            "processing instruction with ?>": (document, element) => {
+                const instruction = document.createProcessingInstruction("a", "");
+                instruction.data = "b?>c";
+                element.append(instruction);
+            },
+        };
+        for (const [name, modify] of Object.entries(cases)) {
+            const document = window.document.implementation.createDocument(null, null);
+            const parent = document.createElement("parent");
+            const element = parent.appendChild(document.createElement("element"));
+            modify(document, element);
+            println(`${name}: ${JSON.stringify(parent.innerHTML)}`);
+            if (element.outerHTML !== parent.innerHTML)
+                println(`FAIL: outerHTML is ${JSON.stringify(element.outerHTML)}`);
+        }
+
+        const document = window.document.implementation.createDocument(HTML_NAMESPACE, "html");
+        const host = document.documentElement.appendChild(document.createElementNS(HTML_NAMESPACE, "div"));
+        const shadowRoot = host.attachShadow({ mode: "open" });
+        shadowRoot.append(document.createElementNS(HTML_NAMESPACE, "p"));
+        shadowRoot.firstChild.setAttribute("a:b", "1");
+        println(`shadow root: ${JSON.stringify(shadowRoot.innerHTML)}`);
+    });
+</script>
