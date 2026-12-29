@@ -34,11 +34,7 @@ impl Wrappable for RTCSFrameReceiverTransform {
     }
 }
 
-impl GetTheParent for RTCSFrameReceiverTransform {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for RTCSFrameReceiverTransform {}
 
 impl RTCSFrameReceiverTransform {
     // https://w3c.github.io/webrtc-encoded-transform/#dom-rtcsframereceivertransform-rtcsframereceivertransform

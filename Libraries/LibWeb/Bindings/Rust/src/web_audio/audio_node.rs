@@ -108,11 +108,7 @@ impl Wrappable for AudioNode {
     }
 }
 
-impl GetTheParent for AudioNode {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for AudioNode {}
 
 impl AudioNode {
     pub(crate) fn new(_defer_gc: &DeferGc<'_>, context: AnyBaseAudioContext, channel_count: u32) -> Self {

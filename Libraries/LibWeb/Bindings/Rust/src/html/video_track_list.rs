@@ -38,11 +38,7 @@ impl Wrappable for VideoTrackList {
     }
 }
 
-impl GetTheParent for VideoTrackList {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for VideoTrackList {}
 
 impl VideoTrackList {
     /// A new list, of the media element if any.

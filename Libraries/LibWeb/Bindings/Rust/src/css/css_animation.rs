@@ -15,7 +15,7 @@ use libjs_rust::api::{Gc, Realm, Trace, Visitor, Vm};
 
 use crate::animations::animation::Animation;
 use crate::bindings::WebIdlResult;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 
@@ -51,11 +51,7 @@ impl Wrappable for CSSAnimation {
     }
 }
 
-impl GetTheParent for CSSAnimation {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for CSSAnimation {}
 
 impl CSSAnimation {
     /// The object of a CSS animation, whose state `animation` holds.

@@ -477,11 +477,7 @@ impl Wrappable for XMLHttpRequest {
     }
 }
 
-impl GetTheParent for XMLHttpRequest {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for XMLHttpRequest {}
 
 impl EventListenerListChanged for XMLHttpRequest {
     fn event_listener_list_changed(this: Ref<Self>) {

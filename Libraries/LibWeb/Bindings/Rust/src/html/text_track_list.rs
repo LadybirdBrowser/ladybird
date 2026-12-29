@@ -95,11 +95,7 @@ impl Wrappable for TextTrackList {
     }
 }
 
-impl GetTheParent for TextTrackList {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for TextTrackList {}
 
 /// An event that the time marches on steps prepare, https://html.spec.whatwg.org/multipage/media.html#time-marches-on
 #[derive(Clone, Trace)]

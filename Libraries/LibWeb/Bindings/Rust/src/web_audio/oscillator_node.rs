@@ -24,7 +24,7 @@ use super::audio_param::{AudioParam, AutomationRate, FixedAutomationRate};
 use super::audio_scheduled_source_node::AudioScheduledSourceNode;
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
 use super::periodic_wave::PeriodicWave;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -63,11 +63,7 @@ impl Wrappable for OscillatorNode {
     }
 }
 
-impl GetTheParent for OscillatorNode {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for OscillatorNode {}
 
 pub(crate) struct OscillatorOptions {
     pub parent: AudioNodeOptions,

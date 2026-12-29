@@ -19,7 +19,7 @@ use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -45,11 +45,7 @@ impl Wrappable for AudioDestinationNode {
     }
 }
 
-impl GetTheParent for AudioDestinationNode {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for AudioDestinationNode {}
 
 impl AudioDestinationNode {
     // https://webaudio.github.io/web-audio-api/#dom-audiodestinationnode-maxchannelcount

@@ -39,11 +39,7 @@ impl Wrappable for VisualViewport {
     }
 }
 
-impl GetTheParent for VisualViewport {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for VisualViewport {}
 
 impl VisualViewport {
     /// The VisualViewport of `document`, which is made the first time it is asked for.

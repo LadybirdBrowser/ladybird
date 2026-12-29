@@ -43,11 +43,7 @@ impl Wrappable for NavigationHistoryEntry {
     }
 }
 
-impl GetTheParent for NavigationHistoryEntry {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for NavigationHistoryEntry {}
 
 impl NavigationHistoryEntry {
     /// A new NavigationHistoryEntry in the relevant realm of the Window, whose session history entry is the entry.

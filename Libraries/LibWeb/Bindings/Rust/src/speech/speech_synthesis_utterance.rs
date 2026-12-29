@@ -39,11 +39,7 @@ impl Wrappable for SpeechSynthesisUtterance {
     }
 }
 
-impl GetTheParent for SpeechSynthesisUtterance {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for SpeechSynthesisUtterance {}
 
 #[expect(
     clippy::unnecessary_wraps,

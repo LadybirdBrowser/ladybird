@@ -27,8 +27,4 @@ impl Wrappable for RTCDTMFSender {
     }
 }
 
-impl GetTheParent for RTCDTMFSender {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for RTCDTMFSender {}

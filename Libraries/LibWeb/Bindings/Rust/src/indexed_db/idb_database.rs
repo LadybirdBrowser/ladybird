@@ -117,11 +117,7 @@ impl Wrappable for IDBDatabase {
     }
 }
 
-impl GetTheParent for IDBDatabase {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for IDBDatabase {}
 
 impl IDBDatabase {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>, db: DatabaseRef) -> Ref<IDBDatabase> {

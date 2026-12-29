@@ -36,11 +36,7 @@ impl Wrappable for SourceBufferList {
     }
 }
 
-impl GetTheParent for SourceBufferList {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for SourceBufferList {}
 
 impl SourceBufferList {
     /// A new, empty list of a MediaSource in the realm.

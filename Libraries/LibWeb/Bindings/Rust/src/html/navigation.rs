@@ -270,11 +270,7 @@ impl Wrappable for Navigation {
     }
 }
 
-impl GetTheParent for Navigation {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for Navigation {}
 
 /// The navigation API of the Window, https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-navigation-api
 pub(crate) fn navigation_of_window(vm: &Vm, window: &CppWindow) -> Ref<Navigation> {

@@ -236,11 +236,7 @@ impl Wrappable for Notification {
     }
 }
 
-impl GetTheParent for Notification {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for Notification {}
 
 // The longest a notification waits for its icon before it shows without one.
 const ICON_FETCH_TIMEOUT_MS: u64 = 5_000;

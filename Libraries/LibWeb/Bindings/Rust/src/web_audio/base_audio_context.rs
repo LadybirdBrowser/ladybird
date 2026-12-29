@@ -168,11 +168,7 @@ impl Wrappable for BaseAudioContext {
     }
 }
 
-impl GetTheParent for BaseAudioContext {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for BaseAudioContext {}
 
 unsafe extern "C" {
     fn web_audio_context_create_task_source() -> *mut c_void;

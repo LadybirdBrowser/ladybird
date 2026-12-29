@@ -44,11 +44,7 @@ impl Wrappable for MediaStream {
     }
 }
 
-impl GetTheParent for MediaStream {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for MediaStream {}
 
 impl MediaStream {
     /// A new MediaStream with the ID and no tracks.

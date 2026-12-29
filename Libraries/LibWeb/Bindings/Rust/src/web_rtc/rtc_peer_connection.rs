@@ -327,11 +327,7 @@ impl Wrappable for RTCPeerConnection {
     }
 }
 
-impl GetTheParent for RTCPeerConnection {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for RTCPeerConnection {}
 
 /// An operation of the operations chain of a connection, https://w3c.github.io/webrtc-pc/#dfn-operations-chain
 enum Operation {

@@ -161,11 +161,7 @@ impl Wrappable for TextTrack {
     }
 }
 
-impl GetTheParent for TextTrack {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for TextTrack {}
 
 /// The text track kind that a value of the kind attribute of a track element maps to,
 /// https://html.spec.whatwg.org/multipage/media.html#attr-track-kind

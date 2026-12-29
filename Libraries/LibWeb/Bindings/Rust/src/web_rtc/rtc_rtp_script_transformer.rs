@@ -108,11 +108,7 @@ impl Wrappable for RTCRtpScriptTransformer {
     }
 }
 
-impl GetTheParent for RTCRtpScriptTransformer {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for RTCRtpScriptTransformer {}
 
 impl RTCRtpScriptTransformer {
     // https://w3c.github.io/webrtc-encoded-transform/#create-an-rtcrtpscripttransformer

@@ -63,11 +63,7 @@ impl Wrappable for PermissionStatus {
     }
 }
 
-impl GetTheParent for PermissionStatus {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for PermissionStatus {}
 
 impl EventListenerListChanged for PermissionStatus {
     // https://w3c.github.io/permissions/#garbage-collection

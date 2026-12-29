@@ -85,11 +85,7 @@ impl Wrappable for Worker {
     }
 }
 
-impl GetTheParent for Worker {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for Worker {}
 
 impl Worker {
     /// The WorkerAgentParent that runs the worker, until the worker is terminated.

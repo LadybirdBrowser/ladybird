@@ -17,7 +17,7 @@ use super::audio_node::{
     AnyAudioNode, AudioNode, AudioNodeDefaultOptions, AudioNodeOptions, ChannelCountMode, ChannelInterpretation,
 };
 use super::base_audio_context::{AnyBaseAudioContext, BaseAudioContext};
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
@@ -50,11 +50,7 @@ impl Wrappable for IIRFilterNode {
     }
 }
 
-impl GetTheParent for IIRFilterNode {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for IIRFilterNode {}
 
 pub(crate) struct IIRFilterOptions {
     pub parent: AudioNodeOptions,

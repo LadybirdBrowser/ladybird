@@ -27,8 +27,4 @@ impl Wrappable for RTCDtlsTransport {
     }
 }
 
-impl GetTheParent for RTCDtlsTransport {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for RTCDtlsTransport {}

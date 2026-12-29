@@ -108,11 +108,7 @@ impl Wrappable for MessagePort {
     }
 }
 
-impl GetTheParent for MessagePort {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for MessagePort {}
 
 /// The ports of the thread's agent, which disentangle_ports_of_realm() visits: references that do not keep them alive,
 /// which a collected port leaves empty. The empty ones are pruned once the list has grown to twice what was live after

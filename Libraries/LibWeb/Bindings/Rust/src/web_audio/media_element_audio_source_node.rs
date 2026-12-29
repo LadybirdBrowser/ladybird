@@ -16,7 +16,7 @@ use super::base_audio_context::AnyBaseAudioContext;
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::event_target::{CppEventTarget, GetTheParent};
+use crate::bindings::event_target::GetTheParent;
 use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
@@ -43,11 +43,7 @@ impl Wrappable for MediaElementAudioSourceNode {
     }
 }
 
-impl GetTheParent for MediaElementAudioSourceNode {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for MediaElementAudioSourceNode {}
 
 pub(crate) struct MediaElementAudioSourceOptions {
     pub media_element: CppInterface,

@@ -340,11 +340,7 @@ impl Wrappable for MediaSource {
     }
 }
 
-impl GetTheParent for MediaSource {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for MediaSource {}
 
 impl MediaSource {
     /// What a new MediaSource or ManagedMediaSource in the realm is as a MediaSource. The caller sets the owner of the

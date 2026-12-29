@@ -279,11 +279,7 @@ impl Wrappable for Animation {
     }
 }
 
-impl GetTheParent for Animation {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for Animation {}
 
 /// An object script sees of an animation, of the interface its kind picks.
 #[derive(Clone, Copy, PartialEq, Trace)]

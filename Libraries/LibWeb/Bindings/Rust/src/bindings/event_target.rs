@@ -48,7 +48,10 @@ pub(crate) struct CppEventTarget(CppCell);
 
 /// https://dom.spec.whatwg.org/#get-the-parent
 pub(crate) trait GetTheParent: Interface {
-    fn get_the_parent(&self) -> Option<CppEventTarget>;
+    // Unless specified otherwise it returns null.
+    fn get_the_parent(&self) -> Option<CppEventTarget> {
+        None
+    }
 }
 
 /// The steps that run whenever an event listener is added to or removed from the EventTarget of an owner.

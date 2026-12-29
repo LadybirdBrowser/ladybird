@@ -92,11 +92,7 @@ impl Wrappable for BroadcastChannel {
     }
 }
 
-impl GetTheParent for BroadcastChannel {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for BroadcastChannel {}
 
 impl EventListenerListChanged for BroadcastChannel {
     fn event_listener_list_changed(this: Ref<Self>) {

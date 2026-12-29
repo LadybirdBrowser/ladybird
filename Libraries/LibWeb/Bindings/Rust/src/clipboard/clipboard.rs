@@ -460,11 +460,7 @@ impl Wrappable for Clipboard {
     }
 }
 
-impl GetTheParent for Clipboard {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for Clipboard {}
 
 impl Clipboard {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Clipboard> {

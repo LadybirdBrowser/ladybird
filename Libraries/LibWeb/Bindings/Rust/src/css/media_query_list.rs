@@ -56,11 +56,7 @@ impl Wrappable for MediaQueryList {
     }
 }
 
-impl GetTheParent for MediaQueryList {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for MediaQueryList {}
 
 impl MediaQueryList {
     /// A new MediaQueryList of `document`, whose media query list is `media`.

@@ -141,11 +141,7 @@ impl Wrappable for EventSource {
     }
 }
 
-impl GetTheParent for EventSource {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for EventSource {}
 
 /// The event sources of the thread's agent: references that do not keep them alive, which a collected event source
 /// leaves empty. The empty ones are pruned once the list has grown to twice what was live after the last pruning.

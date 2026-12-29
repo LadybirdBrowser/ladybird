@@ -27,8 +27,4 @@ impl Wrappable for RTCIceTransport {
     }
 }
 
-impl GetTheParent for RTCIceTransport {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for RTCIceTransport {}

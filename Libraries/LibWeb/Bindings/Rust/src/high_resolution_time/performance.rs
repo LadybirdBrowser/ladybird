@@ -61,11 +61,7 @@ impl Wrappable for Performance {
     }
 }
 
-impl GetTheParent for Performance {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for Performance {}
 
 impl Performance {
     pub(crate) fn create(vm: &Vm, realm: Gc<Realm>) -> Ref<Self> {

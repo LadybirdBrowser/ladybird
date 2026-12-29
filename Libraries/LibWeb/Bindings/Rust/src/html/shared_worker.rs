@@ -64,11 +64,7 @@ impl Wrappable for SharedWorker {
     }
 }
 
-impl GetTheParent for SharedWorker {
-    fn get_the_parent(&self) -> Option<CppEventTarget> {
-        None
-    }
-}
+impl GetTheParent for SharedWorker {}
 
 impl SharedWorker {
     // https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworker
