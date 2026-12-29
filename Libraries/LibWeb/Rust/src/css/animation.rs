@@ -5993,138 +5993,121 @@ fn interpolate_shadow(
     to: &StyleValueData,
     delta: f64,
 ) -> Option<StyleValueData> {
-    let (StyleValueData::Shadow(shadow_payload_1), StyleValueData::Shadow(shadow_payload_2)) = (from, to) else {
+    let (StyleValueData::Shadow(from), StyleValueData::Shadow(to)) = (from, to) else {
         return None;
     };
-    let ShadowPayload {
-        shadow_type: from_shadow_type,
-        color: from_color,
-        offset_x: from_offset_x,
-        offset_y: from_offset_y,
-        blur_radius: from_blur_radius,
-        spread_distance: from_spread_distance,
-        placement: from_placement,
-    } = &**shadow_payload_1;
-    let ShadowPayload {
-        shadow_type: to_shadow_type,
-        color: to_color,
-        offset_x: to_offset_x,
-        offset_y: to_offset_y,
-        blur_radius: to_blur_radius,
-        spread_distance: to_spread_distance,
-        placement: to_placement,
-    } = &**shadow_payload_2;
     // https://drafts.csswg.org/web-animations-1/#animating-shadow-lists
     // However, if both input shadows are inset or both input shadows are not inset, then the interpolated shadow must
     // match the input shadows in that regard. If any pair of input shadows has one inset and the other not inset, the
     // entire shadow-list uses discrete animation.
-    if from_shadow_type != to_shadow_type || from_placement != to_placement {
+    if from.shadow_type != to.shadow_type || from.placement != to.placement {
         return None;
     }
-
-    let from_blur_default = retained_zero_px();
-    let to_blur_default = retained_zero_px();
-    let from_spread_default = retained_zero_px();
-    let to_spread_default = retained_zero_px();
-    let from_blur_radius = if from_blur_radius.optional_data().is_some() {
-        from_blur_radius
-    } else {
-        &from_blur_default
-    };
-    let to_blur_radius = if to_blur_radius.optional_data().is_some() {
-        to_blur_radius
-    } else {
-        &to_blur_default
-    };
-    let from_spread_distance = if from_spread_distance.optional_data().is_some() {
-        from_spread_distance
-    } else {
-        &from_spread_default
-    };
-    let to_spread_distance = if to_spread_distance.optional_data().is_some() {
-        to_spread_distance
-    } else {
-        &to_spread_default
-    };
-    let from_color = resolve_animation_color(context, from_color)?;
-    let to_color = resolve_animation_color(context, to_color)?;
 
     let interpolate = |from: &RetainedStyleValueData, to: &RetainedStyleValueData, ranges: &[NumericRangeOverride]| {
         interpolate_scalar_value(property_id, from.data(), to.data(), delta, ranges)
     };
-    let color = interpolate(&from_color, &to_color, &[])?;
-    let offset_x = interpolate_animation_length(context, from_offset_x.data(), to_offset_x.data(), delta, None)
-        .or_else(|| interpolate(from_offset_x, to_offset_x, &[]))?;
-    let offset_y = interpolate_animation_length(context, from_offset_y.data(), to_offset_y.data(), delta, None)
-        .or_else(|| interpolate(from_offset_y, to_offset_y, &[]))?;
-    let blur_radius = interpolate_animation_length(
-        context,
-        from_blur_radius.data(),
-        to_blur_radius.data(),
-        delta,
-        Some((0.0, f64::INFINITY)),
-    )
-    .or_else(|| interpolate(from_blur_radius, to_blur_radius, NONNEGATIVE_LENGTH_RANGE))?;
-    let spread_distance = interpolate_animation_length(
-        context,
-        from_spread_distance.data(),
-        to_spread_distance.data(),
-        delta,
-        None,
-    )
-    .or_else(|| interpolate(from_spread_distance, to_spread_distance, &[]))?;
+    let zero = retained_zero_px();
+    let interpolate_length = |from: &RetainedStyleValueData, to: &RetainedStyleValueData, range, ranges| {
+        let from = if from.optional_data().is_some() { from } else { &zero };
+        let to = if to.optional_data().is_some() { to } else { &zero };
+        interpolate_animation_length(context, from.data(), to.data(), delta, range)
+            .or_else(|| interpolate(from, to, ranges))
+    };
+    let from_color = resolve_animation_color(context, &from.color)?;
+    let to_color = resolve_animation_color(context, &to.color)?;
 
     Some(StyleValueData::Shadow(StyleValueBox::new(ShadowPayload {
-        shadow_type: *from_shadow_type,
-        color,
-        offset_x,
-        offset_y,
-        blur_radius,
-        spread_distance,
-        placement: *from_placement,
+        shadow_type: from.shadow_type,
+        color: interpolate(&from_color, &to_color, &[])?,
+        offset_x: interpolate_length(&from.offset_x, &to.offset_x, None, &[])?,
+        offset_y: interpolate_length(&from.offset_y, &to.offset_y, None, &[])?,
+        blur_radius: interpolate_length(
+            &from.blur_radius,
+            &to.blur_radius,
+            Some((0.0, f64::INFINITY)),
+            NONNEGATIVE_LENGTH_RANGE,
+        )?,
+        spread_distance: interpolate_length(&from.spread_distance, &to.spread_distance, None, &[])?,
+        placement: from.placement,
     })))
 }
 
-/// The entries, the separator and whether it is collapsible of a list, where none is a list without entries.
-fn none_or_list_entries(value: &StyleValueData) -> Option<(Vec<RetainedStyleValueData>, u8, bool)> {
-    match value {
-        StyleValueData::Keyword { keyword } if *keyword == crate::css::style_compute::none_keyword() => {
-            Some((Vec::new(), 0, false))
-        }
-        StyleValueData::ValueList {
-            values,
-            separator,
-            collapsible,
-        } => Some((
-            values
-                .as_slice()
-                .iter()
-                .map(RetainedStyleValueData::clone_retained)
-                .collect(),
-            *separator,
-            *collapsible,
-        )),
-        _ => None,
-    }
+/// Two lists of shadows or filters that combine entry by entry, where none is a list without entries.
+struct ListPair {
+    first: Vec<RetainedStyleValueData>,
+    second: Vec<RetainedStyleValueData>,
+    separator: u8,
+    collapsible: bool,
 }
 
-fn pad_shadow_lists(first: &mut Vec<RetainedStyleValueData>, second: &mut Vec<RetainedStyleValueData>) -> bool {
-    // https://drafts.csswg.org/web-animations-1/#animating-shadow-lists
-    // If the lists of shadows have different lengths, then the shorter list is padded at the end with shadows whose
-    // color is transparent, whose lengths are all 0, and whose inset (or not) matches the longer list.
-    while first.len() < second.len() {
-        let Some(shadow) = blank_shadow(second[first.len()].data()) else {
-            return false;
+impl ListPair {
+    fn new(first: &StyleValueData, second: &StyleValueData) -> Option<Self> {
+        let entries = |value: &StyleValueData| match value {
+            StyleValueData::Keyword { keyword } if *keyword == crate::css::style_compute::none_keyword() => {
+                Some((Vec::new(), 0, false))
+            }
+            StyleValueData::ValueList {
+                values,
+                separator,
+                collapsible,
+            } => Some((values.as_slice().to_vec(), *separator, *collapsible)),
+            _ => None,
         };
-        first.push(shadow);
-    }
-    while second.len() < first.len() {
-        let Some(shadow) = blank_shadow(first[second.len()].data()) else {
-            return false;
+        let (first, first_separator, first_collapsible) = entries(first)?;
+        let (second, second_separator, second_collapsible) = entries(second)?;
+        let (separator, collapsible) = if first.is_empty() {
+            (second_separator, second_collapsible)
+        } else {
+            (first_separator, first_collapsible)
         };
-        second.push(shadow);
+        Some(Self {
+            first,
+            second,
+            separator,
+            collapsible,
+        })
     }
-    true
+
+    fn is_empty(&self) -> bool {
+        self.first.is_empty() && self.second.is_empty()
+    }
+
+    /// Pads the shorter list with a neutral entry for each entry that only the longer list has, then combines the
+    /// lists entry by entry.
+    fn combine(
+        mut self,
+        neutral_entry: impl Fn(&StyleValueData) -> Option<RetainedStyleValueData>,
+        combine: impl Fn(&StyleValueData, &StyleValueData) -> Option<RetainedStyleValueData>,
+    ) -> Option<RetainedStyleValueData> {
+        while self.first.len() < self.second.len() {
+            self.first.push(neutral_entry(self.second[self.first.len()].data())?);
+        }
+        while self.second.len() < self.first.len() {
+            self.second.push(neutral_entry(self.first[self.second.len()].data())?);
+        }
+        let values = self
+            .first
+            .iter()
+            .zip(&self.second)
+            .map(|(first, second)| combine(first.data(), second.data()))
+            .collect::<Option<Vec<_>>>()?;
+        Some(self.list(values))
+    }
+
+    fn concatenate(mut self) -> RetainedStyleValueData {
+        let mut values = std::mem::take(&mut self.first);
+        values.append(&mut self.second);
+        self.list(values)
+    }
+
+    fn list(&self, values: Vec<RetainedStyleValueData>) -> RetainedStyleValueData {
+        RetainedStyleValueData::from_owned(StyleValueData::ValueList {
+            values: RetainedStyleValueDataList::from_retained_values(values),
+            separator: self.separator,
+            collapsible: self.collapsible,
+        })
+    }
 }
 
 fn accumulate_shadow(
@@ -6132,29 +6115,10 @@ fn accumulate_shadow(
     underlying: &StyleValueData,
     animated: &StyleValueData,
 ) -> Option<StyleValueData> {
-    let (StyleValueData::Shadow(shadow_payload_1), StyleValueData::Shadow(shadow_payload_2)) = (underlying, animated)
-    else {
+    let (StyleValueData::Shadow(underlying), StyleValueData::Shadow(animated)) = (underlying, animated) else {
         return None;
     };
-    let ShadowPayload {
-        shadow_type: underlying_shadow_type,
-        color: underlying_color,
-        offset_x: underlying_offset_x,
-        offset_y: underlying_offset_y,
-        blur_radius: underlying_blur_radius,
-        spread_distance: underlying_spread_distance,
-        placement: underlying_placement,
-    } = &**shadow_payload_1;
-    let ShadowPayload {
-        shadow_type: animated_shadow_type,
-        color: animated_color,
-        offset_x: animated_offset_x,
-        offset_y: animated_offset_y,
-        blur_radius: animated_blur_radius,
-        spread_distance: animated_spread_distance,
-        placement: animated_placement,
-    } = &**shadow_payload_2;
-    if underlying_shadow_type != animated_shadow_type || underlying_placement != animated_placement {
+    if underlying.shadow_type != animated.shadow_type || underlying.placement != animated.placement {
         return None;
     }
 
@@ -6168,8 +6132,8 @@ fn accumulate_shadow(
             crate::css::style_compute::px_length_unit(),
         ))
     };
-    let underlying_color = resolve_animation_color(Some(context), underlying_color)?;
-    let animated_color = resolve_animation_color(Some(context), animated_color)?;
+    let underlying_color = resolve_animation_color(Some(context), &underlying.color)?;
+    let animated_color = resolve_animation_color(Some(context), &animated.color)?;
     let color = composite_scalar_value(
         underlying_color.data(),
         animated_color.data(),
@@ -6177,19 +6141,19 @@ fn accumulate_shadow(
     )?;
 
     Some(StyleValueData::Shadow(StyleValueBox::new(ShadowPayload {
-        shadow_type: *underlying_shadow_type,
+        shadow_type: underlying.shadow_type,
         color,
-        offset_x: add_lengths(underlying_offset_x, animated_offset_x)?,
-        offset_y: add_lengths(underlying_offset_y, animated_offset_y)?,
-        blur_radius: add_lengths(underlying_blur_radius, animated_blur_radius)?,
-        spread_distance: if underlying_spread_distance.optional_data().is_some()
-            || animated_spread_distance.optional_data().is_some()
+        offset_x: add_lengths(&underlying.offset_x, &animated.offset_x)?,
+        offset_y: add_lengths(&underlying.offset_y, &animated.offset_y)?,
+        blur_radius: add_lengths(&underlying.blur_radius, &animated.blur_radius)?,
+        spread_distance: if underlying.spread_distance.optional_data().is_some()
+            || animated.spread_distance.optional_data().is_some()
         {
-            add_lengths(underlying_spread_distance, animated_spread_distance)?
+            add_lengths(&underlying.spread_distance, &animated.spread_distance)?
         } else {
             RetainedStyleValueData::none()
         },
-        placement: *underlying_placement,
+        placement: underlying.placement,
     })))
 }
 
@@ -6199,52 +6163,22 @@ fn composite_shadow_list(
     animated: &StyleValueData,
     operation: FfiCompositeOperation,
 ) -> Option<RetainedStyleValueData> {
-    let (
-        Some((mut underlying_shadows, underlying_separator, underlying_collapsible)),
-        Some((mut animated_shadows, animated_separator, animated_collapsible)),
-    ) = (none_or_list_entries(underlying), none_or_list_entries(animated))
-    else {
-        return None;
-    };
-    let (separator, collapsible) = if underlying_shadows.is_empty() {
-        (animated_separator, animated_collapsible)
-    } else {
-        (underlying_separator, underlying_collapsible)
-    };
-
-    let shadows = match operation {
-        FfiCompositeOperation::Replace => return None,
-        FfiCompositeOperation::Add => {
-            // https://drafts.csswg.org/web-animations-1/#animating-shadow-lists
-            // Addition of two shadow lists Va and Vb is defined as list concatenation such that Vresult is equal to Va
-            // extended with Vb.
-            underlying_shadows.extend(animated_shadows);
-            underlying_shadows
-        }
-        FfiCompositeOperation::Accumulate => {
-            // https://drafts.csswg.org/web-animations-1/#animating-shadow-lists
-            // Accumulation of shadow lists follows the matching rules for interpolation above, performing addition on
-            // each component according to its type, or falling back to discrete animation if the inset values do not
-            // match.
-            if !pad_shadow_lists(&mut underlying_shadows, &mut animated_shadows) {
-                return None;
-            }
-            let mut shadows = Vec::with_capacity(underlying_shadows.len());
-            for (underlying_shadow, animated_shadow) in underlying_shadows.iter().zip(&animated_shadows) {
-                let shadow = accumulate_shadow(context, underlying_shadow.data(), animated_shadow.data())?;
-                shadows.push(RetainedStyleValueData::from_arc(StyleValueArc::new(shadow)));
-            }
-            shadows
-        }
-    };
-    if shadows.is_empty() {
-        return Some(retained_none_keyword());
+    let shadows = ListPair::new(underlying, animated)?;
+    match operation {
+        FfiCompositeOperation::Replace => None,
+        _ if shadows.is_empty() => Some(retained_none_keyword()),
+        // https://drafts.csswg.org/web-animations-1/#animating-shadow-lists
+        // Addition of two shadow lists Va and Vb is defined as list concatenation such that Vresult is equal to Va
+        // extended with Vb.
+        FfiCompositeOperation::Add => Some(shadows.concatenate()),
+        // https://drafts.csswg.org/web-animations-1/#animating-shadow-lists
+        // Accumulation of shadow lists follows the matching rules for interpolation above, performing addition on
+        // each component according to its type, or falling back to discrete animation if the inset values do not
+        // match.
+        FfiCompositeOperation::Accumulate => shadows.combine(blank_shadow, |underlying, animated| {
+            accumulate_shadow(context, underlying, animated).map(RetainedStyleValueData::from_owned)
+        }),
     }
-    Some(RetainedStyleValueData::from_owned(StyleValueData::ValueList {
-        values: RetainedStyleValueDataList::from_retained_values(shadows),
-        separator,
-        collapsible,
-    }))
 }
 
 fn interpolate_shadow_list(
@@ -6262,31 +6196,11 @@ fn interpolate_shadow_list(
     // https://drafts.csswg.org/web-animations-1/#animating-shadow-lists
     // Each shadow in the list (treating none as a 0-length list) is interpolated component-wise as with by computed
     // value behavior.
-    let (mut from_shadows, from_separator, from_collapsible) = none_or_list_entries(from)?;
-    let (mut to_shadows, to_separator, to_collapsible) = none_or_list_entries(to)?;
-    let from_was_empty = from_shadows.is_empty();
-
-    if !pad_shadow_lists(&mut from_shadows, &mut to_shadows) {
-        return None;
-    }
-
-    let mut shadows = Vec::with_capacity(from_shadows.len());
-    for (from_shadow, to_shadow) in from_shadows.iter().zip(&to_shadows) {
-        let shadow = interpolate_shadow(context, property_id, from_shadow.data(), to_shadow.data(), delta)?;
-        let shadow = RetainedStyleValueData::from_arc(StyleValueArc::new(shadow));
-        shadows.push(shadow);
-    }
-
-    let use_to_metadata = from_was_empty && !to_shadows.is_empty();
-    Some(RetainedStyleValueData::from_owned(StyleValueData::ValueList {
-        values: RetainedStyleValueDataList::from_retained_values(shadows),
-        separator: if use_to_metadata { to_separator } else { from_separator },
-        collapsible: if use_to_metadata {
-            to_collapsible
-        } else {
-            from_collapsible
-        },
-    }))
+    // If the lists of shadows have different lengths, then the shorter list is padded at the end with shadows whose
+    // color is transparent, whose lengths are all 0, and whose inset (or not) matches the longer list.
+    ListPair::new(from, to)?.combine(blank_shadow, |from, to| {
+        interpolate_shadow(context, property_id, from, to, delta).map(RetainedStyleValueData::from_owned)
+    })
 }
 
 fn retained_filter(kind: u8, color_operation: u8, value: RetainedStyleValueData) -> RetainedStyleValueData {
@@ -6588,32 +6502,13 @@ fn composite_filter_list(
     if matches!(operation, FfiCompositeOperation::Replace) {
         return None;
     }
-    let (mut underlying_filters, underlying_separator, underlying_collapsible) = none_or_list_entries(underlying)?;
-    let (mut animated_filters, animated_separator, animated_collapsible) = none_or_list_entries(animated)?;
-    let underlying_was_empty = underlying_filters.is_empty();
+    let filters = ListPair::new(underlying, animated).filter(|filters| !filters.is_empty())?;
 
     // https://drafts.fxtf.org/filter-effects/#addition
     // Given two filter values representing an base value (base filter list) and a value to add (added filter list),
     // returns the concatenation of the the two lists: ‘base filter list added filter list’.
     if matches!(operation, FfiCompositeOperation::Add) {
-        if underlying_filters.is_empty() && animated_filters.is_empty() {
-            return None;
-        }
-        let use_animated_metadata = underlying_was_empty;
-        underlying_filters.append(&mut animated_filters);
-        return Some(RetainedStyleValueData::from_owned(StyleValueData::ValueList {
-            values: RetainedStyleValueDataList::from_retained_values(underlying_filters),
-            separator: if use_animated_metadata {
-                animated_separator
-            } else {
-                underlying_separator
-            },
-            collapsible: if use_animated_metadata {
-                animated_collapsible
-            } else {
-                underlying_collapsible
-            },
-        }));
+        return Some(filters.concatenate());
     }
 
     // https://drafts.fxtf.org/filter-effects/#accumulation
@@ -6622,43 +6517,10 @@ fn composite_filter_list(
     // <filter-function> pairs, their arguments are arithmetically added together - except in the case of
     // <filter-function>s whose initial value for interpolation is 1, which combine using one-based addition:
     // Vresult = Va + Vb - 1
-    if !underlying_filters
-        .iter()
-        .chain(&animated_filters)
-        .all(|value| matches!(value.data(), StyleValueData::Filter { .. }))
-    {
-        return None;
-    }
-    while underlying_filters.len() < animated_filters.len() {
-        let value = initial_filter_value(animated_filters[underlying_filters.len()].data(), false)?;
-        underlying_filters.push(value);
-    }
-    while animated_filters.len() < underlying_filters.len() {
-        let value = initial_filter_value(underlying_filters[animated_filters.len()].data(), false)?;
-        animated_filters.push(value);
-    }
-    if underlying_filters.is_empty() {
-        return None;
-    }
-
-    let mut filters = Vec::with_capacity(underlying_filters.len());
-    for (underlying, animated) in underlying_filters.iter().zip(&animated_filters) {
-        let filter = accumulate_filter_function(context, underlying.data(), animated.data())?;
-        filters.push(filter);
-    }
-    Some(RetainedStyleValueData::from_owned(StyleValueData::ValueList {
-        values: RetainedStyleValueDataList::from_retained_values(filters),
-        separator: if underlying_was_empty {
-            animated_separator
-        } else {
-            underlying_separator
-        },
-        collapsible: if underlying_was_empty {
-            animated_collapsible
-        } else {
-            underlying_collapsible
-        },
-    }))
+    filters.combine(
+        |filter| initial_filter_value(filter, false),
+        |underlying, animated| accumulate_filter_function(context, underlying, animated),
+    )
 }
 
 fn interpolate_filter_list(
@@ -6668,19 +6530,7 @@ fn interpolate_filter_list(
     to: &StyleValueData,
     delta: f64,
 ) -> Option<RetainedStyleValueData> {
-    let filters = |value| {
-        none_or_list_entries(value).filter(|(filters, ..)| {
-            filters
-                .iter()
-                .all(|filter| matches!(filter.data(), StyleValueData::Filter { .. }))
-        })
-    };
-    let (mut from_filters, from_separator, from_collapsible) = filters(from)?;
-    let (mut to_filters, to_separator, to_collapsible) = filters(to)?;
-    if from_filters.is_empty() && to_filters.is_empty() {
-        return None;
-    }
-    let from_was_empty = from_filters.is_empty();
+    let filters = ListPair::new(from, to).filter(|filters| !filters.is_empty())?;
 
     // https://drafts.fxtf.org/filter-effects/#interpolation-of-filters
     // If both filters have a <filter-value-list> of same length without <url> and for each <filter-function> for which there is a corresponding item in each list
@@ -6689,36 +6539,16 @@ fn interpolate_filter_list(
     // If both filters have a <filter-value-list> of different length without <url> and for each <filter-function> for which there is a corresponding item in each list
 
     // 1. Append the missing equivalent <filter-function>s from the longer list to the end of the shorter list. The new added <filter-function>s must be initialized to their initial values for interpolation.
-    while from_filters.len() < to_filters.len() {
-        let value = initial_filter_value(to_filters[from_filters.len()].data(), true)?;
-        from_filters.push(value);
-    }
-    while to_filters.len() < from_filters.len() {
-        let value = initial_filter_value(from_filters[to_filters.len()].data(), true)?;
-        to_filters.push(value);
-    }
 
     // If one filter is none and the other is a <filter-value-list> without <url>
     //
     // 1. Replace none with the corresponding <filter-value-list> of the other filter. The new <filter-function>s must be initialized to their initial values for interpolation.
 
     // 2. Interpolate each <filter-function> pair following the rules in section Interpolation of Filter Functions.
-    let mut filters = Vec::with_capacity(from_filters.len());
-    for (from_filter, to_filter) in from_filters.iter().zip(&to_filters) {
-        let filter = interpolate_filter_function(context, property_id, from_filter.data(), to_filter.data(), delta)?;
-        filters.push(filter);
-    }
-
-    let use_to_metadata = from_was_empty && !to_filters.is_empty();
-    Some(RetainedStyleValueData::from_owned(StyleValueData::ValueList {
-        values: RetainedStyleValueDataList::from_retained_values(filters),
-        separator: if use_to_metadata { to_separator } else { from_separator },
-        collapsible: if use_to_metadata {
-            to_collapsible
-        } else {
-            from_collapsible
-        },
-    }))
+    filters.combine(
+        |filter| initial_filter_value(filter, true),
+        |from, to| interpolate_filter_function(context, property_id, from, to, delta),
+    )
 }
 
 fn is_four_sided_property(property_id: u16) -> bool {
