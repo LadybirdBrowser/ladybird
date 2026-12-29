@@ -238,7 +238,7 @@ impl ReflectObject {
         // 4. Return ? target.[[Get]](key, receiver).
         // A forwarding proxy often reads the same named properties on many objects of one shape.
         // As with GetByValueWithThis, look up the slot on the target and call getters with the receiver.
-        get_by_value_with_keyed_cache(vm, target.as_object(), receiver, &key, None)
+        get_by_value_with_keyed_cache(vm, target.as_object(), receiver, &key)
     }
 
     // 28.1.6 Reflect.getOwnPropertyDescriptor ( target, propertyKey ), https://tc39.es/ecma262/#sec-reflect.getownpropertydescriptor

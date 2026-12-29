@@ -171,7 +171,6 @@ pub(super) fn generate_stub<M: PortableMacroAssembler>(
             annotations: None,
             block: BlockId(0),
             deferred_cache_probes: ZoneVec::new_in(&zone),
-            deferred_vm_cache_probes: ZoneVec::new_in(&zone),
             leave_arguments: ZoneVec::new_in(&zone),
             leave_stubs: ZoneVec::new_in(&zone),
             leave_frame: None,

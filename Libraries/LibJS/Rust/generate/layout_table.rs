@@ -282,7 +282,6 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.hex_constant("PROPERTY_LOOKUP_CACHE_DATA_POINTER_MASK", !(PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK as u64));
     w.constant("PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK", PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK);
     w.constant("PROPERTY_LOOKUP_CACHE_POLYMORPHIC_DATA_TAG", PROPERTY_LOOKUP_CACHE_POLYMORPHIC_DATA_TAG);
-    w.constant("PROPERTY_LOOKUP_CACHE_KEYED_GENERIC", PROPERTY_LOOKUP_CACHE_KEYED_GENERIC_DATA);
     size!(w, "PROPERTY_LOOKUP_CACHE_SIZE", PropertyLookupCache);
 
     w.section("PropertyLookupCache::Entry layout");
@@ -301,17 +300,6 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_GETTER", "PropertyLookupCache.getter", "FunctionObject", PropertyLookupCacheEntry, getter, 8, "nullable", "cell");
     size!(w, "PROPERTY_LOOKUP_CACHE_ENTRY_SIZE", PropertyLookupCacheEntry);
     w.constant("PROPERTY_LOOKUP_CACHE_ENTRY_TYPE_GET_OWN_PROPERTY", PropertyLookupCacheEntryType::GetOwnProperty as u32);
-
-    w.section("KeyedPropertyLookupCacheEntry layout");
-    field!(w, "KEYED_PROPERTY_LOOKUP_CACHE_ENTRY_TYPE", "KeyedPropertyLookupCacheEntry.entry_type", "u32", KeyedPropertyLookupCacheEntryLayout, entry_type, 4, "nullable", "scalar");
-    field!(w, "KEYED_PROPERTY_LOOKUP_CACHE_ENTRY_PROPERTY_OFFSET", "KeyedPropertyLookupCacheEntry.property_offset", "u32", KeyedPropertyLookupCacheEntryLayout, property_offset, 4, "nullable", "scalar");
-    field!(w, "KEYED_PROPERTY_LOOKUP_CACHE_ENTRY_DICTIONARY_GENERATION", "KeyedPropertyLookupCacheEntry.shape_dictionary_generation", "u32", KeyedPropertyLookupCacheEntryLayout, shape_dictionary_generation, 4, "nullable", "scalar");
-    field!(w, "KEYED_PROPERTY_LOOKUP_CACHE_ENTRY_SHAPE", "KeyedPropertyLookupCacheEntry.shape", "Shape", KeyedPropertyLookupCacheEntryLayout, shape, 8, "nullable", "cell");
-    field!(w, "KEYED_PROPERTY_LOOKUP_CACHE_ENTRY_PROPERTY_NAME", "KeyedPropertyLookupCacheEntry.property_name", "u64", KeyedPropertyLookupCacheEntryLayout, property_name, 8, "nullable", "scalar");
-    w.constant("KEYED_PROPERTY_LOOKUP_CACHE_ENTRY_SIZE_SHIFT", size_of::<KeyedPropertyLookupCacheEntryLayout>().trailing_zeros());
-    w.constant("KEYED_PROPERTY_LOOKUP_CACHE_INDEX_SHIFT", 32 - KEYED_PROPERTY_LOOKUP_CACHE_INTERPRETER_INDEX_BITS);
-    // NB: As a signed value, which x86-64 multiplies with as an immediate. The low 32 bits of the product are the same.
-    w.constant("KEYED_PROPERTY_LOOKUP_CACHE_HASH_MULTIPLIER", KEYED_PROPERTY_LOOKUP_CACHE_INTERPRETER_HASH_MULTIPLIER as i32);
 
     w.section("ObjectPropertyIteratorCacheData layout");
     offset!(w, "OBJECT_PROPERTY_ITERATOR_CACHE_DATA_PROPERTIES", ObjectPropertyIteratorCacheData, storage);
@@ -393,14 +381,6 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
         "KEYED_FEEDBACK_PRIMITIVE_BASE",
         keyed_feedback_bits::OTHER_KEY | keyed_feedback_bits::OTHER_ELEMENTS,
     );
-    w.constant(
-        "KEYED_FEEDBACK_MULTIPLE_STRING_KEYS",
-        keyed_feedback_bits::STRING_KEY | keyed_feedback_bits::MULTIPLE_KEYS | keyed_feedback_bits::OTHER_ELEMENTS,
-    );
-    w.constant(
-        "KEYED_FEEDBACK_MULTIPLE_SYMBOL_KEYS",
-        keyed_feedback_bits::SYMBOL_KEY | keyed_feedback_bits::MULTIPLE_KEYS | keyed_feedback_bits::OTHER_ELEMENTS,
-    );
     w.constant("KEYED_FEEDBACK_TYPED_ARRAY_SHIFT", keyed_feedback_bits::TYPED_ARRAY_SHIFT);
 
     w.section("ExecutionContext layout");
@@ -470,7 +450,6 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     offset!(w, "VM_CARD_TABLE", VmHead, card_table);
     offset!(w, "VM_NATIVE_FUNCTION_TABLE_DATA", VmHead, native_function_table_data);
     offset!(w, "VM_BREAKPOINT_CONTROLLER", VmHead, debugger);
-    field!(w, "VM_KEYED_PROPERTY_LOOKUP_CACHE_ENTRIES", "VM.keyed_property_lookup_cache_entries", "u64", VmHead, keyed_property_lookup_cache_entries, 8, "nonnull", "scalar");
     w.line("field VM.primitive_storage_cage_base u64 VM_PRIMITIVE_STORAGE_CAGE_BASE nonnull scalar");
     w.line("field VM.heap_region_base u64 VM_HEAP_REGION_BASE nonnull scalar");
     w.line("field VM.card_table u64 VM_CARD_TABLE nonnull scalar");
@@ -713,7 +692,6 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.hex_constant("OBJECT_TAG", nan_box::OBJECT_TAG);
     w.hex_constant("STRING_TAG", nan_box::STRING_TAG);
     w.hex_constant("SYMBOL_TAG", nan_box::SYMBOL_TAG);
-    w.constant("PROPERTY_KEY_SYMBOL_FLAG", libjs_abi::PROPERTY_KEY_SYMBOL_FLAG);
     w.hex_constant("BIGINT_TAG", nan_box::BIGINT_TAG);
     w.hex_constant("ACCESSOR_TAG", nan_box::ACCESSOR_TAG);
     w.hex_constant("IS_CELL_PATTERN", nan_box::IS_CELL_PATTERN);

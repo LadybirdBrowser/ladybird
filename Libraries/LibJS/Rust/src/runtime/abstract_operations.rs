@@ -18,7 +18,7 @@ use num_traits::{Signed, Zero};
 
 use crate::bytecode::dump_options::should_dump_bytecode;
 use crate::bytecode::executable::{Executable, PropertyLookupCache, StaticPropertyLookupCacheSite};
-use crate::bytecode::property_access::cached_property_slot;
+use crate::bytecode::property_access::cached_named_property_slot;
 use crate::compile::{CompiledEval, EvalContext};
 use crate::gc::class::{Extends, GcCell};
 use crate::gc::defer_gc::DeferGc;
@@ -388,7 +388,8 @@ pub(crate) fn cached_species_getter_is_builtin(vm: &Vm, constructor: Gc<Object>,
     if constructor.is_proxy_object() {
         return false;
     }
-    let Some(species) = cached_property_slot(constructor, cache, 0) else {
+    let key = PropertyKey::from(vm.well_known_symbols().species);
+    let Some(species) = cached_named_property_slot(vm, constructor, &key, cache) else {
         return false;
     };
     species.is_accessor()

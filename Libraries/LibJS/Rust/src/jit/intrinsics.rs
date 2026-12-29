@@ -11,7 +11,7 @@
 use ak::Utf16FlyString;
 use libjs_runtime_macros::jit_abi;
 
-use crate::bytecode::executable::{KeyedPropertyLookup, KeyedPropertyLookupCache, PropertyLookupCacheEntryType};
+use crate::bytecode::executable::{KeyedPropertyLookup, PropertyLookupCacheEntryType};
 use crate::gc::class::GcCell;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -198,7 +198,7 @@ fn prototype_chain_lookup_creates_nothing(object: Gc<Object>, key: &PropertyKey)
 /// Whether the shape of the object has the own named property `key`. Remember hits and misses in the VM's
 /// keyed property lookup cache. Array indices and objects with other properties need a full lookup.
 fn has_own_named_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Option<bool> {
-    if key.is_number()
+    if !crate::bytecode::property_access::can_cache_keyed_property(&object, key)
         || !object.own_string_keyed_properties_are_in_shape()
         || (key.is_symbol() && !object.has_ordinary_get_own_property_for(key))
     {
@@ -206,10 +206,7 @@ fn has_own_named_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Opt
     }
     let shape = object.shape();
     let cache = vm.keyed_property_lookup_cache();
-    let index = KeyedPropertyLookupCache::entry_index_for(shape, key);
-    if let Some(entry) = cache.lookup(index, shape, key)
-        && entry.shape_key() == Some(ShapeKey::of(shape))
-    {
+    if let Some(entry) = cache.lookup(shape, key) {
         // NB: Only names that are no array indices have entries, since the shape does not hold indexed properties.
         match entry.entry_type {
             PropertyLookupCacheEntryType::GetOwnProperty => return Some(true),
@@ -221,7 +218,6 @@ fn has_own_named_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Opt
     }
     let metadata = shape.lookup(key);
     cache.set_entry(
-        index,
         KeyedPropertyLookup {
             entry_type: if metadata.is_some() {
                 PropertyLookupCacheEntryType::GetOwnProperty

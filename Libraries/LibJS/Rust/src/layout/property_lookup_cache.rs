@@ -46,9 +46,8 @@ pub struct PropertyLookupCacheEntry {
     pub shape_dictionary_generation: Cell<u32>,
     pub property_offset: Cell<u32>,
     pub writes_data_property: Cell<bool>,
-    /// For an own data property found by GetById, whether the base was only ever the object itself. The entries for
-    /// primitives look the same otherwise, as they are for own properties of the prototypes of these. Never set for
-    /// accessors, whose entries do not tell whether primitives used them later.
+    /// In the first entry, whether this site has only seen objects. Stays false after the
+    /// first primitive access, even if a different receiver replaces the entry.
     pub base_is_object: Cell<bool>,
     pub new_shape: Cell<Option<Gc<Shape>>>,
     pub shape: Cell<Option<Gc<Shape>>>,
@@ -60,8 +59,7 @@ pub struct PropertyLookupCacheEntry {
     /// key is not kept alive by the cache.
     pub key: Cell<u64>,
     /// For an own accessor property, the getter the interpreter last saw, for JIT code to speculate on.
-    /// Not kept alive either, and forgotten when it dies. It also makes entries 64 bytes, so that JIT code finds
-    /// an entry in the megamorphic tables by masking bits of its hash (see megamorphic_hash() of the executable).
+    /// Not kept alive either, and forgotten when it dies.
     pub getter: Cell<Option<Gc<FunctionObject>>>,
 }
 
@@ -72,32 +70,7 @@ const _: () = {
     assert!(offset_of!(Entry, shape_dictionary_generation) == offset_of!(Entry, entry_type) + size_of::<u32>());
 };
 
-/// The layout of an entry of the VM's keyed property lookup cache (KeyedPropertyLookupCacheEntry of the bytecode
-/// executable, which asserts that it matches), for the interpreter, which looks up own data properties in it. Its parts
-/// are where a PropertyLookupCacheEntry has them, so that JIT code reads the entries of both with the same code.
-#[repr(C, align(64))]
-pub struct KeyedPropertyLookupCacheEntryLayout {
-    pub entry_type: PropertyLookupCacheEntryType,
-    pub shape_dictionary_generation: u32,
-    pub property_offset: u32,
-    pub writes_data_property: bool,
-    pub new_shape: Option<Gc<Shape>>,
-    pub shape: Option<Gc<Shape>>,
-    pub prototype: Option<Gc<Object>>,
-    pub prototype_chain_validity: Option<Gc<WatchpointSet>>,
-    /// The identity of the name of the property, the tagged word of a PropertyKey, or 0.
-    pub property_name: u64,
-}
-
-const _: () = assert!(size_of::<KeyedPropertyLookupCacheEntryLayout>() == 64);
-
-/// How the interpreter finds the entry of the keyed property lookup cache that may hold a lookup: the top this many bits
-/// of the 32-bit product of this multiplier and the low 32 bits of the shape's address XORed with the name's identity
-/// (see KeyedPropertyLookupCache::entry_index_for() of the bytecode executable, which asserts that these match).
-pub const KEYED_PROPERTY_LOOKUP_CACHE_INTERPRETER_INDEX_BITS: u32 = 11;
-pub const KEYED_PROPERTY_LOOKUP_CACHE_INTERPRETER_HASH_MULTIPLIER: u32 = 0x9e37_79b9;
-
-/// A tagged pointer to the entries of a property lookup cache; the interpreter only ever consults the first entry.
+/// A tagged pointer to the entries of a property lookup cache. The interpreter reads them directly.
 #[repr(C)]
 pub struct PropertyLookupCache {
     pub data: Cell<usize>,
@@ -107,9 +80,6 @@ pub const PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK: usize = 3;
 
 /// The tag of a polymorphic cache's data, whose entries are an array the interpreter probes.
 pub const PROPERTY_LOOKUP_CACHE_POLYMORPHIC_DATA_TAG: usize = 1;
-
-/// The data of a keyed generic cache: the tag without data (see PropertyLookupCache::is_keyed_generic()).
-pub const PROPERTY_LOOKUP_CACHE_KEYED_GENERIC_DATA: usize = 3;
 
 #[repr(C)]
 pub struct GlobalVariableCache {

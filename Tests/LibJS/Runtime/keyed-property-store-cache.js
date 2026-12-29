@@ -1,7 +1,5 @@
-// Keyed stores whose own caches give up look in the VM's keyed property
-// store cache, both in the interpreter and in JIT code. The store sites here
-// first see so many keys that their own caches give up; with a low JIT
-// threshold the functions are compiled.
+// Use enough keys to make each store megamorphic, then exercise the VM's
+// store cache in the interpreter and, at low thresholds, in JIT code.
 
 function write(object, key, value) {
     object[key] = value;

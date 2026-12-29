@@ -10,7 +10,6 @@ use core::ffi::c_void;
 use super::cell::Gc;
 use super::execution_context::ExecutionContext;
 use super::function_object::NativeFunctionTableEntry;
-use super::property_lookup_cache::KeyedPropertyLookupCacheEntryLayout;
 use super::realm::Realm;
 
 /// The memory that execution contexts and their value slots are bump-allocated from.
@@ -69,8 +68,6 @@ pub struct VmHead {
     /// length it was created at. An embedder's TypeErrorRealmScope sets and restores both directly.
     pub type_error_realm_override: Cell<Option<Gc<Realm>>>,
     pub type_error_realm_override_depth: Cell<usize>,
-    /// The entries of the VM's keyed property lookup cache, which stay where they are for as long as the VM lives.
-    pub keyed_property_lookup_cache_entries: Cell<*const KeyedPropertyLookupCacheEntryLayout>,
     /// The dispatch tables the interpreter runs frames with, by the dispatch table index of their executable (see
     /// `ExecutableHead::dispatch_table_index`). Indices without a table of their own have the plain one.
     pub dispatch_tables: [Cell<*const c_void>; DISPATCH_TABLE_COUNT],

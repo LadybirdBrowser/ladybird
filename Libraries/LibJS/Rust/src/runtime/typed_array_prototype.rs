@@ -9,7 +9,7 @@ use ak::Utf16String;
 #[cfg(feature = "jit")]
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
 #[cfg(feature = "jit")]
-use crate::bytecode::property_access::cached_property_slot;
+use crate::bytecode::property_access::cached_named_property_slot;
 use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -794,7 +794,8 @@ fn typed_array_species_is_known_default(vm: &Vm, realm: Gc<Realm>, typed_array: 
     let constructor_cache =
         vm.static_property_lookup_cache(StaticPropertyLookupCacheSite::SpeciesConstructorConstructor);
     // NB: An accessor is no object.
-    let Some(constructor) = cached_property_slot(typed_array.upcast(), constructor_cache, 0) else {
+    let Some(constructor) = cached_named_property_slot(vm, typed_array.upcast(), &NAMES.constructor, constructor_cache)
+    else {
         return false;
     };
     if !constructor.is_object() {

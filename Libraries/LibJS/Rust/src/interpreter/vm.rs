@@ -697,9 +697,7 @@ pub struct Vm {
     keyed_property_lookup_cache: KeyedPropertyLookupCache,
     prototype_transition_cache: Box<PrototypeTransitionCache>,
     construct_shape_cache: Box<ConstructShapeCache>,
-    /// Like the keyed property lookup cache, how string-keyed PutByValue instructions whose own caches gave up put
-    /// properties: the writable own data properties they change and the properties they add, by shape and name (see
-    /// put_by_value_with_keyed_store_cache()).
+    /// The writable own data properties that stores change and the properties they add, by shape and name.
     keyed_property_store_cache: KeyedPropertyLookupCache,
     host_ensure_can_add_private_element: Cell<HostEnsureCanAddPrivateElement>,
     host_get_code_for_eval: Cell<HostGetCodeForEval>,
@@ -838,7 +836,6 @@ impl Vm {
                 execution_context_stack_capacity: Cell::new(0),
                 type_error_realm_override: Cell::new(None),
                 type_error_realm_override_depth: Cell::new(0),
-                keyed_property_lookup_cache_entries: Cell::new(core::ptr::null()),
                 dispatch_tables: [const { Cell::new(core::ptr::null()) }; DISPATCH_TABLE_COUNT],
                 current_realm: Cell::new(None),
                 utf16_static_string_data: ak::static_string_data_address(),
@@ -954,9 +951,6 @@ impl Vm {
         unsafe { storage.write(vm) };
         // SAFETY: The VM was just written there.
         let vm = unsafe { &*storage };
-        vm.head
-            .keyed_property_lookup_cache_entries
-            .set(vm.keyed_property_lookup_cache.entries_for_interpreter());
         vm.update_dispatch_tables();
         if options.become_thread_default_heap {
             libregex_rust::vm::set_interrupt_flag_of_this_thread(&raw const vm.interrupt_requested);
