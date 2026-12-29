@@ -4,10 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The host's plain writes and reads of a document's style engine, one row each in the table below. A write row names
-//! the [`StyleChange`] its entry queues for the document's render state, which applies the change in the order the host
-//! made them; a read is answered in place while the host waits. A row of `writes` or `reads` is exported as
-//! `style_engine_` and its name, and does what the engine method of that name does unless the row says otherwise.
+//! The host's plain writes to a document's style engine, one row each in the table below. A row names the
+//! [`StyleChange`] its entry queues for the document's render state, which applies the change in the order the host made
+//! them. A row of `writes` is exported as `style_engine_` and its name, and does what the engine method of that name
+//! does unless the row says otherwise.
 //!
 //! cbindgen does not expand macros, so the C++ declarations of the entries are written by hand in
 //! `CSS/StyleEngineBridge.h`, and a test checks each against its row.
@@ -17,13 +17,12 @@ use super::StyleEngine;
 use super::TransitionBaselines;
 use super::bridge::{ElementBoxKind, borrow};
 use super::bridge::{FfiFrameSetBorder, FfiFrameSetDimension};
-use super::engine_calls::with_engine;
 use super::index::StyleAtomID;
 use super::pipeline::rule_store::{CascadeLayerID, SheetID};
 use super::tree::{FrameSetLayout, StyleNodeID, TableSpans, TreeScopeID};
 use crate::abort_on_panic;
 use crate::css::css_string::CssString;
-use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
+use crate::render_state::{ArenaChange, DocumentHost};
 
 /// An array the host lends an entry for the call, as C++ passes an AK `Span`.
 #[repr(C)]
@@ -69,7 +68,6 @@ macro_rules! carried {
 
 // SAFETY: An entry carries what its caller lends live for the call.
 carried! {
-    (): () as "void" = |value| value;
     bool: bool as "bool" = |value| value;
     u8: u8 as "u8" = |value| value;
     u32: u32 as "u32" = |value| value;
@@ -219,7 +217,6 @@ macro_rules! style_boundary {
         rust_writes {
             $($RustChange:ident $({ $($rust_field:ident: $rust_type:ty),+ })? => $rust_apply:expr;)*
         }
-        reads { $($read:ident($($argument:ident: $argument_type:ty),*) -> $answer:ty $(=> $ask:expr)?;)+ }
     ) => {
         /// A write of the host or of Rust to the document's style engine, which the render state applies to it.
         pub(crate) enum StyleChange {
@@ -252,34 +249,13 @@ macro_rules! style_boundary {
             }
         )+
 
-        $(
-            #[unsafe(export_name = concat!("style_engine_", stringify!($read)))]
-            pub unsafe extern "C" fn $read(
-                host: &DocumentHost,
-                read: &BegunRead
-                $(, $argument: <$argument_type as Carried>::Ffi)*
-            ) -> $answer {
-                abort_on_panic(|| {
-                    // SAFETY: Guaranteed by the caller.
-                    $(let $argument = unsafe { <$argument_type>::carry($argument) };)*
-                    with_engine(read, host, |$engine| style_boundary!(@apply $engine $read($($argument),*) $($ask)?))
-                })
-            }
-        )+
-
         /// The C++ declaration of each entry.
         #[cfg(test)]
         fn cpp_declarations() -> impl Iterator<Item = String> {
-            let writes = [$(("void", stringify!($write), "", vec![$($((<$type>::CPP, stringify!($field))),+)?])),+];
-            let reads = [$((
-                <$answer>::CPP,
-                stringify!($read),
-                ", BegunRead const*",
-                vec![$((<$argument_type>::CPP, stringify!($argument))),*],
-            )),+];
-            writes.into_iter().chain(reads).map(|(answer, entry, read, parameters)| {
+            let writes = [$((stringify!($write), vec![$($((<$type>::CPP, stringify!($field))),+)?])),+];
+            writes.into_iter().map(|(entry, parameters)| {
                 let parameters: String = parameters.iter().map(|(cpp, name)| format!(", {cpp} {name}")).collect();
-                format!("{answer} style_engine_{entry}(DocumentHost const*{read}{parameters});")
+                format!("void style_engine_{entry}(DocumentHost const*{parameters});")
             })
         }
     };
@@ -298,7 +274,6 @@ style_boundary! {
         set_element_unique_node_id => SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 };
         record_environment_change => RecordEnvironmentChange { changes: u8 };
         flush => Flush => engine.flush_without_document_root();
-        end_deferred_geometry_transaction_flush => EndDeferredGeometryTransactionFlush;
         record_derived_element_style_input => RecordDerivedElementStyleInput {
             node: StyleNodeID, reaction: u8, inherited_style_groups: u8
         };
@@ -315,6 +290,7 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        EndDeferredGeometryTransactionFlush => engine.end_deferred_geometry_transaction_flush();
         RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
         BeginStyleRecordViewEpoch => engine.begin_style_record_view_epoch();
         EndStyleRecordViewEpoch => engine.end_style_record_view_epoch();
@@ -382,13 +358,6 @@ style_boundary! {
             let (column_borders, row_borders) = (column_borders.into(), row_borders.into());
             engine.set_element_frameset_layout(node, FrameSetLayout { columns, rows, column_borders, row_borders, border_thickness });
         };
-    }
-
-    reads {
-        pending_transaction_may_affect_layout_geometry() -> bool;
-        defer_pending_transaction_for_geometry_read() -> ();
-        begin_deferred_geometry_transaction_flush() -> bool;
-        has_deferred_geometry_transaction() -> bool;
     }
 }
 

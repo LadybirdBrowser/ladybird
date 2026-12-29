@@ -123,24 +123,6 @@ StyleAtomID StyleEngine::intern_atom(Utf16FlyString const& name)
     return StyleAtomID { StyleEngineFFI::document_host_intern_atom(host(), name.raw_identity()) };
 }
 
-StyleEngine::WithheldFeaturesNowRead StyleEngine::take_withheld_features_now_read(Layout::BegunRead const& read)
-{
-    WithheldFeaturesNowRead now_read;
-    now_read.states = StyleEngineFFI::document_host_take_withheld_states_now_read(host(), &read);
-    StyleEngineFFI::document_host_take_withheld_attribute_names_now_read(host(), &read, &now_read.attributes, [](void* context, size_t local_name, size_t namespace_uri) {
-        static_cast<Vector<WithheldAttributeName>*>(context)->append({
-            .local_name = Utf16FlyString::from_raw(local_name),
-            .namespace_uri = namespace_uri ? Optional<Utf16FlyString> { Utf16FlyString::from_raw(namespace_uri) } : OptionalNone {},
-        });
-    });
-    return now_read;
-}
-
-void StyleEngine::publish_attribute_value_texts_if_requirements_moved(Layout::BegunRead const& read)
-{
-    StyleEngineFFI::document_host_refresh_attribute_value_text_requirements(host(), &read);
-}
-
 // Recording input gives the next rendering update style work to do, but touches no layout tree
 // and no paintable, so nothing else asks the page for a frame. On a quiet document a change made
 // from a timer would otherwise sit unflushed indefinitely, and a transition it should start would
@@ -163,11 +145,9 @@ static void request_frame_for_staged_first_input(StyleEngine const& style_engine
     style_computer->document().page().client().request_frame();
 }
 
-static void flush_deferred_geometry_transaction_before_non_replayable_input(StyleEngine const& style_engine, GC::Ptr<StyleComputer> style_computer)
+static void flush_deferred_geometry_transaction_before_non_replayable_input(GC::Ptr<StyleComputer> style_computer)
 {
-    // The flush asks the engine whether the transaction a geometry read deferred is still deferred, only where one may
-    // be.
-    if (style_computer && style_engine.may_have_deferred_geometry_transaction())
+    if (style_computer)
         style_computer->document().flush_deferred_style_change_event();
 }
 
@@ -179,7 +159,7 @@ void StyleEngineFFI::web_css_request_frame_for_first_recorded_input(DOM::Node co
         return;
     auto const& style_engine = style_computer->style_engine();
     if (flush_deferred_geometry_transaction)
-        flush_deferred_geometry_transaction_before_non_replayable_input(style_engine, style_computer);
+        flush_deferred_geometry_transaction_before_non_replayable_input(style_computer);
     request_frame_for_first_recorded_input(style_engine, style_computer);
 }
 
@@ -243,12 +223,6 @@ bool StyleEngineFFI::web_css_element_matches_state_fact(DOM::Node const* node, u
     }
 }
 
-void StyleEngine::record_local_feature_delta(StyleEngineFFI::FfiLocalFeatureDelta const& delta)
-{
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_stage_local_feature_delta(host(), &delta);
-}
-
 void StyleEngine::record_element_attribute_change(DOM::Element const& element, bool is_published, Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& value)
 {
     auto namespace_identity = namespace_uri.has_value() && !namespace_uri->is_empty() ? namespace_uri->raw_identity() : 0;
@@ -263,7 +237,7 @@ void StyleEngine::note_staged_first_input()
 
 void StyleEngine::record_element_declaration_delta(StyleEngineFFI::FfiElementDeclarationDelta const& delta)
 {
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
+    flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
     request_frame_for_first_recorded_input(*this, m_style_computer);
     StyleEngineFFI::style_engine_stage_element_declaration_delta(host(), &delta);
 }
@@ -271,7 +245,7 @@ void StyleEngine::record_element_declaration_delta(StyleEngineFFI::FfiElementDec
 void StyleEngine::record_derived_element_style_input_change(StyleNodeID style_node, u8 reaction, u8 inherited_style_groups)
 {
     if (style_node != 0 && reaction != 0) {
-        flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
+        flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
         request_frame_for_first_recorded_input(*this, m_style_computer);
         StyleEngineFFI::style_engine_record_derived_element_style_input(host(), style_node, reaction, inherited_style_groups);
     }
@@ -280,7 +254,7 @@ void StyleEngine::record_derived_element_style_input_change(StyleNodeID style_no
 void StyleEngine::set_view_transition_classes(StyleNodeID document_element, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleAtomID> classes)
 {
     VERIFY(names.size() == classes.size());
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
+    flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
     request_frame_for_first_recorded_input(*this, m_style_computer);
     StyleEngineFFI::style_engine_set_view_transition_classes(host(), document_element, names, classes);
 }
@@ -289,7 +263,7 @@ void StyleEngine::record_size_container_query_dependents(StyleNodeID container)
 {
     if (container == 0)
         return;
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
+    flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
     request_frame_for_first_recorded_input(*this, m_style_computer);
     StyleEngineFFI::style_engine_record_size_container_query_dependents(host(), container);
 }
@@ -298,7 +272,7 @@ void StyleEngine::evaluate_size_containers_needing_evaluation_after_layout(Layou
 {
     if (!StyleEngineFFI::style_engine_has_size_containers_needing_evaluation_after_layout(host(), &read))
         return;
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
+    flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
     request_frame_for_first_recorded_input(*this, m_style_computer);
     StyleEngineFFI::style_engine_evaluate_size_containers_needing_evaluation_after_layout(host());
 }
@@ -323,42 +297,6 @@ void StyleEngine::defer_element_validity_states(DOM::Element& element)
     StyleEngineFFI::style_engine_defer_element_validity_states(host(), element.style_node_id().value());
 }
 
-void StyleEngine::record_deferred_validity_states()
-{
-    StyleEngineFFI::style_engine_record_deferred_validity_states(&m_style_computer->document());
-}
-
-void StyleEngine::submit_recorded_input()
-{
-    if (m_style_computer) {
-        DOM::RustFFI::rust_dom_document_assign_slottables_if_needed(&m_style_computer->document());
-        record_deferred_validity_states();
-    }
-    Layout::ForcedReadScope read { render_document() };
-    if (m_style_computer) {
-        StyleEngineFFI::style_engine_take_in_and_publish_pending_style_arrivals(host(), &m_style_computer->document(), StyleEngineFFI::HiddenChildArrivals::MayWait, read);
-        StyleEngineFFI::style_engine_publish_pending_element_features(host(), &m_style_computer->document(), read);
-        publish_withheld_element_features(*this, *m_style_computer, read);
-    }
-    StyleEngineFFI::style_engine_submit_staged_input(host());
-
-    // Selector demand can arrive while the program change and element facts are still staged.
-    // Refresh after applying the fact batch, then backfill values before matching observes it.
-    publish_attribute_value_texts_if_requirements_moved(read);
-}
-
-void StyleEngine::flush()
-{
-    submit_recorded_input();
-    StyleEngineFFI::style_engine_flush(m_render_document->host());
-}
-
-void StyleEngine::discard_style_update_outputs()
-{
-    // The end of the transaction releases the identities no reader can name any more, which are minted again first.
-    StyleEngineFFI::style_engine_end_style_update(m_render_document->host());
-}
-
 void StyleEngineFFI::web_css_lend_api_base_url(DOM::Node const* document, void* context, void (*call)(void*, ReadonlySpan<u8>))
 {
     auto serialized_api_base_url = HTML::relevant_settings_object(*document).api_base_url().serialize();
@@ -379,141 +317,11 @@ void StyleEngineFFI::web_css_fill_document_computation_inputs(DOM::Node const* d
     inputs->has_document_supported_schemes = style_engine_supported_color_scheme_codes(&document, &inputs->document_supported_scheme_codes, &inputs->document_supported_scheme_count);
 }
 
-static StyleEngine::StyleUpdateTimings style_update_timings(MonotonicTime submission_started_at, MonotonicTime bridge_started_at)
-{
-    return {
-        .submission_microseconds = static_cast<u64>((bridge_started_at - submission_started_at).to_microseconds()),
-        .bridge_microseconds = static_cast<u64>((MonotonicTime::now() - bridge_started_at).to_microseconds()),
-    };
-}
-
-StyleEngine::StyleUpdateTimings StyleEngine::run_style_update(Layout::BegunRead const& read, StyleNodeID root)
-{
-    auto submission_started_at = MonotonicTime::now();
-    submit_recorded_input();
-    auto* computation_inputs = m_style_computer ? StyleEngineFFI::style_engine_gather_computation_inputs(&m_style_computer->document()) : nullptr;
-    auto bridge_started_at = MonotonicTime::now();
-    if (m_style_computer)
-        publish_font_faces(m_style_computer->document());
-    StyleEngineFFI::style_engine_run_style_update(m_render_document->host(), &read, root.value(), computation_inputs);
-    if (m_style_computer)
-        StyleEngineFFI::style_engine_note_style_update_for_scratch_trim(&m_style_computer->document());
-    return style_update_timings(submission_started_at, bridge_started_at);
-}
-
-StyleEngine::StyleUpdateTimings StyleEngine::drain_flown_style_update(Layout::BegunRead const& read)
-{
-    auto submission_started_at = MonotonicTime::now();
-    // What was recorded beside the transaction is queued behind its drain, as the next transaction's input.
-    submit_recorded_input();
-    auto bridge_started_at = MonotonicTime::now();
-    StyleEngineFFI::style_engine_drain_flown_style_update(m_render_document->host(), &read);
-    if (m_style_computer)
-        StyleEngineFFI::style_engine_note_style_update_for_scratch_trim(&m_style_computer->document());
-    // The transaction's reactions were read inside the style record view epoch its seal opened.
-    if (m_style_computer)
-        m_style_computer->end_style_record_view_epoch();
-    return style_update_timings(submission_started_at, bridge_started_at);
-}
-
-void StyleEngine::end_flown_style_drain()
-{
-    // NB: Where the host set its writes aside, those made beside the transaction are queued only once it queues them again.
-    if (StyleEngineFFI::style_engine_end_flown_style_drain(m_render_document->host()))
-        queue_changes_that_waited_for_flown_style_drain();
-}
-
-void StyleEngine::did_queue_writes_set_aside()
-{
-    if (StyleEngineFFI::style_engine_take_changes_wait_for_writes_set_aside(host()))
-        queue_changes_that_waited_for_flown_style_drain();
-}
-
-void StyleEngine::queue_changes_that_waited_for_flown_style_drain()
-{
-    // Behind the writes made beside the transaction, the children it counted whose siblings changed beside it are
-    // counted again.
-    DOM::RustFFI::rust_dom_document_restyle_children_changed_beside_flown_transaction(&m_style_computer->document());
-    // So are the elements whose styles use a font that resolves differently since the transaction flew.
-    web_css_font_computer_did_end_flown_style_drain(m_style_computer->document().font_computer());
-}
-
-void StyleEngine::take_in_fonts_resolved_against_older_tables()
-{
-    if (m_style_computer)
-        web_css_font_computer_take_in_resolutions_against_older_tables(m_style_computer->document().font_computer());
-}
-
-bool StyleEngine::has_flown_style_update() const
-{
-    return m_style_computer && m_style_computer->document().has_flown_style_update();
-}
-
-bool StyleEngine::let_style_update_fly(StyleUpdateInputs const&, StyleNodeID root, Layout::RustFFI::FfiFlightBlocker blocker)
-{
-    if (!m_style_computer)
-        return false;
-    submit_recorded_input();
-    auto* computation_inputs = StyleEngineFFI::style_engine_gather_computation_inputs(&m_style_computer->document());
-    publish_font_faces(m_style_computer->document());
-    // The reactions are read inside the style record view epoch the transaction is taken in, which stays open until
-    // run_style_update() takes them.
-    m_style_computer->begin_style_record_view_epoch();
-    if (StyleEngineFFI::style_engine_let_style_update_fly(m_render_document->host(), root.value(), computation_inputs, blocker))
-        return true;
-    m_style_computer->end_style_record_view_epoch();
-    return false;
-}
-
 bool StyleEngine::has_pending_transaction(Layout::BegunRead const& read) const
 {
-    return has_recorded_input() || has_flown_style_update() || StyleEngineFFI::style_engine_has_pending_transaction(m_render_document->host(), &read);
-}
-
-bool StyleEngine::pending_transaction_may_affect_layout_geometry(Layout::BegunRead const& read)
-{
-    submit_recorded_input();
-    return StyleEngineFFI::style_engine_pending_transaction_may_affect_layout_geometry(m_render_document->host(), &read);
-}
-
-bool StyleEngine::has_deferred_geometry_transaction(Layout::BegunRead const& read) const
-{
-    // Only a geometry read defers a transaction, so until one has, every input recorded meanwhile is spared the
-    // question.
-    if (!may_have_deferred_geometry_transaction())
-        return false;
-    auto has_deferred_transaction = StyleEngineFFI::style_engine_has_deferred_geometry_transaction(m_render_document->host(), &read);
-    m_style_computer->document().set_may_have_deferred_style_change_event(has_deferred_transaction);
-    return has_deferred_transaction;
-}
-
-bool StyleEngine::may_have_deferred_geometry_transaction() const
-{
-    return m_style_computer && m_style_computer->document().may_have_deferred_style_change_event();
-}
-
-void StyleEngine::defer_pending_transaction_for_geometry_read(Layout::BegunRead const& read)
-{
-    submit_recorded_input();
-    if (m_style_computer)
-        m_style_computer->document().set_may_have_deferred_style_change_event(true);
-    StyleEngineFFI::style_engine_defer_pending_transaction_for_geometry_read(m_render_document->host(), &read);
-}
-
-bool StyleEngine::begin_deferred_geometry_transaction_flush(Layout::BegunRead const& read)
-{
-    submit_recorded_input();
-    return StyleEngineFFI::style_engine_begin_deferred_geometry_transaction_flush(m_render_document->host(), &read);
+    return StyleEngineFFI::rust_css_has_pending_style_transaction(&m_style_computer->document(), &read);
 }
 
 static_assert(to_underlying(PseudoElement::KnownPseudoElementCount) <= 64);
-
-// The engine resolves fonts against the @font-face table and cascade memo it was given, at the generation of the
-// computation inputs it was given with them. It names the @font-feature-values of the nearest of the shadow tree scopes
-// declaring some around an element, which the table carries.
-void StyleEngine::publish_font_faces(DOM::Document const& document)
-{
-    web_css_font_computer_publish(document.font_computer());
-}
 
 }

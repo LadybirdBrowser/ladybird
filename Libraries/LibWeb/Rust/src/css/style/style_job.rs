@@ -12,10 +12,8 @@ use super::bridge::{
     FfiCustomFunctionEntry, FfiDocumentStyleComputationInputs, FfiHostHandle, FfiStyleSheetResourceContextEntry,
     StyleUpdateOutput, run_style_update,
 };
-use super::computation_inputs::LentComputationInputs;
 use super::tree::StyleNodeID;
 use crate::css::custom_properties::{CustomPropertyRegistry, retain_custom_property_registry};
-use crate::css::ffi_support::OwnedBox;
 use crate::css::media_features::MediaFeatureEnvironment;
 use crate::css::rule::CompiledFunction;
 use crate::painting::ffi::FfiFlightBlocker;
@@ -299,28 +297,30 @@ fn verify_installed_styles(
     }
 }
 
+/// Runs a style job for the transaction of the style engine of `host`, which has no document, under `root`.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_run_style_update(host: &DocumentHost, read: &BegunRead, root: u32) {
+    let root = StyleNodeID::from_raw(root).expect("the host names the root");
+    // SAFETY: The inputs borrow nothing.
+    unsafe { run_style_job(host, read, root, FfiDocumentStyleComputationInputs::default()) };
+}
+
 /// Runs a style job for the transaction under `root`, and answers what the host reads of its reactions, which stays
 /// valid until the host ends the transaction.
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread, and the document must not have changed since
-/// `computation_inputs`, null for none, were gathered.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_run_style_update(
+/// The document must not have changed since `computation_inputs` were gathered.
+pub(super) unsafe fn run_style_job(
     host: &DocumentHost,
     read: &BegunRead,
-    root: u32,
-    computation_inputs: OwnedBox<LentComputationInputs>,
+    root: StyleNodeID,
+    computation_inputs: FfiDocumentStyleComputationInputs,
 ) {
-    let Some(root) = StyleNodeID::from_raw(root) else {
-        return;
-    };
-    let lent = computation_inputs.as_ref().map(|lent| lent.inputs).unwrap_or_default();
     let job = StyleJob {
         root,
         // SAFETY: Guaranteed by the caller.
-        computation_inputs: Arc::new(unsafe { SealedStyleInputs::seal(lent) }),
+        computation_inputs: Arc::new(unsafe { SealedStyleInputs::seal(computation_inputs) }),
         flies: false,
     };
     host.keep_style_inputs(root, Arc::clone(&job.computation_inputs));
@@ -344,26 +344,23 @@ pub unsafe extern "C" fn style_engine_run_style_update(
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread, and the document must not have changed since
-/// `computation_inputs` were gathered.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_let_style_update_fly(
+/// The document must not have changed since `computation_inputs` were gathered.
+pub(super) unsafe fn let_style_job_fly(
     host: &DocumentHost,
-    root: u32,
-    computation_inputs: OwnedBox<LentComputationInputs>,
+    root: StyleNodeID,
+    computation_inputs: FfiDocumentStyleComputationInputs,
     blocker: FfiFlightBlocker,
 ) -> bool {
-    let (Some(root), Some(license)) = (StyleNodeID::from_raw(root), FlightLicense::for_blocker(blocker)) else {
+    let Some(license) = FlightLicense::for_blocker(blocker) else {
         return false;
     };
     if host.has_flown_style() {
         return false;
     }
-    let lent = computation_inputs.as_ref().map(|lent| lent.inputs).unwrap_or_default();
     let job = StyleJob {
         root,
         // SAFETY: Guaranteed by the caller.
-        computation_inputs: Arc::new(unsafe { SealedStyleInputs::seal(lent) }),
+        computation_inputs: Arc::new(unsafe { SealedStyleInputs::seal(computation_inputs) }),
         flies: true,
     };
     host.keep_style_inputs(root, Arc::clone(&job.computation_inputs));
@@ -373,9 +370,8 @@ pub unsafe extern "C" fn style_engine_let_style_update_fly(
 
 /// Takes in the style update of `host`'s document that the host let fly, waiting for it to land, for the host to
 /// drain its reactions against the inputs it was sealed with. What the host wrote beside the transaction reaches the
-/// render state only once style_engine_end_flown_style_drain() ends the drain: it is the next transaction's.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_drain_flown_style_update(host: &DocumentHost, read: &BegunRead) {
+/// render state only once end_flown_style_drain() ends the drain: it is the next transaction's.
+pub(super) fn drain_flown_style_update(host: &DocumentHost, read: &BegunRead) {
     // The read takes the frame in where it still flies.
     let answer = host.begin_style_drain(read);
     host.keep_style_update(answer);
@@ -383,8 +379,7 @@ pub extern "C" fn style_engine_drain_flown_style_update(host: &DocumentHost, rea
 
 /// Ends the drain of the style update of `host`'s document that flew, behind which the writes the host made beside
 /// it reach the render state. Answers whether they are queued, rather than held until the host queues those it set aside.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_end_flown_style_drain(host: &DocumentHost) -> bool {
+pub(super) fn end_flown_style_drain(host: &DocumentHost) -> bool {
     let queued = host.end_style_drain();
     let memo = host.engine_memo();
     memo.flown_update_awaits_self_check
@@ -393,13 +388,6 @@ pub extern "C" fn style_engine_end_flown_style_drain(host: &DocumentHost) -> boo
         memo.changes_wait_for_writes_set_aside.set(true);
     }
     queued
-}
-
-/// Whether what waited for the drain of a style update that flew waited for the writes `host` set aside, which it queued
-/// again.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_take_changes_wait_for_writes_set_aside(host: &DocumentHost) -> bool {
-    host.engine_memo().changes_wait_for_writes_set_aside.take()
 }
 
 /// Whether the style update of `host`'s document the host let fly still flies; one that has landed is taken in.

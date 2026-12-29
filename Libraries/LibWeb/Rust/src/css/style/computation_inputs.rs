@@ -182,7 +182,7 @@ fn has_function_rules(document: NodeRef) -> bool {
 
 /// What a style update's document computation inputs lend the engine for the call that takes them, which copies what it
 /// keeps.
-pub struct LentComputationInputs {
+pub(super) struct LentComputationInputs {
     pub(super) inputs: FfiDocumentStyleComputationInputs,
     /// What the inputs borrow.
     _custom_functions: Vec<FfiCustomFunctionEntry>,
@@ -190,9 +190,7 @@ pub struct LentComputationInputs {
 
 /// Gathers the computation inputs of `document` for the call that takes them, which must come before anything changes
 /// the document.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_gather_computation_inputs(document: EntryNode<'_>) -> *mut LentComputationInputs {
-    let (_, document) = document.enter();
+pub(super) fn gather_computation_inputs(document: NodeRef) -> LentComputationInputs {
     let host = host_of(document);
     let memo = host.engine_memo();
     publish_rule_caches_of_document(document);
@@ -263,8 +261,8 @@ pub extern "C" fn style_engine_gather_computation_inputs(document: EntryNode<'_>
     };
     // SAFETY: The document is live.
     unsafe { web_css_fill_document_computation_inputs(document.cell(), &mut inputs) };
-    Box::into_raw(Box::new(LentComputationInputs {
+    LentComputationInputs {
         inputs,
         _custom_functions: custom_functions,
-    }))
+    }
 }

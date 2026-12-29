@@ -118,6 +118,12 @@ impl StyleNodes {
         }
     }
 
+    /// The number of element identities the document has a slot for, which every identity of an element, a shadow root
+    /// or the document is less than.
+    pub(super) fn element_slot_count(&self) -> u32 {
+        self.elements.borrow().len() as u32
+    }
+
     pub(crate) fn node(&self, style_node: StyleNodeID) -> Option<NodeRef> {
         let nodes = match style_node.text_index() {
             Some(_) => self.texts.borrow(),
@@ -248,13 +254,6 @@ pub unsafe extern "C" fn style_engine_node_for_lane_style_node(
     StyleNodeID::from_raw(style_node)
         .and_then(|style_node| host.engine_memo().style_nodes.lane_node(style_node))
         .into()
-}
-
-/// The number of element identities the document of `host` has a slot for, which every identity of an element, a shadow
-/// root or the document is less than.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_element_style_node_slot_count(host: &DocumentHost) -> u32 {
-    host.engine_memo().style_nodes.elements.borrow().len() as u32
 }
 
 /// Forgets the identities that left their nodes, once a rendering update took in what the lanes reported.

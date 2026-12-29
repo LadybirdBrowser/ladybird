@@ -1410,11 +1410,6 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
     case RustFFI::DocumentLayoutStep::UpdateStyle:
         update_style();
         return false;
-    case RustFFI::DocumentLayoutStep::PendingStyleMayAffectLayoutGeometry:
-        return style_computer().style_engine().pending_transaction_may_affect_layout_geometry(begun_read());
-    case RustFFI::DocumentLayoutStep::DeferPendingStyleForGeometryRead:
-        style_computer().style_engine().defer_pending_transaction_for_geometry_read(begun_read());
-        return false;
     case RustFFI::DocumentLayoutStep::CanKeepStyleForGeometryRead:
         return can_keep_style_for_geometry_read(begun_read());
     case RustFFI::DocumentLayoutStep::BeginStyleStabilizationEpoch:
@@ -1444,30 +1439,8 @@ bool Document::take_layout_step(RustFFI::DocumentLayoutStep step)
 
 void Document::flush_deferred_style_change_event()
 {
-    auto* style_computer = style_computer_if_created();
-    if (!style_computer)
-        return;
-    auto& style_engine = style_computer->style_engine();
-    // Only a geometry read defers a transaction, so until one has, the flush has nothing to read.
-    if (!style_engine.may_have_deferred_geometry_transaction())
-        return;
-    Layout::ForcedReadScope read { *this };
-    if (!style_engine.has_deferred_geometry_transaction(read))
-        return;
-
-    if (!style_engine.begin_deferred_geometry_transaction_flush(read)) {
-        // All non-replayable style inputs consume the boundary before changing their authoritative
-        // state. Reaching this fallback means exact local-fact journalling coarsened, so preserve
-        // correctness by settling the combined transaction even though it cannot remain a distinct
-        // transition style-change event. Nothing that the update records may flush that transaction again.
-        set_may_have_deferred_style_change_event(false);
-        update_style();
-        return;
-    }
-    ScopeGuard restore_later_style_inputs = [&] {
-        CSS::StyleEngineFFI::style_engine_end_deferred_geometry_transaction_flush(style_engine.host());
-    };
-    update_style();
+    if (may_have_deferred_style_change_event())
+        CSS::StyleEngineFFI::rust_css_flush_deferred_style_change_event(this);
 }
 
 bool Document::needs_style_update_after_layout(Layout::BegunRead const& read)

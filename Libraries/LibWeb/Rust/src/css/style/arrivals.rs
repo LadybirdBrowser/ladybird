@@ -719,7 +719,7 @@ fn take_listed_arrival_roots(
     None
 }
 
-fn take_in_pending_style_arrivals(
+pub(super) fn take_in_pending_style_arrivals(
     main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     document: NodeRef,
@@ -798,29 +798,7 @@ fn take_in_pending_style_arrivals(
     arrivals.taking_in.set(false);
 }
 
-/// Takes in the subtrees that wait to arrive in the document of `host`, their children too.
-///
-/// # Safety
-///
-/// `host` must be the live host of `document`, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_take_in_pending_style_arrivals(
-    host: &DocumentHost,
-    document: EntryNode<'_>,
-    read: &BegunRead,
-) {
-    let (mut main_thread, document) = document.enter();
-    take_in_pending_style_arrivals(
-        &mut main_thread,
-        host,
-        document,
-        HiddenChildArrivals::TakeIn,
-        read,
-        false,
-    );
-}
-
-/// As for [`style_engine_take_in_pending_style_arrivals`], and publishes the elements that arrive under `read`.
+/// Takes in the subtrees that wait to arrive in `document`, and publishes the elements that arrive under `read`.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_take_in_and_publish_pending_style_arrivals(
     host: &DocumentHost,
