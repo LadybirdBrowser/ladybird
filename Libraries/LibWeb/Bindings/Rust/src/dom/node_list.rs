@@ -14,7 +14,7 @@ use ak::Span;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, COLLECTION_OFFSET, Collection, CollectionCore};
 use libweb_rust::dom::direct_getters::{Field, FieldKind};
-use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_ref::NodeRef;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
@@ -75,10 +75,10 @@ impl NodeList {
 }
 
 /// A new static NodeList of the nodes.
-pub(crate) fn create_static_node_list(vm: &Vm, nodes: &[&NodeCell]) -> Ref<NodeList> {
+pub(crate) fn create_static_node_list(vm: &Vm, nodes: &[NodeRef]) -> Ref<NodeList> {
     // SAFETY: The nodes are live, and only the main thread has any.
     allocate(vm, |_| {
-        NodeList::new(unsafe { Collection::new_static(nodes.iter().copied()) })
+        NodeList::new(unsafe { Collection::new_static(nodes.iter().map(NodeRef::cell)) })
     })
 }
 
@@ -88,6 +88,6 @@ pub(crate) fn create_static_node_list(vm: &Vm, nodes: &[&NodeCell]) -> Ref<NodeL
 ///
 /// The nodes must be live, and this must run on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_create_static_node_list(nodes: Span<'_, &NodeCell>) -> *mut c_void {
+pub unsafe extern "C" fn web_dom_create_static_node_list(nodes: Span<'_, NodeRef>) -> *mut c_void {
     cell_into_abi(create_static_node_list(Vm::of_this_thread(), nodes.as_slice()))
 }

@@ -55,6 +55,7 @@ use super::hooks;
 use super::id_map::IdMapField;
 use super::links;
 use super::links::SubtreeRoots;
+use super::mutation_observers;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeMember;
@@ -871,7 +872,7 @@ pub(super) fn assign_slottables(main_thread: &mut MainThread<'_>, slot: NodeRef)
     //         slot projects its slottables, and which Text nodes are among them. A changed assignment also invalidates
     //         the slot's layout and style.
     if assignment_changed {
-        signal_a_slot_change(main_thread, slot);
+        signal_a_slot_change(slot);
     }
     if slot.core().style_node_id().is_some() {
         slot_assignment::record_slot_assignment_changed(main_thread, slot);
@@ -971,7 +972,7 @@ fn change_assigned_slot(
     }
     assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
     set_needs_assignment(changed_slot, shadow_root);
-    signal_a_slot_change(main_thread, changed_slot);
+    signal_a_slot_change(changed_slot);
     document_accessibility::invalidate_node(main_thread, changed_slot);
     slot_assignment_changed(main_thread, changed_slot);
     document_highlights::slot_assignment_changed(main_thread, changed_slot.document());
@@ -989,12 +990,12 @@ fn slot_assignment_changed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
 }
 
 /// https://dom.spec.whatwg.org/#signal-a-slot-change
-fn signal_a_slot_change(main_thread: &mut MainThread<'_>, slot: NodeRef) {
+fn signal_a_slot_change(slot: NodeRef) {
     // To signal a slot change, for a slot slot:
     // 1. Append slot to slot's relevant agent's signal slots.
     // 2. Queue a mutation observer microtask.
     // NB: The bindings, which keep the agent's signal slots, do both.
-    hooks::signal_a_slot_change(main_thread, slot);
+    (mutation_observers::hooks().signal_a_slot_change)(slot.cell());
 }
 
 /// Whether `slot`, a slot of the shadow tree of `shadow_root`, has no assigned nodes, which are brought up to date
@@ -1076,7 +1077,7 @@ pub(super) fn assign_slots_after_linking(
     //    signal a slot change for parent.
     let parent_root = parent.root();
     if parent_root.is_shadow_root() && is_slot(parent) && assigned_nodes_are_empty(main_thread, parent, parent_root) {
-        signal_a_slot_change(main_thread, parent);
+        signal_a_slot_change(parent);
     }
 
     // 6. Run assign slottables for a tree with node's root.
@@ -1126,7 +1127,7 @@ fn assign_slots_after_unlinking_from_shadow_tree(
     // 9. If parent's root is a shadow root, and parent is a slot whose assigned nodes is the empty list, then run
     //    signal a slot change for parent.
     if is_slot(parent) && assigned_nodes_are_empty(main_thread, parent, parent_root) {
-        signal_a_slot_change(main_thread, parent);
+        signal_a_slot_change(parent);
     }
 
     // 10. If node has an inclusive descendant that is a slot:
