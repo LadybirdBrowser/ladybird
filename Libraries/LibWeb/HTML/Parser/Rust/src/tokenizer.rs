@@ -1048,6 +1048,12 @@ impl HtmlTokenizer {
         self.current_builder.clear();
     }
 
+    /// Commit `current_builder` into the data of `current_token`, a comment.
+    fn commit_current_builder_as_comment_data(&mut self) {
+        let data = self.consume_current_builder();
+        self.current_token.set_comment_data(data);
+    }
+
     fn create_new_token(&mut self, token_type: TokenType) {
         let payload = match token_type {
             TokenType::StartTag | TokenType::EndTag => TokenPayload::Tag {
@@ -1058,7 +1064,12 @@ impl HtmlTokenizer {
                 attributes: crate::token::AttributeList::new(),
             },
             TokenType::Comment => TokenPayload::Comment(CodeUnits::new()),
-            TokenType::Doctype => TokenPayload::Doctype(Box::default()),
+            TokenType::Doctype => TokenPayload::Doctype(Box::new(DoctypeData {
+                missing_name: true,
+                missing_public_identifier: true,
+                missing_system_identifier: true,
+                ..Default::default()
+            })),
             _ => TokenPayload::None,
         };
         let start_offset = match token_type {
@@ -1159,20 +1170,21 @@ impl HtmlTokenizer {
         self.take_queued_token(out)
     }
 
-    fn emit_eof(&mut self) {
-        if self.has_emitted_eof {
-            return;
+    fn emit_eof(&mut self, out: &mut Token) -> bool {
+        if !self.has_emitted_eof {
+            self.has_emitted_eof = true;
+            self.create_new_token(TokenType::EndOfFile);
+            self.emit_current_token();
         }
-        self.has_emitted_eof = true;
-        self.create_new_token(TokenType::EndOfFile);
-        self.emit_current_token();
+        self.take_queued_token(out)
     }
 
-    fn emit_current_token_followed_by_eof(&mut self) {
+    fn emit_current_token_followed_by_eof(&mut self, out: &mut Token) -> bool {
         self.emit_current_token();
         self.has_emitted_eof = true;
         self.create_new_token(TokenType::EndOfFile);
         self.emit_current_token();
+        self.take_queued_token(out)
     }
 
     fn flush_codepoints_consumed_as_character_reference(&mut self) {
@@ -1343,8 +1355,7 @@ impl HtmlTokenizer {
                             return self.return_character_token(out, 0x00);
                         }
                         None => {
-                            self.emit_eof();
-                            return self.take_queued_token(out);
+                            return self.emit_eof(out);
                         }
                         Some(cp) => {
                             return self.return_character_token(out, cp);
@@ -1370,8 +1381,7 @@ impl HtmlTokenizer {
                         return self.return_character_token(out, 0xFFFD);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         return self.return_character_token(out, cp);
@@ -1388,8 +1398,7 @@ impl HtmlTokenizer {
                         return self.return_character_token(out, 0xFFFD);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         return self.return_character_token(out, cp);
@@ -1406,8 +1415,7 @@ impl HtmlTokenizer {
                         return self.return_character_token(out, 0xFFFD);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         return self.return_character_token(out, cp);
@@ -1420,8 +1428,7 @@ impl HtmlTokenizer {
                         return self.return_character_token(out, 0xFFFD);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         return self.return_character_token(out, cp);
@@ -1455,8 +1462,7 @@ impl HtmlTokenizer {
                     None => {
                         // parse error
                         self.queued_tokens.push_back(self.make_character_token(0x3C));
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(_) => {
                         // parse error
@@ -1482,8 +1488,7 @@ impl HtmlTokenizer {
                         // parse error
                         self.queued_tokens.push_back(self.make_character_token(0x3C));
                         self.queued_tokens.push_back(self.make_character_token(0x2F));
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(_) => {
                         // parse error
@@ -1554,8 +1559,7 @@ impl HtmlTokenizer {
                             continue;
                         }
                         None => {
-                            self.emit_eof();
-                            return self.take_queued_token(out);
+                            return self.emit_eof(out);
                         }
                         Some(cp) => {
                             self.current_builder.push_code_point(cp);
@@ -1675,8 +1679,7 @@ impl HtmlTokenizer {
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(_) => {
                         self.current_token.start_new_attribute();
@@ -1732,8 +1735,7 @@ impl HtmlTokenizer {
                         continue;
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         self.current_builder.push_code_point(cp);
@@ -1759,8 +1761,7 @@ impl HtmlTokenizer {
                         continue;
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         self.current_builder.push_code_point(cp);
@@ -1796,8 +1797,7 @@ impl HtmlTokenizer {
                         continue;
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         self.current_builder.push_code_point(cp);
@@ -1825,8 +1825,7 @@ impl HtmlTokenizer {
                             return self.emit_current_token_direct(out);
                         }
                         None => {
-                            self.emit_eof();
-                            return self.take_queued_token(out);
+                            return self.emit_eof(out);
                         }
                         Some(_) => {
                             // parse error
@@ -1844,8 +1843,7 @@ impl HtmlTokenizer {
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(_) => {
                         // parse error
@@ -1857,20 +1855,13 @@ impl HtmlTokenizer {
                 // 13.2.5.41 Bogus comment state
                 State::BogusComment => match current_input_character {
                     Some(0x3E) => {
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
+                        self.commit_current_builder_as_comment_data();
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.commit_current_builder_as_comment_data();
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(0x00) => {
                         self.current_builder.push_code_point(0xFFFD);
@@ -1936,10 +1927,7 @@ impl HtmlTokenizer {
                     }
                     Some(0x3E) => {
                         // parse error
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
+                        self.commit_current_builder_as_comment_data();
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
@@ -1957,20 +1945,13 @@ impl HtmlTokenizer {
                     }
                     Some(0x3E) => {
                         // parse error
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
+                        self.commit_current_builder_as_comment_data();
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.commit_current_builder_as_comment_data();
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
                         self.current_builder.push_ascii(b'-');
@@ -1995,12 +1976,8 @@ impl HtmlTokenizer {
                         continue;
                     }
                     None => {
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.commit_current_builder_as_comment_data();
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(cp) => {
                         self.current_builder.push_code_point(cp);
@@ -2069,12 +2046,8 @@ impl HtmlTokenizer {
                         continue;
                     }
                     None => {
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.commit_current_builder_as_comment_data();
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
                         self.current_builder.push_ascii(b'-');
@@ -2086,10 +2059,7 @@ impl HtmlTokenizer {
                 // 13.2.5.51 Comment end state
                 State::CommentEnd => match current_input_character {
                     Some(0x3E) => {
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
+                        self.commit_current_builder_as_comment_data();
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
@@ -2102,12 +2072,8 @@ impl HtmlTokenizer {
                         continue;
                     }
                     None => {
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.commit_current_builder_as_comment_data();
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
                         self.current_builder.push_ascii_str("--");
@@ -2125,20 +2091,13 @@ impl HtmlTokenizer {
                     }
                     Some(0x3E) => {
                         // parse error
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
+                        self.commit_current_builder_as_comment_data();
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        {
-                            let data = self.consume_current_builder();
-                            self.current_token.set_comment_data(data);
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.commit_current_builder_as_comment_data();
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
                         self.current_builder.push_ascii_str("--!");
@@ -2159,15 +2118,8 @@ impl HtmlTokenizer {
                     }
                     None => {
                         self.create_new_token(TokenType::Doctype);
-                        *self.current_token.doctype_data_mut() = DoctypeData {
-                            force_quirks: true,
-                            missing_name: true,
-                            missing_public_identifier: true,
-                            missing_system_identifier: true,
-                            ..Default::default()
-                        };
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
                         // parse error
@@ -2183,24 +2135,14 @@ impl HtmlTokenizer {
                     }
                     Some(cp) if is_ascii_upper_alpha(cp) => {
                         self.create_new_token(TokenType::Doctype);
-                        *self.current_token.doctype_data_mut() = DoctypeData {
-                            missing_name: false,
-                            missing_public_identifier: true,
-                            missing_system_identifier: true,
-                            ..Default::default()
-                        };
+                        self.current_token.doctype_data_mut().missing_name = false;
                         self.current_builder.push_code_point(to_ascii_lowercase(cp));
                         self.state = State::DOCTYPEName;
                         continue;
                     }
                     Some(0x00) => {
                         self.create_new_token(TokenType::Doctype);
-                        *self.current_token.doctype_data_mut() = DoctypeData {
-                            missing_name: false,
-                            missing_public_identifier: true,
-                            missing_system_identifier: true,
-                            ..Default::default()
-                        };
+                        self.current_token.doctype_data_mut().missing_name = false;
                         self.current_builder.push_code_point(0xFFFD);
                         self.state = State::DOCTYPEName;
                         continue;
@@ -2208,36 +2150,18 @@ impl HtmlTokenizer {
                     Some(0x3E) => {
                         // parse error
                         self.create_new_token(TokenType::Doctype);
-                        *self.current_token.doctype_data_mut() = DoctypeData {
-                            force_quirks: true,
-                            missing_name: true,
-                            missing_public_identifier: true,
-                            missing_system_identifier: true,
-                            ..Default::default()
-                        };
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
                     None => {
                         self.create_new_token(TokenType::Doctype);
-                        *self.current_token.doctype_data_mut() = DoctypeData {
-                            force_quirks: true,
-                            missing_name: true,
-                            missing_public_identifier: true,
-                            missing_system_identifier: true,
-                            ..Default::default()
-                        };
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(cp) => {
                         self.create_new_token(TokenType::Doctype);
-                        *self.current_token.doctype_data_mut() = DoctypeData {
-                            missing_name: false,
-                            missing_public_identifier: true,
-                            missing_system_identifier: true,
-                            ..Default::default()
-                        };
+                        self.current_token.doctype_data_mut().missing_name = false;
                         self.current_builder.push_code_point(cp);
                         self.state = State::DOCTYPEName;
                         continue;
@@ -2247,24 +2171,12 @@ impl HtmlTokenizer {
                 // 13.2.5.55 DOCTYPE name state
                 State::DOCTYPEName => match current_input_character {
                     Some(cp) if is_whitespace(cp) => {
-                        {
-                            let name = self.consume_current_builder();
-                            {
-                                let dd = self.current_token.doctype_data_mut();
-                                dd.name = name;
-                            }
-                        }
+                        self.current_token.doctype_data_mut().name = self.consume_current_builder();
                         self.state = State::AfterDOCTYPEName;
                         continue;
                     }
                     Some(0x3E) => {
-                        {
-                            let name = self.consume_current_builder();
-                            {
-                                let dd = self.current_token.doctype_data_mut();
-                                dd.name = name;
-                            }
-                        }
+                        self.current_token.doctype_data_mut().name = self.consume_current_builder();
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
@@ -2277,14 +2189,9 @@ impl HtmlTokenizer {
                         continue;
                     }
                     None => {
-                        let name = self.consume_current_builder();
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.name = name;
-                            dd.force_quirks = true;
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().name = self.consume_current_builder();
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(cp) => {
                         self.current_builder.push_code_point(cp);
@@ -2302,12 +2209,8 @@ impl HtmlTokenizer {
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
                         // Reconsume and try PUBLIC/SYSTEM
@@ -2332,10 +2235,7 @@ impl HtmlTokenizer {
                         }
                         // Re-consume the character we put back
                         let _ = self.next_code_point();
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.reconsume(State::BogusDOCTYPE);
                         continue;
                     }
@@ -2348,42 +2248,26 @@ impl HtmlTokenizer {
                         continue;
                     }
                     Some(0x22) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.missing_public_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_public_identifier = false;
                         self.state = State::DOCTYPEPublicIdentifierDoubleQuoted;
                         continue;
                     }
                     Some(0x27) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.missing_public_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_public_identifier = false;
                         self.state = State::DOCTYPEPublicIdentifierSingleQuoted;
                         continue;
                     }
                     Some(0x3E) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.reconsume(State::BogusDOCTYPE);
                         continue;
                     }
@@ -2393,140 +2277,63 @@ impl HtmlTokenizer {
                 State::BeforeDOCTYPEPublicIdentifier => match current_input_character {
                     Some(cp) if is_whitespace(cp) => continue,
                     Some(0x22) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.missing_public_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_public_identifier = false;
                         self.state = State::DOCTYPEPublicIdentifierDoubleQuoted;
                         continue;
                     }
                     Some(0x27) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.missing_public_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_public_identifier = false;
                         self.state = State::DOCTYPEPublicIdentifierSingleQuoted;
                         continue;
                     }
                     Some(0x3E) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.reconsume(State::BogusDOCTYPE);
                         continue;
                     }
                 },
 
                 // 13.2.5.59 DOCTYPE public identifier (double-quoted) state
-                State::DOCTYPEPublicIdentifierDoubleQuoted => match current_input_character {
-                    Some(0x22) => {
-                        {
-                            let val = self.consume_current_builder();
-                            {
-                                let dd = self.current_token.doctype_data_mut();
-                                dd.public_identifier = val;
-                            }
-                        }
-                        self.state = State::AfterDOCTYPEPublicIdentifier;
-                        continue;
-                    }
-                    Some(0x00) => {
-                        self.current_builder.push_code_point(0xFFFD);
-                        continue;
-                    }
-                    Some(0x3E) => {
-                        {
-                            let val = self.consume_current_builder();
-                            {
-                                let dd = self.current_token.doctype_data_mut();
-                                dd.public_identifier = val;
-                                dd.force_quirks = true;
-                            }
-                        }
-                        self.state = State::Data;
-                        return self.emit_current_token_direct(out);
-                    }
-                    None => {
-                        {
-                            let val = self.consume_current_builder();
-                            {
-                                let dd = self.current_token.doctype_data_mut();
-                                dd.public_identifier = val;
-                                dd.force_quirks = true;
-                            }
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
-                    }
-                    Some(cp) => {
-                        self.current_builder.push_code_point(cp);
-                        continue;
-                    }
-                },
-
                 // 13.2.5.60 DOCTYPE public identifier (single-quoted) state
-                State::DOCTYPEPublicIdentifierSingleQuoted => match current_input_character {
-                    Some(0x27) => {
-                        {
-                            let val = self.consume_current_builder();
-                            {
-                                let dd = self.current_token.doctype_data_mut();
-                                dd.public_identifier = val;
-                            }
+                State::DOCTYPEPublicIdentifierDoubleQuoted | State::DOCTYPEPublicIdentifierSingleQuoted => {
+                    let is_double_quoted = self.state == State::DOCTYPEPublicIdentifierDoubleQuoted;
+                    let quote = if is_double_quoted { 0x22 } else { 0x27 };
+                    match current_input_character {
+                        Some(cp) if cp == quote => {
+                            self.current_token.doctype_data_mut().public_identifier = self.consume_current_builder();
+                            self.state = State::AfterDOCTYPEPublicIdentifier;
+                            continue;
                         }
-                        self.state = State::AfterDOCTYPEPublicIdentifier;
-                        continue;
-                    }
-                    Some(0x00) => {
-                        self.current_builder.push_code_point(0xFFFD);
-                        continue;
-                    }
-                    Some(0x3E) => {
-                        {
-                            let val = self.consume_current_builder();
-                            {
-                                let dd = self.current_token.doctype_data_mut();
-                                dd.public_identifier = val;
-                                dd.force_quirks = true;
-                            }
+                        Some(0x00) => {
+                            self.current_builder.push_code_point(0xFFFD);
+                            continue;
                         }
-                        self.state = State::Data;
-                        return self.emit_current_token_direct(out);
-                    }
-                    None => {
-                        {
-                            let val = self.consume_current_builder();
-                            {
-                                let dd = self.current_token.doctype_data_mut();
-                                dd.public_identifier = val;
-                                dd.force_quirks = true;
-                            }
+                        Some(0x3E) => {
+                            self.current_token.doctype_data_mut().public_identifier = self.consume_current_builder();
+                            self.current_token.doctype_data_mut().force_quirks = true;
+                            self.state = State::Data;
+                            return self.emit_current_token_direct(out);
                         }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        None => {
+                            self.current_token.doctype_data_mut().public_identifier = self.consume_current_builder();
+                            self.current_token.doctype_data_mut().force_quirks = true;
+                            return self.emit_current_token_followed_by_eof(out);
+                        }
+                        Some(cp) => {
+                            self.current_builder.push_code_point(cp);
+                            continue;
+                        }
                     }
-                    Some(cp) => {
-                        self.current_builder.push_code_point(cp);
-                        continue;
-                    }
-                },
+                }
 
                 // 13.2.5.61 After DOCTYPE public identifier state
                 State::AfterDOCTYPEPublicIdentifier => match current_input_character {
@@ -2539,36 +2346,21 @@ impl HtmlTokenizer {
                         return self.emit_current_token_direct(out);
                     }
                     Some(0x22) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = CodeUnits::new();
-                            dd.missing_system_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_system_identifier = false;
                         self.state = State::DOCTYPESystemIdentifierDoubleQuoted;
                         continue;
                     }
                     Some(0x27) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = CodeUnits::new();
-                            dd.missing_system_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_system_identifier = false;
                         self.state = State::DOCTYPESystemIdentifierSingleQuoted;
                         continue;
                     }
                     None => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.reconsume(State::BogusDOCTYPE);
                         continue;
                     }
@@ -2582,36 +2374,21 @@ impl HtmlTokenizer {
                         return self.emit_current_token_direct(out);
                     }
                     Some(0x22) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = CodeUnits::new();
-                            dd.missing_system_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_system_identifier = false;
                         self.state = State::DOCTYPESystemIdentifierDoubleQuoted;
                         continue;
                     }
                     Some(0x27) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = CodeUnits::new();
-                            dd.missing_system_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_system_identifier = false;
                         self.state = State::DOCTYPESystemIdentifierSingleQuoted;
                         continue;
                     }
                     None => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.reconsume(State::BogusDOCTYPE);
                         continue;
                     }
@@ -2624,44 +2401,26 @@ impl HtmlTokenizer {
                         continue;
                     }
                     Some(0x22) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = CodeUnits::new();
-                            dd.missing_system_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_system_identifier = false;
                         self.state = State::DOCTYPESystemIdentifierDoubleQuoted;
                         continue;
                     }
                     Some(0x27) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = CodeUnits::new();
-                            dd.missing_system_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_system_identifier = false;
                         self.state = State::DOCTYPESystemIdentifierSingleQuoted;
                         continue;
                     }
                     Some(0x3E) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.reconsume(State::BogusDOCTYPE);
                         continue;
                     }
@@ -2671,130 +2430,63 @@ impl HtmlTokenizer {
                 State::BeforeDOCTYPESystemIdentifier => match current_input_character {
                     Some(cp) if is_whitespace(cp) => continue,
                     Some(0x22) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = CodeUnits::new();
-                            dd.missing_system_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_system_identifier = false;
                         self.state = State::DOCTYPESystemIdentifierDoubleQuoted;
                         continue;
                     }
                     Some(0x27) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = CodeUnits::new();
-                            dd.missing_system_identifier = false;
-                        }
+                        self.current_token.doctype_data_mut().missing_system_identifier = false;
                         self.state = State::DOCTYPESystemIdentifierSingleQuoted;
                         continue;
                     }
                     Some(0x3E) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.state = State::Data;
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
+                        self.current_token.doctype_data_mut().force_quirks = true;
                         self.reconsume(State::BogusDOCTYPE);
                         continue;
                     }
                 },
 
                 // 13.2.5.65 DOCTYPE system identifier (double-quoted) state
-                State::DOCTYPESystemIdentifierDoubleQuoted => match current_input_character {
-                    Some(0x22) => {
-                        let sys_id = self.consume_current_builder();
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = sys_id;
-                        }
-                        self.state = State::AfterDOCTYPESystemIdentifier;
-                        continue;
-                    }
-                    Some(0x00) => {
-                        self.current_builder.push_code_point(0xFFFD);
-                        continue;
-                    }
-                    Some(0x3E) => {
-                        let sys_id = self.consume_current_builder();
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = sys_id;
-                            dd.force_quirks = true;
-                        }
-                        self.state = State::Data;
-                        return self.emit_current_token_direct(out);
-                    }
-                    None => {
-                        let sys_id = self.consume_current_builder();
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = sys_id;
-                            dd.force_quirks = true;
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
-                    }
-                    Some(cp) => {
-                        self.current_builder.push_code_point(cp);
-                        continue;
-                    }
-                },
-
                 // 13.2.5.66 DOCTYPE system identifier (single-quoted) state
-                State::DOCTYPESystemIdentifierSingleQuoted => match current_input_character {
-                    Some(0x27) => {
-                        let sys_id = self.consume_current_builder();
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = sys_id;
+                State::DOCTYPESystemIdentifierDoubleQuoted | State::DOCTYPESystemIdentifierSingleQuoted => {
+                    let is_double_quoted = self.state == State::DOCTYPESystemIdentifierDoubleQuoted;
+                    let quote = if is_double_quoted { 0x22 } else { 0x27 };
+                    match current_input_character {
+                        Some(cp) if cp == quote => {
+                            self.current_token.doctype_data_mut().system_identifier = self.consume_current_builder();
+                            self.state = State::AfterDOCTYPESystemIdentifier;
+                            continue;
                         }
-                        self.state = State::AfterDOCTYPESystemIdentifier;
-                        continue;
-                    }
-                    Some(0x00) => {
-                        self.current_builder.push_code_point(0xFFFD);
-                        continue;
-                    }
-                    Some(0x3E) => {
-                        let sys_id = self.consume_current_builder();
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = sys_id;
-                            dd.force_quirks = true;
+                        Some(0x00) => {
+                            self.current_builder.push_code_point(0xFFFD);
+                            continue;
                         }
-                        self.state = State::Data;
-                        return self.emit_current_token_direct(out);
-                    }
-                    None => {
-                        let sys_id = self.consume_current_builder();
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.system_identifier = sys_id;
-                            dd.force_quirks = true;
+                        Some(0x3E) => {
+                            self.current_token.doctype_data_mut().system_identifier = self.consume_current_builder();
+                            self.current_token.doctype_data_mut().force_quirks = true;
+                            self.state = State::Data;
+                            return self.emit_current_token_direct(out);
                         }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        None => {
+                            self.current_token.doctype_data_mut().system_identifier = self.consume_current_builder();
+                            self.current_token.doctype_data_mut().force_quirks = true;
+                            return self.emit_current_token_followed_by_eof(out);
+                        }
+                        Some(cp) => {
+                            self.current_builder.push_code_point(cp);
+                            continue;
+                        }
                     }
-                    Some(cp) => {
-                        self.current_builder.push_code_point(cp);
-                        continue;
-                    }
-                },
+                }
 
                 // 13.2.5.67 After DOCTYPE system identifier state
                 State::AfterDOCTYPESystemIdentifier => match current_input_character {
@@ -2804,12 +2496,8 @@ impl HtmlTokenizer {
                         return self.emit_current_token_direct(out);
                     }
                     None => {
-                        {
-                            let dd = self.current_token.doctype_data_mut();
-                            dd.force_quirks = true;
-                        }
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        self.current_token.doctype_data_mut().force_quirks = true;
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => {
                         // parse error - do NOT set force_quirks
@@ -2826,8 +2514,7 @@ impl HtmlTokenizer {
                     }
                     Some(0x00) => continue,
                     None => {
-                        self.emit_current_token_followed_by_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_current_token_followed_by_eof(out);
                     }
                     Some(_) => continue,
                 },
@@ -2839,8 +2526,7 @@ impl HtmlTokenizer {
                         continue;
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         return self.return_character_token(out, cp);
@@ -3316,8 +3002,7 @@ impl HtmlTokenizer {
                         return self.return_character_token(out, 0xFFFD);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         return self.return_character_token(out, cp);
@@ -3339,8 +3024,7 @@ impl HtmlTokenizer {
                         return self.return_character_token(out, 0xFFFD);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         self.state = State::ScriptDataEscaped;
@@ -3366,8 +3050,7 @@ impl HtmlTokenizer {
                         return self.return_character_token(out, 0xFFFD);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         self.state = State::ScriptDataEscaped;
@@ -3457,8 +3140,7 @@ impl HtmlTokenizer {
                         return self.return_character_token(out, 0xFFFD);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         return self.return_character_token(out, cp);
@@ -3480,8 +3162,7 @@ impl HtmlTokenizer {
                         return self.return_character_token(out, 0xFFFD);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         self.state = State::ScriptDataDoubleEscaped;
@@ -3507,8 +3188,7 @@ impl HtmlTokenizer {
                         return self.return_character_token(out, 0xFFFD);
                     }
                     None => {
-                        self.emit_eof();
-                        return self.take_queued_token(out);
+                        return self.emit_eof(out);
                     }
                     Some(cp) => {
                         self.state = State::ScriptDataDoubleEscaped;
