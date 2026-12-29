@@ -21,7 +21,6 @@ namespace Web::Bindings {
 // Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs.
 extern "C" {
 void* web_bindings_main_world_wrapper_settings_object(Wrappable const*);
-void web_bindings_preserve_main_world_wrapper_of_node(DOM::Node*);
 // Sets up the web interfaces of a global other than a window in the realm of its wrapper in the main world, whose
 // global object that wrapper is: the interfaces exposed to it and the members of its interface.
 void web_bindings_initialize_web_interfaces(Wrappable*);

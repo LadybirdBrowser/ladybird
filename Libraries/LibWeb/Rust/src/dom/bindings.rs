@@ -61,7 +61,7 @@ pub use super::collection::CollectionFilter;
 pub use super::collection::CollectionNames;
 pub use super::collection::CollectionScope;
 use super::collection::cached_collection;
-pub use super::collection::{ChildCollection, CollectionRecipe};
+pub use super::collection::{ChildCollection, CollectionCell, CollectionRecipe};
 pub use super::collection::{elements_by_name_recipe, elements_by_tag_name_ns_recipe};
 pub use super::dispatch::EVENT_INIT_BUBBLES;
 pub use super::dispatch::EVENT_TYPES_CONSIDERED_FOR_EVENT_TIMING;
@@ -2831,13 +2831,9 @@ pub fn select_options_remove(cx: impl OnMainThread, this: &NodeCell, index: i32)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
-pub fn labels(
-    cx: impl OnMainThread,
-    this: &NodeCell,
-    make: impl FnOnce(CollectionRecipe) -> NonNull<c_void>,
-) -> Option<NonNull<c_void>> {
+pub fn labels(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c_void>> {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
-    label::labels(&mut main_thread, element, |recipe| make(recipe).cast()).map(NonNull::cast)
+    label::labels(&mut main_thread, element).map(NonNull::cast)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-control
@@ -2875,32 +2871,21 @@ pub fn all_collection(
 ) -> NonNull<c_void> {
     let (mut main_thread, root) = main_thread_and_node(cx, this);
     // NB: A document keeps no other collection with this filter.
-    collection::cached_collection_made_by(&mut main_thread, root, CollectionFilter::All, |_| make().cast()).cast()
+    collection::cached_collection_made_by(&mut main_thread, root, CollectionFilter::All, || make().cast()).cast()
 }
 
-/// The start of the cell of the collection `which` of `this`, which `this` keeps and returns each time, and which `make`
-/// makes the first time.
+/// The start of the cell of the collection `which` of `this`, which `this` keeps and returns each time.
 #[inline(always)]
-pub fn child_collection(
-    cx: impl OnMainThread,
-    this: &NodeCell,
-    which: ChildCollection,
-    make: impl FnOnce(CollectionRecipe) -> NonNull<c_void>,
-) -> NonNull<c_void> {
+pub fn child_collection(cx: impl OnMainThread, this: &NodeCell, which: ChildCollection) -> NonNull<c_void> {
     let (mut main_thread, node) = main_thread_and_node(cx, this);
-    collection::child_collection(&mut main_thread, node, which, |recipe| make(recipe).cast()).cast()
+    collection::child_collection(&mut main_thread, node, which).cast()
 }
 
-/// The start of the cell of the collection getElementsByTagName() returns with `this` as root, which `make` makes unless
-/// `this` keeps one it may return again.
-pub fn elements_by_tag_name(
-    cx: impl OnMainThread,
-    this: &NodeCell,
-    qualified_name: Utf16FlyString,
-    make: impl FnOnce(CollectionRecipe) -> NonNull<c_void>,
-) -> NonNull<c_void> {
+/// The start of the cell of the collection getElementsByTagName() returns with `this` as root, which is one that `this`
+/// keeps, if it may return that again.
+pub fn elements_by_tag_name(cx: impl OnMainThread, this: &NodeCell, qualified_name: Utf16FlyString) -> NonNull<c_void> {
     let (mut main_thread, root) = main_thread_and_node(cx, this);
-    collection::elements_by_tag_name(&mut main_thread, root, qualified_name, |recipe| make(recipe).cast()).cast()
+    collection::elements_by_tag_name(&mut main_thread, root, qualified_name).cast()
 }
 
 /// What the collection getElementsByClassName() returns with `this` as root is made with.

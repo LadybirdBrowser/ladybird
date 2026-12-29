@@ -11,7 +11,7 @@ use core::ptr::NonNull;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
-use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Utf16View};
+use libjs_rust::api::{Gc, MarkedVec, Object, Trace, Utf16View};
 use libweb_rust::dom::cssom_view::{self, ElementScroll, LayoutMetric, ScrollLayoutUpdate, element_scroll};
 
 use super::document::CppDocument;
@@ -33,7 +33,7 @@ use crate::bindings::dom_node::{
     DomNode, check_validity, hook_exception, kept_object, validate_and_extract_exception, validity_exception,
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, allocate, cell_from_abi};
+use crate::bindings::interface::{Ref, allocate, cell_from_abi, realm_of_node_document};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
@@ -52,7 +52,6 @@ use crate::dom::shadow_root::{ShadowRootMode, SlotAssignmentMode};
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_list::DOMRectList;
 use crate::html::custom_element_registry::{CustomElementRegistry, handle_of_registry};
-use crate::html::environments::realm_execution_context_of_raw_settings_object;
 use crate::html::html_insertion::{
     FragmentFastPath, FragmentParserMode, InsertionOptions, create_body_element, create_body_element_with_registry_of,
     filter_and_pre_insert_html, filter_and_set_html, filter_and_set_html_with_fast_path,
@@ -393,21 +392,9 @@ impl From<TrustedTypeOrDOMString> for TrustedTypeOrString {
     }
 }
 
-/// The relevant global object of the node's node document.
+/// The relevant global object of the element's node document.
 pub(crate) fn relevant_global_object_of_node_document(this: &DomNode) -> Gc<Object> {
-    relevant_realm_of_node_document(this).global_object()
-}
-
-/// The relevant realm of the node's node document.
-pub(crate) fn relevant_realm_of_node_document(this: &DomNode) -> Gc<Realm> {
-    // SAFETY: The node is live.
-    let settings_object = unsafe {
-        web_bindings_relevant_settings_object_of_node_document(core::ptr::from_ref(this.cell()).cast_mut().cast())
-    };
-    // SAFETY: LibWeb returns a live settings object.
-    unsafe { realm_execution_context_of_raw_settings_object(settings_object).as_ref() }
-        .realm()
-        .expect("a settings object has a realm")
+    realm_of_node_document(this.cell()).global_object()
 }
 
 /// Whether the CSP list of the relevant global object of the element's node document requires Trusted Types for the

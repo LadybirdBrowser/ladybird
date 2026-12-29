@@ -72,8 +72,8 @@ use crate::dom::element_style::{
     set_style_uses_tree_counting_function,
 };
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks::with_temporary_execution_context;
 use crate::dom::node::NodeCell;
+use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeSlotId;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};

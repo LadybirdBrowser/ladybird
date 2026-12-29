@@ -23,6 +23,7 @@ use crate::dom::hooks;
 use crate::dom::hooks::TextControlStep;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_EDITING_INSIDE_SCRIPT_EDIT_ON_ITS_OWN;
+use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
@@ -815,7 +816,7 @@ fn move_cursor_without_layout(
 /// Moves the selection end of `control` by a page, forward where `forward` says so, and its start along with it where
 /// `collapse` says so, as the user does.
 fn move_cursor_by_page(main_thread: &mut MainThread<'_>, control: NodeRef, forward: bool, collapse: bool) {
-    hooks::with_temporary_execution_context(main_thread, control, |main_thread| {
+    with_temporary_execution_context(main_thread, control, |main_thread| {
         update_layout_if_needed_for_node(main_thread, control, UpdateLayoutReason::CursorLineNavigation);
         let document = control.document();
         // SAFETY: The main thread token proves that this runs on the main thread.

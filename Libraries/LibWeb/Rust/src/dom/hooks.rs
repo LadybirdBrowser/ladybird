@@ -21,9 +21,6 @@ use core::ptr::NonNull;
 use liburl_rust::{RustUrl, Url};
 use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 
-use super::collection::CollectionCell;
-use super::collection::CollectionFilter;
-use super::collection::CollectionScope;
 use super::element_steps::FfiPresentationalHint;
 use super::event::EventRef;
 use super::event::RawEventRef;
@@ -133,7 +130,6 @@ fn drop_hook_exception(exception: &mut HookException) {
 #[repr(C)]
 pub struct DomHooks {
     pub tell_pointers_of_removal: extern "C" fn(old_parent: RawNodeRef),
-    pub preserve_main_world_wrapper: extern "C" fn(node: RawNodeRef),
     pub throw_not_supported_error: extern "C" fn(exception: &mut HookException, message: ak::Span<'_, u8>),
     pub selected_range_changed: extern "C" fn(document: RawNodeRef),
     pub update_primary_selection: extern "C" fn(document: RawNodeRef),
@@ -145,14 +141,6 @@ pub struct DomHooks {
         end_offset: u32,
     ) -> NonNull<RangeCell>,
     pub ensure_rare_data: extern "C" fn(node: RawNodeRef),
-    pub create_collection: unsafe extern "C" fn(
-        root: RawNodeRef,
-        scope: CollectionScope,
-        filter: CollectionFilter,
-        flags: u8,
-        name: usize,
-    ) -> NonNull<CollectionCell>,
-    pub invalidate_property_lookup_caches_of_main_world_wrapper: extern "C" fn(node: RawNodeRef),
     pub mutation_side_effects: unsafe extern "C" fn(
         target: RawNodeRef,
         facts: &MutationRecordFacts,
@@ -410,8 +398,6 @@ pub struct ElementStepHooks {
     ),
     pub resolve_promise: unsafe extern "C" fn(promise: *mut c_void),
     pub reject_promises: unsafe extern "C" fn(promises: *const *mut c_void, count: usize, name: usize, message: usize),
-    pub with_temporary_execution_context:
-        unsafe extern "C" fn(node: RawNodeRef, run: unsafe extern "C" fn(*mut c_void), context: *mut c_void),
     pub create_text_track: extern "C" fn(track_element: RawNodeRef) -> NonNull<c_void>,
     pub track_element_attribute_changed:
         unsafe extern "C" fn(text_track: NonNull<c_void>, attribute: TrackElementAttribute, value: usize),
@@ -601,26 +587,6 @@ pub(crate) fn reject_promises(main_thread: &mut MainThread<'_>, promises: &[*mut
             message.raw_identity(),
         );
     }
-}
-
-/// Runs `steps` with a temporary execution context of the relevant realm of the node document of `node`, see
-/// Bindings/Rust/src/bindings/interface.rs.
-pub(crate) fn with_temporary_execution_context<'m, F: FnOnce(&mut MainThread<'m>)>(
-    main_thread: &mut MainThread<'m>,
-    node: NodeRef,
-    steps: F,
-) {
-    unsafe extern "C" fn run_once<'m, F: FnOnce(&mut MainThread<'m>)>(context: *mut c_void) {
-        // SAFETY: The context is the steps and the main thread below, which outlive the call.
-        let (steps, main_thread) = unsafe { &mut *context.cast::<(Option<F>, *mut MainThread<'m>)>() };
-        // SAFETY: Nothing else uses the main thread while the steps run.
-        (steps.take().expect("the steps run once"))(unsafe { &mut **main_thread });
-    }
-    let with_temporary_execution_context = hooks(main_thread).element_steps.with_temporary_execution_context;
-    let mut context = (Some(steps), &raw mut *main_thread);
-    // SAFETY: The callback is called on the main thread with a live node, and runs `run_once` with the steps before
-    //         it returns.
-    unsafe { with_temporary_execution_context(node, run_once::<'m, F>, (&raw mut context).cast()) };
 }
 
 /// Creates the TextTrack of `track_element`, see Bindings/Rust/src/html/text_track.rs. Allocates, but runs no script.
@@ -2267,13 +2233,6 @@ pub(crate) fn tell_pointers_of_removal(main_thread: &mut MainThread<'_>, old_par
     }
 }
 
-/// Preserves the wrapper of `node` in the main world, so that the node keeps the realm it was created in.
-/// https://dom.spec.whatwg.org/#create-a-node
-#[inline]
-pub(crate) fn preserve_main_world_wrapper(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    (hooks(main_thread).preserve_main_world_wrapper)(node);
-}
-
 /// Tells `document` that the boundary points of the range of its selection changed.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
@@ -2352,30 +2311,6 @@ pub(crate) fn selection_moved_by_user(
 #[inline]
 pub(crate) fn window_inner_height(main_thread: &mut MainThread<'_>, document: NodeRef) -> i32 {
     (hooks(main_thread).window_inner_height)(document)
-}
-
-/// A new HTMLCollection, which the Rust bindings allocate, rooted at `root`, with the scope `scope` and the filter
-/// `filter`.
-///
-/// Allocates from the heap. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn create_collection(
-    main_thread: &mut MainThread<'_>,
-    root: NodeRef,
-    scope: CollectionScope,
-    filter: CollectionFilter,
-) -> NonNull<CollectionCell> {
-    // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).create_collection)(root, scope, filter, 0, 0) }
-}
-
-/// Has the Rust bindings invalidate the property lookup caches of the wrapper of `node` in the main world, if it has
-/// one, as a supported property name of the node joins.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn invalidate_property_lookup_caches_of_main_world_wrapper(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    (hooks(main_thread).invalidate_property_lookup_caches_of_main_world_wrapper)(node);
 }
 
 /// Has C++ allocate the rare data of `node`, which holds its registered observer list.

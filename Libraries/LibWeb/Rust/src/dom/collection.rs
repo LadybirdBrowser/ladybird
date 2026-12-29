@@ -54,6 +54,7 @@ use super::node_class::NodeClassId;
 use super::node_core::COLLECTION_ATTRIBUTE_TYPE_COUNT;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::NodeMember;
+use super::node_object_hooks;
 use super::node_ref::NodeRef;
 use super::rare_extras::ensure_rare_extras;
 use super::rare_extras::rare_extras;
@@ -1477,8 +1478,20 @@ pub(crate) fn cached_collection(
     root: NodeRef,
     filter: CollectionFilter,
 ) -> NonNull<CollectionCell> {
-    cached_collection_made_by(main_thread, root, filter, |main_thread| {
-        hooks::create_collection(main_thread, root, filter.scope_of_cached_collection(), filter)
+    cached_collection_made_by(main_thread, root, filter, || {
+        create_collection(
+            root,
+            CollectionRecipe {
+                scope: filter.scope_of_cached_collection(),
+                filter,
+                flags: if filter == CollectionFilter::LabelsOfElement {
+                    COLLECTION_OF_NODES
+                } else {
+                    0
+                },
+                names: CollectionNames::default(),
+            },
+        )
     })
 }
 
@@ -1489,7 +1502,7 @@ pub(crate) fn cached_collection_made_by(
     main_thread: &mut MainThread<'_>,
     root: NodeRef,
     filter: CollectionFilter,
-    make: impl FnOnce(&mut MainThread<'_>) -> NonNull<CollectionCell>,
+    make: impl FnOnce() -> NonNull<CollectionCell>,
 ) -> NonNull<CollectionCell> {
     if let Some(collection) = rare_extras(root).and_then(|extras| extras.collections.find(filter)) {
         return collection;
@@ -1503,13 +1516,18 @@ fn make_cached_collection(
     main_thread: &mut MainThread<'_>,
     root: NodeRef,
     filter: CollectionFilter,
-    make: impl FnOnce(&mut MainThread<'_>) -> NonNull<CollectionCell>,
+    make: impl FnOnce() -> NonNull<CollectionCell>,
 ) -> NonNull<CollectionCell> {
-    let collection = make(main_thread);
+    let collection = make();
     ensure_rare_extras(main_thread, root)
         .collections
         .push(filter, collection);
     collection
+}
+
+/// A new collection that is rooted at `root`, which the bindings make. Allocates.
+fn create_collection(root: NodeRef, recipe: CollectionRecipe) -> NonNull<CollectionCell> {
+    (node_object_hooks::hooks().create_collection)(root.cell(), recipe)
 }
 
 /// What a new collection is made with, which the Rust bindings, which make the collection objects, are given.
@@ -1548,12 +1566,11 @@ pub enum ChildCollection {
     Children,
 }
 
-/// The collection `which` of `node`, which its rare data keeps, and which `make` makes the first time.
+/// The collection `which` of `node`, which its rare data keeps, and which this makes the first time.
 pub(crate) fn child_collection(
     main_thread: &mut MainThread<'_>,
     node: NodeRef,
     which: ChildCollection,
-    make: impl FnOnce(CollectionRecipe) -> NonNull<CollectionCell>,
 ) -> NonNull<CollectionCell> {
     let (offset, flags) = match which {
         ChildCollection::ChildNodes => (RARE_DATA_CHILD_NODES_OFFSET, COLLECTION_OF_NODES),
@@ -1564,12 +1581,13 @@ pub(crate) fn child_collection(
     {
         return collection.cast();
     }
-    let collection = make(CollectionRecipe {
+    let recipe = CollectionRecipe {
         scope: CollectionScope::Children,
         filter: CollectionFilter::All,
         flags,
         names: CollectionNames::default(),
-    });
+    };
+    let collection = create_collection(node, recipe);
     if node.rare_data().is_null() {
         hooks::ensure_rare_data(main_thread, node);
     }
@@ -1602,7 +1620,6 @@ pub(crate) fn elements_by_tag_name(
     main_thread: &mut MainThread<'_>,
     root: NodeRef,
     qualified_name: Utf16FlyString,
-    make: impl FnOnce(CollectionRecipe) -> NonNull<CollectionCell>,
 ) -> NonNull<CollectionCell> {
     // https://dom.spec.whatwg.org/#concept-getelementsbytagname
     // When invoked with the same argument, and as long as root’s node document’s type has not changed, the same
@@ -1627,7 +1644,7 @@ pub(crate) fn elements_by_tag_name(
             collections.sweep_size.set(map.len().saturating_mul(2).max(8));
         }
     }
-    let collection = make(elements_by_tag_name_recipe(&qualified_name, for_html_document));
+    let collection = create_collection(root, elements_by_tag_name_recipe(&qualified_name, for_html_document));
     // SAFETY: The collection is the start of a live cell, and this runs on the main thread.
     let weak = unsafe { WeakImpl::for_cell(collection.cast()) };
     collections.map.borrow_mut().insert(

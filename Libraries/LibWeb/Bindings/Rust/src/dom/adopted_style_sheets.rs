@@ -226,7 +226,7 @@ fn adopted_style_sheets_of(vm: &Vm, node: *mut c_void) -> Gc<HostArray> {
     let array = unsafe {
         HostArray::create(
             vm,
-            realm_of_node_document(node),
+            realm_of_node_document(cell),
             &ADOPTED_STYLE_SHEETS_CLASS,
             None,
             NonNull::new(node),

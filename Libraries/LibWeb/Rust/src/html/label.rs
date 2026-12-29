@@ -8,12 +8,9 @@
 
 use core::ptr::NonNull;
 
-use crate::dom::collection::COLLECTION_OF_NODES;
 use crate::dom::collection::CollectionCell;
 use crate::dom::collection::CollectionFilter;
-use crate::dom::collection::CollectionNames;
-use crate::dom::collection::CollectionRecipe;
-use crate::dom::collection::cached_collection_made_by;
+use crate::dom::collection::cached_collection;
 use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
 use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_LABELABLE;
@@ -51,11 +48,7 @@ pub(crate) fn is_labelable(element: NodeRef) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-lfe-labels
-pub(crate) fn labels(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    make: impl FnOnce(CollectionRecipe) -> NonNull<CollectionCell>,
-) -> Option<NonNull<CollectionCell>> {
+pub(crate) fn labels(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<NonNull<CollectionCell>> {
     // Labelable elements and all input elements have a live NodeList object associated with them that represents the
     // list of label elements, in tree order, whose labeled control is the element in question. The labels IDL attribute
     // of labelable elements that are not form-associated custom elements, and the labels IDL attribute of input
@@ -65,16 +58,11 @@ pub(crate) fn labels(
     if !is_labelable(element) {
         return None;
     }
-    let filter = CollectionFilter::LabelsOfElement;
-    let recipe = CollectionRecipe {
-        scope: filter.scope_of_cached_collection(),
-        filter,
-        flags: COLLECTION_OF_NODES,
-        names: CollectionNames::default(),
-    };
-    Some(cached_collection_made_by(main_thread, element, filter, |_| {
-        make(recipe)
-    }))
+    Some(cached_collection(
+        main_thread,
+        element,
+        CollectionFilter::LabelsOfElement,
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#labeled-control

@@ -46,21 +46,23 @@ use libjs_rust::api::{
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::bindings::OnMainThreadByContract;
 use libweb_rust::dom::event_target::{EVENT_TARGET_IS_RUST_EVENT_TARGET, RustEventTargetCore};
+use libweb_rust::dom::node::NodeCell;
 #[cfg(not(web_idl_bindings))]
 use libweb_rust::dom::node_class::NODE_CLASS_ID_COUNT;
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::dom::node_object_hooks::{NodeObjectHooks, register_node_object_hooks};
 
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::custom_element_prototype::custom_element_definition_prototype;
+use crate::bindings::interface::{realm_of_node_document, with_temporary_execution_context};
 use crate::bindings::intrinsics::{
     create_wrapper_of_cpp_interface, create_wrapper_of_cpp_interface_with_shape_kept_in_realm,
 };
 use crate::bindings::realm_data::{wrapper_world_if_set_up, wrapper_world_of};
-use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world_realms::{is_window, realm_of_world_for_window, window_of_realm};
 use crate::bindings::wrapper_world::WrapperWorld;
+use crate::dom::collection::new_collection;
 use crate::html::environments::agent_data;
-use crate::html::environments::realm_execution_context_of_raw_settings_object;
 
 /// The class that the wrapper class of every interface implemented in Rust derives from.
 #[allow(non_upper_case_globals, reason = "the class keeps the name that C++ gave it")]
@@ -167,29 +169,38 @@ pub(crate) unsafe fn has_wrapper_in_realm(vm: &Vm, realm: Gc<Realm>, wrappable: 
     wrapper_world.wrappers().wrapper_for(cell).is_some()
 }
 
+/// Registers what the wrappers and the other objects of nodes do for libweb_rust, which each agent does as it starts.
+pub(crate) fn register() {
+    register_node_object_hooks(NodeObjectHooks {
+        preserve_main_world_wrapper: preserve_main_world_wrapper_of_node,
+        invalidate_property_lookup_caches_of_main_world_wrapper: invalidate_property_lookup_caches_of_node,
+        create_collection: new_collection,
+        with_temporary_execution_context: |node, steps| {
+            with_temporary_execution_context(realm_of_node_document(node), steps);
+        },
+    });
+}
+
 /// Preserves the wrapper of the node in the main world, which this creates in the node's relevant realm if there is
-/// none, for C++.
-///
-/// # Safety
-///
-/// `node` must be the start of the cell of a live DOM::Node.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_preserve_main_world_wrapper_of_node(node: NonNull<c_void>) {
-    // SAFETY: Guaranteed by the caller.
-    if unsafe { dom_bindings::wrappable_main_world_wrapper_is_preserved(node) } {
+/// none.
+fn preserve_main_world_wrapper_of_node(node: &NodeCell) {
+    let wrappable = NonNull::from(node).cast();
+    // SAFETY: A node is a live wrappable.
+    if unsafe { dom_bindings::wrappable_main_world_wrapper_is_preserved(wrappable) } {
         return;
     }
-    // SAFETY: Guaranteed by the caller.
-    let settings_object = unsafe { web_bindings_relevant_settings_object_of_node_document(node.as_ptr()) };
-    // SAFETY: LibWeb returns a live settings object.
-    let realm = unsafe { realm_execution_context_of_raw_settings_object(settings_object).as_ref() }
-        .realm()
-        .expect("a settings object has a realm");
-    // SAFETY: The node is live.
-    let vm = unsafe { vm_of_cell(node.as_ptr()) };
+    let vm = Vm::of_this_thread();
     // SAFETY: The realm and the node are live.
-    let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm, node) };
+    let wrapper = unsafe { wrap_wrappable_in_realm(vm, realm_of_node_document(node), wrappable) };
     preserve_wrapper(vm, wrapper);
+}
+
+/// Invalidates the property lookup caches of the wrapper of the node in the main world, if it has one.
+fn invalidate_property_lookup_caches_of_node(node: &NodeCell) {
+    // SAFETY: A node is a live wrappable.
+    if let Some(wrapper) = unsafe { main_world_wrapper(NonNull::from(node).cast()) } {
+        wrapper.invalidate_property_lookup_caches(Vm::of_this_thread());
+    }
 }
 
 /// The wrapper of the wrappable in the wrapper world of `preferred_realm`, which this creates if the world has none,
@@ -503,23 +514,6 @@ pub unsafe extern "C" fn web_bindings_is_wrapper_with_host_data(
     host_data_of(&object) == Some(host_data)
 }
 
-/// Invalidates the property lookup caches of the wrapper of the wrappable in the main world, if it has one, for the DOM
-/// hooks of libweb_rust.
-///
-/// # Safety
-///
-/// `wrappable` must be the start of the cell of a live Bindings::Wrappable.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper(
-    wrappable: NonNull<c_void>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    if let Some(wrapper) = unsafe { main_world_wrapper(wrappable) } {
-        // SAFETY: The wrapper is live.
-        wrapper.invalidate_property_lookup_caches(unsafe { vm_of_cell(wrapper.as_ptr().cast()) });
-    }
-}
-
 /// The preserve_identity hook of wrappers: script made the identity of the wrapper outlive the references to it, so the
 /// wrapper must not be dropped and recreated anymore.
 ///
@@ -698,11 +692,7 @@ unsafe fn relevant_window(wrappable: NonNull<c_void>) -> Option<NonNull<c_void>>
     if unsafe { dom_bindings::node_class_id_of_wrappable(wrappable) }.is_a(NodeClassId::Node) {
         // NB: The relevant realm of a node is the realm of the relevant settings object of its node document.
         // SAFETY: The wrappable is a live node.
-        let settings_object = unsafe { web_bindings_relevant_settings_object_of_node_document(wrappable.as_ptr()) };
-        // SAFETY: LibWeb returns a live settings object.
-        let relevant_realm = unsafe { realm_execution_context_of_raw_settings_object(settings_object).as_ref() }
-            .realm()
-            .expect("a settings object has a realm");
+        let relevant_realm = realm_of_node_document(unsafe { wrappable.cast().as_ref() });
         return window_of_realm(relevant_realm);
     }
     // SAFETY: Guaranteed by the caller.
@@ -781,11 +771,7 @@ unsafe fn wrapper_realm_for_wrappable(
         // NB: The relevant realm of a node is the realm of the relevant settings object of its node document, whose
         //     global object is the relevant global object of the node document.
         // SAFETY: The wrappable is a live node.
-        let settings_object = unsafe { web_bindings_relevant_settings_object_of_node_document(wrappable.as_ptr()) };
-        // SAFETY: LibWeb returns a live settings object.
-        let relevant_realm = unsafe { realm_execution_context_of_raw_settings_object(settings_object).as_ref() }
-            .realm()
-            .expect("a settings object has a realm");
+        let relevant_realm = realm_of_node_document(unsafe { wrappable.cast().as_ref() });
         // OPTIMIZATION: The preferred realm is in the world, so a relevant realm that is the preferred one needs no
         //               look at its world.
         if relevant_realm == preferred_realm {

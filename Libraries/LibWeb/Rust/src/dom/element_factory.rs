@@ -112,6 +112,7 @@ impl ElementRegistry {
 
 /// Calls `steps` with the parts of the name whose local name, prefix and namespace are `local_name`, `prefix` and
 /// `namespace`, and holds a reference to them meanwhile.
+#[inline]
 pub(crate) fn with_qualified_name<R>(
     main_thread: &mut MainThread<'_>,
     local_name: &ak::Utf16FlyString,
