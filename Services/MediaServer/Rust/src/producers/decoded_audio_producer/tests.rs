@@ -184,29 +184,7 @@ impl Demuxer for TruncatingDemuxer {
         self.inner.get_preferred_track_for_type(track_type)
     }
 
-    fn name(&self) -> String {
-        self.inner.name()
-    }
-
-    fn select_fast_seek_target_for_track(&self, track: &Track, target: Duration, mode: SeekMode) -> Duration {
-        self.inner.select_fast_seek_target_for_track(track, target, mode)
-    }
-
-    fn duration_of_track(&self, track: &Track) -> DecoderErrorOr<Duration> {
-        self.inner.duration_of_track(track)
-    }
-
-    fn total_duration(&self) -> DecoderErrorOr<Duration> {
-        self.inner.total_duration()
-    }
-
-    fn scan_state(&self) -> Arc<DemuxerScanState> {
-        self.inner.scan_state()
-    }
-
-    fn set_scan_state_change_handler(&self, event_loop: EventLoopHandle, handler: Option<ScanStateChangeHandler>) {
-        self.inner.set_scan_state_change_handler(event_loop, handler);
-    }
+    forward_to_inner_demuxer!();
 }
 
 impl DemuxerTrackReader for TruncatingDemuxerTrackReader {
