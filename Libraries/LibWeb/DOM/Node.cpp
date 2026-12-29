@@ -49,7 +49,6 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/HTML/CommandEvent.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
@@ -79,8 +78,6 @@
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/SubmitEvent.h>
-#include <LibWeb/HTML/ToggleEvent.h>
 #include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/XMLSerializer.h>
@@ -1211,14 +1208,9 @@ public:
         return HTML::run_text_control_step(as<HTML::FormAssociatedTextControlElement>(*text_control), step);
     }
 
-    static bool form_step(Node* target, RustFFI::FormStep step, Node* other)
+    static bool form_step(Node* target, RustFFI::FormStep step)
     {
         switch (step) {
-        case RustFFI::FormStep::FireSubmitEvent: {
-            auto& form = as<HTML::HTMLFormElement>(*target);
-            auto submit_event = HTML::create_submit_event(HTML::EventNames::submit, { .bubbles = true, .cancelable = true }, other ? &as<HTML::HTMLElement>(*other) : nullptr);
-            return form.dispatch_event(*submit_event);
-        }
         case RustFFI::FormStep::ShowValidationMessage:
             return HTML::show_validation_message(as<HTML::HTMLElement>(*target));
         case RustFFI::FormStep::IsSandboxedForms:
@@ -1229,22 +1221,9 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void fire_formdata_event(Node* form, void* form_data)
-    {
-        HTML::fire_formdata_event(as<HTML::HTMLFormElement>(*form), *static_cast<XHR::FormData*>(form_data));
-    }
-
     static u64 plan_form_navigation(Node* form, RustFFI::FormNavigation const* navigation, Node* submitter)
     {
         return HTML::plan_form_navigation(as<HTML::HTMLFormElement>(*form), *navigation, as<HTML::HTMLElement>(*submitter));
-    }
-
-    static bool fire_command_event(Node* target, Node* source, size_t raw_command)
-    {
-        auto command = Utf16String::adopt_raw(raw_command);
-        auto& source_element = as<Element>(*source);
-        auto event = HTML::create_command_event(HTML::EventNames::command, { .cancelable = true }, source_element, command);
-        return target->dispatch_event(event);
     }
 
     static bool top_layer_step(Node* node, RustFFI::TopLayerStep step)
@@ -1261,14 +1240,6 @@ public:
             return node->is_rendered();
         }
         VERIFY_NOT_REACHED();
-    }
-
-    static bool fire_beforetoggle_event(Node* node, bool cancelable, bool old_state_is_open, Node* source)
-    {
-        auto& element = as<HTML::HTMLElement>(*node);
-        auto old_state = old_state_is_open ? "open"_utf16_fly_string : "closed"_utf16_fly_string;
-        auto new_state = old_state_is_open ? "closed"_utf16_fly_string : "open"_utf16_fly_string;
-        return element.dispatch_event(HTML::create_toggle_event(HTML::EventNames::beforetoggle, { .cancelable = cancelable }, old_state, new_state, as_if<HTML::HTMLElement>(source)));
     }
 
     static RustFFI::CloseWatcherManager* close_watcher_manager(EventTarget* window)
@@ -1488,20 +1459,6 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void dialog_step(Node* dialog, RustFFI::DialogStep step)
-    {
-        auto& element = as<HTML::HTMLElement>(*dialog);
-        switch (step) {
-        case RustFFI::DialogStep::QueueCloseEventTask:
-            element.queue_an_element_task(HTML::Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& self) {
-                auto close_event = Event::create(HTML::EventNames::close);
-                self.dispatch_event(close_event);
-            }));
-            return;
-        }
-        VERIFY_NOT_REACHED();
-    }
-
     static void marquee_step(Node* marquee, RustFFI::MarqueeStep step, u64 generation)
     {
         auto& element = as<HTML::HTMLElement>(*marquee);
@@ -1515,27 +1472,6 @@ public:
             return;
         }
         VERIFY_NOT_REACHED();
-    }
-
-    static u64 queue_toggle_event_task(Node* node, RustFFI::ToggleTaskTracker tracker, bool old_state_is_open, bool new_state_is_open, Node* source)
-    {
-        auto& element = as<HTML::HTMLElement>(*node);
-        auto old_state = old_state_is_open ? "open"_utf16_fly_string : "closed"_utf16_fly_string;
-        auto new_state = new_state_is_open ? "open"_utf16_fly_string : "closed"_utf16_fly_string;
-        GC::Ptr<HTML::HTMLElement> source_element = as_if<HTML::HTMLElement>(source);
-        auto task_id = element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element, old_state, new_state, source_element, tracker), [](auto& self, auto& old_state, auto& new_state, auto& source, auto tracker) {
-            // NB: These are the steps of the task that queuing a details toggle event task and queuing a popover
-            //     toggle event task queue. The source is null for a details element.
-            // 1. Fire an event named toggle at element, using ToggleEvent, with the oldState attribute initialized to
-            //    oldState, the newState attribute initialized to newState, and the source attribute initialized to
-            //    source.
-            self.dispatch_event(HTML::create_toggle_event(HTML::EventNames::toggle, {}, old_state, new_state, source));
-
-            // 2. Set element's popover toggle task tracker to null.
-            // NB: libweb_rust sets the details or popover toggle task tracker that `tracker` names to null.
-            RustFFI::rust_html_toggle_task_ran(&self, tracker);
-        }));
-        return task_id.value();
     }
 
     static bool select_step(Node* select, RustFFI::SelectStep step)
@@ -1558,11 +1494,6 @@ public:
         }
         auto& element = as<HTML::HTMLSelectElement>(*select);
         switch (step) {
-        case RustFFI::SelectStep::QueuePickerUpdate:
-            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLSelectElement& self) {
-                RustFFI::rust_html_select_update_picker(&self);
-            }));
-            return false;
         case RustFFI::SelectStep::ForgetTypeAhead:
             if (type_ahead_search().select == element.unique_id())
                 type_ahead_search() = {};
@@ -1596,24 +1527,6 @@ public:
     static void note_element_assigned_slot_changed(Node* element)
     {
         element->document().note_element_assigned_slot_changed(as<Element>(*element));
-    }
-
-    static void data_list_step(Node* data_list, RustFFI::DataListStep step, Node* root)
-    {
-        auto& element = as<HTML::HTMLDataListElement>(*data_list);
-        switch (step) {
-        case RustFFI::DataListStep::QueueInputNotification:
-            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLDataListElement& self) {
-                RustFFI::rust_html_data_list_input_notification_ran(&self, nullptr);
-            }));
-            return;
-        case RustFFI::DataListStep::QueueInputNotificationInTree:
-            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element, GC::Ref { *root }), [](HTML::HTMLDataListElement& self, GC::Ref<Node>& root) {
-                RustFFI::rust_html_data_list_input_notification_ran(&self, root.ptr());
-            }));
-            return;
-        }
-        VERIFY_NOT_REACHED();
     }
 
     static void remove_task(u64 task_id)
@@ -1859,10 +1772,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .format_date_time_parts = HTML::format_date_time_parts,
         .text_control_step = RustDOMHooks::text_control_step,
         .form_step = RustDOMHooks::form_step,
-        .fire_formdata_event = RustDOMHooks::fire_formdata_event,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
-        .fire_command_event = RustDOMHooks::fire_command_event,
-        .fire_beforetoggle_event = RustDOMHooks::fire_beforetoggle_event,
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
         .fire_a_synthetic_pointer_event = UIEvents::web_ui_events_fire_a_synthetic_pointer_event,
@@ -1871,11 +1781,9 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .fullscreen_node = RustDOMHooks::fullscreen_node,
         .run_remaining_exit_fullscreen_steps = web_page_run_remaining_exit_fullscreen_steps,
-        .dialog_step = RustDOMHooks::dialog_step,
         .inertness_step = HTML::run_inertness_step,
         .top_layer_step = RustDOMHooks::top_layer_step,
         .marquee_step = RustDOMHooks::marquee_step,
-        .queue_toggle_event_task = RustDOMHooks::queue_toggle_event_task,
         .remove_task = RustDOMHooks::remove_task,
         .main_thread_task_generation = [] { return HTML::main_thread_event_loop().task_generation(); },
         .select_step = RustDOMHooks::select_step,
@@ -1884,7 +1792,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .request_select_dropdown = web_page_request_select_dropdown,
         .close_select_dropdown = web_page_close_select_dropdown,
         .select_type_ahead = RustDOMHooks::select_type_ahead,
-        .data_list_step = RustDOMHooks::data_list_step,
         .media_step = HTML::run_media_step,
         .set_media_error = HTML::set_media_error,
         .image_step = HTML::run_image_step,

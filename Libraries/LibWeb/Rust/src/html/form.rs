@@ -27,6 +27,7 @@ use crate::dom::collection;
 use crate::dom::collection::CollectionCell;
 use crate::dom::collection::CollectionFilter;
 use crate::dom::collection::cached_collection;
+use crate::dom::dispatch::fire_submit_event;
 use crate::dom::document::serialized_document_url;
 use crate::dom::element::as_element;
 use crate::dom::element_core::FORM_CONSTRUCTING_ENTRY_LIST;
@@ -542,7 +543,7 @@ pub(crate) fn submit_form(
     let form_document = form.document();
 
     // 4. If form document's active sandboxing flag set has its sandboxed forms browsing context flag set, then return.
-    if hooks::form_step(main_thread, form_document, FormStep::IsSandboxedForms, None) {
+    if hooks::form_step(main_thread, form_document, FormStep::IsSandboxedForms) {
         return;
     }
 
@@ -596,7 +597,7 @@ pub(crate) fn submit_form(
         // 6. Let shouldContinue be the result of firing an event named submit at form using SubmitEvent, with the
         //    submitter attribute initialized to submitterButton, the bubbles attribute initialized to true, and the
         //    cancelable attribute initialized to true.
-        let should_continue = hooks::form_step(main_thread, form, FormStep::FireSubmitEvent, submitter_button);
+        let should_continue = fire_submit_event(main_thread, form, submitter_button);
 
         // 7. Set form's firing submission events to false.
         set_flag(form, FORM_FIRING_SUBMISSION_EVENTS, false);
@@ -851,7 +852,7 @@ fn interactively_validate_constraints(main_thread: &mut MainThread<'_>, form: No
             //      agents may report a script error.
             for index in 0..unhandled_invalid_controls.len() {
                 let control = unhandled_invalid_controls.get(index);
-                if hooks::form_step(main_thread, control, FormStep::ShowValidationMessage, None) {
+                if hooks::form_step(main_thread, control, FormStep::ShowValidationMessage) {
                     break;
                 }
             }

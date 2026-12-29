@@ -11,8 +11,7 @@
 
 namespace Web::HTML {
 
-// NB: The steps of form submission that libweb_rust has C++ take, see Rust/src/html/form_submission.rs.
-void fire_formdata_event(HTMLFormElement&, XHR::FormData&);
+// NB: The step of form submission that libweb_rust has C++ take, see Rust/src/html/form_submission.rs.
 u64 plan_form_navigation(HTMLFormElement&, DOM::RustFFI::FormNavigation const&, HTMLElement& submitter);
 
 }

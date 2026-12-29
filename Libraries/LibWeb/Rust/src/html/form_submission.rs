@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 
 use ak::Utf16String;
 
+use crate::dom::dispatch::fire_formdata_event;
 use crate::dom::element::as_element;
 use crate::dom::element_core::FORM_CONSTRUCTING_ENTRY_LIST;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
@@ -216,7 +217,7 @@ pub(crate) fn construct_entry_list(
 
     // 7. Fire an event named formdata at form using FormDataEvent, with the formData attribute initialized to form data
     //    and the bubbles attribute initialized to true.
-    hooks::fire_formdata_event(main_thread, form, form_data);
+    fire_formdata_event(main_thread, form, form_data);
 
     // 8. Set form's constructing entry list to false.
     set_flag(form, FORM_CONSTRUCTING_ENTRY_LIST, false);
@@ -533,7 +534,7 @@ pub(crate) fn submit_entry_list(
     //     then set historyHandling to "replace".
     let active_document = target_navigable.as_local().and_then(LocalNavigableRef::active_document);
     let replace = active_document == Some(form_document)
-        && !hooks::form_step(main_thread, form_document, FormStep::IsCompletelyLoaded, None);
+        && !hooks::form_step(main_thread, form_document, FormStep::IsCompletelyLoaded);
 
     let submission = Submission {
         form,

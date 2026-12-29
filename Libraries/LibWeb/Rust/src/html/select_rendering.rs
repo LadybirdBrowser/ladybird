@@ -15,7 +15,6 @@
 
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
@@ -53,6 +52,7 @@ use crate::dom::remove::remove_all_children;
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::slots;
 use crate::dom::strings::BorrowedString;
+use crate::html::event_loop::task::{TaskSource, queue_an_element_task};
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::html_element::set_attribute_value;
 use crate::html::key_input::{MOD_CTRL, MOD_SHIFT, MOD_SUPER, editing_host_focus_changed};
@@ -532,7 +532,7 @@ pub(crate) fn options_did_change(main_thread: &mut MainThread<'_>, select: NodeR
         && !select::has_flag(select, SELECT_PICKER_UPDATE_QUEUED)
     {
         select::set_flag(select, SELECT_PICKER_UPDATE_QUEUED, true);
-        hooks::select_step(main_thread, select, SelectStep::QueuePickerUpdate);
+        queue_an_element_task(main_thread, select, TaskSource::DOMManipulation, update_picker);
     }
 
     if element_of(&select_core(&select).list_box_element).is_none()
@@ -1273,20 +1273,18 @@ pub(crate) fn handle_key(
     types_a_character && type_ahead(main_thread, select, code_point)
 }
 
-/// Sends the items of the open drop-down box of `select` again, as the task that SelectStep::QueuePickerUpdate queues.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_select_update_picker(select: EntryNode<'_>) {
-    let (mut main_thread, select) = select.enter();
+/// Sends the items of the open drop-down box of `select` again.
+fn update_picker(main_thread: &mut MainThread<'_>, select: NodeRef) {
     select::set_flag(select, SELECT_PICKER_UPDATE_QUEUED, false);
-    if !select::has_flag(select, SELECT_IS_OPEN) || select::renders_as_list_box(&main_thread, select) {
+    if !select::has_flag(select, SELECT_IS_OPEN) || select::renders_as_list_box(main_thread, select) {
         return;
     }
     // A select moved to a document that isn't shown has no picker to update.
     if !is_fully_active(select.document()) {
-        close_the_picker(&mut main_thread, select);
+        close_the_picker(main_thread, select);
         return;
     }
-    request_the_picker(&mut main_thread, select);
+    request_the_picker(main_thread, select);
 }
 
 /// The children changed steps of select elements.

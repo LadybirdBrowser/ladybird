@@ -46,6 +46,7 @@ use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
+use super::trace::InterfaceObjectRef;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::html::attr_associated::ReflectedElementAttribute;
@@ -150,6 +151,20 @@ pub struct EventHooks {
     /// WindowProxy, and it is composed.
     pub create_focus_event:
         fn(target: &NodeCell, event_type: FocusEventType, related_target: Option<&NodeCell>) -> EventRef,
+    /// Creates a trusted CommandEvent named command, whose source is the element `source`.
+    pub create_command_event: fn(source: &NodeCell, command: ak::Utf16String) -> EventRef,
+    /// Creates a trusted FormDataEvent named formdata of `form_data`, a FormData object.
+    pub create_formdata_event: fn(form_data: InterfaceObjectRef) -> EventRef,
+    /// Creates a trusted SubmitEvent named submit.
+    pub create_submit_event: fn(submitter: Option<&NodeCell>) -> EventRef,
+    /// Creates a trusted ToggleEvent, whose oldState and newState are "open" or "closed".
+    pub create_toggle_event: fn(
+        event_type: ak::Utf16FlyString,
+        cancelable: bool,
+        old_state_is_open: bool,
+        new_state_is_open: bool,
+        source: Option<&NodeCell>,
+    ) -> EventRef,
     pub create_page_transition_event: fn(event_name: ak::Utf16FlyString, persisted: bool) -> EventRef,
     /// Creates a trusted ContentVisibilityAutoStateChangeEvent whose skipped attribute is `skipped`.
     pub create_content_visibility_auto_state_change_event: fn(skipped: bool) -> EventRef,
@@ -433,6 +448,88 @@ pub(crate) fn fire_input_event(
     let input_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(input_type) };
     let event = (hooks(main_thread).create_input_event)(target.cell(), input_type, data);
     dispatch_event_at(main_thread, event, EventTargetRef::from(target));
+}
+
+/// Fires an event named command at `target`, using CommandEvent, with its command attribute initialized to `command`,
+/// its source attribute initialized to `source`, a button element, and its cancelable attribute initialized to true,
+/// and answers whether it was not canceled.
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_command_event(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    source: NodeRef,
+    command: ak::Utf16String,
+) -> bool {
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    let event = (hooks(main_thread).create_command_event)(source.cell(), command);
+    dispatch_event_at(main_thread, event, target.into()).not_canceled
+}
+
+/// Fires an event named formdata at `form`, using FormDataEvent, with the formData attribute initialized to
+/// `form_data`, a FormData object, and the bubbles attribute initialized to true.
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_formdata_event(main_thread: &mut MainThread<'_>, form: NodeRef, form_data: InterfaceObjectRef) {
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    let event = (hooks(main_thread).create_formdata_event)(form_data);
+    dispatch_event_at(main_thread, event, form.into());
+}
+
+/// Fires an event named submit at `form`, using SubmitEvent, with the submitter attribute initialized to `submitter`,
+/// and the bubbles and cancelable attributes initialized to true, and answers whether it was not canceled.
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_submit_event(main_thread: &mut MainThread<'_>, form: NodeRef, submitter: Option<NodeRef>) -> bool {
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    let event = (hooks(main_thread).create_submit_event)(submitter.as_ref().map(NodeRef::cell));
+    dispatch_event_at(main_thread, event, form.into()).not_canceled
+}
+
+/// Fires an event named `event_type` at `element`, using ToggleEvent, with the oldState and newState attributes
+/// initialized to "open" or "closed" as `old_state_is_open` and `new_state_is_open` say, and the source attribute
+/// initialized to `source`, and answers whether it was not canceled.
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_toggle_event(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    event_type: ak::Utf16FlyString,
+    cancelable: bool,
+    old_state_is_open: bool,
+    new_state_is_open: bool,
+    source: Option<NodeRef>,
+) -> bool {
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    let event = (hooks(main_thread).create_toggle_event)(
+        event_type,
+        cancelable,
+        old_state_is_open,
+        new_state_is_open,
+        source.as_ref().map(NodeRef::cell),
+    );
+    dispatch_event_at(main_thread, event, element.into()).not_canceled
+}
+
+/// Fires an event named beforetoggle at `element` as it opens or closes, see [`fire_toggle_event`].
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_beforetoggle_event(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    cancelable: bool,
+    old_state_is_open: bool,
+    source: Option<NodeRef>,
+) -> bool {
+    fire_toggle_event(
+        main_thread,
+        element,
+        ak::fly_string!("beforetoggle"),
+        cancelable,
+        old_state_is_open,
+        !old_state_is_open,
+        source,
+    )
 }
 
 /// Fires a contentvisibilityautostatechange event at `target`, using ContentVisibilityAutoStateChangeEvent, with its

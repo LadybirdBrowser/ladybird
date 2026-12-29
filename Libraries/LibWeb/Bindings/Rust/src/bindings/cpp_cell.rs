@@ -9,6 +9,7 @@ use core::ptr::NonNull;
 
 use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::{ForeignCellSlot, Gc, GcWeak, Trace, Visitor, Vm};
+use libweb_rust::dom::node::NodeCell;
 
 /// A cell of LibWeb's C++ code, which this keeps alive. It never holds another one, so that a list of them outside the
 /// heap needs no records of its own, see Trace::edge_stores().
@@ -132,6 +133,11 @@ impl CppCell {
     pub(crate) fn from_lent<Class>(cell: &LentCppCell<Class>) -> Self {
         // SAFETY: A LentCppCell is a live cell.
         unsafe { Self::from_raw(NonNull::from(cell).as_ptr().cast()) }
+    }
+
+    pub(crate) fn of_node(node: &NodeCell) -> Self {
+        // SAFETY: A reference to a node's cell is that of a live cell.
+        unsafe { Self::from_raw(core::ptr::from_ref(node).cast_mut().cast()) }
     }
 
     /// # Safety

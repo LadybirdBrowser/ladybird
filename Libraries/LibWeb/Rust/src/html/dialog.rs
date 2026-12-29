@@ -8,8 +8,8 @@
 //!
 //! A dialog element keeps its is modal flag in the class state of its core, where the style engine reads it for
 //! :modal, and the rest of its state in its payload. The open dialogs list and the dialog pointerdown target of a
-//! document are in its rarer extras, see dom/rare_extras.rs. C++ keeps the focusing steps and the events, which the
-//! algorithms here reach through hooks.
+//! document are in its rarer extras, see dom/rare_extras.rs. C++ keeps the focusing steps, which the algorithms
+//! here reach through hooks.
 
 use core::cell::Cell;
 use core::cell::OnceCell;
@@ -22,6 +22,7 @@ use crate::css::style::computed_style_read;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::dispatch::{fire_an_event, fire_beforetoggle_event};
 use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
 use crate::dom::element_core::DIALOG_IS_MODAL;
@@ -30,10 +31,7 @@ use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::element_visibility::update_style_for_rendering;
 use crate::dom::fullscreen::fullscreen_flag;
-use crate::dom::hooks;
-use crate::dom::hooks::DialogStep;
 use crate::dom::hooks::IsSubtreeRoot;
-use crate::dom::hooks::ToggleTaskTracker;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
@@ -49,6 +47,7 @@ use crate::html::button;
 use crate::html::button::command_is;
 use crate::html::close_watcher;
 use crate::html::close_watcher::ElementCloseWatcher;
+use crate::html::event_loop::task::{TaskSource, queue_an_element_task};
 use crate::html::focus;
 use crate::html::focus::FocusTrigger;
 use crate::html::focus::RequestedFocusVisibility;
@@ -58,6 +57,7 @@ use crate::html::popover;
 use crate::html::popover::LightDismissEventType;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::toggle_task_tracker::{ToggleTaskTracker, queue_a_toggle_event_task};
 use crate::stage::MainThread;
 
 /// The raw word of the interned string of the open attribute of dialog elements.
@@ -78,10 +78,6 @@ pub struct DialogCore {
     has_close_watcher: Cell<bool>,
     #[gc(untraced = "a flag holds no cells")]
     hidden_by_content_blocker: Cell<bool>,
-    /// Whether the old state of the dialog toggle task tracker is "open", rather than "closed".
-    /// https://html.spec.whatwg.org/multipage/interaction.html#toggle-task-old-state
-    #[gc(untraced = "a flag holds no cells")]
-    toggle_old_state_is_open: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/interactive-elements.html#enable-close-watcher-for-requestclose()
     #[gc(untraced = "a flag holds no cells")]
     enable_close_watcher_for_request_close: Cell<bool>,
@@ -91,14 +87,12 @@ pub struct DialogCore {
     /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-request-close-return-value
     #[gc(untraced = "a string holds no cells")]
     request_close_return_value: UnsafeCell<Option<ak::Utf16String>>,
-    /// The task of the dialog toggle task tracker, as the id of the task in its task queue, or 0 where the tracker is
-    /// null.
     /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-toggle-task-tracker
-    #[gc(untraced = "a task id holds no cells")]
-    toggle_task_id: Cell<u64>,
+    #[gc(untraced = "a task id and a flag hold no cells")]
+    toggle_task_tracker: ToggleTaskTracker,
 }
 
-const _: () = assert!(size_of::<DialogCore>() == 40);
+const _: () = assert!(size_of::<DialogCore>() == 48);
 
 impl RustPayload for DialogCore {
     const NAME: &'static str = "HTMLDialogElement";
@@ -119,8 +113,7 @@ impl RustPayload for DialogCore {
             request_close_return_value: UnsafeCell::new(None),
             // Each dialog element has a dialog toggle task tracker, which is a toggle task tracker or null, initially
             // null.
-            toggle_task_id: Cell::new(0),
-            toggle_old_state_is_open: Cell::new(false),
+            toggle_task_tracker: ToggleTaskTracker::default(),
             // Each dialog element has an enable close watcher for request close boolean, initially false.
             enable_close_watcher_for_request_close: Cell::new(false),
         }
@@ -273,51 +266,18 @@ pub enum DialogException {
 fn queue_a_dialog_toggle_event_task(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    mut old_state_is_open: bool,
+    old_state_is_open: bool,
     new_state_is_open: bool,
     source: Option<NodeRef>,
 ) {
-    let core = dialog_core(&element);
-
-    // 1. If element's dialog toggle task tracker is not null, then:
-    let task_id = core.toggle_task_id.get();
-    if task_id != 0 {
-        // 1. Set oldState to element's dialog toggle task tracker's old state.
-        old_state_is_open = core.toggle_old_state_is_open.get();
-
-        // 2. Remove element's dialog toggle task tracker's task from its task queue.
-        hooks::remove_task(main_thread, task_id);
-
-        // 3. Set element's dialog toggle task tracker to null.
-        core.toggle_task_id.set(0);
-    }
-
-    // 2. Queue an element task given the DOM manipulation task source and element to run the following steps:
-    //    1. Fire an event named toggle at element, using ToggleEvent, with the oldState attribute initialized to
-    //       oldState, the newState attribute initialized to newState, and the source attribute initialized to source.
-    //    2. Set element's dialog toggle task tracker to null.
-    // NB: C++ runs the task, whose second step calls rust_html_toggle_task_ran().
-    let task_id = hooks::queue_toggle_event_task(
+    queue_a_toggle_event_task(
         main_thread,
         element,
-        ToggleTaskTracker::Dialog,
         old_state_is_open,
         new_state_is_open,
         source,
+        |element| &dialog_core(element).toggle_task_tracker,
     );
-
-    // 3. Set element's dialog toggle task tracker to a struct with task set to the just-queued task and old state set
-    //    to oldState.
-    core.toggle_task_id.set(task_id);
-    core.toggle_old_state_is_open.set(old_state_is_open);
-}
-
-/// The second step of the task that a dialog toggle event task queued, which sets the dialog toggle task tracker of
-/// `dialog` to null.
-/// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-dialog-toggle-event-task
-pub(crate) fn toggle_task_ran(dialog: NodeRef) {
-    // 2. Set element's dialog toggle task tracker to null.
-    dialog_core(&dialog).toggle_task_id.set(0);
 }
 
 /// Adds an open attribute to `dialog`, whose value is the empty string.
@@ -350,7 +310,7 @@ pub(crate) fn show(main_thread: &mut MainThread<'_>, this: NodeRef) -> Result<()
     // 3. If the result of firing an event named beforetoggle, using ToggleEvent, with the cancelable attribute
     //    initialized to true, the oldState attribute initialized to "closed", and the newState attribute initialized
     //    to "open" at this is false, then return.
-    if !hooks::fire_beforetoggle_event(main_thread, this, true, false, None) {
+    if !fire_beforetoggle_event(main_thread, this, true, false, None) {
         return Ok(());
     }
 
@@ -422,7 +382,7 @@ fn show_a_modal_dialog(
     // 6. If the result of firing an event named beforetoggle, using ToggleEvent, with the cancelable attribute
     //    initialized to true, the oldState attribute initialized to "closed", the newState attribute initialized to
     //    "open", and the source attribute initialized to source at subject is false, then return.
-    if !hooks::fire_beforetoggle_event(main_thread, subject, true, false, source) {
+    if !fire_beforetoggle_event(main_thread, subject, true, false, source) {
         return Ok(());
     }
 
@@ -598,7 +558,7 @@ pub(crate) fn close_the_dialog(
 
     // 2. Fire an event named beforetoggle, using ToggleEvent, with the oldState attribute initialized to "open", the
     //    newState attribute initialized to "closed", and the source attribute initialized to source at subject.
-    hooks::fire_beforetoggle_event(main_thread, subject, false, true, source);
+    fire_beforetoggle_event(main_thread, subject, false, true, source);
 
     // 3. If subject does not have an open attribute, then return.
     if !has_open_attribute(main_thread, subject) {
@@ -667,7 +627,14 @@ pub(crate) fn close_the_dialog(
 
     // 13. Queue an element task on the user interaction task source given the subject element to fire an event named
     //     close at subject.
-    hooks::dialog_step(main_thread, subject, DialogStep::QueueCloseEventTask);
+    queue_an_element_task(
+        main_thread,
+        subject,
+        TaskSource::UserInteraction,
+        |main_thread, subject| {
+            fire_an_event(main_thread, subject, ak::fly_string_raw!("close"), 0);
+        },
+    );
 }
 
 /// A state of the closedby attribute, as a computed closed-by state.

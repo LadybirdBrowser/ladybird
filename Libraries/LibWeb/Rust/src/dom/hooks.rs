@@ -40,7 +40,6 @@ use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
-use super::trace::InterfaceObjectRef;
 use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
 use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
 use crate::css::display::FfiDisplay;
@@ -383,17 +382,9 @@ pub struct ElementStepHooks {
         on_part: unsafe extern "C" fn(context: *mut c_void, sample: usize, kind: DateTimePartKind, value: usize),
     ),
     pub text_control_step: extern "C" fn(text_control: RawNodeRef, step: TextControlStep) -> bool,
-    pub form_step: extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef) -> bool,
-    pub fire_formdata_event: unsafe extern "C" fn(form: RawNodeRef, form_data: NonNull<c_void>),
+    pub form_step: extern "C" fn(target: RawNodeRef, step: FormStep) -> bool,
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
-    pub fire_command_event: unsafe extern "C" fn(target: RawNodeRef, source: RawNodeRef, raw_command: usize) -> bool,
-    pub fire_beforetoggle_event: extern "C" fn(
-        element: RawNodeRef,
-        cancelable: bool,
-        old_state_is_open: bool,
-        source: RawNullableNodeRef,
-    ) -> bool,
     pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManager>,
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     /// See [`fire_a_synthetic_pointer_event`]. C++ registers the function of the bindings itself, so that the call goes from
@@ -410,17 +401,9 @@ pub struct ElementStepHooks {
     pub fullscreen_step: extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
     pub fullscreen_node: extern "C" fn(node: RawNodeRef, which: FullscreenNode) -> RawNullableNodeRef,
     pub run_remaining_exit_fullscreen_steps: extern "C" fn(document: RawNodeRef, resize: bool),
-    pub dialog_step: extern "C" fn(dialog: RawNodeRef, step: DialogStep),
     pub inertness_step: extern "C" fn(node: RawNodeRef, step: InertnessStep),
     pub top_layer_step: extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
     pub marquee_step: extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, generation: u64),
-    pub queue_toggle_event_task: extern "C" fn(
-        element: RawNodeRef,
-        tracker: ToggleTaskTracker,
-        old_state_is_open: bool,
-        new_state_is_open: bool,
-        source: RawNullableNodeRef,
-    ) -> u64,
     pub remove_task: extern "C" fn(task_id: u64),
     pub main_thread_task_generation: extern "C" fn() -> u64,
     pub select_step: extern "C" fn(select: RawNodeRef, step: SelectStep) -> bool,
@@ -437,7 +420,6 @@ pub struct ElementStepHooks {
         label_at: TypeAheadLabelAt,
         context: *const c_void,
     ) -> i64,
-    pub data_list_step: extern "C" fn(data_list: RawNodeRef, step: DataListStep, root: RawNodeRef),
     pub media_step: extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64) -> bool,
     pub set_media_error: unsafe extern "C" fn(element: RawNodeRef, code: u8, message: usize),
     pub image_step:
@@ -1076,10 +1058,6 @@ pub(crate) fn text_control_step(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FormStep {
-    /// Fires an event named submit at the target, a form, using SubmitEvent, with the submitter attribute initialized
-    /// to the other node, the bubbles attribute initialized to true, and the cancelable attribute initialized to true,
-    /// and answers whether the event was not canceled.
-    FireSubmitEvent,
     /// Reports the problems with the constraints of the target to the user, and answers whether it did.
     ShowValidationMessage,
     /// Answers whether the active sandboxing flag set of the target, a document, has its sandboxed forms browsing
@@ -1089,28 +1067,10 @@ pub enum FormStep {
     IsCompletelyLoaded,
 }
 
-/// Runs `step` for `target`, with `other` as `step` says.
-///
-/// Can run script, allocate and change the tree, where `step` fires an event or clicks.
+/// Runs `step` for `target`.
 #[inline]
-pub(crate) fn form_step(
-    main_thread: &mut MainThread<'_>,
-    target: NodeRef,
-    step: FormStep,
-    other: Option<NodeRef>,
-) -> bool {
-    (hooks(main_thread).element_steps.form_step)(target, step, other.into())
-}
-
-/// Fires an event named formdata at `form` using FormDataEvent, with the formData attribute initialized to `form_data`, a
-/// FormData object, and the bubbles attribute initialized to true.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-form-data-set
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn fire_formdata_event(main_thread: &mut MainThread<'_>, form: NodeRef, form_data: InterfaceObjectRef) {
-    // SAFETY: The callback is called on the main thread with a live form and a live FormData object.
-    unsafe { (hooks(main_thread).element_steps.fire_formdata_event)(form, form_data.cell()) }
+pub(crate) fn form_step(main_thread: &mut MainThread<'_>, target: NodeRef, step: FormStep) -> bool {
+    (hooks(main_thread).element_steps.form_step)(target, step)
 }
 
 /// The request content-types of a POST resource, as HTML::POSTResource::RequestContentType numbers them.
@@ -1165,41 +1125,6 @@ pub(crate) fn plan_form_navigation(
     // SAFETY: The callback is called on the main thread with a live form and a navigation whose parts live for the
     //         call, and takes the entry list.
     unsafe { (hooks(main_thread).element_steps.plan_form_navigation)(form, navigation, submitter) }
-}
-
-/// Fires an event named command at `target`, using CommandEvent, with its command attribute initialized to `command`,
-/// its source attribute initialized to `source`, a button element, and its cancelable attribute initialized to true,
-/// and answers whether it was not canceled.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#the-button-element:activation-behaviour
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn fire_command_event(
-    main_thread: &mut MainThread<'_>,
-    target: NodeRef,
-    source: NodeRef,
-    command: &ak::Utf16String,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live target and source, and takes the reference to the
-    //         command it is given.
-    unsafe { (hooks(main_thread).element_steps.fire_command_event)(target, source, command.clone().into_raw()) }
-}
-
-/// Fires an event named beforetoggle at `element`, using ToggleEvent, with the cancelable attribute initialized to
-/// `cancelable`, the oldState attribute initialized to "open" where `old_state_is_open` says so and to "closed"
-/// otherwise, the newState attribute initialized to the other of the two, and the source attribute initialized to
-/// `source`, and answers the result of firing it.
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn fire_beforetoggle_event(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    cancelable: bool,
-    old_state_is_open: bool,
-    source: Option<NodeRef>,
-) -> bool {
-    (hooks(main_thread).element_steps.fire_beforetoggle_event)(element, cancelable, old_state_is_open, source.into())
 }
 
 /// The close watcher manager of `window`, a Window, see html/close_watcher.rs.
@@ -1625,29 +1550,10 @@ pub(crate) fn inertness_step(main_thread: &mut MainThread<'_>, node: NodeRef, st
     (hooks(main_thread).element_steps.inertness_step)(node, step);
 }
 
-/// A step that C++ takes for a dialog element, see [`dialog_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DialogStep {
-    /// Queues an element task on the user interaction task source given the element to fire an event named close at it.
-    QueueCloseEventTask,
-}
-
-/// Runs `step` for `dialog`, a dialog element.
-///
-/// Can allocate. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn dialog_step(main_thread: &mut MainThread<'_>, dialog: NodeRef, step: DialogStep) {
-    (hooks(main_thread).element_steps.dialog_step)(dialog, step);
-}
-
 /// A step that C++ takes for a select element, whose rendering Rust keeps, see [`select_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectStep {
-    /// Queues an element task on the DOM manipulation task source given the element, which sends the items of its open
-    /// drop-down box again, see rust_html_select_update_picker().
-    QueuePickerUpdate,
     /// Forgets the keys typed into the type-ahead search of the element.
     ForgetTypeAhead,
     /// Answers whether a type-ahead search of the element is under way, which the next key typed continues.
@@ -1806,27 +1712,6 @@ pub(crate) fn keyboard_scroll_dom_tree_changed(main_thread: &mut MainThread<'_>,
 #[inline]
 pub(crate) fn note_element_assigned_slot_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     (hooks(main_thread).element_steps.note_element_assigned_slot_changed)(element);
-}
-
-/// A step that C++ takes for a datalist element, whose options the input elements that use it as their suggestions
-/// source element show, see [`data_list_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DataListStep {
-    /// Queues an element task given the DOM manipulation task source and the element, to call
-    /// rust_html_data_list_input_notification_ran() with it and no root.
-    QueueInputNotification,
-    /// Queues an element task given the DOM manipulation task source and the element, to call
-    /// rust_html_data_list_input_notification_ran() with it and the given root.
-    QueueInputNotificationInTree,
-}
-
-/// Runs `step` for `data_list`, a datalist element, with `root`.
-///
-/// Allocates. Runs no script.
-#[inline]
-pub(crate) fn data_list_step(main_thread: &mut MainThread<'_>, data_list: NodeRef, step: DataListStep, root: NodeRef) {
-    (hooks(main_thread).element_steps.data_list_step)(data_list, step, root);
 }
 
 /// A step that C++ takes for an img element or for the source set of an img or link element, see [`image_step`].
@@ -2229,45 +2114,6 @@ pub(crate) unsafe fn create_image_client_set(
 pub(crate) unsafe fn drop_image_client_set(main_thread: &mut MainThread<'_>, resources: NonNull<c_void>, id: u64) {
     // SAFETY: Guaranteed by the caller.
     unsafe { (hooks(main_thread).element_steps.drop_image_client_set)(resources, id) };
-}
-
-/// The toggle task tracker of an element that a toggle event task is queued for, see [`queue_toggle_event_task`].
-/// https://html.spec.whatwg.org/multipage/interaction.html#toggle-task-tracker
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ToggleTaskTracker {
-    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#details-toggle-task-tracker
-    Details,
-    /// https://html.spec.whatwg.org/multipage/popover.html#the-popover-attribute:toggle-task-tracker
-    Popover,
-    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-toggle-task-tracker
-    Dialog,
-}
-
-/// Queues an element task given the DOM manipulation task source and `element` to fire an event named toggle at it,
-/// using ToggleEvent, with the oldState attribute initialized to "open" or "closed" as `old_state_is_open` says, the
-/// newState attribute initialized as `new_state_is_open` says, and the source attribute initialized to `source`, and
-/// then to call rust_html_toggle_task_ran() with it and `tracker`, and answers the id of the task.
-/// https://html.spec.whatwg.org/multipage/interactive-elements.html#queue-a-details-toggle-event-task
-/// https://html.spec.whatwg.org/multipage/popover.html#queue-a-popover-toggle-event-task
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn queue_toggle_event_task(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    tracker: ToggleTaskTracker,
-    old_state_is_open: bool,
-    new_state_is_open: bool,
-    source: Option<NodeRef>,
-) -> u64 {
-    (hooks(main_thread).element_steps.queue_toggle_event_task)(
-        element,
-        tracker,
-        old_state_is_open,
-        new_state_is_open,
-        source.into(),
-    )
 }
 
 /// Removes the task whose id is `task_id` from its task queue, if it is still in it.

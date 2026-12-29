@@ -141,6 +141,7 @@ pub(crate) mod text_directive;
 mod text_directive_generator;
 pub(crate) mod the_end;
 pub(crate) mod title;
+pub(crate) mod toggle_task_tracker;
 pub mod tokenized_features;
 pub mod web_view_hints;
 pub mod window;

@@ -132,7 +132,6 @@ set(SOURCES
     HTML/Canvas/PredefinedColorSpace.cpp
     HTML/Canvas/SerializeBitmap.cpp
     HTML/CheckUnloadingCanceledState.cpp
-    HTML/CommandEvent.cpp
     HTML/CORSSettingAttribute.cpp
     HTML/CrossOrigin/AbstractOperations.cpp
     HTML/CustomElements/CustomElementDefinition.cpp
@@ -156,7 +155,6 @@ set(SOURCES
     HTML/Favicon.cpp
     HTML/FormAssociatedTextControlElement.cpp
     HTML/FormControlInfrastructure.cpp
-    HTML/FormDataEvent.cpp
     HTML/GlobalScopeBindingsExports.cpp
     HTML/History.cpp
     HTML/HistoryExecutor.cpp
@@ -233,11 +231,9 @@ set(SOURCES
     HTML/Storage.cpp
     HTML/StructuredSerialize.cpp
     HTML/StructuredSerializeRustIntegration.cpp
-    HTML/SubmitEvent.cpp
     HTML/TextTrack.cpp
     HTML/TextTrackList.cpp
     HTML/TimeRanges.cpp
-    HTML/ToggleEvent.cpp
     HTML/TrackEvent.cpp
     HTML/UserNavigationInvolvement.cpp
     HTML/VideoTrackList.cpp
