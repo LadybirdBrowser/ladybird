@@ -23,3 +23,5 @@ folder depth limit: rejected
 bookmark depth limit: rejected
 depth still readable: true
 depth rejection emitted event: false
+created bookmark "" at 0, matching event: true, stored: true
+parent date after insertion: true
