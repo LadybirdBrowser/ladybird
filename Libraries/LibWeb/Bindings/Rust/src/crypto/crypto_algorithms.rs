@@ -421,22 +421,32 @@ pub(crate) trait AlgorithmMethods: Trace {
     }
 }
 
-/// The "length" member of an algorithm dictionary that may leave it out.
+/// The value of an optional member of a dictionary, or None if the member is not present, which it also is not if its
+/// value is undefined, https://webidl.spec.whatwg.org/#js-dictionary
+fn get_optional_member(vm: &Vm, object: Gc<Object>, name: &PropertyKey) -> WebIdlResult<Option<Value>> {
+    let value = object.get(vm, name)?;
+    Ok((!value.is_undefined()).then_some(value))
+}
+
 fn get_optional_length(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Option<u32>> {
-    let name = const { PropertyKey::from_constant_string("length") };
-    if !object.has_property(vm, &name)? {
+    let Some(length) = get_optional_member(vm, object, const { &PropertyKey::from_constant_string("length") })? else {
         return Ok(None);
-    }
-    let length = object.get(vm, &name)?;
+    };
     Ok(Some(to_unsigned_long_enforcing_range(vm, length)?))
+}
+
+fn get_optional_octet(vm: &Vm, object: Gc<Object>, name: &PropertyKey) -> WebIdlResult<Option<u8>> {
+    let Some(octet) = get_optional_member(vm, object, name)? else {
+        return Ok(None);
+    };
+    Ok(Some(to_octet_enforcing_range(vm, octet)?))
 }
 
 fn bytes_or_empty(bytes: Option<&Bytes>) -> &[u8] {
     bytes.map_or(&[], Bytes::as_slice)
 }
 
-fn get_buffer_source(vm: &Vm, object: Gc<Object>, name: &PropertyKey) -> WebIdlResult<Bytes> {
-    let value = object.get(vm, name)?;
+fn copy_buffer_source(vm: &Vm, value: Value) -> WebIdlResult<Bytes> {
     let Some(buffer_source) = buffer_source_type_of(value) else {
         return vm
             .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
@@ -445,12 +455,15 @@ fn get_buffer_source(vm: &Vm, object: Gc<Object>, name: &PropertyKey) -> WebIdlR
     get_a_copy_of_the_bytes(vm, buffer_source)
 }
 
-fn get_optional_buffer_source(vm: &Vm, object: Gc<Object>, name: &PropertyKey) -> WebIdlResult<Option<Bytes>> {
-    if !object.has_property(vm, name)? {
-        return Ok(None);
-    }
+fn get_buffer_source(vm: &Vm, object: Gc<Object>, name: &PropertyKey) -> WebIdlResult<Bytes> {
+    copy_buffer_source(vm, object.get(vm, name)?)
+}
 
-    Ok(Some(get_buffer_source(vm, object, name)?))
+fn get_optional_buffer_source(vm: &Vm, object: Gc<Object>, name: &PropertyKey) -> WebIdlResult<Option<Bytes>> {
+    let Some(value) = get_optional_member(vm, object, name)? else {
+        return Ok(None);
+    };
+    Ok(Some(copy_buffer_source(vm, value)?))
 }
 
 #[derive(Clone, Trace)]
@@ -1987,13 +2000,7 @@ impl Argon2Params {
         let memory = extract_u32_value("memory")?;
         let passes = extract_u32_value("passes")?;
 
-        let mut version = None;
-        let version_property = const { PropertyKey::from_constant_string("version") };
-        if object.has_property(vm, &version_property)? {
-            let version_value = object.get(vm, &version_property)?;
-            version = Some(to_octet_enforcing_range(vm, version_value)?);
-        }
-
+        let version = get_optional_octet(vm, object, const { &PropertyKey::from_constant_string("version") })?;
         let secret_value = get_optional_buffer_source(vm, object, &PropertyKey::from_utf8("secretValue"))?;
         let associated_data = get_optional_buffer_source(vm, object, &PropertyKey::from_utf8("associatedData"))?;
 
@@ -2556,12 +2563,7 @@ impl AeadParams {
 
         let additional_data = get_optional_buffer_source(vm, object, &PropertyKey::from_utf8("additionalData"))?;
 
-        let mut tag_length = None;
-        let tag_length_property = PropertyKey::from_utf8("tagLength");
-        if object.has_property(vm, &tag_length_property)? {
-            let tag_length_value = object.get(vm, &tag_length_property)?;
-            tag_length = Some(to_octet_enforcing_range(vm, tag_length_value)?);
-        }
+        let tag_length = get_optional_octet(vm, object, &PropertyKey::from_utf8("tagLength"))?;
 
         Ok(Self {
             iv,
