@@ -34,10 +34,6 @@ use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::pre_insert::{is_character_data, is_text};
 use super::queries::ConcatenatedUnits;
-use super::queries::flat_tree_parent;
-use super::slots::assigned_node;
-use super::slots::assigned_node_count;
-use super::slots::is_slot;
 use super::strings::units_slice;
 use super::weak_cells::WeakCoreListField;
 use crate::stage::MainThread;
@@ -1222,88 +1218,6 @@ fn static_range_is_valid(main_thread: &MainThread<'_>, range: &RangeCore) -> boo
         // - Its start is before or equal to its end.
         && position_of_boundary_point((start_node, start_offset), (end_node, end_offset))
             != RelativeBoundaryPointPosition::After
-}
-
-/// Whether the children of `node` are not where the flat tree has them: those of a shadow host, and those of a slot that
-/// has assigned nodes.
-fn children_are_outside_flat_tree(node: NodeRef) -> bool {
-    node.shadow_root().is_some() || (is_slot(node) && assigned_node_count(node) != 0)
-}
-
-/// The number of children that `node`, a shadow host or a slot with assigned nodes, has in the flat tree.
-fn flat_tree_child_count_of_host_or_slot(node: NodeRef) -> usize {
-    if is_slot(node) {
-        return assigned_node_count(node);
-    }
-    let shadow_root = node.shadow_root().expect("the node is a shadow host");
-    shadow_root.children().count()
-}
-
-/// The index of `node` among the children of its parent in the flat tree, or none where it is not in the flat tree.
-fn index_in_flat_tree(node: NodeRef) -> Option<usize> {
-    if let Some(slot) = node.assigned_slot() {
-        return (0..assigned_node_count(slot)).position(|index| assigned_node(slot, index) == node);
-    }
-    if node.parent().is_some_and(children_are_outside_flat_tree) {
-        return None;
-    }
-    Some(core::iter::successors(node.previous_sibling(), |sibling| sibling.previous_sibling()).count())
-}
-
-/// The root of the flat tree that the boundary point (`node`, `offset`) is in, and the indices that lead to it from
-/// there, or none where it is not in the flat tree.
-fn flat_tree_position(mut node: NodeRef, offset: u32) -> Option<(NodeRef, SmallVec<[usize; 32]>)> {
-    let mut indices = SmallVec::<[usize; 32]>::new();
-    if !children_are_outside_flat_tree(node) {
-        indices.push(offset as usize);
-    } else if offset == 0 {
-        indices.push(0);
-    } else if let Some(child) = node
-        .children()
-        .nth(offset as usize)
-        .filter(|&child| index_in_flat_tree(child).is_some())
-    {
-        node = child;
-    } else {
-        indices.push(flat_tree_child_count_of_host_or_slot(node));
-    }
-
-    while let Some(parent) = flat_tree_parent(node) {
-        if !node.is_shadow_root() {
-            indices.push(index_in_flat_tree(node)?);
-        }
-        node = parent;
-    }
-    indices.reverse();
-    Some((node, indices))
-}
-
-/// The position of the boundary point (`node_a`, `offset_a`) relative to (`node_b`, `offset_b`) in the flat tree, where
-/// the assigned nodes of every slot of the document are up to date, or none where the boundary points are not in the
-/// same flat tree.
-pub(crate) fn position_of_boundary_point_in_flat_tree(
-    node_a: NodeRef,
-    offset_a: u32,
-    node_b: NodeRef,
-    offset_b: u32,
-) -> Option<RelativeBoundaryPointPosition> {
-    use RelativeBoundaryPointPosition::*;
-
-    let (root_a, a_indices) = flat_tree_position(node_a, offset_a)?;
-    let (root_b, b_indices) = flat_tree_position(node_b, offset_b)?;
-    if root_a != root_b {
-        return None;
-    }
-
-    Some(match a_indices.iter().zip(&b_indices).find(|(a, b)| a != b) {
-        Some((a, b)) if a < b => Before,
-        Some(_) => After,
-        None => match a_indices.len().cmp(&b_indices.len()) {
-            core::cmp::Ordering::Equal => Equal,
-            core::cmp::Ordering::Less => Before,
-            core::cmp::Ordering::Greater => After,
-        },
-    })
 }
 
 /// Returns whether the range was associated with a selection before.

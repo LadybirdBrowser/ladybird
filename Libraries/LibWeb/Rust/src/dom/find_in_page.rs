@@ -9,6 +9,7 @@
 //!
 //! The page keeps the query and which match is the active one, see page/find_in_page.rs of libweb_bindings_rust.
 
+use core::cmp::Ordering;
 use core::ptr::NonNull;
 
 use libgc_api::ForeignCellRoot;
@@ -17,12 +18,11 @@ use super::bindings::{main_thread, main_thread_and_node};
 use super::cssom_view::host_of;
 use super::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use super::document_highlights;
+use super::flat_tree::Document;
 use super::hooks;
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
-use super::range::{
-    RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point_in_flat_tree, range_boundary_points,
-};
+use super::range::{RangeCell, range_boundary_points};
 use super::slots::assign_slottables_of_document_if_needed;
 use crate::html::text_control::{self, SelectionSource};
 use crate::layout::script_entries;
@@ -135,8 +135,9 @@ pub fn first_match_not_before(
     let (node, offset) = if from == SearchFrom::Start { start } else { end };
     matches.iter().position(|found| {
         let (match_start, _) = found.boundary_points(&main_thread);
-        position_of_boundary_point_in_flat_tree(match_start.0, match_start.1, node, offset)
-            .is_some_and(|position| position != RelativeBoundaryPointPosition::Before)
+        Document::Rendered
+            .compare(match_start, (node, offset))
+            .is_some_and(Ordering::is_ge)
     })
 }
 
