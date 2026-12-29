@@ -1,0 +1,18 @@
+<!doctype html>
+<script src="../include.js"></script>
+<div id="target"></div>
+<script>
+    test(() => {
+        // The hue of hwb() is powerless if whiteness and blackness add up to at least 99.999%.
+        for (const [whiteness, blackness] of [
+            [0.05, 99.949],
+            [0.014, 99.985],
+            [33.333, 66.666],
+            [50, 50],
+            [33.333, 66.665],
+        ]) {
+            target.style.color = `hsl(from hwb(180 ${whiteness}% ${blackness}%) h 100% 50%)`;
+            println(`${whiteness}% + ${blackness}%: ${getComputedStyle(target).color}`);
+        }
+    });
+</script>

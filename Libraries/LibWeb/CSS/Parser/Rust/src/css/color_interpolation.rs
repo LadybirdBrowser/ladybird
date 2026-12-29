@@ -11,8 +11,7 @@
 use crate::css::style_value::ColorFunctionPayload;
 use crate::css::style_value_arc::StyleValueArc;
 
-use crate::css::color_conversion;
-use crate::css::color_resolution::make_powerless_hue_missing;
+use crate::css::color_conversion::{self, Components};
 use crate::css::style_value::{ColorBase, RetainedStyleValueData, StyleValueBox, StyleValueData};
 use crate::css::value_codes::*;
 
@@ -256,7 +255,6 @@ fn interpolate(
     from: &ResolvedColor,
     to: &ResolvedColor,
     target_type: u8,
-    is_polar: bool,
     hue_interpolation_method: u8,
     delta: f32,
 ) -> Option<ResolvedColor> {
@@ -264,8 +262,8 @@ fn interpolate(
     // 2. prepare both colors for conversion. this changes any powerless components to missing values
     // 3. converting them both to a given color space which will be referred to as the interpolation color space
     //    below.
-    let (mut from_components, from_missing) = convert_for_interpolation(from, target_type, is_polar)?;
-    let (mut to_components, to_missing) = convert_for_interpolation(to, target_type, is_polar)?;
+    let (mut from_components, from_missing) = convert_for_interpolation(from, target_type)?;
+    let (mut to_components, to_missing) = convert_for_interpolation(to, target_type)?;
 
     // 4. (if required) re-inserting carried forward values in the converted colors
     let both_alpha_missing = from_missing[3] && to_missing[3];
@@ -335,70 +333,95 @@ fn interpolate(
     })
 }
 
-/// Converts one color to the interpolation color space, returning its components and which of
-/// them are missing after carrying forward.
-fn convert_for_interpolation(color: &ResolvedColor, target_type: u8, is_polar: bool) -> Option<([f32; 4], [bool; 4])> {
-    let mut source_missing = color.missing;
-    if !color.has_native_components && !color.missing[3] && color.components[3] == 0.0 {
-        source_missing[..3].fill(true);
+/// Applies the powerless hue rules to a color in the units of color_conversion::convert(): a powerless hue becomes
+/// missing, and the colorfulness is set to zero.
+// https://drafts.csswg.org/css-color-4/#powerless
+fn make_powerless_hue_missing(color_type: u8, components: &mut Components, missing: &mut [bool; 4]) {
+    use color_conversion as ct;
+    // When performing color space conversion to a cylindrical polar color space, user agents shall treat a
+    // hue component as powerless if the chroma (or other measure of colorfulness, such as saturation in hsl)
+    // is less than or equal to the epsilon (ε) specified for that color space.
+    let (hue_index, colorfulness, epsilon) = match color_type {
+        ct::HSL => (0, (f64::from(components[1]) * 100.0) as f32, 0.001),
+        ct::LCH => (2, components[1], 0.0015),
+        ct::OKLCH => (2, components[1], 0.000004),
+        ct::HWB => {
+            // For hwb follow these steps instead:
+            // NB: Components are fractions in single precision, so a sum of exactly ε can come out just below it.
+            let sum = f64::from(components[1]) + f64::from(components[2]);
+            if sum >= 0.99999 - f64::from(f32::EPSILON) {
+                missing[0] = true;
+                // 1. if W + B is greater than or equal to ε and W + B is less than 100
+                if sum < 1.0 {
+                    // 1.1. if W and B are not missing
+                    if !missing[1] && !missing[2] {
+                        // 1.1.1. set B to 100 - W
+                        components[2] = 1.0 - components[1];
+                    }
+                    // 1.2. else if W is not missing
+                    else if !missing[1] {
+                        // 1.2.1. set W to 100
+                        components[1] = 1.0;
+                    }
+                    // 1.3. else if B is not missing
+                    else if !missing[2] {
+                        // 1.3.1. set B to 100
+                        components[2] = 1.0;
+                    }
+                }
+            }
+            return;
+        }
+        _ => return,
+    };
+    if colorfulness <= epsilon {
+        missing[hue_index] = true;
+        // When changing a powerless hue component to a missing component, the chroma (or other measure of
+        // colorfulness, such as saturation in hsl; see analogous components) is set to zero to avoid amplifying
+        // floating-point noise. Negative values are not clamped to zero, this value is only set to zero when it
+        // is larger than zero but smaller or equal to ε.
+        if colorfulness > 0.0 {
+            components[1] = 0.0;
+        }
     }
-    let mut source_components = color.components;
-    if color.color_type != target_type {
-        // https://drafts.csswg.org/css-color-4/#color-convert-algorithm
-        // To prepare a color col1 for conversion:
-        // 1. Change any powerless components in src to missing components
-        // NB: The powerless rules use percentages for the hsl() and hwb() components other than hue.
-        let scale = if matches!(color.color_type, color_conversion::HSL | color_conversion::HWB) {
-            100.0
-        } else {
-            1.0
-        };
-        let mut components = [
-            f64::from(source_components[0]),
-            f64::from(source_components[1]) * scale,
-            f64::from(source_components[2]) * scale,
-        ];
-        let mut missing = [source_missing[0], source_missing[1], source_missing[2]];
-        make_powerless_hue_missing(color.color_type, &mut components, &mut missing);
-        source_components = [
-            components[0] as f32,
-            (components[1] / scale) as f32,
-            (components[2] / scale) as f32,
-            source_components[3],
-        ];
-        source_missing[..3].copy_from_slice(&missing);
+}
+
+/// Converts a color to another color space, both in the units of color_conversion::convert(). Returns the components
+/// and which of them are missing.
+// https://drafts.csswg.org/css-color-4/#color-convert-algorithm
+pub(crate) fn convert_with_missing_components(
+    color_type: u8,
+    target_type: u8,
+    mut components: Components,
+    mut missing: [bool; 4],
+) -> Option<(Components, [bool; 4])> {
+    if color_type == target_type {
+        return Some((components, missing));
     }
-    let mut components = color_conversion::convert(color.color_type, target_type, source_components)?;
-    let mut missing = carry_forward_missing_components(source_missing, color.color_type, target_type);
-    if is_polar && color.color_type != target_type {
-        // https://drafts.csswg.org/css-color-4/#powerless
-        // However, if a color is automatically produced by color space conversion, then any powerless components in
-        // the result must instead be set to missing, instead of whatever value was produced by the conversion
-        // process.
-        let scale = if matches!(target_type, color_conversion::HSL | color_conversion::HWB) {
-            100.0
-        } else {
-            1.0
-        };
-        let mut target_components = [
-            f64::from(components[0]),
-            f64::from(components[1]) * scale,
-            f64::from(components[2]) * scale,
-        ];
-        let mut target_missing = [missing[0], missing[1], missing[2]];
-        make_powerless_hue_missing(target_type, &mut target_components, &mut target_missing);
-        components = [
-            target_components[0] as f32,
-            (target_components[1] / scale) as f32,
-            (target_components[2] / scale) as f32,
-            components[3],
-        ];
-        missing[..3].copy_from_slice(&target_missing);
-    }
+    // To prepare a color col1 for conversion:
+    // 1. Change any powerless components in src to missing components
+    make_powerless_hue_missing(color_type, &mut components, &mut missing);
+    components = color_conversion::convert(color_type, target_type, components)?;
+    missing = carry_forward_missing_components(missing, color_type, target_type);
+    // https://drafts.csswg.org/css-color-4/#powerless
+    // However, if a color is automatically produced by color space conversion, then any powerless components in
+    // the result must instead be set to missing, instead of whatever value was produced by the conversion
+    // process.
+    make_powerless_hue_missing(target_type, &mut components, &mut missing);
     Some((components, missing))
 }
 
-fn interpolation_method_parts(color_interpolation_method: &StyleValueData) -> Option<(u8, bool, u8)> {
+/// Converts one color to the interpolation color space, returning its components and which of
+/// them are missing after carrying forward.
+fn convert_for_interpolation(color: &ResolvedColor, target_type: u8) -> Option<(Components, [bool; 4])> {
+    let mut missing = color.missing;
+    if !color.has_native_components && !missing[3] && color.components[3] == 0.0 {
+        missing[..3].fill(true);
+    }
+    convert_with_missing_components(color.color_type, target_type, color.components, missing)
+}
+
+fn interpolation_method_parts(color_interpolation_method: &StyleValueData) -> Option<(u8, u8)> {
     let StyleValueData::ColorInterpolationMethod {
         is_polar,
         color_space,
@@ -409,7 +432,6 @@ fn interpolation_method_parts(color_interpolation_method: &StyleValueData) -> Op
     };
     Some((
         interpolation_color_type(*is_polar, *color_space)?,
-        *is_polar,
         *hue_interpolation_method,
     ))
 }
@@ -431,12 +453,12 @@ pub fn mix_colors(
     color_interpolation_method: &StyleValueData,
     alpha_multiplier: f32,
 ) -> Option<StyleValueData> {
-    let (target_type, is_polar, hue_interpolation_method) = interpolation_method_parts(color_interpolation_method)?;
+    let (target_type, hue_interpolation_method) = interpolation_method_parts(color_interpolation_method)?;
 
     // 3. If items is length 1, set color to the color of that sole item, converted to the specified
     //    interpolation <color-space>.
     let color = if items.len() == 1 {
-        let (components, missing) = convert_for_interpolation(&items[0].color, target_type, is_polar)?;
+        let (components, missing) = convert_for_interpolation(&items[0].color, target_type)?;
         ResolvedColor {
             color_type: target_type,
             components,
@@ -470,7 +492,6 @@ pub fn mix_colors(
                 &a.color,
                 &b.color,
                 target_type,
-                is_polar,
                 hue_interpolation_method,
                 progress as f32,
             )?;
