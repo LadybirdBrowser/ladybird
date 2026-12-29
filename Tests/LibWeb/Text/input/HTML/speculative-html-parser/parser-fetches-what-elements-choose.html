@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const run = crypto.randomUUID();
+        const gate = `${run}-gate`;
+        const path = name => `/speculative-html-parser-choice-${run}-${name}`;
+
+        const createResource = (name, contentType) =>
+            server.createEcho("GET", path(name), {
+                status: 200,
+                headers: { "Content-Type": contentType, "Cache-Control": "no-store" },
+                body: "",
+            });
+
+        // Every resource is either one that the element which mentions it fetches, or one that it doesn't.
+        const names = {
+            fetched: [
+                "srcset-1x.png",
+                "sizes-100w.png",
+                "picture-source.png",
+                "picture-fallback.png",
+                "eager.png",
+                "high-priority.png",
+                "after-picture.png",
+                "style.css",
+                "matching-media.css",
+                "preload-matching-media.css",
+                "preload-srcset.png",
+                "preload-imagesrcset-only.png",
+            ],
+            skipped: [
+                "srcset-src.png",
+                "srcset-3x.png",
+                "sizes-src.png",
+                "sizes-900w.png",
+                "picture-media.png",
+                "picture-type.png",
+                "picture-later-source.png",
+                "picture-src.png",
+                "picture-print.png",
+                "nested-source.png",
+                "nested-src.png",
+                "lazy.png",
+                "disabled.css",
+                "other-type.css",
+                "print.css",
+                "preload-print.css",
+                "preload-other-type.css",
+                "preload-href.png",
+            ],
+        };
+        const urls = {};
+        for (const name of [...names.fetched, ...names.skipped])
+            urls[name] = await createResource(name, name.endsWith(".css") ? "text/css" : "image/png");
+        const lastURL = await createResource("last.png", "image/png");
+        const blockerURL = await server.createEcho("GET", path("blocker.js"), {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: "",
+            wait_for_unblock: gate,
+        });
+
+        const scriptStartTag = "<scr" + "ipt";
+        const scriptEndTag = "</scr" + "ipt>";
+        const pageURL = await server.createEcho("GET", path("page.html"), {
+            status: 200,
+            headers: { "Content-Type": "text/html" },
+            body: `<!DOCTYPE html>
+                ${scriptStartTag} src="${blockerURL}">${scriptEndTag}
+                <img src="${urls["srcset-src.png"]}" srcset="${urls["srcset-1x.png"]} 1x, ${urls["srcset-3x.png"]} 3x">
+                <img src="${urls["sizes-src.png"]}" sizes="100px"
+                    srcset="${urls["sizes-100w.png"]} 100w, ${urls["sizes-900w.png"]} 900w">
+                <picture>
+                    <source srcset="${urls["picture-media.png"]}" media="print">
+                    <source srcset="${urls["picture-type.png"]}" type="image/x-unknown">
+                    <source srcset="${urls["picture-source.png"]}" media="screen" type="image/png">
+                    <source srcset="${urls["picture-later-source.png"]}">
+                    <img src="${urls["picture-src.png"]}">
+                </picture>
+                <picture>
+                    <source srcset="${urls["picture-print.png"]}" media="print">
+                    <img src="${urls["picture-fallback.png"]}">
+                </picture>
+                <picture>
+                    <source srcset="${urls["nested-source.png"]}">
+                    <span><img src="${urls["nested-src.png"]}"></span>
+                </picture>
+                <img src="${urls["after-picture.png"]}">
+                <img src="${urls["lazy.png"]}" loading="lazy">
+                <img src="${urls["eager.png"]}" loading="eager">
+                <img src="${urls["high-priority.png"]}" fetchpriority="high">
+                <link rel="stylesheet" href="${urls["style.css"]}" type="text/css">
+                <link rel="stylesheet" href="${urls["matching-media.css"]}" media="screen">
+                <link rel="stylesheet" href="${urls["disabled.css"]}" disabled>
+                <link rel="stylesheet" href="${urls["other-type.css"]}" type="text/plain">
+                <link rel="stylesheet" href="${urls["print.css"]}" media="print">
+                <link rel="preload" as="style" href="${urls["preload-matching-media.css"]}" media="screen">
+                <link rel="preload" as="style" href="${urls["preload-print.css"]}" media="print">
+                <link rel="preload" as="style" href="${urls["preload-other-type.css"]}" type="text/plain">
+                <link rel="preload" as="image" href="${urls["preload-href.png"]}"
+                    imagesrcset="${urls["preload-srcset.png"]} 1x">
+                <link rel="preload" as="image" imagesrcset="${urls["preload-imagesrcset-only.png"]} 1x">
+                <img src="${lastURL}">`,
+        });
+
+        const hasRecordedRequest = async url => {
+            try {
+                const response = await fetch(server.recordedRequestHeadersURL(url));
+                return response.ok;
+            } catch {
+                return false;
+            }
+        };
+
+        const frame = document.createElement("iframe");
+        frame.src = pageURL;
+        document.body.appendChild(frame);
+
+        // The parser is held by the script, so only the speculative parser can fetch any of these. It issues the fetch of
+        // the last image after all the others.
+        while (!(await hasRecordedRequest(lastURL))) {}
+        for (const name of names.fetched) {
+            while (!(await hasRecordedRequest(urls[name]))) {}
+            println(`PASS: fetched ${name}`);
+        }
+        for (const name of names.skipped)
+            println(`${(await hasRecordedRequest(urls[name])) ? "FAIL: fetched" : "PASS: skipped"} ${name}`);
+
+        frame.remove();
+        await fetch(`${server.baseURL}/unblock/${gate}`);
+        done();
+    });
+</script>
