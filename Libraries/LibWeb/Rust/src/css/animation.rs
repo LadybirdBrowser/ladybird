@@ -1038,12 +1038,7 @@ fn discrete_value(
     Some(unsafe { retain_shared_value(value) })
 }
 
-fn interpolate_visibility(
-    context: Option<&FfiAnimationContext>,
-    from: &StyleValueData,
-    to: &StyleValueData,
-    delta: f64,
-) -> Option<RetainedStyleValueData> {
+fn interpolate_visibility(from: &StyleValueData, to: &StyleValueData, delta: f64) -> Option<RetainedStyleValueData> {
     let (StyleValueData::Keyword { keyword: from_keyword }, StyleValueData::Keyword { keyword: to_keyword }) =
         (from, to)
     else {
@@ -1071,7 +1066,7 @@ fn interpolate_visibility(
         return Some(RetainedStyleValueData::from_owned(value.clone()));
     }
 
-    discrete_value(context, from, to, delta)
+    None
 }
 
 fn interpolate_content_visibility(
@@ -1109,7 +1104,7 @@ fn interpolate_content_visibility(
         return Some(RetainedStyleValueData::from_owned(value.clone()));
     }
 
-    discrete_value(context, from, to, delta)
+    None
 }
 
 fn interpolate_display(
@@ -1149,7 +1144,7 @@ fn interpolate_display(
         return Some(RetainedStyleValueData::from_owned(value.clone()));
     }
 
-    discrete_value(context, from, to, delta)
+    None
 }
 
 fn decode_scale_components(value: &StyleValueData) -> Option<Vec<f64>> {
@@ -1876,7 +1871,6 @@ fn interpolate_individual_rotate_impl(
 }
 
 fn interpolate_font_variation_settings(
-    context: Option<&FfiAnimationContext>,
     property_id: u16,
     from: &StyleValueData,
     to: &StyleValueData,
@@ -1889,12 +1883,12 @@ fn interpolate_font_variation_settings(
     // differing number of properties. If two declarations are "like" then animation occurs pairwise between
     // corresponding values in the declarations. Otherwise, animation is not possible.
     if !matches!(from, StyleValueData::ValueList { .. }) || !matches!(to, StyleValueData::ValueList { .. }) {
-        return discrete_value(context, from, to, delta);
+        return None;
     }
 
     // NB: The values in these lists have already been deduplicated and sorted at this point, so we can
     //     interpolate them pairwise.
-    interpolate_scalar_value(property_id, from, to, delta, &[]).or_else(|| discrete_value(context, from, to, delta))
+    interpolate_scalar_value(property_id, from, to, delta, &[])
 }
 
 fn radius_components_equal(first: &StyleValueData, second: &StyleValueData) -> bool {
@@ -6020,23 +6014,25 @@ fn matrix_transformation(property: u16, matrix: Matrix4) -> StyleValueData {
     }))
 }
 
-enum TransformMatrixInterpolationError {
-    NotConvertible,
-    NonInvertible,
-}
-
 fn interpolate_transform_matrix_suffix(
     context: Option<&FfiAnimationContext>,
     property: u16,
     from: &[RetainedStyleValueData],
     to: &[RetainedStyleValueData],
     delta: f64,
-) -> Result<RetainedStyleValueData, TransformMatrixInterpolationError> {
-    let from = post_multiply_transformations(context, from).ok_or(TransformMatrixInterpolationError::NotConvertible)?;
-    let to = post_multiply_transformations(context, to).ok_or(TransformMatrixInterpolationError::NotConvertible)?;
-    let matrix = interpolate_matrices(from, to, delta).ok_or(TransformMatrixInterpolationError::NonInvertible)?;
-    let transformation = RetainedStyleValueData::from_arc(StyleValueArc::new(matrix_transformation(property, matrix)));
-    Ok(transformation)
+) -> Option<RetainedStyleValueData> {
+    let from = post_multiply_transformations(context, from)?;
+    let to = post_multiply_transformations(context, to)?;
+    // https://drafts.csswg.org/css-transforms-1/#interpolation-of-transforms
+    // In some cases, an animation might cause a transformation matrix to be singular or non-invertible.
+    // For example, an animation in which scale moves from 1 to -1. At the time when the matrix is in
+    // such a state, the transformed element is not rendered.
+    // If one of the matrices for interpolation is non-invertible, the used animation function must
+    // fall-back to a discrete animation according to the rules of the respective animation specification.
+    let matrix = interpolate_matrices(from, to, delta)?;
+    Some(RetainedStyleValueData::from_owned(matrix_transformation(
+        property, matrix,
+    )))
 }
 
 fn padded_transform_lists<'a>(
@@ -6121,7 +6117,7 @@ fn interpolate_transform_list(
     from: &StyleValueData,
     to: &StyleValueData,
     delta: f64,
-) -> Option<Option<StyleValueData>> {
+) -> Option<StyleValueData> {
     let endpoints = [from, to];
     let sources = if delta == 0.0 {
         &endpoints[..1]
@@ -6131,7 +6127,7 @@ fn interpolate_transform_list(
         &endpoints[..]
     };
     interpolate_transform_list_impl(context, property_id, from, to, delta)
-        .map(|result| result.map(|value| preserve_transform_matrix_values(value, sources)))
+        .map(|value| preserve_transform_matrix_values(value, sources))
 }
 
 fn interpolate_transform_list_impl(
@@ -6140,16 +6136,16 @@ fn interpolate_transform_list_impl(
     from: &StyleValueData,
     to: &StyleValueData,
     delta: f64,
-) -> Option<Option<StyleValueData>> {
+) -> Option<StyleValueData> {
     if matches!(from, StyleValueData::Keyword { keyword } if *keyword == crate::css::style_compute::none_keyword())
         && matches!(to, StyleValueData::Keyword { keyword } if *keyword == crate::css::style_compute::none_keyword())
     {
         // https://drafts.csswg.org/css-transforms-1/#interpolation-of-transforms
         // * If both Va and Vb are none:
         //   * Vresult is none.
-        return Some(Some(StyleValueData::Keyword {
+        return Some(StyleValueData::Keyword {
             keyword: crate::css::style_compute::none_keyword(),
-        }));
+        });
     }
 
     let (from_values, from_separator, from_collapsible) = transform_list_values(from)?;
@@ -6241,26 +6237,13 @@ fn interpolate_transform_list_impl(
             //     matrices as described in § 11 Interpolation of Matrices, append the result to Vresult, and cease
             //     iterating over Va and Vb.
             let end = if is_matrix_pair { index + 1 } else { from_values.len() };
-            let transformation = interpolate_transform_matrix_suffix(
+            transformations.push(interpolate_transform_matrix_suffix(
                 context,
                 *from_property,
                 &from_values[index..end],
                 &to_values[index..end],
                 delta,
-            );
-            match transformation {
-                Ok(transformation) => transformations.push(transformation),
-                Err(TransformMatrixInterpolationError::NotConvertible) => return None,
-                Err(TransformMatrixInterpolationError::NonInvertible) => {
-                    // https://drafts.csswg.org/css-transforms-1/#interpolation-of-transforms
-                    // In some cases, an animation might cause a transformation matrix to be singular or non-invertible.
-                    // For example, an animation in which scale moves from 1 to -1. At the time when the matrix is in
-                    // such a state, the transformed element is not rendered.
-                    // If one of the matrices for interpolation is non-invertible, the used animation function must
-                    // fall-back to a discrete animation according to the rules of the respective animation specification.
-                    return Some(None);
-                }
-            }
+            )?);
             if is_matrix_pair {
                 continue;
             }
@@ -6324,11 +6307,11 @@ fn interpolate_transform_list_impl(
         transformations.push(transformation);
     }
 
-    Some(Some(StyleValueData::ValueList {
+    Some(StyleValueData::ValueList {
         values: RetainedStyleValueDataList::from_retained_values(transformations),
         separator,
         collapsible,
-    }))
+    })
 }
 
 fn transform_list_values(value: &StyleValueData) -> Option<(&[RetainedStyleValueData], u8, bool)> {
@@ -7288,9 +7271,7 @@ fn interpolate_shadow_list(
 
     let mut shadows = Vec::with_capacity(from_shadows.len());
     for (from_shadow, to_shadow) in from_shadows.iter().zip(&to_shadows) {
-        let Some(shadow) = interpolate_shadow(context, property_id, from_shadow.data(), to_shadow.data(), delta) else {
-            return discrete_value(context, from, to, delta);
-        };
+        let shadow = interpolate_shadow(context, property_id, from_shadow.data(), to_shadow.data(), delta)?;
         let shadow = RetainedStyleValueData::from_arc(StyleValueArc::new(shadow));
         shadows.push(shadow);
     }
@@ -7734,14 +7715,10 @@ fn interpolate_filter_list(
             _ => None,
         }
     };
-    let Some((mut from_filters, from_separator, from_collapsible)) = list(from) else {
-        return discrete_value(context, from, to, delta);
-    };
-    let Some((mut to_filters, to_separator, to_collapsible)) = list(to) else {
-        return discrete_value(context, from, to, delta);
-    };
+    let (mut from_filters, from_separator, from_collapsible) = list(from)?;
+    let (mut to_filters, to_separator, to_collapsible) = list(to)?;
     if from_filters.is_empty() && to_filters.is_empty() {
-        return discrete_value(context, from, to, delta);
+        return None;
     }
     let from_was_empty = from_filters.is_empty();
 
@@ -7753,15 +7730,11 @@ fn interpolate_filter_list(
 
     // 1. Append the missing equivalent <filter-function>s from the longer list to the end of the shorter list. The new added <filter-function>s must be initialized to their initial values for interpolation.
     while from_filters.len() < to_filters.len() {
-        let Some(value) = initial_filter_value(to_filters[from_filters.len()].data(), true) else {
-            return discrete_value(context, from, to, delta);
-        };
+        let value = initial_filter_value(to_filters[from_filters.len()].data(), true)?;
         from_filters.push(value);
     }
     while to_filters.len() < from_filters.len() {
-        let Some(value) = initial_filter_value(from_filters[to_filters.len()].data(), true) else {
-            return discrete_value(context, from, to, delta);
-        };
+        let value = initial_filter_value(from_filters[to_filters.len()].data(), true)?;
         to_filters.push(value);
     }
 
@@ -7772,11 +7745,7 @@ fn interpolate_filter_list(
     // 2. Interpolate each <filter-function> pair following the rules in section Interpolation of Filter Functions.
     let mut filters = Vec::with_capacity(from_filters.len());
     for (from_filter, to_filter) in from_filters.iter().zip(&to_filters) {
-        let Some(filter) =
-            interpolate_filter_function(context, property_id, from_filter.data(), to_filter.data(), delta)
-        else {
-            return discrete_value(context, from, to, delta);
-        };
+        let filter = interpolate_filter_function(context, property_id, from_filter.data(), to_filter.data(), delta)?;
         filters.push(filter);
     }
 
@@ -8072,10 +8041,7 @@ fn interpolate_gap_decoration_list(
         }
         interpolate_scalar_value(property_id, from, to, delta, &[])
     };
-    match combine_gap_decoration_lists(from, to, &interpolate) {
-        Some(value) => Some(RetainedStyleValueData::from_owned(value)),
-        None => discrete_value(context, from, to, delta),
-    }
+    combine_gap_decoration_lists(from, to, &interpolate).map(RetainedStyleValueData::from_owned)
 }
 
 /// The interpolation of two computed colors of a custom property, where at least one reads currentcolor, at `delta`.
@@ -8147,7 +8113,191 @@ fn current_color_interpolation_mix(from: &StyleValueData, to: &StyleValueData, d
     )))
 }
 
-pub(crate) fn interpolate_value(
+fn interpolate_font_style(from: &StyleValueData, to: &StyleValueData, delta: f64) -> Option<StyleValueData> {
+    let (
+        StyleValueData::FontStyle {
+            font_style: from_font_style,
+            angle_value: from_angle,
+        },
+        StyleValueData::FontStyle {
+            font_style: to_font_style,
+            angle_value: to_angle,
+        },
+    ) = (from, to)
+    else {
+        return None;
+    };
+    // https://drafts.csswg.org/css-fonts-4/#font-style-prop
+    // Animation type: by computed value type; normal animates as oblique 0deg
+    let normalize = |font_style: u8, angle: &RetainedStyleValueData| {
+        if font_style == FONT_STYLE_NORMAL {
+            return Some((FONT_STYLE_OBLIQUE, Some((0.0, 0))));
+        }
+        match angle.optional_data() {
+            Some(StyleValueData::Angle { value, unit }) => Some((font_style, Some((*value, *unit)))),
+            Some(_) => None,
+            None => Some((font_style, None)),
+        }
+    };
+    let (from_font_style, from_angle) = normalize(*from_font_style, from_angle)?;
+    let (to_font_style, to_angle) = normalize(*to_font_style, to_angle)?;
+    // https://drafts.csswg.org/web-animations-1/#by-computed-value
+    // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
+    if from_font_style != to_font_style {
+        return None;
+    }
+    let angle_value = match (from_angle, to_angle) {
+        (Some((from_value, from_unit)), Some((to_value, to_unit))) => {
+            let from_value = angle_to_degrees(from_value, from_unit)?;
+            let to_value = angle_to_degrees(to_value, to_unit)?;
+            RetainedStyleValueData::from_owned(StyleValueData::Angle {
+                value: interpolate_f64(from_value, to_value, delta, Some((-90.0, 90.0))),
+                unit: 0,
+            })
+        }
+        _ => RetainedStyleValueData::none(),
+    };
+    Some(StyleValueData::FontStyle {
+        font_style: from_font_style,
+        angle_value,
+    })
+}
+
+fn interpolate_grid_track_size_list(
+    property_id: u16,
+    from: &StyleValueData,
+    to: &StyleValueData,
+    delta: f64,
+) -> Option<StyleValueData> {
+    let (StyleValueData::GridTrackSizeList(from), StyleValueData::GridTrackSizeList(to)) = (from, to) else {
+        return None;
+    };
+    let entries = interpolate_grid_track_entries(
+        property_id,
+        from.is_subgrid,
+        from.entries.as_slice(),
+        to.is_subgrid,
+        to.entries.as_slice(),
+        delta,
+    )?;
+    Some(StyleValueData::GridTrackSizeList(StyleValueBox::new(
+        GridTrackSizeListPayload {
+            is_subgrid: false,
+            preserve_line_name_sets: false,
+            entries: RetainedGridTrackEntryList::from_retained_entries(entries),
+        },
+    )))
+}
+
+fn interpolate_repeatable_list(
+    property_id: u16,
+    from: &StyleValueData,
+    to: &StyleValueData,
+    delta: f64,
+    range_overrides: &[NumericRangeOverride],
+) -> Option<RetainedStyleValueData> {
+    // https://drafts.csswg.org/web-animations-1/#repeatable-list
+    // Same as by computed value except that if the two lists have differing numbers of items, they are first repeated to the least common multiple number of items.
+    // Each item is then combined by computed value.
+    // If a pair of values cannot be combined or if any component value uses discrete animation, then the property values combine as discrete.
+    let (separator, collapsible) = match (from, to) {
+        (
+            StyleValueData::ValueList {
+                separator, collapsible, ..
+            },
+            _,
+        )
+        | (
+            _,
+            StyleValueData::ValueList {
+                separator, collapsible, ..
+            },
+        ) => (*separator, *collapsible),
+        _ => return interpolate_scalar_value(property_id, from, to, delta, range_overrides),
+    };
+    // NB: A value that is not a list stands for a list with that one item.
+    let length = |value: &StyleValueData| match value {
+        StyleValueData::ValueList { values, .. } => values.as_slice().len(),
+        _ => 1,
+    };
+    fn item(value: &StyleValueData, index: usize) -> &StyleValueData {
+        match value {
+            StyleValueData::ValueList { values, .. } => values.as_slice()[index % values.as_slice().len()].data(),
+            _ => value,
+        }
+    }
+    let list_length = repeated_list_length(length(from), length(to))?;
+    let mut values = Vec::with_capacity(list_length);
+    for index in 0..list_length {
+        values.push(interpolate_scalar_value(
+            property_id,
+            item(from, index),
+            item(to, index),
+            delta,
+            range_overrides,
+        )?);
+    }
+    Some(RetainedStyleValueData::from_owned(StyleValueData::ValueList {
+        values: RetainedStyleValueDataList::from_retained_values(values),
+        separator,
+        collapsible,
+    }))
+}
+
+/// The interpolation of a property that has an algorithm of its own.
+fn interpolate_custom_animation_type(
+    context: Option<&FfiAnimationContext>,
+    property_id: u16,
+    from: &StyleValueData,
+    to: &StyleValueData,
+    delta: f64,
+) -> Option<RetainedStyleValueData> {
+    match property_id {
+        property_id::FILTER | property_id::BACKDROP_FILTER => {
+            interpolate_filter_list(context, property_id, from, to, delta)
+        }
+        property_id::BOX_SHADOW | property_id::TEXT_SHADOW => {
+            interpolate_shadow_list(context, property_id, from, to, delta)
+        }
+        property_id::STROKE_DASHARRAY => {
+            // https://svgwg.org/svg2-draft/painting.html#StrokeDashing
+            // If either start or end compute to none or are invalid, start or end are combined using the discrete animation type.
+            if !matches!(
+                (from, to),
+                (StyleValueData::ValueList { .. }, StyleValueData::ValueList { .. })
+            ) {
+                return None;
+            }
+            // Otherwise, repeat both dash patterns of start and end value list until the length of elements in
+            // both value lists match. Each item is then combined by computed value.
+            interpolate_repeatable_list(property_id, from, to, delta, STROKE_DASHARRAY_RANGES)
+        }
+        property_id::VISIBILITY => interpolate_visibility(from, to, delta),
+        property_id::CONTENT_VISIBILITY => interpolate_content_visibility(context, from, to, delta),
+        property_id::DISPLAY => interpolate_display(context, from, to, delta),
+        property_id::SCALE => interpolate_scale(from, to, delta),
+        property_id::TRANSLATE => interpolate_translate(from, to, delta),
+        property_id::ROTATE => interpolate_individual_rotate(context, from, to, delta),
+        property_id::FONT_VARIATION_SETTINGS => interpolate_font_variation_settings(property_id, from, to, delta),
+        property_id::FONT_STYLE => interpolate_font_style(from, to, delta).map(RetainedStyleValueData::from_owned),
+        property_id::OFFSET_PATH => {
+            interpolate_offset_path(property_id, from, to, delta).map(RetainedStyleValueData::from_owned)
+        }
+        property_id::OFFSET_ROTATE => {
+            interpolate_offset_rotate(from, to, delta).map(RetainedStyleValueData::from_owned)
+        }
+        property_id::TRANSFORM => {
+            interpolate_transform_list(context, property_id, from, to, delta).map(RetainedStyleValueData::from_owned)
+        }
+        property_id::GRID_TEMPLATE_COLUMNS | property_id::GRID_TEMPLATE_ROWS => {
+            interpolate_grid_track_size_list(property_id, from, to, delta).map(RetainedStyleValueData::from_owned)
+        }
+        _ => None,
+    }
+}
+
+/// The interpolation of two values in the way of their property, or nothing where the values combine as discrete.
+fn interpolate_by_animation_type(
     context: Option<&FfiAnimationContext>,
     property_id: u16,
     from: &StyleValueData,
@@ -8159,27 +8309,19 @@ pub(crate) fn interpolate_value(
         // When referenced by animations and transitions, custom property values interpolate by computed value, in accordance with the type that they parsed as.
         if let (Some(from_list), Some(to_list)) =
             (custom_property_transform_list(from), custom_property_transform_list(to))
-            && let Some(Some(list)) = interpolate_transform_list(context, property_id, &from_list, &to_list, delta)
+            && let Some(list) = interpolate_transform_list(context, property_id, &from_list, &to_list, delta)
             && let Some(value) = custom_property_transform_like(from, to, list)
         {
             return Some(RetainedStyleValueData::from_owned(value));
         }
         return interpolate_scalar_value(property_id, from, to, delta, &[])
-            .or_else(|| current_color_interpolation_mix(from, to, delta).map(RetainedStyleValueData::from_owned))
-            .or_else(|| discrete_value(context, from, to, delta));
+            .or_else(|| current_color_interpolation_mix(from, to, delta).map(RetainedStyleValueData::from_owned));
     }
     let animation_type = property_animation_type(property_id);
-    if animation_type == ANIMATION_TYPE_NONE {
-        // https://www.w3.org/TR/web-animations-1/#not-animatable
-        // The property is not animatable. It is not processed when listed in an animation keyframe, and is not affected by transitions.
-        // NB: Such values are normally filtered before evaluation. Preserve the C++ scalar API's
-        //     existing endpoint behavior if one reaches this lower-level operation.
-        return Some(unsafe { retain_shared_value(to) });
-    }
     if animation_type == ANIMATION_TYPE_DISCRETE {
         // https://www.w3.org/TR/web-animations-1/#discrete
         // The property’s values cannot be meaningfully combined, thus it is not additive and interpolation swaps from Va to Vb at 50% (p=0.5), i.e.
-        return discrete_value(context, from, to, delta);
+        return None;
     }
     if is_sizing_property(property_id)
         && let Some(value) = combine_calc_size(context, from, to, |from, to| {
@@ -8201,244 +8343,14 @@ pub(crate) fn interpolate_value(
             return Some(value);
         }
     }
-    if animation_type == ANIMATION_TYPE_CUSTOM
-        && matches!(property_id, property_id::FILTER | property_id::BACKDROP_FILTER)
-    {
-        return interpolate_filter_list(context, property_id, from, to, delta)
-            .or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM
-        && matches!(property_id, property_id::BOX_SHADOW | property_id::TEXT_SHADOW)
-    {
-        return interpolate_shadow_list(context, property_id, from, to, delta)
-            .or_else(|| discrete_value(context, from, to, delta));
-    }
-    let is_stroke_dasharray = animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::STROKE_DASHARRAY;
-    if is_stroke_dasharray
-        && (!matches!(from, StyleValueData::ValueList { .. }) || !matches!(to, StyleValueData::ValueList { .. }))
-    {
-        // https://svgwg.org/svg2-draft/painting.html#StrokeDashing
-        // If either start or end compute to none or are invalid, start or end are combined using the discrete animation type.
-        return discrete_value(context, from, to, delta);
-    }
     if is_gap_decoration_list_property(property_id) {
         return interpolate_gap_decoration_list(context, property_id, from, to, delta);
     }
-    if animation_type == ANIMATION_TYPE_REPEATABLE_LIST || is_stroke_dasharray {
-        // https://svgwg.org/svg2-draft/painting.html#StrokeDashing
-        // Otherwise, repeat both dash patterns of start and end value list until the length of elements in
-        // both value lists match. Each item is then combined by computed value.
-        // https://drafts.csswg.org/web-animations-1/#repeatable-list
-        // Same as by computed value except that if the two lists have differing numbers of items, they are first repeated to the least common multiple number of items.
-        // Each item is then combined by computed value.
-        // If a pair of values cannot be combined or if any component value uses discrete animation, then the property values combine as discrete.
-        let from_list = match from {
-            StyleValueData::ValueList {
-                values,
-                separator,
-                collapsible,
-            } => Some((values.as_slice(), *separator, *collapsible)),
-            _ => None,
-        };
-        let to_list = match to {
-            StyleValueData::ValueList {
-                values,
-                separator,
-                collapsible,
-            } => Some((values.as_slice(), *separator, *collapsible)),
-            _ => None,
-        };
-        if from_list.is_none() && to_list.is_none() {
-            return interpolate_scalar_value(property_id, from, to, delta, &[])
-                .or_else(|| discrete_value(context, from, to, delta));
-        }
-
-        let (separator, collapsible) = from_list
-            .map(|(_, separator, collapsible)| (separator, collapsible))
-            .or_else(|| to_list.map(|(_, separator, collapsible)| (separator, collapsible)))
-            .expect("at least one repeatable value is a list");
-        let from_length = from_list.map_or_else(|| to_list.unwrap().0.len(), |(values, _, _)| values.len());
-        let to_length = to_list.map_or_else(|| from_list.unwrap().0.len(), |(values, _, _)| values.len());
-        if from_length == 0 || to_length == 0 {
-            return Some(RetainedStyleValueData::from_owned(StyleValueData::ValueList {
-                values: RetainedStyleValueDataList::from_retained_values(Vec::new()),
-                separator,
-                collapsible,
-            }));
-        }
-
-        let mut a = from_length;
-        let mut b = to_length;
-        while b != 0 {
-            (a, b) = (b, a % b);
-        }
-        let Some(list_size) = (from_length / a)
-            .checked_mul(to_length)
-            .filter(|size| *size <= from_length.max(to_length).max(MAX_REPEATED_LIST_LENGTH))
-        else {
-            return discrete_value(context, from, to, delta);
-        };
-
-        let mut values = Vec::with_capacity(list_size);
-        for index in 0..list_size {
-            let from_value = from_list.map_or(from, |(values, _, _)| values[index % from_length].data());
-            let to_value = to_list.map_or(to, |(values, _, _)| values[index % to_length].data());
-            let ranges = if is_stroke_dasharray {
-                STROKE_DASHARRAY_RANGES
-            } else {
-                &[]
-            };
-            let result = interpolate_scalar_value(property_id, from_value, to_value, delta, ranges);
-            let Some(result_value) = result else {
-                return discrete_value(context, from, to, delta);
-            };
-            values.push(result_value);
-        }
-        return Some(RetainedStyleValueData::from_owned(StyleValueData::ValueList {
-            values: RetainedStyleValueDataList::from_retained_values(values),
-            separator,
-            collapsible,
-        }));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM
-        && property_id == property_id::FONT_STYLE
-        && let (
-            StyleValueData::FontStyle {
-                font_style: from_font_style,
-                angle_value: from_angle,
-            },
-            StyleValueData::FontStyle {
-                font_style: to_font_style,
-                angle_value: to_angle,
-            },
-        ) = (from, to)
-    {
-        // https://drafts.csswg.org/css-fonts-4/#font-style-prop
-        // Animation type: by computed value type; normal animates as oblique 0deg
-        let normalize = |font_style: u8, angle: &RetainedStyleValueData| {
-            if font_style == FONT_STYLE_NORMAL {
-                return Some((FONT_STYLE_OBLIQUE, Some((0.0, 0))));
-            }
-            match angle.optional_data() {
-                Some(StyleValueData::Angle { value, unit }) => Some((font_style, Some((*value, *unit)))),
-                Some(_) => None,
-                None => Some((font_style, None)),
-            }
-        };
-        let (Some((from_font_style, from_angle)), Some((to_font_style, to_angle))) = (
-            normalize(*from_font_style, from_angle),
-            normalize(*to_font_style, to_angle),
-        ) else {
-            return discrete_value(context, from, to, delta);
-        };
-        // https://drafts.csswg.org/web-animations-1/#by-computed-value
-        // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-        if from_font_style != to_font_style {
-            return discrete_value(context, from, to, delta);
-        }
-        let angle_value = match (from_angle, to_angle) {
-            (Some((from_value, from_unit)), Some((to_value, to_unit))) => {
-                let (Some(from_value), Some(to_value)) = (
-                    angle_to_degrees(from_value, from_unit),
-                    angle_to_degrees(to_value, to_unit),
-                ) else {
-                    return discrete_value(context, from, to, delta);
-                };
-                RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Angle {
-                    value: interpolate_f64(from_value, to_value, delta, Some((-90.0, 90.0))),
-                    unit: 0,
-                }))
-            }
-            _ => RetainedStyleValueData::none(),
-        };
-        return Some(RetainedStyleValueData::from_owned(StyleValueData::FontStyle {
-            font_style: from_font_style,
-            angle_value,
-        }));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::VISIBILITY {
-        return interpolate_visibility(context, from, to, delta).or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::CONTENT_VISIBILITY {
-        return interpolate_content_visibility(context, from, to, delta)
-            .or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::DISPLAY {
-        return interpolate_display(context, from, to, delta).or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::OFFSET_PATH {
-        return interpolate_offset_path(property_id, from, to, delta)
-            .map(RetainedStyleValueData::from_owned)
-            .or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::OFFSET_ROTATE {
-        return interpolate_offset_rotate(from, to, delta)
-            .map(RetainedStyleValueData::from_owned)
-            .or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::SCALE {
-        return interpolate_scale(from, to, delta).or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::TRANSLATE {
-        return interpolate_translate(from, to, delta).or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::ROTATE {
-        return interpolate_individual_rotate(context, from, to, delta)
-            .or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM && property_id == property_id::FONT_VARIATION_SETTINGS {
-        return interpolate_font_variation_settings(context, property_id, from, to, delta)
-            .or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM
-        && property_id == property_id::TRANSFORM
-        && let Some(value) = interpolate_transform_list(context, property_id, from, to, delta)
-    {
-        return value
-            .map(RetainedStyleValueData::from_owned)
-            .or_else(|| discrete_value(context, from, to, delta));
-    }
-    if animation_type == ANIMATION_TYPE_CUSTOM
-        && matches!(
-            property_id,
-            property_id::GRID_TEMPLATE_COLUMNS | property_id::GRID_TEMPLATE_ROWS
-        )
-        && let (
-            StyleValueData::GridTrackSizeList(grid_track_size_list_payload_1),
-            StyleValueData::GridTrackSizeList(grid_track_size_list_payload_2),
-        ) = (from, to)
-    {
-        let GridTrackSizeListPayload {
-            is_subgrid: from_is_subgrid,
-            entries: from_entries,
-            ..
-        } = &**grid_track_size_list_payload_1;
-        let GridTrackSizeListPayload {
-            is_subgrid: to_is_subgrid,
-            entries: to_entries,
-            ..
-        } = &**grid_track_size_list_payload_2;
-        let Some(entries) = interpolate_grid_track_entries(
-            property_id,
-            *from_is_subgrid,
-            from_entries.as_slice(),
-            *to_is_subgrid,
-            to_entries.as_slice(),
-            delta,
-        ) else {
-            return discrete_value(context, from, to, delta);
-        };
-        return Some(RetainedStyleValueData::from_owned(StyleValueData::GridTrackSizeList(
-            StyleValueBox::new(GridTrackSizeListPayload {
-                is_subgrid: false,
-                preserve_line_name_sets: false,
-                entries: RetainedGridTrackEntryList::from_retained_entries(entries),
-            }),
-        )));
+    if animation_type == ANIMATION_TYPE_REPEATABLE_LIST {
+        return interpolate_repeatable_list(property_id, from, to, delta, &[]);
     }
     if animation_type == ANIMATION_TYPE_CUSTOM {
-        // NB: C++ treats values declined by a property's specialized custom algorithm as discrete.
-        return discrete_value(context, from, to, delta);
+        return interpolate_custom_animation_type(context, property_id, from, to, delta);
     }
     assert_eq!(animation_type, ANIMATION_TYPE_BY_COMPUTED_VALUE);
     if property_id == property_id::SCROLLBAR_COLOR
@@ -8448,17 +8360,32 @@ pub(crate) fn interpolate_value(
     {
         return Some(RetainedStyleValueData::from_owned(value));
     }
-    let interpolated = if is_four_sided_property(property_id) {
-        combine_four_sides(from, to, |from, to| {
-            interpolate_scalar_value(property_id, from, to, delta, &[])
-        })
-        .map(RetainedStyleValueData::from_owned)
-    } else {
-        interpolate_scalar_value(property_id, from, to, delta, &[])
-    };
     // https://drafts.csswg.org/web-animations-1/#by-computed-value
     // If the number of components or the types of corresponding components do not match, or if any component value uses discrete animation and the two corresponding values do not match, then the property values combine as discrete.
-    interpolated.or_else(|| discrete_value(context, from, to, delta))
+    let interpolate =
+        |from: &StyleValueData, to: &StyleValueData| interpolate_scalar_value(property_id, from, to, delta, &[]);
+    if is_four_sided_property(property_id) {
+        return combine_four_sides(from, to, interpolate).map(RetainedStyleValueData::from_owned);
+    }
+    interpolate(from, to)
+}
+
+pub(crate) fn interpolate_value(
+    context: Option<&FfiAnimationContext>,
+    property_id: u16,
+    from: &StyleValueData,
+    to: &StyleValueData,
+    delta: f64,
+) -> Option<RetainedStyleValueData> {
+    if property_id != property_id::CUSTOM && property_animation_type(property_id) == ANIMATION_TYPE_NONE {
+        // https://www.w3.org/TR/web-animations-1/#not-animatable
+        // The property is not animatable. It is not processed when listed in an animation keyframe, and is not affected by transitions.
+        // NB: Such values are normally filtered before evaluation. Preserve the C++ scalar API's
+        //     existing endpoint behavior if one reaches this lower-level operation.
+        return Some(unsafe { retain_shared_value(to) });
+    }
+    interpolate_by_animation_type(context, property_id, from, to, delta)
+        .or_else(|| discrete_value(context, from, to, delta))
 }
 
 enum BatchAnimationValue<'a> {
@@ -8478,6 +8405,20 @@ impl BatchAnimationValue<'_> {
 /// The most items two lists of different lengths are repeated to. Without a limit, lists of a few thousand items each
 /// would take gigabytes. Lists that would get longer than this, and than both already are, don't combine.
 const MAX_REPEATED_LIST_LENGTH: usize = 65536;
+
+/// The length that lists of the two lengths are repeated to, their least common multiple.
+fn repeated_list_length(first: usize, second: usize) -> Option<usize> {
+    if first == 0 || second == 0 {
+        return Some(0);
+    }
+    let (mut a, mut b) = (first, second);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    (first / a)
+        .checked_mul(second)
+        .filter(|length| *length <= first.max(second).max(MAX_REPEATED_LIST_LENGTH))
+}
 
 // https://drafts.csswg.org/web-animations-1/#repeatable-list
 // "if the two lists have differing numbers of items, they are first repeated to the least common multiple number of items"
@@ -8501,13 +8442,7 @@ fn repeat_lists_to_same_length(
     if first_length == second_length || first_length == 0 || second_length == 0 {
         return None;
     }
-    let (mut a, mut b) = (first_length, second_length);
-    while b != 0 {
-        (a, b) = (b, a % b);
-    }
-    let length = (first_length / a)
-        .checked_mul(second_length)
-        .filter(|length| *length <= first_length.max(second_length).max(MAX_REPEATED_LIST_LENGTH))?;
+    let length = repeated_list_length(first_length, second_length)?;
     let repeated = |list: &StyleValueData| {
         let StyleValueData::ValueList {
             values,
