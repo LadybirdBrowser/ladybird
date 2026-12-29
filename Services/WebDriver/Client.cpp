@@ -487,13 +487,13 @@ ResponsePromise Client::new_window(Web::WebDriver::Parameters parameters, JsonVa
                               wait_state->settled = true;
                               if (timer)
                                   timer->stop();
-                              promise->resolve(move(handle_response)); }, [promise, wait_state] {
+                              promise->resolve(move(handle_response)); }, [promise, session, wait_state] {
                               if (wait_state->settled)
                                   return;
                               wait_state->settled = true;
                               if (auto timer = move(wait_state->timer))
                                   timer->stop();
-                              promise->reject(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, "Browser connection lost"sv)); });
+                              promise->reject(Web::WebDriver::Error::from_code(Web::WebDriver::ErrorCode::UnknownError, session->browser_connection_error())); });
                           wait_state->timer->start();
                       })
         .when_rejected([promise](Web::WebDriver::Error& error) {

@@ -469,17 +469,28 @@ ErrorOr<void> Process::terminate(TerminationMode mode) const
     return error;
 }
 
-ErrorOr<int> Process::wait_for_termination() const
+static ErrorOr<Optional<Process::TerminationStatus>> wait_for_child(HANDLE handle, DWORD timeout)
 {
-    auto result = WaitForSingleObject(m_handle.native(), INFINITE);
+    auto result = WaitForSingleObject(handle, timeout);
     if (result == WAIT_FAILED)
         return Error::from_windows_error();
+    if (result == WAIT_TIMEOUT)
+        return Optional<Process::TerminationStatus> {};
 
     DWORD exit_code = 0;
-    if (!GetExitCodeProcess(m_handle.native(), &exit_code))
+    if (!GetExitCodeProcess(handle, &exit_code))
         return Error::from_windows_error();
+    return Process::TerminationStatus { .exit_code = exit_code };
+}
 
-    return exit_code;
+ErrorOr<int> Process::wait_for_termination() const
+{
+    return TRY(wait_for_child(m_handle.native(), INFINITE))->exit_code;
+}
+
+ErrorOr<Optional<Process::TerminationStatus>> Process::poll_for_termination() const
+{
+    return wait_for_child(m_handle.native(), 0);
 }
 
 }

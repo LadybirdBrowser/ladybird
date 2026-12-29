@@ -13,6 +13,7 @@
 #include <AK/ByteString.h>
 #include <AK/Error.h>
 #include <AK/Forward.h>
+#include <AK/Optional.h>
 #include <AK/RefCounted.h>
 #include <AK/RefPtr.h>
 #include <AK/Span.h>
@@ -207,6 +208,14 @@ public:
 
     ErrorOr<void> terminate(TerminationMode) const;
     ErrorOr<int> wait_for_termination() const;
+
+    struct TerminationStatus {
+        u32 exit_code { 0 };
+        int signal { 0 };
+        ByteString signal_name {};
+    };
+    // A status means the child has been reaped, so its PID may already belong to another process.
+    ErrorOr<Optional<TerminationStatus>> poll_for_termination() const;
 
 private:
 #ifndef AK_OS_WINDOWS

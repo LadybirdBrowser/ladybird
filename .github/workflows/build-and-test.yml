@@ -252,6 +252,7 @@ jobs:
           exit 1
 
       - name: Run WPT Smoke Tests
+        id: wpt-smoke
         if: ${{ inputs.os_name == 'Linux' && (inputs.build_preset == 'Release' || inputs.build_preset == 'Sanitizer') }}
         timeout-minutes: 5
         working-directory: ${{ github.workspace }}
@@ -259,12 +260,22 @@ jobs:
         run: |
           export ASAN_OPTIONS="log_path=\"${GITHUB_WORKSPACE}/Build/asan.log\""
           export UBSAN_OPTIONS="log_path=\"${GITHUB_WORKSPACE}/Build/ubsan.log\""
-          Meta/WPT.sh run --test-list Tests/LibWeb/WPT/ci-smoke-tests.txt
+          Meta/WPT.sh run --test-list Tests/LibWeb/WPT/ci-smoke-tests.txt --log-raw Build/wpt-smoke.jsonl
         env:
           BUILD_LADYBIRD: 'false'
           LADYBIRD_BINARY: ${{ github.workspace }}/Build/bin/ladybird
           WEBDRIVER_BINARY: ${{ github.workspace }}/Build/bin/ladybird-driver
           WPT_PROCESSES: '4'
+          EXTRA_WPT_ARGS: '--log-grouped=-'
+
+      - name: Upload WPT Smoke Test Log
+        if: ${{ failure() && steps.wpt-smoke.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: wpt-smoke-${{ inputs.os_name }}-${{ inputs.arch }}-${{ inputs.build_preset }}-${{ inputs.toolchain }}-${{ inputs.clang_plugins }}
+          path: Build/wpt-smoke.jsonl
+          retention-days: 3
+          if-no-files-found: ignore
 
       - name: Test
         if: ${{ inputs.build_preset == 'Sanitizer' }}

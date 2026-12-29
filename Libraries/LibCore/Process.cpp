@@ -732,27 +732,54 @@ ErrorOr<void> Process::terminate(TerminationMode mode) const
     return System::kill(m_pid, mode == TerminationMode::Graceful ? SIGTERM : SIGKILL);
 }
 
+static ErrorOr<Optional<int>> wait_for_child(pid_t pid, int options)
+{
+    VERIFY(pid > 0);
+    int status;
+    pid_t result;
+    do {
+        result = waitpid(pid, &status, options);
+    } while (result < 0 && errno == EINTR);
+    if (result < 0)
+        return Error::from_syscall("waitpid"sv, errno);
+    if (result == 0)
+        return Optional<int> {};
+    VERIFY(WIFEXITED(status) || WIFSIGNALED(status));
+    return status;
+}
+
 ErrorOr<int> Process::wait_for_termination() const
 {
-    VERIFY(m_pid > 0);
+    auto status = TRY(wait_for_child(m_pid, 0)).value();
+    return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+}
 
-    int exit_code = -1;
-    int status;
-    if (waitpid(m_pid, &status, 0) == -1)
-        return Error::from_syscall("waitpid"sv, errno);
+static ByteString signal_name(int number)
+{
+#if AK_LIBC_GLIBC_PREREQ(2, 32)
+    if (auto const* name = sigabbrev_np(number))
+        return ByteString::formatted("SIG{}", name);
+#elif defined(AK_OS_MACOS) || defined(AK_OS_FREEBSD)
+    if (number < NSIG && sys_signame[number])
+        return ByteString::formatted("SIG{}", sys_signame[number]).to_uppercase();
+#else
+    if (number == SIGTERM)
+        return "SIGTERM"sv;
+    if (number == SIGKILL)
+        return "SIGKILL"sv;
+#endif
+    return strsignal(number);
+}
 
-    if (WIFEXITED(status)) {
-        exit_code = WEXITSTATUS(status);
-    } else if (WIFSIGNALED(status)) {
-        exit_code = 128 + WTERMSIG(status);
-    } else if (WIFSTOPPED(status)) {
-        // This is only possible if the child process is being traced by us.
-        VERIFY_NOT_REACHED();
-    } else {
-        VERIFY_NOT_REACHED();
-    }
-
-    return exit_code;
+ErrorOr<Optional<Process::TerminationStatus>> Process::poll_for_termination() const
+{
+    auto status = TRY(wait_for_child(m_pid, WNOHANG));
+    if (!status.has_value())
+        return Optional<TerminationStatus> {};
+    if (WIFEXITED(*status))
+        return TerminationStatus { .exit_code = static_cast<u32>(WEXITSTATUS(*status)) };
+    auto signal = WTERMSIG(*status);
+    return TerminationStatus { .signal = signal, .signal_name = signal_name(signal) };
 }
 
 }
