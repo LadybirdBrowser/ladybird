@@ -469,6 +469,13 @@ pub struct Request {
     /// The file holding the body of a cached response, which the client reads directly.
     transferred_body_file: Option<CacheEntryBodyFile>,
     request_start_time: UnixDateTime,
+    /// What the timing information of the request is measured from.
+    received_at: Instant,
+    /// When the last lookup of the host started, and ended.
+    host_lookup_started_at: Option<Instant>,
+    host_lookup_ended_at: Option<Instant>,
+    /// When curl was given the last transfer of the request.
+    transfer_started_at: Option<Instant>,
 
     export: Option<Export>,
     import: Option<Import>,
@@ -1097,6 +1104,10 @@ impl Request {
                 started_waiting_for_cache_at: None,
                 transferred_body_file: None,
                 request_start_time: UnixDateTime::now(),
+                received_at: Instant::now(),
+                host_lookup_started_at: None,
+                host_lookup_ended_at: None,
+                transfer_started_at: None,
                 export: None,
                 import: None,
                 performance_origin: parameters.originating_page_id.map(|page_id| (client.id, page_id)),
@@ -3513,6 +3524,8 @@ impl Request {
         let host = self.connect_host().to_owned();
         let (this, resolver, options) = (self.this.clone(), self.resolver.clone(), self.server.lookup_options());
         self.mark_lifecycle_event(LifecycleEvent::DnsStarted);
+        self.host_lookup_started_at = Some(Instant::now());
+        self.host_lookup_ended_at = None;
         tokio::task::spawn_local(async move {
             let result = resolver.lookup(&host, options).await;
             let Some(this) = this.upgrade() else {
@@ -3520,6 +3533,7 @@ impl Request {
             };
             let mut request = this.borrow_mut();
             request.mark_lifecycle_event(LifecycleEvent::DnsCompleted);
+            request.host_lookup_ended_at = Some(Instant::now());
             if request.state != State::DnsLookup {
                 return;
             }
@@ -3670,6 +3684,7 @@ impl Request {
         self.server
             .register_transfer(easy.as_ptr(), Transfer::Request(self.this.clone()));
         self.mark_lifecycle_event(LifecycleEvent::CurlAdded);
+        self.transfer_started_at = Some(Instant::now());
         self.multi.add(&easy);
         self.easy_is_in_multi = true;
     }
@@ -4815,15 +4830,35 @@ impl Request {
             return Requests_RequestTimingInfo::default();
         };
 
-        let get_timing_info = |info| easy.offset_info(info).unwrap_or(0);
+        let microseconds_until = |time: Option<Instant>| {
+            time.map_or(0, |time| {
+                i64::try_from(time.saturating_duration_since(self.received_at).as_micros()).unwrap_or(i64::MAX)
+            })
+        };
 
-        // Every value is measured from the start of this transfer, so they are offsets along one timeline rather than
+        // Curl measures from the start of the transfer, but the client from that of its request. In between, we look up
+        // the host, which curl does not do itself, and ask for the cookies.
+        let transfer_start_time = microseconds_until(self.transfer_started_at);
+        let get_timing_info = |info| match easy.offset_info(info).unwrap_or(0) {
+            0 => 0,
+            offset => transfer_start_time + offset,
+        };
+
+        // Every value is measured from the start of this request, so they are offsets along one timeline rather than
         // durations to add up.
-        // NB: A phase that the transfer skipped is 0, like the lookup and the connect on a reused connection, and the
-        //     queue is measured from a moment earlier than the rest. So no phase ends before the one that it follows.
-        let queue_end_time = get_timing_info(CURLINFO_QUEUE_TIME_T);
-        let domain_lookup_end_time = get_timing_info(CURLINFO_NAMELOOKUP_TIME_T).max(queue_end_time);
-        let connect_end_time = get_timing_info(CURLINFO_CONNECT_TIME_T).max(domain_lookup_end_time);
+        // NB: A phase that the transfer skipped is 0, like the connect on a reused connection, and the queue is
+        //     measured from a moment earlier than the rest. So no phase ends before the one that it follows.
+        // NB: Without a lookup of ours, a proxy resolves the host.
+        let queue_end_time = get_timing_info(CURLINFO_QUEUE_TIME_T).max(transfer_start_time);
+        let (domain_lookup_start_time, domain_lookup_end_time) = match self.host_lookup_ended_at {
+            Some(_) => (
+                microseconds_until(self.host_lookup_started_at),
+                microseconds_until(self.host_lookup_ended_at),
+            ),
+            None => (queue_end_time, queue_end_time),
+        };
+        let connect_start_time = get_timing_info(CURLINFO_NAMELOOKUP_TIME_T).max(queue_end_time);
+        let connect_end_time = get_timing_info(CURLINFO_CONNECT_TIME_T).max(connect_start_time);
         let secure_connect_end_time = get_timing_info(CURLINFO_APPCONNECT_TIME_T);
         // APPCONNECT is 0 without a TLS handshake, in which case the connection is established once TCP connects.
         let connection_end_time = secure_connect_end_time.max(connect_end_time);
@@ -4831,7 +4866,7 @@ impl Request {
         let request_end_time = get_timing_info(CURLINFO_POSTTRANSFER_TIME_T).max(request_start_time);
         let response_start_time = get_timing_info(CURLINFO_STARTTRANSFER_TIME_T).max(request_end_time);
         let response_end_time = get_timing_info(CURLINFO_TOTAL_TIME_T).max(response_start_time);
-        let encoded_body_size = get_timing_info(CURLINFO_SIZE_DOWNLOAD_T);
+        let encoded_body_size = easy.offset_info(CURLINFO_SIZE_DOWNLOAD_T).unwrap_or(0);
 
         let http_version = easy.long_info(CURLINFO_HTTP_VERSION).unwrap_or(0);
 
@@ -4844,9 +4879,9 @@ impl Request {
         };
 
         Requests_RequestTimingInfo {
-            domain_lookup_start_microseconds: queue_end_time,
+            domain_lookup_start_microseconds: domain_lookup_start_time,
             domain_lookup_end_microseconds: domain_lookup_end_time,
-            connect_start_microseconds: domain_lookup_end_time,
+            connect_start_microseconds: connect_start_time,
             connect_end_microseconds: connection_end_time,
             secure_connect_start_microseconds: if secure_connect_end_time != 0 {
                 connect_end_time
