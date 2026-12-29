@@ -152,6 +152,17 @@
             println(`optional ${method} callback: ${result}`);
         }
         await reject("extra remove argument", "remove", nested.id, "invalid");
+        const datedRemoval = { id: "date-removal", type: "folder", title: "Removal", dateAdded: 1, lastModified: 0, children: [{ id: "old-item", type: "bookmark", url: "https://old.test/", dateAdded: 1, lastModified: 0 }] };
+        const removalError = await internals.changeHistoryForTesting(
+            "bookmarks-set",
+            JSON.stringify({ extension: id, items: [datedRemoval] })
+        );
+        if (removalError) throw new Error(removalError);
+        await call("remove", "old-item");
+        await event("onRemoved", "old-item");
+        const [removalParent] = await call("get", "date-removal");
+        println(`remove folder date: ${removalParent.dateGroupModified > 0}`);
+
         const datedSource = { id: "date-source", type: "folder", title: "Source", dateAdded: 1, lastModified: 0, children: [{ id: "date-item", type: "bookmark", url: "https://date.test/", dateAdded: 1, lastModified: 0 }] };
         const datedTarget = { id: "date-target", type: "folder", title: "Target", dateAdded: 1, lastModified: 0, children: [] };
         const dateError = await internals.changeHistoryForTesting(

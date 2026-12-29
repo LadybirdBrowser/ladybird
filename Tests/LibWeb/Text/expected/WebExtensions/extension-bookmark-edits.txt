@@ -72,6 +72,7 @@ optional remove callback: undefined
 created folder "Callback removeTree" at 3, matching event: true, stored: true
 optional removeTree callback: undefined
 extra remove argument: rejected
+remove folder date: true
 move folder dates: true
 updated old timestamp: true
 created folder "Last" at 0, matching event: true, stored: true

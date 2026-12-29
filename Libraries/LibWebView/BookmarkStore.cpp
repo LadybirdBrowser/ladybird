@@ -545,6 +545,14 @@ void BookmarkStore::remove_items(ReadonlySpan<String> ids)
     if (removed.is_empty())
         return;
 
+    HashTable<String> changed_folders;
+    for (auto const& entry : removed) {
+        if (auto const& parent = entry.value.position.parent_id; parent.has_value())
+            changed_folders.set(*parent);
+    }
+    if (!changed_folders.is_empty())
+        update_folder_dates(m_items, changed_folders, UnixDateTime::now());
+
     persist_bookmarks();
     for (auto const& id : id_set) {
         if (auto item = removed.get(id); item.has_value())
