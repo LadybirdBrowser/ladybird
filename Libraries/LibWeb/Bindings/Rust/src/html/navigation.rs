@@ -2307,6 +2307,30 @@ pub extern "C" fn web_rust_navigation_initialize_the_navigation_api_entries_for_
     navigation.initialize_the_navigation_api_entries_for_a_new_document(vm, new_shes.as_slice(), &initial_she);
 }
 
+/// Queues a global task on the navigation and traversal task source given navigation's relevant global object to reject
+/// the finished promise for apiMethodTracker with a new DOMException created in navigation's relevant realm.
+fn queue_rejection_of_the_finished_promise(
+    vm: &Vm,
+    navigation: Ref<Navigation>,
+    api_method_tracker: TrackerRef,
+    name: &'static str,
+    message: &'static str,
+) {
+    queue_a_global_task(
+        vm,
+        navigation.global_object(),
+        TaskSource::NavigationAndTraversal,
+        (navigation, api_method_tracker, name, message),
+        |vm, (navigation, api_method_tracker, name, message)| {
+            let realm = navigation.realm();
+            with_temporary_execution_context(realm, || {
+                let error = exception_value(vm, realm, Exception::dom(name, message));
+                navigation.reject_the_finished_promise(vm, api_method_tracker, error);
+            });
+        },
+    );
+}
+
 /// The steps of performing a navigation API traversal for when its traversal finds no target entry, or one that is
 /// the navigable's active session history entry.
 #[unsafe(no_mangle)]
@@ -2323,22 +2347,12 @@ pub extern "C" fn web_rust_navigation_traversal_rejected(navigation: &InterfaceC
     // NOTE: The target-missing path is taken if navigation's entry list was outdated compared to navigableSHEs,
     //       which can occur for brief periods while all the relevant threads and processes are being synchronized
     //       in reaction to a history change.
-    queue_a_global_task(
+    queue_rejection_of_the_finished_promise(
         vm,
-        navigation.global_object(),
-        TaskSource::NavigationAndTraversal,
-        (navigation, api_method_tracker),
-        |vm, (navigation, api_method_tracker)| {
-            let realm = navigation.realm();
-            with_temporary_execution_context(realm, || {
-                let error = exception_value(
-                    vm,
-                    realm,
-                    Exception::dom("InvalidStateError", "Cannot traverse with stale session history entry"),
-                );
-                navigation.reject_the_finished_promise(vm, api_method_tracker, error);
-            });
-        },
+        navigation,
+        api_method_tracker,
+        "InvalidStateError",
+        "Cannot traverse with stale session history entry",
     );
 }
 
@@ -2367,22 +2381,12 @@ pub extern "C" fn web_rust_navigation_traversal_completed(
     //    given navigation's relevant global object to reject the finished promise for apiMethodTracker with a
     //    new "AbortError" DOMException created in navigation's relevant realm.
     if result == CANCELED_BY_BEFORE_UNLOAD {
-        queue_a_global_task(
+        queue_rejection_of_the_finished_promise(
             vm,
-            navigation.global_object(),
-            TaskSource::NavigationAndTraversal,
-            (navigation, api_method_tracker),
-            |vm, (navigation, api_method_tracker)| {
-                let realm = navigation.realm();
-                with_temporary_execution_context(realm, || {
-                    let error = exception_value(
-                        vm,
-                        realm,
-                        Exception::dom("AbortError", "Navigation cancelled by beforeunload"),
-                    );
-                    navigation.reject_the_finished_promise(vm, api_method_tracker, error);
-                });
-            },
+            navigation,
+            api_method_tracker,
+            "AbortError",
+            "Navigation cancelled by beforeunload",
         );
     }
 
@@ -2390,22 +2394,12 @@ pub extern "C" fn web_rust_navigation_traversal_completed(
     //    given navigation's relevant global object to reject the finished promise for apiMethodTracker with a
     //    new "SecurityError" DOMException created in navigation's relevant realm.
     if result == INITIATOR_DISALLOWED {
-        queue_a_global_task(
+        queue_rejection_of_the_finished_promise(
             vm,
-            navigation.global_object(),
-            TaskSource::NavigationAndTraversal,
-            (navigation, api_method_tracker),
-            |vm, (navigation, api_method_tracker)| {
-                let realm = navigation.realm();
-                with_temporary_execution_context(realm, || {
-                    let error = exception_value(
-                        vm,
-                        realm,
-                        Exception::dom("SecurityError", "Navigation disallowed from this origin"),
-                    );
-                    navigation.reject_the_finished_promise(vm, api_method_tracker, error);
-                });
-            },
+            navigation,
+            api_method_tracker,
+            "SecurityError",
+            "Navigation disallowed from this origin",
         );
     }
 }
