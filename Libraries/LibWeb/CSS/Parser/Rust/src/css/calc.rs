@@ -85,6 +85,13 @@ pub struct CalcNumericType {
 }
 
 impl CalcNumericType {
+    /// The type whose only entry is the given base type, with a power of 1.
+    fn of_base_type(base_type: usize) -> Self {
+        let mut numeric_type = Self::default();
+        numeric_type.exponents[base_type] = Some(1);
+        numeric_type
+    }
+
     pub(crate) fn matches_dimension_category(&self) -> bool {
         let mut ones = 0;
         for (base, exponent) in self.exponents.iter().enumerate() {
@@ -325,14 +332,14 @@ pub(crate) fn resolve_as_for_value_type(value_type: Option<u8>) -> Option<Resolv
     value_type.map(|value_type| base_type_from_value_type(value_type).map_or(ResolveAs::Number, ResolveAs::Base))
 }
 
-pub(crate) fn simplify_parsed_calculation(
-    root: Arc<CalcNode>,
-    percentages_resolve_as: Option<u8>,
-) -> Option<(Arc<CalcNode>, CalcNumericType)> {
-    let resolve_as = resolve_as_for_value_type(percentages_resolve_as);
-    let percentage_leaf_type = percentage_leaf_type_for(resolve_as);
+/// Simplifies a calculation as far as that is possible without any context.
+fn simplify_without_context(
+    root: &Arc<CalcNode>,
+    resolve_as: Option<ResolveAs>,
+    percentage_leaf_type: &CalcNumericType,
+) -> Arc<CalcNode> {
     let evaluation_context = CalcEvaluationContext {
-        percentage_leaf_type: &percentage_leaf_type,
+        percentage_leaf_type,
         resolve_as,
         percentage_basis: None,
         length_resolution: LengthResolution::default(),
@@ -345,7 +352,16 @@ pub(crate) fn simplify_parsed_calculation(
         resolve_size_keyword: &|| None,
         absolutize_random_sharing: &|_| None,
     };
-    let simplified = root.simplify(&evaluation_context, &callbacks);
+    root.simplify(&evaluation_context, &callbacks)
+}
+
+pub(crate) fn simplify_parsed_calculation(
+    root: Arc<CalcNode>,
+    percentages_resolve_as: Option<u8>,
+) -> Option<(Arc<CalcNode>, CalcNumericType)> {
+    let resolve_as = resolve_as_for_value_type(percentages_resolve_as);
+    let percentage_leaf_type = percentage_leaf_type_for(resolve_as);
+    let simplified = simplify_without_context(&root, resolve_as, &percentage_leaf_type);
     let numeric_type = simplified.numeric_type(&percentage_leaf_type)?;
     Some((simplified, numeric_type))
 }
@@ -385,6 +401,15 @@ pub(crate) type LengthFallbackResolver<'a> = dyn Fn(f64, u8) -> Option<f64> + 'a
 pub struct LengthResolution<'a> {
     pub context: Option<&'a crate::css::style_compute::FfiLengthResolutionContext>,
     pub fallback: Option<&'a LengthFallbackResolver<'a>>,
+}
+
+impl<'a> LengthResolution<'a> {
+    fn from_context(context: Option<&'a crate::css::style_compute::FfiLengthResolutionContext>) -> Self {
+        Self {
+            context,
+            fallback: None,
+        }
+    }
 }
 
 impl CalcNumericValue {
@@ -649,11 +674,7 @@ impl CalcNode {
     /// at creation. `percentage_leaf_type` is the type a percentage leaf takes
     /// in the surrounding context.
     pub fn numeric_type(&self, percentage_leaf_type: &CalcNumericType) -> Option<CalcNumericType> {
-        let single = |base: usize| {
-            let mut result = CalcNumericType::default();
-            result.exponents[base] = Some(1);
-            Some(result)
-        };
+        let single = |base: usize| Some(CalcNumericType::of_base_type(base));
         let add_children = |children: &[&Arc<CalcNode>]| {
             let mut left: Option<CalcNumericType> = None;
             for child in children {
@@ -858,23 +879,19 @@ mod tests {
     #[test]
     fn adding_percentage_to_length_hints_the_percent() {
         // «[ "length" -> 1 ]» + «[ "percent" -> 1 ]» resolves with a length percent hint.
-        let mut length = CalcNumericType::default();
-        length.exponents[0] = Some(1);
-        let mut percent = CalcNumericType::default();
-        percent.exponents[BASE_TYPE_PERCENT] = Some(1);
+        let length = CalcNumericType::of_base_type(0);
+        let percent = CalcNumericType::of_base_type(BASE_TYPE_PERCENT);
         let sum = length.added_to(&percent).expect("length + percent is consistent");
         assert_eq!(sum.percent_hint, Some(0));
         assert_eq!(sum.exponents[0], Some(1));
         // Incompatible dimensions fail.
-        let mut angle = CalcNumericType::default();
-        angle.exponents[1] = Some(1);
+        let angle = CalcNumericType::of_base_type(1);
         assert!(length.added_to(&angle).is_none());
     }
 
     #[test]
     fn multiplying_types_adds_exponents() {
-        let mut length = CalcNumericType::default();
-        length.exponents[0] = Some(1);
+        let length = CalcNumericType::of_base_type(0);
         let product = length.multiplied_by(&length).expect("length * length");
         assert_eq!(product.exponents[0], Some(2));
         assert_eq!(length.inverted().exponents[0], Some(-1));
@@ -1206,21 +1223,7 @@ fn simplify_combined_calculation(
     resolve_as: Option<ResolveAs>,
 ) -> Option<(Arc<CalcNode>, FfiNumericType)> {
     let percentage_leaf_type = percentage_leaf_type_for(resolve_as);
-    let evaluation_context = CalcEvaluationContext {
-        percentage_leaf_type: &percentage_leaf_type,
-        resolve_as,
-        percentage_basis: None,
-        length_resolution: LengthResolution::default(),
-        random_base_value: None,
-        evaluates_arithmetic: false,
-    };
-    let callbacks = CalcSimplifyCallbacks {
-        resolve_non_math_function: &|_| None,
-        resolve_channel_keyword: &|_| None,
-        resolve_size_keyword: &|| None,
-        absolutize_random_sharing: &|_| None,
-    };
-    let simplified = root.simplify(&evaluation_context, &callbacks);
+    let simplified = simplify_without_context(&root, resolve_as, &percentage_leaf_type);
     let numeric_type = drop_zero_length_terms(simplified.clone()).numeric_type(&percentage_leaf_type)?;
     Some((simplified, FfiNumericType::from_calc(Some(numeric_type))))
 }
@@ -1595,8 +1598,7 @@ impl CalcNode {
                     CalcNode::Acos(..) => normalize_angle(math::acos(number), 0.0, 180.0),
                     _ => normalize_angle(math::atan(number), -90.0, 90.0),
                 };
-                let mut angle_type = CalcNumericType::default();
-                angle_type.exponents[1] = Some(1);
+                let angle_type = CalcNumericType::of_base_type(1);
                 Some(CalcResult {
                     value: result,
                     numeric_type: angle_type.made_consistent_with(&child.numeric_type(leaf_type)?),
@@ -1614,8 +1616,7 @@ impl CalcNode {
                 while degrees > 180.0 {
                     degrees -= 360.0;
                 }
-                let mut angle_type = CalcNumericType::default();
-                angle_type.exponents[1] = Some(1);
+                let angle_type = CalcNumericType::of_base_type(1);
                 Some(CalcResult {
                     value: degrees,
                     numeric_type: angle_type.made_consistent_with(&input_consistent_type),
@@ -2494,8 +2495,7 @@ impl CalcNode {
                     }
                     let mut numeric_type = leaf.numeric_type(context.percentage_leaf_type);
                     if matches!(value, CalcNumericValue::Percentage(..)) {
-                        let mut percent_type = CalcNumericType::default();
-                        percent_type.exponents[BASE_TYPE_PERCENT] = Some(1);
+                        let percent_type = CalcNumericType::of_base_type(BASE_TYPE_PERCENT);
                         numeric_type = Some(percent_type);
                     }
                     let mut child_value = CalcResult {
@@ -2751,8 +2751,7 @@ pub unsafe fn create_anchor_function_calculated(
     );
     unsafe { StyleValueArc::increment_strong_count(anchor) };
     let anchor_value = unsafe { RetainedStyleValueData::from_retained_pointer(anchor) };
-    let mut length_type = CalcNumericType::default();
-    length_type.exponents[BASE_TYPE_LENGTH] = Some(1);
+    let length_type = CalcNumericType::of_base_type(BASE_TYPE_LENGTH);
     StyleValueArc::new(length_percentage_calculated_style_value(
         shared(CalcNode::NonMathFunction {
             value: anchor_value,
@@ -3142,14 +3141,8 @@ pub fn resolve_calculated_number_with_context(
     calculated: &crate::css::style_value::StyleValueData,
     context: &crate::css::style_compute::FfiLengthResolutionContext,
 ) -> Option<f64> {
-    let (value, numeric_type, resolve_as) = resolve_calculated_with_length_resolution(
-        calculated,
-        None,
-        LengthResolution {
-            context: Some(context),
-            fallback: None,
-        },
-    )?;
+    let (value, numeric_type, resolve_as) =
+        resolve_calculated_with_length_resolution(calculated, None, LengthResolution::from_context(Some(context)))?;
     numeric_type.matches_number(resolve_as).then_some(value)
 }
 
@@ -3172,14 +3165,8 @@ pub fn resolve_calculated_canonically(
     calculated: &crate::css::style_value::StyleValueData,
     context: Option<&crate::css::style_compute::FfiLengthResolutionContext>,
 ) -> Option<(CanonicalNumericType, f64)> {
-    let (value, numeric_type, resolve_as) = resolve_calculated_with_length_resolution(
-        calculated,
-        None,
-        LengthResolution {
-            context,
-            fallback: None,
-        },
-    )?;
+    let (value, numeric_type, resolve_as) =
+        resolve_calculated_with_length_resolution(calculated, None, LengthResolution::from_context(context))?;
     if numeric_type.matches_number(resolve_as) {
         return Some((CanonicalNumericType::Number, value));
     }
@@ -3238,14 +3225,8 @@ pub fn resolve_calculated_angle_with_context(
     calculated: &crate::css::style_value::StyleValueData,
     context: &crate::css::style_compute::FfiLengthResolutionContext,
 ) -> Option<f64> {
-    let (value, numeric_type, resolve_as) = resolve_calculated_with_length_resolution(
-        calculated,
-        None,
-        LengthResolution {
-            context: Some(context),
-            fallback: None,
-        },
-    )?;
+    let (value, numeric_type, resolve_as) =
+        resolve_calculated_with_length_resolution(calculated, None, LengthResolution::from_context(Some(context)))?;
     numeric_type.matches_dimension(1, resolve_as).then_some(value)
 }
 
@@ -3256,15 +3237,8 @@ pub(crate) fn resolve_calculated_number_with_channels(
     channels: Option<&crate::css::color_resolution::RelativeColorContext>,
     length: Option<&crate::css::style_compute::FfiLengthResolutionContext>,
 ) -> Option<f64> {
-    let (value, numeric_type, resolve_as) = resolve_calculated_with_channels(
-        calculated,
-        None,
-        LengthResolution {
-            context: length,
-            fallback: None,
-        },
-        channels,
-    )?;
+    let (value, numeric_type, resolve_as) =
+        resolve_calculated_with_channels(calculated, None, LengthResolution::from_context(length), channels)?;
     numeric_type.matches_number(resolve_as).then_some(value)
 }
 
@@ -3275,15 +3249,8 @@ pub(crate) fn resolve_calculated_percentage_with_channels(
     channels: Option<&crate::css::color_resolution::RelativeColorContext>,
     length: Option<&crate::css::style_compute::FfiLengthResolutionContext>,
 ) -> Option<f64> {
-    let (value, numeric_type, ..) = resolve_calculated_with_channels(
-        calculated,
-        None,
-        LengthResolution {
-            context: length,
-            fallback: None,
-        },
-        channels,
-    )?;
+    let (value, numeric_type, ..) =
+        resolve_calculated_with_channels(calculated, None, LengthResolution::from_context(length), channels)?;
     numeric_type.matches_percentage().then_some(value)
 }
 
@@ -3294,15 +3261,8 @@ pub(crate) fn resolve_calculated_angle_with_channels(
     channels: Option<&crate::css::color_resolution::RelativeColorContext>,
     length: Option<&crate::css::style_compute::FfiLengthResolutionContext>,
 ) -> Option<f64> {
-    let (value, numeric_type, resolve_as) = resolve_calculated_with_channels(
-        calculated,
-        None,
-        LengthResolution {
-            context: length,
-            fallback: None,
-        },
-        channels,
-    )?;
+    let (value, numeric_type, resolve_as) =
+        resolve_calculated_with_channels(calculated, None, LengthResolution::from_context(length), channels)?;
     numeric_type.matches_dimension(1, resolve_as).then_some(value)
 }
 
@@ -3311,18 +3271,9 @@ pub(crate) fn resolve_calculated_angle_with_channels(
 /// the equivalent of the C++ resolve_integer with an empty context.
 pub fn resolve_calculated_integer_without_context(calculated: &crate::css::style_value::StyleValueData) -> Option<i32> {
     let (value, numeric_type, resolve_as) = resolve_calculated_without_context(calculated, None)?;
-    if !numeric_type.matches_number(resolve_as) {
-        return None;
-    }
-    // https://drafts.csswg.org/css-values-4/#css-round-to-the-nearest-integer
-    // Round toward +inf when the fractional portion is exactly 0.5, matching round_to_nearest_integer.
-    if value.is_nan() {
-        return Some(0);
-    }
-    if value.is_infinite() {
-        return Some(if value > 0.0 { i32::MAX } else { i32::MIN });
-    }
-    Some((value + 0.5).floor().clamp(i32::MIN as f64, i32::MAX as f64) as i32)
+    numeric_type
+        .matches_number(resolve_as)
+        .then(|| crate::css::parser::value_parser::round_to_nearest_integer(value))
 }
 
 /// Resolves a calculated value that must produce an integer using length metrics for math
@@ -3331,24 +3282,11 @@ pub(crate) fn resolve_calculated_integer_with_context(
     calculated: &crate::css::style_value::StyleValueData,
     context: &crate::css::style_compute::FfiLengthResolutionContext,
 ) -> Option<i32> {
-    let (value, numeric_type, resolve_as) = resolve_calculated_with_length_resolution(
-        calculated,
-        None,
-        LengthResolution {
-            context: Some(context),
-            fallback: None,
-        },
-    )?;
-    if !numeric_type.matches_number(resolve_as) {
-        return None;
-    }
-    if value.is_nan() {
-        return Some(0);
-    }
-    if value.is_infinite() {
-        return Some(if value > 0.0 { i32::MAX } else { i32::MIN });
-    }
-    Some((value + 0.5).floor().clamp(i32::MIN as f64, i32::MAX as f64) as i32)
+    let (value, numeric_type, resolve_as) =
+        resolve_calculated_with_length_resolution(calculated, None, LengthResolution::from_context(Some(context)))?;
+    numeric_type
+        .matches_number(resolve_as)
+        .then(|| crate::css::parser::value_parser::round_to_nearest_integer(value))
 }
 
 /// Resolves a calculated value that must produce a resolution. Returns dots per pixel.
@@ -3365,14 +3303,8 @@ pub(crate) fn resolve_calculated_resolution_with_context(
     calculated: &crate::css::style_value::StyleValueData,
     context: &crate::css::style_compute::FfiLengthResolutionContext,
 ) -> Option<f64> {
-    let (value, numeric_type, resolve_as) = resolve_calculated_with_length_resolution(
-        calculated,
-        None,
-        LengthResolution {
-            context: Some(context),
-            fallback: None,
-        },
-    )?;
+    let (value, numeric_type, resolve_as) =
+        resolve_calculated_with_length_resolution(calculated, None, LengthResolution::from_context(Some(context)))?;
     numeric_type.matches_dimension(4, resolve_as).then_some(value)
 }
 
@@ -3439,14 +3371,8 @@ pub fn resolve_calculated_length_with_context(
     calculated: &crate::css::style_value::StyleValueData,
     context: &crate::css::style_compute::FfiLengthResolutionContext,
 ) -> Option<f64> {
-    let (value, numeric_type, resolve_as) = resolve_calculated_with_length_resolution(
-        calculated,
-        None,
-        LengthResolution {
-            context: Some(context),
-            fallback: None,
-        },
-    )?;
+    let (value, numeric_type, resolve_as) =
+        resolve_calculated_with_length_resolution(calculated, None, LengthResolution::from_context(Some(context)))?;
     numeric_type.matches_dimension(0, resolve_as).then_some(value)
 }
 
@@ -3464,10 +3390,7 @@ pub fn resolve_calculated_length_percentage_with_context(
     let (value, numeric_type, resolve_as) = resolve_calculated_with_length_resolution(
         calculated,
         Some(basis),
-        LengthResolution {
-            context: Some(context),
-            fallback: None,
-        },
+        LengthResolution::from_context(Some(context)),
     )?;
     (numeric_type.matches_dimension(0, resolve_as) || numeric_type.matches_percentage()).then_some(value)
 }
@@ -4378,8 +4301,7 @@ pub fn absolutize_calculation_value(
                 if let Some(absolutized) =
                     absolutize_anchor_function(source, length_context, tree_counting, random_base_values)?
                 {
-                    let mut length_type = CalcNumericType::default();
-                    length_type.exponents[BASE_TYPE_LENGTH] = Some(1);
+                    let length_type = CalcNumericType::of_base_type(BASE_TYPE_LENGTH);
                     external.resolved_node = Some(Arc::new(CalcNode::NonMathFunction {
                         value: RetainedStyleValueData::from_arc(StyleValueArc::new(absolutized)),
                         numeric_type: length_type,
@@ -4608,8 +4530,7 @@ pub fn one_hundred_percent_minus_value(
     for value in values {
         sum_components.push(Arc::new(CalcNode::Negate(length_percentage_calc_node(value)?)));
     }
-    let mut length_type = CalcNumericType::default();
-    length_type.exponents[BASE_TYPE_LENGTH] = Some(1);
+    let length_type = CalcNumericType::of_base_type(BASE_TYPE_LENGTH);
     Some(length_percentage_calculated_style_value(
         Arc::new(CalcNode::Sum(sum_components)),
         FfiNumericType::from_calc(Some(length_type)),
@@ -4632,63 +4553,35 @@ pub fn flipped_edge_offset(
     let simplified = with_external_resolutions(resolve_as, None, None, &[], |evaluation_context, callbacks| {
         sum.simplify(evaluation_context, callbacks)
     });
-    let mut length_type = CalcNumericType::default();
-    length_type.exponents[BASE_TYPE_LENGTH] = Some(1);
+    let length_type = CalcNumericType::of_base_type(BASE_TYPE_LENGTH);
     Some(length_percentage_calculated_style_value(
         simplified,
         FfiNumericType::from_calc(Some(length_type)),
     ))
 }
 
-/// Serializes a Calculated style value's math function into the ordered piece batch shared by
-/// the FFI consumer in CalculatedStyleValue.cpp and the native Rust serializer in serialize.rs.
-pub(crate) fn serialize_math_function_pieces(
+/// Serializes a Calculated style value into an ordered piece batch: as a math function, or as a bare calculation
+/// without a calc() around it, as calc-size() serializes its arguments.
+pub(crate) fn serialize_calculation_pieces(
     calculated: &crate::css::style_value::StyleValueData,
     resolved_mode: bool,
+    bare: bool,
 ) -> Vec<CalcSerializationPiece> {
-    let crate::css::style_value::StyleValueData::Calculated(calculated_payload) = calculated else {
+    let crate::css::style_value::StyleValueData::Calculated(calculated) = calculated else {
         unreachable!("calc serialization requires calculated value data");
     };
-    let CalculatedPayload {
-        rust_calculation,
-        resolve_numbers_as_integers,
-        accepted_ranges,
-        ..
-    } = &**calculated_payload;
-    let root = rust_calculation.node_arc();
+    let root = calculated.rust_calculation.node_arc();
     let mut serializer = CalcSerializer {
         pieces: Vec::new(),
         resolved_mode,
-        resolve_numbers_as_integers: *resolve_numbers_as_integers,
-        accepted_ranges: accepted_ranges.as_slice(),
+        resolve_numbers_as_integers: calculated.resolve_numbers_as_integers,
+        accepted_ranges: calculated.accepted_ranges.as_slice(),
     };
-    serializer.serialize_math_function(&root);
-    serializer.pieces
-}
-
-/// Serializes a Calculated style value's calculation into the piece batch without a calc() around it, as
-/// calc-size() serializes its arguments.
-pub(crate) fn serialize_bare_calculation_pieces(
-    calculated: &crate::css::style_value::StyleValueData,
-    resolved_mode: bool,
-) -> Vec<CalcSerializationPiece> {
-    let crate::css::style_value::StyleValueData::Calculated(calculated_payload) = calculated else {
-        unreachable!("calc serialization requires calculated value data");
-    };
-    let CalculatedPayload {
-        rust_calculation,
-        resolve_numbers_as_integers,
-        accepted_ranges,
-        ..
-    } = &**calculated_payload;
-    let root = rust_calculation.node_arc();
-    let mut serializer = CalcSerializer {
-        pieces: Vec::new(),
-        resolved_mode,
-        resolve_numbers_as_integers: *resolve_numbers_as_integers,
-        accepted_ranges: accepted_ranges.as_slice(),
-    };
-    serializer.serialize_tree(&root, false);
+    if bare {
+        serializer.serialize_tree(&root, false);
+    } else {
+        serializer.serialize_math_function(&root);
+    }
     serializer.pieces
 }
 
