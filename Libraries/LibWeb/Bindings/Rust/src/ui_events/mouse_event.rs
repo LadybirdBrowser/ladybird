@@ -16,7 +16,7 @@ use ak::Utf16String;
 use libcompositing_rust::css_pixels::{CssPixelPoint, CssPixels};
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventCell};
-use libweb_rust::dom::cssom_view::{mouse_event_position_in_target, with_mouse_event_geometry};
+use libweb_rust::dom::cssom_view::{PositionInEventTarget, mouse_event_position_in_target, with_mouse_event_geometry};
 use libweb_rust::dom::direct_getters::{Field, FieldKind, flag16};
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
@@ -178,10 +178,6 @@ impl MouseEvent {
         Field::new(Self::DATA + offset_of!(MouseEventData, movement_x), FieldKind::Float64);
     pub(crate) const MOVEMENT_Y_GETTER: Field =
         Field::new(Self::DATA + offset_of!(MouseEventData, movement_y), FieldKind::Float64);
-    pub(crate) const LAYER_X_GETTER: Field =
-        Field::new(Self::DATA + offset_of!(MouseEventData, layer_x), FieldKind::Int32);
-    pub(crate) const LAYER_Y_GETTER: Field =
-        Field::new(Self::DATA + offset_of!(MouseEventData, layer_y), FieldKind::Int32);
     pub(crate) const CTRL_KEY_GETTER: Field = flag16(Self::MODIFIERS, MODIFIER_CTRL);
     pub(crate) const SHIFT_KEY_GETTER: Field = flag16(Self::MODIFIERS, MODIFIER_SHIFT);
     pub(crate) const ALT_KEY_GETTER: Field = flag16(Self::MODIFIERS, MODIFIER_ALT);
@@ -290,12 +286,31 @@ impl MouseEvent {
         }
     }
 
+    /// Whether the position of the event in its target is computed when script reads it. An event of the user agent keeps
+    /// the position from the layout that its target was found in.
+    fn computes_position_in_target(&self) -> bool {
+        !self.event().core().is_trusted() && self.data.get().has_position
+    }
+
+    /// Where the event is relative to its target in up-to-date layout, or none if it has no target with a layout node.
+    fn position_in_target(&self, cx: &BrandedCallContext<'_>) -> Option<PositionInEventTarget> {
+        let data = self.data.get();
+        let target = dom_bindings::target_of_event(cx, self.event().core())
+            // SAFETY: The event keeps its target alive.
+            .filter(|target| unsafe { dom_bindings::event_target_is_node(cx, target.as_ref()) })?;
+        let viewport_position = CssPixelPoint::new(
+            CssPixels::nearest_value_for(self.coordinate(data.client_x)),
+            CssPixels::nearest_value_for(self.coordinate(data.client_y)),
+        );
+        // SAFETY: As above, and a node starts with its EventTarget.
+        mouse_event_position_in_target(cx, unsafe { target.cast::<NodeCell>().as_ref() }, viewport_position)
+    }
+
     /// The values of offsetX and offsetY.
     /// https://drafts.csswg.org/cssom-view/#dom-mouseevent-offsetx
     fn offset(&self, cx: &BrandedCallContext<'_>) -> (f64, f64) {
         let data = self.data.get();
-        // NB: An event of the user agent keeps the offset from the layout that its target was found in.
-        if self.event().core().is_trusted() || !data.has_position {
+        if !self.computes_position_in_target() {
             return (self.coordinate(data.offset_x), self.coordinate(data.offset_y));
         }
 
@@ -303,18 +318,7 @@ impl MouseEvent {
         //    relative to the origin of the padding edge of the target node, ignoring the transforms that apply to the
         //    element and its ancestors, and terminate these steps.
         // INTEROP: The offset stays relative to the target after the dispatch.
-        let target = dom_bindings::target_of_event(cx, self.event().core())
-            // SAFETY: The event keeps its target alive.
-            .filter(|target| unsafe { dom_bindings::event_target_is_node(cx, target.as_ref()) });
-        let position = target.and_then(|target| {
-            let viewport_position = CssPixelPoint::new(
-                CssPixels::nearest_value_for(self.coordinate(data.client_x)),
-                CssPixels::nearest_value_for(self.coordinate(data.client_y)),
-            );
-            // SAFETY: As above, and a node starts with its EventTarget.
-            mouse_event_position_in_target(cx, unsafe { target.cast::<NodeCell>().as_ref() }, viewport_position)
-        });
-        if let Some(position) = position {
+        if let Some(position) = self.position_in_target(cx) {
             let offset = position.offset;
             return if self.floors_coordinates() {
                 (offset.x.round().to_double(), offset.y.round().to_double())
@@ -325,6 +329,20 @@ impl MouseEvent {
 
         // 2. Return the value of the event's pageX attribute.
         (self.coordinate(data.page_x), self.coordinate(data.page_y))
+    }
+
+    /// The values of layerX and layerY.
+    /// https://w3c.github.io/pointerevents/#dom-mouseevent-layerx
+    fn layer(&self, cx: &BrandedCallContext<'_>) -> (i32, i32) {
+        let data = self.data.get();
+        if !self.computes_position_in_target() {
+            return (data.layer_x, data.layer_y);
+        }
+        match self.position_in_target(cx) {
+            Some(PositionInEventTarget { layer, .. }) => (layer.x.floor().to_int(), layer.y.floor().to_int()),
+            // NB: An event whose target has no box is in no layer but the page.
+            None => (data.page_x.floor() as i32, data.page_y.floor() as i32),
+        }
     }
 
     fn has_modifier(&self, modifier: u16) -> bool {
@@ -396,13 +414,13 @@ impl MouseEvent {
     }
 
     /// https://w3c.github.io/pointerevents/#dom-mouseevent-layerx
-    pub(crate) fn layer_x(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
-        Ok(self.data.get().layer_x)
+    pub(crate) fn layer_x(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+        Ok(self.layer(cx).0)
     }
 
     /// https://w3c.github.io/pointerevents/#dom-mouseevent-layery
-    pub(crate) fn layer_y(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
-        Ok(self.data.get().layer_y)
+    pub(crate) fn layer_y(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+        Ok(self.layer(cx).1)
     }
 
     pub(crate) fn button(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<i16> {
