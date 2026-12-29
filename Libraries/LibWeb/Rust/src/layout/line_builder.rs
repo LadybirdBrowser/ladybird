@@ -282,7 +282,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             unbreakable_run_inline_size_interrupted_by_float: CssPixels::default(),
             end_edges_of_whitespace_at_break: CssPixels::default(),
             lines_known_to_hold_no_content: Some(0),
-            text_indentation: inline_formatting_context::TextIndentation::of(style, containing_inline_size),
+            text_indentation: inline_formatting_context::TextIndentation::of(context, containing_inline_size),
             direction: style.direction(),
             may_justify_lines: may_justify_lines(style),
             plaintext_direction_of_next_content: None,
@@ -553,9 +553,16 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             self.lines_known_to_hold_no_content = holds_no_content.then_some(checked + 1);
         }
         let is_first_formatted_line = !self.is_continuation && self.lines_known_to_hold_no_content.is_some();
+        // NB: The lines that a block-level box ends count as ended by a forced break. Lines that nothing fit on beside a
+        //     float can come between that line and this one.
+        let follows_forced_break_or_block = forced == ForcedBreak::Yes
+            || (0..line_index)
+                .rev()
+                .find(|&index| self.line(index).counts_toward_widows_and_orphans())
+                .is_some_and(|index| self.line(index).has_forced_break);
         let indent = self
             .text_indentation
-            .indent_of_line(is_first_formatted_line, forced == ForcedBreak::Yes);
+            .indent_of_line(is_first_formatted_line, follows_forced_break_or_block);
         {
             let mut line = self.line_mut(line_index);
             line.original_available_inline_size = self.available_inline_size_for_current_line;

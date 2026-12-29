@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: "Ahem"; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    .container { width: 100px; font: 10px/1 "Ahem"; text-indent: 10px; }
+</style>
+<div id="root"></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("10px Ahem");
+
+        function indents(container) {
+            const origin = container.getBoundingClientRect().left;
+            const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+            const result = [];
+            while (walker.nextNode()) {
+                const range = new Range();
+                range.selectNodeContents(walker.currentNode);
+                if (range.getClientRects().length)
+                    result.push(range.getClientRects()[0].left - origin);
+            }
+            return result.join(", ");
+        }
+
+        function append(content, style) {
+            root.innerHTML = `<div class="container" style="${style}">${content}</div>`;
+            return root.firstChild;
+        }
+
+        for (const [content, style] of [
+            ["X<div>X</div>X", ""],
+            ["<div>X</div>X<div>X</div>X", ""],
+            [`<div style="position: absolute"></div>X<div>X</div>X`, ""],
+            ["<div>X</div>X<br>X", "text-indent: 10px hanging"],
+            ["<div>X</div>X<br>X", "text-indent: 10px each-line"],
+            ["X<span><div>X</div></span>X<br>X", "text-indent: 10px each-line"],
+            ["X<span><div>X</div></span>X<br>X", "text-indent: 10px hanging each-line"],
+            [`X<span><div>X</div></span><i style="float: right; width: 80px; height: 10px"></i>XXX`, "text-indent: 10px each-line"],
+            [`<fieldset style="all: unset; display: block"><legend>X</legend>X<div>X</div>X</fieldset>`, ""],
+            ["<div>X</div>X", "display: flex"],
+            ["X<div>X</div>X", "display: list-item; list-style: outside square"],
+        ])
+            println(`${content} ${style}: ${indents(append(content, style))}`);
+
+        let container;
+        for (const displays of [["block", "none", "block"], ["none", "block", "none"]]) {
+            container = append(`<div style="display: ${displays[0]}">X</div>X<div>X</div>X`, "");
+            for (const display of displays) {
+                container.firstChild.style.display = display;
+                println(`first block is ${display}: ${indents(container)}`);
+            }
+        }
+        container.firstChild.remove();
+        println(`first block is removed: ${indents(container)}`);
+        root.remove();
+        done();
+    });
+</script>

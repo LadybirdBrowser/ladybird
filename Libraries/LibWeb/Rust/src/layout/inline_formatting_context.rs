@@ -2939,6 +2939,33 @@ impl<'context> InlineFormattingContext<'context> {
         self.parent.reset_margin_state();
     }
 
+    /// Whether the containing block is an anonymous block that comes after other content of the element it is in, so
+    /// that it doesn't hold the first formatted line of that element.
+    /// https://drafts.csswg.org/css-text-3/#text-indent-property
+    /// "For example, the first line of an anonymous block box is only affected if it is the first child of its parent
+    /// element."
+    fn containing_block_follows_content_of_its_element(&self) -> bool {
+        let facts = self.facts(self.containing_block);
+        if !facts.is_anonymous()
+            || facts.is_generated_for_pseudo_element()
+            || facts.is_table_cell()
+            || facts.is_flex_or_grid_item()
+            // NB: The box around the content of a fieldset comes after its rendered legend, but has a first line itself.
+            || node_facts::node_is_fieldset_content_wrapper(facts.data(), facts.computed_values_view_if_styled())
+        {
+            return false;
+        }
+        let previous_sibling =
+            |node| Some(self.pass.previous_sibling(node)).filter(|&sibling| sibling != Node::INVALID);
+        std::iter::successors(previous_sibling(self.containing_block), |&sibling| {
+            previous_sibling(sibling)
+        })
+        .any(|sibling| {
+            let facts = self.facts(sibling);
+            !facts.is_floating_or_absolutely_positioned() && !facts.is_list_item_marker_box()
+        })
+    }
+
     /// Whether a text-overflow ellipsis takes the place of text in the middle of the lines, as the box asks that the
     /// anonymous boxes between it and the containing block wrap the contents of.
     fn applies_middle_ellipsis(&self) -> bool {
@@ -3089,7 +3116,7 @@ impl<'context> InlineFormattingContext<'context> {
             self.containing_block,
             inline_basis,
         );
-        let text_indentation = TextIndentation::of(self.style(self.containing_block), inline_basis);
+        let text_indentation = TextIndentation::of(self, inline_basis);
         if self.has_first_line_styles() {
             return self.measure_with_first_line_styles(prepared, text_indentation);
         }
@@ -5640,7 +5667,7 @@ impl<'context> InlineFormattingContext<'context> {
                 AvailableSize::Definite(width) => floats.space_left_in(width),
                 other => other,
             };
-            let indent = TextIndentation::of(style, self.input.containing_block_constraints.inline_basis())
+            let indent = TextIndentation::of(self, self.input.containing_block_constraints.inline_basis())
                 .indent_of_line(true, false);
             let start = line_builder::aligned_line_start(
                 available,
@@ -5821,7 +5848,7 @@ impl<'context> InlineFormattingContext<'context> {
         if (!wraps && prepared.items.len() != 1)
             || style.text_wrap_style() == text_wrap_style::BALANCE
             || line_builder::may_justify_lines(style)
-            || TextIndentation::of(style, self.input.containing_block_constraints.inline_basis())
+            || TextIndentation::of(self, self.input.containing_block_constraints.inline_basis())
                 .indent_of_line(true, false)
                 != CssPixels::default()
         {
@@ -6018,7 +6045,7 @@ impl<'context> InlineFormattingContext<'context> {
         };
         let style = self.style(self.containing_block);
         if available.raw_value() == i32::MAX
-            || TextIndentation::of(style, self.input.containing_block_constraints.inline_basis()).inline_size
+            || TextIndentation::of(self, self.input.containing_block_constraints.inline_basis()).inline_size
                 != CssPixels::default()
         {
             return false;
@@ -6734,19 +6761,29 @@ pub(crate) struct TextIndentation {
     inline_size: CssPixels,
     hanging: bool,
     each_line: bool,
+    follows_content_of_element: bool,
 }
 
 impl TextIndentation {
-    pub(crate) fn of(style: StyleValues<'_>, inline_basis: CssPixels) -> Self {
+    pub(crate) fn of(context: &InlineFormattingContext<'_>, inline_basis: CssPixels) -> Self {
+        let style = context.style(context.containing_block);
+        let inline_size = style.text_indent().to_px(inline_basis);
         Self {
-            inline_size: style.text_indent().to_px(inline_basis),
+            inline_size,
             hanging: style.text_indent_hanging(),
             each_line: style.text_indent_each_line(),
+            follows_content_of_element: inline_size != CssPixels::default()
+                && context.containing_block_follows_content_of_its_element(),
         }
     }
 
-    pub(crate) fn indent_of_line(self, is_first_line: bool, follows_forced_break: bool) -> CssPixels {
-        let indents = is_first_line || (self.each_line && follows_forced_break);
+    /// `is_first_line` is whether the line is the first formatted line of the containing block.
+    // INTEROP: A block-level box ends the line before it, so `each-line` indents the line after the box too, as WPT
+    //          css/css-text/text-indent/text-indent-each-line-after-block-level-box.html expects. css-text-3 only
+    //          mentions forced breaks.
+    pub(crate) fn indent_of_line(self, is_first_line: bool, follows_forced_break_or_block: bool) -> CssPixels {
+        let is_first_line_of_element = is_first_line && !self.follows_content_of_element;
+        let indents = is_first_line_of_element || (self.each_line && (is_first_line || follows_forced_break_or_block));
         if indents != self.hanging {
             self.inline_size
         } else {
@@ -6819,7 +6856,7 @@ struct LinesWithoutLineBoxes<const MIN_CONTENT: bool> {
     ends_in_whitespace: bool,
     trailing_whitespace_wraps: bool,
     trailing_whitespace_inline_size: CssPixels,
-    follows_forced_break: bool,
+    follows_forced_break_or_block: bool,
     floats_beside_line: FloatsBesideLine,
 }
 
@@ -6868,7 +6905,7 @@ impl<const MIN_CONTENT: bool> LinesWithoutLineBoxes<MIN_CONTENT> {
         if !self.has_fragments {
             self.inline_size += self
                 .text_indentation
-                .indent_of_line(self.first_line.is_none(), self.follows_forced_break);
+                .indent_of_line(self.first_line.is_none(), self.follows_forced_break_or_block);
         }
     }
 
@@ -6928,7 +6965,7 @@ impl<const MIN_CONTENT: bool> LinesWithoutLineBoxes<MIN_CONTENT> {
         }
         if self.has_fragments || self.has_unattached_inline_box_edges || !self.floats_beside_line.is_empty() {
             self.note_line(self.inline_size - self.trailing_whitespace_inline_size);
-            self.follows_forced_break = false;
+            self.follows_forced_break_or_block = false;
         }
     }
 
@@ -6957,14 +6994,14 @@ impl<const MIN_CONTENT: bool> LinesWithoutLineBoxes<MIN_CONTENT> {
     fn force_break(&mut self) {
         self.start_line_if_empty();
         self.note_line(self.inline_size - self.trailing_whitespace_inline_size);
-        self.follows_forced_break = true;
+        self.follows_forced_break_or_block = true;
     }
 
     fn append_block_level_box(&mut self, margin_box_inline_size: CssPixels) {
         self.finish();
         self.first_line.get_or_insert_default();
         self.note_line(margin_box_inline_size);
-        self.follows_forced_break = false;
+        self.follows_forced_break_or_block = true;
     }
 }
 

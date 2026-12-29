@@ -1,0 +1,18 @@
+X<div>X</div>X : 10, 10, 0
+<div>X</div>X<div>X</div>X : 10, 0, 10, 0
+<div style="position: absolute"></div>X<div>X</div>X : 10, 10, 0
+<div>X</div>X<br>X text-indent: 10px hanging: 0, 10, 10
+<div>X</div>X<br>X text-indent: 10px each-line: 10, 10, 10
+X<span><div>X</div></span>X<br>X text-indent: 10px each-line: 10, 10, 10, 10
+X<span><div>X</div></span>X<br>X text-indent: 10px hanging each-line: 0, 0, 0, 0
+X<span><div>X</div></span><i style="float: right; width: 80px; height: 10px"></i>XXX text-indent: 10px each-line: 10, 10, 10
+<fieldset style="all: unset; display: block"><legend>X</legend>X<div>X</div>X</fieldset> : 12, 10, 10, 0
+<div>X</div>X display: flex: 10, 30
+X<div>X</div>X display: list-item; list-style: outside square: 10, 10, 0
+first block is block: 10, 0, 10, 0
+first block is none: 10, 10, 0
+first block is block: 10, 0, 10, 0
+first block is none: 10, 10, 0
+first block is block: 10, 0, 10, 0
+first block is none: 10, 10, 0
+first block is removed: 10, 10, 0
