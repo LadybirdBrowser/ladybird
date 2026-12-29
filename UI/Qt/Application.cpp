@@ -1249,19 +1249,29 @@ void Application::initialize_platform_actions(PageOptions const& options)
 }
 
 #if defined(AK_OS_WINDOWS)
-// Windows 11 draws its own interface with Segoe UI Variable, but still reports Segoe UI as the font for messages, which is
-// the one Qt takes. A font that the user or the language of the system chose stays.
-static void use_windows_11_interface_font()
+// Windows reports Segoe UI as the font for messages, which is the one Qt takes. Adjust how Qt draws it, or replace it
+// with the font that Windows 11 draws its own interface with. A font that the user or the language of the system chose
+// stays.
+static void adjust_interface_font()
 {
     auto font = QApplication::font();
-    auto const family = QStringLiteral("Segoe UI Variable");
-    if (font.family() != QStringLiteral("Segoe UI") || !QFontDatabase::hasFamily(family))
+    if (font.family() != QStringLiteral("Segoe UI"))
         return;
 
-    // The optical size is that of the "Segoe UI Variable Text" family. Qt only finds the regular and bold weights in that
-    // family, and would draw semibold text in bold.
-    font.setFamily(family);
-    font.setVariableAxis(QFont::Tag("opsz"), 10.5f);
+    if (qFuzzyCompare(qApp->devicePixelRatio(), 1.0)) {
+        // At a scale of 100%, Qt draws small text in the classic GDI mode by default, which rounds the advance of each
+        // glyph to whole pixels. That pushes letters into each other, such as the dot of an "i" into the hook of an "f"
+        // before it. Hint only vertically to keep the advances of the font. Qt already does so for small text at other
+        // scales.
+        font.setHintingPreference(QFont::PreferVerticalHinting);
+    }
+
+    if (auto const family = QStringLiteral("Segoe UI Variable"); QFontDatabase::hasFamily(family)) {
+        // The optical size is that of the "Segoe UI Variable Text" family. Qt only finds the regular and bold weights
+        // in that family, and would draw semibold text in bold.
+        font.setFamily(family);
+        font.setVariableAxis(QFont::Tag("opsz"), 10.5f);
+    }
 
     QApplication::setFont(font);
 }
@@ -1284,7 +1294,7 @@ void Application::will_create_event_loop(Main::Arguments& arguments)
 #endif
     m_application = make<LadybirdQApplication>(arguments);
 #if defined(AK_OS_WINDOWS)
-    use_windows_11_interface_font();
+    adjust_interface_font();
 #endif
     // NB: Qt names the application after its executable by default, but accessibility tools and window managers know
     //     it by this name.
