@@ -14,8 +14,8 @@ use super::bridge::{FfiFeatureKind, FfiFeatureValueKind, FfiLocalFeatureDelta, F
 use super::computation_inputs::gather_computation_inputs;
 use super::dom_inputs::published_host;
 use super::engine_calls::{
-    has_pending_transaction, note_style_update_for_scratch_trim, record_deferred_validity_states, row_holds_attribute,
-    style_engine_has_recorded_input, with_engine,
+    has_pending_transaction, note_style_update_for_scratch_trim, publish_stale_rule_caches,
+    record_deferred_validity_states, row_holds_attribute, style_engine_has_recorded_input, with_engine,
 };
 use super::host_atoms;
 use super::sheet_input::host_of;
@@ -161,6 +161,7 @@ fn submit_recorded_input(main_thread: &mut MainThread<'_>, document: NodeRef) {
     take_in_pending_style_arrivals(main_thread, host, document, HiddenChildArrivals::MayWait, read, true);
     publish_pending_element_features(main_thread, host, document, read);
     publish_withheld_element_features(main_thread, host, document, read);
+    publish_stale_rule_caches(document);
     host.publish_element_writes();
 
     // Selector demand can arrive while the program change and element facts are still staged.

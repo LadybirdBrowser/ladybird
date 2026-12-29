@@ -1,0 +1,52 @@
+<!doctype html>
+<style>
+    #target {
+        position: absolute;
+        width: 10px;
+        height: 10px;
+        left: 999999px;
+        position-try-fallbacks: --move;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    asyncTest(async done => {
+        const style = document.createElement("style");
+        document.head.append(style);
+        const { sheet } = style;
+        const adopted = new CSSStyleSheet();
+        document.adoptedStyleSheets = [adopted];
+        const rule = "#target { left: 10px }";
+
+        let moved;
+        const observer = new IntersectionObserver(entries => moved(entries.at(-1).isIntersecting));
+        const nextMove = () => new Promise(resolve => (moved = resolve));
+        const firstMove = nextMove();
+        observer.observe(document.getElementById("target"));
+
+        const lines = [`at first: ${await firstMove}`];
+        for (const [name, edit] of [
+            ["rule inserted", () => sheet.insertRule(rule, 0)],
+            ["declaration changed", () => (sheet.cssRules[0].style.left = "999999px")],
+            ["group inserted", () => sheet.insertRule(`@media all { ${rule} }`, 1)],
+            ["rule in a group deleted", () => sheet.cssRules[1].deleteRule(0)],
+            ["rule in a group inserted", () => sheet.cssRules[1].insertRule(rule, 0)],
+            ["media changed", () => (sheet.cssRules[1].media.mediaText = "not all")],
+            ["rule of an adopted sheet inserted", () => adopted.insertRule(rule, 0)],
+            ["rule of an adopted sheet deleted", () => adopted.deleteRule(0)],
+            ["@position-try rule inserted", () => sheet.insertRule("@position-try --move { left: 10px }", 0)],
+            ["@position-try rule deleted", () => sheet.deleteRule(0)],
+        ]) {
+            await animationFrame();
+            await animationFrame();
+            await timeout(30);
+            const move = nextMove();
+            edit();
+            lines.push(`${name}: ${await move}`);
+        }
+        observer.disconnect();
+        lines.forEach(println);
+        done();
+    });
+</script>
