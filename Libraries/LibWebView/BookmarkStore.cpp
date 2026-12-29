@@ -533,17 +533,23 @@ static OrderedHashTable<String> to_id_set(ReadonlySpan<String> ids)
     return id_set;
 }
 
-void BookmarkStore::remove_item(String const& id)
+bool BookmarkStore::remove_item(String const& id, Optional<size_t> maximum_serialized_bytes)
 {
-    remove_items({ &id, 1 });
+    return remove_items({ &id, 1 }, maximum_serialized_bytes);
 }
 
-void BookmarkStore::remove_items(ReadonlySpan<String> ids)
+bool BookmarkStore::remove_items(ReadonlySpan<String> ids, Optional<size_t> maximum_serialized_bytes)
 {
     auto id_set = to_id_set(ids);
-    auto removed = take_items(m_items, id_set);
+    Vector<BookmarkItem> staged_items;
+    auto* items = &m_items;
+    if (maximum_serialized_bytes.has_value()) {
+        staged_items = m_items;
+        items = &staged_items;
+    }
+    auto removed = take_items(*items, id_set);
     if (removed.is_empty())
-        return;
+        return false;
 
     HashTable<String> changed_folders;
     for (auto const& entry : removed) {
@@ -551,7 +557,13 @@ void BookmarkStore::remove_items(ReadonlySpan<String> ids)
             changed_folders.set(*parent);
     }
     if (!changed_folders.is_empty())
-        update_folder_dates(m_items, changed_folders, UnixDateTime::now());
+        update_folder_dates(*items, changed_folders, UnixDateTime::now());
+
+    if (maximum_serialized_bytes.has_value()) {
+        if (serialize_bookmark_items(*items, {}).serialized().byte_count() > *maximum_serialized_bytes)
+            return false;
+        m_items = move(staged_items);
+    }
 
     persist_bookmarks();
     for (auto const& id : id_set) {
@@ -559,6 +571,7 @@ void BookmarkStore::remove_items(ReadonlySpan<String> ids)
             notify_change({ BookmarkChange::Kind::Removed, item->item, item->position });
     }
     notify_observers();
+    return true;
 }
 
 static bool is_descendant_of(BookmarkItem const& ancestor, StringView descendant_id)
