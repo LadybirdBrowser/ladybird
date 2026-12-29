@@ -25,7 +25,7 @@ struct ValueContextKey {
 
 #[derive(PartialEq, Eq, Hash)]
 struct ParsingInputs {
-    flags: [bool; 5],
+    flags: [bool; 6],
     value_contexts: Vec<ValueContextKey>,
     declared_namespaces: Vec<Box<[u16]>>,
     random_function_index: Option<usize>,
@@ -89,6 +89,7 @@ impl ContextKey {
             is_substituted_value,
             contains_attr_tainted_values,
             is_ua_style_sheet,
+            is_content_blocker,
             value_contexts: borrowed_value_contexts,
             declared_namespaces,
             // NB: The document URL only determines the site partition.
@@ -124,6 +125,7 @@ impl ContextKey {
                     is_substituted_value,
                     contains_attr_tainted_values,
                     is_ua_style_sheet,
+                    is_content_blocker,
                 ],
                 value_contexts,
                 declared_namespaces,
@@ -466,6 +468,26 @@ mod tests {
         // While a document holds a parse, any document finds it, as a frame of another site does.
         let frame = parsed_for_document(source, "https://third.example/a");
         assert!(Arc::ptr_eq(&frame, &other_site));
+    }
+
+    #[test]
+    fn only_the_content_blocker_can_parse_text_selectors() {
+        use crate::css::parser::syntax_parser::parse_shared_stylesheet;
+        for first in [true, false] {
+            let source = format!(r#".card-{first}:has-text("Ad") {{ display: none }} .other {{ display: block }}"#);
+            let units: Vec<_> = source.encode_utf16().collect();
+            let parse = |is_content_blocker| {
+                let context = ParseContext {
+                    is_content_blocker,
+                    ..Default::default()
+                };
+                parse_shared_stylesheet(TokenizerInput::Utf16(&units), Some(&context))
+            };
+            let one = parse(first);
+            let two = parse(!first);
+            assert_eq!(one.native_roots.len(), 1 + usize::from(first));
+            assert_eq!(two.native_roots.len(), 1 + usize::from(!first));
+        }
     }
 
     #[test]

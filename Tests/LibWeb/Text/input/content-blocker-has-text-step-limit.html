@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="./include.js"></script>
+<body>
+<div class="item">Ad</div>
+<div id="slow"></div>
+<div class="item">Ad</div>
+<script>
+    promiseTest(async () => {
+        spoofCurrentURL("https://example.com/");
+        const [first, last] = document.querySelectorAll(".item");
+        const argument = ":has-text(/^((a+)+$|Ad)/)";
+        const other = document.createElement("div");
+        other.textContent = "Other";
+        other.className = "negative";
+        document.body.append(other);
+        const snapshot = () => println([first, last, other, slow, ...slow.children].slice(0, 5)
+            .map(e => getComputedStyle(e).display).join(" "));
+        try {
+            internals.setContentBlockers([".item" + argument, ".negative:not(" + argument + ")",
+                "#slow:has-text(/^a+!/)"].map(s => "example.com#?#" + s).join("\n"));
+            snapshot();
+            slow.innerHTML = `<div class="item">${"a".repeat(60)}!</div>`.repeat(500);
+            snapshot();
+            slow.replaceChildren(slow.firstChild);
+            snapshot();
+            slow.firstChild.firstChild.data = "Ad";
+            snapshot();
+            slow.firstChild.textContent = "a".repeat(60) + "!";
+            snapshot();
+            slow.firstChild.className = "";
+            snapshot();
+            slow.firstChild.className = "item";
+            snapshot();
+            slow.firstChild.className = "negative";
+            snapshot();
+            slow.firstChild.textContent = "Other";
+            snapshot();
+            slow.replaceChildren();
+            snapshot();
+        } finally {
+            internals.setContentBlockers("");
+        }
+    });
+</script>

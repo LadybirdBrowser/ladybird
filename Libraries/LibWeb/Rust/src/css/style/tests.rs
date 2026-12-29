@@ -401,7 +401,7 @@ pub(super) fn linear_document() -> (StyleEngine, Vec<StyleNodeID>) {
     (engine, nodes)
 }
 
-fn nested_document() -> (StyleEngine, Vec<StyleNodeID>) {
+pub(super) fn nested_document() -> (StyleEngine, Vec<StyleNodeID>) {
     let mut engine = StyleEngine::new();
     let mut raw = [0_u32; 4];
     engine.allocate_style_nodes(&mut raw);

@@ -120,6 +120,7 @@ pub enum PseudoClassParameterType {
     CompoundSelector,
     ForgivingSelectorList,
     Ident,
+    String,
     LanguageRanges,
     LevelList,
     RelativeSelectorList,

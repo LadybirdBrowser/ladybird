@@ -173,6 +173,7 @@ impl StyleEngine {
             false
         };
         let feature = match change {
+            ElementChange::Text(argument) => return moves(Trigger::Text(argument)),
             ElementChange::State(fact) => return moves(Trigger::State(fact)),
             ElementChange::Id(old, new) => {
                 return [old, new].into_iter().any(|id| !id.is_none() && moves(Trigger::Id(id)));

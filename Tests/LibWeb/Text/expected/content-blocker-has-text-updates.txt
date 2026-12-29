@@ -1,0 +1,39 @@
+initial none records 0 attributes class
+sheet 0 supports false
+SyntaxError
+SyntaxError
+SyntaxError
+replace block
+restore none
+data block
+data none
+class block
+class none
+class block
+attribute none
+attribute block
+user sheet block
+checked none
+unchecked inline
+activate with hidden children none
+move hidden subtree block none
+none inline none none
+block none block block
+none inline none none
+block none block block
+forced 0
+added none
+reinserted block
+resize observer none
+iframe none
+before a move none
+moved where it matches nothing block
+moved where it matches none
+change in the old document none
+moved element none
+replaced block
+restored none
+restored after a geometry read none
+before URL change none
+after URL change block
+return to site none

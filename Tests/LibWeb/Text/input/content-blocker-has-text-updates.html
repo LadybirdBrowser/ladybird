@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<script src="./include.js"></script>
+<body>
+<div class="card">Ad</div>
+<script>
+    promiseTest(async () => {
+        spoofCurrentURL("https://example.com/");
+        const frame = () => new Promise(requestAnimationFrame);
+        const card = document.querySelector(".card");
+        const display = element => getComputedStyle(element).display;
+        const rules = ["example.com#?#.card:has-text(Ad)", "example.com#?#[data-ad]:has-text(Ad)",
+            "example.com#?#input:checked + label:has-text(Ad)", "example.com#?#.moves p:has-text(Ad)"].join("\n");
+        const records = [];
+        const observer = new MutationObserver(list => records.push(...list));
+        observer.observe(card, { attributes: true, childList: true, characterData: true, subtree: true });
+        try {
+            internals.setContentBlockers(rules);
+            await frame();
+            await frame();
+            println("initial " + display(card) + " records " + records.length + " attributes " + card.getAttributeNames());
+            observer.disconnect();
+            if (card.style.length !== 0 || card.hasAttribute("style"))
+                println("FAIL inline style");
+            const pseudo = ':has-text("Ad")';
+            const sheet = new CSSStyleSheet();
+            sheet.replaceSync(pseudo + " { color: red; }");
+            println("sheet " + sheet.cssRules.length + " supports " + CSS.supports("selector(" + pseudo + ")"));
+            for (const run of [() => document.querySelector(pseudo), () => card.matches(pseudo),
+                () => sheet.insertRule(pseudo + " {}")]) {
+                try {
+                    run();
+                    println("unexpectedly parsed");
+                } catch (e) {
+                    println(e.name);
+                }
+            }
+
+            async function change(label, expected, update, element = card) {
+                update();
+                const actual = display(element);
+                println(label + " " + actual + (actual === expected ? "" : " FAIL expected " + expected));
+            }
+            await change("replace", "block", () => card.textContent = "Other");
+            await change("restore", "none", () => card.textContent = "Ad");
+            await change("data", "block", () => card.firstChild.data = "Other");
+            await change("data", "none", () => card.firstChild.data = "Ad");
+            await change("class", "block", () => card.className = "");
+            await change("class", "none", () => card.className = "card");
+            await change("class", "block", () => card.className = "");
+            await change("attribute", "none", () => card.toggleAttribute("data-ad"));
+            await change("attribute", "block", () => card.toggleAttribute("data-ad"));
+            internals.setUserStyle('div:has-text("Ad") { display: none !important; }');
+            println("user sheet " + display(card));
+            internals.setUserStyle("");
+            const input = document.createElement("input");
+            input.type = "checkbox";
+            const label = document.createElement("label");
+            label.textContent = "Ad";
+            document.body.append(input, label);
+            await change("checked", "none", () => input.checked = true, label);
+            await change("unchecked", "inline", () => input.checked = false, label);
+            internals.setContentBlockers("");
+            const wrapper = document.createElement("div");
+            wrapper.className = "card";
+            wrapper.innerHTML = "<section hidden></section>";
+            document.body.append(wrapper);
+            display(wrapper);
+            wrapper.firstChild.innerHTML = "<span><b>Ad</b></span>";
+            await frame();
+            await frame();
+            await change("activate with hidden children", "none", () => internals.setContentBlockers(rules), wrapper);
+            const destination = wrapper.cloneNode(false);
+            document.body.append(destination);
+            destination.append(wrapper.firstChild);
+            println("move hidden subtree " + display(wrapper) + " " + display(destination));
+            wrapper.remove();
+            destination.remove();
+            const box = document.createElement("div");
+            box.innerHTML = "<div></div><b><span hidden>Ad</span></b>";
+            document.body.append(box);
+            const first = box.firstChild;
+            const hidden = box.lastChild.firstChild;
+            const extra = ["div:has(+ b:has-text(Ad))", "b:not(:has-text(Ad))", ".parent:has(> b:has-text(Ad))",
+                ".parent:has-text(Ad) + aside"].map(s => "example.com#?#" + s);
+            const aside = document.createElement("aside");
+            box.after(aside);
+            box.className = "parent";
+            internals.setContentBlockers([rules, ...extra].join("\n"));
+            const snapshot = () => println([first, hidden.parentNode, box, aside].map(display).join(" "));
+            snapshot();
+            hidden.firstChild.data = "No";
+            snapshot();
+            hidden.replaceChildren(document.createTextNode("A"), document.createTextNode("d"));
+            snapshot();
+            hidden.replaceChildren();
+            snapshot();
+            box.remove();
+            aside.remove();
+            internals.setContentBlockers(rules);
+            const added = card.cloneNode(true);
+            added.className = "card";
+            document.body.append(added);
+            let stale = 0;
+            for (let i = 0; i < 100; ++i) {
+                const hidden = i % 2 === 1;
+                added.firstChild.data = (hidden ? "Ad" : "Other") + i;
+                if ((added.offsetWidth === 0) !== hidden || (display(added) === "none") !== hidden)
+                    ++stale;
+            }
+            println("forced " + stale);
+            println("added " + display(added));
+            added.remove();
+            await frame();
+            added.className = "";
+            document.body.append(added);
+            println("reinserted " + display(added));
+
+            const observed = document.createElement("div");
+            document.body.append(observed);
+            const late = card.cloneNode();
+            late.className = "card";
+            late.textContent = "Ad";
+            await new Promise(resolve => {
+                new ResizeObserver((entries, observer) => {
+                    observer.disconnect();
+                    observed.append(late);
+                    requestAnimationFrame(resolve);
+                }).observe(observed);
+            });
+            println("resize observer " + display(late));
+
+            const iframe = document.createElement("iframe");
+            const loaded = new Promise(resolve => iframe.onload = resolve);
+            iframe.srcdoc = '<div class="card">Ad</div>';
+            document.body.append(iframe);
+            await loaded;
+            const child = iframe.contentDocument.querySelector(".card");
+            println("iframe " + display(child));
+
+            const moved = document.createElement("p");
+            moved.textContent = "Ad";
+            document.body.className = "moves";
+            document.body.append(moved);
+            println("before a move " + display(moved));
+            await change("moved where it matches nothing", "block", () => iframe.contentDocument.body.append(moved), moved);
+            document.body.append(moved);
+            display(moved);
+            iframe.contentDocument.body.className = "moves";
+            await change("moved where it matches", "none", () => iframe.contentDocument.body.append(moved), moved);
+            await change("change in the old document", "none", () => card.className = "card");
+            await frame();
+            println("moved element " + display(moved));
+            moved.remove();
+            card.className = "";
+            internals.setContentBlockers("example.com#?#div:has-text(Other)");
+            await frame();
+            await frame();
+            println("replaced " + display(child));
+            internals.setContentBlockers(rules);
+            await frame();
+            await frame();
+            println("restored " + display(child));
+            iframe.remove();
+            internals.setContentBlockers("");
+            const style = document.createElement("style");
+            style.textContent = ".painted { background-color: red; }";
+            document.head.append(style);
+            card.className = "card";
+            card.offsetWidth;
+            card.classList.add("painted");
+            card.offsetWidth;
+            internals.setContentBlockers(rules);
+            println("restored after a geometry read " + display(card));
+            await change("before URL change", "none", () => card.className = "card");
+            await change("after URL change", "block", () => spoofCurrentURL("https://other.test/"));
+            await change("return to site", "none", () => internals.spoofCurrentURLInThisProcess("https://example.com/"));
+        } finally {
+            observer.disconnect();
+            internals.setContentBlockers("");
+        }
+    });
+</script>

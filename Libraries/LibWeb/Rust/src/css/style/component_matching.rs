@@ -1317,6 +1317,11 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                 let row = self.subject.row(node)?;
                 Ok(self.subject.directionality_is(row, keyword))
             }
+            Pc::HasText => {
+                Ok(self
+                    .subject
+                    .text_matches(node, pseudo_class.identifier_identity, pseudo_class.is_negated))
+            }
             Pc::State => {
                 let row = self.subject.row(node)?;
                 Ok(!pseudo_class.identifier_identity.is_none()
@@ -1836,6 +1841,9 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
     ) -> Answer<S> {
         let context = entry.context(document);
         self.bindings.matched_scope_root = None;
+        if entry.selector.arena_has_text_selectors() && !self.subject.text_selector_allowed(node, entry.selector) {
+            return Ok(false);
+        }
         match entry.scope {
             Some(scope) => {
                 let names_the_scope = entry.selector.names_the_scope();
@@ -1855,6 +1863,9 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
     ) -> Answer<S> {
         let context = entry.context(document);
         self.bindings.matched_scope_root = None;
+        if entry.selector.arena_has_text_selectors() && !self.subject.text_selector_allowed(node, entry.selector) {
+            return Ok(false);
+        }
         Ok(self.walk_left_of(entry.selector.left(), None, node, context)? == Walk::Matched)
     }
 

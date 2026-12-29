@@ -997,6 +997,13 @@ impl RetainedState {
 
     /// Record the characters the text node now holds.
     pub fn set_text_data(&mut self, node: StyleNodeID, data: ak::Utf16String) {
+        if let Some(texts) = &mut self.projection.texts
+            && self.tree.text_data(node) != Some(&data)
+        {
+            std::sync::Arc::make_mut(texts)
+                .dirty
+                .extend(self.tree.text_parent(node));
+        }
         self.tree.set_text_data(node, data);
     }
 
@@ -1145,10 +1152,18 @@ impl RetainedState {
     /// Splice nodes into the DOM child sequence, given as `(node, parent, previous sibling)`
     /// triples of raw identities in tree order, so that each previous sibling is linked first.
     pub fn link_style_nodes_in_dom_order(&mut self, links: &[[u32; 3]]) {
+        if let Some(texts) = &mut self.projection.texts {
+            std::sync::Arc::make_mut(texts)
+                .dirty
+                .extend(links.iter().filter_map(|link| StyleNodeID::from_raw(link[1])));
+        }
         self.tree.link_nodes_in_dom_order(links);
     }
 
     pub fn unlink_style_node_from_dom_order(&mut self, node: StyleNodeID, parent: Option<StyleNodeID>) {
+        if let Some(texts) = &mut self.projection.texts {
+            std::sync::Arc::make_mut(texts).dirty.extend(parent);
+        }
         self.tree.unlink_from_dom_order(node, parent);
     }
 
@@ -1844,7 +1859,8 @@ impl StyleEngine {
 
     #[must_use]
     pub fn has_pending_transaction(&self) -> bool {
-        (self.host.deferred_element_style_inputs_are_pending && !self.host.deferred_element_style_inputs.is_empty())
+        self.retained.projection.has_pending_text_changes()
+            || (self.host.deferred_element_style_inputs_are_pending && !self.host.deferred_element_style_inputs.is_empty())
             || !self.host.element_inputs.is_empty()
             || self.retained.projection.has_pending_changes()
             || self.retained.projection.has_sealed_changes()
@@ -2214,7 +2230,8 @@ impl StyleEngine {
     /// usually avoid layout: anything not explicitly known to preserve geometry remains observable.
     #[must_use]
     pub fn pending_transaction_may_affect_layout_geometry(&mut self) -> bool {
-        self.host.element_inputs.moves_environment()
+        self.retained.projection.has_pending_text_changes()
+            || self.host.element_inputs.moves_environment()
             || self.retained.projection.has_written_links()
             || self.host.program_staging.is_dirty()
             || self.host.sheet_rule_replacement.is_some()

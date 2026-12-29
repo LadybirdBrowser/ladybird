@@ -89,6 +89,9 @@
   "has": {
     "argument": "<relative-selector-list>"
   },
+  "has-text": {
+    "argument": "<string>"
+  },
   "heading": {
     "argument": "<level>#?"
   },

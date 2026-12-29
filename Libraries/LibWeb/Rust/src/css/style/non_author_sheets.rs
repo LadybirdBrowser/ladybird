@@ -50,6 +50,7 @@ struct RecordedSheet {
 /// The sheets a document recorded, in cascade order, and the key they were collected under.
 #[derive(Default)]
 pub(crate) struct NonAuthorSheets {
+    pub(super) has_text_selectors: Cell<bool>,
     key: Cell<Option<FfiNonAuthorSheetsKey>>,
     recorded: RefCell<Vec<RecordedSheet>>,
 }
