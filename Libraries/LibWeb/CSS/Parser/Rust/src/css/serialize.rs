@@ -1490,7 +1490,7 @@ pub fn serialize_style_value(sink: &mut TextSink, value: &StyleValueData, mode: 
                 points,
                 path,
                 commands,
-            } = shape.as_ref();
+            } = &**shape;
             // BasicShape kinds: inset 0, xywh 1, rect 2, circle 3, ellipse 4, polygon 5, path 6, shape 7;
             // fill rules follow Gfx::WindingRule (Nonzero 0, EvenOdd 1).
             let round_clause = |sink: &mut TextSink, radius: &crate::css::style_value::RetainedStyleValueData| {

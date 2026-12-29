@@ -26,7 +26,7 @@ use crate::css::style_value::{
     RadialSizePayload, RayPayload, RectPayload, ShorthandPayload, StyleValueBox,
 };
 use crate::css::style_value::{
-    BasicShapeData, CssString, OwnedBasicShapeData, RetainedPropertyIdList, RetainedShapePoint, RetainedShapePointList,
+    BasicShapeData, CssString, RetainedPropertyIdList, RetainedShapePoint, RetainedShapePointList,
     RetainedStyleValueData, RetainedStyleValueDataList, StyleValueData,
 };
 use crate::css::style_value_arc::StyleValueArc;
@@ -795,7 +795,7 @@ fn basic_shape(
     let mut values = values.into_iter().map(retained).collect::<Vec<_>>();
     values.resize_with(5, RetainedStyleValueData::none);
     StyleValueData::BasicShape {
-        shape: OwnedBasicShapeData::new(BasicShapeData {
+        shape: StyleValueBox::new(BasicShapeData {
             kind,
             v0: values.remove(0),
             v1: values.remove(0),
@@ -989,7 +989,7 @@ fn parse_circle_or_ellipse(
         return None;
     }
     Some(StyleValueData::BasicShape {
-        shape: OwnedBasicShapeData::new(BasicShapeData {
+        shape: StyleValueBox::new(BasicShapeData {
             kind: if ellipse { 4 } else { 3 },
             v0: retained(radius?),
             v1: parsed_position.map_or_else(RetainedStyleValueData::none, retained),
@@ -1406,7 +1406,7 @@ fn parse_shape(context: &ParseContext, property: u16, arguments: &[ComponentValu
     }
 
     Some(StyleValueData::BasicShape {
-        shape: OwnedBasicShapeData::new(BasicShapeData {
+        shape: StyleValueBox::new(BasicShapeData {
             kind: 7,
             v0: RetainedStyleValueData::none(),
             v1: RetainedStyleValueData::none(),
@@ -2606,7 +2606,7 @@ mod tests {
             let ParseOutcome::Parsed(value) = parse_geometry(property_id::CLIP_PATH, source) else {
                 panic!("basic shape should parse: {source}");
             };
-            assert!(matches!(&*value, StyleValueData::BasicShape { shape } if shape.as_ref().kind == expected_kind));
+            assert!(matches!(&*value, StyleValueData::BasicShape { shape } if shape.kind == expected_kind));
         }
         assert!(matches!(
             parse_geometry(property_id::CLIP_PATH, "shape(from 0 0)"),

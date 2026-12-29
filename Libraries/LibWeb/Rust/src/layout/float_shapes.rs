@@ -209,7 +209,7 @@ pub(crate) fn float_shape(
     let shape_outside = style_queries::handle_value(&misc.shape_outside)?;
     let mut linear_gradient = None;
     let (shape, shape_box) = match shape_outside {
-        StyleValueData::BasicShape { shape } => (Some(shape.as_ref()), keyword::MARGIN_BOX),
+        StyleValueData::BasicShape { shape } => (Some(&**shape), keyword::MARGIN_BOX),
         // https://drafts.csswg.org/css-shapes-1/#shapes-from-image
         // FIXME: Shapes from other images.
         StyleValueData::LinearGradient(_) => {

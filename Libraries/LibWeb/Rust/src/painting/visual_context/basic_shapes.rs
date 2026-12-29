@@ -861,7 +861,7 @@ pub(crate) fn compute_basic_shape_clip_path_data(
     }
     // [ <basic-shape> || <geometry-box> ], as a lone shape, a lone box, or a shape followed by its box.
     let (shape, geometry_box) = match clip_path {
-        StyleValueData::BasicShape { shape } => (Some(shape.as_ref()), None),
+        StyleValueData::BasicShape { shape } => (Some(&**shape), None),
         StyleValueData::Keyword { keyword } if *keyword != keyword::NONE => (None, Some(*keyword)),
         StyleValueData::ValueList { values, .. } => match values.as_slice() {
             [shape, geometry_box] => match geometry_box.data() {

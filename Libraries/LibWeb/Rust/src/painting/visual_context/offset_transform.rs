@@ -10,9 +10,7 @@
 use crate::css::computed_value_views::{ComputedValuesView, LengthPercentageRef};
 use crate::css::css_enums::keyword;
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
-use crate::css::style_value::{
-    BasicShapeData, OwnedBasicShapeData, RetainedStyleValueData, StyleValueBox, StyleValueData,
-};
+use crate::css::style_value::{BasicShapeData, RetainedStyleValueData, StyleValueBox, StyleValueData};
 use crate::css::style_value::{BorderRadiusPayload, BorderRadiusRectPayload, PositionPayload, RayPayload};
 use crate::layout::node_data::NodeSlotId;
 use crate::layout::node_facts::NodeShape;
@@ -56,7 +54,7 @@ fn position_value_at(point: (f64, f64), rect: CssPixelRect) -> StyleValueData {
 }
 
 /// inset(0 round X), where X is the border-radius of the containing block of `node`.
-fn containing_block_inset_shape(arena: &impl PaintRead, node: NodeSlotId) -> OwnedBasicShapeData {
+fn containing_block_inset_shape(arena: &impl PaintRead, node: NodeSlotId) -> BasicShapeData {
     let zero = || {
         RetainedStyleValueData::from_owned(StyleValueData::Length {
             value: 0.0,
@@ -92,7 +90,7 @@ fn containing_block_inset_shape(arena: &impl PaintRead, node: NodeSlotId) -> Own
         bottom_right: radius(|border| &border.border_bottom_right_radius),
         bottom_left: radius(|border| &border.border_bottom_left_radius),
     }));
-    OwnedBasicShapeData::new(BasicShapeData {
+    BasicShapeData {
         kind: basic_shape_kind::INSET,
         v0: zero(),
         v1: zero(),
@@ -103,7 +101,7 @@ fn containing_block_inset_shape(arena: &impl PaintRead, node: NodeSlotId) -> Own
         points: crate::css::style_value::RetainedShapePointList::from_vec(Vec::new()),
         path: crate::css::css_path::CssPath::none(),
         commands: crate::css::style_value::ShapeCommands::default(),
-    })
+    }
 }
 
 // https://drafts.csswg.org/motion-1/#ray-function
@@ -275,7 +273,7 @@ pub(crate) fn compute_offset_transform(
                 // <basic-shape>: The offset path is the equivalent path of the <basic-shape> function.
                 // https://drafts.csswg.org/motion-1/#paths
                 Some(StyleValueData::BasicShape { shape }) => {
-                    let shape = shape.as_ref();
+                    let shape = &**shape;
                     if shape.kind == basic_shape_kind::PATH {
                         // NB: Like other engines, the coordinates of a path() start at the offset starting position, or
                         //     at the path origin when it has none.
@@ -295,10 +293,11 @@ pub(crate) fn compute_offset_transform(
                                 if matches!(shape.kind, basic_shape_kind::CIRCLE | basic_shape_kind::ELLIPSE)
                                     && shape.v1.optional_data().is_none() =>
                             {
-                                let mut data: BasicShapeData = shape.clone();
-                                data.v1 = RetainedStyleValueData::from_owned(position_value_at(start, containing_box));
-                                defaulted = OwnedBasicShapeData::new(data);
-                                defaulted.as_ref()
+                                defaulted = BasicShapeData {
+                                    v1: RetainedStyleValueData::from_owned(position_value_at(start, containing_box)),
+                                    ..shape.clone()
+                                };
+                                &defaulted
                             }
                             _ => shape,
                         };
@@ -312,8 +311,7 @@ pub(crate) fn compute_offset_transform(
                 // FIXME: Follow the corner-shape of the containing block.
                 None => {
                     let shape = containing_block_inset_shape(arena, node);
-                    let (shape_path, _) =
-                        super::basic_shapes::basic_shape_device_path(shape.as_ref(), containing_box, 1.0);
+                    let (shape_path, _) = super::basic_shapes::basic_shape_device_path(&shape, containing_box, 1.0);
                     (shape_path, true, (0.0, 0.0))
                 }
                 // <url>: If the URL does not reference a shape element this behaves as path("m 0 0") instead.
