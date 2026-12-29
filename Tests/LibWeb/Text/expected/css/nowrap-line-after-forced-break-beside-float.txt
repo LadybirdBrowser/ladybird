@@ -1,0 +1,12 @@
+pre, br: 30,10
+pre, newline: 30,10
+nowrap, words: 30,10
+nowrap, inline-block: 30,10
+nowrap, text-indent: 80,10
+nowrap, float fills the line: 100,10
+nowrap, br clears the float: 0,20
+nowrap, right-aligned, br clears the float: 20,20
+right-aligned, br clears the float: 70,20
+centered, br clears the float: 40,20
+normal: 0,20
+nowrap span in a container that wraps: 0,20
