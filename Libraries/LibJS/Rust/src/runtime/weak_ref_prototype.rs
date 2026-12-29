@@ -15,7 +15,6 @@ use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::weak_ref::WeakRef;
@@ -46,15 +45,7 @@ impl WeakRefPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        object.define_native_function(
-            vm,
-            realm,
-            &NAMES.deref,
-            raw_native!(WeakRefPrototype::deref),
-            0,
-            PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
-            None,
-        );
+        object.define_native_functions(vm, realm, &[(&NAMES.deref, raw_native!(WeakRefPrototype::deref), 0)]);
 
         object.define_to_string_tag(vm, "WeakRef");
     }

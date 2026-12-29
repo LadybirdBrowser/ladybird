@@ -23,7 +23,6 @@ use crate::runtime::intl::abstract_operations::{
 use crate::runtime::intl::display_names::{DisplayNames, Type};
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 
 #[repr(C)]
@@ -57,14 +56,14 @@ impl DisplayNamesConstructor {
         // 12.2.1 Intl.DisplayNames.prototype, https://tc39.es/ecma402/#sec-Intl.DisplayNames.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().intl_display_names_prototype(vm));
 
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &NAMES.supportedLocalesOf,
-            raw_native!(DisplayNamesConstructor::supported_locales_of),
-            1,
-            PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE),
-            None,
+            &[(
+                &NAMES.supportedLocalesOf,
+                raw_native!(DisplayNamesConstructor::supported_locales_of),
+                1,
+            )],
         );
 
         object.define_function_length(vm, 2);

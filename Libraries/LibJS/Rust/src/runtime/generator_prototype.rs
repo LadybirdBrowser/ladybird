@@ -17,7 +17,6 @@ use crate::runtime::generator_object::{GeneratorObject, IterationResult};
 use crate::runtime::iterator::create_iterator_result_object;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 
@@ -49,33 +48,14 @@ impl GeneratorPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &NAMES.next,
-            raw_native!(GeneratorPrototype::next),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &NAMES.return_,
-            raw_native!(GeneratorPrototype::return_),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &NAMES.throw_,
-            raw_native!(GeneratorPrototype::throw_),
-            1,
-            attr,
-            None,
+            &[
+                (&NAMES.next, raw_native!(GeneratorPrototype::next), 1),
+                (&NAMES.return_, raw_native!(GeneratorPrototype::return_), 1),
+                (&NAMES.throw_, raw_native!(GeneratorPrototype::throw_), 1),
+            ],
         );
 
         // 27.5.1.5 Generator.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-generator.prototype-@@tostringtag

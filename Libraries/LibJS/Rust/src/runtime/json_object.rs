@@ -38,7 +38,7 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::number_object::NumberObject;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::{InlineString, PrimitiveString};
-use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
+use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
 use crate::runtime::raw_json_object::RawJSONObject;
 use crate::runtime::realm::Realm;
@@ -1020,34 +1020,15 @@ impl JSONObject {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.stringify,
-            raw_native!(JSONObject::stringify),
-            3,
-            attr,
-            None,
-        );
-        object.define_native_function(vm, realm, &names.parse, raw_native!(JSONObject::parse), 2, attr, None);
-        object.define_native_function(
-            vm,
-            realm,
-            &names.rawJSON,
-            raw_native!(JSONObject::raw_json),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.isRawJSON,
-            raw_native!(JSONObject::is_raw_json),
-            1,
-            attr,
-            None,
+            &[
+                (&names.stringify, raw_native!(JSONObject::stringify), 3),
+                (&names.parse, raw_native!(JSONObject::parse), 2),
+                (&names.rawJSON, raw_native!(JSONObject::raw_json), 1),
+                (&names.isRawJSON, raw_native!(JSONObject::is_raw_json), 1),
+            ],
         );
 
         // 25.5.3 JSON [ @@toStringTag ], https://tc39.es/ecma262/#sec-json-@@tostringtag

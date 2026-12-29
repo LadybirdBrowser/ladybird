@@ -112,23 +112,13 @@ impl Intl {
             Value::from_object(realm.intrinsics().intl_segmenter_constructor(vm))
         });
 
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.getCanonicalLocales,
-            raw_native!(Intl::get_canonical_locales),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.supportedValuesOf,
-            raw_native!(Intl::supported_values_of),
-            1,
-            attr,
-            None,
+            &[
+                (&names.getCanonicalLocales, raw_native!(Intl::get_canonical_locales), 1),
+                (&names.supportedValuesOf, raw_native!(Intl::supported_values_of), 1),
+            ],
         );
     }
 

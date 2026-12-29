@@ -57,24 +57,18 @@ impl SymbolPrototype {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(vm, realm, &names.toString, TO_STRING_FUNCTION, 0, attributes, None);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.valueOf,
-            raw_native!(SymbolPrototype::value_of),
-            0,
-            attributes,
-            None,
+            &[
+                (&names.toString, TO_STRING_FUNCTION, 0),
+                (&names.valueOf, raw_native!(SymbolPrototype::value_of), 0),
+            ],
         );
-        object.define_native_accessor(
+        object.define_native_getters(
             vm,
             realm,
-            &names.description,
-            raw_native!(SymbolPrototype::description_getter),
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
+            &[(&names.description, raw_native!(SymbolPrototype::description_getter))],
         );
         object.define_native_function(
             vm,

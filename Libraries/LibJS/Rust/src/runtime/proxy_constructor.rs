@@ -18,7 +18,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm::Realm;
@@ -84,15 +83,10 @@ impl ProxyConstructor {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &NAMES.revocable,
-            raw_native!(ProxyConstructor::revocable),
-            2,
-            attributes,
-            None,
+            &[(&NAMES.revocable, raw_native!(ProxyConstructor::revocable), 2)],
         );
 
         object.define_function_length(vm, 2);

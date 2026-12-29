@@ -17,7 +17,7 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
-    SYMBOL_SPECIES_GETTER, call, call_function_object, ordinary_create_from_constructor_of, species_constructor,
+    call, call_function_object, ordinary_create_from_constructor_of, species_constructor,
 };
 use crate::runtime::aggregate_error::AggregateError;
 use crate::runtime::common_property_names::NAMES;
@@ -36,9 +36,7 @@ use crate::runtime::promise_resolving_element_functions::{
     PromiseAllResolveElementFunction, PromiseAllSettledRejectElementFunction, PromiseAllSettledResolveElementFunction,
     PromiseAnyRejectElementFunction, PromiseValueList, RemainingElements,
 };
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
-use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
@@ -646,80 +644,22 @@ impl PromiseConstructor {
         // 27.2.4.4 Promise.prototype, https://tc39.es/ecma262/#sec-promise.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().promise_prototype(vm));
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.all,
-            raw_native!(PromiseConstructor::all),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.allSettled,
-            raw_native!(PromiseConstructor::all_settled),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.any,
-            raw_native!(PromiseConstructor::any),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.race,
-            raw_native!(PromiseConstructor::race),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.reject,
-            raw_native!(PromiseConstructor::reject),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(vm, realm, &names.resolve, RESOLVE_FUNCTION, 1, attr, None);
-        object.define_native_function(
-            vm,
-            realm,
-            &names.try_,
-            raw_native!(PromiseConstructor::try_),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.withResolvers,
-            raw_native!(PromiseConstructor::with_resolvers),
-            0,
-            attr,
-            None,
+            &[
+                (&names.all, raw_native!(PromiseConstructor::all), 1),
+                (&names.allSettled, raw_native!(PromiseConstructor::all_settled), 1),
+                (&names.any, raw_native!(PromiseConstructor::any), 1),
+                (&names.race, raw_native!(PromiseConstructor::race), 1),
+                (&names.reject, raw_native!(PromiseConstructor::reject), 1),
+                (&names.resolve, RESOLVE_FUNCTION, 1),
+                (&names.try_, raw_native!(PromiseConstructor::try_), 1),
+                (&names.withResolvers, raw_native!(PromiseConstructor::with_resolvers), 0),
+            ],
         );
 
-        object.define_native_accessor(
-            vm,
-            realm,
-            &PropertyKey::from(vm.well_known_symbols().species),
-            SYMBOL_SPECIES_GETTER,
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_species_getter(vm, realm);
 
         object.define_function_length(vm, 1);
     }

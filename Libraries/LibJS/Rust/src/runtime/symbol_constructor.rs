@@ -19,7 +19,7 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
+use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::realm::Realm;
 use crate::runtime::symbol::{Kind, Symbol};
 
@@ -55,24 +55,13 @@ impl SymbolConstructor {
         // 20.4.2.9 Symbol.prototype, https://tc39.es/ecma262/#sec-symbol.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().symbol_prototype(vm));
 
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.for_,
-            raw_native!(SymbolConstructor::for_),
-            1,
-            attributes,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.keyFor,
-            raw_native!(SymbolConstructor::key_for),
-            1,
-            attributes,
-            None,
+            &[
+                (&names.for_, raw_native!(SymbolConstructor::for_), 1),
+                (&names.keyFor, raw_native!(SymbolConstructor::key_for), 1),
+            ],
         );
 
         let symbols = vm.well_known_symbols();

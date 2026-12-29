@@ -20,7 +20,6 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 use crate::runtime::temporal::abstract_operations::Overflow;
 use crate::runtime::temporal::abstract_operations::{
@@ -66,24 +65,13 @@ impl DurationConstructor {
         // 7.2.1 Temporal.Duration.prototype, https://tc39.es/proposal-temporal/#sec-temporal.duration.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().temporal_duration_prototype(vm));
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.from,
-            raw_native!(DurationConstructor::from),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.compare,
-            raw_native!(DurationConstructor::compare),
-            2,
-            attr,
-            None,
+            &[
+                (&names.from, raw_native!(DurationConstructor::from), 1),
+                (&names.compare, raw_native!(DurationConstructor::compare), 2),
+            ],
         );
 
         object.define_function_length(vm, 0);

@@ -15,7 +15,7 @@ use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
-    KeyedGroups, SYMBOL_SPECIES_GETTER, call_function_object, group_by, ordinary_create_from_constructor_of,
+    KeyedGroups, call_function_object, group_by, ordinary_create_from_constructor_of,
 };
 use crate::runtime::array::Array;
 use crate::runtime::common_property_names::NAMES;
@@ -29,7 +29,6 @@ use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::map_prototype;
 use crate::runtime::native_function::{NativeFunction, define_native_function_class, raw_native};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
@@ -140,25 +139,9 @@ impl MapConstructor {
         // 24.1.2.2 Map.prototype, https://tc39.es/ecma262/#sec-map.prototype
         object.define_constructor_prototype(vm, realm.intrinsics().map_prototype(vm));
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
-            vm,
-            realm,
-            &names.groupBy,
-            raw_native!(MapConstructor::group_by),
-            2,
-            attr,
-            None,
-        );
+        object.define_native_functions(vm, realm, &[(&names.groupBy, raw_native!(MapConstructor::group_by), 2)]);
 
-        object.define_native_accessor(
-            vm,
-            realm,
-            &PropertyKey::from(vm.well_known_symbols().species),
-            SYMBOL_SPECIES_GETTER,
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
+        object.define_species_getter(vm, realm);
 
         object.define_function_length(vm, 0);
     }

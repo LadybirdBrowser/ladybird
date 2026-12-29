@@ -68,14 +68,10 @@ impl ErrorPrototype {
             Value::from_string(PrimitiveString::create(vm, Utf16String::default())),
             attributes,
         );
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.toString,
-            raw_native!(ErrorPrototype::to_string),
-            0,
-            attributes,
-            None,
+            &[(&names.toString, raw_native!(ErrorPrototype::to_string), 0)],
         );
         // Non standard property "stack"
         // Every other engine seems to have this in some way or another, and the spec

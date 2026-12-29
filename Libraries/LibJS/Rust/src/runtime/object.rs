@@ -32,7 +32,7 @@ use crate::layout::shape::MAX_TRANSITIONS_BEFORE_CONVERTING_TO_DICTIONARY;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
-    call, call_function_object, function_object_as_object, get_prototype_from_constructor,
+    SYMBOL_SPECIES_GETTER, call, call_function_object, function_object_as_object, get_prototype_from_constructor,
     validate_and_apply_property_descriptor,
 };
 use crate::runtime::accessor::{Accessor, AccessorPart, NativeAccessor, NativeAccessorFunctions};
@@ -4207,6 +4207,44 @@ impl Object {
             )),
             PropertyAttributes::new(Attribute::CONFIGURABLE),
         );
+    }
+
+    /// Defines functions with these names and lengths, with the attributes that the functions of builtin objects have.
+    pub fn define_native_functions(
+        &self,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        functions: &[(&PropertyKey, RawNativeFunctionPointer, i32)],
+    ) {
+        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
+        for &(name, function, length) in functions {
+            self.define_native_function(vm, realm, name, function, length, attributes, None);
+        }
+    }
+
+    /// Defines the @@species accessor, whose getter returns the this value.
+    pub fn define_species_getter(&self, vm: &Vm, realm: Gc<Realm>) {
+        let name = PropertyKey::from(vm.well_known_symbols().species);
+        self.define_native_getters(vm, realm, &[(&name, SYMBOL_SPECIES_GETTER)]);
+    }
+
+    /// Defines accessors with these names and getters, with the attributes that the accessors of builtin objects have.
+    pub fn define_native_getters(
+        &self,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        getters: &[(&PropertyKey, RawNativeFunctionPointer)],
+    ) {
+        for &(name, getter) in getters {
+            self.define_native_accessor(
+                vm,
+                realm,
+                name,
+                getter,
+                None,
+                PropertyAttributes::new(Attribute::CONFIGURABLE),
+            );
+        }
     }
 
     /// The accessor in the named property at `offset`, which holds one. A shared accessor there (see NativeAccessor)

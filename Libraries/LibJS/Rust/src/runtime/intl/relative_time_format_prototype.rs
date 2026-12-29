@@ -19,7 +19,6 @@ use crate::runtime::intl::relative_time_format::{
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::primitive_string::PrimitiveString;
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::utf16::Utf16View;
@@ -59,33 +58,22 @@ impl RelativeTimeFormatPrototype {
         // 18.3.5 Intl.RelativeTimeFormat.prototype [ %Symbol.toStringTag% ], https://tc39.es/ecma402/#sec-Intl.RelativeTimeFormat.prototype-toStringTag
         object.define_to_string_tag(vm, "Intl.RelativeTimeFormat");
 
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.resolvedOptions,
-            raw_native!(RelativeTimeFormatPrototype::resolved_options),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.format,
-            raw_native!(RelativeTimeFormatPrototype::format),
-            2,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.formatToParts,
-            raw_native!(RelativeTimeFormatPrototype::format_to_parts),
-            2,
-            attr,
-            None,
+            &[
+                (
+                    &names.resolvedOptions,
+                    raw_native!(RelativeTimeFormatPrototype::resolved_options),
+                    0,
+                ),
+                (&names.format, raw_native!(RelativeTimeFormatPrototype::format), 2),
+                (
+                    &names.formatToParts,
+                    raw_native!(RelativeTimeFormatPrototype::format_to_parts),
+                    2,
+                ),
+            ],
         );
     }
 

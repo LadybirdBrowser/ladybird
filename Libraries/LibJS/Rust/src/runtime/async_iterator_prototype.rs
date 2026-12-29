@@ -19,7 +19,6 @@ use crate::runtime::native_function::{NativeFunction, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
 use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::{new_promise_capability, try_or_reject};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 
@@ -53,24 +52,21 @@ impl AsyncIteratorPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &PropertyKey::from(vm.well_known_symbols().async_iterator),
-            SYMBOL_ASYNC_ITERATOR_FUNCTION,
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &PropertyKey::from(vm.well_known_symbols().async_dispose),
-            raw_native!(AsyncIteratorPrototype::symbol_async_dispose),
-            0,
-            attr,
-            None,
+            &[
+                (
+                    &PropertyKey::from(vm.well_known_symbols().async_iterator),
+                    SYMBOL_ASYNC_ITERATOR_FUNCTION,
+                    0,
+                ),
+                (
+                    &PropertyKey::from(vm.well_known_symbols().async_dispose),
+                    raw_native!(AsyncIteratorPrototype::symbol_async_dispose),
+                    0,
+                ),
+            ],
         );
     }
 

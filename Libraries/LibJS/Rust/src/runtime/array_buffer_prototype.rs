@@ -21,7 +21,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{RawNativeFunctionPointer, raw_native};
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
@@ -74,68 +73,29 @@ impl ArrayBufferPrototype {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        let configurable = PropertyAttributes::new(Attribute::CONFIGURABLE);
-        object.define_native_accessor(vm, realm, &names.byteLength, BYTE_LENGTH_GETTER, None, configurable);
-        object.define_native_accessor(
+        object.define_native_getters(
             vm,
             realm,
-            &names.detached,
-            raw_native!(ArrayBufferPrototype::detached_getter),
-            None,
-            configurable,
+            &[
+                (&names.byteLength, BYTE_LENGTH_GETTER),
+                (&names.detached, raw_native!(ArrayBufferPrototype::detached_getter)),
+                (&names.maxByteLength, raw_native!(ArrayBufferPrototype::max_byte_length)),
+                (&names.resizable, raw_native!(ArrayBufferPrototype::resizable)),
+            ],
         );
-        object.define_native_accessor(
+        object.define_native_functions(
             vm,
             realm,
-            &names.maxByteLength,
-            raw_native!(ArrayBufferPrototype::max_byte_length),
-            None,
-            configurable,
-        );
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.resizable,
-            raw_native!(ArrayBufferPrototype::resizable),
-            None,
-            configurable,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.resize,
-            raw_native!(ArrayBufferPrototype::resize),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.slice,
-            raw_native!(ArrayBufferPrototype::slice),
-            2,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.transfer,
-            raw_native!(ArrayBufferPrototype::transfer),
-            0,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.transferToFixedLength,
-            raw_native!(ArrayBufferPrototype::transfer_to_fixed_length),
-            0,
-            attr,
-            None,
+            &[
+                (&names.resize, raw_native!(ArrayBufferPrototype::resize), 1),
+                (&names.slice, raw_native!(ArrayBufferPrototype::slice), 2),
+                (&names.transfer, raw_native!(ArrayBufferPrototype::transfer), 0),
+                (
+                    &names.transferToFixedLength,
+                    raw_native!(ArrayBufferPrototype::transfer_to_fixed_length),
+                    0,
+                ),
+            ],
         );
 
         // 25.1.6.7 ArrayBuffer.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-arraybuffer.prototype-@@tostringtag

@@ -19,7 +19,6 @@ use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{
     MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, ShouldThrowExceptions, define_object_class,
 };
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_value;
 use crate::runtime::realm::Realm;
@@ -56,8 +55,7 @@ impl RegExpStringIteratorPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let attributes = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(vm, realm, &NAMES.next, NEXT_FUNCTION, 0, attributes, None);
+        object.define_native_functions(vm, realm, &[(&NAMES.next, NEXT_FUNCTION, 0)]);
 
         // 22.2.9.2.2 %RegExpStringIteratorPrototype% [ @@toStringTag ], https://tc39.es/ecma262/#sec-%regexpstringiteratorprototype%-@@tostringtag
         object.define_to_string_tag(vm, "RegExp String Iterator");

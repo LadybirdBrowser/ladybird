@@ -27,7 +27,6 @@ use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::{
     PromiseCapability, new_promise_capability, try_or_must_reject, try_or_reject,
 };
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 
@@ -171,33 +170,14 @@ impl AsyncFromSyncIteratorPrototype {
     }
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &NAMES.next,
-            raw_native!(AsyncFromSyncIteratorPrototype::next),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &NAMES.return_,
-            raw_native!(AsyncFromSyncIteratorPrototype::return_),
-            1,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &NAMES.throw_,
-            raw_native!(AsyncFromSyncIteratorPrototype::throw_),
-            1,
-            attr,
-            None,
+            &[
+                (&NAMES.next, raw_native!(AsyncFromSyncIteratorPrototype::next), 1),
+                (&NAMES.return_, raw_native!(AsyncFromSyncIteratorPrototype::return_), 1),
+                (&NAMES.throw_, raw_native!(AsyncFromSyncIteratorPrototype::throw_), 1),
+            ],
         );
     }
 

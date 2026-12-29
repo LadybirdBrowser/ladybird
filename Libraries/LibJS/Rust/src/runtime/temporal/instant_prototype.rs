@@ -89,21 +89,16 @@ impl InstantPrototype {
         // 8.3.2 Temporal.Instant.prototype[ %Symbol.toStringTag% ], https://tc39.es/proposal-temporal/#sec-properties-of-the-temporal-instant-prototype-object
         object.define_to_string_tag(vm, "Temporal.Instant");
 
-        object.define_native_accessor(
+        object.define_native_getters(
             vm,
             realm,
-            &names.epochMilliseconds,
-            EPOCH_MILLISECONDS_GETTER,
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
-        );
-        object.define_native_accessor(
-            vm,
-            realm,
-            &names.epochNanoseconds,
-            raw_native!(InstantPrototype::epoch_nanoseconds_getter),
-            None,
-            PropertyAttributes::new(Attribute::CONFIGURABLE),
+            &[
+                (&names.epochMilliseconds, EPOCH_MILLISECONDS_GETTER),
+                (
+                    &names.epochNanoseconds,
+                    raw_native!(InstantPrototype::epoch_nanoseconds_getter),
+                ),
+            ],
         );
 
         let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);

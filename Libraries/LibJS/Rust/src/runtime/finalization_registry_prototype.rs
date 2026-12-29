@@ -19,7 +19,6 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::finalization_registry::FinalizationRegistry;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::runtime::value::same_value;
@@ -55,25 +54,22 @@ impl FinalizationRegistryPrototype {
 
     fn initialize(object: &Object, vm: &Vm, realm: Gc<Realm>) {
         let names = &NAMES;
-        let attr = PropertyAttributes::new(Attribute::WRITABLE | Attribute::CONFIGURABLE);
 
-        object.define_native_function(
+        object.define_native_functions(
             vm,
             realm,
-            &names.register_,
-            raw_native!(FinalizationRegistryPrototype::register_),
-            2,
-            attr,
-            None,
-        );
-        object.define_native_function(
-            vm,
-            realm,
-            &names.unregister,
-            raw_native!(FinalizationRegistryPrototype::unregister),
-            1,
-            attr,
-            None,
+            &[
+                (
+                    &names.register_,
+                    raw_native!(FinalizationRegistryPrototype::register_),
+                    2,
+                ),
+                (
+                    &names.unregister,
+                    raw_native!(FinalizationRegistryPrototype::unregister),
+                    1,
+                ),
+            ],
         );
 
         // 26.2.3.4 FinalizationRegistry.prototype [ @@toStringTag ], https://tc39.es/ecma262/#sec-finalization-registry.prototype-@@tostringtag
