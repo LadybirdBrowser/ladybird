@@ -182,6 +182,8 @@
             JSON.stringify({ extension: id, items: [staleItem] })
         );
         if (staleError) throw new Error(staleError);
+        const unchangedDate = await call("update", "stale", { title: "Old" });
+        println(`same title kept timestamp: ${unchangedDate.dateGroupModified === 0}`);
         const updatedDate = await call("update", "stale", { title: "New" });
         await event("onChanged", "stale");
         println(`updated old timestamp: ${updatedDate.dateGroupModified > 0}`);
