@@ -1429,6 +1429,9 @@ fn supported_cluster_prefix(
     longest
 }
 
+/// The ideograph whose advance an ic is.
+const CJK_WATER: u32 = 0x6C34;
+
 impl FrozenFontList {
     pub fn empty() -> Self {
         FontCascadeListBuilder::default().freeze()
@@ -2004,7 +2007,6 @@ impl FrozenFontList {
         &'a self,
         font_of: impl Fn(&'a FrozenEntry) -> Option<&'a FontHandle>,
     ) -> Option<f32> {
-        const CJK_WATER: u32 = 0x6C34;
         self.entries
             .iter()
             .filter(|entry| entry.covers(CJK_WATER, &self.ranges))
@@ -2064,18 +2066,35 @@ impl FrozenFontList {
     }
 
     /// https://drafts.csswg.org/css-values-4/#font-relative-lengths
-    /// Wants the loads of the faces still loading ahead of the first available font, as a length
-    /// relative to a metric of that font (ex, cap, ch, ic, lh) reads the first of them that covers
-    /// U+0020 once it loads. The document requests them once the pass ends, as it does those a
-    /// render pass wants.
-    pub fn want_first_available_font_loads(&self) {
+    /// Wants the load of the first face still loading ahead of the first available font, as a length relative to a
+    /// metric of that font (ex, cap, ch, lh) reads that face once it loads, and that of the first one ahead of the font
+    /// that has the CJK water ideograph where a length is relative to its advance (ic). The faces after it only matter if
+    /// it fails to load or has no such glyph, and then a style is computed again, which wants the next one. The document
+    /// requests the loads once the pass ends, as it does those a render pass wants.
+    pub fn want_font_metric_loads(&self, reads_ideographic_advance: bool) {
         const SPACE: u32 = 0x20;
-        for entry in self.entries.iter().filter(|entry| entry.covers(SPACE, &self.ranges)) {
-            if entry.font().is_some() {
-                return;
-            }
-            if let Some((face_id, _)) = entry.pending() {
+        self.want_first_load(SPACE, |_| true);
+        if reads_ideographic_advance {
+            self.want_first_load(CJK_WATER, |font| {
+                font.horizontal_advance_of_code_point(CJK_WATER).is_some()
+            });
+        }
+    }
+
+    /// Wants the load of the first face still loading for `code_point` ahead of the first loaded font that is `usable`.
+    fn want_first_load(&self, code_point: u32, usable: impl Fn(&FontHandle) -> bool) {
+        for entry in self
+            .entries
+            .iter()
+            .filter(|entry| entry.covers(code_point, &self.ranges))
+        {
+            if let Some(font) = entry.font() {
+                if usable(font) {
+                    return;
+                }
+            } else if let Some((face_id, _)) = entry.pending() {
                 self.note_wanted_pending_face(entry, face_id);
+                return;
             }
         }
     }

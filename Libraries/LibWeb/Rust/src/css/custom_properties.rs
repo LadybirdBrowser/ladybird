@@ -668,6 +668,7 @@ pub(crate) struct RegisteredValueReads {
     pub(crate) container_unit_mask: u8,
     pub(crate) root_font: crate::css::style_compute::RootFontReads,
     pub(crate) font_metrics: bool,
+    pub(crate) ideographic_advance: bool,
     pub(crate) color_scheme: bool,
 }
 
@@ -678,6 +679,7 @@ impl std::ops::BitOrAssign for RegisteredValueReads {
         self.container_unit_mask |= other.container_unit_mask;
         self.root_font = self.root_font.max(other.root_font);
         self.font_metrics |= other.font_metrics;
+        self.ideographic_advance |= other.ideographic_advance;
         self.color_scheme |= other.color_scheme;
     }
 }
@@ -876,6 +878,7 @@ impl CustomPropertyRegistry {
             container_unit_mask: dependencies.container_relative_length_unit_mask,
             root_font: dependencies.root_font_reads,
             font_metrics: dependencies.font_metric_relative_length,
+            ideographic_advance: dependencies.ideographic_advance_relative_length,
             color_scheme: dependencies.color_scheme_dependent,
         };
         Ok((attr_tainted(computed, contains_attr_tainted_values), reads))

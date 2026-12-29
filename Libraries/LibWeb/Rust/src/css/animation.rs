@@ -705,6 +705,7 @@ fn resolve_animation_declarations(
                 _ => font_metric_reads.own = true,
             }
         }
+        font_metric_reads.ideographic_advance |= dependencies.ideographic_advance_relative_length;
         font_metric_reads.root |= dependencies.root_font_reads == crate::css::style_compute::RootFontReads::Metrics;
         needs_document_base_url |= dependencies.needs_document_base_url;
         if dependencies.has_unfixed_random_sharing {
@@ -8350,7 +8351,7 @@ pub(crate) fn resolve_published_animation_declarations(
         .as_ref()
         .is_some_and(|dependencies| dependencies.sibling_position);
     resolved._base_urls = base_urls;
-    engine.want_first_available_font_loads_for(node, pseudo, resolved.font_metric_reads);
+    engine.want_font_metric_loads_for(node, pseudo, resolved.font_metric_reads);
     PublishedAnimationDeclarations {
         resolved: Box::new(resolved),
         custom_properties,

@@ -1764,6 +1764,7 @@ impl FfiQueryHandle {
                 if let Some(value) = value.parsed_in(kind, FeatureValueQuery::ContainerSize) {
                     let dependencies = crate::css::style_compute::collect_external_value_dependencies(value);
                     reads.own |= dependencies.font_metric_relative_length;
+                    reads.ideographic_advance |= dependencies.ideographic_advance_relative_length;
                     reads.root |= dependencies.root_font_reads == crate::css::style_compute::RootFontReads::Metrics;
                 }
             }

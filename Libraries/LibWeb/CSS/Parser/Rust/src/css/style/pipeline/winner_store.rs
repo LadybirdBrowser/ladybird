@@ -10,7 +10,7 @@ use crate::css::style_compute::{ExternalValueDependencies, RootFontReads};
 pub const DEPENDENCIES_COMPUTED: u32 = 1 << 31;
 
 /// The bits a packed `ExternalValueDependencies` word may set: those `pack_dependencies` sets.
-pub const DEPENDENCY_BITS: u32 = DEPENDENCIES_COMPUTED | ((1 << 21) - 1);
+pub const DEPENDENCY_BITS: u32 = DEPENDENCIES_COMPUTED | ((1 << 22) - 1);
 
 pub fn pack_dependencies(dependencies: ExternalValueDependencies) -> u32 {
     let ExternalValueDependencies {
@@ -26,6 +26,7 @@ pub fn pack_dependencies(dependencies: ExternalValueDependencies) -> u32 {
         color_scheme_dependent,
         device_pixel_ratio_dependent,
         viewport_axes,
+        ideographic_advance_relative_length,
     } = dependencies;
     DEPENDENCIES_COMPUTED
         | u32::from(container_relative_length_unit_mask)
@@ -40,6 +41,7 @@ pub fn pack_dependencies(dependencies: ExternalValueDependencies) -> u32 {
         | (u32::from(device_pixel_ratio_dependent) << 18)
         | (u32::from(viewport_axes) << 19)
         | (u32::from(font_metric_relative_length) << 16)
+        | (u32::from(ideographic_advance_relative_length) << 21)
 }
 
 pub fn unpack_dependencies(bits: u32) -> ExternalValueDependencies {
@@ -60,5 +62,6 @@ pub fn unpack_dependencies(bits: u32) -> ExternalValueDependencies {
         color_scheme_dependent: bits & (1 << 17) != 0,
         device_pixel_ratio_dependent: bits & (1 << 18) != 0,
         viewport_axes: ((bits >> 19) & 0b11) as u8,
+        ideographic_advance_relative_length: bits & (1 << 21) != 0,
     }
 }

@@ -566,15 +566,16 @@ impl RetainedState {
                         .as_ref()
                 };
                 if let Some(list) = font.and_then(|font| font.frozen_font_list.list()) {
-                    list.want_first_available_font_loads();
+                    list.want_font_metric_loads(font_metric_reads.ideographic_advance);
                 }
             }
             if font_metric_reads.root {
-                self.want_first_available_font_loads_for(
+                self.want_font_metric_loads_for(
                     candidate,
                     None,
                     crate::css::animation::FontMetricReads {
                         root: true,
+                        ideographic_advance: font_metric_reads.ideographic_advance,
                         ..Default::default()
                     },
                 );

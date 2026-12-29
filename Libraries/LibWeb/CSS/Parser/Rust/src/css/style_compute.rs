@@ -622,6 +622,9 @@ pub struct ExternalValueDependencies {
     /// The value holds a length relative to a metric of the first available font of the element
     /// or its parent (`ex`, `cap`, `ch` or `lh`), which a load of one of its faces moves.
     pub font_metric_relative_length: bool,
+    /// The value holds an `ic` or `ric`, relative to the advance of the CJK water ideograph, which can come from a face
+    /// behind the first available font.
+    pub ideographic_advance_relative_length: bool,
     /// The value resolves against the used color scheme: it holds `light-dark()` or a system color.
     pub color_scheme_dependent: bool,
     /// The value resolves against the device pixel ratio: it holds an `image-set()`, whose option
@@ -716,6 +719,18 @@ pub(crate) fn is_font_metric_relative_length_unit(unit: u8) -> bool {
     )
 }
 
+/// Whether `unit` is relative to the advance of the CJK water ideograph in the element's, its parent's or the root
+/// element's font.
+fn is_ideographic_advance_relative_length_unit(unit: u8) -> bool {
+    matches!(
+        length_unit_kinds().get(usize::from(unit)),
+        Some(LengthUnitKind::FontRelative {
+            metric: FontMetricSelector::IdeographicAdvance,
+            ..
+        })
+    )
+}
+
 /// How much of the root element's font a style resolves lengths against, ordered by what moves of
 /// that font it resolves them again for. As the move of a root element's font, the least a style
 /// must read of it to resolve its lengths again.
@@ -790,6 +805,7 @@ pub fn collect_external_value_dependencies(value: &StyleValueData) -> ExternalVa
                 dependencies.container_relative_length_unit_mask |= container_relative_length_unit_bit(*unit);
                 dependencies.root_font_reads = dependencies.root_font_reads.max(root_font_reads_of_length_unit(*unit));
                 dependencies.font_metric_relative_length |= is_font_metric_relative_length_unit(*unit);
+                dependencies.ideographic_advance_relative_length |= is_ideographic_advance_relative_length_unit(*unit);
                 dependencies.viewport_axes |= viewport_length_unit_axes(*unit);
             }
             crate::css::calc::CalcNode::Random { sharing, .. } => {
@@ -816,6 +832,7 @@ pub fn collect_external_value_dependencies(value: &StyleValueData) -> ExternalVa
                 dependencies.container_relative_length_unit_mask |= container_relative_length_unit_bit(*unit);
                 dependencies.root_font_reads = dependencies.root_font_reads.max(root_font_reads_of_length_unit(*unit));
                 dependencies.font_metric_relative_length |= is_font_metric_relative_length_unit(*unit);
+                dependencies.ideographic_advance_relative_length |= is_ideographic_advance_relative_length_unit(*unit);
                 dependencies.viewport_axes |= viewport_length_unit_axes(*unit);
             }
             StyleValueData::Image(image_payload) => {
@@ -1431,4 +1448,6 @@ pub struct FontMetricReads {
     pub own: bool,
     pub parent: bool,
     pub root: bool,
+    /// Whether one of the metrics is the advance of the CJK water ideograph.
+    pub ideographic_advance: bool,
 }
