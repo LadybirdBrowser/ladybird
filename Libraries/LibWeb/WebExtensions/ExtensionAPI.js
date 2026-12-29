@@ -4183,7 +4183,7 @@
                 search: historyFunction("search", args => [historyQuery(args[0])]),
                 addUrl: historyFunction(
                     "addUrl",
-                    args => {
+                    atMostArguments("history.addUrl", 1, args => {
                         const { url, title, transition, visitTime } = queryObject(
                             args,
                             "history.addUrl",
@@ -4191,12 +4191,14 @@
                             "details"
                         );
                         return [{ url, title, transition, visitTime: queryTime(visitTime, true) }];
-                    },
+                    }),
                     nothing
                 ),
                 deleteUrl: historyFunction(
                     "deleteUrl",
-                    args => [queryObject(args, "history.deleteUrl", ["url"], "details").url],
+                    atMostArguments("history.deleteUrl", 1, args => [
+                        queryObject(args, "history.deleteUrl", ["url"], "details").url,
+                    ]),
                     nothing
                 ),
                 onVisited: onHistoryVisited.event,
