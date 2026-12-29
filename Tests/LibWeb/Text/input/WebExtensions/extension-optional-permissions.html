@@ -202,7 +202,6 @@
             // NB: A permission can add members to a namespace that the page has already.
             const hiding = { permissions: ["tabHide"] };
             const frozen = await openPage("frozen");
-            await internals.answerNextExtensionPermissionPrompt(id, "allow");
             show("allowed to hide", await click({ call: "request", permissions: hiding }));
             show("onAdded", (await nextMessage(message => message.event === "onAdded" && message.from === page.from)).permissions);
             show("onAdded in a frozen page", (await nextMessage(message => message.event === "onAdded" && message.from === frozen.from)).permissions);
