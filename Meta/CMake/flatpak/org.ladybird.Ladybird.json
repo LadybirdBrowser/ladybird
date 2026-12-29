@@ -825,6 +825,10 @@
         {
           "type": "patch",
           "path": "../vcpkg/overlay-ports/curl/pass-through-unknown-content-codings.patch"
+        },
+        {
+          "type": "patch",
+          "path": "../vcpkg/overlay-ports/curl/reuse-preconnected-connections.patch"
         }
       ],
       "config-opts": [

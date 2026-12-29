@@ -65,7 +65,7 @@ public:
     bool stop_request(Badge<Request>, Request&, StopReason);
     void release_request_transfer_lease(Badge<Request>, Request&, RequestTransferLeaseKey);
     void release_request_transfer_lease(RequestTransferLeaseKey);
-    void ensure_connection(URL::URL const&, RequestServer::CacheLevel);
+    void ensure_connection(URL::URL const&, RequestServer::CacheLevel, HTTP::Cookie::IncludeCredentials = HTTP::Cookie::IncludeCredentials::Yes);
     // Calls back with no addresses when the lookup fails or a proxy is configured.
     // Looks up the addresses of the host, and the name that its aliases lead to, which is the host itself without any.
     enum class HostCacheUse : u8 {

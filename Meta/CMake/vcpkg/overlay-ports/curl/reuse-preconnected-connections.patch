@@ -1,0 +1,137 @@
+From: Ladybird
+Subject: connect-only: add a mode that leaves the connection for reuse
+
+curl never reuses the connections of CURLOPT_CONNECT_ONLY transfers, so
+an application cannot connect to a server ahead of its first request.
+The new value 0x4c42 stops once connected, as 1 does, and then puts the
+connection into the pool for later transfers. Such a transfer also uses
+an idle connection that is open already instead of making another. The
+value is far from curl's own, so that none of those gets to mean the
+same number.
+
+A connection in the pool that has seen no request is new to curl, so:
+
+- the HTTP/2 preface goes out at once instead of with the first request
+- CURLOPT_PIPEWAIT does not wait for an idle connection to tell whether
+  it can multiplex, as nothing would ever make it tell
+- the TLS session tickets that arrive after the handshake do not make an
+  idle HTTP/1.1 connection count as broken
+
+diff --git a/lib/conncache.c b/lib/conncache.c
+index ea2a5b4..721e34a 100644
+--- a/lib/conncache.c
++++ b/lib/conncache.c
+@@ -1070,9 +1070,18 @@ bool Curl_cpool_conn_seems_healthy(struct connectdata *conn,
+        !Curl_conn_is_multiplex(conn)) {
+       /* Non-multiplexed connections without attached transfers should
+        * not have input pending. The input might be a TLS Notify Close,
+-       * for all we know. */
+-      DEBUGF(infof(data, "connection has no transfer but input, not healthy"));
+-      healthy = FALSE;
++       * for all we know. It might also be the TLS session tickets that
++       * servers send after the handshake, which nobody has read yet when the
++       * connection was not used for a request. Reading tells: there is
++       * nothing for us after tickets. */
++      char c;
++      size_t nread;
++      Curl_attach_connection(admin, conn, FALSE);
++      healthy = (Curl_conn_recv(admin, &c, 1, &nread) == CURLE_AGAIN);
++      Curl_detach_connection(admin);
++      if(!healthy)
++        DEBUGF(infof(data,
++                     "connection has no transfer but input, not healthy"));
+     }
+   }
+ 
+diff --git a/lib/http.c b/lib/http.c
+index 69501d7..0ee3d62 100644
+--- a/lib/http.c
++++ b/lib/http.c
+@@ -1644,6 +1644,7 @@ CURLcode Curl_http_done(struct Curl_easy *data,
+                       entire operation is complete */
+      !conn->bits.retry &&
+      !data->set.connect_only &&
++     !data->set.preconnect &&
+      (data->req.bytecount +
+       data->req.headerbytecount -
+       data->req.deductheadercount) <= 0) {
+diff --git a/lib/http2.c b/lib/http2.c
+index 5a0292e..fa423f2 100644
+--- a/lib/http2.c
++++ b/lib/http2.c
+@@ -1870,8 +1870,10 @@ out:
+   }
+   /* Defer flushing during the connect phase so that the SETTINGS and
+    * other initial frames are sent together with the first request.
+-   * Unless we are 'connect_only' where the request will never come. */
+-  if(!cf->connected && !CF_CONN(cf)->bits.connect_only)
++   * Unless we are 'connect_only' where the request will never come, or
++   * 'preconnect' where it may come much later. */
++  if(!cf->connected && !CF_CONN(cf)->bits.connect_only &&
++     !data->set.preconnect)
+     return CURLE_OK;
+   return nw_out_flush(cf, data);
+ }
+diff --git a/lib/multi.c b/lib/multi.c
+index a297d3e..cf7ccf5 100644
+--- a/lib/multi.c
++++ b/lib/multi.c
+@@ -2254,7 +2254,11 @@ static CURLMcode multistate_do(struct Curl_easy *data,
+     }
+   }
+ 
+-  if(data->set.connect_only && !data->set.connect_only_ws) {
++  if(data->set.preconnect ||
++     (data->set.connect_only && !data->set.connect_only_ws)) {
++    if(data->set.preconnect)
++      /* there is no response to learn it from */
++      data->info.httpversion = data->conn->httpversion_seen;
+     multistate(data, MSTATE_DONE);
+     mresult = CURLM_CALL_MULTI_PERFORM;
+   }
+diff --git a/lib/setopt.c b/lib/setopt.c
+index 8c452f3..57fd873 100644
+--- a/lib/setopt.c
++++ b/lib/setopt.c
+@@ -836,11 +836,12 @@ static CURLcode setopt_long_net(struct Curl_easy *data, CURLoption option,
+       s->ipver = (unsigned char)arg;
+     break;
+   case CURLOPT_CONNECT_ONLY:
+-    if(arg < 0 || arg > 2)
++    if((arg < 0 || arg > 2) && arg != 0x4c42)
+       result = CURLE_BAD_FUNCTION_ARGUMENT;
+     else {
+-      s->connect_only = !!arg;
++      s->connect_only = (arg == 1) || (arg == 2);
+       s->connect_only_ws = (arg == 2);
++      s->preconnect = (arg == 0x4c42);
+     }
+     break;
+ #ifdef USE_IPV6
+diff --git a/lib/url.c b/lib/url.c
+index f784143..4c2f010 100644
+--- a/lib/url.c
++++ b/lib/url.c
+@@ -824,7 +824,9 @@ static bool url_match_http_multiplex(struct connectdata *conn,
+   if(m->may_multiplex &&
+      (m->data->state.http_neg.allowed & (CURL_HTTP_V2x | CURL_HTTP_V3x)) &&
+      (m->needle->scheme->protocol & CURLPROTO_HTTP) &&
+-     !conn->httpversion_seen) {
++     /* an idle connection will not tell: it was made by a 'preconnect'
++        transfer and the TLS handshake, if any, did not negotiate HTTP/2 */
++     !conn->httpversion_seen && CONN_INUSE(conn)) {
+     if(m->data->set.pipewait) {
+       infof(m->data, "Server upgrade does not support multiplex yet, wait");
+       m->found = NULL;
+diff --git a/lib/urldata.h b/lib/urldata.h
+index caaa1bd..70ae05c 100644
+--- a/lib/urldata.h
++++ b/lib/urldata.h
+@@ -1015,6 +1015,7 @@ struct UserDefined {
+   BIT(connect_only); /* make connection/request, then let application use the
+                         socket */
+   BIT(connect_only_ws); /* special websocket connect-only level */
++  BIT(preconnect); /* make the connection, then leave it to other transfers */
+ #ifndef CURL_DISABLE_SMTP
+   BIT(mail_rcpt_allowfails); /* allow RCPT TO command to fail for some
+                                 recipients */

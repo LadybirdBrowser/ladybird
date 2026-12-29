@@ -80,7 +80,7 @@ public:
     RefPtr<Requests::RequestClient> take_client_for_testing(Optional<Utf16String> const& top_level_site);
 
     void prefetch_dns(GC::Ptr<DOM::Document>, URL::URL const&, URL::URL const& source_url);
-    void preconnect(GC::Ptr<DOM::Document>, URL::URL const&, URL::URL const& source_url);
+    void preconnect(GC::Ptr<DOM::Document>, URL::URL const&, URL::URL const& source_url, HTTP::Cookie::IncludeCredentials);
 
     // Whether a speculative connection, lookup or prefetch may be made now, which it then counts as made.
     static bool may_make_speculative_request();

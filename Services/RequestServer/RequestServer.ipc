@@ -38,7 +38,9 @@ endpoint RequestServer
     export_request(u64 request_id) => (Optional<Requests::ExportedRequest> exported_request)
     import_request(u64 request_id, Requests::ExportedRequest exported_request, bool create_transfer_lease) =|
 
-    ensure_connection(u64 request_id, URL::URL url, ::RequestServer::CacheLevel cache_level) =|
+    // include_credentials: whether the requests that the connection is for include credentials. Those that do never share
+    // a connection with those that do not.
+    ensure_connection(u64 request_id, URL::URL url, ::RequestServer::CacheLevel cache_level, HTTP::Cookie::IncludeCredentials include_credentials) =|
 
     // Looks up a host that something other than a request connects to, such as a WebRTC ICE server, so that the
     // browser's DNS settings apply to it too.

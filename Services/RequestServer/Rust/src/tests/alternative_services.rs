@@ -21,7 +21,7 @@ use crate::ipc_types::{HTTP_CacheMode, HTTP_Cookie_IncludeCredentials, RequestSe
 
 /// Answers every request of an HTTP/2 client, on the stream that it came on, with the given fields and no body, until
 /// the client closes the connection.
-fn serve_every_request(stream: &mut TlsStream, response_fields: &[(&str, &str)]) {
+pub(super) fn serve_every_request(stream: &mut TlsStream, response_fields: &[(&str, &str)]) {
     let mut settings = Vec::new();
     append_frame(&mut settings, FRAME_TYPE_SETTINGS, 0, 0, &[]);
     append_frame(&mut settings, FRAME_TYPE_SETTINGS, FLAG_ACK, 0, &[]);

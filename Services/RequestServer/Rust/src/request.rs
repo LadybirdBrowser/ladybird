@@ -1534,6 +1534,7 @@ impl Request {
         url: Url,
         wire_url: URL_URL,
         cache_level: RequestServer_CacheLevel,
+        include_credentials: HTTP_Cookie_IncludeCredentials,
     ) -> RequestRef {
         let parameters = FetchParameters {
             request_id,
@@ -1544,7 +1545,7 @@ impl Request {
             request_body: Vec::new(),
             cache_mode: CacheMode::Default,
             network_isolation_key: None,
-            include_credentials: HTTP_Cookie_IncludeCredentials::Yes,
+            include_credentials,
             same_site_context: CROSS_SITE_CONTEXT,
             transfer_lease: None,
             address_selection_hint: None,
@@ -2132,6 +2133,16 @@ impl Request {
 
         if result_code == CURLE_OK {
             self.update_alternative_services();
+
+            // NB: A preconnect gets no response that would tell the HTTP version.
+            if self.kind == RequestType::Connect
+                && self
+                    .easy
+                    .as_ref()
+                    .is_some_and(|easy| easy.long_info(CURLINFO_HTTP_VERSION) == Some(CURL_HTTP_VERSION_2_0))
+            {
+                self.note_http2_connection();
+            }
         }
 
         // https://www.rfc-editor.org/rfc/rfc7838#section-2.4
@@ -3713,18 +3724,49 @@ impl Request {
         self.set_string_option(CURLOPT_PROXY, &self.proxy_url());
     }
 
-    fn handle_connect_state(&mut self) {
-        if !self.create_easy_handle() || !self.configure_certificate_verification() {
-            return;
+    /// Sets the options that decide which connections the easy handle can use. Returns false if the request failed over
+    /// it.
+    ///
+    /// NB: curl only lets a request use the connection of a preconnect if these are the same for both.
+    fn set_connection_options(&mut self) -> bool {
+        if let Some(certificate_path) = &self.server.options.certificate_path
+            && let Some(easy) = &self.easy
+            && tls::trust_root_certificates_in(easy, certificate_path) != CURLE_OK
+        {
+            ak::warnln!("Request: Failed to set the trusted root certificates");
+        }
+
+        if !self.configure_certificate_verification() {
+            return false;
         }
 
         self.set_url_options();
-        self.set_long_option(CURLOPT_CONNECT_ONLY, 1);
 
-        // Pre-populate the multi's hostcache so libcurl skips its threaded resolver entirely.
-        let url_host = self.url.serialized_host().unwrap_or_default().to_owned();
-        self.set_curl_resolve_list(self.resolve_list_entry(&url_host, port_or_default(&self.url)));
+        // A burst of requests to a new origin would otherwise each open a connection, even if they could all multiplex
+        // over one. The TLS handshake tells curl if a connection can multiplex. A plain HTTP connection only tells curl
+        // through the response, and that response may be waiting for this very request. An unpatched curl leaves the
+        // requests waiting in the same way over TLS, so builds with a system curl go without this.
+        if self.server.options.curl_wakes_all_pending_transfers && self.url.scheme() == "https" {
+            self.set_long_option(CURLOPT_PIPEWAIT, 1);
+        }
+        true
+    }
 
+    fn handle_connect_state(&mut self) {
+        if !self.create_easy_handle() || !self.set_connection_options() {
+            return;
+        }
+        self.set_long_option(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS);
+
+        // NB: A curl without our patch never gives the connection to another request, but connecting still resolves
+        //     the host ahead of time.
+        if let Some(easy) = &self.easy
+            && easy.set_long(CURLOPT_CONNECT_ONLY, CURL_CONNECT_ONLY_REUSABLE) != CURLE_OK
+        {
+            self.set_long_option(CURLOPT_CONNECT_ONLY, 1);
+        }
+
+        self.set_connection_target();
         self.add_easy_handle_to_multi();
     }
 
@@ -3751,28 +3793,11 @@ impl Request {
             return;
         }
 
-        if let Some(certificate_path) = &self.server.options.certificate_path
-            && let Some(easy) = &self.easy
-            && tls::trust_root_certificates_in(easy, certificate_path) != CURLE_OK
-        {
-            ak::warnln!("Request: Failed to set the trusted root certificates");
-        }
-
-        if !self.configure_certificate_verification() {
+        if !self.set_connection_options() {
             return;
         }
 
         self.set_string_option(CURLOPT_ACCEPT_ENCODING, curl::accept_encoding().as_bytes());
-
-        self.set_url_options();
-
-        // A burst of requests to a new origin would otherwise each open a connection, even if they could all multiplex
-        // over one. The TLS handshake tells curl if a connection can multiplex. A plain HTTP connection only tells curl
-        // through the response, and that response may be waiting for this very request. An unpatched curl leaves the
-        // requests waiting in the same way over TLS, so builds with a system curl go without this.
-        if self.server.options.curl_wakes_all_pending_transfers && self.url.scheme() == "https" {
-            self.set_long_option(CURLOPT_PIPEWAIT, 1);
-        }
 
         // Nobody waits on a background revalidation, so nothing else would ever notice one whose connection silently
         // died. While it lives, it holds its cache entry open and every request for the same URL waits on it, so give
