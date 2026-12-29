@@ -7,6 +7,7 @@
 #pragma once
 
 #include <Hub/HubClientEndpoint.h>
+#include <Hub/HubServerEndpoint.h>
 #include <LibIPC/ReplyScope.h>
 #include <LibWebView/ViewImplementation.h>
 
