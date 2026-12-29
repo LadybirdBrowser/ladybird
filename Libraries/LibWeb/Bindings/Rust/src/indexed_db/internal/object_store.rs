@@ -15,6 +15,7 @@ use libjs_rust::api::{
     DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, RecordedCell, Trace, Vm,
 };
 
+use crate::bindings::{Exception, WebIdlResult};
 use crate::indexed_db::internal::algorithms::KeyPath;
 use crate::indexed_db::internal::database::{Database, DatabaseRef};
 use crate::indexed_db::internal::index::IndexRef;
@@ -145,6 +146,14 @@ impl ObjectStore {
 
     pub(crate) fn is_deleted(&self) -> bool {
         self.deleted.get()
+    }
+
+    /// Throws if the object store has been deleted.
+    pub(crate) fn check_that_it_exists(&self) -> WebIdlResult<()> {
+        if !self.is_deleted() {
+            return Ok(());
+        }
+        Err(Exception::dom("InvalidStateError", "Object store has been deleted"))
     }
 
     pub(crate) fn set_deleted(&self, deleted: bool) {

@@ -254,12 +254,7 @@ impl IDBDatabase {
         };
 
         // 3. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                "Transaction is not active while creating object store",
-            ));
-        }
+        transaction.check_that_it_is_active("creating object store")?;
 
         // 4. Let keyPath be options’s keyPath member if it is not undefined or null, or null otherwise.
         let key_path = options.key_path.map(|key_path| match key_path {
@@ -354,12 +349,7 @@ impl IDBDatabase {
         };
 
         // 3. If transaction’s state is not active, then throw a "TransactionInactiveError" DOMException.
-        if !transaction.is_active() {
-            return Err(Exception::dom(
-                "TransactionInactiveError",
-                "Transaction is not active while deleting object store",
-            ));
-        }
+        transaction.check_that_it_is_active("deleting object store")?;
 
         // 4. Let store be the object store named name in database, or throw a "NotFoundError" DOMException if none.
         let Some(store) = database.object_store_with_name(&name) else {

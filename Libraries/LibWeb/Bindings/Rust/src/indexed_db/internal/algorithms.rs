@@ -1368,7 +1368,7 @@ pub(crate) fn asynchronously_execute_a_remote_request(
             index.transaction_object(),
             RecordSource::Index(index.index()).is_deleted(),
         ),
-        IDBRequestSource::Cursor(cursor) => (cursor.transaction_object(), cursor.is_source_or_object_store_deleted()),
+        IDBRequestSource::Cursor(cursor) => (cursor.transaction_object(), cursor.internal_source().is_deleted()),
     };
 
     // 2. Assert: transaction’s state is active.
