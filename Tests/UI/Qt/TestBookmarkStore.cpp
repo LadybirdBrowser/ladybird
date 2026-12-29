@@ -267,8 +267,11 @@ TEST_CASE(moving_several_items_keeps_the_given_order_and_notifies_once)
     EXPECT(!bookmarks.edit_bookmark("a"sv, parse_url("https://changed.example/"sv), "Unsaved"_string, {}));
     EXPECT(!bookmarks.move_item("a"_string, {}, 0));
     EXPECT(!bookmarks.remove_item("a"_string));
+    auto favicon = favicons->add_favicon(MUST(ByteBuffer::copy("new icon"sv.bytes()))).release_value();
+    bookmarks.update_favicon(parse_url("https://a.example/"sv), favicon, {}, {});
     EXPECT_EQ(describe(bookmarks.root_items()), "outer(b c e inner()) a d f"sv);
     EXPECT(!bookmarks.find_item_by_id("a"sv)->bookmark().title.has_value());
+    EXPECT(!bookmarks.find_item_by_id("a"sv)->bookmark().favicon_hash.has_value());
     EXPECT_EQ(changes.count, 2u);
 
     auto unreadable = WebView::BookmarkStore::create(qPrintable(path), *favicons);
