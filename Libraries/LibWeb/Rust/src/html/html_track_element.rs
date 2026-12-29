@@ -9,9 +9,6 @@
 
 //! The track element, https://html.spec.whatwg.org/multipage/media.html#the-track-element
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
-
 use libgc_api::Trace;
 
 use crate::dom::attributes::changed_attribute_value;
@@ -21,13 +18,13 @@ use crate::dom::dispatch::fire_an_event;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
-use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_object_hooks::hooks;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
-use crate::dom::trace::{InterfaceObjectRef, WrappableMember};
+use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef};
 use crate::html::media::media_core;
 use crate::stage::MainThread;
 
@@ -46,7 +43,7 @@ pub enum TrackElementAttribute {
 #[repr(C)]
 pub struct TrackCore {
     /// https://html.spec.whatwg.org/multipage/media.html#dom-track-track
-    text_track: WrappableMember,
+    text_track: InterfaceObjectMember,
 }
 
 impl RustPayload for TrackCore {
@@ -55,14 +52,14 @@ impl RustPayload for TrackCore {
     #[inline(always)]
     fn new() -> Self {
         Self {
-            text_track: WrappableMember::null(),
+            text_track: InterfaceObjectMember::null(),
         }
     }
 }
 
 pub(crate) static PAYLOAD: PayloadClass = payload_class::<TrackCore>();
 
-pub(crate) fn text_track(track: NodeRef) -> NonNull<c_void> {
+pub(crate) fn text_track(track: NodeRef) -> InterfaceObjectRef {
     assert!(track.class_id() == NodeClassId::HTMLTrackElement);
     // SAFETY: The payload of a track element is a TrackCore.
     unsafe { track.payload::<TrackCore>() }
@@ -79,14 +76,12 @@ pub(crate) fn parent_is_media_element(track: NodeRef) -> bool {
     as_media_element(track.parent()).is_some()
 }
 
-fn text_tracks_of_media_element(node: Option<NodeRef>) -> Option<NonNull<c_void>> {
-    as_media_element(node)
-        .and_then(|media_element| media_core(&media_element).text_tracks.get())
-        .map(InterfaceObjectRef::cell)
+fn text_tracks_of_media_element(node: Option<NodeRef>) -> Option<InterfaceObjectRef> {
+    as_media_element(node).and_then(|media_element| media_core(&media_element).text_tracks.get())
 }
 
-pub(crate) fn creation_steps(main_thread: &mut MainThread<'_>, track: NodeRef) {
-    let text_track = hooks::create_text_track(main_thread, track);
+pub(crate) fn creation_steps(_: &mut MainThread<'_>, track: NodeRef) {
+    let text_track = (hooks().create_text_track)(track.cell());
     // SAFETY: The payload of a track element is a TrackCore.
     unsafe { track.payload::<TrackCore>() }.text_track.set(text_track);
 }
@@ -121,48 +116,42 @@ pub(crate) fn attribute_change_steps(
     };
 
     let value = changed_attribute_value(main_thread, track, name, |value| value.to_utf16_string());
-    let value = value.as_ref().map_or(0, |value| value.raw_identity());
-    // SAFETY: The text track and the value are live for the call.
-    unsafe { hooks::track_element_attribute_changed(main_thread, text_track(track), attribute, value) };
+    (hooks().track_element_attribute_changed)(text_track(track), attribute, value);
 }
 
-pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, track: NodeRef) {
+pub(crate) fn insertion_steps(_: &mut MainThread<'_>, track: NodeRef) {
     let parent_text_tracks = text_tracks_of_media_element(track.parent());
-    // SAFETY: The text track and the list are live.
-    unsafe { hooks::track_element_inserted(main_thread, text_track(track), parent_text_tracks) };
+    (hooks().track_element_inserted)(text_track(track), parent_text_tracks);
 }
 
 pub(crate) fn removing_steps(
-    main_thread: &mut MainThread<'_>,
+    _: &mut MainThread<'_>,
     track: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
     _old_root: NodeRef,
 ) {
     if is_subtree_root == IsSubtreeRoot::Yes {
-        parent_changed(main_thread, track, old_ancestor);
+        parent_changed(track, old_ancestor);
     }
 }
 
 pub(crate) fn moving_steps(
-    main_thread: &mut MainThread<'_>,
+    _: &mut MainThread<'_>,
     track: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_ancestor: NodeRef,
 ) {
     if is_subtree_root == IsSubtreeRoot::Yes {
-        parent_changed(main_thread, track, old_ancestor);
+        parent_changed(track, old_ancestor);
     }
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#sourcing-out-of-band-text-tracks
-fn parent_changed(main_thread: &mut MainThread<'_>, track: NodeRef, old_parent: NodeRef) {
+fn parent_changed(track: NodeRef, old_parent: NodeRef) {
     let old_text_tracks = text_tracks_of_media_element(Some(old_parent));
     let new_text_tracks = text_tracks_of_media_element(track.parent());
-    // SAFETY: The text track and the lists are live.
-    unsafe {
-        hooks::track_element_parent_changed(main_thread, text_track(track), old_text_tracks, new_text_tracks);
-    };
+    (hooks().track_element_parent_changed)(text_track(track), old_text_tracks, new_text_tracks);
 }
 
 pub(crate) fn fire_load_or_error_event(main_thread: &mut MainThread<'_>, track: NodeRef, loaded: bool) {

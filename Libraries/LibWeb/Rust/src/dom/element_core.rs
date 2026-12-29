@@ -41,7 +41,7 @@ use super::strings::StringField;
 use super::strings::raw_strings_equal;
 use super::strings::string_hash;
 use super::trace::ForeignCellMember;
-use super::trace::WrappableMember;
+use super::trace::InterfaceObjectMember;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::style::pipeline::Record;
 use crate::stage::MainThread;
@@ -1586,8 +1586,8 @@ pub struct ElementCore {
 }
 
 // NB: C++ sees these as GC::Members of the object they hold, see build.rs.
-type CssStylePropertiesMember = WrappableMember;
-type InterfaceCellMember = WrappableMember;
+type CssStylePropertiesMember = InterfaceObjectMember;
+type InterfaceCellMember = InterfaceObjectMember;
 
 /// What the element's latest style computation read, and what style computations read of the element.
 pub const ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION: u16 = 1 << 0;
@@ -1703,7 +1703,7 @@ impl ElementCore {
             style_flags: Cell::new(0),
             custom_element_state: Cell::new(CUSTOM_ELEMENT_STATE_UNDEFINED),
             html_element_state: Cell::new(HTML_ELEMENT_STATE_OF_NEW_ELEMENT),
-            inline_style: WrappableMember::null(),
+            inline_style: InterfaceObjectMember::null(),
             lang_value: OptionalStringField::none(),
             installed_style: InstalledStyleField::none(),
             animation_subtree_style_generation: Cell::new(0),
@@ -1811,7 +1811,7 @@ impl ElementCore {
 
     /// The CSSOM object of the declarations of the element's style attribute, where it was asked for.
     #[inline(always)]
-    pub(super) fn inline_style(&self) -> &WrappableMember {
+    pub(super) fn inline_style(&self) -> &InterfaceObjectMember {
         &self.inline_style
     }
 
@@ -2000,7 +2000,7 @@ impl ElementCore {
             style_flags: Cell::new(0),
             custom_element_state: Cell::new(CUSTOM_ELEMENT_STATE_UNDEFINED),
             html_element_state: Cell::new(HTML_ELEMENT_STATE_OF_NEW_ELEMENT),
-            inline_style: WrappableMember::null(),
+            inline_style: InterfaceObjectMember::null(),
             lang_value: OptionalStringField::none(),
             installed_style: InstalledStyleField::none(),
             animation_subtree_style_generation: Cell::new(0),

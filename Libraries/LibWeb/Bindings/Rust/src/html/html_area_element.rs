@@ -12,7 +12,7 @@ use libweb_rust::dom::bindings as dom_bindings;
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::Ref;
-use crate::bindings::interface::cell_from_abi;
+use crate::bindings::interface::interface_cell;
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::dom_token_list::DOMTokenList;
 
@@ -24,7 +24,5 @@ pub(crate) use super::hyperlink_element_utils::{href, set_href};
 
 /// https://html.spec.whatwg.org/multipage/image-maps.html#dom-area-rellist
 pub(crate) fn rel_list(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
-    let list = dom_bindings::hyperlink_element_rel_list(cx, this.cell());
-    // SAFETY: The element keeps the DOMTokenList, a cell of an interface implemented in Rust, alive.
-    Ok(unsafe { cell_from_abi(list.as_ptr()) })
+    Ok(interface_cell(&dom_bindings::hyperlink_element_rel_list(cx, this.cell())).object())
 }

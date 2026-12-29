@@ -68,7 +68,9 @@ pub mod webdriver;
 pub use animations::animation::AnimationRecordRef;
 pub use animations::bindings_api as web_animations;
 pub use css::custom_property_registration;
-pub use css::declaration_block::{CssomDeclarationContext, DeclarationBlock as NativeDeclarationBlock};
+pub use css::declaration_block::{
+    CssomDeclarationContext, DeclarationBlock as NativeDeclarationBlock, SharedDeclarationBlock,
+};
 pub use css::font_feature_values::FontFeatureValuesRuleKind;
 pub use css::media_list::{MediaList as NativeMediaList, MediaListDeleteResult, MediaQueries as NativeMediaQueries};
 pub use css::parser::syntax_parser::is_accepted_position_try_property;

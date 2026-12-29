@@ -9,6 +9,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{MarkedVec, Trace, Vm};
+use libweb_rust::dom::bindings::InterfaceObjectRef;
 use libweb_rust::typed_om::{RetainedStyleValue, property_is_shorthand, property_map_rejects_value};
 
 use super::css_style_declaration::DeclaredDeclarations;
@@ -19,7 +20,7 @@ use super::style_property_map_read_only::{
 };
 use super::typed_om::{comma_separated_style_value_list, parse_values, to_rust_string};
 use crate::bindings::conversions::UsvString;
-use crate::bindings::interface::{Ref, Wrappable, allocate, inherits};
+use crate::bindings::interface::{Ref, Wrappable, allocate, inherits, interface_cell, interface_object_ref};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_style_value::PerformTypeCheck;
@@ -256,6 +257,12 @@ pub(crate) struct StylePropertyMap {
 impl Wrappable for StylePropertyMap {}
 
 inherits!(StylePropertyMap, StylePropertyMapReadOnly, read_only);
+
+/// A new StylePropertyMap of the declarations of the CSSStyleProperties, for libweb_rust.
+pub(crate) fn create_style_property_map(properties: InterfaceObjectRef) -> InterfaceObjectRef {
+    let vm = Vm::of_this_thread();
+    interface_object_ref(StylePropertyMap::create(vm, interface_cell(&properties).object()))
+}
 
 impl StylePropertyMap {
     pub(crate) fn create(vm: &Vm, declaration: Ref<CSSStyleProperties>) -> Ref<Self> {

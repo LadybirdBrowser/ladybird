@@ -8,24 +8,22 @@
 //! https://html.spec.whatwg.org/multipage/form-elements.html#the-output-element
 
 use core::cell::UnsafeCell;
-use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
-use crate::dom::hooks;
-use crate::dom::hooks::TokenListAttribute;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_interface::string_replace_all;
+use crate::dom::node_object_hooks;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::descendant_text_content;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
-use crate::dom::trace::WrappableMember;
+use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef};
+use crate::html::reflected_token_lists::TokenListAttribute;
 use crate::stage::MainThread;
 
 /// The state of an output element.
@@ -34,7 +32,7 @@ use crate::stage::MainThread;
 pub struct OutputCore {
     /// The DOMTokenList that the htmlFor IDL attribute returns, which reflects the for content attribute, from the
     /// first time it is asked for.
-    html_for: WrappableMember,
+    html_for: InterfaceObjectMember,
     /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-output-default-value-override
     #[gc(untraced = "a string holds no cells")]
     default_value_override: UnsafeCell<Option<ak::Utf16String>>,
@@ -46,7 +44,7 @@ impl RustPayload for OutputCore {
     #[inline(always)]
     fn new() -> Self {
         Self {
-            html_for: WrappableMember::null(),
+            html_for: InterfaceObjectMember::null(),
             // An output element has a default value override (null or a string). Initially it must be null.
             default_value_override: UnsafeCell::new(None),
         }
@@ -150,20 +148,20 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, output: NodeRef)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-htmlfor
-pub(crate) fn html_for(main_thread: &mut MainThread<'_>, output: NodeRef) -> NonNull<c_void> {
+pub(crate) fn html_for(output: NodeRef) -> InterfaceObjectRef {
     // The htmlFor IDL attribute must reflect the for content attribute.
     let core = output_core(&output);
     if let Some(list) = core.html_for.get() {
         return list;
     }
-    let list = hooks::create_dom_token_list(main_thread, output, TokenListAttribute::For);
+    let list = (node_object_hooks::hooks().create_dom_token_list)(output.cell(), TokenListAttribute::For);
     output_core(&output).html_for.set(list);
     list
 }
 
 /// The attribute change steps of an output element, which keep its DOMTokenList for the for attribute in step.
 pub(crate) fn attribute_change_steps(
-    main_thread: &mut MainThread<'_>,
+    _: &mut MainThread<'_>,
     output: NodeRef,
     name: &QualifiedNameImpl,
     _old_value: Option<BorrowedString>,
@@ -175,5 +173,5 @@ pub(crate) fn attribute_change_steps(
     let Some(list) = output_core(&output).html_for.get() else {
         return;
     };
-    hooks::dom_token_list_attribute_changed(main_thread, list);
+    (node_object_hooks::hooks().dom_token_list_attribute_changed)(list);
 }

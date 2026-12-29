@@ -827,7 +827,7 @@ fn handle_attribute_changes_of(
             & ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS
             != 0
     {
-        reflected_token_lists::attribute_changed(main_thread, element, parts.local_name().units());
+        reflected_token_lists::attribute_changed(element, parts.local_name().units());
     }
     // NB: So do the objects of the reflecting IDL attributes of an SVG element that keeps them in its rarer extras.
     if !has_namespace

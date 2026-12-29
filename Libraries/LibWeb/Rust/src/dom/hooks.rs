@@ -37,7 +37,6 @@ use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
 use crate::css::css_pixels::{CssPixelPoint, FfiCssPixelPoint};
-use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
 use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
 use crate::css::style::computed_style_read;
@@ -45,7 +44,6 @@ use crate::css::style_value::StyleValueData;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManager;
 use crate::html::decoded_image::VectorNaturalSize;
-use crate::html::html_track_element::TrackElementAttribute;
 use crate::html::key_input::{
     ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts, KeyScroll,
     KeyboardActivationStep,
@@ -247,14 +245,6 @@ pub struct EditingHooks {
 pub struct ElementStepHooks {
     pub document_title_changed: extern "C" fn(document: RawNodeRef),
     pub click_labeled_control: extern "C" fn(label: RawNodeRef, event: RawEventRef, control: RawNodeRef) -> bool,
-    pub create_dom_token_list: extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
-    pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
-    pub create_css_style_properties:
-        unsafe extern "C" fn(element: RawNodeRef, declarations: NonNull<DeclarationBlock>) -> NonNull<c_void>,
-    pub css_style_properties_declarations:
-        unsafe extern "C" fn(properties: NonNull<c_void>) -> NonNull<DeclarationBlock>,
-    pub css_style_properties_is_updating: unsafe extern "C" fn(properties: NonNull<c_void>) -> bool,
-    pub create_style_property_map: unsafe extern "C" fn(properties: NonNull<c_void>) -> NonNull<c_void>,
     pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
     pub note_element_assigned_slot_changed: extern "C" fn(element: RawNodeRef),
     pub obtain_theme_color: extern "C" fn(document: RawNodeRef),
@@ -398,18 +388,6 @@ pub struct ElementStepHooks {
     ),
     pub resolve_promise: unsafe extern "C" fn(promise: *mut c_void),
     pub reject_promises: unsafe extern "C" fn(promises: *const *mut c_void, count: usize, name: usize, message: usize),
-    pub create_text_track: extern "C" fn(track_element: RawNodeRef) -> NonNull<c_void>,
-    pub track_element_attribute_changed:
-        unsafe extern "C" fn(text_track: NonNull<c_void>, attribute: TrackElementAttribute, value: usize),
-    pub track_element_inserted:
-        unsafe extern "C" fn(text_track: NonNull<c_void>, parent_text_tracks: Option<NonNull<c_void>>),
-    pub track_element_parent_changed: unsafe extern "C" fn(
-        text_track: NonNull<c_void>,
-        old_text_tracks: Option<NonNull<c_void>>,
-        new_text_tracks: Option<NonNull<c_void>>,
-    ),
-    pub canvas_dimensions_changed: extern "C" fn(canvas: RawNodeRef),
-    pub finalize_canvas: extern "C" fn(canvas: RawNodeRef),
     pub create_a_new_browsing_context_and_document: extern "C" fn(embedder: RawNodeRef) -> NonNull<NodeCell>,
     pub inform_the_navigation_api_about_aborting_navigation: extern "C" fn(navigable: RawLocalNavigableRef),
     pub perform_url_and_history_update_steps_of_creation: unsafe extern "C" fn(document: RawNodeRef, url: &RustUrl),
@@ -587,79 +565,6 @@ pub(crate) fn reject_promises(main_thread: &mut MainThread<'_>, promises: &[*mut
             message.raw_identity(),
         );
     }
-}
-
-/// Creates the TextTrack of `track_element`, see Bindings/Rust/src/html/text_track.rs. Allocates, but runs no script.
-#[inline]
-pub(crate) fn create_text_track(main_thread: &mut MainThread<'_>, track_element: NodeRef) -> NonNull<c_void> {
-    (hooks(main_thread).element_steps.create_text_track)(track_element)
-}
-
-/// Runs the steps of a track element whose attribute changed to the string whose raw word is `value`, or 0 for null, see
-/// Bindings/Rust/src/html/text_track.rs.
-///
-/// # Safety
-///
-/// `text_track` must be the live TextTrack of a track element, and `value` 0 or the raw word of a live string.
-#[inline]
-pub(crate) unsafe fn track_element_attribute_changed(
-    main_thread: &mut MainThread<'_>,
-    text_track: NonNull<c_void>,
-    attribute: TrackElementAttribute,
-    value: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { (hooks(main_thread).element_steps.track_element_attribute_changed)(text_track, attribute, value) };
-}
-
-/// Runs the steps of a track element that was inserted, whose parent is a media element with the TextTrackList
-/// `parent_text_tracks`, if any, see Bindings/Rust/src/html/text_track.rs.
-///
-/// # Safety
-///
-/// `text_track` must be the live TextTrack of a track element, and the list must be live.
-#[inline]
-pub(crate) unsafe fn track_element_inserted(
-    main_thread: &mut MainThread<'_>,
-    text_track: NonNull<c_void>,
-    parent_text_tracks: Option<NonNull<c_void>>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { (hooks(main_thread).element_steps.track_element_inserted)(text_track, parent_text_tracks) };
-}
-
-/// Runs the steps of a track element whose parent changed, from a media element with the TextTrackList
-/// `old_text_tracks`, if any, to one with `new_text_tracks`, if any, see Bindings/Rust/src/html/text_track.rs.
-///
-/// # Safety
-///
-/// `text_track` must be the live TextTrack of a track element, and the lists must be live.
-#[inline]
-pub(crate) unsafe fn track_element_parent_changed(
-    main_thread: &mut MainThread<'_>,
-    text_track: NonNull<c_void>,
-    old_text_tracks: Option<NonNull<c_void>>,
-    new_text_tracks: Option<NonNull<c_void>>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        (hooks(main_thread).element_steps.track_element_parent_changed)(text_track, old_text_tracks, new_text_tracks);
-    };
-}
-
-/// Resizes the bitmap of `canvas` to its dimensions and resets its context, see
-/// Bindings/Rust/src/html/html_canvas_element.rs. Runs no script.
-#[inline]
-pub(crate) fn canvas_dimensions_changed(main_thread: &mut MainThread<'_>, canvas: NodeRef) {
-    (hooks(main_thread).element_steps.canvas_dimensions_changed)(canvas);
-}
-
-/// Gives up the canvas of `canvas` in the Compositor as the collector finalizes the element, see
-/// Bindings/Rust/src/html/html_canvas_element.rs. Runs no script.
-pub(crate) fn finalize_canvas(canvas: NodeRef) {
-    // SAFETY: Nothing writes the table after the first node exists, see RegisteredHooks.
-    let hooks = unsafe { *HOOKS.0.get() }.expect("the DOM hooks are registered before any node exists");
-    (hooks.element_steps.finalize_canvas)(canvas);
 }
 
 /// Creates a new browsing context and document given the node document of `embedder`, `embedder` and the group of its
@@ -1961,110 +1866,6 @@ pub(crate) fn remove_task(main_thread: &mut MainThread<'_>, task_id: u64) {
 /// The task_generation() of the main thread's event loop.
 pub(crate) fn main_thread_task_generation(main_thread: &mut MainThread<'_>) -> u64 {
     (hooks(main_thread).element_steps.main_thread_task_generation)()
-}
-
-/// The attribute that a DOMTokenList an element keeps in Rust reflects.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TokenListAttribute {
-    For,
-    Rel,
-    Sizes,
-    Blocking,
-    Sandbox,
-    Part,
-    Class,
-}
-
-impl TokenListAttribute {
-    /// The local name of the content attribute that the DOMTokenList reflects.
-    #[inline(always)]
-    pub const fn local_name(self) -> &'static str {
-        match self {
-            Self::For => "for",
-            Self::Rel => "rel",
-            Self::Sizes => "sizes",
-            Self::Blocking => "blocking",
-            Self::Sandbox => "sandbox",
-            Self::Part => "part",
-            Self::Class => "class",
-        }
-    }
-}
-
-/// A new DOMTokenList that C++ allocates, whose element is `element` and whose attribute name is `attribute`, as the
-/// start of its cell.
-///
-/// Allocates from the heap. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn create_dom_token_list(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    attribute: TokenListAttribute,
-) -> NonNull<c_void> {
-    (hooks(main_thread).element_steps.create_dom_token_list)(element, attribute)
-}
-
-/// Runs the attribute change steps of the DOMTokenList whose cell starts at `list`, whose attribute was set or removed.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn dom_token_list_attribute_changed(main_thread: &mut MainThread<'_>, list: NonNull<c_void>) {
-    // SAFETY: The callback is called on the main thread with a live DOMTokenList.
-    unsafe { (hooks(main_thread).element_steps.dom_token_list_attribute_changed)(list) };
-}
-
-/// A new CSSStyleProperties of the declarations of the style attribute of `element`, as the start of its cell.
-///
-/// Allocates from the heap. Runs no script, and leaves the tree as it is.
-///
-/// # Safety
-///
-/// `declarations` must come from a Box, whose ownership passes to the object.
-#[inline]
-pub(crate) unsafe fn create_css_style_properties(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    declarations: NonNull<DeclarationBlock>,
-) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { (hooks(main_thread).element_steps.create_css_style_properties)(element, declarations) }
-}
-
-/// The declarations of the CSSStyleProperties whose cell starts at `properties`.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn css_style_properties_declarations(
-    main_thread: &mut MainThread<'_>,
-    properties: NonNull<c_void>,
-) -> SharedDeclarationBlock {
-    // SAFETY: The callback is called on the main thread with a live CSSStyleProperties, whose live block nothing
-    //         changes during this call.
-    unsafe { (hooks(main_thread).element_steps.css_style_properties_declarations)(properties).as_ref() }.data()
-}
-
-/// Whether the updating flag of the CSSStyleProperties whose cell starts at `properties` is set.
-/// https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn css_style_properties_is_updating(main_thread: &mut MainThread<'_>, properties: NonNull<c_void>) -> bool {
-    // SAFETY: The callback is called on the main thread with a live CSSStyleProperties.
-    unsafe { (hooks(main_thread).element_steps.css_style_properties_is_updating)(properties) }
-}
-
-/// A new StylePropertyMap of the declarations of the CSSStyleProperties whose cell starts at `properties`, as the start
-/// of its cell.
-///
-/// Allocates from the heap. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn create_style_property_map(
-    main_thread: &mut MainThread<'_>,
-    properties: NonNull<c_void>,
-) -> NonNull<c_void> {
-    // SAFETY: The callback is called on the main thread with a live CSSStyleProperties.
-    unsafe { (hooks(main_thread).element_steps.create_style_property_map)(properties) }
 }
 
 /// Has the style of `element`, an element that creates hyperlinks, follow its hyperlink state, which changed.
