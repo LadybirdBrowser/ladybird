@@ -1037,8 +1037,7 @@ void LocationEdit::focusInEvent(QFocusEvent* event)
         return;
     }
 
-    m_focused_by_mouse = event->reason() == Qt::MouseFocusReason;
-    auto should_defer_full_url = m_focused_by_mouse
+    auto should_defer_full_url = event->reason() == Qt::MouseFocusReason
         && m_url.has_value()
         && text() == display_url();
 
@@ -1124,7 +1123,7 @@ void LocationEdit::show_focus_ring()
 // While the field lists suggestions, it is part of their surface, and the ring goes around the whole surface instead.
 qreal LocationEdit::focus_ring_opacity_while_editing() const
 {
-    return m_focused_by_mouse || property("autocompleteOpen").toBool() ? 0 : 1;
+    return property("autocompleteOpen").toBool() ? 0 : 1;
 }
 
 void LocationEdit::animate_focus_ring()

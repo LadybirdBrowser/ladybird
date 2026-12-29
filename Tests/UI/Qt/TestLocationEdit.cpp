@@ -16,7 +16,6 @@
 #include <QContextMenuEvent>
 #include <QCoreApplication>
 #include <QFocusEvent>
-#include <QGraphicsEffect>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLabel>
@@ -348,27 +347,6 @@ TEST_CASE(address_is_larger_than_the_interface_font_only_on_windows)
 #else
     EXPECT_EQ(address_size, interface_size);
 #endif
-}
-
-TEST_CASE(address_field_rings_keyboard_focus_only)
-{
-    auto settings = WebView::Settings::create_from_json("{}"sv);
-    QWidget window;
-    Ladybird::LocationEdit field(&window, settings, make<TestSuggestionProvider>());
-    window.show();
-    window.activateWindow();
-    QCoreApplication::processEvents();
-
-    field.clearFocus();
-    field.setFocus(Qt::MouseFocusReason);
-    field.show_focus_ring_at_once();
-    EXPECT(field.hasFocus());
-    EXPECT(!field.graphicsEffect()->isEnabled());
-
-    field.clearFocus();
-    field.setFocus(Qt::TabFocusReason);
-    field.show_focus_ring_at_once();
-    EXPECT(field.graphicsEffect()->isEnabled());
 }
 
 TEST_CASE(selection_made_while_clicking_into_the_field_is_kept_in_the_edited_address)
