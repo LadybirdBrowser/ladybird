@@ -2837,7 +2837,7 @@ void CanonicalTraversable::run_history_operation(HistoryOperation& operation)
 
     if (operation.is_script_traversal() || operation.is_reload() || operation.parameters.has<Web::ResumeTraverseHistoryOperationParameters>()) {
         // What the user did since takes priority, such as a press that is behind this in the queue.
-        if (m_running_traversal || (operation.requesting_page && operation.sequence_number < m_last_user_action)) {
+        if (m_running_traversal || operation.sequence_number < m_last_user_action) {
             finish_history_operation(operation.operation_id, Web::HistoryTraversalAborted {});
             return;
         }
