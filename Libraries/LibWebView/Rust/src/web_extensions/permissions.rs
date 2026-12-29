@@ -32,10 +32,13 @@ const GRANTED_WITHOUT_PROMPT: &[&str] = &[
     "activeTab",
     "alarms",
     "contextMenus",
+    "cookies",
     "idle",
     "menus",
+    "scripting",
     "storage",
     "unlimitedStorage",
+    "webRequest",
 ];
 
 /// What a call of the permissions API asks the browser to do.
@@ -547,7 +550,12 @@ mod tests {
     #[test]
     fn origins_always_prompt_and_only_listed_names_do_not() {
         assert!(!needs_prompt(&permissions(&["storage", "alarms"], &[])));
-        assert!(needs_prompt(&permissions(&["storage", "cookies"], &[])));
+        assert!(!needs_prompt(&permissions(
+            &["cookies", "scripting", "webRequest"],
+            &[]
+        )));
+        assert!(needs_prompt(&permissions(&["storage", "history"], &[])));
+        assert!(needs_prompt(&permissions(&["cookies"], &["https://a.example.org/*"])));
         assert!(needs_prompt(&permissions(&["somethingNew"], &[])));
         assert!(!needs_prompt(&permissions(&["tabGroups", "tabHide"], &[])));
         assert!(needs_prompt(&permissions(&[], &["https://a.example.org/*"])));

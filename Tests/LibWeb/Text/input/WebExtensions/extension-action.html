@@ -49,7 +49,6 @@
             await pin(false);
             await pin(true);
             await pinChange();
-            await internals.answerNextExtensionPermissionPrompt(id, "allow");
             await click();
             await click(0, 5); // Shift and Alt
             println(`secondary click: "${await internals.clickExtensionAction(id, 2)}"`);
@@ -100,7 +99,6 @@
                 message => message.lines !== undefined && message.command === undefined
             );
             for (const line of pageActionReport.lines) println(line);
-            await internals.answerNextExtensionPermissionPrompt(pageAction.id, "allow");
             await internals.clickExtensionAction(pageAction.id);
             println(`page action request: ${(await nextMessage(message => message.permission)).permission}`);
             println(`page action: ${JSON.parse(await internals.extensionActionState(pageAction.id)).enabled}`);

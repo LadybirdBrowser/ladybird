@@ -94,7 +94,6 @@
             await items("image", { srcUrl: "https://a.example/a.png", mediaType: "image" });
             // NB: A click names an item of the last menu.
             const selectionItems = (await items("selection", { selectionText: "  hello world  ", editable: true })).own;
-            await internals.answerNextExtensionPermissionPrompt(id, "allow");
             await click(selectionItems.find(item => item.title === "Box"));
             println(`menu request: ${(await nextMessage(message => message.menuRequest)).menuRequest}`);
             await items("selection after the click", { selectionText: "hello" });

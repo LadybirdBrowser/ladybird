@@ -109,7 +109,14 @@
             );
             await access();
 
+            // NB: The user is asked about access to a host, but not about cookies alone. So the answer waits for the
+            //     request after this one.
             await internals.answerNextExtensionPermissionPrompt(id, "deny");
+            const cookies = { permissions: ["cookies"] };
+            show("granted without asking", await click({ call: "request", permissions: cookies }));
+            await nextMessage(message => message.event === "onAdded" && message.from === page.from);
+            show("removed", await call({ call: "remove", permissions: cookies }));
+            await nextMessage(message => message.event === "onRemoved" && message.from === page.from);
             show("denied", await click({ call: "request", permissions: wanted }));
             show("contains", await call({ call: "contains", permissions: wanted }));
 

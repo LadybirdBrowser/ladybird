@@ -7,6 +7,8 @@ request of what is not optional: {"error":"Cannot request permission history sin
 request of what is required: {"result":true}
 fetch: "Request with 'cors' response tainting failed CORS check"
 register: "refused"
+granted without asking: {"result":true}
+removed: {"result":true}
 denied: {"result":false}
 contains: {"result":false}
 allowed: {"result":[true,true,"object"]}
