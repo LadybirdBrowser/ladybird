@@ -62,12 +62,12 @@
         println(`toolbar: ${await children(toolbar)}`);
         println(`folder: ${await children(parentId)}`);
 
-        let nested = { id: "f62", type: "folder", title: "62", children: [] };
+        let deepTree = { id: "f62", type: "folder", title: "62", children: [] };
         for (let depth = 61; depth > 0; --depth)
-            nested = { id: `f${depth}`, type: "folder", title: String(depth), children: [nested] };
+            deepTree = { id: `f${depth}`, type: "folder", title: String(depth), children: [deepTree] };
         const setError = await internals.changeHistoryForTesting(
             "bookmarks-set",
-            JSON.stringify({ extension: id, items: [nested] })
+            JSON.stringify({ extension: id, items: [deepTree] })
         );
         if (setError) throw new Error(setError);
         const last = await create({ parentId: "f62", title: "Last" });
