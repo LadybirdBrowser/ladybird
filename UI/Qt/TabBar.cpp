@@ -158,7 +158,7 @@ static constexpr int TAB_CARD_SHAPE_HORIZONTAL_INSET = 5;
 static constexpr int TAB_CARD_SHAPE_TOP_INSET = 0;
 static constexpr int TAB_CARD_SHAPE_BOTTOM_INSET = 2;
 // The sidebar's tab bar leaves this much room above its first tab and below its last.
-static constexpr int VERTICAL_TAB_BAR_END_ROOM = 2;
+static constexpr int VERTICAL_TAB_BAR_END_ROOM = 3;
 // Between the cards on either side of it, the line has as much room above it as below it.
 static constexpr int PINNED_TABS_SEPARATOR_ROOM = TAB_CARD_SHAPE_BOTTOM_INSET + PINNED_TABS_SEPARATOR_HEIGHT + TAB_CARD_SHAPE_TOP_INSET;
 static_assert(PINNED_TABS_SEPARATOR_ROOM % 2 == 1);
@@ -571,14 +571,10 @@ static QColor horizontal_tab_separator(QPalette const& palette)
     return Theme::chrome(palette).separator;
 }
 
-static QRectF collapsed_vertical_tab_shape_rect(QRectF const& rect)
+template<OneOf<QRect, QRectF> T>
+static T collapsed_vertical_tab_shape_rect(T const& rect)
 {
-    return rect.adjusted(COLLAPSED_VERTICAL_TAB_CARD_INSET, 0, -COLLAPSED_VERTICAL_TAB_CARD_INSET, 0);
-}
-
-static QRect collapsed_vertical_tab_shape_rect(QRect const& rect)
-{
-    return rect.adjusted(COLLAPSED_VERTICAL_TAB_CARD_INSET, 0, -COLLAPSED_VERTICAL_TAB_CARD_INSET, 0);
+    return rect.adjusted(COLLAPSED_VERTICAL_TAB_CARD_INSET, TAB_CARD_SHAPE_TOP_INSET, -COLLAPSED_VERTICAL_TAB_CARD_INSET, -TAB_CARD_SHAPE_BOTTOM_INSET);
 }
 
 class NewTabButton final : public QToolButton {
