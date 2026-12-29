@@ -712,9 +712,10 @@
                 border-top: 1px solid var(--separator-soft);
             }
 
-            #tab-layout-title {
-                display: block;
-                margin-bottom: 8px;
+            .stacked-container {
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
             }
 
             .color-swatches {
@@ -1012,7 +1013,7 @@
                                 </button>
                             </div>
                         </div>
-                        <div id="tab-layout-group" class="card-group">
+                        <div id="tab-layout-group" class="card-group stacked-container">
                             <span id="tab-layout-title">Layout</span>
                             <div class="tab-options" role="radiogroup" aria-labelledby="tab-layout-title">
                                 <label class="tab-option choice-card">
@@ -1508,7 +1509,7 @@
                             <label for="show-feedback-button">Show Feedback button in toolbar</label>
                             <input id="show-feedback-button" type="checkbox" switch />
                         </div>
-                        <div class="card-group">
+                        <div class="card-group stacked-container">
                             <span id="crash-reports-title">Crash reports</span>
                             <div class="crash-modes" role="radiogroup" aria-labelledby="crash-reports-title">
                                 <label class="crash-mode">
