@@ -1864,7 +1864,10 @@ pub(crate) mod inlining {
         callee_snapshot.cell = CellId::from_address(0x200);
         callee_snapshot.function = Some(function);
         callee_snapshot.supports_legacy_arguments = !function.strict;
-        callee_snapshot.environment = Some(CellId::from_address(ENVIRONMENT));
+        callee_snapshot.function_fields = Some(crate::snapshot::FunctionFrameFields {
+            environment: CellId::from_address(ENVIRONMENT),
+            ..Default::default()
+        });
         snapshot.options.inlining = InliningLimits {
             always_inlined_instructions: 10,
             max_construct_instructions: 50,
@@ -1930,7 +1933,10 @@ pub(crate) mod inlining {
         add_program(&mut nested, &identity, test_layout());
         nested.executables[2].cell = CellId::from_address(0x300);
         nested.executables[2].function = Some(inner);
-        nested.executables[2].environment = Some(CellId::from_address(ENVIRONMENT));
+        nested.executables[2].function_fields = Some(crate::snapshot::FunctionFrameFields {
+            environment: CellId::from_address(ENVIRONMENT),
+            ..Default::default()
+        });
         nested.executables[0].closure_templates = nested.add(&[template(function.shared_data, 1)]);
         nested.executables[1].closure_templates = nested.add(&[template(inner.shared_data, 2)]);
         nested.options.inlining.always_inlined_instructions = 0;
@@ -2430,7 +2436,10 @@ pub(crate) mod inlining {
             let executable = &mut snapshot.executables[index];
             let function = executable.function.as_mut().unwrap();
             function.function = CellId::from_address(CALLEE_FUNCTION + (index as u64 - 1) * 0x100);
-            executable.environment = Some(CellId::from_address(ENVIRONMENT + (index as u64 - 1) * 0x100));
+            executable.function_fields = Some(crate::snapshot::FunctionFrameFields {
+                environment: CellId::from_address(ENVIRONMENT + (index as u64 - 1) * 0x100),
+                ..Default::default()
+            });
             executable.feedback.call = calls;
         }
         let text = dump(&optimized_graph(&snapshot), &test_layout());

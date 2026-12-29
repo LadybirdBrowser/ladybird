@@ -1643,10 +1643,8 @@ impl SnapshotBuilder<'_> {
                 None => Some(self.compiled_function_fields),
                 Some(InlinedFunction::Builtin(_)) => None,
             },
-            environment: match entry.function {
-                Some(InlinedFunction::Ecmascript(function)) => {
-                    function.environment().map(|environment| self.cell(environment))
-                }
+            private_environment: match entry.function {
+                Some(InlinedFunction::Ecmascript(function)) => self.optional_cell(function.private_environment()),
                 _ => None,
             },
             captured_bindings: arguments_function

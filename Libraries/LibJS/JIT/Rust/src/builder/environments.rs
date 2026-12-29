@@ -85,25 +85,20 @@ impl GraphBuilder<'_, '_> {
                 return Ok(self.emit(Op::LoadFunctionEnvironment { private }, &[address], Some(Repr::Pointer)));
             }
         }
-        if field == FrameField::PrivateEnvironment {
-            let function = self.frame_field(FrameField::Function)?;
-            return Ok(self.emit(
-                Op::LoadFunctionEnvironment { private: true },
-                &[function],
-                Some(Repr::Pointer),
-            ));
-        }
         let executable = self.function.executable;
         let missing = CompileFailure::InvalidBytecode {
             pc: self.function.pc,
             reason: "inlined executable without a function",
         };
         let cell = match field {
-            FrameField::LexicalEnvironment => executable.environment,
+            FrameField::LexicalEnvironment => executable
+                .function_fields
+                .map(|fields| fields.environment)
+                .filter(|cell| !cell.is_null()),
+            FrameField::PrivateEnvironment => executable.private_environment,
             FrameField::Realm => executable.function.map(|function| function.realm),
             FrameField::Executable => Some(executable.cell),
             FrameField::Function => executable.function.map(|function| function.function),
-            FrameField::PrivateEnvironment => unreachable!("loaded from the function above"),
         }
         .ok_or(missing)?;
         self.embed(cell);
