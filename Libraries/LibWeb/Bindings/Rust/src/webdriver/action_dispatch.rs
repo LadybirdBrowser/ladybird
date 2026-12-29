@@ -35,6 +35,7 @@ use crate::dom::document::{CppDocument, document_of};
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::navigable_scrolling::wait_for_wheel_scrolls;
 use crate::internals::internals::LockedPointerMovement;
+use crate::page::pointers::mouse_has_yet_to_hover_after_removal;
 use crate::page::state::PageStateRef;
 use crate::platform::timer::CppTimer;
 use crate::ui_events::platform_event::{
@@ -52,6 +53,11 @@ use crate::webdriver::json::{ErrorCode, WebDriverError};
 
 /// UIEvents::KeyModifier::Mod_Keypad.
 const KEY_MODIFIER_KEYPAD: u32 = 1 << 4;
+
+/// How often the ticks that are over look for the hover that follows the removal of the node under the mouse, and the
+/// milliseconds between two looks. A page that renders no frame does not hover, so this ends.
+const MAX_HOVER_CHECKS: u32 = 60;
+const HOVER_CHECK_INTERVAL: u64 = 16;
 
 /// The input of a pointer or a wheel, laid out as WebDriver::PointerInput in Libraries/LibWeb/WebDriver/Actions.h.
 #[repr(C)]
@@ -1132,6 +1138,8 @@ pub(crate) struct ActionExecutor {
     tick_duration_has_passed: Cell<bool>,
     #[gc(untraced)]
     tick_dispatches_scroll_actions: Cell<bool>,
+    #[gc(untraced)]
+    hover_checks_left: Cell<u32>,
 }
 
 pub(crate) type ActionExecutorRef = Gc<EmbedderCell<ActionExecutor>>;
@@ -1183,6 +1191,7 @@ pub(super) fn dispatch_actions(
         pending_pointer_input_count: Cell::new(0),
         tick_duration_has_passed: Cell::new(false),
         tick_dispatches_scroll_actions: Cell::new(false),
+        hover_checks_left: Cell::new(MAX_HOVER_CHECKS),
     });
     page.webdriver_input.running_actions.borrow_mut(vm).push(executor);
     process_the_next_tick(vm, executor);
@@ -1234,7 +1243,11 @@ fn process_the_next_tick(vm: &Vm, executor: ActionExecutorRef) {
     //     * At least tick duration milliseconds have passed.
     // NB: The pointer input of the tick is the only asynchronous wait. Key and wheel input fire their events
     //     synchronously. Once both it and the tick duration have passed, the event loop spins a single time.
-    let timer = CppTimer::create_single_shot(vm, tick_duration, executor, |vm, executor| {
+    end_the_tick_after(vm, executor, tick_duration);
+}
+
+fn end_the_tick_after(vm: &Vm, executor: ActionExecutorRef, milliseconds: u64) {
+    let timer = CppTimer::create_single_shot(vm, milliseconds, executor, |vm, executor| {
         executor.timer.borrow_mut(vm).take();
         executor.tick_duration_has_passed.set(true);
         process_the_next_tick_once_the_tick_is_over(vm, executor);
@@ -1252,9 +1265,21 @@ fn process_the_next_tick_once_the_tick_is_over(vm: &Vm, executor: ActionExecutor
     }
     executor.tick_duration_has_passed.set(false);
 
+    // NB: The events of a tick may have removed the node under the mouse. The mouse then hovers what is there now only
+    //     once a frame shows it, and the events of that hover are events the tick generated.
+    let document = executor.browsing_context.active_document();
+    let awaits_hover = document
+        .as_ref()
+        .is_some_and(|document| mouse_has_yet_to_hover_after_removal(vm, DomNode::from(document.cell())));
+    if !awaits_hover {
+        executor.hover_checks_left.set(MAX_HOVER_CHECKS);
+    } else if let Some(hover_checks_left) = executor.hover_checks_left.get().checked_sub(1) {
+        executor.hover_checks_left.set(hover_checks_left);
+        return end_the_tick_after(vm, executor, HOVER_CHECK_INTERVAL);
+    }
+
     // NB: Wheel input scrolls smoothly, so the scrolls that the tick's scroll actions started are pending asynchronous
     //     waits too.
-    let document = executor.browsing_context.active_document();
     let Some(document) = document.filter(|_| executor.tick_dispatches_scroll_actions.get()) else {
         return queue_the_next_tick(vm, executor);
     };
