@@ -47,7 +47,7 @@ impl ContextState {
             .multiplied(scale_matrix(applied_scale, applied_scale, 1.0))
             .multiplied(translation_matrix(-position.x, -position.y, 0.0));
         transform.matrix = gesture_transform.multiplied(transform.matrix);
-        clamp_visual_viewport_transform_to_viewport(&mut transform, self.async_scrolling_viewport_rect);
+        clamp_visual_viewport_transform_to_viewport(&mut transform, self.async_scroll_tree.state().viewport_rect);
         self.move_visual_viewport(
             self.async_scroll_tree.document_id(),
             transform,
@@ -769,9 +769,10 @@ impl ContextState {
         let page_position = layout_viewport_offset + old_visual_viewport_offset;
         let delta = relative_scroll.applied_to(page_position) - page_position;
         let share_of_viewport_the_visual_viewport_moves_over = if scale <= 1.0 { 0.0 } else { (scale - 1.0) / scale };
+        let viewport = self.async_scroll_tree.state().viewport_rect;
         let maximum_visual_viewport_offset = FloatPoint {
-            x: self.async_scrolling_viewport_rect.width as f32 * share_of_viewport_the_visual_viewport_moves_over,
-            y: self.async_scrolling_viewport_rect.height as f32 * share_of_viewport_the_visual_viewport_moves_over,
+            x: viewport.width as f32 * share_of_viewport_the_visual_viewport_moves_over,
+            y: viewport.height as f32 * share_of_viewport_the_visual_viewport_moves_over,
         };
         let new_visual_viewport_offset = FloatPoint {
             x: clamp(
@@ -820,7 +821,7 @@ impl ContextState {
             transform.matrix.elements[1][1] = scale;
             transform.matrix.elements[0][3] = -jump_offset.x * scale;
             transform.matrix.elements[1][3] = -jump_offset.y * scale;
-            clamp_visual_viewport_transform_to_viewport(&mut transform, self.async_scrolling_viewport_rect);
+            clamp_visual_viewport_transform_to_viewport(&mut transform, self.async_scroll_tree.state().viewport_rect);
             self.move_visual_viewport(
                 Some(scroll_request.stable_node_id.node_id),
                 transform,
@@ -1341,6 +1342,41 @@ mod tests {
             instant_scroll_is_for_user_input: false,
             smooth_scroll: None,
             takes_over_from_momentum: false,
+        }
+    }
+
+    #[test]
+    fn scrolling_keeps_the_page_rect_and_only_moves_the_viewport_for_a_viewport_scroll() {
+        for kind in [AsyncScrollNodeKind::Viewport, AsyncScrollNodeKind::Element] {
+            let mut test = WheelTest::new(kind);
+            let context = &mut test.context;
+            let page = IntRect::new(0, 25, 800, 600);
+            let mut presenting = crate::presenting::ContextPresenting::new(true);
+            presenting.did_submit_prepared_frame(IntRect::new(0, 0, 100, 100));
+            crate::core::CompositorCore::queue_frame_of_page(context, &mut presenting, page, 7);
+            let state = AsyncScrollingState {
+                document_id: Some(UniqueNodeId(1)),
+                viewport_rect: IntRect::new(0, 0, 100, 100),
+                scroll_nodes: context.async_scroll_tree.scroll_nodes().to_vec(),
+                ..Default::default()
+            };
+            context.adopt_scrolling_state(state, &HashMap::new(), None);
+            let mut request = scroll_request_jumping_to(1, FloatPoint { x: 0.0, y: 75.0 });
+            request.stable_node_id = scroller_of_kind(kind);
+            let frame = context
+                .apply_scroll_requests(&[request], MonotonicTime::default())
+                .unwrap();
+            assert_eq!(test.offset().y, 75.0);
+            let y = if kind == AsyncScrollNodeKind::Viewport {
+                75
+            } else {
+                page.y
+            };
+            assert_eq!(frame.viewport_rect, IntRect::new(0, y, page.width, page.height));
+            presenting.queue_present_frame(frame);
+            assert!(presenting.queue_frame_for_changed_content());
+            assert_eq!(presenting.latest_page_generation, 7);
+            assert_eq!(presenting.frame_rect_to_repaint(), Some(frame.viewport_rect));
         }
     }
 

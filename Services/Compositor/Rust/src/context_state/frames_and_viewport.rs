@@ -253,9 +253,12 @@ impl ContextState {
         }
         self.viewport_size = viewport_size;
         self.device_pixel_ratio = device_pixel_ratio;
-        let ui_overlays = self.overlays.ui_overlays();
-        ui_overlays.paused_debugger.is_some()
-            || (only_the_pixel_ratio_changed && ui_overlays.picture_in_picture_controls.is_some())
+        self.page_is_paused()
+            || (only_the_pixel_ratio_changed && self.overlays.ui_overlays().picture_in_picture_controls.is_some())
+    }
+
+    pub fn page_is_paused(&self) -> bool {
+        self.overlays.ui_overlays().paused_debugger.is_some()
     }
 
     /// Answers whether the overlays changed.
@@ -569,8 +572,8 @@ impl ContextState {
         if scale <= 1.0 {
             return None;
         }
-        let min_x = -(self.async_scrolling_viewport_rect.width as f32) * (scale - 1.0);
-        let min_y = -(self.async_scrolling_viewport_rect.height as f32) * (scale - 1.0);
+        let min_x = -(self.async_scroll_tree.state().viewport_rect.width as f32) * (scale - 1.0);
+        let min_y = -(self.async_scroll_tree.state().viewport_rect.height as f32) * (scale - 1.0);
         let old_x = transform.matrix.elements[0][3];
         let old_y = transform.matrix.elements[1][3];
         let new_x = clamp(old_x - delta.x, min_x, 0.0);
@@ -615,8 +618,7 @@ impl ContextState {
     pub(super) fn keep_scroll_offsets_of_known_nodes(
         &mut self,
         scroll_offsets_of_known_nodes: &HashMap<AsyncScrollNodeStableID, FloatPoint>,
-    ) -> Option<FloatPoint> {
-        let mut viewport_scroll_offset = None;
+    ) {
         let mut clamped_scroll_offsets = Vec::new();
         let mut kept_any_scroll_offset = false;
         self.scroll_offsets_differ_from_last_frame = false;
@@ -637,8 +639,9 @@ impl ContextState {
                 &mut self.scroll_state_snapshot,
             );
             kept_any_scroll_offset = true;
-            if node.is_viewport {
-                viewport_scroll_offset = Some(kept_scroll_offset);
+            if node.is_viewport && (self.size_laid_out_by_page.is_none() || kept_scroll_offset != known_scroll_offset) {
+                self.async_scrolling_viewport_rect.x = kept_scroll_offset.x as i32;
+                self.async_scrolling_viewport_rect.y = kept_scroll_offset.y as i32;
             }
             // A box whose scroll range shrank past its offset is told where it ended up.
             if kept_scroll_offset != known_scroll_offset {
@@ -654,7 +657,6 @@ impl ContextState {
             self.scroll_snap_controller.did_move_scroller(stable_node_id);
             self.record_scroll_offset_report(stable_node_id, scroll_offset);
         }
-        viewport_scroll_offset
     }
 
     pub(super) fn resolve_stale_sticky_offsets(&mut self) {
