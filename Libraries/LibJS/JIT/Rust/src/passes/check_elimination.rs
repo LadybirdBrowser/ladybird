@@ -59,6 +59,7 @@ use crate::ir::Graph;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::ShapeCheck;
+use crate::ir::TypedArrayElement;
 use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::Intrinsic;
@@ -756,7 +757,7 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
                 // to hold the constant.
                 if let Some(
                     location @ (Location::Named { .. } | Location::GlobalBinding { .. } | Location::Binding { .. }),
-                ) = loaded_location(graph, decisions, value)
+                ) = accessed_location(graph, decisions, value)
                     && facts.contents(location) == Some(value)
                 {
                     let constant = graph.constant(expected);
@@ -778,7 +779,7 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
         | Op::CallIntrinsic {
             intrinsic: Intrinsic::MapLookup | Intrinsic::WeakMapLookup,
         } => {
-            let location = loaded_location(graph, decisions, node_id).expect("loads load a location");
+            let location = accessed_location(graph, decisions, node_id).expect("loads load a location");
             remove = reuse_contents(facts, location, node_id, decisions);
         }
         Op::AssumeValid => {
@@ -797,6 +798,18 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
                 index,
             };
             facts.set_contents(location, input(1));
+        }
+        // A store clobbers other possibly aliasing elements. Remember the
+        // new value only if a load returns it without any conversion.
+        Op::StoreElementAt {
+            kind:
+                ElementsKind::Packed
+                | ElementsKind::Holey
+                | ElementsKind::TypedArray(TypedArrayElement::Int32 | TypedArrayElement::Float64),
+        } => {
+            facts.apply(&node.op.properties(), &graph.stable_shapes);
+            let location = accessed_location(graph, decisions, node_id).expect("element stores have a location");
+            facts.set_contents(location, input(2));
         }
         Op::StoreNamed { offset, .. } => {
             let (object, value) = (input(0), input(1));
@@ -1067,10 +1080,9 @@ fn established_value(
     (covers_input && count < REFINEMENT_LIMIT).then_some(anchored)
 }
 
-/// The location the load `load` reads, which facts may know the contents
-/// of.
-fn loaded_location(graph: &Graph, decisions: &Decisions, load: NodeId) -> Option<Location> {
-    let node = graph.node(load);
+/// The location a load reads or an element store writes.
+fn accessed_location(graph: &Graph, decisions: &Decisions, access: NodeId) -> Option<Location> {
+    let node = graph.node(access);
     let input = |index: usize| decisions.value(graph, node.inputs[index]);
     Some(match node.op {
         Op::LoadNamed { offset, .. } => Location::Named {
@@ -1087,7 +1099,7 @@ fn loaded_location(graph: &Graph, decisions: &Decisions, load: NodeId) -> Option
             environment: input(0),
             index,
         },
-        Op::LoadElementAt { kind } => Location::Element {
+        Op::LoadElementAt { kind } | Op::StoreElementAt { kind } => Location::Element {
             storage: storage_object(graph, decisions, input(0)),
             index: index_value(graph, decisions, input(1)),
             kind,
