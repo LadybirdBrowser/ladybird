@@ -342,7 +342,7 @@ pub fn decode_all<'a>(bytes: &[u8], zone: &'a Zone) -> Result<&'a [DecodedInstru
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytecode::test_support::assemble;
+    use crate::bytecode::test_support::assemble_without_labels;
 
     fn operand(index: u32) -> Operand {
         Operand::from_raw(index)
@@ -491,7 +491,7 @@ mod tests {
             Instruction::Yield { value: operand(5) },
             Instruction::Return { value: operand(5) },
         ];
-        let program = assemble(|_| instructions.to_vec());
+        let program = assemble_without_labels(instructions.to_vec());
         let decoded = program.instructions();
         assert_eq!(decoded.len(), instructions.len());
         for (index, decoded) in decoded.iter().enumerate() {

@@ -375,13 +375,11 @@ mod tests {
 
     #[test]
     fn straight_line_code_is_one_block() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Mov { dst: r(5), src: c(0) },
-                Instruction::Mov { dst: r(6), src: r(5) },
-                Instruction::Return { value: r(6) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Mov { dst: r(5), src: c(0) },
+            Instruction::Mov { dst: r(6), src: r(5) },
+            Instruction::Return { value: r(6) },
+        ]);
         let cfg = program.cfg();
         assert_eq!(cfg.blocks.len(), 1);
         assert_eq!(cfg.blocks[0].instructions, 0..3);
@@ -535,14 +533,12 @@ mod tests {
 
     #[test]
     fn generator_continuations_are_successors() {
-        let program = assemble(|_| {
-            vec![
-                Instruction::Yield { value: r(5) },
-                Instruction::YieldIteratorResult { value: r(5) },
-                Instruction::Await { argument: r(5) },
-                Instruction::Return { value: r(5) },
-            ]
-        });
+        let program = assemble_without_labels(vec![
+            Instruction::Yield { value: r(5) },
+            Instruction::YieldIteratorResult { value: r(5) },
+            Instruction::Await { argument: r(5) },
+            Instruction::Return { value: r(5) },
+        ]);
         let cfg = program.cfg();
         assert_eq!(cfg.blocks.len(), 4);
         assert_eq!(cfg.blocks[0].successors, [1]);
