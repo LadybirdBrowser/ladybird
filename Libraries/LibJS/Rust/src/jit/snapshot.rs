@@ -11,7 +11,7 @@ use core::num::NonZeroU64;
 use libjs_abi::Builtin;
 use libjs_abi::host_member::HostMember;
 
-use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, OpCode};
+use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, InliningCost, OpCode};
 use libjs_jit::code::ExitKind;
 use libjs_jit::snapshot::FinalBindingSnapshot;
 use libjs_jit::snapshot::{
@@ -34,7 +34,9 @@ use super::code::{ImportLoads, InlinedFunction, SnapshotExecutable, speculated_c
 use super::helper_calls::{NATIVE_INTRINSICS, builtin_intrinsic, constructor_intrinsic};
 use super::tier_up::CompileTarget;
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryData, PropertyLookupCacheTier};
-use crate::bytecode::feedback::{CallFeedbackForwarding, CallSite, call_feedback_flags, keyed_feedback_bits};
+use crate::bytecode::feedback::{
+    CallFeedbackForwarding, CallSite, ExecutableFeedback, call_feedback_flags, keyed_feedback_bits,
+};
 use crate::bytecode::instruction::instruction_length_from_bytes;
 use crate::bytecode::{instruction_at, op};
 use crate::fast_hash::HashMap;
@@ -142,26 +144,38 @@ struct SnapshotBuilder<'vm> {
     iterator_kinds: u32,
 }
 
-/// The number of bytecode instructions of an executable that count for the limits on inlining it, like
-/// `libjs_jit::bytecode::inlined_instruction_count()`, counted up to one past `limit`.
+/// How much of the limits on inlining an executable takes, in instructions, like
+/// `libjs_jit::bytecode::inlined_instruction_count()`, or something above `limit`.
 fn instruction_count(executable: &Executable, limit: u32) -> u32 {
+    /// Callees with more bytecode than this for each instruction of the limit are not inlined, whatever they cost, which
+    /// spares looking at all instructions of large ones.
+    const MAX_BYTES_PER_INSTRUCTION: usize = 64;
     let bytecode = executable.bytecode();
-    let mut count = 0;
+    if bytecode.len() / MAX_BYTES_PER_INSTRUCTION > limit as usize {
+        return u32::MAX;
+    }
+    let mut cost = InliningCost::default();
     let mut offset = 0;
-    while offset < bytecode.len() && count <= limit {
-        let Ok(length) = instruction_length_from_bytes(bytecode[offset], bytecode, offset) else {
+    while offset < bytecode.len() {
+        let (Some(opcode), Ok(length)) = (
+            OpCode::from_u8(bytecode[offset]),
+            instruction_length_from_bytes(bytecode[offset], bytecode, offset),
+        ) else {
             break;
         };
         // NB: Definitions of fields with constant values are little more than a store each.
-        let defines_constant_field = bytecode[offset] == OpCode::DefineField as u8 && {
+        let defines_constant_field = opcode == OpCode::DefineField && {
             let value = instruction_at::<op::DefineField>(executable, offset as u32).value;
             (executable.registers_and_locals_count()..executable.head.registers_and_locals_and_constants_count.get())
                 .contains(&value.0.into())
         };
         offset += length;
-        count += u32::from(!defines_constant_field);
+        if !defines_constant_field {
+            cost.add(opcode);
+        }
     }
-    count
+    let feedback = executable.feedback().map(ExecutableFeedback::arith).unwrap_or_default();
+    cost.in_instructions(feedback.iter().map(core::cell::Cell::get))
 }
 
 /// The function `target` if JIT code could inline it by its size, but does not yet as it still warms up, which leaves

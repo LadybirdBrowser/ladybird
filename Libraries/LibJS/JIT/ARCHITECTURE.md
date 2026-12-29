@@ -796,13 +796,19 @@ LIBJS_JIT=threshold=100,help ./Build/release/bin/js script.js
 | `sync`                  | off     | Compile on the main thread when a function gets hot, at the same points in every run, instead of on a compile thread. |
 | `compile-threads=N`     | 0       | How many threads compile hot functions; 0 starts one per processor core but one, up to 8.                         |
 | `callee-boost=N`        | 16      | How many invocations a call from compiled code into a function the interpreter runs counts as; 1 for one.          |
-| `inline-budget=N`       | 250     | How many bytecode instructions the inlined callees of one compile may have together.                               |
-| `inline-max-size=N`     | 30      | How many bytecode instructions one inlined callee may have.                                                        |
+| `inline-budget=N`       | 250     | How many bytecode instructions the inlined callees of one compile may have together (see below).                   |
+| `inline-max-size=N`     | 30      | How many bytecode instructions one inlined callee may have (see below).                                            |
 | `inline-depth=N`        | 5       | How deeply inlined calls may nest; 0 turns inlining off.                                                           |
 | `no-hints`              | off     | Do not keep what the JIT learned about the functions of cached scripts, nor use it when they run again. |
 
 The thresholds are the knobs for tuning: `threshold=0,warmup=0` compiles every function at its first
 call (without feedback), and larger values compile less and later.
+
+The limits on inlining count instructions of callees that mostly compute with int32 values by what
+they cost (`bytecode::InliningCost`): conversions to int32 values, moves and reads of captured
+variables count for nothing, and operations with int32 values for a quarter or half of an
+instruction, but every eight instructions for one at least. Callees that got other values than
+numbers in their arithmetic count with all of their instructions.
 
 Unless `no-hints` is given, the JIT keeps what it learned about the functions of scripts that the
 embedder gives a hint key, as the browser does for scripts in its cache of compiled scripts, in one

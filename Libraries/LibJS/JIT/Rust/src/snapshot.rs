@@ -2635,7 +2635,8 @@ pub struct RuntimeOffsets {
     pub ecmascript_function_flag_has_rare_data: u32,
 }
 
-/// How much one compile job inlines, in bytecode instructions of the callees.
+/// How much one compile job inlines, in bytecode instructions of the callees,
+/// where `bytecode::InliningCost` counts them for the maximum and the budget.
 /// The default inlines nothing.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct InliningLimits {

@@ -89,10 +89,10 @@ pub struct Options {
     pub perf_map: bool,
 
     /// How many bytecode instructions the inlining candidates of one compile job that are not always inlined may have
-    /// together.
+    /// together, counted by `libjs_jit::bytecode::InliningCost`.
     pub inline_budget: u32,
 
-    /// How many bytecode instructions one inlining candidate may have.
+    /// How many bytecode instructions one inlining candidate may have, counted the same way.
     pub inline_max_size: u32,
 
     /// How deeply inlined calls may nest. 0 turns inlining off.
