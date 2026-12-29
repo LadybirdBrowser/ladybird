@@ -282,7 +282,10 @@ mod entry {
         apply_sandbox(ffi_options, &substituted_files, disk_cache_directory.as_deref())?;
 
         #[cfg(windows)]
-        tls::read_certificates_of_system_ahead();
+        {
+            tls::read_certificates_of_system_ahead();
+            crate::dns::prepare_system_resolver();
+        }
 
         // SAFETY: The caller promises that the bytes are readable.
         let mach_server_name = unsafe { ffi_options.mach_server_name.to_string() };
