@@ -160,6 +160,24 @@ pub enum MatchResult {
     Unknown,
 }
 
+impl From<bool> for MatchResult {
+    fn from(matches: bool) -> Self {
+        if matches { Self::True } else { Self::False }
+    }
+}
+
+impl std::ops::Not for MatchResult {
+    type Output = Self;
+
+    fn not(self) -> Self {
+        match self {
+            Self::False => Self::True,
+            Self::True => Self::False,
+            Self::Unknown => Self::Unknown,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SupportsFeatureKind {
     Declaration,
@@ -509,6 +527,14 @@ pub enum QueryFeature {
         left: Option<Box<(QueryFeatureValue, FeatureComparison)>>,
         right: Option<Box<(FeatureComparison, QueryFeatureValue)>>,
     },
+}
+
+impl QueryFeature {
+    fn id(&self) -> u8 {
+        match self {
+            Self::Boolean { id } | Self::Plain { id, .. } | Self::Range { id, .. } => *id,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -2009,9 +2035,7 @@ fn feature_comparison_text(comparison: FeatureComparison) -> &'static str {
 }
 
 fn serialize_query_feature(sink: &mut TextSink, feature: &QueryFeature, kind: QueryKind) {
-    let id = match feature {
-        QueryFeature::Boolean { id } | QueryFeature::Plain { id, .. } | QueryFeature::Range { id, .. } => *id,
-    };
+    let id = feature.id();
     let name = match kind {
         QueryKind::Media => MEDIA_FEATURES[usize::from(id)].name,
         QueryKind::Size => SIZE_FEATURES[usize::from(id)].name,
@@ -2573,30 +2597,11 @@ fn compare_feature_values(
         }
         _ => false,
     };
-    if matches { MatchResult::True } else { MatchResult::False }
-}
-
-// https://drafts.csswg.org/mediaqueries-5/#dynamic-range
-// "A user agent or underlying display device that matches high must also match the standard value."
-fn environment_value_implies(
-    id: u8,
-    environment_value: &ResolvedFeatureValue,
-    queried_value: &ResolvedFeatureValue,
-) -> bool {
-    let (ResolvedFeatureValue::Ident(environment_keyword), ResolvedFeatureValue::Ident(queried_keyword)) =
-        (environment_value, queried_value)
-    else {
-        return false;
-    };
-    MEDIA_FEATURES[usize::from(id)]
-        .implied_keywords
-        .contains(&(*environment_keyword, *queried_keyword))
+    matches.into()
 }
 
 fn evaluate_query_feature(feature: &QueryFeature, environment: MediaEnvironment<'_>) -> MatchResult {
-    let id = match feature {
-        QueryFeature::Boolean { id } | QueryFeature::Plain { id, .. } | QueryFeature::Range { id, .. } => *id,
-    };
+    let id = feature.id();
     let Some((features, queried_value)) = environment
         .features
         .and_then(|features| Some((features, query_media_feature(features, usize::from(id))?)))
@@ -2625,155 +2630,129 @@ fn evaluate_query_feature(feature: &QueryFeature, environment: MediaEnvironment<
     if matches!(feature, QueryFeature::Boolean { .. }) {
         note_compared(&ResolvedFeatureValue::Length(0.0), false);
     }
+    let keywords = &MEDIA_FEATURES[usize::from(id)];
+    evaluate_feature_value(
+        feature,
+        &queried_value,
+        keywords.false_keywords,
+        keywords.implied_keywords,
+        resolve,
+    )
+}
+
+/// Evaluates a feature whose value is `queried_value`. In a boolean context, all keywords but the `false_keywords`
+/// match. Each pair of `implied_keywords` is a value of the feature and another one that it matches too.
+fn evaluate_feature_value(
+    feature: &QueryFeature,
+    queried_value: &ResolvedFeatureValue,
+    false_keywords: &[u16],
+    implied_keywords: &[(u16, u16)],
+    resolve: impl Fn(&QueryFeatureValue) -> ResolvedFeatureValue,
+) -> MatchResult {
     match feature {
-        QueryFeature::Boolean { .. } => match &queried_value {
-            ResolvedFeatureValue::Integer(value) => {
-                if *value != 0 {
-                    MatchResult::True
-                } else {
-                    MatchResult::False
-                }
-            }
+        QueryFeature::Boolean { .. } => match queried_value {
+            ResolvedFeatureValue::Integer(value) => *value != 0,
             ResolvedFeatureValue::Number(value)
             | ResolvedFeatureValue::Length(value)
-            | ResolvedFeatureValue::Resolution(value) => {
-                if *value != 0.0 {
-                    MatchResult::True
-                } else {
-                    MatchResult::False
-                }
-            }
+            | ResolvedFeatureValue::Resolution(value) => *value != 0.0,
             ResolvedFeatureValue::Ratio { numerator, denominator } => {
-                if numerator.is_finite() && *numerator != 0.0 && denominator.is_finite() && *denominator != 0.0 {
-                    MatchResult::True
-                } else {
-                    MatchResult::False
-                }
+                numerator.is_finite() && *numerator != 0.0 && denominator.is_finite() && *denominator != 0.0
             }
-            ResolvedFeatureValue::Ident(keyword) => {
-                if MEDIA_FEATURES[usize::from(id)].false_keywords.contains(keyword) {
-                    MatchResult::False
-                } else {
-                    MatchResult::True
-                }
-            }
-            ResolvedFeatureValue::Unknown => MatchResult::False,
-        },
+            ResolvedFeatureValue::Ident(keyword) => !false_keywords.contains(keyword),
+            ResolvedFeatureValue::Unknown => false,
+        }
+        .into(),
         QueryFeature::Plain { name_type, value, .. } => {
             let value = resolve(value);
             match name_type {
                 FeatureNameType::Normal => {
-                    if environment_value_implies(id, &queried_value, &value) {
+                    // https://drafts.csswg.org/mediaqueries-5/#dynamic-range
+                    // "A user agent or underlying display device that matches high must also match the standard value."
+                    if let (ResolvedFeatureValue::Ident(queried_keyword), ResolvedFeatureValue::Ident(keyword)) =
+                        (queried_value, &value)
+                        && implied_keywords.contains(&(*queried_keyword, *keyword))
+                    {
                         return MatchResult::True;
                     }
-                    compare_feature_values(&value, FeatureComparison::Equal, &queried_value)
+                    compare_feature_values(&value, FeatureComparison::Equal, queried_value)
                 }
                 FeatureNameType::Min => {
-                    compare_feature_values(&queried_value, FeatureComparison::GreaterThanOrEqual, &value)
+                    compare_feature_values(queried_value, FeatureComparison::GreaterThanOrEqual, &value)
                 }
                 FeatureNameType::Max => {
-                    compare_feature_values(&queried_value, FeatureComparison::LessThanOrEqual, &value)
+                    compare_feature_values(queried_value, FeatureComparison::LessThanOrEqual, &value)
                 }
             }
         }
         QueryFeature::Range { left, right, .. } => {
             if let Some((value, comparison)) = left.as_deref() {
-                let result = compare_feature_values(&resolve(value), *comparison, &queried_value);
+                let result = compare_feature_values(&resolve(value), *comparison, queried_value);
                 if result != MatchResult::True {
                     return result;
                 }
             }
             if let Some((comparison, value)) = right.as_deref() {
-                let result = compare_feature_values(&queried_value, *comparison, &resolve(value));
-                if result != MatchResult::True {
-                    return result;
-                }
+                return compare_feature_values(queried_value, *comparison, &resolve(value));
             }
             MatchResult::True
         }
     }
 }
 
-fn evaluate_media_expression(expression: &Expression, environment: MediaEnvironment<'_>) -> MatchResult {
-    match expression {
-        Expression::Not(child) => match evaluate_media_expression(child, environment) {
-            MatchResult::False => MatchResult::True,
-            MatchResult::True => MatchResult::False,
-            MatchResult::Unknown => MatchResult::Unknown,
-        },
-        Expression::And(children) => {
-            let mut result = MatchResult::True;
-            for child in children {
-                match evaluate_media_expression(child, environment) {
-                    MatchResult::False => return MatchResult::False,
-                    MatchResult::Unknown => result = MatchResult::Unknown,
-                    MatchResult::True => {}
+impl Expression {
+    /// Evaluates the condition, where `evaluate_operand` answers for all that is not an operator, parentheses or a
+    /// <general-enclosed>.
+    fn evaluate(&self, evaluate_operand: &mut impl FnMut(&Expression) -> MatchResult) -> MatchResult {
+        match self {
+            Expression::Not(child) => !child.evaluate(evaluate_operand),
+            Expression::And(children) => {
+                let mut result = MatchResult::True;
+                for child in children {
+                    match child.evaluate(evaluate_operand) {
+                        MatchResult::False => return MatchResult::False,
+                        MatchResult::Unknown => result = MatchResult::Unknown,
+                        MatchResult::True => {}
+                    }
                 }
+                result
             }
-            result
-        }
-        Expression::Or(children) => {
-            let mut result = MatchResult::False;
-            for child in children {
-                match evaluate_media_expression(child, environment) {
-                    MatchResult::True => return MatchResult::True,
-                    MatchResult::Unknown => result = MatchResult::Unknown,
-                    MatchResult::False => {}
+            Expression::Or(children) => {
+                let mut result = MatchResult::False;
+                for child in children {
+                    match child.evaluate(evaluate_operand) {
+                        MatchResult::True => return MatchResult::True,
+                        MatchResult::Unknown => result = MatchResult::Unknown,
+                        MatchResult::False => {}
+                    }
                 }
+                result
             }
-            result
+            Expression::InParens(child) => child.evaluate(evaluate_operand),
+            Expression::GeneralEnclosed { result, .. } | Expression::GeneralEnclosedValues { result, .. } => *result,
+            operand => evaluate_operand(operand),
         }
-        Expression::InParens(child) => evaluate_media_expression(child, environment),
-        Expression::GeneralEnclosed { result, .. } | Expression::GeneralEnclosedValues { result, .. } => *result,
-        Expression::QueryFeature(feature) => evaluate_query_feature(feature, environment),
-        _ => MatchResult::Unknown,
     }
 }
 
-fn evaluate_supports_expression(expression: &Expression) -> MatchResult {
-    match expression {
-        Expression::Not(child) => match evaluate_supports_expression(child) {
-            MatchResult::False => MatchResult::True,
-            MatchResult::True => MatchResult::False,
-            MatchResult::Unknown => MatchResult::Unknown,
-        },
-        Expression::And(children) => {
-            let mut result = MatchResult::True;
-            for child in children {
-                match evaluate_supports_expression(child) {
-                    MatchResult::False => return MatchResult::False,
-                    MatchResult::Unknown => result = MatchResult::Unknown,
-                    MatchResult::True => {}
-                }
-            }
-            result
-        }
-        Expression::Or(children) => {
-            let mut result = MatchResult::False;
-            for child in children {
-                match evaluate_supports_expression(child) {
-                    MatchResult::True => return MatchResult::True,
-                    MatchResult::Unknown => result = MatchResult::Unknown,
-                    MatchResult::False => {}
-                }
-            }
-            result
-        }
-        Expression::InParens(child) => evaluate_supports_expression(child),
-        Expression::GeneralEnclosed { result, .. } | Expression::GeneralEnclosedValues { result, .. } => *result,
-        Expression::SupportsFeature(feature) => {
-            let matches = match feature {
-                SupportsFeature::Declaration { matches, .. }
-                | SupportsFeature::Selector { matches, .. }
-                | SupportsFeature::FontTech { matches, .. }
-                | SupportsFeature::FontFormat { matches, .. }
-                | SupportsFeature::AtRule { matches, .. }
-                | SupportsFeature::Env { matches, .. } => *matches,
-            };
-            if matches { MatchResult::True } else { MatchResult::False }
-        }
+fn evaluate_media_expression(expression: &Expression, environment: MediaEnvironment<'_>) -> MatchResult {
+    expression.evaluate(&mut move |operand| match operand {
+        Expression::QueryFeature(feature) => evaluate_query_feature(feature, environment),
         _ => MatchResult::Unknown,
-    }
+    })
+}
+
+fn evaluate_supports_expression(expression: &Expression) -> MatchResult {
+    expression.evaluate(&mut move |operand| match operand {
+        Expression::SupportsFeature(
+            SupportsFeature::Declaration { matches, .. }
+            | SupportsFeature::Selector { matches, .. }
+            | SupportsFeature::FontTech { matches, .. }
+            | SupportsFeature::FontFormat { matches, .. }
+            | SupportsFeature::AtRule { matches, .. }
+            | SupportsFeature::Env { matches, .. },
+        ) => (*matches).into(),
+        _ => MatchResult::Unknown,
+    })
 }
 
 pub fn parse_and_evaluate_media_if_condition(
@@ -2826,9 +2805,7 @@ fn container_requirements_in(expression: &Expression, kind: QueryKind) -> u8 {
         }
         Expression::QueryFeature(_) if kind == QueryKind::ScrollState => CONTAINER_QUERY_REQUIRES_SCROLL_STATE,
         Expression::QueryFeature(feature) => {
-            let id = match feature {
-                QueryFeature::Boolean { id } | QueryFeature::Plain { id, .. } | QueryFeature::Range { id, .. } => *id,
-            };
+            let id = feature.id();
             match id {
                 0 | 4 => CONTAINER_QUERY_REQUIRES_WIDTH | CONTAINER_QUERY_REQUIRES_HEIGHT,
                 1 => CONTAINER_QUERY_REQUIRES_BLOCK_SIZE,
@@ -2878,61 +2855,13 @@ fn evaluate_container_size_feature(
     facts: &ContainerFacts,
     length_context: Option<&FfiLengthResolutionContext>,
 ) -> MatchResult {
-    let id = match feature {
-        QueryFeature::Boolean { id } | QueryFeature::Plain { id, .. } | QueryFeature::Range { id, .. } => *id,
-    };
+    let id = feature.id();
     let Some(queried_value) = container_size_value(id, facts) else {
         return MatchResult::Unknown;
     };
-    match feature {
-        QueryFeature::Boolean { .. } => match &queried_value {
-            ResolvedFeatureValue::Length(value) => {
-                if *value != 0.0 {
-                    MatchResult::True
-                } else {
-                    MatchResult::False
-                }
-            }
-            ResolvedFeatureValue::Ratio { numerator, denominator } => {
-                if numerator.is_finite() && *numerator != 0.0 && denominator.is_finite() && *denominator != 0.0 {
-                    MatchResult::True
-                } else {
-                    MatchResult::False
-                }
-            }
-            ResolvedFeatureValue::Ident(_) => MatchResult::True,
-            _ => MatchResult::False,
-        },
-        QueryFeature::Plain { name_type, value, .. } => {
-            let value = parse_size_feature_value(id, value, length_context, facts.tree_counting);
-            match name_type {
-                FeatureNameType::Normal => compare_feature_values(&value, FeatureComparison::Equal, &queried_value),
-                FeatureNameType::Min => {
-                    compare_feature_values(&queried_value, FeatureComparison::GreaterThanOrEqual, &value)
-                }
-                FeatureNameType::Max => {
-                    compare_feature_values(&queried_value, FeatureComparison::LessThanOrEqual, &value)
-                }
-            }
-        }
-        QueryFeature::Range { left, right, .. } => {
-            if let Some((value, comparison)) = left.as_deref() {
-                let value = parse_size_feature_value(id, value, length_context, facts.tree_counting);
-                let result = compare_feature_values(&value, *comparison, &queried_value);
-                if result != MatchResult::True {
-                    return result;
-                }
-            }
-            if let Some((comparison, value)) = right.as_deref() {
-                let value = parse_size_feature_value(id, value, length_context, facts.tree_counting);
-                let result = compare_feature_values(&queried_value, *comparison, &value);
-                if result != MatchResult::True {
-                    return result;
-                }
-            }
-            MatchResult::True
-        }
-    }
+    evaluate_feature_value(feature, &queried_value, &[], &[], move |value| {
+        parse_size_feature_value(id, value, length_context, facts.tree_counting)
+    })
 }
 
 fn scroll_state_side_edge(side: u8) -> u8 {
@@ -2963,11 +2892,7 @@ fn evaluate_container_scroll_state_feature(feature: &QueryFeature, facts: &Conta
     };
     // In a boolean context, a feature matches when its value is anything but none.
     let Some(value) = value else {
-        return if state != 0 {
-            MatchResult::True
-        } else {
-            MatchResult::False
-        };
+        return (state != 0).into();
     };
     let Some(value) = scroll_state_feature_value_keyword(id, value) else {
         return MatchResult::Unknown;
@@ -2994,13 +2919,7 @@ fn evaluate_container_scroll_state_feature(feature: &QueryFeature, facts: &Conta
         }
     } else {
         let edges = match value {
-            keyword::NONE => {
-                return if state == 0 {
-                    MatchResult::True
-                } else {
-                    MatchResult::False
-                };
-            }
+            keyword::NONE => return (state == 0).into(),
             keyword::TOP => SCROLL_STATE_EDGE_TOP,
             keyword::RIGHT => SCROLL_STATE_EDGE_RIGHT,
             keyword::BOTTOM => SCROLL_STATE_EDGE_BOTTOM,
@@ -3017,7 +2936,7 @@ fn evaluate_container_scroll_state_feature(feature: &QueryFeature, facts: &Conta
         };
         state & edges != 0
     };
-    if matches { MatchResult::True } else { MatchResult::False }
+    matches.into()
 }
 
 /// How a container condition answers a `style()` feature.
@@ -3039,75 +2958,35 @@ fn evaluate_container_expression_in(
     length_context: Option<&FfiLengthResolutionContext>,
     style: &mut EvaluateStyleFeature<'_>,
 ) -> MatchResult {
-    match expression {
-        Expression::Not(child) => match evaluate_container_expression_in(child, kind, facts, length_context, style) {
-            MatchResult::False => MatchResult::True,
-            MatchResult::True => MatchResult::False,
-            MatchResult::Unknown => MatchResult::Unknown,
-        },
-        Expression::And(children) => {
-            let mut result = MatchResult::True;
-            for child in children {
-                match evaluate_container_expression_in(child, kind, facts, length_context, style) {
-                    MatchResult::False => return MatchResult::False,
-                    MatchResult::Unknown => result = MatchResult::Unknown,
-                    MatchResult::True => {}
-                }
-            }
-            result
-        }
-        Expression::Or(children) => {
-            let mut result = MatchResult::False;
-            for child in children {
-                match evaluate_container_expression_in(child, kind, facts, length_context, style) {
-                    MatchResult::True => return MatchResult::True,
-                    MatchResult::Unknown => result = MatchResult::Unknown,
-                    MatchResult::False => {}
-                }
-            }
-            result
-        }
-        Expression::InParens(child) | Expression::StyleFunction(child) => {
-            evaluate_container_expression_in(child, kind, facts, length_context, style)
-        }
+    expression.evaluate(&mut move |operand| match operand {
+        Expression::StyleFunction(child) => evaluate_container_expression_in(child, kind, facts, length_context, style),
         Expression::ScrollStateFunction(child) => {
             evaluate_container_expression_in(child, QueryKind::ScrollState, facts, length_context, style)
         }
-        Expression::GeneralEnclosed { result, .. } | Expression::GeneralEnclosedValues { result, .. } => *result,
         Expression::QueryFeature(feature) if kind == QueryKind::ScrollState => {
             evaluate_container_scroll_state_feature(feature, facts)
         }
         Expression::QueryFeature(feature) => evaluate_container_size_feature(feature, facts, length_context),
         Expression::StyleFeature(feature) => style(feature),
         _ => MatchResult::Unknown,
-    }
+    })
 }
 
 fn evaluate_media_query(query: &MediaQuery, environment: MediaEnvironment<'_>) -> MatchResult {
-    let mut result = match query.media_type.as_ref().map(CssString::units) {
+    let media_type_matches = query.media_type.as_ref().is_none_or(|media_type| {
+        equals_ascii_case_insensitive(media_type.units(), b"all")
+            || equals_ascii_case_insensitive(media_type.units(), b"screen")
+    });
+    let result = match &query.condition {
+        _ if !media_type_matches => MatchResult::False,
+        Some(condition) => evaluate_media_expression(condition, environment),
         None => MatchResult::True,
-        Some(media_type) if equals_ascii_case_insensitive(media_type, b"all") => MatchResult::True,
-        Some(media_type) if equals_ascii_case_insensitive(media_type, b"screen") => MatchResult::True,
-        Some(media_type) if equals_ascii_case_insensitive(media_type, b"print") => MatchResult::False,
-        Some(_) => MatchResult::False,
     };
-    if result != MatchResult::False
-        && let Some(condition) = &query.condition
-    {
-        result = match (result, evaluate_media_expression(condition, environment)) {
-            (MatchResult::False, _) | (_, MatchResult::False) => MatchResult::False,
-            (MatchResult::True, MatchResult::True) => MatchResult::True,
-            _ => MatchResult::Unknown,
-        };
-    }
     if query.modifier == Some(MediaQueryModifier::Not) {
-        result = match result {
-            MatchResult::False => MatchResult::True,
-            MatchResult::True => MatchResult::False,
-            MatchResult::Unknown => MatchResult::Unknown,
-        };
+        !result
+    } else {
+        result
     }
-    result
 }
 
 enum SourceSizeValue {
