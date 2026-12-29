@@ -416,7 +416,23 @@ impl<'a> GraphBuilder<'a, '_> {
             let address = self.cell_address(callee);
             numbers.push(address);
         }
-        let result = self.emit(Op::CallFloat64Function { function }, &numbers, Some(Repr::Float64));
+        // NB: exp_double() of the runtime squares a number by multiplying it too.
+        let is_square = if function == Float64Function::Pow {
+            let exponent = self.read(arguments[1])?;
+            self.int32_constant_of(exponent) == Some(2)
+        } else {
+            false
+        };
+        let result = if is_square {
+            let base = numbers[0];
+            self.emit(
+                Op::Float64Binary { op: BinaryOp::Mul },
+                &[base, base],
+                Some(Repr::Float64),
+            )
+        } else {
+            self.emit(Op::CallFloat64Function { function }, &numbers, Some(Repr::Float64))
+        };
         self.release_node_list(numbers);
         let result = self.emit(Op::BoxFloat64, &[result], Some(Repr::Tagged));
         self.finish(slow_paths, result, dst)

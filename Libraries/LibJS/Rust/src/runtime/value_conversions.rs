@@ -536,6 +536,12 @@ pub fn exp_double(base: f64, exponent: f64) -> f64 {
         return f64::NAN;
     }
 
+    // OPTIMIZATION: Squares are common, and one multiplication rounds them correctly. It also gives what the steps below
+    //               give for zeros and infinities.
+    if exponent == 2.0 {
+        return base * base;
+    }
+
     let is_odd_integral_number = || is_integral_number(exponent) && exponent % 2.0 != 0.0;
 
     // 4. If base is +∞𝔽, then

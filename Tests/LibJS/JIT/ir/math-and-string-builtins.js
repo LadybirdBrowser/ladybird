@@ -295,7 +295,7 @@ console.log(lengths(3, 4, 3));
 const math = Math;
 const fromCharCode = String.fromCharCode;
 function otherNames(x, s) {
-    return math.floor(x) + math.pow(x, 2) + s["charCodeAt"](1) + fromCharCode(65);
+    return math.floor(x) + math.pow(x, 3) + s["charCodeAt"](1) + fromCharCode(65);
 }
 jit.prepare(otherNames);
 for (let i = 0; i < 10; ++i) otherNames(i + 0.5, "hello");
@@ -309,6 +309,24 @@ jit.compile(otherNames);
 // CHECK: SingleCharacterString
 
 console.log(otherNames(2.5, "abc"));
+
+// A square is a multiplication, whichever way it is written.
+
+function squares(x) {
+    return x ** 2 - Math.pow(x, 2);
+}
+jit.prepare(squares);
+for (let i = 0; i < 10; ++i) squares(i + 0.5);
+jit.compile(squares);
+
+// CHECK-FUNCTION: squares
+// CHECK-PASS: graph building
+// CHECK-NOT: CallFloat64Pow
+// CHECK-NOT: CallSlowPath Exp
+// CHECK: Float64Mul
+// CHECK-NOT: CallFloat64Pow
+
+console.log(squares(2.5));
 
 // Math.random draws a number from the generator of the function's realm in
 // the code, which only changes the state of the generator: the code after it
