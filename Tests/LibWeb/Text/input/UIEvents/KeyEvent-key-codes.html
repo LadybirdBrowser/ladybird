@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<input id="input" />
+<script src="../include.js"></script>
+<script>
+    const KEYS = {
+        LeftSuper: 91,
+        RightSuper: navigator.platform.startsWith("Mac") ? 93 : 92,
+        AltGr: 225,
+        Menu: 93,
+        Insert: 45,
+        Delete: 46,
+        PrintScreen: 44,
+        SysRq: 44,
+        PauseBreak: 19,
+        NumLock: 144,
+        ScrollLock: 145,
+        CapsLock: 20,
+        F1: 112,
+        F12: 123,
+        F13: 124,
+        F19: 130,
+        VolumeUp: 0,
+        BrowserBack: 0,
+    };
+
+    test(() => {
+        for (const type of ["keydown", "keyup"]) {
+            input.addEventListener(type, event => {
+                const matches = event.keyCode === expectedKeyCode && event.which === expectedKeyCode;
+                println(`${type} key=${event.key} code=${event.code}: ${matches ? "PASS" : `FAIL (${event.keyCode})`}`);
+                event.preventDefault();
+            });
+        }
+
+        let expectedKeyCode;
+        for (const [key, keyCode] of Object.entries(KEYS)) {
+            expectedKeyCode = keyCode;
+            internals.sendKey(input, key);
+        }
+
+        // Control and a punctuation key type a control character or nothing, but "key" is the character of the key.
+        for (const [key, keyCode] of Object.entries({ "/": 191, "-": 189, "=": 187, "[": 219, "`": 192, a: 65, 1: 49 })) {
+            expectedKeyCode = keyCode;
+            internals.sendKey(input, key, internals.MOD_CTRL);
+        }
+    });
+</script>
