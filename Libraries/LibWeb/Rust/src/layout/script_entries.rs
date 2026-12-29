@@ -16,10 +16,10 @@ use super::used_values::{FfiCssPixelPoint, FfiCssPixelSize};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::flat_tree::Document;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
-use crate::dom::range::{RelativeBoundaryPointPosition, position_of_boundary_point_in_flat_tree};
 use crate::html::focus::is_inert;
 use crate::painting::chrome_geometry::{PhysicalAxes, is_chrome_mirrored, physical_resize_axes};
 use crate::painting::ffi::FfiBoxModelMetrics;
@@ -750,14 +750,9 @@ pub(crate) fn find_matching_text(
     let mut search = crate::layout::text_queries::TextSearch::new(query, case_sensitive);
     let mut compare = |identity, offset: usize| {
         let (search_start, search_start_offset) = search_start.expect("a search start is compared to");
-        let position = text_node(identity).and_then(|text| {
-            position_of_boundary_point_in_flat_tree(text, offset as u32, search_start, search_start_offset)
-        });
-        match position {
-            Some(RelativeBoundaryPointPosition::Before) => Ordering::Less,
-            Some(RelativeBoundaryPointPosition::Equal) => Ordering::Equal,
-            Some(RelativeBoundaryPointPosition::After) | None => Ordering::Greater,
-        }
+        text_node(identity)
+            .and_then(|text| Document::Rendered.compare((text, offset as u32), (search_start, search_start_offset)))
+            .unwrap_or(Ordering::Greater)
     };
     let mut start_position_at = |candidate: &crate::layout::text_queries::TextMatchCandidate, offset| {
         read_arena(host, |arena| {

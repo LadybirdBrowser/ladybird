@@ -45,6 +45,7 @@ pub mod event_handlers;
 pub mod event_listeners;
 pub mod event_target;
 pub mod find_in_page;
+pub mod flat_tree;
 pub mod fullscreen;
 pub mod highlight_states;
 pub mod highlight_styles;
