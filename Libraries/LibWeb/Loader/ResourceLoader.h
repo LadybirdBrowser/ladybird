@@ -15,6 +15,7 @@
 #include <AK/Utf16String.h>
 #include <LibCore/EventReceiver.h>
 #include <LibCore/ImmutableBytes.h>
+#include <LibCore/Timer.h>
 #include <LibFetch/Fetch/Engine/NetworkLoadRequest.h>
 #include <LibFetch/Fetch/Engine/NetworkLoader.h>
 #include <LibGC/Function.h>
@@ -54,6 +55,10 @@ public:
     // Route requests through their top-level site's client, falling back to the server with no site
     // for requests without a site or without a client for that site.
     void set_client(Optional<Utf16String> const& top_level_site, NonnullRefPtr<Requests::RequestClient>);
+
+    // How the process of an extension gets a client of the RequestServer of a URL's site, for the requests that use the
+    // cookies of the URL's host. It gets none if the extension has no host permission for the URL.
+    void set_host_permission_connector(Function<RefPtr<Requests::RequestClient>(URL::URL const&)> connector) { m_host_permission_connector = move(connector); }
 
     using OnHeadersReceived = Fetch::Engine::NetworkLoader::OnHeadersReceived;
     using OnDataReceived = Fetch::Engine::NetworkLoader::OnDataReceived;
@@ -119,11 +124,21 @@ private:
     RefPtr<Requests::Request> start_network_request(Fetch::Engine::NetworkLoadRequest const&, Requests::RequestClient::TransferLease);
     void finish_network_request(NonnullRefPtr<Requests::Request>);
 
+    struct HostPermissionClient {
+        RefPtr<Requests::RequestClient> client;
+        HashTable<Requests::Request const*> active_requests;
+        RefPtr<Core::Timer> idle_timer;
+    };
+    RefPtr<Requests::RequestClient> ensure_host_permission_client(URL::URL const&, Utf16String const& site);
+    void close_host_permission_client_when_idle(Utf16String const& site);
+
     GC::Heap& m_heap;
     RefPtr<Requests::RequestClient> m_request_client;
     Optional<MonotonicTime> m_websocket_finishing_deadline;
     HashMap<Utf16String, RefPtr<Requests::RequestClient>> m_site_request_clients;
     HashTable<NonnullRefPtr<Requests::Request>> m_active_requests;
+    Function<RefPtr<Requests::RequestClient>(URL::URL const&)> m_host_permission_connector;
+    HashMap<Utf16String, HostPermissionClient> m_host_permission_clients;
 
     static Atomic<NavigatorCompatibilityMode, AK::MemoryOrder::memory_order_relaxed> s_navigator_compatibility_mode;
 };

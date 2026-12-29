@@ -71,6 +71,10 @@ public:
     Fetch::Infrastructure::Request::Priority priority() const { return m_priority; }
     void set_priority(Fetch::Infrastructure::Request::Priority priority) { m_priority = priority; }
 
+    // Whether the request uses the cookies of its URL's host because its origin may read the URL as its own.
+    bool uses_host_permission() const { return m_uses_host_permission; }
+    void set_uses_host_permission(bool uses_host_permission) { m_uses_host_permission = uses_host_permission; }
+
     HTTP::Cookie::SameSiteContext same_site_context() const { return m_same_site_context; }
     void set_same_site_context(HTTP::Cookie::SameSiteContext context) { m_same_site_context = context; }
 
@@ -130,6 +134,7 @@ private:
     Fetch::Infrastructure::Request::Mode m_request_mode { Fetch::Infrastructure::Request::Mode::NoCORS };
     ReferrerPolicy::ReferrerPolicy m_referrer_policy { ReferrerPolicy::DEFAULT_REFERRER_POLICY };
     bool m_is_navigation_request { false };
+    bool m_uses_host_permission { false };
     Optional<URL::URL> m_url_that_redirected;
     Fetch::Infrastructure::Request::Priority m_priority { Fetch::Infrastructure::Request::Priority::Auto };
     Optional<URL::URL> m_source_url;

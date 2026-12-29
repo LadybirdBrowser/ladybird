@@ -197,6 +197,14 @@ Optional<HTTP::Cookie::PartitionContext> WebWorkerClient::cookie_partition_conte
     return HTTP::Cookie::PartitionContext { top_level_site.release_value(), m_inside_settings->has_cross_site_ancestor() };
 }
 
+Messages::WebWorkerClient::DidRequestConnectionForHostPermissionResponse WebWorkerClient::did_request_connection_for_host_permission(URL::URL url)
+{
+    auto connection = ExtensionWebRequests::connect_for_host_permission(m_request_server_site_bindings, url);
+    if (!connection.has_value())
+        return { OptionalNone {}, -1 };
+    return { move(connection->end), connection->client_id };
+}
+
 Messages::WebWorkerClient::DidRequestCookieResponse WebWorkerClient::did_request_cookie(URL::URL url, HTTP::Cookie::Source source)
 {
     // RequestServer handles the cookies of HTTP requests itself, so a worker has no use for HttpOnly cookies.

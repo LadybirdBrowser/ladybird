@@ -7,7 +7,9 @@
 #include "HeadlessTest.h"
 #include "PageServer.h"
 #include <AK/LexicalPath.h>
+#include <LibCore/Directory.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/File.h>
 #include <LibCore/System.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
@@ -20,6 +22,9 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/HelperProcess.h>
@@ -32,6 +37,8 @@
 #include <LibWebView/TabPerformanceMonitor.h>
 #include <LibWebView/UIRequestSession.h>
 #include <LibWebView/Utilities.h>
+#include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebContentPage.h>
 #include <LibWebView/WorkerAgentManager.h>
 
 namespace {
@@ -98,6 +105,26 @@ int connect_request_server_client(WebView::BrowsingSession& session)
     auto connection = MUST(WebView::connect_new_request_server_client(session, RequestServer::SiteBinding::Bound));
     s_clients.append(MUST(connection.end.connect<Requests::RequestClient>(connection.client_id)));
     return connection.client_id;
+}
+
+ErrorOr<NonnullRefPtr<WebView::Extension>, String> load_test_extension(TestApplication& app, StringView parent_directory, StringView optional_permissions)
+{
+    auto directory = ByteString::formatted("{}/extension", parent_directory);
+    MUST(Core::Directory::create(directory, Core::Directory::CreateDirectories::Yes));
+    auto write_file = [&](StringView name, StringView contents) {
+        auto file = MUST(Core::File::open(ByteString::formatted("{}/{}", directory, name), Core::File::OpenMode::Write));
+        MUST(file->write_until_depleted(contents.bytes()));
+    };
+    auto manifest = ByteString::formatted(R"({{ "manifest_version": 2, "name": "Test", "version": "1.0", "optional_permissions": [{}], "web_accessible_resources": ["page.html"] }})", optional_permissions);
+    write_file("manifest.json"sv, manifest);
+    write_file("page.html"sv, "<title>ready</title>"sv);
+    return app.load_extension(directory);
+}
+
+void load_extension_page(WebView::HeadlessWebView& view, WebView::Extension const& extension)
+{
+    view.load_from_browser_ui(extension.base_url().complete_url("page.html"sv).release_value());
+    VERIFY(Test::spin_until([&] { return view.title() == "ready"sv; }));
 }
 
 // Loads a page that a link covers, and chooses to save the link from its context menu.
@@ -333,6 +360,143 @@ TEST_CASE(browser_requests_apply_hsts_before_selecting_a_site)
     check("http://sub.localhost/"sv, "http://sub.localhost/"sv);
     check("http://localhost./"sv, "http://localhost./"sv);
     check("http://sub.localhost./"sv, "http://sub.localhost./"sv);
+}
+
+TEST_CASE(only_the_request_server_of_a_permitted_host_gets_its_cookies_for_an_extension)
+{
+    Test::HeadlessTestEnvironment environment { "TestExtensionCookies"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& manager = WebView::Application::request_server_manager();
+    auto& session = WebView::Application::default_session();
+
+    auto extension = TRY_OR_FAIL(load_test_extension(*app, environment.directory(), R"("https://a.example/*", "https://b.example/*")"sv));
+    constexpr auto a_permission = R"({"permissions":[],"origins":["https://a.example/*"]})"sv;
+    constexpr auto b_permission = R"({"permissions":[],"origins":["https://b.example/*"]})"sv;
+    TRY_OR_FAIL(app->extension_registry().change_granted_permissions(*extension, a_permission, true));
+
+    auto view = Test::create_view();
+    load_extension_page(*view, *extension);
+    auto& bindings = view->page().client().request_server_site_bindings();
+
+    auto a_url = URL::Parser::basic_parse("https://a.example/"sv).release_value();
+    auto b_url = URL::Parser::basic_parse("https://b.example/"sv).release_value();
+    auto a_site = "https://a.example"_utf16;
+    auto extension_site = URL::Site::serialize_for_partitioning(extension->base_url().origin()).release_value();
+    HTTP::Cookie::PartitionContext a_context { .top_level_site = a_site };
+    auto same_site = HTTP::Cookie::SameSiteContext::same_site();
+    session.cookie_jar->set_cookie(a_url, *HTTP::Cookie::parse_cookie(a_url, "name=a; SameSite=Strict"sv), HTTP::Cookie::Source::Http, {}, same_site);
+    session.cookie_jar->set_cookie(b_url, *HTTP::Cookie::parse_cookie(b_url, "name=b; SameSite=Strict"sv), HTTP::Cookie::Source::Http, {}, same_site);
+    HTTP::Cookie::PartitionContext extension_context { .top_level_site = extension_site };
+    session.cookie_jar->set_cookie(b_url, *HTTP::Cookie::parse_cookie(b_url, "third-party=b; SameSite=None; Secure"sv), HTTP::Cookie::Source::Http, extension_context, same_site);
+
+    auto retrieve = [&](WebView::RequestServerInstance& instance, int client_id, URL::URL const& url, HTTP::Cookie::PartitionContext const& context) {
+        return instance.control_client().on_retrieve_http_cookie(client_id, url, context, same_site);
+    };
+    auto store = [&](WebView::RequestServerInstance& instance, int client_id, URL::URL const& url, StringView cookie) {
+        HTTP::HSTS::ParsedHSTSPolicy policy { .max_age = AK::Duration::from_seconds(1000), .include_sub_domains = false };
+        instance.control_client().on_store_response_cookies_and_hsts_policy(client_id, url, a_context, same_site, { *HTTP::Cookie::parse_cookie(url, cookie) }, policy);
+    };
+    auto cookie_of_a = [&] {
+        return session.cookie_jar->get_cookie(a_url, HTTP::Cookie::Source::Http, a_context, same_site);
+    };
+
+    auto own_client_id = *bindings.client_id_for(extension_site);
+    auto own_instance = manager.instance_for_client(own_client_id);
+    EXPECT(own_instance->site() == extension_site);
+    EXPECT_EQ(retrieve(*own_instance, own_client_id, a_url, { .top_level_site = extension_site }), ""sv);
+    EXPECT_EQ(retrieve(*own_instance, own_client_id, a_url, a_context), ""sv);
+
+    EXPECT(!WebView::ExtensionWebRequests::connect_for_host_permission(bindings, b_url).has_value());
+    auto connection = WebView::ExtensionWebRequests::connect_for_host_permission(bindings, a_url);
+    VERIFY(connection.has_value());
+    auto client_id = connection->client_id;
+    auto a_instance = MUST(manager.instance_for_site(session, a_site));
+    EXPECT_NE(a_instance.ptr(), own_instance.ptr());
+    EXPECT_EQ(WebView::ExtensionWebRequests::extension_of_client(client_id).ptr(), extension.ptr());
+
+    EXPECT_EQ(retrieve(*a_instance, client_id, a_url, a_context), "name=a"sv);
+    store(*a_instance, client_id, a_url, "name=changed; SameSite=Strict"sv);
+    EXPECT_EQ(cookie_of_a(), "name=changed"sv);
+    EXPECT(!session.hsts_store->is_known_hsts_host("a.example"_string));
+
+    TRY_OR_FAIL(app->extension_registry().change_granted_permissions(*extension, b_permission, true));
+    EXPECT_EQ(retrieve(*a_instance, client_id, b_url, a_context), ""sv);
+    EXPECT_EQ(retrieve(*a_instance, client_id, b_url, { .top_level_site = "https://b.example"_utf16 }), ""sv);
+    store(*a_instance, client_id, b_url, "third-party=changed; SameSite=None; Secure"sv);
+    EXPECT_EQ(retrieve(*own_instance, own_client_id, b_url, extension_context), "third-party=b"sv);
+
+    // A request that runs while the permission is taken away goes on without the cookies.
+    TRY_OR_FAIL(app->extension_registry().change_granted_permissions(*extension, a_permission, false));
+    EXPECT_EQ(retrieve(*a_instance, client_id, a_url, a_context), ""sv);
+    store(*a_instance, client_id, a_url, "name=late"sv);
+    EXPECT_EQ(cookie_of_a(), "name=changed"sv);
+    EXPECT(!WebView::ExtensionWebRequests::connect_for_host_permission(bindings, a_url).has_value());
+}
+
+TEST_CASE(a_request_server_that_only_an_extension_uses_ends_with_its_last_client)
+{
+    Test::HeadlessTestEnvironment environment { "TestExtensionRequestServerLifetime"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto& manager = WebView::Application::request_server_manager();
+
+    auto extension = TRY_OR_FAIL(load_test_extension(*app, environment.directory(), "\"*://*/*\""sv));
+    TRY_OR_FAIL(app->extension_registry().change_granted_permissions(*extension, R"({"permissions":[],"origins":["*://*/*"]})"sv, true));
+    auto view = Test::create_view();
+    load_extension_page(*view, *extension);
+    auto& bindings = view->page().client().request_server_site_bindings();
+
+    auto connect = [&](StringView url) {
+        auto connection = WebView::ExtensionWebRequests::connect_for_host_permission(bindings, URL::Parser::basic_parse(url).release_value());
+        VERIFY(connection.has_value());
+        return connection;
+    };
+    auto a_connection = connect("https://a.example/"sv);
+    auto b_connection = connect("https://b.example/"sv);
+    auto a_client_id = a_connection->client_id;
+    auto a_instance = manager.instance_for_client(a_client_id);
+    auto b_instance = manager.instance_for_client(b_connection->client_id);
+    EXPECT(a_instance->site() == "https://a.example"_utf16);
+    EXPECT(b_instance->site() == "https://b.example"_utf16);
+
+    // NB: One that a page used stays for another minute, which is longer than this waits.
+    a_connection.clear();
+    EXPECT(Test::spin_until([&] { return a_instance->is_retired(); }));
+    EXPECT(!b_instance->is_retired());
+
+    EXPECT(bindings.has_client(a_client_id));
+    auto c_connection = connect("https://c.example/"sv);
+    EXPECT(!bindings.has_client(a_client_id));
+    EXPECT(bindings.has_client(b_connection->client_id));
+
+    // Nothing would use a replacement for one that crashed.
+    b_instance->control_client().shutdown();
+    EXPECT(Test::spin_until([&] { return b_instance->is_retired(); }));
+}
+
+TEST_CASE(a_page_of_an_extension_in_a_frame_of_another_site_gets_no_client_for_its_hosts)
+{
+    Test::HeadlessTestEnvironment environment { "TestFramedExtensionPage"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto extension = TRY_OR_FAIL(load_test_extension(*app, environment.directory(), "\"*://*/*\""sv));
+    TRY_OR_FAIL(app->extension_registry().change_granted_permissions(*extension, R"({"permissions":[],"origins":["*://*/*"]})"sv, true));
+    auto frame_url = extension->base_url().complete_url("page.html"sv).release_value();
+    auto body = ByteString::formatted("<!DOCTYPE html><iframe src=\"{}\" onload=\"document.title = 'loaded'\"></iframe>", frame_url);
+
+    Test::PageServer server { [&](StringView) -> Test::PageResponse { return { .body = body }; } };
+    auto view = Test::create_view();
+    view->load_from_browser_ui(server.url("localhost"sv, "/"sv));
+    VERIFY(Test::spin_until([&] { return view->title() == "loaded"sv; }));
+
+    size_t processes_of_extension = 0;
+    WebView::WebContentClient::for_each_client([&](WebView::WebContentClient& client) {
+        auto& bindings = client.request_server_site_bindings();
+        if (!bindings.client_id().has_value() || WebView::ExtensionWebRequests::extension_of_client(*bindings.client_id()).ptr() != extension.ptr())
+            return IterationDecision::Continue;
+        ++processes_of_extension;
+        EXPECT(!WebView::ExtensionWebRequests::connect_for_host_permission(bindings, URL::Parser::basic_parse("https://a.example/"sv).release_value()).has_value());
+        return IterationDecision::Continue;
+    });
+    EXPECT_EQ(processes_of_extension, 1u);
 }
 
 TEST_CASE(a_request_of_the_browser_itself_has_the_cookies_of_the_site_it_is_for)

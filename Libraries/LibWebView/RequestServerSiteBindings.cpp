@@ -72,7 +72,7 @@ Optional<int> RequestServerSiteBindings::client_id_for(Optional<Utf16String> con
 
 bool RequestServerSiteBindings::has_client(int client_id) const
 {
-    if (m_client_id == client_id)
+    if (m_client_id == client_id || host_permission_client(client_id).has_value())
         return true;
     return any_of(m_site_client_ids, [&](auto const& entry) { return entry.value == client_id; });
 }
@@ -107,13 +107,42 @@ void RequestServerSiteBindings::bind_sites_of(RequestServerSiteBindings const& o
         bind(site);
 }
 
+bool RequestServerSiteBindings::is_bound_as_first_party(Utf16String const& site) const
+{
+    return any_of(m_sites, [&](auto const& bound) {
+        return bound.top_level_site == site && bound.frame_site == site && bound.may_be_without_cross_site_ancestor;
+    });
+}
+
+ErrorOr<RequestServerClientConnection> RequestServerSiteBindings::connect_for_host_permission(Utf16String const& site, Utf16String extension_site)
+{
+    auto session = m_session.strong_ref();
+    if (!session)
+        return Error::from_string_literal("The process's browsing session is gone");
+
+    auto connection = TRY(RequestServerManager::the().connect_host_permission_client(*session, site, extension_site));
+
+    m_host_permission_clients.remove_all_matching([&](auto const& client) { return client.site == site || !RequestServerManager::the().instance_for_client(client.client_id); });
+    m_host_permission_clients.append({ connection.client_id, site, move(extension_site) });
+    return connection;
+}
+
+Optional<RequestServerSiteBindings::HostPermissionClient const&> RequestServerSiteBindings::host_permission_client(int client_id) const
+{
+    return m_host_permission_clients.first_matching([&](auto const& client) { return client.client_id == client_id; });
+}
+
 bool RequestServerSiteBindings::may_use_cookies_under(int client_id, Utf16String const& top_level_site) const
 {
+    if (auto client = host_permission_client(client_id); client.has_value())
+        return client->site == top_level_site;
     return m_site_client_ids.get(top_level_site) == client_id;
 }
 
 ErrorOr<void> RequestServerSiteBindings::reconnect_lost_clients(RequestServerInstance& instance, HashTable<int> const& lost_client_ids)
 {
+    m_host_permission_clients.remove_all_matching([&](auto const& client) { return lost_client_ids.contains(client.client_id); });
+
     // A process whose session is gone has nothing left to fetch for.
     if (!m_session)
         return {};

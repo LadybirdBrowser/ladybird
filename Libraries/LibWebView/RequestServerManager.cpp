@@ -259,6 +259,15 @@ ErrorOr<RequestServerClientConnection> RequestServerManager::connect_navigation_
     return connection;
 }
 
+ErrorOr<RequestServerClientConnection> RequestServerManager::connect_host_permission_client(BrowsingSession& session, Utf16String const& site, Utf16String extension_site)
+{
+    auto instance = TRY(instance_for_site(session, site));
+    Vector<RequestServer::SiteGrant> grants { { .top_level_site = site, .frame_site = move(extension_site), .may_be_without_cross_site_ancestor = false, .may_be_same_site = true } };
+    auto connection = TRY(connect_new_client(*instance, session, RequestServer::SiteBinding::Bound, site, grants));
+    instance->m_host_permission_client_ids.set(connection.client_id);
+    return connection;
+}
+
 void RequestServerManager::retire_without_delay_once_disconnected(int client_id)
 {
     for (auto& instance : m_instances) {
@@ -277,7 +286,9 @@ void RequestServerManager::client_disconnected(RequestServerInstance& instance, 
     instance.m_client_ids.remove(client_id);
     instance.m_fallback_client_sites.remove(client_id);
     instance.m_navigation_clients.remove(client_id);
-    auto retires_without_delay = instance.m_client_ids_retiring_without_delay.remove(client_id);
+    // NB: The process of an extension only disconnects such a client once it has been idle for a while.
+    auto was_for_host_permission = instance.m_host_permission_client_ids.remove(client_id);
+    auto retires_without_delay = instance.m_client_ids_retiring_without_delay.remove(client_id) || was_for_host_permission;
 
     if (!instance.site().has_value() || !instance.m_client_ids.is_empty())
         return;
@@ -317,9 +328,11 @@ void RequestServerManager::did_lose_process(RequestServerInstance& instance)
     if (instance.m_ui_client)
         Core::deferred_invoke([client = NonnullRefPtr { *instance.m_ui_client }] { client->shutdown(); });
 
-    // A navigation's client is not replaced, so its navigation fails rather than repeat its requests.
+    // A navigation's client is not replaced, so its navigation fails rather than repeat its requests. The process of an
+    // extension asks for another client for a host permission when it next needs one.
     auto lost_navigation_clients = move(instance.m_navigation_clients);
-    auto lost_a_process_client = any_of(lost_client_ids, [&](int client_id) { return !lost_navigation_clients.contains(client_id); });
+    auto lost_host_permission_client_ids = move(instance.m_host_permission_client_ids);
+    auto lost_a_process_client = any_of(lost_client_ids, [&](int client_id) { return !lost_navigation_clients.contains(client_id) && !lost_host_permission_client_ids.contains(client_id); });
 
     if (instance.site().has_value() && !lost_a_process_client) {
         retire(instance);

@@ -360,6 +360,29 @@ RefPtr<Extension> extension_of_client(int client_id)
     return extension_of_process_of_client(client_id);
 }
 
+Optional<RequestServerClientConnection> connect_for_host_permission(RequestServerSiteBindings& bindings, URL::URL const& url)
+{
+    if (!bindings.client_id().has_value() || !url.scheme().is_one_of("http"sv, "https"sv))
+        return {};
+    auto extension = extension_of_client(*bindings.client_id());
+    if (!extension || !extension->is_loaded() || !extension->has_host_permission(url))
+        return {};
+    auto site = URL::Site::serialize_for_partitioning(url.origin());
+    auto extension_site = URL::Site::serialize_for_partitioning(extension->base_url().origin());
+    if (!site.has_value() || !extension_site.has_value())
+        return {};
+    // NB: In a frame of another site, a page of the extension is third-party, and gets no cookies of its hosts.
+    if (!bindings.is_bound_as_first_party(*extension_site))
+        return {};
+
+    auto connection = bindings.connect_for_host_permission(*site, extension_site.release_value());
+    if (connection.is_error()) {
+        warnln("Unable to connect an extension's process to the RequestServer for {}: {}", *site, connection.error());
+        return {};
+    }
+    return connection.release_value();
+}
+
 // NB: The Hub's own clients name the document that a request is for. A process of pages names it by the ID of a
 //     document that its page hosts, and by a URL, which the Hub takes only if it has the origin of that document: the
 //     URL may have changed since the document was created, but its origin did not.
