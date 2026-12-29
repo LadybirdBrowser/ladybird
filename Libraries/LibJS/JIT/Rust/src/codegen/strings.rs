@@ -265,18 +265,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.deferred_equality_calls.push((node, slow, comparison_use));
     }
 
-    /// What the comparison being emitted does with its result, and the
-    /// labels it goes to where it is true and where it is false.
-    fn comparison_use(&mut self) -> (ComparisonUse, Label, Label) {
-        if let Some((if_true, if_false)) = self.fused_comparison.take() {
-            let branch = ComparisonUse::Branch { if_true, if_false };
-            return (branch, self.label(if_true), self.label(if_false));
-        }
-        let done = self.masm.new_label();
-        let (if_true, if_false) = (self.masm.new_label(), self.masm.new_label());
-        (ComparisonUse::Value { done }, if_true, if_false)
-    }
-
     /// Object.is of unchanged values needs only a bit comparison. Different objects and
     /// different int32s can never compare equal. Other pairs may need value comparisons,
     /// including numbers represented as both an int32 and a double.
