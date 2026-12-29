@@ -18,6 +18,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionIdentity.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FetchController.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
@@ -226,6 +227,7 @@ void page_did_close(WebContentPage& page)
 void document_did_go_away(WebContentPage const& page, Web::HTML::CrossProcessId document_id)
 {
     detach_caller([&](Flow const& flow) { return flow.page == &page && flow.document_id == document_id; });
+    ExtensionWebRequests::documents_may_have_gone_away();
 }
 
 void cancel_for_extension(String const& uuid)

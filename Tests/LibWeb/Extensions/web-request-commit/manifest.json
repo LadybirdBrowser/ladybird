@@ -1,0 +1,19 @@
+{
+    "manifest_version": 2,
+    "name": "Requests before the commit test extension",
+    "version": "1.0",
+    "incognito": "spanning",
+    "permissions": ["tabs", "webRequest", "webRequestBlocking", "*://*.commit.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "content_scripts": [
+        {
+            "matches": ["*://*.commit.localhost/*"],
+            "js": ["content.js"],
+            "run_at": "document_start",
+            "all_frames": true
+        }
+    ],
+    "web_accessible_resources": ["war/*"]
+}

@@ -24,6 +24,7 @@
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/RequestServerManager.h>
+#include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 #include <LibWebView/WebWorkerClient.h>
@@ -292,7 +293,7 @@ RequestFrame frame_of_document(WebContentPage const& page, Web::HTML::CrossProce
         if (!document || document->host() != &page)
             return IterationDecision::Continue;
         auto const* parent = navigable.parent();
-        request_frame = { navigable.extension_frame_id(), parent ? static_cast<i64>(parent->extension_frame_id()) : -1, document->origin() };
+        request_frame = { navigable.extension_frame_id(), parent ? static_cast<i64>(parent->extension_frame_id()) : -1, document->origin(), {}, document_id };
         return IterationDecision::Break;
     });
     return request_frame;
@@ -574,14 +575,33 @@ static void decide(u64 token)
     pending.on_decided(move(pending.decision));
 }
 
+// The requests that RequestServer waits for the decision of the listeners on, by the ID of the decision, with the ID that
+// the Hub gave each, which RequestServer learns only with the decision, and whether each finished meanwhile.
+struct RequestAwaitingDecision {
+    u64 id { 0 };
+    bool has_finished { false };
+};
+static HashMap<DecisionID, RequestAwaitingDecision>& requests_awaiting_decision()
+{
+    static NeverDestroyed<HashMap<DecisionID, RequestAwaitingDecision>> requests;
+    return *requests;
+}
+
 // An event of a request that waits until the background pages of extensions added the blocking listeners again that
-// they had in their last session.
+// they had in their last session, or until the document that made the request is the active one of its navigable.
 struct HeldDispatch {
     StringView event_name;
     ExtensionWebRequest request;
     DecisionID web_request_id;
     Function<void(Decision)> on_decided;
     Optional<ResourceRequesterID> requester;
+    // Whether the event waits, or waited, for the document that made the request to become active.
+    enum class Commit : u8 {
+        NotAwaited,
+        Awaited,
+        Done,
+    };
+    Commit commit { Commit::NotAwaited };
 };
 
 static Vector<HeldDispatch>& held_dispatches()
@@ -602,6 +622,60 @@ static bool must_wait_for_start_of(Extension const& extension, StringView event_
     return extension.may_run_in(is_private) && extension.web_request_holds_at_start(event_name, request.url, request.resource_type, is_private);
 }
 
+enum class RequestingDocument : u8 {
+    WaitsForCommit,
+    IsActive,
+    IsGone,
+};
+
+static RequestingDocument state_of_document(Web::HTML::CrossProcessId document_id)
+{
+    auto state = RequestingDocument::IsGone;
+    ViewImplementation::for_each_view([&](ViewImplementation& view) {
+        if (!view.has_traversable())
+            return IterationDecision::Continue;
+        view.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+            auto document = navigable.document_with_id(document_id);
+            if (!document)
+                return IterationDecision::Continue;
+            state = document == &navigable.active_document() ? RequestingDocument::IsActive : RequestingDocument::WaitsForCommit;
+            return IterationDecision::Break;
+        });
+        return state == RequestingDocument::IsGone ? IterationDecision::Continue : IterationDecision::Break;
+    });
+    return state;
+}
+
+// A document sends the preloads of its Link headers before it is active, and the Hub can learn of its other requests from
+// RequestServer before the page's process says that it is. A listener that then injects a script into the tab of the
+// request, or sends a message there, would reach the document that is about to go away.
+static HeldDispatch::Commit commit_to_wait_for(StringView event_name, ExtensionWebRequest const& request)
+{
+    if (!request.document_id.has_value())
+        return HeldDispatch::Commit::NotAwaited;
+    auto is_private = request.is_private ? IsPrivate::Yes : IsPrivate::No;
+    if (!any_of(Application::extension_registry().extensions(), [&](auto const& extension) { return (extension->may_run_in(is_private) && extension->has_web_request_recipients(event_name, request)) || must_wait_for_start_of(*extension, event_name, request); }))
+        return HeldDispatch::Commit::NotAwaited;
+    // NB: The events of a document stay in order, also between its commit and the release of those that waited for it.
+    for (auto const& held : held_dispatches()) {
+        if (held.commit != HeldDispatch::Commit::NotAwaited && held.request.document_id == request.document_id)
+            return held.commit;
+    }
+    return state_of_document(*request.document_id) == RequestingDocument::WaitsForCommit ? HeldDispatch::Commit::Awaited : HeldDispatch::Commit::NotAwaited;
+}
+
+// The document never became active, so no listener is told of its request, which could only reach the page that stayed.
+static void end_request_of_abandoned_document(HeldDispatch held)
+{
+    auto awaiting = requests_awaiting_decision().find(held.web_request_id);
+    if (awaiting == requests_awaiting_decision().end())
+        return;
+    awaiting->value.has_finished = true;
+    Decision decision;
+    decision.cancel = true;
+    held.on_decided(move(decision));
+}
+
 bool is_holding_request_for(Extension const& extension)
 {
     return any_of(held_dispatches(), [&](auto const& held) { return must_wait_for_start_of(extension, held.event_name, held.request); });
@@ -609,7 +683,7 @@ bool is_holding_request_for(Extension const& extension)
 
 void when_request_held_for_testing(Function<void()> callback)
 {
-    if (!held_dispatches().is_empty()) {
+    if (any_of(Application::extension_registry().extensions(), [](auto const& extension) { return is_holding_request_for(*extension); })) {
         callback();
         return;
     }
@@ -617,15 +691,20 @@ void when_request_held_for_testing(Function<void()> callback)
 }
 
 static void dispatch(StringView event_name, ExtensionWebRequest const& request, DecisionID web_request_id, Optional<ResourceRequesterID> requester, Function<void(Decision)> on_decided);
-void start_hold_may_have_ended()
+void hold_may_have_ended()
 {
     static bool is_releasing = false;
     if (is_releasing || held_dispatches().is_empty())
         return;
     TemporaryChange releasing { is_releasing, true };
     // NB: An event that a listener of the last session still matches is held again.
-    for (auto& held : exchange(held_dispatches(), {}))
+    for (auto& held : exchange(held_dispatches(), {})) {
+        if (held.commit == HeldDispatch::Commit::Awaited && state_of_document(*held.request.document_id) == RequestingDocument::IsGone) {
+            end_request_of_abandoned_document(move(held));
+            continue;
+        }
         dispatch(held.event_name, held.request, held.web_request_id, held.requester, move(held.on_decided));
+    }
 }
 
 // Sends the event of the request to the webRequest listeners of each extension that it matches, and calls on_decided
@@ -635,6 +714,11 @@ void start_hold_may_have_ended()
 // web_request_id: the decision that RequestServer awaits, if any.
 static void dispatch(StringView event_name, ExtensionWebRequest const& request, DecisionID web_request_id, Optional<ResourceRequesterID> requester, Function<void(Decision)> on_decided)
 {
+    if (auto commit = commit_to_wait_for(event_name, request); commit != HeldDispatch::Commit::NotAwaited) {
+        held_dispatches().append({ event_name, request, web_request_id, move(on_decided), requester, commit });
+        return;
+    }
+
     // NB: As other browsers do, the request waits at start until the background page of each extension that had a
     //     blocking listener for it in its last session added its listeners again, or failed to. The requests of the
     //     pages of extensions, and of the frames in background pages, do not wait, as the background page may need
@@ -808,18 +892,6 @@ static Optional<URL::URL> redirect_url_of(ExtensionWebRequest const& request)
 // extensions name the request with in each of its events. The Hub gives the request that ID when it first sees it.
 // The events that listeners only see follow once the decision is known: a request that a listener cancels fails here, as
 // RequestServer does not report it, and the callback sends the others.
-// The requests that RequestServer waits for the decision of the listeners on, by the ID of the decision, with the ID that
-// the Hub gave each, which RequestServer learns only with the decision, and whether each finished meanwhile.
-struct RequestAwaitingDecision {
-    u64 id { 0 };
-    bool has_finished { false };
-};
-static HashMap<DecisionID, RequestAwaitingDecision>& requests_awaiting_decision()
-{
-    static NeverDestroyed<HashMap<DecisionID, RequestAwaitingDecision>> requests;
-    return *requests;
-}
-
 // continue_after_decision: what follows a decision that lets the request go on, which then gives RequestServer the
 // decision itself.
 using ContinueAfterDecision = Function<void(ExtensionWebRequest, Decision, Requests::RequestControlClient::DecideWebRequest)>;
@@ -1029,8 +1101,10 @@ void headers_received(RefPtr<BrowsingSession> const& session, DecisionID web_req
             if (!decision.response_body_filter_id.has_value())
                 decision.response_body_filter_id = auth_decision.response_body_filter_id;
             auto awaiting = requests_awaiting_decision().take(web_request_id);
-            if (awaiting.has_value() && awaiting->has_finished)
+            if (awaiting.has_value() && awaiting->has_finished) {
+                decision.cancel |= auth_decision.cancel;
                 return decide_request(decision);
+            }
             if (auth_decision.cancel) {
                 did_cancel(request);
                 decision.cancel = true;
@@ -1124,8 +1198,13 @@ static void stop_awaiting(Function<bool(Web::HTML::CrossProcessId, AwaitedDocume
 void documents_may_have_gone_away()
 {
     // NB: A document whose listener got an event may have removed its listeners since, so the event still waits for it.
-    if (!s_extensions_keep_state_of_documents && pending_events().is_empty() && response_filter_peers().is_empty())
+    if (!s_extensions_keep_state_of_documents && pending_events().is_empty() && response_filter_peers().is_empty() && held_dispatches().is_empty())
         return;
+    // NB: A document that is active now may be gone again by the time the events are released.
+    for (auto& held : held_dispatches()) {
+        if (held.commit == HeldDispatch::Commit::Awaited && state_of_document(*held.request.document_id) == RequestingDocument::IsActive)
+            held.commit = HeldDispatch::Commit::Done;
+    }
     static bool s_is_scheduled = false;
     if (exchange(s_is_scheduled, true))
         return;
@@ -1140,6 +1219,7 @@ void documents_may_have_gone_away()
             stop_awaiting([&](auto document_id, auto const& awaited) { return awaited.extension.ptr() == extension.ptr() && !documents.contains_slow(document_id); });
         }
         listeners_may_have_changed();
+        hold_may_have_ended();
     });
 }
 
@@ -1180,7 +1260,7 @@ void extension_permissions_did_change(Extension const& extension)
     // NB: The rest of the body goes on unfiltered.
     drop_response_filters([&](auto const& peer) { return peer.extension.ptr() == &extension && !extension.may_filter_response(peer.url, peer.resource_type, peer.document_url); }, ResponseFilterDrop::PermissionRemoved);
     // NB: A request that the extension held at start, which it may no longer do, goes on.
-    start_hold_may_have_ended();
+    hold_may_have_ended();
     listeners_may_have_changed();
 }
 

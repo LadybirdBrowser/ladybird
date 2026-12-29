@@ -282,7 +282,7 @@ void ExtensionBackgroundPage::stop_holding_requests()
     m_check_count_when_requests_began_to_wait = {};
     if (m_extension.clear_primed_web_request_listeners()) {
         ExtensionWebRequests::listeners_may_have_changed();
-        ExtensionWebRequests::start_hold_may_have_ended();
+        ExtensionWebRequests::hold_may_have_ended();
     }
     stop_holding_messages();
 }

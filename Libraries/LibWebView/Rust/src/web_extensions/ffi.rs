@@ -50,7 +50,7 @@ use super::toolbar;
 use super::ui_text::{MAX_NAME_LENGTH, MAX_TEXT_LENGTH, sanitize_ui_text};
 use super::web_accessible_resources::Requester;
 use super::web_navigation::{self, Frame, NavigationInfo, WebNavigationListeners};
-use super::web_request::{self, DocumentKey, RequestInfo, WebRequestListeners};
+use super::web_request::{self, DocumentKey, RequestInfo, RequestPlace, WebRequestListeners};
 use super::window_model::{self, Bounds, Event, Report, WindowModel, WindowState};
 use super::windows;
 
@@ -3040,6 +3040,49 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_holds_at_start(
             )
         };
         web_requests.holds_at_start(&event, &url, &resource_type, incognito)
+    })
+}
+
+/// Whether the event of the request to the URL, of the type, of the document (empty for none), in the tab and the window,
+/// goes to any listener of the extension.
+///
+/// # Safety
+/// `extension` must be live, and the strings must lend their bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_has_web_request_recipients(
+    extension: &FfiExtension,
+    event: FfiBytes,
+    url: FfiBytes,
+    resource_type: FfiBytes,
+    document_url: FfiBytes,
+    tab_id: i64,
+    window_id: i64,
+    incognito: bool,
+) -> bool {
+    abort_on_panic(|| {
+        let Some(web_requests) = extension.web_requests.as_ref() else {
+            return false;
+        };
+        // SAFETY: The caller lends the bytes.
+        let (event, url, resource_type, document_url) = unsafe {
+            (
+                event.to_string_lossy(),
+                url.to_string_lossy(),
+                resource_type.to_string_lossy(),
+                document_url.to_string_lossy(),
+            )
+        };
+        web_requests.has_recipients(
+            &event,
+            &url,
+            &resource_type,
+            (!document_url.is_empty()).then_some(document_url.as_str()),
+            RequestPlace {
+                tab_id,
+                window_id,
+                incognito,
+            },
+        )
     })
 }
 

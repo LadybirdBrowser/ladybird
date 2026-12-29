@@ -217,6 +217,8 @@ struct ExtensionWebRequest {
     ByteString resource_type;
     Optional<URL::URL> document_url;
     Optional<URL::Origin> document_origin {};
+    // The document that a page made the request for, if any.
+    Optional<Web::HTML::CrossProcessId> document_id {};
     Optional<URL::URL> parent_document_url {};
     // The headers of the request, for onBeforeSendHeaders.
     Vector<HTTP::Header> request_headers;
@@ -616,6 +618,8 @@ public:
     void retain_documents(ReadonlySpan<Web::HTML::CrossProcessId> documents);
     // Whether the extension keeps state of its documents that retain_documents() may forget.
     bool keeps_state_of_documents() const;
+    // Whether the event of the request goes to any webRequest listener of the extension.
+    bool has_web_request_recipients(StringView event_name, ExtensionWebRequest const&) const;
     // Calls the callback for each of the documents whose webRequest listeners the event of the request goes to, with
     // whether they block the request and the JSON of the event's arguments. The documents are those of the extension
     // that are active, and it forgets the listeners of any other. Returns whether it forgot any.
