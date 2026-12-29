@@ -7,7 +7,6 @@
 use libgc_api::Trace;
 
 use crate::gc::class::{GcCell, define_cell};
-use crate::gc::root::MarkedVec;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -78,34 +77,9 @@ impl AsyncGeneratorFunctionConstructor {
 
     // 27.4.1.1 AsyncGeneratorFunction ( ...parameterArgs, bodyArg ), https://tc39.es/ecma262/#sec-asyncgeneratorfunction
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
-        let marked_arguments = MarkedVec::with_capacity(vm, vm.argument_count());
-        for index in 0..vm.argument_count() {
-            marked_arguments.push(vm.argument(index));
-        }
-        let arguments = marked_arguments.values();
-
-        let parameter_args = &arguments[..arguments.len().saturating_sub(1)];
-
         // 1. Let C be the active function object.
-        let constructor = vm
-            .active_function_object()
-            .expect("a native function is the active function object");
-
         // 2. If bodyArg is not present, set bodyArg to the empty String.
-        let body_arg = arguments
-            .last()
-            .copied()
-            .unwrap_or_else(|| Value::from_string(vm.empty_string()));
-
         // 3. Return ? CreateDynamicFunction(C, NewTarget, async-generator, parameterArgs, bodyArg).
-        Ok(FunctionConstructor::create_dynamic_function(
-            vm,
-            constructor,
-            Some(new_target),
-            FunctionKind::AsyncGenerator,
-            parameter_args,
-            body_arg,
-        )?
-        .upcast())
+        FunctionConstructor::construct_dynamic_function(vm, new_target, FunctionKind::AsyncGenerator)
     }
 }

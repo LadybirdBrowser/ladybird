@@ -282,6 +282,33 @@ impl FunctionConstructor {
         Ok(function)
     }
 
+    /// The steps that Function(), AsyncFunction(), GeneratorFunction() and AsyncGeneratorFunction() share: creates a
+    /// function of the kind from the arguments of the running constructor.
+    pub(crate) fn construct_dynamic_function(
+        vm: &Vm,
+        new_target: Gc<FunctionObject>,
+        kind: FunctionKind,
+    ) -> ThrowCompletionOr<Gc<Object>> {
+        let marked_arguments = MarkedVec::with_capacity(vm, vm.argument_count());
+        for index in 0..vm.argument_count() {
+            marked_arguments.push(vm.argument(index));
+        }
+        let arguments = marked_arguments.values();
+
+        let parameter_args = &arguments[..arguments.len().saturating_sub(1)];
+
+        let constructor = vm
+            .active_function_object()
+            .expect("a native function is the active function object");
+
+        let body_arg = arguments
+            .last()
+            .copied()
+            .unwrap_or_else(|| Value::from_string(vm.empty_string()));
+
+        Ok(Self::create_dynamic_function(vm, constructor, Some(new_target), kind, parameter_args, body_arg)?.upcast())
+    }
+
     // 20.2.1.1 Function ( p1, p2, … , pn, body ), https://tc39.es/ecma262/#sec-function-p1-p2-pn-body
     fn call(function: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
         Ok(Value::from_object(Self::construct(
@@ -293,35 +320,10 @@ impl FunctionConstructor {
 
     // 20.2.1.1 Function ( ...parameterArgs, bodyArg ), https://tc39.es/ecma262/#sec-function-p1-p2-pn-body
     fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
-        let marked_arguments = MarkedVec::with_capacity(vm, vm.argument_count());
-        for index in 0..vm.argument_count() {
-            marked_arguments.push(vm.argument(index));
-        }
-        let arguments = marked_arguments.values();
-
-        let parameter_args = &arguments[..arguments.len().saturating_sub(1)];
-
         // 1. Let C be the active function object.
-        let constructor = vm
-            .active_function_object()
-            .expect("a native function is the active function object");
-
         // 2. If bodyArg is not present, set bodyArg to the empty String.
-        let body_arg = arguments
-            .last()
-            .copied()
-            .unwrap_or_else(|| Value::from_string(vm.empty_string()));
-
         // 3. Return ? CreateDynamicFunction(C, NewTarget, normal, parameterArgs, bodyArg).
-        Ok(Self::create_dynamic_function(
-            vm,
-            constructor,
-            Some(new_target),
-            FunctionKind::Normal,
-            parameter_args,
-            body_arg,
-        )?
-        .upcast())
+        Self::construct_dynamic_function(vm, new_target, FunctionKind::Normal)
     }
 }
 
