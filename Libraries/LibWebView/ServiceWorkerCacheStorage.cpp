@@ -9,6 +9,7 @@
 #include <LibHTTP/HeaderList.h>
 #include <LibWebView/ServiceWorkerCacheStorage.h>
 #include <LibWebView/ServiceWorkerCacheStore.h>
+#include <LibWebView/ServiceWorkerStoredValues.h>
 
 namespace WebView {
 
@@ -204,8 +205,10 @@ void ServiceWorkerCacheStorage::load_stored_caches(ServiceWorkerCacheStore& stor
 
     // A request response list that lost its entry in a name to cache map stayed in the store for the Cache objects
     // that represented it, which went with the browser that stored it.
-    if (auto result = store.delete_items_of_no_cache(); result.is_error())
+    if (auto result = store.delete_items_of_no_cache(); result.is_error()) {
         warnln("Unable to delete the stored request response lists of the Cache API that have no name: {}", result.error());
+        m_has_abandoned_caches = true;
+    }
 
     take_up_stored_caches([](ServiceWorkerPartition const&) { return true; });
 }
@@ -244,8 +247,11 @@ void ServiceWorkerCacheStorage::take_up_stored_caches(Function<bool(ServiceWorke
             continue;
 
         auto& name_to_cache_map = name_to_cache_map_of(partition);
-        if (name_to_cache_map.contains(stored_cache.name))
+        if (name_to_cache_map.contains(stored_cache.name)) {
+            // A failed name deletion can leave two rows for the same name after a restart.
+            m_has_abandoned_caches = true;
             continue;
+        }
         name_to_cache_map.set(stored_cache.name, stored_cache.id);
         auto charged_size = m_store->charged_size_of_cache(stored_cache.id);
         if (charged_size.is_error())
@@ -370,17 +376,27 @@ void ServiceWorkerCacheStorage::remove_stored_request_response_list(CacheId cach
 {
     if (!m_store)
         return;
-    if (auto result = m_store->delete_items_of_cache(cache_id); result.is_error())
+    auto const& cache = *m_caches.get(cache_id).value();
+    if (auto result = m_store->delete_items_of_cache(cache_id, { cache.partition.storage_key.origin.serialize(), cache.last_write }); result.is_error()) {
         warnln("Unable to delete the stored request response list of a cache of the Cache API: {}", result.error());
+        m_has_abandoned_caches = true;
+    }
+}
+
+void ServiceWorkerCacheStorage::remove_stored_cache_name(CacheId cache_id)
+{
+    if (!m_store)
+        return;
+    if (auto result = m_store->delete_cache(cache_id); result.is_error()) {
+        warnln("Unable to delete a stored cache of the Cache API: {}", result.error());
+        m_has_abandoned_caches = true;
+    }
 }
 
 void ServiceWorkerCacheStorage::remove_cache(CacheId cache_id)
 {
-    if (m_store) {
-        if (auto result = m_store->delete_cache(cache_id); result.is_error())
-            warnln("Unable to delete a stored cache of the Cache API: {}", result.error());
-        remove_stored_request_response_list(cache_id);
-    }
+    remove_stored_cache_name(cache_id);
+    remove_stored_request_response_list(cache_id);
     forget_cache(cache_id);
 }
 
@@ -462,10 +478,7 @@ CacheStorageResult ServiceWorkerCacheStorage::perform_name_operation(ServiceWork
             auto& cache = *m_caches.get(*cache_id).value();
             cache.is_in_name_to_cache_map = false;
             caches_of(partition).charged_size -= charged_size_of_name(request.cache_name);
-            if (m_store) {
-                if (auto result = m_store->delete_cache(*cache_id); result.is_error())
-                    warnln("Unable to delete a stored cache of the Cache API, which a browser that starts takes up again: {}", result.error());
-            }
+            remove_stored_cache_name(*cache_id);
             if (cache.clients_with_cache_objects.is_empty()) {
                 remove_stored_request_response_list(*cache_id);
                 forget_cache(*cache_id);
@@ -739,7 +752,7 @@ CacheStorageResult ServiceWorkerCacheStorage::batch(ServiceWorkerPartition const
             });
         }
 
-        if (auto result = m_store->change_items(request.cache, removed_stored_items, new_items, last_write); result.is_error()) {
+        if (auto result = m_store->change_items(request.cache, removed_stored_items, new_items, { partition.storage_key.origin.serialize(), last_write }); result.is_error()) {
             warnln("Unable to store a change of a cache of the Cache API: {}", result.error());
             return CacheStorageError::QuotaExceededError;
         }
@@ -831,15 +844,36 @@ ErrorOr<void> ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTim
     if (!ensure_stored_caches_loaded())
         return Error::from_string_literal("Could not load stored caches");
 
-    HashMap<CacheId, ServiceWorkerCacheStore::CacheToRemove> removed_caches;
+    HashMap<CacheId, ServiceWorkerCacheStore::CacheMetadata> removed_caches;
     for (auto const& [cache_id, cache] : m_caches) {
         auto const& origin = cache->partition.storage_key.origin;
         if (cache->last_write >= since && (!matches || matches(origin)))
             removed_caches.set(cache_id, { origin.serialize(), cache->last_write });
     }
+
+    bool has_unmatched_abandoned_caches = false;
+    if (m_has_abandoned_caches) {
+        // If removing the name failed, the database can still have a named cache that
+        // is no longer in the live map. Its ID, origin and last write survive there.
+        auto stored = TRY(m_store->load_cache_metadata(ServiceWorkerCacheStore::IncludeNamedCaches::Yes));
+        for (auto& [id, cache] : stored) {
+            if (auto live = m_caches.get(id); live.has_value()) {
+                // A page can still hold an unnamed Cache. Use its live timestamp above.
+                if (!(*live)->is_in_name_to_cache_map && !removed_caches.contains(id))
+                    has_unmatched_abandoned_caches = true;
+                continue;
+            }
+            auto origin = ServiceWorkerStoredValues::storage_key_origin_from_stored(cache.storage_key);
+            if (cache.last_write >= since && (!matches || (origin.has_value() && matches(*origin))))
+                removed_caches.set(id, move(cache));
+            else
+                has_unmatched_abandoned_caches = true;
+        }
+    }
     // Keep live caches until the database commits. Once it does, only the files may need a retry.
     if (m_store && !removed_caches.is_empty())
         TRY(m_store->delete_caches_and_items(removed_caches));
+    m_has_abandoned_caches = has_unmatched_abandoned_caches;
     for (auto cache_id : removed_caches.keys())
         forget_cache(cache_id);
     for (auto& caches : m_name_to_cache_maps) {

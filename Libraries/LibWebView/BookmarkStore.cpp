@@ -104,18 +104,24 @@ static Vector<BookmarkItem> parse_bookmark_items(JsonArray const& array)
     return items;
 }
 
-// Items are found by their IDs, so an item gets a new one if an item before it has the same. An empty ID is replaced as
-// well, since it stands for the bookmarks bar where the user chooses a folder.
 static void make_ids_unique(Vector<BookmarkItem>& items, HashTable<String>& seen_ids)
 {
     for (auto& item : items) {
-        if (item.id.is_empty() || seen_ids.set(item.id) != HashSetResult::InsertedNewEntry) {
+        while (seen_ids.set(item.id) != HashSetResult::InsertedNewEntry)
             item.id = generate_random_uuid();
-            seen_ids.set(item.id);
-        }
         if (item.is_folder())
             make_ids_unique(item.folder().children, seen_ids);
     }
+}
+
+static void make_ids_unique(Vector<BookmarkItem>& items)
+{
+    // The folder chooser uses the empty ID for the bookmarks bar. WebExtensions also supplies
+    // a root and four folders of its own (see ROOT_ID and STANDARD_FOLDERS in bookmarks.rs).
+    HashTable<String> seen_ids;
+    for (auto const& id : { ""_string, "root________"_string, "menu________"_string, "toolbar_____"_string, "unfiled_____"_string, "mobile______"_string })
+        seen_ids.set(id);
+    make_ids_unique(items, seen_ids);
 }
 
 static JsonObject serialize_bookmark_item(BookmarkItem const& item, BookmarkStore::FaviconReader const& read_favicon)
@@ -241,8 +247,7 @@ BookmarkStore::BookmarkStore(ByteString bookmarks_path, FaviconStore& favicon_st
 void BookmarkStore::load_items(JsonArray const& items)
 {
     m_items = parse_bookmark_items(items);
-    HashTable<String> ids;
-    make_ids_unique(m_items, ids);
+    make_ids_unique(m_items);
     read_missing_favicons();
 }
 
@@ -409,8 +414,7 @@ bool BookmarkStore::import_items(JsonArray const& items_array)
         },
     });
 
-    HashTable<String> ids;
-    make_ids_unique(items, ids);
+    make_ids_unique(items);
     if (!commit_items(move(items)))
         return false;
 

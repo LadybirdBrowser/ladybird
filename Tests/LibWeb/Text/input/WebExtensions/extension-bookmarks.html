@@ -38,6 +38,16 @@
         println(`getRecent: ${await call("getRecent", 1)}`);
         println(`getRecent 0: ${await call("getRecent", 0)}`);
 
+        // A stored bookmark must remain addressable even if its ID collides with a built-in folder.
+        const [root] = await request("getTree");
+        const reserved = [root.id, ...root.children.map(folder => folder.id)];
+        const children = reserved.map((id, i) => ({ id, type: "bookmark", title: id, url: `https://example.com/${i}` }));
+        await setBookmarks([{ id: "parent", type: "folder", title: "Imported", children }]);
+        const stored = await request("getChildren", "parent");
+        const reread = await request("get", stored.map(node => node.id));
+        println(`reserved IDs reassigned: ${reread.length === reserved.length &&
+            reread.every((node, i) => node.title === reserved[i] && node.parentId === "parent")}`);
+
         await internals.unloadExtension(id);
     });
 </script>

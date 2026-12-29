@@ -13,3 +13,4 @@ search empty URL: error: The URL is empty
 search unknown field: error: Unexpected property "text"
 getRecent: [{"id":"b2","title":"Second","index":0,"dateAdded":30,"parentId":"f1","type":"bookmark","url":"https://two.example/path"}]
 getRecent 0: error: numberOfItems must be an integer of at least 1
+reserved IDs reassigned: true

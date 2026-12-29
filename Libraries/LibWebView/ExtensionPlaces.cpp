@@ -478,7 +478,13 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
                         return false;
                     if (forget->is_window)
                         return item.has("tabs"sv);
-                    return !item.has("tabs"sv) && item.get_u64("window"sv) == key;
+                    if (item.has("tabs"sv))
+                        return false;
+                    auto source = item.get_u64("window"sv);
+                    if (key.has_value())
+                        return source == key;
+                    // WINDOW_ID_NONE is valid only after the tab's source window has closed.
+                    return !source.has_value() || !FFI::web_extensions_window_model_window_with_key(&ExtensionTabs::window_model(), *source);
                 });
                 if (removed)
                     fire_sessions_changed(extension);

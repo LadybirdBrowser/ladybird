@@ -110,7 +110,24 @@ ErrorOr<Database::MigrationOutcome> ServiceWorkerStore::migrate_schema(Database:
 
     if (TRY(database.migrate("ServiceWorkers"sv, migrations, mode)) != Database::MigrationOutcome::Success)
         return Database::MigrationOutcome::DatabaseTooNew;
-    return PendingFileRemovals::migrate_schema(database, mode);
+    if (TRY(PendingFileRemovals::migrate_schema(database, mode)) != Database::MigrationOutcome::Success)
+        return Database::MigrationOutcome::DatabaseTooNew;
+
+    // Removing a name leaves the request response list available to existing Cache objects.
+    // Keep its owner and time separately so older builds also see the name as gone.
+    auto unnamed_cache_migrations = to_array<Database::Migration>({
+        {
+            .version = 1,
+            .sql = R"#(
+                CREATE TABLE ServiceWorkerUnnamedCaches (
+                    id INTEGER PRIMARY KEY,
+                    storage_key TEXT NOT NULL,
+                    last_write INTEGER NOT NULL
+                );
+            )#"sv,
+        },
+    });
+    return database.migrate("ServiceWorkerUnnamedCaches"sv, unnamed_cache_migrations, mode);
 }
 
 ErrorOr<NonnullOwnPtr<ServiceWorkerStore>> ServiceWorkerStore::create(Database::Database& database, Optional<ByteString> directory)
@@ -490,11 +507,12 @@ ErrorOr<void> ServiceWorkerStore::put_registration(Registration const& registrat
     auto active_worker_id = row_id(registration.active_worker.map([](auto const& worker) { return worker.id; }).value_or(0));
 
     Vector<ServiceWorkerStoredFiles::FileId> written_files;
-    Vector<ServiceWorkerStoredFiles::FileId> files_to_remove;
+    Vector<i64> files_to_remove;
+    auto storage_key = registration.storage_key_origin.serialize();
     auto collect_file_to_remove = [&] {
         return [&](Database::StatementID statement_id) -> ErrorOr<void> {
-            files_to_remove.append(static_cast<u64>(m_database->result_column<i64>(statement_id, 0)));
-            return {};
+            auto id = m_database->result_column<i64>(statement_id, 0);
+            return m_statements.pending_file_removals.add(*m_database, id, storage_key, registration.last_write, &files_to_remove);
         };
     };
 
@@ -513,7 +531,7 @@ ErrorOr<void> ServiceWorkerStore::put_registration(Registration const& registrat
                 m_statements.put_registration,
                 {},
                 registration_id,
-                registration.storage_key_origin.serialize(),
+                storage_key,
                 registration.top_level_site.value_or({}),
                 registration.has_cross_site_ancestor,
                 registration.scope_url.serialize(),
@@ -572,10 +590,14 @@ ErrorOr<void> ServiceWorkerStore::put_registration(Registration const& registrat
         });
     };
 
-    auto result = write_files_and_rows();
-    for (auto file : result.is_error() ? written_files : files_to_remove)
-        m_script_files->remove(file);
-    return result;
+    if (auto result = write_files_and_rows(); result.is_error()) {
+        for (auto file : written_files)
+            m_script_files->remove(file);
+        return result;
+    }
+
+    m_script_files->remove_files_after_commit(*m_database, m_statements.pending_file_removals, move(files_to_remove));
+    return {};
 }
 
 ErrorOr<void> ServiceWorkerStore::delete_registrations(ReadonlySpan<RegistrationToRemove> registrations)

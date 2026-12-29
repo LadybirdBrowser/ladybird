@@ -128,6 +128,8 @@ private:
     // Removes the files that no entry has, and the file entries that have no file, which a process that did not get
     // to finish what it was doing leaves behind.
     void remove_orphans();
+    ErrorOr<void> remove_entry_in_transaction(String const&, Entry const&, Vector<EntryID>& files_to_remove);
+    void remove_files_after_commit(Vector<EntryID>);
     bool remove_entries_of_storage_key(String const&, UnixDateTime last_write);
     bool remove_pending_files(UnixDateTime since, Function<bool(String const&)> const& matches = {});
     Web::FileSystem::Response close(Owner, Web::FileSystem::Request const&);

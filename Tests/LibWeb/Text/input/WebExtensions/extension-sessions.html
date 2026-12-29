@@ -248,8 +248,8 @@
         await internals.changeHistoryForTesting("sessions-release-values", JSON.stringify({ source: sourceView }));
         println(`released tab: ${(await closeIndividual()).lastAccessed}`);
 
-        // The UI can still list a tab after its window closed. It no longer sends the window's key.
-        await close("https://old.seen.sessions.test/", 3000, null);
+        // The UI can still list a tab after its source window closed. It no longer sends the window's key.
+        await close("https://old.seen.sessions.test/", 3000, replacement.window);
         const [{ tab: orphan }] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
         println(`gone window: ${orphan.windowId}`);
         println(`other live window: ${(await forget(windowId, orphan.sessionId)).error}`);

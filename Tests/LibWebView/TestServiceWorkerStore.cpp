@@ -268,15 +268,23 @@ TEST_CASE(the_body_of_a_script_is_a_file_that_goes_with_its_row)
     TRY_OR_FAIL(store->put_registration(stored_registration, first_script_resources));
     EXPECT_EQ(names_of_script_files(directory).size(), resources.size());
 
+    // A worker update can also leave the old script pending, without losing the new one.
+    auto path = ByteString::formatted("{}/Scripts/1", directory);
+    auto saved = ByteString::formatted("{}/saved", directory);
+    TRY_OR_FAIL(FileSystem::move_file(saved, path));
+    (void)TRY_OR_FAIL(Core::Directory::create(path, Core::Directory::CreateDirectories::Yes));
     Array second_script_resources { ServiceWorkerStore::NewScriptResources { .worker_id = 1, .script_resources = resources.span().trim(1) } };
     TRY_OR_FAIL(store->put_registration(stored_registration, second_script_resources));
+    EXPECT(store->remove_pending_files(stored_registration.last_write).is_error());
+    TRY_OR_FAIL(FileSystem::remove_directory(path));
+    TRY_OR_FAIL(FileSystem::move_file(path, saved));
+    TRY_OR_FAIL(store->remove_pending_files(stored_registration.last_write));
     auto names = names_of_script_files(directory);
     EXPECT_EQ(names.size(), 1u);
     EXPECT_EQ(names[0], ByteString::number(resources.size() + 1));
     EXPECT_EQ(TRY_OR_FAIL(store->load_script_resources(1)).size(), 1u);
 
-    auto path = ByteString::formatted("{}/Scripts/{}", directory, names[0]);
-    auto saved = ByteString::formatted("{}/saved", directory);
+    path = ByteString::formatted("{}/Scripts/{}", directory, names[0]);
     TRY_OR_FAIL(FileSystem::move_file(saved, path));
     (void)TRY_OR_FAIL(Core::Directory::create(path, Core::Directory::CreateDirectories::Yes));
     Array removed { ServiceWorkerStore::RegistrationToRemove { stored_registration.id, stored_registration.storage_key_origin.serialize(), stored_registration.last_write } };
@@ -478,6 +486,11 @@ static FetchEventResponse response()
     return response;
 }
 
+static ServiceWorkerCacheStore::CacheMetadata cache_metadata(i64 last_write)
+{
+    return { "https://example.com"_string, UnixDateTime::from_milliseconds_since_epoch(last_write) };
+}
+
 static void put_item(ServiceWorkerCacheStore& store, CacheId cache_id, ServiceWorkerCacheStore::ItemId item_id, FetchEventRequest const& request, FetchEventResponse const& response, Optional<StringView> body, i64 last_write = 1000, u64 charged_size = 0)
 {
     Array new_items { ServiceWorkerCacheStore::NewItem {
@@ -487,7 +500,7 @@ static void put_item(ServiceWorkerCacheStore& store, CacheId cache_id, ServiceWo
         .body = body.map([](auto body) { return body.bytes(); }),
         .charged_size = charged_size,
     } };
-    TRY_OR_FAIL(store.change_items(cache_id, {}, new_items, UnixDateTime::from_milliseconds_since_epoch(last_write)));
+    TRY_OR_FAIL(store.change_items(cache_id, {}, new_items, cache_metadata(last_write)));
 }
 
 static bool body_is(ServiceWorkerCacheStore& store, ServiceWorkerCacheStore::ItemId item_id, StringView expected)
@@ -632,7 +645,7 @@ TEST_CASE(a_change_removes_and_appends_items_together)
     auto new_response = response();
     Array removed_items { ServiceWorkerCacheStore::ItemId { 1 }, ServiceWorkerCacheStore::ItemId { 3 } };
     Array new_items { ServiceWorkerCacheStore::NewItem { .id = 4, .request = new_request, .response = new_response, .body = "d"sv.bytes() } };
-    TRY_OR_FAIL(store->change_items(1, removed_items, new_items, UnixDateTime::from_milliseconds_since_epoch(9000)));
+    TRY_OR_FAIL(store->change_items(1, removed_items, new_items, cache_metadata(9000)));
 
     auto items = TRY_OR_FAIL(store->load_items(1));
     EXPECT_EQ(items.size(), 2u);
@@ -649,7 +662,7 @@ TEST_CASE(a_change_removes_and_appends_items_together)
 
     Array removed_again { ServiceWorkerCacheStore::ItemId { 2 } };
     Array clashing_items { ServiceWorkerCacheStore::NewItem { .id = 4, .request = new_request, .response = new_response, .body = {} } };
-    EXPECT(store->change_items(1, removed_again, clashing_items, UnixDateTime::from_milliseconds_since_epoch(9500)).is_error());
+    EXPECT(store->change_items(1, removed_again, clashing_items, cache_metadata(9500)).is_error());
     EXPECT_EQ(TRY_OR_FAIL(store->load_items(1)).size(), 2u);
     EXPECT(body_is(*store, 2, "b"sv));
 }
@@ -679,17 +692,47 @@ TEST_CASE(the_body_of_a_response_is_a_file_that_outlives_the_store_and_goes_with
     auto new_response = response();
     Array removed_items { ServiceWorkerCacheStore::ItemId { 1 } };
     Array new_items { ServiceWorkerCacheStore::NewItem { .id = 4, .request = new_request, .response = new_response, .body = "d"sv.bytes() } };
-    TRY_OR_FAIL(store->change_items(1, removed_items, new_items, UnixDateTime::from_milliseconds_since_epoch(2000)));
+    // A replacement commits even if the old response cannot be unlinked. Leave the old body
+    // for a matching clear and keep the new one through the retry.
+    auto path = ByteString::formatted("{}/Caches/1", directory);
+    auto saved = ByteString::formatted("{}/saved", directory);
+    TRY_OR_FAIL(FileSystem::move_file(saved, path));
+    (void)TRY_OR_FAIL(Core::Directory::create(path, Core::Directory::CreateDirectories::Yes));
+    TRY_OR_FAIL(store->change_items(1, removed_items, new_items, cache_metadata(2000)));
+    EXPECT(store->load_body(1).is_error());
+    EXPECT(body_is(*store, 4, "d"sv));
+    auto since = UnixDateTime::from_milliseconds_since_epoch(2000);
+    TRY_OR_FAIL(store->remove_pending_files(since + AK::Duration::from_milliseconds(1)));
+    TRY_OR_FAIL(store->remove_pending_files(since, [](auto const& origin) { return origin == url("https://cdn.example/"sv).origin(); }));
+    EXPECT(store->remove_pending_files(since).is_error());
+    TRY_OR_FAIL(FileSystem::remove_directory(path));
+    TRY_OR_FAIL(FileSystem::move_file(path, saved));
+    TRY_OR_FAIL(store->remove_pending_files(since, [](auto const& origin) { return origin == url("https://example.com/"sv).origin(); }));
     EXPECT_EQ(names_of_body_files(directory), (Vector<ByteString> { "3"sv, "4"sv }));
+    EXPECT(body_is(*store, 4, "d"sv));
 
     Array clashing_items { ServiceWorkerCacheStore::NewItem { .id = 3, .request = new_request, .response = new_response, .body = "x"sv.bytes() } };
-    EXPECT(store->change_items(1, {}, clashing_items, UnixDateTime::from_milliseconds_since_epoch(3000)).is_error());
+    EXPECT(store->change_items(1, {}, clashing_items, cache_metadata(3000)).is_error());
     EXPECT(body_is(*store, 3, "c"sv));
 
-    TRY_OR_FAIL(store->delete_items_of_cache(2));
+    TRY_OR_FAIL(store->delete_items_of_cache(2, cache_metadata(1000)));
     EXPECT_EQ(names_of_body_files(directory), (Vector<ByteString> { "4"sv }));
+    // The browser can exit after the cache lost its name but while a page still has a Cache object.
     TRY_OR_FAIL(store->delete_cache(1));
+    put_item(*store, 1, 5, request("https://example.com/e"sv), response(), "e"sv, 3000);
+    store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database, directory));
+    path = ByteString::formatted("{}/Caches/4", directory);
+    TRY_OR_FAIL(FileSystem::move_file(saved, path));
+    (void)TRY_OR_FAIL(Core::Directory::create(path, Core::Directory::CreateDirectories::Yes));
     TRY_OR_FAIL(store->delete_items_of_no_cache());
+    EXPECT(TRY_OR_FAIL(store->load_items(1)).is_empty());
+    auto last_write = UnixDateTime::from_milliseconds_since_epoch(3000);
+    TRY_OR_FAIL(store->remove_pending_files(last_write + AK::Duration::from_milliseconds(1)));
+    TRY_OR_FAIL(store->remove_pending_files(last_write, [](auto const& origin) { return origin == url("https://cdn.example/"sv).origin(); }));
+    EXPECT(store->remove_pending_files(last_write).is_error());
+    TRY_OR_FAIL(FileSystem::remove_directory(path));
+    TRY_OR_FAIL(FileSystem::move_file(path, saved));
+    TRY_OR_FAIL(store->remove_pending_files(last_write, [](auto const& origin) { return origin == url("https://example.com/"sv).origin(); }));
     EXPECT(names_of_body_files(directory).is_empty());
 }
 
@@ -750,7 +793,7 @@ TEST_CASE(a_request_response_list_outlives_its_name_until_it_is_deleted)
 
     TRY_OR_FAIL(store->delete_cache(2));
     TRY_OR_FAIL(store->delete_cache(3));
-    TRY_OR_FAIL(store->delete_items_of_cache(3));
+    TRY_OR_FAIL(store->delete_items_of_cache(3, cache_metadata(1000)));
     EXPECT_EQ(TRY_OR_FAIL(store->load_caches()).caches.size(), 1u);
     EXPECT_EQ(TRY_OR_FAIL(store->load_items(2)).size(), 1u);
     EXPECT(body_is(*store, 2, "b"sv));

@@ -274,6 +274,17 @@ def run_test(webdriver_binary):
                 def log_message(self, format, *args):
                     pass
 
+            @contextlib.contextmanager
+            def block_unlink(path):
+                # Block unlink even when the tests run with elevated privileges.
+                saved = path.rename(path.with_suffix(".saved"))
+                path.mkdir()
+                try:
+                    yield
+                finally:
+                    path.rmdir()
+                    saved.rename(path)
+
             def check_site_data(database, table, reconnect_url=None):
                 open_settings()
 
@@ -285,10 +296,14 @@ def run_test(webdriver_binary):
 
                     initial = stored_items()
                     assert initial > 0, table
+                    # Leave other files editable between the failed clear and its retry.
+                    condition = "WHEN OLD.name = 'file'" if table == "FileSystemEntries" else ""
                     db.execute(
-                        f"CREATE TRIGGER refuse_clear BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, 'test'); END"
+                        f"CREATE TRIGGER refuse_clear BEFORE DELETE ON {table} {condition} "
+                        "BEGIN SELECT RAISE(ABORT, 'test'); END"
                     )
                     path = None
+                    paths = {}
                     if reconnect_url:
                         # Set the stored time and the first clear two hours ahead of the page's clock.
                         later = time.time_ns() // 1_000_000 + 7_200_000
@@ -296,8 +311,10 @@ def run_test(webdriver_binary):
                             with db:
                                 db.execute("UPDATE WebStorage SET last_access_time = ?", (later,))
                         elif table == "FileSystemEntries":
-                            file_id = db.execute("SELECT id FROM FileSystemEntries WHERE kind = 0").fetchone()[0]
-                            path = Path(directory) / "data" / "FileSystem" / "files" / str(file_id)
+                            files = Path(directory) / "data" / "FileSystem" / "files"
+                            rows = db.execute("SELECT name, id FROM FileSystemEntries WHERE kind = 0")
+                            paths = {name: files / str(file_id) for name, file_id in rows}
+                            path = paths["file"]
                             os.utime(path, (later / 1000, later / 1000))
                         script("""
                             const later = Temporal.Now.zonedDateTimeISO().add({hours: 2});
@@ -348,6 +365,23 @@ def run_test(webdriver_binary):
                             """)
                             assert contents == "saved"
                             assert path.stat().st_mtime < time.time() + 3600
+                            # Ordinary edits can drop the rows but fail to unlink the selected files.
+                            with block_unlink(paths["removed"]), block_unlink(paths["replaced"]):
+                                script("""
+                                    return (async () => {
+                                        const root = await navigator.storage.getDirectory();
+                                        await root.removeEntry('removed');
+                                        const source = await root.getFileHandle('source');
+                                        await source.move('replaced');
+                                    })();
+                                """)
+                            initial -= 2
+                            assert stored_items() == initial
+                            assert paths["removed"].exists() and paths["replaced"].exists()
+                            assert (
+                                db.execute("SELECT COUNT(*) FROM PendingFileRemovals WHERE store = 1").fetchone()[0]
+                                == 2
+                            )
                         helpers["request"](port, "DELETE", f"/session/{session}/window")
                         command("window", {"handle": payload["value"]})
                     if table == "HSTSPolicies":
@@ -372,17 +406,11 @@ def run_test(webdriver_binary):
                         assert stored_items() == initial, table
                     db.execute("DROP TRIGGER refuse_clear")
                     if path is not None:
-                        # Block unlink even when the tests run with elevated privileges.
-                        saved = path.rename(path.with_suffix(".saved"))
-                        path.mkdir()
-                        try:
+                        with block_unlink(path):
                             for _ in range(2):
                                 failed = clear_data("site-data", "cached-files")
                                 assert failed == failure, (table, failed)
                                 assert stored_items() == 0, table
-                        finally:
-                            path.rmdir()
-                            saved.rename(path)
                     retried = clear_data("site-data", "cached-files")
                     assert retried == success, (table, retried)
                     if table == "WebStorage":
@@ -396,7 +424,8 @@ def run_test(webdriver_binary):
                     else:
                         assert stored_items() == 0, table
                     if path is not None:
-                        assert not path.exists()
+                        assert not any(file.exists() for file in paths.values()), paths
+                        assert db.execute("SELECT COUNT(*) FROM PendingFileRemovals WHERE store = 1").fetchone()[0] == 0
                     assert script("return document.querySelector('#clear-browsing-data-retry').hidden")
                     if table == "Cookies":
                         command("url", {"url": reconnect_url})
@@ -431,10 +460,12 @@ def run_test(webdriver_binary):
                     script("""
                         return (async () => {
                             const root = await navigator.storage.getDirectory();
-                            const file = await root.getFileHandle('file', {create: true});
-                            const stream = await file.createWritable();
-                            await stream.write('saved');
-                            await stream.close();
+                            for (const name of ['file', 'removed', 'replaced', 'source']) {
+                                const file = await root.getFileHandle(name, {create: true});
+                                const stream = await file.createWritable();
+                                await stream.write('saved');
+                                await stream.close();
+                            }
                         })();
                     """)
                     check_site_data("FileSystem/Index.db", "FileSystemEntries", reconnect_url=url)

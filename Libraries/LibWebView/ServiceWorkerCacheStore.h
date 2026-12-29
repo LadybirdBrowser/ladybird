@@ -81,15 +81,21 @@ public:
     // Removes the cache's entry from its name to cache map. The request response list stays.
     ErrorOr<void> delete_cache(Web::ServiceWorker::CacheId);
 
-    ErrorOr<void> delete_items_of_cache(Web::ServiceWorker::CacheId);
-
-    struct CacheToRemove {
+    // A Cache object can still change its entries after the cache has lost its name
+    // and its row in ServiceWorkerCaches. The live cache still knows its storage key.
+    struct CacheMetadata {
         String storage_key;
         UnixDateTime last_write;
     };
-    ErrorOr<void> delete_caches_and_items(HashMap<Web::ServiceWorker::CacheId, CacheToRemove> const&);
+    ErrorOr<void> delete_items_of_cache(Web::ServiceWorker::CacheId, CacheMetadata const&);
+    ErrorOr<void> delete_caches_and_items(HashMap<Web::ServiceWorker::CacheId, CacheMetadata> const&);
     ErrorOr<void> remove_pending_files(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches = {});
 
+    enum class IncludeNamedCaches {
+        No,
+        Yes,
+    };
+    ErrorOr<HashMap<Web::ServiceWorker::CacheId, CacheMetadata>> load_cache_metadata(IncludeNamedCaches);
     ErrorOr<void> delete_items_of_no_cache();
 
     struct NewItem {
@@ -101,7 +107,7 @@ public:
     };
 
     // Removes the items from the cache's request response list and appends the new ones to it, all or none of them.
-    ErrorOr<void> change_items(Web::ServiceWorker::CacheId, ReadonlySpan<ItemId> removed_items, ReadonlySpan<NewItem> new_items, UnixDateTime last_write);
+    ErrorOr<void> change_items(Web::ServiceWorker::CacheId, ReadonlySpan<ItemId> removed_items, ReadonlySpan<NewItem> new_items, CacheMetadata const&);
 
     Requests::CacheSizes estimate_size_written_since(UnixDateTime) const;
 
@@ -117,14 +123,16 @@ private:
         Database::StatementID select_items_with_bodies { 0 };
         Database::StatementID select_item_with_body { 0 };
         Database::StatementID select_items_with_bodies_of_cache { 0 };
-        Database::StatementID select_items_with_bodies_of_no_cache { 0 };
+        Database::StatementID select_cache_metadata { 0 };
+        Database::StatementID save_unnamed_cache { 0 };
         Database::StatementID put_cache { 0 };
         Database::StatementID set_last_write { 0 };
+        Database::StatementID set_unnamed_last_write { 0 };
         Database::StatementID put_item { 0 };
         Database::StatementID delete_item { 0 };
         Database::StatementID delete_cache { 0 };
         Database::StatementID delete_items_of_cache { 0 };
-        Database::StatementID delete_items_of_no_cache { 0 };
+        Database::StatementID delete_unnamed_cache { 0 };
         Database::StatementID estimate_size_written_since { 0 };
     };
 
@@ -132,7 +140,8 @@ private:
 
     ErrorOr<void> remove_body_files_that_no_item_names();
 
-    Database::Database::OnResult collect_items_into(Vector<ItemId>&);
+    ErrorOr<void> delete_items_in_transaction(Web::ServiceWorker::CacheId, CacheMetadata const&, Vector<i64>* files_to_remove = nullptr);
+    Database::Database::OnResult queue_body_removals(CacheMetadata const&, Vector<i64>* files_to_remove);
 
     NonnullRefPtr<Database::Database> m_database;
     Statements m_statements;

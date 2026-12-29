@@ -432,6 +432,26 @@ Response FileSystemStore::remove_child(String const& storage_key, Request const&
     return failure(remove_subtrees(storage_key, { &*child, 1 }, request.flag));
 }
 
+ErrorOr<void> FileSystemStore::remove_entry_in_transaction(String const& storage_key, Entry const& entry, Vector<EntryID>& files_to_remove)
+{
+    if (entry.kind == EntryKind::File) {
+        // A page may delete or replace a file after a failed clear and a clock rollback.
+        // Keep the file in range for the retry even after its entry is gone.
+        auto time = UnixDateTime::now();
+        if (auto failed = m_failed_clears.get(storage_key); failed.has_value() && entry.id <= failed->newest_file_id)
+            time = max(time, failed->last_modified);
+        TRY(m_statements.pending_file_removals.add(*m_database, entry.id, storage_key, time, &files_to_remove));
+    }
+    return m_database->try_execute_statement(m_statements.remove_entry, {}, entry.id);
+}
+
+void FileSystemStore::remove_files_after_commit(Vector<EntryID> files)
+{
+    m_statements.pending_file_removals.remove_files_after_commit(*m_database, move(files), [&](auto id) {
+        return FileSystem::remove(file_path(id), FileSystem::RecursionMode::Disallowed);
+    });
+}
+
 Error FileSystemStore::remove_subtrees(String const& storage_key, ReadonlySpan<Entry> subtrees, bool recursive)
 {
     Vector<Entry> entries;
@@ -457,17 +477,15 @@ Error FileSystemStore::remove_subtrees(String const& storage_key, ReadonlySpan<E
 
     // Remove child from entry's children.
     // NB: All of the entries are removed or none, so that none is left without the directory that it is in.
+    Vector<EntryID> files_to_remove;
     auto removal = m_database->transaction([&]() -> ErrorOr<void> {
         for (auto const& entry : entries)
-            TRY(m_database->try_execute_statement(m_statements.remove_entry, {}, entry.id));
+            TRY(remove_entry_in_transaction(storage_key, entry, files_to_remove));
         return {};
     });
     if (removal.is_error())
         return Error::Failed;
-    for (auto const& entry : entries) {
-        if (entry.kind == EntryKind::File)
-            (void)FileSystem::remove(file_path(entry.id), FileSystem::RecursionMode::Disallowed);
-    }
+    remove_files_after_commit(move(files_to_remove));
     return Error::None;
 }
 
@@ -530,7 +548,7 @@ Response FileSystemStore::move_entry(String const& storage_key, Request const& r
             return failure(Error::InvalidModification);
     }
 
-    Optional<EntryID> replaced;
+    Optional<Entry> replaced;
     if (auto existing = find_child(storage_key, *destination, request.name); existing.has_value()) {
         // NB: An entry that moves to where it is stays where it is.
         if (existing->id == entry->id)
@@ -541,7 +559,7 @@ Response FileSystemStore::move_entry(String const& storage_key, Request const& r
             return failure(Error::InvalidModification);
         if (m_locks.contains(existing->id))
             return failure(Error::NoModificationAllowed);
-        replaced = existing->id;
+        replaced = existing;
     }
 
     // NB: A name is charged to the quota, so an entry does not get a longer one that there is no room for.
@@ -551,16 +569,16 @@ Response FileSystemStore::move_entry(String const& storage_key, Request const& r
         return failure(Error::QuotaExceeded);
 
     // NB: The file that is replaced is gone and the entry has moved, or neither.
-    auto move = m_database->transaction([&]() -> ErrorOr<void> {
+    Vector<EntryID> files_to_remove;
+    auto result = m_database->transaction([&]() -> ErrorOr<void> {
         if (replaced.has_value())
-            TRY(m_database->try_execute_statement(m_statements.remove_entry, {}, *replaced));
+            TRY(remove_entry_in_transaction(storage_key, *replaced, files_to_remove));
         TRY(m_database->try_execute_statement(m_statements.move_entry, {}, *destination, request.name, entry->id));
         return {};
     });
-    if (move.is_error())
+    if (result.is_error())
         return failure(Error::Failed);
-    if (replaced.has_value())
-        (void)FileSystem::remove(file_path(*replaced), FileSystem::RecursionMode::Disallowed);
+    remove_files_after_commit(move(files_to_remove));
     return {};
 }
 

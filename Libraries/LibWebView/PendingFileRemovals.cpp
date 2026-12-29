@@ -39,9 +39,26 @@ ErrorOr<PendingFileRemovals> PendingFileRemovals::prepare(Database::Database& da
     return removals;
 }
 
-ErrorOr<void> PendingFileRemovals::add(Database::Database& database, i64 id, String const& storage_key, UnixDateTime last_write) const
+ErrorOr<void> PendingFileRemovals::add(Database::Database& database, i64 id, String const& storage_key, UnixDateTime last_write, Vector<i64>* files_to_remove) const
 {
-    return database.try_execute_statement(m_add, {}, m_store, id, storage_key, last_write);
+    TRY(database.try_execute_statement(m_add, {}, m_store, id, storage_key, last_write));
+    if (files_to_remove)
+        files_to_remove->append(id);
+    return {};
+}
+
+static bool removal_failed(ErrorOr<void> const& result)
+{
+    return result.is_error() && !(result.error().is_errno() && result.error().code() == ENOENT);
+}
+
+// Only try the files whose rows this operation just removed. It has already committed,
+// so leave any failures for a site data clear or the next startup.
+void PendingFileRemovals::remove_files_after_commit(Database::Database& database, Vector<i64> files, Function<ErrorOr<void>(i64)> const& remove) const
+{
+    files.remove_all_matching([&](auto id) { return removal_failed(remove(id)); });
+    if (auto result = forget(database, files); result.is_error())
+        warnln("Unable to forget removed files: {}", result.error());
 }
 
 ErrorOr<void> PendingFileRemovals::remove_files(Database::Database& database, UnixDateTime since, Function<bool(String const&)> const& matches, Function<ErrorOr<void>(i64)> const& remove) const
@@ -56,7 +73,7 @@ ErrorOr<void> PendingFileRemovals::remove_files(Database::Database& database, Un
                 if (matches && !matches(database.result_column<String>(statement_id, 1)))
                     return {};
                 auto removal = remove(id);
-                if (removal.is_error() && !(removal.error().is_errno() && removal.error().code() == ENOENT)) {
+                if (removal_failed(removal)) {
                     if (!result.is_error())
                         result = removal.release_error();
                     return {};
@@ -67,14 +84,21 @@ ErrorOr<void> PendingFileRemovals::remove_files(Database::Database& database, Un
         },
         m_store, since));
 
-    if (!removed.is_empty()) {
-        TRY(database.transaction([&]() -> ErrorOr<void> {
-            for (auto id : removed)
-                TRY(database.try_execute_statement(m_forget, {}, m_store, id));
-            return {};
-        }));
-    }
+    TRY(forget(database, removed));
     return result;
+}
+
+ErrorOr<void> PendingFileRemovals::forget(Database::Database& database, ReadonlySpan<i64> removed) const
+{
+    if (removed.is_empty())
+        return {};
+    if (removed.size() == 1)
+        return database.try_execute_statement(m_forget, {}, m_store, removed[0]);
+    return database.transaction([&]() -> ErrorOr<void> {
+        for (auto id : removed)
+            TRY(database.try_execute_statement(m_forget, {}, m_store, id));
+        return {};
+    });
 }
 
 }

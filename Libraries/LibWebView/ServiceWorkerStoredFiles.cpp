@@ -82,6 +82,11 @@ ErrorOr<void> ServiceWorkerStoredFiles::try_remove(FileId id)
     return FileSystem::remove(path_of(id), FileSystem::RecursionMode::Disallowed);
 }
 
+void ServiceWorkerStoredFiles::remove_files_after_commit(Database::Database& database, PendingFileRemovals const& pending, Vector<i64> files)
+{
+    pending.remove_files_after_commit(database, move(files), [&](i64 id) { return try_remove(static_cast<FileId>(id)); });
+}
+
 ErrorOr<void> ServiceWorkerStoredFiles::remove_pending_files(Database::Database& database, PendingFileRemovals const& pending, UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
 {
     auto matches_key = [&](String const& key) {
