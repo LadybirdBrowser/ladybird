@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .float { float: left; width: 50px; height: 50px; }
+</style>
+<div id="container"></div>
+<script>
+    test(() => {
+        for (const [image, threshold] of [
+            ["image(red)", 0],
+            ["image(transparent)", 0],
+            ["image(rgb(255 0 0 / 0.5))", 0.4],
+            ["image(rgb(255 0 0 / 0.5))", 0.6],
+        ]) {
+            container.innerHTML = `<div class="float" style="shape-outside: ${image}; shape-image-threshold: ${threshold}"></div><span>X</span>`;
+            const x = container.querySelector("span").getBoundingClientRect().x - container.getBoundingClientRect().x;
+            println(`${image} above ${threshold}: text at ${x}`);
+        }
+        container.remove();
+    });
+</script>

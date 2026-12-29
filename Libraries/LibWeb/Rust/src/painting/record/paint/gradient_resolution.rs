@@ -852,13 +852,7 @@ pub(crate) fn gradient_paint_value<'a>(
         StyleValueData::ImageSet { .. } => image.selected_image_value?,
         direct => direct,
     };
-    matches!(
-        value,
-        StyleValueData::LinearGradient { .. }
-            | StyleValueData::ConicGradient { .. }
-            | StyleValueData::RadialGradient { .. }
-    )
-    .then_some(value)
+    value.is_generated_image().then_some(value)
 }
 
 pub(crate) fn resolve_gradient_paint(
@@ -950,6 +944,22 @@ pub(crate) fn resolve_gradient_paint_with_input(
                 center,
                 size: gradient_size,
             }
+        }
+        // NB: An image() of a color is a gradient that has the color all over.
+        StyleValueData::ColorImage { color } => {
+            let color = to_color(color.data(), color_input).expect("a computed image() color resolves in Rust");
+            let color = Color::from_rgba(color.r, color.g, color.b, color.a);
+            ResolvedGradientPaint::Linear(LinearGradientData {
+                gradient_angle: 0.0,
+                color_stops: ColorStops {
+                    colors: vec![color, color],
+                    positions: vec![0.0, 1.0],
+                    repeating: false,
+                },
+                first_stop_position: 0.0,
+                repeat_length: 1.0,
+                interpolation_method: GradientInterpolationMethod::default(),
+            })
         }
         _ => unreachable!("resolve_gradient_paint takes a gradient style value"),
     }

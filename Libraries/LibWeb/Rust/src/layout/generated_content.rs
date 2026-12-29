@@ -35,12 +35,11 @@ pub(crate) fn marker_gradient(style: ComputedValuesView<'_>) -> Option<&StyleVal
     if !style.content_keyword_is_normal() {
         return None;
     }
-    match style.inherited_list().list_style_image.data()? {
-        gradient @ (StyleValueData::LinearGradient { .. }
-        | StyleValueData::ConicGradient { .. }
-        | StyleValueData::RadialGradient { .. }) => Some(gradient),
-        _ => None,
-    }
+    style
+        .inherited_list()
+        .list_style_image
+        .data()
+        .filter(|image| image.is_generated_image())
 }
 
 /// What a list marker whose `content` is `normal` shows, resolved from the published records of the

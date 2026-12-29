@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 48 tests
 
-47 Pass
-1 Fail
+48 Pass
 Pass	Property background-image value 'none'
 Pass	Property background-image value 'url("http://wpt.live/")'
 Pass	Property background-image value 'none, url("http://wpt.live/")'
@@ -51,4 +50,4 @@ Pass	Property background-image value 'conic-gradient(from -45deg at 10px 10px, r
 Pass	Property background-image value 'conic-gradient(from 45deg at 1lh 1lh, red, blue)'
 Pass	Property background-image value 'repeating-conic-gradient(red, gold)'
 Pass	Property background-image value 'repeating-conic-gradient(from 0deg at center, red, gold)'
-Fail	Property background-image value 'light-dark(none, none)'
+Pass	Property background-image value 'light-dark(none, none)'

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>CSS Images Module Level 5: invalid image() values</title>
+<link rel="author" title="Jason Leo" href="mailto:cgqaq@chromium.org">
+<link rel="help" href="https://drafts.csswg.org/css-images-5/#image-notation">
+<script src="../../../resources/testharness.js"></script>
+<script src="../../../resources/testharnessreport.js"></script>
+<script src="../../../css/support/parsing-testcommon.js"></script>
+<div id="target"></div>
+<script>
+// image() requires an image source or a color.
+test_invalid_value("background-image", "image()");
+test_invalid_value("background-image", "image(none)");
+test_invalid_value("background-image", "image(red, blue)");
+test_invalid_value("background-image", "image(notacolor)");
+
+// image() is not a <color> and may not be used where a color is expected.
+test_invalid_value("background-color", "image(red)");
+</script>

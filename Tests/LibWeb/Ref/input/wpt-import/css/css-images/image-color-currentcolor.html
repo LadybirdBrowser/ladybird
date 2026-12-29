@@ -1,0 +1,24 @@
+<!doctype html>
+<title>CSS Images Module Level 4: image(currentcolor) on multiple same-sized elements</title>
+<link rel="help" href="https://drafts.csswg.org/css-images-4/#image-notation">
+<link rel="match" href="../../../../expected/wpt-import/css/css-images/reference/100x100-blue-green.html">
+<style>
+  .box {
+    width: 50px;
+    height: 100px;
+    background-image: image(currentcolor);
+  }
+  .a {
+    color: blue;
+  }
+  .b {
+    color: green;
+    position: absolute;
+    left: 50px;
+    top: 0;
+  }
+</style>
+<div style="position: relative">
+  <div class="box a"></div>
+  <div class="box b"></div>
+</div>

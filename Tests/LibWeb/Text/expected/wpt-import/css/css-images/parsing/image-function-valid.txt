@@ -1,0 +1,20 @@
+Harness status: OK
+
+Found 14 tests
+
+12 Pass
+2 Fail
+Fail	e.style['background-image'] = "image(url(foo.png))" should set the property value
+Pass	e.style['background-image'] = "image(red)" should set the property value
+Pass	e.style['background-image'] = "image(transparent)" should set the property value
+Pass	e.style['background-image'] = "image(rgb(0 128 255))" should set the property value
+Pass	e.style['background-image'] = "image(currentcolor)" should set the property value
+Pass	e.style['background-image'] = "image(light-dark(black, white))" should set the property value
+Pass	e.style['background-image'] = "image(color-mix(in srgb, red, blue))" should set the property value
+Pass	e.style['background-image'] = "image(rgb(from red r g b))" should set the property value
+Pass	e.style['background-image'] = "image(rgba(0, 0, 255, 0.5)), linear-gradient(red, blue)" should set the property value
+Fail	e.style['background-image'] = "cross-fade(image(green), red)" should set the property value
+Pass	e.style['border-image-source'] = "image(red)" should set the property value
+Pass	e.style['mask-image'] = "image(red)" should set the property value
+Pass	e.style['shape-outside'] = "image(red)" should set the property value
+Pass	e.style['list-style-image'] = "image(red)" should set the property value

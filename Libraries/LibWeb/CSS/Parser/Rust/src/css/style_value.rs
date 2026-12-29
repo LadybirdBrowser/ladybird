@@ -1981,6 +1981,8 @@ pub enum StyleValueData {
     /// position values, the retained color stops, the repeating flag, an optional retained
     /// interpolation method and the color syntax.
     RadialGradient(StyleValueBox<RadialGradientPayload>),
+    /// image() with its retained color, an image of that color and any size.
+    ColorImage { color: RetainedStyleValueData },
     /// A url() image. The resource context is snapshotted into computed images so a later C++
     /// wrapper can remain a lazy consumer adapter. Loading state stays on the C++ side.
     Image(StyleValueBox<ImagePayload>),
@@ -3187,7 +3189,7 @@ impl StyleValueData {
                     values(&[percentage]);
                 }
             }
-            Self::ContrastColor { color, .. } => values(&[color]),
+            Self::ContrastColor { color, .. } | Self::ColorImage { color } => values(&[color]),
             Self::LightDark(light_dark) => values(&[&light_dark.light, &light_dark.dark]),
             Self::Superellipse { parameter } => values(&[parameter]),
             Self::ScrollbarColor(scrollbar) => values(&[&scrollbar.thumb_color, &scrollbar.track_color]),
@@ -3295,15 +3297,20 @@ impl StyleValueData {
 }
 
 impl StyleValueData {
-    /// Whether this is an `<image>` value: a URL image, an `image-set()` or a gradient.
+    /// Whether this is an `<image>` value: a URL image, an `image-set()`, a gradient or an `image()` of a color.
     pub fn is_image(&self) -> bool {
+        matches!(self, Self::Image { .. } | Self::ImageSet { .. }) || self.is_generated_image()
+    }
+
+    /// Whether this is an `<image>` that paints from the style alone, without anything to load: a gradient or an
+    /// `image()` of a color.
+    pub fn is_generated_image(&self) -> bool {
         matches!(
             self,
-            Self::Image { .. }
-                | Self::ImageSet { .. }
-                | Self::LinearGradient { .. }
+            Self::LinearGradient { .. }
                 | Self::RadialGradient { .. }
                 | Self::ConicGradient { .. }
+                | Self::ColorImage { .. }
         )
     }
 }
@@ -3477,6 +3484,7 @@ impl StyleValueData {
                 hasher.write_u8(payload.url_type);
             }
             Self::ImageSet(payload) => payload.hash(hasher),
+            Self::ColorImage { color } => color.hash(hasher),
             Self::Easing(payload) => payload.hash(hasher),
             Self::Cursor(payload) => payload.hash(hasher),
             Self::GridTrackSizeList(payload) => payload.hash(hasher),

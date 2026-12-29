@@ -534,7 +534,8 @@ fn dimension_reification(dimension: DimensionType, value: f64, unit: u8) -> Reif
 /// The steps of https://drafts.css-houdini.org/css-typed-om-1/#reify-stylevalue for the kind of the value.
 pub fn reification_of(value: &RetainedStyleValue) -> Reification {
     match value.data() {
-        StyleValueData::ConicGradient(_)
+        StyleValueData::ColorImage { .. }
+        | StyleValueData::ConicGradient(_)
         | StyleValueData::Image(_)
         | StyleValueData::ImageSet(_)
         | StyleValueData::LinearGradient(_)

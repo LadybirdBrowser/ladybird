@@ -220,7 +220,8 @@ static bool is_image(StyleValueFFI::StyleValueData const* data)
         StyleValueFFI::StyleValueData::Tag::ImageSet,
         StyleValueFFI::StyleValueData::Tag::LinearGradient,
         StyleValueFFI::StyleValueData::Tag::ConicGradient,
-        StyleValueFFI::StyleValueData::Tag::RadialGradient);
+        StyleValueFFI::StyleValueData::Tag::RadialGradient,
+        StyleValueFFI::StyleValueData::Tag::ColorImage);
 }
 
 bool ComputedValues::BackgroundValues::has_background_image() const

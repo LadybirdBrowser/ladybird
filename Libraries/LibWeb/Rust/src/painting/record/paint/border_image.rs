@@ -752,12 +752,7 @@ pub(crate) fn paint_nine_piece_image<O: Observer>(
     } else {
         source
     };
-    let is_gradient = matches!(
-        source,
-        StyleValueData::LinearGradient { .. }
-            | StyleValueData::RadialGradient { .. }
-            | StyleValueData::ConicGradient { .. }
-    );
+    let is_gradient = source.is_generated_image();
 
     let slice_value = style_queries::handle_value(values.slice).expect("computed image slice lost its style value");
     let (slice_values, fill) = match slice_value {

@@ -212,7 +212,7 @@ pub(crate) fn float_shape(
         StyleValueData::BasicShape { shape } => (Some(&**shape), keyword::MARGIN_BOX),
         // https://drafts.csswg.org/css-shapes-1/#shapes-from-image
         // FIXME: Shapes from other images.
-        StyleValueData::LinearGradient(_) => {
+        StyleValueData::LinearGradient(_) | StyleValueData::ColorImage { .. } => {
             linear_gradient = Some(shape_outside);
             (None, keyword::MARGIN_BOX)
         }
