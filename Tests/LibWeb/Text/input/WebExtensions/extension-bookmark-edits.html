@@ -53,8 +53,28 @@
         await reject("bookmark as parent", "create", { parentId: page.id });
         await reject("root", "create", { parentId: "root________" });
         await reject("unexpected property", "create", { parentId, name: "typo" });
+        for (const placeholder of [null, undefined]) {
+            const node = await call("create", { title: "Optional callback" }, placeholder);
+            await event("onCreated", node.id);
+            println(`optional callback: ${node.title}`);
+        }
+        await reject("extra argument", "create", { title: "Extra" }, "invalid");
         println(`toolbar: ${await children(toolbar)}`);
         println(`folder: ${await children(parentId)}`);
+
+        let nested = { id: "f62", type: "folder", title: "62", children: [] };
+        for (let depth = 61; depth > 0; --depth)
+            nested = { id: `f${depth}`, type: "folder", title: String(depth), children: [nested] };
+        const setError = await internals.changeHistoryForTesting(
+            "bookmarks-set",
+            JSON.stringify({ extension: id, items: [nested] })
+        );
+        if (setError) throw new Error(setError);
+        const last = await create({ parentId: "f62", title: "Last" });
+        await reject("folder depth limit", "create", { parentId: last.id, title: "Too deep" });
+        await reject("bookmark depth limit", "create", { parentId: last.id, url: "https://example.test/" });
+        println(`depth still readable: ${(await call("getChildren", last.id)).length === 0 && (await call("get", "f62"))[0].id === "f62"}`);
+        println(`depth rejection emitted event: ${messages.some(message => message.event === "onCreated" && message.info.parentId === last.id)}`);
 
         await internals.unloadExtension(id);
     });

@@ -13,5 +13,13 @@ missing parent: rejected
 bookmark as parent: rejected
 root: rejected
 unexpected property: rejected
-toolbar: News, Other
+optional callback: Optional callback
+optional callback: Optional callback
+extra argument: rejected
+toolbar: News, Other, Optional callback, Optional callback
 folder: First, Home, Nested
+created folder "Last" at 0, matching event: true, stored: true
+folder depth limit: rejected
+bookmark depth limit: rejected
+depth still readable: true
+depth rejection emitted event: false

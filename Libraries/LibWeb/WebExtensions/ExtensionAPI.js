@@ -4210,17 +4210,20 @@
         if (hasPermission("bookmarks")) {
             const bookmarksFunction = hubFunctions("bookmarks");
             api.bookmarks = {
-                create: bookmarksFunction("create", args => {
-                    const { title, url, type, parentId, index } = queryObject(
-                        args,
-                        "bookmarks.create",
-                        ["title", "url", "type", "parentId", "index"],
-                        "bookmark"
-                    );
-                    if (index != null && !NumberIsInteger(index))
-                        throw new TypeErrorConstructor("Invalid bookmark index");
-                    return [{ title, url, type, parentId, index }];
-                }),
+                create: bookmarksFunction(
+                    "create",
+                    atMostArguments("bookmarks.create", 1, args => {
+                        const { title, url, type, parentId, index } = queryObject(
+                            args,
+                            "bookmarks.create",
+                            ["title", "url", "type", "parentId", "index"],
+                            "bookmark"
+                        );
+                        if (index != null && !NumberIsInteger(index))
+                            throw new TypeErrorConstructor("Invalid bookmark index");
+                        return [{ title, url, type, parentId, index }];
+                    })
+                ),
                 get: bookmarksFunction("get"),
                 getChildren: bookmarksFunction("getChildren"),
                 getRecent: bookmarksFunction("getRecent"),
