@@ -153,6 +153,157 @@ fn line_looks_like_supported_cosmetic_rule(line: &str) -> bool {
     between_sharps.is_empty()
 }
 
+fn selector_syntax(selector: &str) -> impl Iterator<Item = (usize, char)> {
+    let mut characters = selector.char_indices();
+    let mut in_attribute = false;
+    std::iter::from_fn(move || {
+        while let Some((index, ch)) = characters.next() {
+            match ch {
+                '\\' => {
+                    characters.next();
+                }
+                '"' | '\'' => {
+                    while let Some((_, c)) = characters.next() {
+                        if c == '\\' {
+                            characters.next();
+                        } else if c == ch {
+                            break;
+                        }
+                    }
+                }
+                '/' if characters.as_str().starts_with('*') => {
+                    characters.next();
+                    while let Some((_, c)) = characters.next() {
+                        if c == '*' && characters.as_str().starts_with('/') {
+                            characters.next();
+                            break;
+                        }
+                    }
+                }
+                '[' => in_attribute = true,
+                ']' => in_attribute = false,
+                _ if !in_attribute => return Some((index, ch)),
+                _ => {}
+            }
+        }
+        None
+    })
+}
+
+fn text_argument_end(input: &str) -> Option<usize> {
+    if let Some(pattern) = input.strip_prefix('/') {
+        let mut in_class = false;
+        let mut chars = pattern.char_indices();
+        while let Some((_, ch)) = chars.next() {
+            match ch {
+                '\\' => {
+                    chars.next();
+                }
+                '[' => in_class = true,
+                ']' => in_class = false,
+                '/' if !in_class => {
+                    let rest = chars.as_str().trim_start_matches(|ch: char| ch.is_ascii_alphabetic());
+                    if rest.starts_with(')') {
+                        return Some(input.len() - rest.len());
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut chars = input.char_indices();
+    let quote = input.chars().next().filter(|ch| matches!(ch, '"' | '\''));
+    let mut depth = 1;
+    while let Some((index, ch)) = chars.next() {
+        if ch == '\\' {
+            chars.next();
+        } else if let Some(quote) = quote {
+            if index != 0 && ch == quote && chars.as_str().starts_with(')') {
+                return Some(index + 1);
+            }
+        } else if ch == '(' {
+            depth += 1;
+        } else if ch == ')' {
+            depth -= 1;
+            if depth == 0 {
+                return Some(index);
+            }
+        }
+    }
+    None
+}
+
+fn quote_text_arguments(line: &str, output: &mut String) -> Option<()> {
+    const OPERATOR: &[u8] = b":has-text(";
+    let mut candidates = line.as_bytes().windows(OPERATOR.len());
+    if !candidates.any(|name| name.eq_ignore_ascii_case(OPERATOR)) || !line_looks_like_supported_cosmetic_rule(line) {
+        output.push_str(line);
+        return Some(());
+    }
+    const CSS_WHITESPACE: [char; 5] = [' ', '\t', '\r', '\n', '\x0c'];
+    let line = line.trim_matches(CSS_WHITESPACE);
+    let (_, suffix) = line.split_once('#')?;
+    let (_, selector) = suffix.split_once('#')?;
+    let mut rest = selector.trim_matches(CSS_WHITESPACE);
+    if rest.starts_with("+js(") {
+        output.push_str(line);
+        return Some(());
+    }
+    let rule_start = output.len();
+    let mut quoted = false;
+    output.push_str(&line[..line.len() - selector.len()]);
+    // The filter parser trims Unicode whitespace, including characters that belong to CSS identifiers.
+    if let Some(ch) = rest.chars().next().filter(|ch| ch.is_whitespace()) {
+        output.push_str(&format!("\\{:x} ", ch as u32));
+        rest = &rest[ch.len_utf8()..];
+    }
+    while let Some((index, _)) = selector_syntax(rest).find(|&(index, _)| {
+        let name = rest.as_bytes()[index..].get(..OPERATOR.len());
+        name.is_some_and(|name| name.eq_ignore_ascii_case(OPERATOR))
+    }) {
+        quoted = true;
+        let start = index + OPERATOR.len();
+        output.push_str(&rest[..start]);
+        let argument = &rest[start..];
+        let end = text_argument_end(argument)?;
+        output.push('"');
+        for ch in argument[..end].chars() {
+            match ch {
+                '"' | '\\' => {
+                    output.push('\\');
+                    output.push(ch);
+                }
+                ':' => output.push_str("\\3a "),
+                '\x0c' => output.push_str("\\c "),
+                _ => output.push(ch),
+            }
+        }
+        output.push('"');
+        rest = &argument[end..];
+    }
+    if let Some(ch) = rest.chars().next_back().filter(|ch| ch.is_whitespace()) {
+        let before = &rest[..rest.len() - ch.len_utf8()];
+        let is_escaped = (before.len() - before.trim_end_matches('\\').len()) % 2 == 1;
+        output.push_str(&before[..before.len() - usize::from(is_escaped)]);
+        output.push_str(&format!("\\{:x}", ch as u32));
+    } else {
+        output.push_str(rest);
+    }
+    if quoted {
+        let filter = adblock::filters::cosmetic::CosmeticFilter::parse(
+            &output[rule_start..],
+            false,
+            adblock::resources::PermissionMask::default(),
+        )
+        .ok()?;
+        if filter.action.is_some() || (filter.hostnames.is_none() && filter.entities.is_none()) {
+            return None;
+        }
+    }
+    Some(())
+}
+
 fn for_each_selector_list_item(selector: &str, mut callback: impl FnMut(&str)) {
     let mut start = 0;
     let mut parenthesis_depth: u32 = 0;
@@ -579,15 +730,17 @@ fn adds_policy_with_reports(line: &str) -> bool {
         })
 }
 
-fn network_and_cosmetic_filters(rules: &str) -> FilterSet {
+fn allowed_rules(rules: &str) -> String {
     let mut allowed_rules = String::with_capacity(rules.len());
     for line in rules.lines().filter(|line| !adds_policy_with_reports(line)) {
-        allowed_rules.push_str(line);
+        let start = allowed_rules.len();
+        if quote_text_arguments(line, &mut allowed_rules).is_none() {
+            allowed_rules.truncate(start);
+            continue;
+        }
         allowed_rules.push('\n');
     }
-    let mut filter_set = FilterSet::new(false);
-    filter_set.add_filter_list(allowed_rules, ParseOptions::default());
-    filter_set
+    allowed_rules
 }
 
 /// The compiled form of `rules`, which C++ frees with `rust_content_blocker_free_string`. Empty where the rules are not
@@ -599,7 +752,8 @@ pub extern "C" fn rust_content_blocker_compile(rules: ak::Span<'_, u8>) -> Conte
             return ContentBlockerString::default();
         };
 
-        let generic_selector_list_rules = GenericSelectorListRules::from_rules(rules);
+        let rules = allowed_rules(rules);
+        let generic_selector_list_rules = GenericSelectorListRules::from_rules(&rules);
         let mut selector_lists = String::new();
         for selector in generic_selector_list_rules.selector_lists() {
             selector_lists.push_str(selector);
@@ -612,11 +766,12 @@ pub extern "C" fn rust_content_blocker_compile(rules: ak::Span<'_, u8>) -> Conte
             return ContentBlockerString::default();
         };
 
-        let filter_set = network_and_cosmetic_filters(rules);
+        let has_cosmetic_rules = rules.split('\n').any(line_looks_like_supported_cosmetic_rule);
+        let mut filter_set = FilterSet::new(false);
+        filter_set.add_filter_list(rules, ParseOptions::default());
         let serialized_engine = adblock::engine::Engine::new_with_filter_set(filter_set).serialize();
 
         let mut compiled_rules = Vec::with_capacity(serialized_engine_offset + serialized_engine.len());
-        let has_cosmetic_rules = rules.split('\n').any(line_looks_like_supported_cosmetic_rule);
         compiled_rules.extend_from_slice(&[u8::from(has_cosmetic_rules), 0, 0, 0]);
         compiled_rules.extend_from_slice(&selector_lists_length.to_le_bytes());
         compiled_rules.extend_from_slice(selector_lists.as_bytes());
