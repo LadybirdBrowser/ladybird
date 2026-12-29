@@ -4199,7 +4199,7 @@
         if (hasPermission("sessions")) {
             const sessionsFunction = hubFunctions("sessions");
             // Firefox accepts an unused optional callback slot on value lookups and removals.
-            const getOrRemoveValueArguments = args => args.length === 3 && args[2] == null ? args.slice(0, 2) : args;
+            const getOrRemoveValueArguments = args => (args.length === 3 && args[2] == null ? args.slice(0, 2) : args);
             const setValueArguments = args => {
                 if (args.length === 3 && args[2] === undefined)
                     throw new ErrorConstructor("An unexpected error occurred");
