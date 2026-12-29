@@ -871,6 +871,7 @@ fn bit_tests_and_select() {
         0x8000_0000,
         0xffff_ffff,
         0x1_0000_0000,
+        !(1 << 63),
         1 << 63,
         0xffff_0000_0000_0000,
         u64::MAX,
