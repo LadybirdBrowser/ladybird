@@ -338,7 +338,7 @@ void FileDownloader::follow_download_redirect(u64 download_id, HTTP::HeaderList 
     start_download_request(download_id, redirect_url.release_value());
 }
 
-u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, DownloadRequestContext request_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished)
+u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, DownloadRequestContext request_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, RefPtr<Requests::RequestClient> owner, MayIssueOwnRequests may_issue_own_requests, Optional<RequestCredentials> retry_credentials, ResponseFinished on_response_finished)
 {
     ScopeGuard report_failure = [&] {
         if (on_response_finished)
@@ -367,12 +367,12 @@ u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, Le
     }
 
     attach_request_to_download(download_id, 0, request.release_nonnull(),
-        move(on_response_finished));
+        move(on_response_finished), move(owner));
     return download_id;
 }
 
 void FileDownloader::attach_request_to_download(u64 download_id, size_t segment_index, NonnullRefPtr<Requests::Request> request,
-    ResponseFinished on_response_finished)
+    ResponseFinished on_response_finished, RefPtr<Requests::RequestClient> owner_of_adopted_response)
 {
     auto* active = active_download(download_id);
     if (!active || segment_index >= active->segments.size()) {
@@ -399,8 +399,11 @@ void FileDownloader::attach_request_to_download(u64 download_id, size_t segment_
     // over, so redirects and rejected ranges cannot write bytes that belong to a response we are about to discard.
     request->set_body_delivery_paused(true);
 
+    // RequestServer drops a response whose owner disconnects, and the messages of two clients have no order. So the owner
+    // stays connected until RequestServer has answered the adoption, or the request has ended.
     request->set_unbuffered_request_callbacks(
-        [this, download_id, segment_index, request_generation](NonnullRefPtr<HTTP::HeaderList> response_headers, Optional<u32> response_code, Optional<String> const& reason_phrase, Requests::CacheState cache_state) {
+        [this, download_id, segment_index, request_generation, owner_of_adopted_response = move(owner_of_adopted_response)](NonnullRefPtr<HTTP::HeaderList> response_headers, Optional<u32> response_code, Optional<String> const& reason_phrase, Requests::CacheState cache_state) mutable {
+            owner_of_adopted_response = nullptr;
             handle_segment_headers(download_id, segment_index, request_generation, *response_headers, response_code, reason_phrase, cache_state);
         },
         [this, download_id, segment_index, request_generation](Requests::ResponseData data) {

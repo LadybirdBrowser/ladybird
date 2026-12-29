@@ -110,7 +110,7 @@ public:
         No,
         Yes,
     };
-    u64 adopt_download(IsPrivate, URL::URL const&, LexicalPath, Optional<u64> total_size, DownloadRequestContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {});
+    u64 adopt_download(IsPrivate, URL::URL const&, LexicalPath, Optional<u64> total_size, DownloadRequestContext, int request_server_client_id, u64 request_server_request_id, int owner_client_id, RefPtr<Requests::RequestClient> owner, MayIssueOwnRequests, Optional<RequestCredentials> retry_credentials = {}, ResponseFinished = {});
     u64 start_download(IsPrivate, URL::URL const&, LexicalPath, Optional<u64> total_size = {}, MayReplaceDestination = MayReplaceDestination::No, Optional<RetryRequest> = {});
     bool has_active_downloads() const;
     bool has_unresumable_downloads() const;
@@ -152,7 +152,7 @@ private:
     static ErrorOr<RefPtr<Requests::Request>> start_own_request(BrowsingSession&, ActiveDownload&, HTTP::HeaderList const&, HTTP::CacheMode, u32 segment_index);
     void follow_download_redirect(u64 id, HTTP::HeaderList const&);
     void attach_request_to_download(u64 id, size_t segment_index, NonnullRefPtr<Requests::Request>,
-        ResponseFinished = {});
+        ResponseFinished = {}, RefPtr<Requests::RequestClient> owner_of_adopted_response = {});
     void maybe_redistribute_segments(u64 id);
     void start_stall_watchdog(u64 id);
     void check_for_stalled_segments(u64 id);

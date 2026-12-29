@@ -1898,6 +1898,12 @@ impl Server {
         };
 
         if adopt().is_none() {
+            ak::warnln!(
+                "RequestServer: Client {} can't adopt request {} of client {}",
+                client.id,
+                request.source_request_id,
+                request.source_client_id
+            );
             client.post(failed_request(target_request_id, Requests_NetworkError::Unknown));
         }
     }
