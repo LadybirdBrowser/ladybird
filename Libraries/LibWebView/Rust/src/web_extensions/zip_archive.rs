@@ -19,6 +19,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
+use crc32fast::hash as crc32;
 use libcompress_rust::{Decompressor, Format};
 
 /// The longest archive that the browser reads.
@@ -138,33 +139,6 @@ fn has_zip64_extra_field(mut extra: &[u8]) -> Result<bool, ArchiveError> {
         extra = rest;
     }
     Ok(false)
-}
-
-const CRC32_TABLE: [u32; 256] = {
-    let mut table = [0u32; 256];
-    let mut index = 0;
-    while index < 256 {
-        let mut value = index as u32;
-        let mut bit = 0;
-        while bit < 8 {
-            value = if value & 1 != 0 {
-                0xedb8_8320 ^ (value >> 1)
-            } else {
-                value >> 1
-            };
-            bit += 1;
-        }
-        table[index] = value;
-        index += 1;
-    }
-    table
-};
-
-// The CRC-32 that ZIP archives use, of ISO 3309.
-fn crc32(bytes: &[u8]) -> u32 {
-    !bytes.iter().fold(!0u32, |crc, byte| {
-        CRC32_TABLE[usize::from((crc as u8) ^ byte)] ^ (crc >> 8)
-    })
 }
 
 const DATA_DESCRIPTOR_SIGNATURE: u32 = 0x0807_4b50;
@@ -633,6 +607,7 @@ pub(crate) mod tests {
     #[test]
     fn crc32_matches_the_check_value() {
         assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+        assert_eq!(crc32(&b"123456789".repeat(1025)), 0x6df5_644a);
         assert_eq!(crc32(b""), 0);
     }
 
