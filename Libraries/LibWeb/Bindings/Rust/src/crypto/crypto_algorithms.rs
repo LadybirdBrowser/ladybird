@@ -187,6 +187,23 @@ pub(crate) enum ImportKeyData {
     JsonWebKey(JsonWebKey),
 }
 
+impl ImportKeyData {
+    /// The data of a key in a format other than "jwk", which is always bytes.
+    fn into_bytes(self) -> Bytes {
+        let Self::Bytes(bytes) = self else {
+            unreachable!("key data of a format other than \"jwk\" is bytes")
+        };
+        bytes
+    }
+
+    fn into_json_web_key(self) -> WebIdlResult<JsonWebKey> {
+        let Self::JsonWebKey(jwk) = self else {
+            return Err(dom_error("DataError", b"Data is not a JsonWebKey dictionary"));
+        };
+        Ok(jwk)
+    }
+}
+
 #[derive(Clone, Trace)]
 pub(crate) struct EncapsulatedBitsData {
     pub(crate) shared_key: Bytes,
@@ -404,19 +421,36 @@ pub(crate) trait AlgorithmMethods: Trace {
     }
 }
 
-fn get_optional_buffer_source(vm: &Vm, object: Gc<Object>, name: &PropertyKey) -> WebIdlResult<Option<Bytes>> {
-    if !object.has_property(vm, name)? {
+/// The "length" member of an algorithm dictionary that may leave it out.
+fn get_optional_length(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Option<u32>> {
+    let name = const { PropertyKey::from_constant_string("length") };
+    if !object.has_property(vm, &name)? {
         return Ok(None);
     }
+    let length = object.get(vm, &name)?;
+    Ok(Some(to_unsigned_long_enforcing_range(vm, length)?))
+}
 
+fn bytes_or_empty(bytes: Option<&Bytes>) -> &[u8] {
+    bytes.map_or(&[], Bytes::as_slice)
+}
+
+fn get_buffer_source(vm: &Vm, object: Gc<Object>, name: &PropertyKey) -> WebIdlResult<Bytes> {
     let value = object.get(vm, name)?;
     let Some(buffer_source) = buffer_source_type_of(value) else {
         return vm
             .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
             .map_err(Into::into);
     };
+    get_a_copy_of_the_bytes(vm, buffer_source)
+}
 
-    Ok(Some(get_a_copy_of_the_bytes(vm, buffer_source)?))
+fn get_optional_buffer_source(vm: &Vm, object: Gc<Object>, name: &PropertyKey) -> WebIdlResult<Option<Bytes>> {
+    if !object.has_property(vm, name)? {
+        return Ok(None);
+    }
+
+    Ok(Some(get_buffer_source(vm, object, name)?))
 }
 
 #[derive(Clone, Trace)]
@@ -626,6 +660,41 @@ fn base64_url_bytes_decode(base64_url_string: &Utf16String) -> WebIdlResult<Byte
         return Err(dom_error("DataError", b"base64 decode: invalid base64url"));
     }
     Ok(Bytes::new(result.bytes))
+}
+
+fn require_public_key(key: Ref<CryptoKey>) -> WebIdlResult<()> {
+    if key.key_type() != KeyType::Public {
+        return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
+    }
+    Ok(())
+}
+
+fn require_private_key(key: Ref<CryptoKey>) -> WebIdlResult<()> {
+    if key.key_type() != KeyType::Private {
+        return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
+    }
+    Ok(())
+}
+
+fn jwk_key_ops_of(key: Ref<CryptoKey>) -> Vec<Utf16String> {
+    key.internal_usages()
+        .iter()
+        .map(|&usage| Utf16String::from_ascii(KEY_USAGES[usage as usize]))
+        .collect()
+}
+
+fn validate_jwk_kty(jwk: &JsonWebKey, key_type: &[u8]) -> WebIdlResult<()> {
+    if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(key_type)) {
+        return Err(dom_error("DataError", b"Invalid key type"));
+    }
+    Ok(())
+}
+
+fn validate_jwk_ext(jwk: &JsonWebKey, extractable: bool) -> WebIdlResult<()> {
+    if jwk.ext == Some(false) && extractable {
+        return Err(dom_error("DataError", b"Invalid ext field"));
+    }
+    Ok(())
 }
 
 // https://www.rfc-editor.org/rfc/rfc7517#section-4.3
@@ -846,12 +915,7 @@ impl HmacImportParams {
         let hash_value = object.get(vm, const { &PropertyKey::from_constant_string("hash") })?;
         let hash = hash_algorithm_identifier_from_value(vm, realm, hash_value, None)?;
 
-        let mut length = None;
-        let length_property = const { PropertyKey::from_constant_string("length") };
-        if object.has_property(vm, &length_property)? {
-            let length_value = object.get(vm, &length_property)?;
-            length = Some(to_unsigned_long_enforcing_range(vm, length_value)?);
-        }
+        let length = get_optional_length(vm, object)?;
 
         Ok(Self { hash, length })
     }
@@ -869,12 +933,7 @@ impl HmacKeyGenParams {
         let hash_value = object.get(vm, const { &PropertyKey::from_constant_string("hash") })?;
         let hash = hash_algorithm_identifier_from_value(vm, realm, hash_value, None)?;
 
-        let mut length = None;
-        let length_property = const { PropertyKey::from_constant_string("length") };
-        if object.has_property(vm, &length_property)? {
-            let length_value = object.get(vm, &length_property)?;
-            length = Some(to_unsigned_long_enforcing_range(vm, length_value)?);
-        }
+        let length = get_optional_length(vm, object)?;
 
         Ok(Self { hash, length })
     }
@@ -1008,12 +1067,7 @@ impl AlgorithmMethods for Hmac {
             }
 
             // Set the key_ops attribute of jwk to equal the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
+            jwk.key_ops = Some(jwk_key_ops_of(key));
 
             // Set the ext attribute of jwk to equal the [[extractable]] internal slot of key.
             jwk.ext = Some(key.is_extractable());
@@ -1160,9 +1214,7 @@ impl AlgorithmMethods for HmacImportParams {
         let data;
         if key_format == KeyFormat::Raw || key_format == KeyFormat::RawSecret {
             // 1. Let data be keyData.
-            let ImportKeyData::Bytes(bytes) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
+            let bytes = key_data.into_bytes();
             data = bytes;
 
             // 2. Set hash to equal the hash member of normalizedAlgorithm.
@@ -1174,14 +1226,10 @@ impl AlgorithmMethods for HmacImportParams {
             //    Let jwk equal keyData.
             //    Otherwise:
             //    Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"Data is not a JsonWebKey dictionary"));
-            };
+            let jwk = key_data.into_json_web_key()?;
 
             // 2. If the kty field of jwk is not "oct", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"oct")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
+            validate_jwk_kty(&jwk, b"oct")?;
 
             // 3. If jwk does not meet the requirements of Section 6.4 of JSON Web Algorithms [JWA],
             //    then throw a DataError.
@@ -1260,9 +1308,7 @@ impl AlgorithmMethods for HmacImportParams {
 
             // 9. If the ext field of jwk is present and has the value false and extractable is true,
             //    then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
+            validate_jwk_ext(&jwk, extractable)?;
         }
         // Otherwise:
         else {
@@ -1392,12 +1438,7 @@ impl KmacKeyGenParams {
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-keygen-params
     pub(crate) fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
         // NB: An absent length stays unset until the operation chooses its default.
-        let mut length = None;
-        let length_property = const { PropertyKey::from_constant_string("length") };
-        if object.has_property(vm, &length_property)? {
-            let length_value = object.get(vm, &length_property)?;
-            length = Some(to_unsigned_long_enforcing_range(vm, length_value)?);
-        }
+        let length = get_optional_length(vm, object)?;
 
         Ok(Self { length })
     }
@@ -1412,12 +1453,7 @@ impl KmacImportParams {
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-import-params
     pub(crate) fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
         // NB: An absent length stays unset until the operation chooses its default.
-        let mut length = None;
-        let length_property = const { PropertyKey::from_constant_string("length") };
-        if object.has_property(vm, &length_property)? {
-            let length_value = object.get(vm, &length_property)?;
-            length = Some(to_unsigned_long_enforcing_range(vm, length_value)?);
-        }
+        let length = get_optional_length(vm, object)?;
 
         Ok(Self { length })
     }
@@ -1658,9 +1694,7 @@ impl AlgorithmMethods for KmacImportParams {
         // 3. If format is "raw-secret":
         if format == KeyFormat::RawSecret {
             // 1. Let data be keyData.
-            let ImportKeyData::Bytes(bytes) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
+            let bytes = key_data.into_bytes();
             data = bytes;
         }
         // 3. If format is "jwk":
@@ -1669,14 +1703,10 @@ impl AlgorithmMethods for KmacImportParams {
             //        Let jwk equal keyData.
             //    Otherwise:
             //        Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"Data is not a JsonWebKey dictionary"));
-            };
+            let jwk = key_data.into_json_web_key()?;
 
             // 2. If the kty field of jwk is not "oct", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"oct")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
+            validate_jwk_kty(&jwk, b"oct")?;
 
             // 3. If jwk does not meet the requirements of Section 6.4 of JSON Web Algorithms [JWA], then throw a DataError.
             // NOTE: parse_jwk_symmetric_key() performs the validation required for symmetric JWKs.
@@ -1722,9 +1752,7 @@ impl AlgorithmMethods for KmacImportParams {
             validate_jwk_key_ops(&jwk, usages)?;
 
             // 8. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
+            validate_jwk_ext(&jwk, extractable)?;
         }
         // 3. Otherwise:
         else {
@@ -1860,12 +1888,7 @@ impl AlgorithmMethods for Kmac {
             }
 
             // 6. Set the key_ops attribute of jwk to equal the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
+            jwk.key_ops = Some(jwk_key_ops_of(key));
 
             // 7. Set the ext attribute of jwk to equal the [[extractable]] internal slot of key.
             jwk.ext = Some(key.is_extractable());
@@ -1898,21 +1921,9 @@ impl HkdfParams {
         let hash_value = object.get(vm, const { &PropertyKey::from_constant_string("hash") })?;
         let hash = hash_algorithm_identifier_from_value(vm, realm, hash_value, None)?;
 
-        let salt_value = object.get(vm, const { &PropertyKey::from_constant_string("salt") })?;
-        let Some(salt_source) = buffer_source_type_of(salt_value) else {
-            return vm
-                .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
-                .map_err(Into::into);
-        };
-        let salt = get_a_copy_of_the_bytes(vm, salt_source)?;
+        let salt = get_buffer_source(vm, object, const { &PropertyKey::from_constant_string("salt") })?;
 
-        let info_value = object.get(vm, const { &PropertyKey::from_constant_string("info") })?;
-        let Some(info_source) = buffer_source_type_of(info_value) else {
-            return vm
-                .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
-                .map_err(Into::into);
-        };
-        let info = get_a_copy_of_the_bytes(vm, info_source)?;
+        let info = get_buffer_source(vm, object, const { &PropertyKey::from_constant_string("info") })?;
 
         Ok(Self { hash, salt, info })
     }
@@ -1928,15 +1939,7 @@ pub(crate) struct Pbkdf2Params {
 
 impl Pbkdf2Params {
     pub(crate) fn from_value(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> WebIdlResult<Self> {
-        let salt_value = object.get(vm, const { &PropertyKey::from_constant_string("salt") })?;
-
-        let Some(salt_source) = buffer_source_type_of(salt_value) else {
-            return vm
-                .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
-                .map_err(Into::into);
-        };
-
-        let salt = get_a_copy_of_the_bytes(vm, salt_source)?;
+        let salt = get_buffer_source(vm, object, const { &PropertyKey::from_constant_string("salt") })?;
 
         let iterations_value = object.get(vm, const { &PropertyKey::from_constant_string("iterations") })?;
         let iterations = to_unsigned_long_enforcing_range(vm, iterations_value)?;
@@ -1967,13 +1970,7 @@ impl Argon2Params {
                 .throw_completion(ErrorKind::TypeError, ErrorType::MissingRequiredProperty, &[&"nonce"])
                 .map_err(Into::into);
         }
-        let nonce_value = object.get(vm, &nonce_property)?;
-        let Some(nonce_source) = buffer_source_type_of(nonce_value) else {
-            return vm
-                .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
-                .map_err(Into::into);
-        };
-        let nonce = get_a_copy_of_the_bytes(vm, nonce_source)?;
+        let nonce = get_buffer_source(vm, object, &nonce_property)?;
 
         let extract_u32_value = |name: &str| -> WebIdlResult<u32> {
             let property = PropertyKey::from_utf8(name);
@@ -2065,9 +2062,7 @@ impl AlgorithmMethods for Hkdf {
         }
 
         //        3. Let key be a new CryptoKey representing the key data provided in keyData.
-        let ImportKeyData::Bytes(data) = key_data else {
-            unreachable!("raw key data contains bytes")
-        };
+        let data = key_data.into_bytes();
         let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
 
         //        4. Set the [[type]] internal slot of key to "secret".
@@ -2300,9 +2295,7 @@ impl AlgorithmMethods for Pbkdf2 {
         }
 
         // 4. Let key be a new CryptoKey representing keyData.
-        let ImportKeyData::Bytes(data) = key_data else {
-            unreachable!("raw key data contains bytes")
-        };
+        let data = key_data.into_bytes();
         let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
 
         // 5. Set the [[type]] internal slot of key to "secret".
@@ -2349,9 +2342,7 @@ impl AlgorithmMethods for Argon2 {
         }
 
         // 5. Let key be a new CryptoKey representing keyData.
-        let ImportKeyData::Bytes(data) = key_data else {
-            unreachable!("raw key data contains bytes")
-        };
+        let data = key_data.into_bytes();
         let key = CryptoKey::from_byte_handle(cx.vm(), data.as_slice());
 
         // 6. Set the [[type]] internal slot of key to "secret".
@@ -2501,13 +2492,7 @@ struct AesCbcParams {
 
 impl AesCbcParams {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let iv_value = object.get(vm, const { &PropertyKey::from_constant_string("iv") })?;
-        let Some(iv_source) = buffer_source_type_of(iv_value) else {
-            return vm
-                .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
-                .map_err(Into::into);
-        };
-        let iv = get_a_copy_of_the_bytes(vm, iv_source)?;
+        let iv = get_buffer_source(vm, object, const { &PropertyKey::from_constant_string("iv") })?;
 
         Ok(Self { iv })
     }
@@ -2521,13 +2506,7 @@ struct AesCtrParams {
 
 impl AesCtrParams {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let iv_value = object.get(vm, const { &PropertyKey::from_constant_string("counter") })?;
-        let Some(iv_source) = buffer_source_type_of(iv_value) else {
-            return vm
-                .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
-                .map_err(Into::into);
-        };
-        let iv = get_a_copy_of_the_bytes(vm, iv_source)?;
+        let iv = get_buffer_source(vm, object, const { &PropertyKey::from_constant_string("counter") })?;
 
         let length_value = object.get(vm, const { &PropertyKey::from_constant_string("length") })?;
         let length = to_octet_enforcing_range(vm, length_value)?;
@@ -2573,25 +2552,9 @@ struct AeadParams {
 
 impl AeadParams {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let iv_value = object.get(vm, const { &PropertyKey::from_constant_string("iv") })?;
-        let Some(iv_source) = buffer_source_type_of(iv_value) else {
-            return vm
-                .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
-                .map_err(Into::into);
-        };
-        let iv = get_a_copy_of_the_bytes(vm, iv_source)?;
+        let iv = get_buffer_source(vm, object, const { &PropertyKey::from_constant_string("iv") })?;
 
-        let mut additional_data = None;
-        let additional_data_property = PropertyKey::from_utf8("additionalData");
-        if object.has_property(vm, &additional_data_property)? {
-            let additional_data_value = object.get(vm, &additional_data_property)?;
-            let Some(additional_data_source) = buffer_source_type_of(additional_data_value) else {
-                return vm
-                    .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
-                    .map_err(Into::into);
-            };
-            additional_data = Some(get_a_copy_of_the_bytes(vm, additional_data_source)?);
-        }
+        let additional_data = get_optional_buffer_source(vm, object, &PropertyKey::from_utf8("additionalData"))?;
 
         let mut tag_length = None;
         let tag_length_property = PropertyKey::from_utf8("tagLength");
@@ -2834,10 +2797,7 @@ fn aes_gcm_encrypt(normalized_algorithm: &AeadParams, key: Ref<CryptoKey>, plain
 
     // 5. Let additionalData be the additionalData member of normalizedAlgorithm if present or an empty byte
     //    sequence otherwise.
-    let additional_data = normalized_algorithm
-        .additional_data
-        .as_ref()
-        .map_or(&[][..], Bytes::as_slice);
+    let additional_data = bytes_or_empty(normalized_algorithm.additional_data.as_ref());
 
     // 6. Let C and T be the outputs that result from performing the Authenticated Encryption Function described in
     //    Section 7.1 of [NIST-SP800-38D] using AES as the block cipher, the iv member of normalizedAlgorithm as the
@@ -2878,10 +2838,7 @@ fn aes_gcm_decrypt(normalized_algorithm: &AeadParams, key: Ref<CryptoKey>, ciphe
     // NB: LibCrypto splits the tag from the ciphertext.
     // 7. Let additionalData be the additionalData member of normalizedAlgorithm if present or an empty byte
     //    sequence otherwise.
-    let additional_data = normalized_algorithm
-        .additional_data
-        .as_ref()
-        .map_or(&[][..], Bytes::as_slice);
+    let additional_data = bytes_or_empty(normalized_algorithm.additional_data.as_ref());
 
     // 8. Perform the Authenticated Decryption Function described in Section 7.2 of [NIST-SP800-38D] using AES as
     //    the block cipher, the iv member of normalizedAlgorithm as the IV input parameter, additionalData as the A
@@ -2942,10 +2899,7 @@ fn aes_ocb_encrypt(normalized_algorithm: &AeadParams, key: Ref<CryptoKey>, plain
     let tag_length = usize::from(normalized_algorithm.tag_length.unwrap_or(128));
 
     // 3. Let additionalData be the additionalData member of normalizedAlgorithm if present or the empty octet string otherwise.
-    let additional_data = normalized_algorithm
-        .additional_data
-        .as_ref()
-        .map_or(&[][..], Bytes::as_slice);
+    let additional_data = bytes_or_empty(normalized_algorithm.additional_data.as_ref());
 
     // 4. Let C be the output that results from performing the OCB-ENCRYPT function described in Section 4.2
     //    of [RFC7253] using AES as the block cipher,
@@ -2988,10 +2942,7 @@ fn aes_ocb_decrypt(normalized_algorithm: &AeadParams, key: Ref<CryptoKey>, ciphe
     }
 
     // 4. Let additionalData be the additionalData member of normalizedAlgorithm if present or the empty octet string otherwise.
-    let additional_data = normalized_algorithm
-        .additional_data
-        .as_ref()
-        .map_or(&[][..], Bytes::as_slice);
+    let additional_data = bytes_or_empty(normalized_algorithm.additional_data.as_ref());
 
     // 5. Perform the OCB-DECRYPT function described in Section 4.3 of [RFC7253]
     //    using AES as the block cipher,
@@ -3160,9 +3111,7 @@ impl AlgorithmMethods for Aes {
         // 2. If format is "raw":
         if self.mode.is_raw_format(format) {
             // 1. Let data be keyData.
-            let ImportKeyData::Bytes(bytes) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
+            let bytes = key_data.into_bytes();
             data = bytes;
 
             // 2. If the length in bits of data is not 128, 192 or 256 then throw a DataError.
@@ -3183,14 +3132,10 @@ impl AlgorithmMethods for Aes {
             //    Let jwk equal keyData.
             // 1. Otherwise:
             //    Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
-            };
+            let jwk = key_data.into_json_web_key()?;
 
             // 2. If the kty field of jwk is not "oct", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"oct")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
+            validate_jwk_kty(&jwk, b"oct")?;
 
             // 3. If jwk does not meet the requirements of Section 6.4 of JSON Web Algorithms [JWA], then throw a DataError.
             // Specifically, those requirements are:
@@ -3246,9 +3191,7 @@ impl AlgorithmMethods for Aes {
             validate_jwk_key_ops(&jwk, key_usages)?;
 
             // 8. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
+            validate_jwk_ext(&jwk, extractable)?;
         }
         // 2. Otherwise:
         else {
@@ -3392,12 +3335,7 @@ impl AlgorithmMethods for Aes {
             jwk.alg = Some(self.mode.jwk_algorithm(key_bits));
 
             // 5. Set the key_ops attribute of jwk to equal the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
+            jwk.key_ops = Some(jwk_key_ops_of(key));
 
             // 6. Set the ext attribute of jwk to equal the [[extractable]] internal slot of key.
             jwk.ext = Some(key.is_extractable());
@@ -3514,10 +3452,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
         self.validate_encrypt_parameters(cx.realm())?;
 
         // 3. Let additionalData be the additionalData member of normalizedAlgorithm if present or the empty octet string otherwise.
-        let additional_data = normalized_algorithm
-            .additional_data
-            .as_ref()
-            .map_or(&[][..], Bytes::as_slice);
+        let additional_data = bytes_or_empty(normalized_algorithm.additional_data.as_ref());
 
         // 4. Let ciphertext be the output that results from performing the AEAD_CHACHA20_POLY1305 encryption algorithm
         //    described in Section 2.8 of [RFC8439], using the key represented by [[handle]] internal slot of key as the
@@ -3573,10 +3508,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
         }
 
         // 4. Let additionalData be the additionalData member of normalizedAlgorithm if present or the empty octet string otherwise.
-        let additional_data = normalized_algorithm
-            .additional_data
-            .as_ref()
-            .map_or(&[][..], Bytes::as_slice);
+        let additional_data = bytes_or_empty(normalized_algorithm.additional_data.as_ref());
 
         // 5. Perform the AEAD_CHACHA20_POLY1305 decryption algorithm described in Section 2.8 of [RFC8439], using the key
         //    represented by [[handle]] internal slot of key as the key input parameter, the iv member of normalizedAlgorithm
@@ -3686,9 +3618,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
         // 3. If format is "raw-secret":
         if format == KeyFormat::RawSecret {
             // 1. Let data be keyData.
-            let ImportKeyData::Bytes(bytes) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
+            let bytes = key_data.into_bytes();
             data = bytes;
 
             // 2. If the length in bits of data is not 256 then throw a DataError.
@@ -3702,14 +3632,10 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
             //        Let jwk equal keyData.
             //    Otherwise:
             //        Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"Invalid JWK key data"));
-            };
+            let jwk = key_data.into_json_web_key()?;
 
             // 2. If the kty field of jwk is not "oct", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"oct")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
+            validate_jwk_kty(&jwk, b"oct")?;
 
             // 3. If jwk does not meet the requirements of Section 6.4 of JSON Web Algorithms [JWA], then throw a DataError.
             // NB: Specifically, those requirements are:
@@ -3749,9 +3675,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
 
             // 9. If the ext field of jwk is present and has the value false and extractable is true, then throw a
             //    DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
+            validate_jwk_ext(&jwk, extractable)?;
         }
         // 3. Otherwise:
         else {
@@ -3819,12 +3743,7 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
             jwk.alg = Some(Utf16String::from_ascii(b"C20P"));
 
             // 5. Set the key_ops attribute of jwk to equal the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
+            jwk.key_ops = Some(jwk_key_ops_of(key));
 
             // 6. Set the ext attribute of jwk to equal the [[extractable]] internal slot of key.
             jwk.ext = Some(key.is_extractable());
@@ -4072,9 +3991,7 @@ fn rsa_oaep_encrypt(
     plaintext: &Bytes,
 ) -> WebIdlResult<Bytes> {
     // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-    if key.key_type() != KeyType::Public {
-        return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-    }
+    require_public_key(key)?;
 
     // 2. Let label be the label member of normalizedAlgorithm or the empty byte sequence if the label member of
     //    normalizedAlgorithm is not present.
@@ -4113,9 +4030,7 @@ fn rsa_oaep_decrypt(
     ciphertext: &Bytes,
 ) -> WebIdlResult<Bytes> {
     // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-    if key.key_type() != KeyType::Private {
-        return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-    }
+    require_private_key(key)?;
 
     // 2. Let label be the label member of normalizedAlgorithm or the empty byte sequence if the label member of
     //    normalizedAlgorithm is not present.
@@ -4150,9 +4065,7 @@ fn rsa_oaep_decrypt(
 // https://w3c.github.io/webcrypto/#rsa-pss-operations-sign
 fn rsa_pss_sign(pss_params: &RsaPssParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
     // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-    if key.key_type() != KeyType::Private {
-        return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-    }
+    require_private_key(key)?;
 
     let algorithm = key.internal_algorithm();
     let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
@@ -4195,9 +4108,7 @@ fn rsa_pss_verify(
     message: &Bytes,
 ) -> WebIdlResult<bool> {
     // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-    if key.key_type() != KeyType::Public {
-        return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-    }
+    require_public_key(key)?;
 
     let algorithm = key.internal_algorithm();
     let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
@@ -4233,9 +4144,7 @@ fn rsa_pss_verify(
 // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-sign
 fn rsassa_pkcs1_sign(key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
     // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-    if key.key_type() != KeyType::Private {
-        return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-    }
+    require_private_key(key)?;
 
     let algorithm = key.internal_algorithm();
     let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
@@ -4265,9 +4174,7 @@ fn rsassa_pkcs1_sign(key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes
 // https://w3c.github.io/webcrypto/#rsassa-pkcs1-operations-verify
 fn rsassa_pkcs1_verify(key: Ref<CryptoKey>, signature: &Bytes, message: &Bytes) -> WebIdlResult<bool> {
     // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-    if key.key_type() != KeyType::Public {
-        return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-    }
+    require_public_key(key)?;
 
     let algorithm = key.internal_algorithm();
     let InternalAlgorithmData::RsaHashed { hash, .. } = &*algorithm else {
@@ -4549,9 +4456,7 @@ impl AlgorithmMethods for Rsa {
             // 1. If usages contains an entry which is not "encrypt" or "wrapKey", then throw a SyntaxError.
             reject_usages_other_than(self.algorithm.public_key_usages(), usages)?;
 
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData.
             // 3. If an error occurred while parsing, then throw a DataError.
@@ -4595,9 +4500,7 @@ impl AlgorithmMethods for Rsa {
             // 1. If usages contains an entry which is not "decrypt" or "unwrapKey", then throw a SyntaxError.
             reject_usages_other_than(self.algorithm.private_key_usages(), usages)?;
 
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurred while parsing, then throw a DataError.
@@ -4642,9 +4545,7 @@ impl AlgorithmMethods for Rsa {
             //    Let jwk equal keyData.
             // 1. Otherwise:
             //    Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
-            };
+            let jwk = key_data.into_json_web_key()?;
 
             // 2. If the d field of jwk is present and usages contains an entry which is not "decrypt" or "unwrapKey", then throw a SyntaxError.
             if jwk.d.is_some() {
@@ -4657,9 +4558,7 @@ impl AlgorithmMethods for Rsa {
             }
 
             // 4. If the kty field of jwk is not a case-sensitive string match to "RSA", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"RSA")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
+            validate_jwk_kty(&jwk, b"RSA")?;
 
             // 5. If usages is non-empty and the use field of jwk is present and is not a case-sensitive string match to "enc", then throw a DataError.
             if !usages.is_empty()
@@ -4676,9 +4575,7 @@ impl AlgorithmMethods for Rsa {
             validate_jwk_key_ops(&jwk, usages)?;
 
             // 7. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
+            validate_jwk_ext(&jwk, extractable)?;
 
             // 8. -> If the alg field of jwk is not present:
             //        Let hash be undefined.
@@ -4925,12 +4822,7 @@ impl AlgorithmMethods for Rsa {
             }
 
             // 7. Set the key_ops attribute of jwk to the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
+            jwk.key_ops = Some(jwk_key_ops_of(key));
 
             // 8. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
             jwk.ext = Some(key.is_extractable());
@@ -5099,9 +4991,7 @@ fn export_ec_key(format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportK
     // 3. If format is "spki":
     let result = if format == KeyFormat::Spki {
         // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Public {
-            return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-        }
+        require_public_key(key)?;
 
         // 2. Let data be an instance of the SubjectPublicKeyInfo ASN.1 structure defined in [RFC5280] with the
         //    following properties:
@@ -5154,9 +5044,7 @@ fn export_ec_key(format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportK
     // 3. If format is "pkcs8":
     else if format == KeyFormat::Pkcs8 {
         // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Private {
-            return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-        }
+        require_private_key(key)?;
 
         // 2. Let data be an instance of the PrivateKeyInfo ASN.1 structure defined in [RFC5208] with the following
         //    properties:
@@ -5265,12 +5153,7 @@ fn export_ec_key(format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportK
         }
 
         // 4. Set the key_ops attribute of jwk to the usages attribute of key.
-        jwk.key_ops = Some(
-            key.internal_usages()
-                .iter()
-                .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                .collect(),
-        );
+        jwk.key_ops = Some(jwk_key_ops_of(key));
 
         // 5. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
         jwk.ext = Some(key.is_extractable());
@@ -5283,9 +5166,7 @@ fn export_ec_key(format: KeyFormat, key: Ref<CryptoKey>) -> WebIdlResult<ExportK
     // For all existing asymmetric algorithms in WebCrypto, "raw-public" acts as an alias of "raw".
     else if format == KeyFormat::Raw || format == KeyFormat::RawPublic {
         // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Public {
-            return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-        }
+        require_public_key(key)?;
 
         // 2. If the namedCurve attribute of the [[algorithm]] internal slot of key is "P-256", "P-384" or "P-521":
         let algorithm = key.internal_algorithm();
@@ -5420,9 +5301,7 @@ impl AlgorithmMethods for Ec {
         };
 
         // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Private {
-            return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-        }
+        require_private_key(key)?;
 
         // 2. Let hashAlgorithm be the hash member of normalizedAlgorithm.
         let hash_algorithm = &normalized_algorithm.hash.name;
@@ -5495,9 +5374,7 @@ impl AlgorithmMethods for Ec {
         };
 
         // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Public {
-            return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-        }
+        require_public_key(key)?;
 
         // 2. Let hashAlgorithm be the hash member of normalizedAlgorithm.
         let hash_algorithm = &normalized_algorithm.hash.name;
@@ -5597,9 +5474,7 @@ impl AlgorithmMethods for Ec {
         let public_key = normalized_algorithm.public_key;
 
         // 6. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Private {
-            return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-        }
+        require_private_key(key)?;
 
         // 7. If the name attribute of the [[algorithm]] internal slot of publicKey is not equal to
         //    the name property of the [[algorithm]] internal slot of key, then throw an InvalidAccessError.
@@ -5820,9 +5695,7 @@ impl AlgorithmMethods for Ec {
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData
             // 3. If an error occurred while parsing, then throw a DataError.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
             let spki = parse_a_subject_public_key_info(key_data.as_slice())?;
 
             // 4. If the algorithm object identifier field of the algorithm AlgorithmIdentifier field of spki
@@ -5912,9 +5785,7 @@ impl AlgorithmMethods for Ec {
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
             let private_key_info = parse_a_private_key_info(key_data.as_slice())?;
 
             // 4. If the algorithm object identifier field of the privateKeyAlgorithm PrivateKeyAlgorithm field of privateKeyInfo
@@ -6007,9 +5878,7 @@ impl AlgorithmMethods for Ec {
         else if key_format == KeyFormat::Jwk {
             // 1. If keyData is a JsonWebKey dictionary: Let jwk equal keyData.
             //    Otherwise: Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
-            };
+            let jwk = key_data.into_json_web_key()?;
 
             // 2. If the d field is present and usages contains a value which is not "sign", or,
             //    if the d field is not present and usages contains a value which is not "verify" then throw a SyntaxError.
@@ -6020,9 +5889,7 @@ impl AlgorithmMethods for Ec {
             }
 
             // 3. If the kty field of jwk is not "EC", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"EC")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
+            validate_jwk_kty(&jwk, b"EC")?;
 
             // 4. If usages is non-empty and the use field of jwk is present and is not "sig", then throw a DataError.
             if !usages.is_empty()
@@ -6039,9 +5906,7 @@ impl AlgorithmMethods for Ec {
             validate_jwk_key_ops(&jwk, usages)?;
 
             // 6. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid extractable"));
-            }
+            validate_jwk_ext(&jwk, extractable)?;
 
             // 7. Let namedCurve be a string whose value is equal to the crv field of jwk.
             // NOTE: The spec does not say what to do if crv is missing.
@@ -6188,9 +6053,7 @@ impl AlgorithmMethods for Ec {
                 // 2. If the implementation does not support the compressed point format and a compressed point is provided, throw a DataError.
                 // 3. If a decode error occurs or an identity point is found, throw a DataError.
                 // 4. Let key be a new CryptoKey that represents Q.
-                let ImportKeyData::Bytes(key_bytes) = key_data else {
-                    unreachable!("raw key data contains bytes")
-                };
+                let key_bytes = key_data.into_bytes();
                 key = ec_parse_raw_public_key(cx.vm(), curve, &key_bytes)?;
             } else {
                 // Otherwise:
@@ -6243,17 +6106,7 @@ struct Ed448Params {
 
 impl Ed448Params {
     fn from_value(vm: &Vm, object: Gc<Object>) -> WebIdlResult<Self> {
-        let mut context = None;
-        let context_property = const { PropertyKey::from_constant_string("context") };
-        if object.has_property(vm, &context_property)? {
-            let context_value = object.get(vm, &context_property)?;
-            let Some(context_source) = buffer_source_type_of(context_value) else {
-                return vm
-                    .throw_completion(ErrorKind::TypeError, ErrorType::NotAnObjectOfType, &[&"BufferSource"])
-                    .map_err(Into::into);
-            };
-            context = Some(get_a_copy_of_the_bytes(vm, context_source)?);
-        }
+        let context = get_optional_buffer_source(vm, object, const { &PropertyKey::from_constant_string("context") })?;
         Ok(Self { context })
     }
 }
@@ -6382,15 +6235,13 @@ impl AlgorithmMethods for Okp {
         message: &Bytes,
     ) -> WebIdlResult<Bytes> {
         // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Private {
-            return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-        }
+        require_private_key(key)?;
 
         // 2. Let context be the contents of the context member of normalizedAlgorithm
         //    or the empty octet string if the context member of normalizedAlgorithm is not present.
         // NB: Ed25519 has no context.
         let context = match &self.parameters {
-            OkpParameters::Sign(parameters) => parameters.context.as_ref().map_or(&[][..], Bytes::as_slice),
+            OkpParameters::Sign(parameters) => bytes_or_empty(parameters.context.as_ref()),
             _ => &[],
         };
 
@@ -6421,15 +6272,13 @@ impl AlgorithmMethods for Okp {
         message: &Bytes,
     ) -> WebIdlResult<bool> {
         // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Public {
-            return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-        }
+        require_public_key(key)?;
 
         // 2. Let context be the contents of the context member of normalizedAlgorithm
         //    or the empty octet string if the context member of normalizedAlgorithm is not present.
         // NB: Ed25519 has no context.
         let context = match &self.parameters {
-            OkpParameters::Sign(parameters) => parameters.context.as_ref().map_or(&[][..], Bytes::as_slice),
+            OkpParameters::Sign(parameters) => bytes_or_empty(parameters.context.as_ref()),
             _ => &[],
         };
 
@@ -6513,9 +6362,7 @@ impl AlgorithmMethods for Okp {
         let public_key = normalized_algorithm.public_key;
 
         // 5. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Private {
-            return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-        }
+        require_private_key(key)?;
 
         // 6. If the name attribute of the [[algorithm]] internal slot of publicKey is not equal to
         //    the name property of the [[algorithm]] internal slot of key, then throw an InvalidAccessError.
@@ -6650,9 +6497,7 @@ impl AlgorithmMethods for Okp {
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData.
             // 3. If an error occurred while parsing, then throw a DataError.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
             let spki = parse_a_subject_public_key_info(key_data.as_slice())?;
 
             // 4. If the algorithm object identifier field of the algorithm AlgorithmIdentifier field of spki
@@ -6684,9 +6529,7 @@ impl AlgorithmMethods for Okp {
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
             let private_key_info = parse_a_private_key_info(key_data.as_slice())?;
 
             // 4. If the algorithm object identifier field of the privateKeyAlgorithm PrivateKeyAlgorithm field of privateKeyInfo
@@ -6720,9 +6563,7 @@ impl AlgorithmMethods for Okp {
         else if key_format == KeyFormat::Jwk {
             // 1. If keyData is a JsonWebKey dictionary: Let jwk equal keyData.
             //    Otherwise: Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"keyData is not a JsonWebKey dictionary"));
-            };
+            let jwk = key_data.into_json_web_key()?;
 
             // 2. If the d field is present and if usages contains an entry which is not "deriveKey" or "deriveBits" then throw a SyntaxError.
             if jwk.d.is_some() {
@@ -6735,9 +6576,7 @@ impl AlgorithmMethods for Okp {
             }
 
             // 4. If the kty field of jwk is not "OKP", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"OKP")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
+            validate_jwk_kty(&jwk, b"OKP")?;
 
             // 5. If the crv field of jwk is not "X25519", then throw a DataError.
             if jwk.crv.as_ref() != Some(&Utf16String::from_ascii(okp_name(self.curve).as_bytes())) {
@@ -6769,9 +6608,7 @@ impl AlgorithmMethods for Okp {
             validate_jwk_key_ops(&jwk, usages)?;
 
             // 8. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid extractable"));
-            }
+            validate_jwk_ext(&jwk, extractable)?;
 
             // NB: Steps 4 and 5 check the kty and crv fields, which both formats need. The other requirement that they
             //     share is checked here:
@@ -6826,9 +6663,7 @@ impl AlgorithmMethods for Okp {
             // 2. If the length in bits of keyData is not 256 then throw a DataError.
             // AD-HOC: The keys of Ed448 have 456 bits. The spec says 448, which is a typo.
             //         See spec comment: https://github.com/w3c/webcrypto/pull/425#discussion_r3070135408
-            let ImportKeyData::Bytes(data) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
+            let data = key_data.into_bytes();
             if data.as_slice().len() != okp_key_length(self.curve) {
                 return Err(dom_error("DataError", b"Invalid key length"));
             }
@@ -6875,9 +6710,7 @@ impl AlgorithmMethods for Okp {
         // 3. If format is "spki":
         if format == KeyFormat::Spki {
             // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
+            require_public_key(key)?;
 
             // 2. Let data be an instance of the SubjectPublicKeyInfo ASN.1 structure defined in [RFC5280] with the
             //    following properties:
@@ -6893,9 +6726,7 @@ impl AlgorithmMethods for Okp {
         // 3. If format is "pkcs8":
         if format == KeyFormat::Pkcs8 {
             // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Private {
-                return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-            }
+            require_private_key(key)?;
 
             // 2. Let data be an instance of the PrivateKeyInfo ASN.1 structure defined in [RFC5208] with the following
             //    properties:
@@ -6940,12 +6771,7 @@ impl AlgorithmMethods for Okp {
             }
 
             // 7. Set the key_ops attribute of jwk to the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|usage| Utf16String::from_ascii(KEY_USAGES[*usage as usize]))
-                    .collect(),
-            );
+            jwk.key_ops = Some(jwk_key_ops_of(key));
 
             // 8. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
             jwk.ext = Some(key.is_extractable());
@@ -6959,9 +6785,7 @@ impl AlgorithmMethods for Okp {
         // For all existing asymmetric algorithms in WebCrypto, "raw-public" acts as an alias of "raw".
         if okp_is_raw_format(self.curve, format) {
             // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
+            require_public_key(key)?;
 
             // 2. Let data be a byte sequence representing the Ed25519 public key represented by the [[handle]] internal
             //    slot of key.
@@ -7065,13 +6889,11 @@ impl AlgorithmMethods for MlDsa {
         self.validate_sign_parameters(cx.realm())?;
 
         // 2. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Private {
-            return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-        }
+        require_private_key(key)?;
 
         // 3. Let context be the context member of normalizedAlgorithm or the empty octet string if the
         //    context member of normalizedAlgorithm is not present.
-        let context = normalized_algorithm.context.as_ref().map_or(&[][..], Bytes::as_slice);
+        let context = bytes_or_empty(normalized_algorithm.context.as_ref());
 
         // 4. Let result be the result of performing the ML-DSA.Sign signing algorithm, as specified in
         //    Section 5.2 of [FIPS-204], with the parameter set indicated by the name member of normalizedAlgorithm,
@@ -7129,13 +6951,11 @@ impl AlgorithmMethods for MlDsa {
         self.validate_verify_parameters(cx.realm())?;
 
         // 2. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-        if key.key_type() != KeyType::Public {
-            return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-        }
+        require_public_key(key)?;
 
         // 3. Let context be the context member of normalizedAlgorithm or the empty octet string if the
         //    context member of normalizedAlgorithm is not present.
-        let context = normalized_algorithm.context.as_ref().map_or(&[][..], Bytes::as_slice);
+        let context = bytes_or_empty(normalized_algorithm.context.as_ref());
 
         // 4. Let result be the result of performing the ML-DSA.Verify verification algorithm, as specified in
         //    Section 5.3 of [FIPS-204], with the parameter set indicated by the name member of normalizedAlgorithm,
@@ -7257,9 +7077,7 @@ impl AlgorithmMethods for MlDsa {
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData.
             // 3. If an error occurred while parsing, then throw a DataError.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
             let spki = parse_a_subject_public_key_info(key_data.as_slice())?;
 
             // 4. If the name member of normalizedAlgorithm is "ML-DSA-44":
@@ -7319,9 +7137,7 @@ impl AlgorithmMethods for MlDsa {
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
             let private_key_info = parse_a_private_key_info(key_data.as_slice())?;
 
             // 4. If the name member of normalizedAlgorithm is "ML-DSA-44":
@@ -7399,9 +7215,7 @@ impl AlgorithmMethods for MlDsa {
             reject_usages_other_than(&[KeyUsage::Verify], usages)?;
 
             // 4. Let key be a new CryptoKey representing the key data provided in keyData.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
             key = mldsa_read_public_key(cx.vm(), mldsa_size(&params.name), key_data.as_slice())?;
 
             // 5. Set the [[type]] internal slot of key to "public"
@@ -7420,9 +7234,7 @@ impl AlgorithmMethods for MlDsa {
             reject_usages_other_than(&[KeyUsage::Sign], usages)?;
 
             // 2. Let data be keyData.
-            let ImportKeyData::Bytes(data) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
+            let data = key_data.into_bytes();
 
             // 3. If the length in bits of data is not 256 then throw a DataError.
             if data.as_slice().len() * 8 != 256 {
@@ -7458,9 +7270,7 @@ impl AlgorithmMethods for MlDsa {
             //    Let jwk equal keyData.
             // 1. Otherwise:
             //    Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"Data is not a JsonWebKey dictionary"));
-            };
+            let jwk = key_data.into_json_web_key()?;
 
             // 2. If the priv field is present and usages contains an entry which is not "sign", or, if the priv field is
             //    not present and usages contains an entry which is not "verify" then throw a SyntaxError.
@@ -7471,9 +7281,7 @@ impl AlgorithmMethods for MlDsa {
             }
 
             // 3. If the kty field of jwk is not "AKP", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"AKP")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
+            validate_jwk_kty(&jwk, b"AKP")?;
 
             // 4. If the alg field of jwk is not equal to the name member of normalizedAlgorithm, then throw a DataError.
             if jwk.alg.as_ref() != Some(&params.name) {
@@ -7495,9 +7303,7 @@ impl AlgorithmMethods for MlDsa {
             validate_jwk_key_ops(&jwk, usages)?;
 
             // 7. If the ext field of jwk is present and has the value false and extractable is true, then throw a DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
+            validate_jwk_ext(&jwk, extractable)?;
 
             // 8. => If the priv field of jwk is present:
             if let Some(private_seed) = &jwk.r#priv {
@@ -7593,9 +7399,7 @@ impl AlgorithmMethods for MlDsa {
         // 3. If format is "spki":
         let result = if format == KeyFormat::Spki {
             // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
+            require_public_key(key)?;
 
             // 2. Let keyAlgorithm be the [[algorithm]] internal slot of key.
 
@@ -7629,9 +7433,7 @@ impl AlgorithmMethods for MlDsa {
         //   -> If format is "pkcs8":
         else if format == KeyFormat::Pkcs8 {
             // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Private {
-                return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-            }
+            require_private_key(key)?;
 
             // 2. Let keyAlgorithm be the [[algorithm]] internal slot of key.
 
@@ -7684,9 +7486,7 @@ impl AlgorithmMethods for MlDsa {
         //   -> If format is "raw-public":
         else if format == KeyFormat::RawPublic {
             // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
+            require_public_key(key)?;
 
             // 2. Let data be a byte sequence containing the ML-DSA public key represented by the [[handle]] internal slot of key.
             let bytes = libcrypto_rust::mldsa_public_bytes(handle);
@@ -7698,9 +7498,7 @@ impl AlgorithmMethods for MlDsa {
         //   -> If format is "raw-seed":
         else if format == KeyFormat::RawSeed {
             // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Private {
-                return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-            }
+            require_private_key(key)?;
 
             // 2. Let data be a byte sequence containing the ξ seed variable of the key represented by the [[handle]] internal slot of key.
             // Note: The ξ value is the seed from which the key was generated or imported, as used by
@@ -7736,12 +7534,7 @@ impl AlgorithmMethods for MlDsa {
             }
 
             // 7. Set the key_ops attribute of jwk to the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|&usage| Utf16String::from_ascii(key_usage_to_string(usage).as_bytes()))
-                    .collect(),
-            );
+            jwk.key_ops = Some(jwk_key_ops_of(key));
 
             // 8. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
             jwk.ext = Some(key.is_extractable());
@@ -7963,9 +7756,7 @@ impl AlgorithmMethods for Kem {
 
             // 2. Let spki be the result of running the parse a subjectPublicKeyInfo algorithm over keyData.
             // 3. If an error occurred while parsing, then throw a DataError.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
             let spki = parse_a_subject_public_key_info(key_data.as_slice())?;
 
             // 4. If the name member of normalizedAlgorithm is "ML-KEM-512":
@@ -8015,9 +7806,7 @@ impl AlgorithmMethods for Kem {
 
             // 2. Let privateKeyInfo be the result of running the parse a privateKeyInfo algorithm over keyData.
             // 3. If an error occurs while parsing, then throw a DataError.
-            let ImportKeyData::Bytes(key_data) = key_data else {
-                unreachable!("DER key data contains bytes")
-            };
+            let key_data = key_data.into_bytes();
             let private_key_info = parse_a_private_key_info(key_data.as_slice())?;
 
             // 4. If the name member of normalizedAlgorithm is "ML-KEM-512":
@@ -8086,9 +7875,7 @@ impl AlgorithmMethods for Kem {
             reject_usages_other_than(&[KeyUsage::EncapsulateKey, KeyUsage::EncapsulateBits], usages)?;
 
             // 2. Let data be keyData.
-            let ImportKeyData::Bytes(data) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
+            let data = key_data.into_bytes();
 
             // 3. Let key be a new CryptoKey that represents the ML-KEM public key data in data.
             key = CryptoKey::create(cx.vm(), kind.read_public_key(data.as_slice())?);
@@ -8109,9 +7896,7 @@ impl AlgorithmMethods for Kem {
             reject_usages_other_than(&[KeyUsage::DecapsulateKey, KeyUsage::DecapsulateBits], usages)?;
 
             // 2. Let data be keyData.
-            let ImportKeyData::Bytes(data) = key_data else {
-                unreachable!("raw key data contains bytes")
-            };
+            let data = key_data.into_bytes();
 
             // 3. If the length in bits of data is not 512 then throw a DataError.
             if data.as_slice().len() != kind.seed_size() {
@@ -8142,9 +7927,7 @@ impl AlgorithmMethods for Kem {
             //    Let jwk equal keyData.
             // 1. Otherwise:
             //    Throw a DataError.
-            let ImportKeyData::JsonWebKey(jwk) = key_data else {
-                return Err(dom_error("DataError", b"Data is not a JsonWebKey dictionary"));
-            };
+            let jwk = key_data.into_json_web_key()?;
 
             // 2. If the priv field of jwk is present and if usages contains an entry which is not "decapsulateKey" or
             //    "decapsulateBits" then throw a SyntaxError.
@@ -8159,9 +7942,7 @@ impl AlgorithmMethods for Kem {
             }
 
             // 4. If the kty field of jwk is not "AKP", then throw a DataError.
-            if jwk.kty.as_ref() != Some(&Utf16String::from_ascii(b"AKP")) {
-                return Err(dom_error("DataError", b"Invalid key type"));
-            }
+            validate_jwk_kty(&jwk, b"AKP")?;
 
             // 5. If the alg field of jwk is not present, or its value does not identify the ML-KEM parameter set
             //    indicated by the name member of normalizedAlgorithm, then throw a DataError.
@@ -8192,9 +7973,7 @@ impl AlgorithmMethods for Kem {
 
             // 8. If the ext field of jwk is present and has the value false and extractable is true, then throw a
             //    DataError.
-            if jwk.ext == Some(false) && extractable {
-                return Err(dom_error("DataError", b"Invalid ext field"));
-            }
+            validate_jwk_ext(&jwk, extractable)?;
 
             // 9. If the priv field of jwk is present:
             if let Some(private_seed) = &jwk.r#priv {
@@ -8285,9 +8064,7 @@ impl AlgorithmMethods for Kem {
             && let Some(algorithm_oid) = kind.der_algorithm()
         {
             // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
+            require_public_key(key)?;
 
             // 2. Let keyAlgorithm be the [[algorithm]] internal slot of key.
 
@@ -8313,9 +8090,7 @@ impl AlgorithmMethods for Kem {
             && let Some(algorithm_oid) = kind.der_algorithm()
         {
             // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Private {
-                return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-            }
+            require_private_key(key)?;
 
             // 2. Let keyAlgorithm be the [[algorithm]] internal slot of key.
 
@@ -8358,9 +8133,7 @@ impl AlgorithmMethods for Kem {
         //   -> If format is "raw-public":
         else if format == KeyFormat::RawPublic {
             // 1. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Public {
-                return Err(dom_error("InvalidAccessError", b"Key is not a public key"));
-            }
+            require_public_key(key)?;
 
             // 2. Let data be a byte sequence containing the raw octets of the key represented by the [[handle]] internal slot of key.
             let data = Bytes::new(kind.public_bytes(handle));
@@ -8371,9 +8144,7 @@ impl AlgorithmMethods for Kem {
         //   -> If format is "raw-seed":
         else if format == KeyFormat::RawSeed {
             // 1. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
-            if key.key_type() != KeyType::Private {
-                return Err(dom_error("InvalidAccessError", b"Key is not a private key"));
-            }
+            require_private_key(key)?;
 
             // 2. Let data be a byte sequence containing the concatenation of the d and z seed variables of the
             //    key represented by the [[handle]] internal slot of key.
@@ -8409,12 +8180,7 @@ impl AlgorithmMethods for Kem {
             }
 
             // 7. Set the key_ops attribute of jwk to the usages attribute of key.
-            jwk.key_ops = Some(
-                key.internal_usages()
-                    .iter()
-                    .map(|&usage| Utf16String::from_ascii(key_usage_to_string(usage).as_bytes()))
-                    .collect(),
-            );
+            jwk.key_ops = Some(jwk_key_ops_of(key));
 
             // 8. Set the ext attribute of jwk to the [[extractable]] internal slot of key.
             jwk.ext = Some(key.is_extractable());
