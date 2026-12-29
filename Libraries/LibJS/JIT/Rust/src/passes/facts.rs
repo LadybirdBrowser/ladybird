@@ -71,6 +71,21 @@ impl<'w, T: Copy> Part<'w, T> {
         }
     }
 
+    /// Insert while copying a shared list, so the copy has room for
+    /// the new entry and its tail moves only once.
+    fn insert(&mut self, zone: &'w Zone, index: usize, value: T) {
+        match self {
+            Part::Owned(values) => values.insert(index, value),
+            Part::Frozen(values) => {
+                let mut copy = ZoneVec::with_capacity_in(values.len() + 1, zone);
+                copy.extend_from_slice(&values[..index]);
+                copy.push(value);
+                copy.extend_from_slice(&values[index..]);
+                *self = Part::Owned(copy);
+            }
+        }
+    }
+
     /// Freezes the list, and returns another handle of it.
     fn share(&mut self) -> Self {
         let values: &'w [T] = match core::mem::replace(self, Part::new()) {
@@ -235,7 +250,7 @@ impl<'w, K: Ord + Copy, V: Copy> FactMap<'w, K, V> {
         match self.find(&key) {
             Ok(index) if self.as_slice()[index].1 == value => {}
             Ok(index) => self.0.make_mut(zone)[index].1 = value,
-            Err(index) => self.0.make_mut(zone).insert(index, (key, value)),
+            Err(index) => self.0.insert(zone, index, (key, value)),
         }
     }
 
@@ -318,7 +333,7 @@ impl<'w, K: Ord + Copy> FactSet<'w, K> {
 
     fn insert(&mut self, zone: &'w Zone, key: K) {
         if let Err(index) = self.as_slice().binary_search(&key) {
-            self.0.make_mut(zone).insert(index, key);
+            self.0.insert(zone, index, key);
         }
     }
 
@@ -835,8 +850,8 @@ impl<'w> Facts<'w> {
 
         // Both edges insert the same key into the same sorted list.
         let mut passed = self.share();
-        passed.branch_outcomes.0.make_mut(self.zone).insert(index, (key, true));
-        self.branch_outcomes.0.make_mut(self.zone).insert(index, (key, false));
+        passed.branch_outcomes.0.insert(self.zone, index, (key, true));
+        self.branch_outcomes.0.insert(self.zone, index, (key, false));
         ControlFlow::Continue(passed)
     }
 
