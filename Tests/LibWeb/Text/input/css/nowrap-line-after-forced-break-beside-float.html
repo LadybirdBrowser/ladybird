@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: "Ahem"; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    .container { display: flow-root; width: 100px; height: 50px; font: 10px/1 "Ahem"; }
+    .float { float: left; width: 30px; height: 20px; }
+    .wide { width: 100px; }
+    .atomic { display: inline-block; width: 80px; height: 10px; vertical-align: top; }
+</style>
+<div class="container" data-name="pre, br"><div class="float"></div><div style="white-space: pre">X<br><span class="target">XXXXXXXX</span></div></div>
+<div class="container" data-name="pre, newline"><div class="float"></div><div style="white-space: pre">X
+<span class="target">XXXXXXXX</span></div></div>
+<div class="container" data-name="nowrap, words"><div class="float"></div><div style="white-space: nowrap">X<br><span class="target">XXX XXX XXX</span></div></div>
+<div class="container" data-name="nowrap, inline-block"><div class="float"></div><div style="white-space: nowrap">X<br><span class="target atomic"></span></div></div>
+<div class="container" data-name="nowrap, text-indent"><div class="float"></div><div style="white-space: nowrap; text-indent: 50px each-line">X<br><span class="target">XXX</span></div></div>
+<div class="container" data-name="nowrap, float fills the line"><div class="float wide"></div><div style="white-space: nowrap">X<br><span class="target">XXX</span></div></div>
+<div class="container" data-name="nowrap, br clears the float"><div class="float"></div><div style="white-space: nowrap">X<br style="clear: left"><span class="target">XXXXXXXX</span></div></div>
+<div class="container" data-name="nowrap, right-aligned, br clears the float"><div class="float"></div><div style="white-space: nowrap; text-align: right">X<br style="clear: left"><span class="target">XXXXXXXX</span></div></div>
+<div class="container" data-name="right-aligned, br clears the float"><div class="float"></div><div style="text-align: right">X<br style="clear: left"><span class="target">XXX</span></div></div>
+<div class="container" data-name="centered, br clears the float"><div class="float"></div><div style="text-align: center">X<br style="clear: left"><span class="target">XX</span></div></div>
+<div class="container" data-name="normal"><div class="float"></div><div>X<br><span class="target">XXXXXXXX</span></div></div>
+<div class="container" data-name="nowrap span in a container that wraps"><div class="float"></div><div>X<br><span class="target" style="white-space: nowrap">XXXXXXXX</span></div></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("10px Ahem");
+        for (const container of document.querySelectorAll(".container")) {
+            const origin = container.getBoundingClientRect();
+            const rect = container.querySelector(".target").getBoundingClientRect();
+            println(`${container.dataset.name}: ${rect.x - origin.x},${rect.y - origin.y}`);
+        }
+        done();
+    });
+</script>

@@ -646,6 +646,11 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             if !intrusions.intrudes() {
                 break;
             }
+            // NB: A line stays where a forced break starts it if the block container doesn't wrap, as its first line
+            //     does. Content that wraps itself can still move down when it's placed.
+            if forced == ForcedBreak::Yes && self.containing_style().text_wrap_mode() != text_wrap_mode::WRAP {
+                break;
+            }
             if let AvailableSize::Definite(width) = self.context().input.available_space.inline_size
                 && intrusions.space_left_in(width).to_px_or_zero() <= CssPixels::default()
             {
@@ -3335,6 +3340,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             }
         }
         self.current_block_offset = self.current_block_offset.max(clearance);
+        self.recalculate_available_space();
     }
 
     /// Gives the whitespace that a line break before it dropped from the start of the current line to the end of the
