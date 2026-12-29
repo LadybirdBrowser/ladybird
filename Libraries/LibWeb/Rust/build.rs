@@ -162,48 +162,9 @@ struct NodeClass {
     /// generate_node_shells() writes. DOM/NodeClasses.json lists the subclasses of an abstract one after "shell", as in
     /// ["shell", { "SVG::SVGSetElement": "shell" }].
     is_shell: bool,
-    /// The steps that Rust has for the class, which its shell forwards to.
-    forwarded_steps: Vec<ForwardedStep>,
     /// Whether the shell of the class ends by including the handwritten {name}Inlines.h next to it, which holds the
     /// inline functions that need the class to be complete, which DOM/NodeClasses.json says with "inlines".
     has_inlines: bool,
-}
-
-/// A step of a class of elements that Rust has, which its shell forwards to from its override of the C++ virtual
-/// function that runs the step, after that of its base class. DOM/NodeClasses.json names those of a shell after its
-/// kind, as in ["shell", "adopting steps"].
-#[derive(Clone, Copy, PartialEq)]
-enum ForwardedStep {
-    Adopting,
-}
-
-impl ForwardedStep {
-    fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "adopting steps" => Some(Self::Adopting),
-            _ => None,
-        }
-    }
-
-    /// The name of the step's NODE_CLASS_HAS_* bit in libweb_rust.
-    fn bit(self) -> &'static str {
-        match self {
-            Self::Adopting => "NODE_CLASS_HAS_ADOPTING_STEPS",
-        }
-    }
-
-    /// The override of the step's C++ virtual function in a shell, which forwards to the step in Rust.
-    fn forwarder(self) -> &'static str {
-        match self {
-            Self::Adopting => {
-                "    virtual void adopted_from(DOM::Document& old_document) override\n    \
-                 {\n        \
-                 Base::adopted_from(old_document);\n        \
-                 DOM::RustFFI::rust_dom_run_class_adopting_steps(this, &old_document);\n    \
-                 }\n"
-            }
-        }
-    }
 }
 
 /// The classes whose prefixes lay out the elements whose objects libweb_rust defines.
@@ -237,25 +198,24 @@ fn collect_node_classes(
         }
         let empty = serde_json::Map::new();
         let mut has_inlines = false;
-        let (subclasses, is_shell, forwarded_steps) = match subclasses {
-            serde_json::Value::Object(subclasses) => (subclasses, false, Vec::new()),
-            serde_json::Value::String(kind) if kind == "shell" => (&empty, true, Vec::new()),
+        let (subclasses, is_shell) = match subclasses {
+            serde_json::Value::Object(subclasses) => (subclasses, false),
+            serde_json::Value::String(kind) if kind == "shell" => (&empty, true),
             serde_json::Value::Array(entries) if entries.first().and_then(|kind| kind.as_str()) == Some("shell") => {
                 has_inlines = entries[1..].iter().any(|entry| entry.as_str() == Some("inlines"));
                 let subclasses = entries[1..]
                     .iter()
                     .find_map(|entry| entry.as_object())
                     .unwrap_or(&empty);
-                let steps = entries[1..]
+                if let Some(entry) = entries[1..]
                     .iter()
-                    .filter(|entry| !entry.is_object())
-                    .filter(|entry| !matches!(entry.as_str(), Some("inlines")))
-                    .map(|step| step.as_str().and_then(ForwardedStep::from_name))
-                    .collect::<Option<Vec<_>>>()
-                    .ok_or_else(|| {
-                        format!("{qualified_name} in DOM/NodeClasses.json names a step that a shell cannot forward to")
-                    })?;
-                (subclasses, true, steps)
+                    .find(|entry| !entry.is_object() && entry.as_str() != Some("inlines"))
+                {
+                    return Err(
+                        format!("{qualified_name} in DOM/NodeClasses.json has the unknown entry {entry}").into(),
+                    );
+                }
+                (subclasses, true)
             }
             _ => {
                 return Err(format!(
@@ -273,7 +233,6 @@ fn collect_node_classes(
             last_descendant: index,
             rust_owned,
             is_shell,
-            forwarded_steps,
             has_inlines,
         });
         collect_node_classes(subclasses, Some(index), list)?;
@@ -382,19 +341,6 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
             None => rust.push_str(", u8::MAX"),
         }
     }
-    rust.push_str("];\n\n");
-    rust.push_str(
-        "/// The NODE_CLASS_HAS_* bits of the steps that the shell of each class forwards to in Rust, by the class's id.\n\
-         pub const SHELL_FORWARDED_STEPS: [u16; NODE_CLASS_ID_COUNT] = [0",
-    );
-    for class in &classes {
-        let bits: Vec<&str> = class.forwarded_steps.iter().map(|step| step.bit()).collect();
-        if bits.is_empty() {
-            rust.push_str(", 0");
-        } else {
-            write!(rust, ", {}", bits.join(" | "))?;
-        }
-    }
     rust.push_str("];\n");
     std::fs::write(out_dir.join("node_classes_generated.rs"), rust)?;
 
@@ -444,7 +390,7 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
     std::fs::write(out_dir.join("DOM/NodeClassesGenerated.h"), cpp)?;
 
     let mut headers = String::from(
-        "// Generated by Rust/build.rs from DOM/NodeClasses.json. See LibWeb/DOM/NodeClassSteps.cpp.\n\n\
+        "// Generated by Rust/build.rs from DOM/NodeClasses.json. See LibWeb/DOM/NodeObjects.cpp.\n\n\
          #pragma once\n\n",
     );
     for class in &classes {
@@ -455,9 +401,8 @@ fn generate_node_classes(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<
 }
 
 // Writes the C++ class of each class of nodes that DOM/NodeClasses.json lists as a shell: a header-only class that
-// adds nothing to the class it derives from. The class keeps the C++ type identity of the nodes, for is<> and as<>,
-// and overrides the C++ virtual functions of the steps that Rust has for the class, to forward to them (see
-// ForwardedStep). CMakeLists.txt copies the headers to where <LibWeb/Namespace/Class.h> finds them.
+// adds nothing to the class it derives from, and keeps the C++ type identity of the nodes, for is<> and as<>.
+// CMakeLists.txt copies the headers to where <LibWeb/Namespace/Class.h> finds them.
 //
 // A shell that derives from a layout class, or from a class that adds no member to one, is one libweb_rust makes the
 // elements of whole, with the vtable pointers DOM/ElementObjects.cpp takes from a probe of the class. One that derives
@@ -535,7 +480,7 @@ fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box
         let header = format!(
             "// Generated by Rust/build.rs from DOM/NodeClasses.json, which lists {name} as a shell.\n\n\
              #pragma once\n\n\
-             {document_include}#include <LibWeb/{base_namespace}/{base_name}.h>\n\n\
+             #include <LibWeb/{base_namespace}/{base_name}.h>\n\n\
              namespace Web::{namespace} {{\n\n\
              class {name}{final_specifier} : public {base_class} {{\n    \
              GC_CELL({name}, {base_class});\n\
@@ -544,26 +489,10 @@ fn generate_node_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), Box
              {constructor}\
              {payload_constructor}    \
              virtual ~{name}() override = default;\n\
-             {forwarders}\
              }};\n\n\
              }}\n{inlines}",
-            // NB: The forwarder to the adopting steps passes the old document as a node.
-            document_include = if class
-                .forwarded_steps
-                .iter()
-                .any(|step| matches!(step, ForwardedStep::Adopting))
-            {
-                "#include <LibWeb/DOM/Document.h>\n"
-            } else {
-                ""
-            },
             base_namespace = base.namespace,
             namespace = class.namespace,
-            forwarders = class
-                .forwarded_steps
-                .iter()
-                .map(|step| format!("\n{}", step.forwarder()))
-                .collect::<String>(),
             inlines = if class.has_inlines {
                 format!("\n#include <LibWeb/{}/{name}Inlines.h>\n", class.namespace)
             } else {

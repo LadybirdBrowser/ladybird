@@ -6,10 +6,8 @@
 
 #pragma once
 
-#include <AK/Array.h>
 #include <AK/StdLibExtras.h>
 #include <LibWeb/DOM/NodeClassesGenerated.h>
-#include <LibWeb/Export.h>
 
 namespace Web::DOM {
 
@@ -21,7 +19,7 @@ namespace Web::DOM {
 // A node keeps the id of the class it was constructed as in the header of its cell (see Bindings::Wrappable), where C++
 // and libweb_rust (see Rust/src/dom/node_class.rs) read it. libweb_rust writes it before C++ constructs the node, so
 // that it is valid throughout the construction. GC::CellConstructionHook in DOM/Node.h fails to compile for a class of
-// nodes the file does not list. DOM/NodeClassSteps.cpp fails to compile where the file lists
+// nodes the file does not list. DOM/NodeObjects.cpp fails to compile where the file lists
 // a class under another class than the one it derives from.
 // An event target that is no node has NodeClassId::NotANode.
 
@@ -36,16 +34,6 @@ constexpr bool node_class_id_is_a(NodeClassId id)
     constexpr auto last = to_underlying(NodeClassTraits<T>::last_descendant);
     // NB: The subtraction wraps for an id below T's, so that one comparison tells both bounds.
     return static_cast<u16>(to_underlying(id) - first) <= last - first;
-}
-
-// The RustFFI::NODE_CLASS_HAS_* bits of each class of nodes, by class id, which say which steps the class has. See
-// DOM/NodeClassSteps.cpp.
-extern "C" WEB_API Array<u16, node_class_id_count> const ladybird_dom_node_class_steps;
-
-// The RustFFI::NODE_CLASS_HAS_* bits of the class whose id is `id`.
-inline u16 node_class_steps(NodeClassId id)
-{
-    return ladybird_dom_node_class_steps.data()[to_underlying(id)];
 }
 
 }

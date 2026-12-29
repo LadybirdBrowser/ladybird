@@ -175,8 +175,6 @@ class SubtleCrypto;
 
 namespace Web::CSS {
 
-enum class ElementBoxKind : u8;
-
 class CustomPropertyData;
 class ComputedValues;
 class ComputedStyleRecordView;

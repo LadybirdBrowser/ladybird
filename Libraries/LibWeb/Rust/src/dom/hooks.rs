@@ -210,7 +210,6 @@ pub struct DomHooks {
     /// Appends `hints`, whose references to their values pass to C++, to `list`. Runs no script.
     pub append_presentational_hints:
         unsafe extern "C" fn(list: *mut c_void, hints: ak::Span<'_, FfiPresentationalHint>),
-    pub box_kind: extern "C" fn(element: RawNodeRef) -> u8,
     /// See [`ElementStepHooks`].
     pub element_steps: ElementStepHooks,
     /// See [`EditingHooks`].
@@ -859,12 +858,8 @@ pub(crate) fn consume_user_activation(main_thread: &mut MainThread<'_>, window: 
 /// No node may exist yet, and the call must be made on the main thread, before any other thread starts.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_register_hooks(hooks: &'static DomHooks) {
-    super::element_steps::verify_class_steps();
     // SAFETY: Guaranteed by the caller.
-    unsafe {
-        super::node_class::add_cxx_class_steps();
-        *HOOKS.0.get() = Some(hooks);
-    }
+    unsafe { *HOOKS.0.get() = Some(hooks) };
 }
 
 /// Tells the page of the title of `document`, which may have changed, where the document is the active document of a
@@ -2681,15 +2676,6 @@ pub(crate) fn append_presentational_hints(
 ) {
     // SAFETY: The callback is called on the main thread, and the caller passes on the list C++ gave it.
     unsafe { (hooks(main_thread).append_presentational_hints)(list, ak::Span::new(hints)) }
-}
-
-/// Which principal box `element` asks for, before its computed style has a say, as its C++ class works it out, as a
-/// CSS::ElementBoxKind.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn box_kind(main_thread: &mut MainThread<'_>, element: NodeRef) -> u8 {
-    (hooks(main_thread).box_kind)(element)
 }
 
 // What the rendered text collection steps read from the box of a node, see [`RenderedTextBox`].

@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Function.h>
-#include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/Export.h>

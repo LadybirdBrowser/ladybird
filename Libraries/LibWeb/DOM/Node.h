@@ -255,8 +255,6 @@ public:
     GC::Ptr<Element> parent_element();
     GC::Ptr<Element const> parent_element() const;
 
-    virtual void adopted_from(Document&) { }
-
     Layout::Node const* layout_node(Layout::BegunRead const& read) const;
     Layout::Node* layout_node(Layout::BegunRead const& read);
 
@@ -483,29 +481,11 @@ static_assert(offsetof(TailPaddingProbe, after) == sizeof(TailPaddingProbeBase))
 }
 #endif
 
-// Constructs the payload of a node whose prefix libweb_rust made, with the id of its class (see DOM/NodeClassId.h), and
-// works out for DOM/NodeClassSteps.cpp which steps its class has (see Rust/src/dom/node_class.rs), which the class's
-// overrides decide. Every cell class befriends it, so it can name the overrides a class keeps private.
+// Constructs the payload of a node whose prefix libweb_rust made, with the id of its class (see DOM/NodeClassId.h).
+// Every cell class befriends it, so it can name the overrides a class keeps private.
 template<typename T>
 requires(IsBaseOf<Web::DOM::Node, T>)
 struct CellConstructionHook<T> {
-    // The RustFFI::NODE_CLASS_HAS_* bits of T.
-    static constexpr u16 node_class_steps()
-    {
-        using namespace Web;
-        using namespace Web::DOM::RustFFI;
-        using DOM::Node;
-        // NB: libweb_rust adds the steps of a form-associated element to those of each form-associated class.
-        u16 steps = 0;
-        if constexpr (IsBaseOf<DOM::Element, T>) {
-            if (!IsSame<decltype(&T::box_kind), CSS::ElementBoxKind (DOM::Element::*)() const>)
-                steps |= NODE_CLASS_HAS_BOX_KIND;
-        }
-        if (!IsSame<decltype(&T::adopted_from), void (Node::*)(DOM::Document&)>)
-            steps |= NODE_CLASS_HAS_ADOPTING_STEPS;
-        return steps;
-    }
-
     // Whether T adds nothing to L, the class whose prefix lays it out, that C++ runs as it makes, traces, clones,
     // finalizes or measures a node: no member, and no override of the functions that do so. libweb_rust can then make
     // a node of T as one of L, see Rust/src/dom/element_objects.rs. Every cell class befriends this, so the check can
@@ -557,7 +537,7 @@ struct CellConstructionHook<T> {
     static T& construct_payload_over(Web::DOM::Node& node, Web::DOM::RustMadePrefix prefix, Args&&... args)
     {
         static_assert(T::cell_kind_for_class == CellKind::Other, "libweb_rust makes a node a cell of GC::CellKind::Other");
-        // NB: libweb_rust wrote the id of T's class into the prefix, see NodeClassTraits<T>::id. DOM/NodeClassSteps.cpp
+        // NB: libweb_rust wrote the id of T's class into the prefix, see NodeClassTraits<T>::id. DOM/NodeObjects.cpp
         //     checks that DOM/NodeClasses.json has T under the class it derives from.
         static_assert(Web::DOM::HasNodeClassId<T>, "DOM/NodeClasses.json must list every class of nodes");
         DeferGC defer_gc { node.heap() };

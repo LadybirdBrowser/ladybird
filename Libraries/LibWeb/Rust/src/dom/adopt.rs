@@ -22,6 +22,7 @@ use super::document_shadow_roots::ShadowRootList;
 use super::element::is_custom;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::element_factory::ElementRegistry;
+use super::element_steps::run_adopting_steps;
 use super::hooks;
 use super::mutation_observers::note_observed_types_of_registered_observers;
 use super::node::NodeCell;
@@ -57,8 +58,6 @@ unsafe extern "C" {
         old_document: NonNull<NodeCell>,
         document: NonNull<NodeCell>,
     );
-    /// Runs the adopting steps of the class of the node with the old document.
-    fn web_dom_node_adopted_from(node: NonNull<NodeCell>, old_document: NonNull<NodeCell>);
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-adopt
@@ -259,13 +258,7 @@ fn adopt_from_other_document(
                 if inclusive_descendant.class_id().steps() & NODE_CLASS_HAS_ADOPTING_STEPS == 0 {
                     return;
                 }
-                // SAFETY: The nodes are live.
-                unsafe {
-                    web_dom_node_adopted_from(
-                        NonNull::from(inclusive_descendant.cell()),
-                        NonNull::from(old_document.cell()),
-                    );
-                }
+                run_adopting_steps(main_thread, inclusive_descendant, old_document);
             });
         }
 
