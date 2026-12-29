@@ -182,33 +182,6 @@ const PLAIN_OBJECT_CLASS: u64 = 0x7000;
 /// and `date_value` in the test layout).
 const DATE_CLASS: u64 = 0x7400;
 
-/// What the fake cache probes find: objects whose word 0 is 1 have the
-/// property 42 in every cache, and accept every store into their word 1.
-#[jit_abi]
-extern "C" fn fake_try_get_by_id_cache(base: u64, _cache: *const u64) -> u64 {
-    let object = (base & ((1 << 48) - 1)) as *const u64;
-    // SAFETY: The tests only probe with objects.
-    if unsafe { *object } == 1 {
-        value::int32(42)
-    } else {
-        value::EMPTY
-    }
-}
-
-#[jit_abi]
-extern "C" fn fake_try_put_by_id_cache(_vm: *mut u64, _pc: u32, _instruction: *const u8, values: *const u64) -> i64 {
-    // SAFETY: The record has the base, then the value; the tests only probe
-    // with objects.
-    unsafe {
-        let object = (*values & ((1 << 48) - 1)) as *mut u64;
-        if *object == 1 {
-            *object.add(1) = *values.add(1);
-            return 0;
-        }
-    }
-    1
-}
-
 fn layout() -> FrameLayout {
     FrameLayout {
         number_of_registers: 8,
@@ -1338,9 +1311,6 @@ fn fake_object_layout() -> RuntimeLayout {
         object_flag_requires_slow_add_own_property: FLAG_REQUIRES_SLOW_ADD_OWN_PROPERTY,
         named_properties_capacity: -8,
         shape_property_count: 80,
-        shape_flags: 84,
-        shape_flag_objects_outgrow_storage: 1 << 5,
-        room_for_more_properties: 3,
         typed_array_cached_data_offset: 32,
         typed_array_cached_data_offset_invalid: u64::MAX,
         typed_array_array_length: 40,
@@ -1468,8 +1438,6 @@ fn fake_object_layout() -> RuntimeLayout {
         property_lookup_cache_entry_key: 48,
         property_lookup_cache_entry_new_shape: 16,
         keyed_property_lookup_cache_hash_multiplier: 0x9e37_79b9,
-        try_get_by_id_cache: fake_try_get_by_id_cache as *const () as u64,
-        try_put_by_id_cache: fake_try_put_by_id_cache as *const () as u64,
     }
 }
 
@@ -3059,8 +3027,7 @@ fn get_by_id_through_property_caches() {
     fake.set_entry(3, 2, false);
     assert_eq!(fake.get(fake.value()), MARKER);
     assert_eq!(fake.get_length(), MARKER);
-    // Missing properties are undefined. Other shapes and generations go to
-    // the probe, and to the slow path if it misses.
+    // Missing properties are undefined. Other shapes and generations take the slow path.
     fake.set_entry(6, 0, false);
     assert_eq!(fake.get(fake.value()), value::UNDEFINED);
     fake.set_entry(3, 0, false);
@@ -3070,11 +3037,7 @@ fn get_by_id_through_property_caches() {
     fake.set_entry(3, 0, false);
     fake.shape[10] = 6 << 32;
     assert_eq!(fake.get(fake.value()), MARKER);
-    fake.object[0] = 1;
-    assert_eq!(fake.get(fake.value()), value::int32(42));
-    // NB: GetLength probes the cache like GetById.
-    assert_eq!(fake.get_length(), value::int32(42));
-    fake.object[0] = 0;
+    assert_eq!(fake.get_length(), MARKER);
     fake.shape[10] = 5 << 32;
     assert_eq!(fake.get(value::int32(1)), MARKER);
 
@@ -5459,10 +5422,6 @@ fn put_by_id_through_property_caches() {
     assert_eq!(fake.put(fake.value(), value::TRUE), 1);
     assert_eq!(fake.properties[1], value::int32(10));
     assert_eq!(fake.put(value::UNDEFINED, value::TRUE), 1);
-    // A probe that handles the store.
-    fake.object[0] = 1;
-    assert_eq!(fake.put(fake.value(), value::FALSE), 0);
-    assert_eq!(fake.object[1], value::FALSE);
 }
 
 #[test]

@@ -9,11 +9,10 @@
 //! them for string and symbol keys, and the property tests of
 //! `hasOwnProperty` and `in` (`ProbeHasProperty`).
 
+use super::super::CodeAnnotation;
 use super::super::Codegen;
 use super::super::target_of_probe_answer;
-use super::property::CacheProbe;
 use super::property::CacheRegisters;
-use super::property::DeferredCacheProbe;
 use crate::CompileFailure;
 use crate::asm::Address;
 use crate::asm::Condition;
@@ -25,6 +24,15 @@ use crate::ir::NodeId;
 use crate::ir::value;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectGetter;
+
+/// The runtime fallback of an `in` or `hasOwnProperty` probe.
+pub(in crate::codegen) struct DeferredPropertyTest {
+    node: NodeId,
+    own: bool,
+    entry: Label,
+    hit: Label,
+    miss: Label,
+}
 
 /// A name in a VM-wide keyed cache, either a string or symbol value in a register or the tagged
 /// word of a property key known when compiling.
@@ -54,7 +62,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// for these can go on with it. Branches to `miss` if there is none, and
     /// returns false (having jumped to `miss`) if `entries` is 0. Clobbers
     /// the entry register and the scratch register, but not the others.
-    pub(in crate::codegen) fn emit_vm_keyed_cache_entry(
+    pub(super) fn emit_vm_keyed_cache_entry(
         &mut self,
         key_name: KeyName,
         registers: &CacheRegisters,
@@ -309,7 +317,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.runtime.layout.keyed_lookup_cache_entries,
             fail,
         )?;
-        self.emit_cached_get(node, &registers, native_getters, done, fail, fail);
+        self.emit_cached_get(node, &registers, native_getters, done, fail);
         self.masm.jump(done);
 
         // Numbers and booleans have no own properties, so the caches have
@@ -368,12 +376,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     ) -> Result<(), CompileFailure> {
         let (key, source) = (self.input(node, 1), self.input(node, 2));
         let output = self.output(node);
-        let registers = CacheRegisters {
-            object: self.temp(node, 0),
-            shape: self.temp(node, 1),
-            entry: self.temp(node, 2),
-        };
-        let storage = self.temp(node, 3);
+        let registers = self.cache_registers(node);
         let (failure, done) = (self.probe_failure_label(), self.masm.new_label());
         let fail = failure.0;
         self.unbox_object_input_or_branch(registers.object, node, 0, fail);
@@ -391,7 +394,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.probe_local_cache_entry(&registers, executable, cache, Some(key), fail)?;
         self.branch_if_inherited_entry(registers.entry, fail);
         self.branch_unless_entry_adds_property(registers.entry, fail);
-        self.emit_add_own_property(node, &registers, source, storage, fail);
+        self.emit_add_own_property(node, &registers, source, fail);
         self.finish_store_probe(output, failure, done);
         Ok(())
     }
@@ -407,17 +410,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let (key, output) = (self.input(node, 1), self.output(node));
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
-        let registers = CacheRegisters {
-            object: self.temp(node, 0),
-            shape: self.temp(node, 1),
-            entry: self.temp(node, 2),
-        };
+        let registers = self.cache_registers(node);
         let (failure, done) = (self.probe_failure_label(), self.masm.new_label());
         let probe = self.masm.new_label();
-        self.deferred_cache_probes.push(DeferredCacheProbe {
+        self.deferred_property_tests.push(DeferredPropertyTest {
             node,
-            executable: 0,
-            probe: CacheProbe::HasProperty { own },
+            own,
             entry: probe,
             hit: done,
             miss: failure.0,
@@ -537,5 +535,48 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .branch64_imm(Condition::Equal, scratch, value::EMPTY as i64, probe);
         self.emit_probe_answer(node, true, done);
         self.masm.bind(not_index);
+    }
+
+    pub(in crate::codegen) fn emit_deferred_property_tests(&mut self) {
+        let arguments = M::ARGUMENT_GPRS;
+        let helpers = self.runtime.intrinsic_helpers;
+        let scratch = self.pinned.scratch;
+        for DeferredPropertyTest {
+            node,
+            own,
+            entry,
+            hit,
+            miss,
+        } in self.deferred_property_tests.take()
+        {
+            self.annotate(CodeAnnotation::Deferred(node));
+            self.masm.bind(entry);
+            let (base, key) = (self.input(node, 0), self.input(node, 1));
+            // NB: hasOwnProperty takes the object first, `in` the key.
+            let (address, first, second) = if own {
+                (helpers.has_own_property, base, key)
+            } else {
+                (helpers.has_property, key, base)
+            };
+            if address == 0 {
+                self.masm.jump(miss);
+                continue;
+            }
+            let saved = self.registers_live_across_call(node);
+            self.emit_save_across_call(node, &saved);
+            self.masm.move64(scratch, second);
+            if first != arguments[1] {
+                self.masm.move64(arguments[1], first);
+            }
+            self.masm.move64(arguments[2], scratch);
+            self.masm.move64(arguments[0], self.pinned.vm);
+            self.masm.call_absolute(address);
+            self.masm.move64(scratch, M::RETURN_GPRS[0]);
+            self.emit_restore_after_call(node, &saved);
+            self.masm
+                .branch64_imm(Condition::Equal, scratch, value::EMPTY as i64, miss);
+            self.masm.move64(self.output(node), scratch);
+            self.masm.jump(hit);
+        }
     }
 }

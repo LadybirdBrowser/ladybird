@@ -2039,9 +2039,8 @@ pub struct RuntimeInfo {
     /// The address of the stub that exits dump the registers with (see `codegen::generate_register_dump_stub()`), or 0
     /// if they do that themselves.
     pub register_dump_stub: u64,
-    /// The address of the stub that grows the named property storage of objects (see
-    /// `codegen::generate_storage_growth_stub()`), or 0 if JIT code leaves that to the runtime.
-    pub storage_growth_stub: u64,
+    /// Grows named storage to fit the new shape and returns its address.
+    pub grow_named_storage: u64,
     /// `i64 asm_helper_handle_raw_native_exception(VM*, u64 exception)`: unwinds
     /// the frame of a raw native function that threw, and returns a slow
     /// path control word for the exception.
@@ -3074,12 +3073,6 @@ pub struct RuntimeLayout {
     pub named_properties_capacity: i32,
     /// `Shape::property_count` (u32).
     pub shape_property_count: u32,
-    /// `Shape::flags` (u8).
-    pub shape_flags: u32,
-    /// The flag of shapes whose objects are known to outgrow their named property storage.
-    pub shape_flag_objects_outgrow_storage: u8,
-    /// How many more properties named property storage has room for where it grows to such a shape.
-    pub room_for_more_properties: u8,
     /// `TypedArrayBase::cached_data_offset` (u64): the offset of the
     /// element data in the primitive storage cage, or
     /// `typed_array_cached_data_offset_invalid`.
@@ -3358,10 +3351,4 @@ pub struct RuntimeLayout {
     pub property_lookup_cache_entry_new_shape: u32,
     /// Fibonacci multiplier for the VM's shared keyed caches.
     pub keyed_property_lookup_cache_hash_multiplier: u32,
-    /// `u64 asm_try_get_by_id_cache(u64 base, PropertyLookupCache*)`: the value of the
-    /// property from any entry of the cache, or the empty value.
-    pub try_get_by_id_cache: u64,
-    /// `i64 asm_try_put_by_id_cache(VM*, u32 pc, Op::PutById const*, Op::PutById::Values&)`:
-    /// stores through any entry of the running executable's cache, returning 0 if it did.
-    pub try_put_by_id_cache: u64,
 }

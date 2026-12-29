@@ -39,6 +39,7 @@ use crate::layout::feedback::CallFeedbackForwarding;
 use crate::layout::function_object::{EcmascriptFunctionObject, FunctionObject, NativeFunction, RawNativeFunction};
 use crate::layout::object::{IndexedStorageKind, Object};
 use crate::layout::primitive_string::PrimitiveString;
+use crate::layout::shape::Shape;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
@@ -1671,6 +1672,13 @@ extern "C" fn libjs_jit_math_hypot3(a: f64, b: f64, c: f64) -> f64 {
 #[jit_abi]
 extern "C" fn libjs_jit_math_hypot4(a: f64, b: f64, c: f64, d: f64) -> f64 {
     math_object::hypot_of_numbers(&[a, b, c, d])
+}
+
+/// Make room for a cached addition before the generated code installs the new shape.
+#[jit_abi]
+pub extern "C" fn libjs_jit_grow_named_storage(object: &Object, shape: &Shape) -> u64 {
+    object.ensure_named_storage_capacity(shape.property_count());
+    object.named_properties.get() as u64
 }
 
 /// `u64 libjs_jit_to_object(VM*, u64 primitive, u64 function)`: ToObject of a primitive other than undefined and

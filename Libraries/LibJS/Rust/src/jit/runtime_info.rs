@@ -68,9 +68,7 @@ use crate::runtime::function_environment::{
 };
 use crate::runtime::object::{ObjectMethods, PropertyKind};
 use crate::runtime::proxy_object::ProxyObject;
-use crate::runtime::shape::{
-    ROOM_FOR_MORE_PROPERTIES, SHAPE_EXTRA_PROPERTY_ITERATOR_CACHE_OFFSET, SHAPE_EXTRA_TAG, shape_flag,
-};
+use crate::runtime::shape::{SHAPE_EXTRA_PROPERTY_ITERATOR_CACHE_OFFSET, SHAPE_EXTRA_TAG};
 use crate::runtime::value_storage;
 
 // JIT code compresses and decodes the compressed cell pointers of cells like the runtime does.
@@ -95,8 +93,6 @@ fn slow_path(opcode: OpCode, functions: &[(&'static str, usize)]) -> Option<Slow
 pub struct RuntimeFunctionAddresses {
     /// The slow path JIT code calls for each generic opcode, indexed by opcode.
     slow_paths: &'static [Option<SlowPath>],
-    try_get_by_id_cache: u64,
-    try_put_by_id_cache: u64,
     raw_native_exception: u64,
     to_boolean: u64,
     strictly_equals: u64,
@@ -123,8 +119,6 @@ impl RuntimeFunctionAddresses {
                     .map(|opcode| slow_path(opcode, &addresses))
                     .collect()
             }),
-            try_get_by_id_cache: address("asm_try_get_by_id_cache"),
-            try_put_by_id_cache: address("asm_try_put_by_id_cache"),
             raw_native_exception: address("asm_helper_handle_raw_native_exception"),
             to_boolean: address("asm_helper_to_boolean"),
             strictly_equals: address("asm_helper_strictly_equals"),
@@ -224,9 +218,6 @@ fn runtime_layout() -> RuntimeLayout {
         //     elements.
         named_properties_capacity: -(INDEXED_ELEMENTS_HEADER_SIZE as i32),
         shape_property_count: offset(offset_of!(Shape, property_count)),
-        shape_flags: offset(offset_of!(Shape, flags)),
-        shape_flag_objects_outgrow_storage: shape_flag::OBJECTS_OUTGROW_STORAGE,
-        room_for_more_properties: ROOM_FOR_MORE_PROPERTIES as u8,
         typed_array_cached_data_offset: offset(offset_of!(TypedArrayBase, window.cached_data_offset)),
         typed_array_cached_data_offset_invalid: TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID as u64,
         typed_array_array_length: offset(offset_of!(TypedArrayBase, window.length)),
@@ -391,8 +382,6 @@ fn runtime_layout() -> RuntimeLayout {
         property_lookup_cache_entry_new_shape: offset(offset_of!(PropertyLookupCacheEntry, new_shape)),
         keyed_property_lookup_cache_hash_multiplier:
             crate::bytecode::executable::KEYED_PROPERTY_LOOKUP_CACHE_HASH_MULTIPLIER,
-        try_get_by_id_cache: 0,
-        try_put_by_id_cache: 0,
         keyed_lookup_cache_entries: 0,
         keyed_store_cache_entries: 0,
         keyed_lookup_cache_index_bits: 0,
@@ -413,8 +402,6 @@ pub fn runtime_info(
 ) -> RuntimeInfo {
     let addresses = vm.jit.runtime_function_addresses();
     let mut layout = runtime_layout();
-    layout.try_get_by_id_cache = addresses.try_get_by_id_cache;
-    layout.try_put_by_id_cache = addresses.try_put_by_id_cache;
     let keyed_lookup_cache = vm.keyed_property_lookup_cache().jit_layout();
     layout.keyed_lookup_cache_entries = keyed_lookup_cache.entries;
     layout.keyed_store_cache_entries = vm.keyed_property_store_cache().jit_layout().entries;
@@ -454,7 +441,7 @@ pub fn runtime_info(
         construct_stub: 0,
         register_dump_stub: 0,
         // NB: Filled in with the snapshot, whose lists it needs.
-        storage_growth_stub: 0,
+        grow_named_storage: jit_function_address!(super::calls::libjs_jit_grow_named_storage),
         construct_this: jit_function_address!(super::calls::libjs_jit_construct_this),
         throw_call_stack_size_exceeded: jit_function_address!(super::calls::libjs_jit_throw_call_stack_size_exceeded),
         raw_native_exception: addresses.raw_native_exception,
