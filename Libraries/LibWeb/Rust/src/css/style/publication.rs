@@ -11,7 +11,9 @@ use super::pipeline::compute::RootFontInputs;
 use super::*;
 use crate::css::cascaded_properties::NO_PSEUDO_ELEMENT;
 use crate::css::computed_longhand_table::IN_DISPLAY_NONE_SUBTREE;
+use crate::css::computed_value_types::{AnimationValues, ComputedStyleValueHandle};
 use crate::css::computed_value_views::QuoteTransfer;
+use crate::css::table_group_builder::group_index::ANIMATION;
 use animations::DeclarationScope;
 pub(crate) use demand::{PendingDemandInput, RecordDemand, RecordDemandAnswer};
 
@@ -225,31 +227,7 @@ impl RetainedState {
     /// in the animation group, beside the `transition-*` ones: a group that moved with only
     /// transitions in it decides a plan that changes nothing.
     fn animation_declarations_moved(&self, old: u64, new: u64) -> bool {
-        use crate::css::computed_value_types::{AnimationValues, ComputedStyleValueHandle};
-        use crate::css::table_group_builder::group_index::ANIMATION;
-        if old == new {
-            return false;
-        }
-        let animation_group = |record| {
-            self.computed_group_sets
-                .style_record_payloads(record)
-                .map(|payloads| payloads[ANIMATION].as_ptr())
-        };
-        let (old_group, new_group) = (animation_group(old), animation_group(new));
-        if old_group == new_group {
-            return false;
-        }
-        let (Some(old_group), Some(new_group)) = (old_group, new_group) else {
-            return true;
-        };
-        // SAFETY: A live record's animation group payload is an `AnimationValues`.
-        let (old_values, new_values) = unsafe {
-            (
-                &*old_group.cast::<AnimationValues>(),
-                &*new_group.cast::<AnimationValues>(),
-            )
-        };
-        fn declarations(values: &AnimationValues) -> [&ComputedStyleValueHandle; 16] {
+        self.animation_group_declarations_moved(old, new, |values| {
             [
                 &values.animation_name,
                 &values.animation_composition,
@@ -268,15 +246,31 @@ impl RetainedState {
                 &values.view_timeline_axis,
                 &values.view_timeline_inset,
             ]
-        }
-        declarations(old_values) != declarations(new_values)
+        })
     }
 
     /// Whether moving an element from the `old` record to the `new` one moves the `transition-*`
     /// longhands declaring its transitions.
     pub(super) fn transition_declarations_moved(&self, old: u64, new: u64) -> bool {
-        use crate::css::computed_value_types::{AnimationValues, ComputedStyleValueHandle};
-        use crate::css::table_group_builder::group_index::ANIMATION;
+        self.animation_group_declarations_moved(old, new, |values| {
+            [
+                &values.transition_property,
+                &values.transition_duration,
+                &values.transition_timing_function,
+                &values.transition_delay,
+                &values.transition_behavior,
+            ]
+        })
+    }
+
+    /// Whether moving an element from the `old` record to the `new` one moves the longhands of the
+    /// animation group that `declarations` names.
+    fn animation_group_declarations_moved<const N: usize>(
+        &self,
+        old: u64,
+        new: u64,
+        declarations: impl Fn(&AnimationValues) -> [&ComputedStyleValueHandle; N],
+    ) -> bool {
         if old == new {
             return false;
         }
@@ -299,15 +293,6 @@ impl RetainedState {
                 &*new_group.cast::<AnimationValues>(),
             )
         };
-        fn declarations(values: &AnimationValues) -> [&ComputedStyleValueHandle; 5] {
-            [
-                &values.transition_property,
-                &values.transition_duration,
-                &values.transition_timing_function,
-                &values.transition_delay,
-                &values.transition_behavior,
-            ]
-        }
         declarations(old_values) != declarations(new_values)
     }
 
