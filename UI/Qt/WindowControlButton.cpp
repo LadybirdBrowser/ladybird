@@ -111,6 +111,13 @@ WindowControlButton::WindowControlButton(ControlButton type, QString const& tool
     setProperty(pressed_outside_property, false);
 }
 
+// A style sheet's minimum size replaces the minimum of a fixed size, and a layout would then shrink the button to fit
+// its icon. The maximum stays as it was set.
+QSize WindowControlButton::sizeHint() const
+{
+    return maximumSize();
+}
+
 void WindowControlButton::set_round(bool is_round)
 {
     m_is_round = is_round;

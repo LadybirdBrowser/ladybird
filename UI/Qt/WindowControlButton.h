@@ -36,6 +36,8 @@ public:
     // GNOME draws its window controls as small circles, at the trailing end of the button's room.
     void set_round(bool);
 
+    virtual QSize sizeHint() const override;
+
 private:
     virtual void paintEvent(QPaintEvent*) override;
     virtual void enterEvent(QEnterEvent*) override;
