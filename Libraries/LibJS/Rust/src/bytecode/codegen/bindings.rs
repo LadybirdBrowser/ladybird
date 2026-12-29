@@ -99,6 +99,7 @@ pub(super) fn emit_initialize_lexical_binding(
 ) {
     if let Some(cache) = generator.environment_coordinate_for_identifier(identifier) {
         generator.note_binding_name(identifier);
+        generator.note_binding_store(cache);
         generator.put(op::InitializeLexicalBinding { cache, src });
     } else {
         let cache = generator.next_environment_coordinate_cache();
@@ -117,6 +118,7 @@ pub(super) fn emit_set_lexical_binding(
     // silently ignore an assignment to a named function expression in sloppy code.
     if let Some(BindingLocation::Mutable(cache)) = generator.binding_location_for_identifier(identifier) {
         generator.note_binding_name(identifier);
+        generator.note_binding_store(cache);
         if known_initialized {
             generator.put(op::SetInitializedBinding { cache, src });
         } else {

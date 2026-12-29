@@ -781,6 +781,8 @@ pub struct Stream {
     calls_with_rest_arguments: u32,
     /// Whether a jump goes back to code that came before it, which can run that code again.
     has_backward_jump: bool,
+    /// How many loops the code about to come up is in.
+    pub(super) loop_depth: u32,
     values: Vec<Val>,
     controls: Vec<Control>,
     first_temporary: u32,
@@ -827,6 +829,7 @@ impl Stream {
         self.rest_parameter = None;
         self.calls_with_rest_arguments = 0;
         self.has_backward_jump = false;
+        self.loop_depth = 0;
         self.values.clear();
         self.controls.clear();
         self.object_literal_keys.clear();
@@ -3512,6 +3515,7 @@ impl Generator<'_> {
 
     pub(super) fn while_head(&mut self) {
         let head = self.new_label();
+        self.context.stream.loop_depth += 1;
         self.bind_label(head);
         // NB: The test decides where a break goes, and nothing breaks out of the test.
         self.context.stream.controls.push(Control::Loop {
@@ -3540,6 +3544,7 @@ impl Generator<'_> {
             unreachable!("a loop is what is going on")
         };
         self.jump(continue_label);
+        self.context.stream.loop_depth -= 1;
         self.bind_label(break_label);
     }
 
@@ -3547,6 +3552,7 @@ impl Generator<'_> {
         let head = self.new_label();
         let continue_label = self.new_label();
         let break_label = self.new_label();
+        self.context.stream.loop_depth += 1;
         self.bind_label(head);
         self.context.stream.controls.push(Control::Loop {
             continue_label,
@@ -3573,6 +3579,7 @@ impl Generator<'_> {
             unreachable!("a do-while loop is what is going on")
         };
         self.jump_if_test(test, head);
+        self.context.stream.loop_depth -= 1;
         self.end_of_statement();
         self.bind_label(break_label);
     }

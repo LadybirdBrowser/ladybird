@@ -358,6 +358,13 @@ pub enum Dependency {
     /// The shape stays stable: no object leaves it, so objects that have it
     /// keep it while other code runs.
     StableShape(CellId),
+    /// The function with the shared data in the cell keeps being the only
+    /// one with it, so that all frames of its code are in its environment.
+    OnlyClosure(CellId),
+    /// Binding `index` of the declarative environment `environment`, which
+    /// is not a global one, is never assigned again. The runtime knows from
+    /// the bytecode it compiles which bindings may be, before that runs.
+    CapturedBindingUnassigned { environment: CellId, index: u32 },
 }
 
 /// What a site of compiled code is. The runtime translates the state of

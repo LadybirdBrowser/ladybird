@@ -118,6 +118,10 @@ pub(super) struct EnvironmentCoordinateScope {
     site: EnvironmentSite,
     /// Whether `with` or a direct eval can add bindings that the layout does not have.
     stops_unresolved_lookups: bool,
+    /// One bit per binding that the code itself stores to, without the last ones that it does not store to.
+    stored_bindings: Vec<u64>,
+    /// The same for the bindings that it may store to more than once in the same environment.
+    assigned_bindings: Vec<u64>,
     /// What gets the bindings once they are all known, if anything closes over the scope.
     captured_scope: Option<Arc<EnclosingEnvironmentScope>>,
 }
@@ -224,6 +228,8 @@ impl Generator<'_> {
                 layout: EnvironmentLayout::default(),
                 site,
                 stops_unresolved_lookups: false,
+                stored_bindings: Vec::new(),
+                assigned_bindings: Vec::new(),
                 captured_scope: None,
             })
     }
@@ -256,7 +262,8 @@ impl Generator<'_> {
 
     pub(super) fn pop_lexical_environment(&mut self) {
         self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
-        let scope = self.context.environment_coordinate_scope_stack.pop().unwrap();
+        let mut scope = self.context.environment_coordinate_scope_stack.pop().unwrap();
+        scope.layout.track_assignments(&scope.assigned_bindings);
         let layout =
             (scope.layout.is_catch_environment || !scope.layout.names.is_empty()).then(|| Arc::new(scope.layout));
         if let Some(captured) = scope.captured_scope {
@@ -304,6 +311,10 @@ impl Generator<'_> {
         let coordinate = self.coordinate_in_scope(identifier, variable, inner_depth);
         if coordinate.fits_in_instruction() {
             self.note_binding_name(identifier);
+            self.note_binding_store(EnvironmentCoordinate {
+                hops: coordinate.hops + inner_depth,
+                index: coordinate.index,
+            });
             self.put(op::SetInitializedBinding { cache: coordinate, src });
         } else if coordinate.hops == 0 {
             let cache = self.next_environment_coordinate_cache();
@@ -316,6 +327,42 @@ impl Generator<'_> {
                 src,
             });
         }
+    }
+
+    /// Notes that an instruction about to come up stores to the binding at `coordinate` from the current environment, for
+    /// `EnvironmentLayout::binding_may_be_assigned()`.
+    ///
+    /// Outside of loops, an instruction runs at most once for each environment that its own code creates, while any
+    /// other code can run many times for the same environment.
+    pub(super) fn note_binding_store(&mut self, coordinate: EnvironmentCoordinate) {
+        fn insert(bindings: &mut Vec<u64>, index: usize) -> bool {
+            if index / 64 >= bindings.len() {
+                bindings.resize(index / 64 + 1, 0);
+            }
+            let bit = 1 << (index % 64);
+            let is_new = bindings[index / 64] & bit == 0;
+            bindings[index / 64] |= bit;
+            is_new
+        }
+
+        let (hops, index) = (coordinate.hops as usize, coordinate.index as usize);
+        let is_in_loop = self.context.stream.loop_depth != 0;
+        let scopes = &mut self.context.environment_coordinate_scope_stack;
+        if let Some(scope) = scopes.len().checked_sub(hops + 1) {
+            let scope = &mut scopes[scope];
+            if !insert(&mut scope.stored_bindings, index) || is_in_loop {
+                insert(&mut scope.assigned_bindings, index);
+            }
+            return;
+        }
+        let mut outer_scope = self.enclosing_environment_scope.as_deref();
+        for _ in 0..hops - scopes.len() {
+            outer_scope = outer_scope.and_then(|scope| scope.parent.as_deref());
+        }
+        let layout = outer_scope
+            .and_then(|scope| scope.layout.get()?.clone())
+            .expect("the environment at a coordinate has the binding");
+        self.context.outer_binding_stores.push((layout, coordinate.index));
     }
 
     /// Where a captured binding of the environment at `scope` is for code outside the innermost `inner_depth` ones.

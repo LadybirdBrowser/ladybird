@@ -15,11 +15,11 @@ use crate::ast::FunctionKind;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
 use crate::bytecode::executable_data::ConstantValue;
-use crate::bytecode::executable_data::EnvironmentLayout;
 use crate::bytecode::executable_data::ExecutableCacheCounts;
 use crate::bytecode::executable_data::InstanceElements;
 use crate::bytecode::executable_data::PendingClassBlueprint;
 use crate::bytecode::executable_data::TemplateStrings;
+use crate::bytecode::executable_data::{EnvironmentLayout, OuterBindingStore};
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::*;
 use crate::bytecode::source_map::SourceOffset;
@@ -51,6 +51,8 @@ pub struct CodegenContext {
     pub(super) function_environment_layout: Option<Arc<EnvironmentLayout>>,
     pub(super) environment_layouts: Vec<Option<Arc<EnvironmentLayout>>>,
     pub(super) environment_coordinate_scope_stack: Vec<EnvironmentCoordinateScope>,
+    /// The bindings of the environments around the code that it stores to, with duplicates.
+    pub(super) outer_binding_stores: Vec<OuterBindingStore>,
     pub(super) annexb_function_names: Vec<Name>,
 
     /// Caches `known_binding_location()` by identifier, with the `environment_generation` it is valid for.
@@ -67,6 +69,7 @@ impl CodegenContext {
         self.environment_coordinate_scope_stack.clear();
         self.function_environment_layout = None;
         self.environment_layouts.clear();
+        self.outer_binding_stores.clear();
         self.annexb_function_names.clear();
         self.environment_generation = self.environment_generation.wrapping_add(1);
         self.stream.clear();

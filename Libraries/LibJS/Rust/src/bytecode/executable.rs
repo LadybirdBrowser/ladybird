@@ -1675,6 +1675,13 @@ impl Executable {
         source_code: Option<&Rc<SourceCode>>,
         flushed_code: Option<&FlushedCode>,
     ) -> Gc<Executable> {
+        // NB: From here on, the code can run, and assign bindings of the environments around it.
+        crate::jit::dependencies::note_outer_binding_stores(vm, data.outer_binding_stores());
+        if flushed_code.is_some() {
+            // NB: The functions that the last executable left still note the bindings they assign in its layouts.
+            //     Where something else kept the compiled code, these are the layouts of environments in use.
+            crate::jit::dependencies::note_all_binding_assignments(vm, data.environment_layouts().iter().flatten());
+        }
         // NB: The code compiles the same every time, so it creates as many functions and has as many template objects.
         let flushed_code = flushed_code.filter(|flushed_code| {
             let fits = flushed_code.shared_function_data.len() == data.shared_function_data.len()

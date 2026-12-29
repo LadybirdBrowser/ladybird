@@ -4,11 +4,17 @@
 
 function makeCounter() {
     let count = 1;
-    return function twice() {
-        return count + count;
+    return {
+        twice: function twice() {
+            return count + count;
+        },
+        increment() {
+            ++count;
+        },
     };
 }
-const twice = makeCounter();
+const { twice, increment } = makeCounter();
+increment();
 jit.prepare(twice);
 for (let i = 0; i < 10; ++i) twice();
 jit.compile(twice);

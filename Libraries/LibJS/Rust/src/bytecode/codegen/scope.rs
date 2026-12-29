@@ -1971,6 +1971,9 @@ impl Generator<'_> {
                     }
                 }),
         );
+        let outer_binding_stores = &mut context.outer_binding_stores;
+        outer_binding_stores.sort_unstable_by_key(|(layout, index)| (Arc::as_ptr(layout).addr(), *index));
+        outer_binding_stores.dedup_by(|(a, a_index), (b, b_index)| a_index == b_index && Arc::ptr_eq(a, b));
         let class_blueprints = link_block.slice(std::mem::take(&mut self.class_blueprints).into_iter());
         ExecutableData {
             bytecode: assembled.bytecode,
@@ -1992,6 +1995,7 @@ impl Generator<'_> {
                 template_strings: block.slice(self.template_strings.drain(..)),
                 object_property_iterator_cache_count: self.object_property_iterator_cache_count,
                 environment_layouts: link_block.slice(context.environment_layouts.drain(..)),
+                outer_binding_stores: context.outer_binding_stores.drain(..).collect(),
             }
             .boxed_if_any(),
             property_key_table,

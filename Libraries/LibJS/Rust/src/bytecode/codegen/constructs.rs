@@ -743,6 +743,7 @@ impl Generator<'_> {
         if test != 0 {
             self.jump(test_label);
         }
+        self.context.stream.loop_depth += 1;
         self.bind_reachable_label(body_label);
         self.push_control(Control::Loop {
             continue_label,
@@ -770,6 +771,7 @@ impl Generator<'_> {
         } else {
             self.jump(body_label);
         }
+        self.context.stream.loop_depth -= 1;
         self.bind_label(end_label);
 
         self.end_disposal();
@@ -1196,7 +1198,9 @@ impl Generator<'_> {
             break_label: end_label,
             kind: LoopKind::Ordinary,
         });
+        self.context.stream.loop_depth += 1;
         self.sweep_loop_body(statement, target, bindings, value)?;
+        self.context.stream.loop_depth -= 1;
         self.pop_control();
         self.jump(update_label);
         self.bind_label(end_label);
@@ -1292,7 +1296,9 @@ impl Generator<'_> {
 
         // NB: What goes wrong in the iterator itself is no reason to close it.
         self.set_handler(Some(close_handler));
+        self.context.stream.loop_depth += 1;
         self.sweep_loop_body(statement, target, bindings, value)?;
+        self.context.stream.loop_depth -= 1;
         self.jump(update_label);
         self.pop_control();
         self.set_handler(outer_handler);

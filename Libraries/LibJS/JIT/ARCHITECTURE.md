@@ -484,6 +484,12 @@ a realm for the iterator protocol (`runtime/realm_watchpoints.rs`) or the one of
   value it holds (CreateGlobalFunctionBinding) is no assignment. Code only depends on this while
   the global object's shape is a dictionary: no other object gets that shape or one it leads to,
   so caches filled by writes to other objects never apply to the global object.
+- A captured binding (`CapturedBindingUnassigned`) stops keeping its value when code links that stores
+  to it from another function than the one that made its environment, or when the runtime stores to it
+  by name. The bytecode compiler sees every other store: outside of loops, code runs each of its
+  instructions at most once for each environment it makes, so a binding with one such store has its
+  final value once that is not undefined. The environment is that of all frames of the code as long as
+  their function has only one closure (`OnlyClosure`).
 - The data of a typed array (`TypedArrayStorage`) stops being at the offset its view caches when its
   buffer is detached, resized or gets other storage. All of these go through
   `ViewWindow::set_cached_data_offset()`, the only writer of the cached offset. Code that knows a
@@ -628,6 +634,8 @@ nodes that rely on its state still take the values of their own checks. Where th
 before, loads of the binding stay plain loads; for a captured binding, that holds at all of its
 loads. Closures are counted where they are created (`SharedFunctionInstanceData::closure_count()`),
 so compiled code only copies closure templates of functions that have several closures already.
+Captured bindings that keep their value for good (`ExecutableSnapshot::final_bindings`) are constants
+without a check, whatever they hold (section 5).
 
 **Imports.** An executable belongs to one module, whose imports name the same bindings for good once
 the module is linked, as do the exports of a module namespace object. The snapshot records what each

@@ -13,6 +13,7 @@ use libjs_abi::host_member::HostMember;
 
 use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, OpCode};
 use libjs_jit::code::ExitKind;
+use libjs_jit::snapshot::FinalBindingSnapshot;
 use libjs_jit::snapshot::{
     AccessorFunctionSnapshot, CallFeedbackSnapshot, CellId, ClosureTemplateSnapshot, CompileOptions, ConstructTarget,
     DirectCallTarget, EnvironmentTemplateSnapshot, ExecutableSnapshot, FeedbackSnapshot, FieldDefinitionSnapshot,
@@ -114,6 +115,8 @@ struct SnapshotBuilder<'vm> {
     target: CompileTarget,
     /// See `Executable::may_rely_on_stable_shapes()`.
     may_rely_on_stable_shapes: bool,
+    /// See `Executable::may_rely_on_unassigned_bindings()`.
+    may_rely_on_unassigned_bindings: bool,
     /// The words the compiled executable's frames start with (see `FunctionFrameFields`).
     compiled_function_fields: FunctionFrameFields,
     /// The closure templates of the compiled executable.
@@ -1588,6 +1591,9 @@ impl SnapshotBuilder<'_> {
         let frames_read_private_environment_from_function =
             frame_function.is_some() && !executable.keeps_own_environments();
         let (imports, namespace_exports) = self.imports(entry);
+        let (captured_bindings, final_bindings) = arguments_function
+            .map(|function| self.captured_bindings(function, executable, realm))
+            .unwrap_or_default();
         ExecutableSnapshot {
             frames_read_private_environment_from_function,
             rest_parameter_is_only_forwarded: executable.rest_parameter_is_only_forwarded(),
@@ -1647,9 +1653,8 @@ impl SnapshotBuilder<'_> {
                 Some(InlinedFunction::Ecmascript(function)) => self.optional_cell(function.private_environment()),
                 _ => None,
             },
-            captured_bindings: arguments_function
-                .map(|function| self.captured_bindings(function, executable, realm))
-                .unwrap_or_default(),
+            captured_bindings,
+            final_bindings,
             imports,
             namespace_exports,
             builtin: match entry.function {
@@ -1691,18 +1696,25 @@ impl SnapshotBuilder<'_> {
         }
     }
 
-    /// Object values of captured bindings of functions whose lexical environment is always their closure's
-    /// environment, while the function has no other closure, so that every frame running the code sees these
-    /// bindings. Their loads are guarded, so a reassignment or a closure created later can change the value safely.
-    /// A binding whose guard failed at any of its loads changes, so none of its loads speculates on it again.
+    /// Captured bindings of functions whose lexical environment is always their closure's environment, while the
+    /// function has no other closure, so that every frame running the code sees these bindings.
+    ///
+    /// The first ones are those that hold objects but may be assigned again. Their loads are guarded, so a reassignment
+    /// or a closure created later can change the value safely. A binding whose guard failed at any of its loads
+    /// changes, so none of its loads speculates on it again.
+    ///
+    /// The others keep their values (see `DeclarativeEnvironment::final_binding_value()`), and the code depends on that.
     fn captured_bindings(
         &mut self,
         function: Gc<EcmascriptFunctionObject>,
         executable: Gc<Executable>,
         realm: Gc<Realm>,
-    ) -> List<(EnvironmentCoordinate, GlobalValueSnapshot)> {
+    ) -> (
+        List<(EnvironmentCoordinate, GlobalValueSnapshot)>,
+        List<FinalBindingSnapshot>,
+    ) {
         if function.allocates_function_environment() || function.shared_data().closure_count() != ClosureCount::One {
-            return List::empty();
+            return Default::default();
         }
         let loads = executable
             .jit_state()
@@ -1714,14 +1726,16 @@ impl SnapshotBuilder<'_> {
             .filter(|&&(_, pc)| exit_sites.contains(&(pc, ExitKind::UnexpectedValue)))
             .map(|&(coordinate, _)| coordinate)
             .collect();
+        let mut final_bindings: Vec<FinalBindingSnapshot> = Vec::new();
         let bindings = self.snapshot.begin::<(EnvironmentCoordinate, GlobalValueSnapshot)>();
         for &(coordinate, _) in loads {
             let is_captured = self
                 .snapshot
                 .rows_of(&bindings)
                 .iter()
-                .any(|(captured, _)| *captured == coordinate);
-            if changed.contains(&coordinate) || is_captured {
+                .any(|(captured, _)| *captured == coordinate)
+                || final_bindings.iter().any(|binding| binding.coordinate == coordinate);
+            if is_captured {
                 continue;
             }
             let mut environment = function.environment();
@@ -1740,13 +1754,28 @@ impl SnapshotBuilder<'_> {
             if coordinate.index as usize >= environment.binding_count.get() as usize {
                 continue;
             }
-            let value = environment.get_initialized_binding_value_direct(coordinate.index as usize);
-            if value.is_object() {
+            let index = coordinate.index as usize;
+            let is_immutable = !environment.binding_is_mutable(index);
+            if (is_immutable || self.may_rely_on_unassigned_bindings)
+                && let Some(value) = environment.final_binding_value(self.vm, index)
+            {
+                final_bindings.push(FinalBindingSnapshot {
+                    coordinate,
+                    value: self.global_value(value, realm, None),
+                    shared_data: self.cell(function.shared_data()),
+                    environment: self.cell(Gc::from_ref(environment)),
+                    is_immutable,
+                });
+                continue;
+            }
+            let value = environment.get_initialized_binding_value_direct(index);
+            if value.is_object() && !changed.contains(&coordinate) {
                 let row = (coordinate, self.global_value(value, realm, None));
                 self.snapshot.push(row);
             }
         }
-        self.snapshot.end(bindings)
+        let bindings = self.snapshot.end(bindings);
+        (bindings, self.snapshot.add(&final_bindings))
     }
 
     /// What the imports and the exports of imported namespace objects give that the executable of `entry` reads.
@@ -1976,6 +2005,7 @@ pub(super) fn capture_snapshot<'d>(
         indices: HashMap::default(),
         target,
         may_rely_on_stable_shapes: executable.may_rely_on_stable_shapes(),
+        may_rely_on_unassigned_bindings: executable.may_rely_on_unassigned_bindings(),
         compiled_function_fields,
         closure_templates: List::empty(),
         closure_samples: Vec::new(),

@@ -18,11 +18,14 @@ use libjs_rust::api::{
     HostObject, JS_HOST_CLASS_OBJECT, JSCompletion, JSGetCacheMetadata, JSHostClass, JSHostObjectHooks, JSObject,
     JSPropertyKey, JSValue, completion_into_abi, host_data_of, object_from_abi,
 };
+use libjs_rust::ast::ProgramType;
 use libjs_rust::bytecode::executable::Executable;
 use libjs_rust::bytecode::flushing::{ALL_FLUSH_LAYERS, FlushLayer};
 use libjs_rust::bytecode::property_access::Strict;
+use libjs_rust::embedding::compile::EmbedderProgram;
 use libjs_rust::gc::class::{Extends, ExternalMemorySize, GcCell};
 use libjs_rust::gc::embedder_cell::EmbedderClass;
+use libjs_rust::gc::foreign::ForeignCellSlot;
 use libjs_rust::gc::gc_ref_cell::GcRefCell;
 use libjs_rust::gc::owned::{Owned, OwnedRefCell, OwnedSlot};
 use libjs_rust::gc::visitor::{EdgeStores, Trace, Visitor};
@@ -73,6 +76,7 @@ use libjs_rust::runtime::value_storage::ValueStorage;
 use libjs_rust::runtime::weak_map::WeakMap;
 use libjs_rust::runtime::weak_set::WeakSet;
 use libjs_rust::script::Script;
+use libjs_rust::source_code::SourceCode;
 use libjs_rust::unicode::time_zone as unicode_time_zone;
 use libjs_rust::utf16::Utf16View;
 use libtest_rust::javascript_test_host::{RunFileContext, RunFileHookResult};
@@ -103,6 +107,7 @@ pub const EXPOSED_GLOBAL_FUNCTIONS: &[(&str, RawNativeFunctionPointer)] = &[
     ("createRealm", raw_native!(create_realm)),
     ("addEnginePrivateProperty", raw_native!(add_engine_private_property)),
     ("evaluateSource", raw_native!(evaluate_source)),
+    ("evaluateSourceTwice", raw_native!(evaluate_source_twice)),
     ("evaluateModule", raw_native!(evaluate_module)),
     ("runQueuedPromiseJobs", raw_native!(run_queued_promise_jobs)),
     ("runAsyncWaitJobs", raw_native!(run_async_wait_jobs)),
@@ -420,14 +425,17 @@ fn collect_garbage(vm: &Vm) -> ThrowCompletionOr<Value> {
 }
 
 /// Runs collections that flush the code of every function that nothing but the function holds, whatever its age:
-/// only the JIT code if the argument is "jit", and the whole executable otherwise.
+/// only the JIT code if the argument is "jit", only the executables without JIT code that needs them if it is
+/// "bytecode", and all of both otherwise.
 fn flush_code(vm: &Vm) -> ThrowCompletionOr<Value> {
     let layers = if vm.argument(0).is_undefined() {
         ALL_FLUSH_LAYERS
-    } else if vm.argument(0).to_primitive_string(vm)?.to_utf8() == "jit" {
-        1 << FlushLayer::Jit as u8
     } else {
-        ALL_FLUSH_LAYERS
+        match vm.argument(0).to_primitive_string(vm)?.to_utf8().as_str() {
+            "jit" => 1 << FlushLayer::Jit as u8,
+            "bytecode" => 1 << FlushLayer::Bytecode as u8,
+            _ => ALL_FLUSH_LAYERS,
+        }
     };
     // NB: A compile job holds its executable, which would keep the code from being flushed.
     libjs_rust::jit::tier_up::wait_for_compile_jobs(vm);
@@ -489,6 +497,34 @@ fn evaluate_source(vm: &Vm) -> ThrowCompletionOr<Value> {
     };
 
     vm.run_script(script, None)
+}
+
+/// Runs two scripts that share the code they compile to, like those that a browser gets from its cache of compiled
+/// scripts, and returns the completion value of the second one.
+fn evaluate_source_twice(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let realm = vm.current_realm().expect("evaluateSourceTwice runs in a realm");
+
+    let source = vm.argument(0).to_utf16_string(vm)?;
+    let program = EmbedderProgram::parse_and_compile(&source, ProgramType::Script, 1, None);
+    let Some(compiled) = program.compiled() else {
+        return vm.throw_completion_with_message(ErrorKind::SyntaxError, "the source has syntax errors".to_owned());
+    };
+    compiled.set_retains_compiled_functions(true);
+
+    let run = || {
+        let script = EmbedderProgram::from_compiled(compiled.clone())
+            .create_script(
+                vm,
+                realm,
+                SourceCode::create(Utf16String::default(), source.clone()),
+                "",
+                ForeignCellSlot::empty(),
+            )
+            .unwrap_or_else(|_| unreachable!("the source has no syntax errors"));
+        vm.run_script(script, None)
+    };
+    run()?;
+    run()
 }
 
 fn evaluate_module(vm: &Vm) -> ThrowCompletionOr<Value> {
