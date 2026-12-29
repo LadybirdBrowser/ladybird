@@ -1,0 +1,12 @@
+letter-spacing: 100% at 10ms: 100
+letter-spacing: 100% at 20ms: 200
+letter-spacing: 100% without the animation: 160
+word-spacing: 100% at 10ms: 60
+word-spacing: 100% at 20ms: 120
+word-spacing: 100% without the animation: 96
+letter-spacing: calc(50% + 2px) at 10ms: 85
+letter-spacing: calc(50% + 2px) at 20ms: 160
+letter-spacing: calc(50% + 2px) without the animation: 130
+letter-spacing: 1em at 10ms: 100
+letter-spacing: 1em at 20ms: 200
+letter-spacing: 1em without the animation: 160
