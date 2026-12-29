@@ -184,40 +184,4 @@ impl ConvolverNode {
         self.normalize.set(value);
         Ok(())
     }
-
-    // https://webaudio.github.io/web-audio-api/#audionode-channelcount-constraints
-    pub(crate) fn set_channel_count_override(
-        &self,
-        _: &BrandedCallContext<'_>,
-        channel_count: u32,
-    ) -> WebIdlResult<()> {
-        // The channel count cannot be greater than two, and a NotSupportedError exception MUST be thrown for any attempt
-        // to change it to a value greater than two.
-        if channel_count > 2 {
-            return Err(Exception::dom(
-                "NotSupportedError",
-                "ConvolverNode does not support channel count greater than 2",
-            ));
-        }
-
-        self.node.set_channel_count_impl(channel_count)
-    }
-
-    // https://webaudio.github.io/web-audio-api/#audionode-channelcountmode-constraints
-    pub(crate) fn set_channel_count_mode_override(
-        &self,
-        _: &BrandedCallContext<'_>,
-        mode: ChannelCountMode,
-    ) -> WebIdlResult<()> {
-        // The channel count mode cannot be set to "max", and a NotSupportedError exception MUST be thrown for any attempt
-        // to set it to "max".
-        if mode == ChannelCountMode::Max {
-            return Err(Exception::dom(
-                "NotSupportedError",
-                "ConvolverNode does not support 'max' as channelCountMode.",
-            ));
-        }
-
-        self.node.set_channel_count_mode_impl(mode)
-    }
 }
