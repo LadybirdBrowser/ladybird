@@ -201,16 +201,16 @@ impl CancelAlgorithm {
             }
             Self::DefaultTee { state, for_branch2 } => {
                 if *for_branch2 {
-                    DefaultTeeState::cancel2_algorithm(*state, cx, reason)
+                    state.cancel2_algorithm(cx, reason)
                 } else {
-                    DefaultTeeState::cancel1_algorithm(*state, cx, reason)
+                    state.cancel1_algorithm(cx, reason)
                 }
             }
             Self::ByteTee { state, for_branch2 } => {
                 if *for_branch2 {
-                    ByteTeeState::cancel2_algorithm(*state, cx, reason)
+                    state.cancel2_algorithm(cx, reason)
                 } else {
-                    ByteTeeState::cancel1_algorithm(*state, cx, reason)
+                    state.cancel1_algorithm(cx, reason)
                 }
             }
             Self::TransformStream(stream) => transform_stream_default_source_cancel_algorithm(cx, *stream, reason),
