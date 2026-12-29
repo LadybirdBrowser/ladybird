@@ -1349,6 +1349,15 @@ fn prepared_calc_size(value: &StyleValueData) -> Option<(StyleValueData, Arc<cra
     }
 }
 
+/// Whether two values, if both are lengths, percentages or calculations of them, only combine as a calculation.
+fn needs_length_percentage_calculation(first: &StyleValueData, second: &StyleValueData) -> bool {
+    match (first, second) {
+        (StyleValueData::Calculated(_), _) | (_, StyleValueData::Calculated(_)) => true,
+        (StyleValueData::Length { unit: first, .. }, StyleValueData::Length { unit: second, .. }) => first != second,
+        _ => std::mem::discriminant(first) != std::mem::discriminant(second),
+    }
+}
+
 fn length_percentage_calculation_node(value: &StyleValueData) -> Option<Arc<crate::css::calc::CalcNode>> {
     match value {
         StyleValueData::Length { value, unit } => Some(Arc::new(crate::css::calc::CalcNode::Numeric(
@@ -1502,41 +1511,6 @@ fn retained_length_percentage_calculation(
     RetainedStyleValueData::from_arc(StyleValueArc::new(value))
 }
 
-fn interpolate_translate_component(
-    property_id: u16,
-    from: &StyleValueData,
-    to: &StyleValueData,
-    delta: f64,
-) -> Option<RetainedStyleValueData> {
-    if let Some(value) = interpolate_scalar_value(property_id, from, to, delta, &[]) {
-        return Some(value);
-    }
-
-    // https://drafts.csswg.org/css-values-4/#combine-mixed
-    // The computed value of a percentage-dimension mix is defined as
-    // a computed percentage if the dimension component is zero
-    let dimension_component_is_zero = match (from, to) {
-        (StyleValueData::Length { value, .. }, StyleValueData::Percentage { .. }) => *value * (1.0 - delta) == 0.0,
-        (StyleValueData::Percentage { .. }, StyleValueData::Length { value, .. }) => *value * delta == 0.0,
-        _ => false,
-    };
-    if dimension_component_is_zero {
-        let percentage = match (from, to) {
-            (StyleValueData::Length { .. }, StyleValueData::Percentage { value }) => *value * delta,
-            (StyleValueData::Percentage { value }, StyleValueData::Length { .. }) => *value * (1.0 - delta),
-            _ => unreachable!(),
-        };
-        let value =
-            RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Percentage { value: percentage }));
-        return Some(value);
-    }
-
-    let from = length_percentage_calculation_node(from)?;
-    let to = length_percentage_calculation_node(to)?;
-    let (calculation, resolved_type) = crate::css::calc::interpolate_length_percentage_calculations(from, to, delta)?;
-    Some(retained_length_percentage_calculation(calculation, resolved_type, &[]))
-}
-
 fn decode_translate_components(value: &StyleValueData) -> Option<Vec<RetainedStyleValueData>> {
     if matches!(value, StyleValueData::Keyword { keyword } if *keyword == crate::css::style_compute::none_keyword()) {
         return Some(vec![retained_zero_px(), retained_zero_px()]);
@@ -1590,7 +1564,7 @@ fn interpolate_translate(from: &StyleValueData, to: &StyleValueData, delta: f64)
     let values = from
         .iter()
         .zip(to.iter())
-        .map(|(from, to)| interpolate_translate_component(property_id::TRANSLATE, from.data(), to.data(), delta))
+        .map(|(from, to)| interpolate_scalar_value(property_id::TRANSLATE, from.data(), to.data(), delta, &[]))
         .collect::<Option<Vec<_>>>()?;
     Some(RetainedStyleValueData::from_owned(StyleValueData::Transformation(
         StyleValueBox::new(TransformationPayload {
@@ -1948,22 +1922,6 @@ fn expand_grid_tracks_and_lines(entries: &[RetainedGridTrackEntry]) -> Option<Ve
         });
     }
     Some(result)
-}
-
-fn interpolate_grid_component(
-    property_id: u16,
-    from: &RetainedStyleValueData,
-    to: &RetainedStyleValueData,
-    delta: f64,
-) -> RetainedStyleValueData {
-    if let Some(value) = interpolate_translate_component(property_id, from.data(), to.data(), delta) {
-        return value;
-    }
-    if delta < 0.5 {
-        from.clone_retained()
-    } else {
-        to.clone_retained()
-    }
 }
 
 /// Combines two track lists track by track, with `combine` for each size. Where two tracks do not combine, and for the
@@ -2406,13 +2364,14 @@ fn combine_legacy_rgb(
     )))
 }
 
-fn interpolate_basic_shape_component(
+/// The interpolated value, or the nearer one of the two values where they do not interpolate.
+fn interpolate_or_pick_nearer_value(
     property_id: u16,
     from: &RetainedStyleValueData,
     to: &RetainedStyleValueData,
     delta: f64,
 ) -> RetainedStyleValueData {
-    interpolate_translate_component(property_id, from.data(), to.data(), delta).unwrap_or_else(|| {
+    interpolate_scalar_value(property_id, from.data(), to.data(), delta, &[]).unwrap_or_else(|| {
         if delta < 0.5 {
             from.clone_retained()
         } else {
@@ -2614,7 +2573,7 @@ fn interpolate_basic_shape(
         _ => combine_basic_shapes(
             from,
             to,
-            &|from, to| Some(interpolate_basic_shape_component(property_id, from, to, delta)),
+            &|from, to| Some(interpolate_or_pick_nearer_value(property_id, from, to, delta)),
             &|from, to| interpolate_scalar_value(property_id, from.data(), to.data(), delta, &[]),
         ),
     }
@@ -3345,12 +3304,7 @@ fn composite_scalar_value(
         return Some(retained_calculation(calculation, resolved_type, &context));
     }
 
-    let needs_calculation = match (underlying, animated) {
-        (StyleValueData::Calculated(_), _) | (_, StyleValueData::Calculated(_)) => true,
-        (StyleValueData::Length { unit: a, .. }, StyleValueData::Length { unit: b, .. }) => a != b,
-        _ => std::mem::discriminant(underlying) != std::mem::discriminant(animated),
-    };
-    if needs_calculation
+    if needs_length_percentage_calculation(underlying, animated)
         && let (Some(underlying), Some(animated)) = (
             length_percentage_calculation_node(underlying),
             length_percentage_calculation_node(animated),
@@ -3840,26 +3794,27 @@ fn interpolate_scalar_value(
     // https://drafts.csswg.org/css-values-4/#combine-mixed
     // The computed value of a percentage-dimension mix is defined as
     // a computed percentage if the dimension component is zero
-    let dimension_component_is_zero = match (from, to) {
-        (StyleValueData::Length { value, .. }, StyleValueData::Percentage { .. }) => *value * (1.0 - delta) == 0.0,
-        (StyleValueData::Percentage { .. }, StyleValueData::Length { value, .. }) => *value * delta == 0.0,
-        _ => false,
+    let percentage_with_zero_dimension = match (from, to) {
+        (StyleValueData::Length { value: length, .. }, StyleValueData::Percentage { value })
+            if *length * (1.0 - delta) == 0.0 =>
+        {
+            Some(*value * delta)
+        }
+        (StyleValueData::Percentage { value }, StyleValueData::Length { value: length, .. })
+            if *length * delta == 0.0 =>
+        {
+            Some(*value * (1.0 - delta))
+        }
+        _ => None,
     };
-    if dimension_component_is_zero {
-        let percentage = match (from, to) {
-            (StyleValueData::Length { .. }, StyleValueData::Percentage { value }) => *value * delta,
-            (StyleValueData::Percentage { value }, StyleValueData::Length { .. }) => *value * (1.0 - delta),
-            _ => unreachable!(),
-        };
+    if let Some(percentage) = percentage_with_zero_dimension {
         let range = accepted_range(property_id, VALUE_TYPE_PERCENTAGE, range_overrides);
         return Some(RetainedStyleValueData::from_owned(StyleValueData::Percentage {
             value: clamp_to_range(percentage, range),
         }));
     }
 
-    if (matches!(from, StyleValueData::Calculated { .. })
-        || matches!(to, StyleValueData::Calculated { .. })
-        || std::mem::discriminant(from) != std::mem::discriminant(to))
+    if needs_length_percentage_calculation(from, to)
         && let (Some(from), Some(to)) = (
             length_percentage_calculation_node(from),
             length_percentage_calculation_node(to),
@@ -3885,7 +3840,6 @@ fn interpolate_scalar_value(
         (StyleValueData::RadialSize(from), StyleValueData::RadialSize(to)) => {
             combine_radial_sizes(from, to, &|from, to| {
                 interpolate_scalar_value(property_id, from.data(), to.data(), delta, RADIAL_SIZE_RANGES)
-                    .or_else(|| interpolate_translate_component(property_id, from.data(), to.data(), delta))
             })?
         }
         (from_value @ StyleValueData::Keyword { keyword: from }, StyleValueData::Keyword { keyword: to })
@@ -4088,7 +4042,7 @@ fn interpolate_scalar_value(
             let (Some(from), Some(to)) = (from.optional_data(), to.optional_data()) else {
                 return None;
             };
-            let offset = interpolate_translate_component(property_id, from, to, delta)?;
+            let offset = interpolate_scalar_value(property_id, from, to, delta, &[])?;
             StyleValueData::Edge {
                 has_edge: false,
                 edge: 0,
@@ -5716,22 +5670,6 @@ fn interpolate_transform_list_impl(
 
         let mut arguments = Vec::with_capacity(from_arguments.len());
         for (from, to) in from_arguments.iter().zip(to_arguments.iter()) {
-            if matches!(
-                transform_function,
-                TRANSFORM_FUNCTION_TRANSLATE
-                    | TRANSFORM_FUNCTION_TRANSLATE_3D
-                    | TRANSFORM_FUNCTION_TRANSLATE_X
-                    | TRANSFORM_FUNCTION_TRANSLATE_Y
-                    | TRANSFORM_FUNCTION_TRANSLATE_Z
-            ) {
-                arguments.push(interpolate_translate_component(
-                    property_id,
-                    from.data(),
-                    to.data(),
-                    delta,
-                )?);
-                continue;
-            }
             arguments.push(interpolate_scalar_value(
                 property_id,
                 from.data(),
@@ -7578,7 +7516,7 @@ fn interpolate_grid_track_size_list(
         return None;
     };
     combine_grid_track_size_lists(from, to, delta < 0.5, &|from, to| {
-        interpolate_grid_component(property_id, from, to, delta)
+        interpolate_or_pick_nearer_value(property_id, from, to, delta)
     })
 }
 
@@ -10099,12 +10037,12 @@ mod tests {
     }
 
     #[test]
-    fn combines_lengths_with_different_units_discretely() {
+    fn interpolates_lengths_with_different_units_as_a_calculation() {
         let from = StyleValueArc::new(StyleValueData::Length { value: 10.0, unit: 0 });
         let to = StyleValueArc::new(StyleValueData::Length { value: 20.0, unit: 1 });
         let result = interpolate_value(Some(&animation_context(true)), property_id::WIDTH, &from, &to, 0.75);
         let value = result.unwrap().into_arc();
-        assert!(matches!(&*value, StyleValueData::Length { value, unit } if *value == 20.0 && *unit == 1));
+        assert!(matches!(&*value, StyleValueData::Calculated { .. }));
     }
 
     #[test]
