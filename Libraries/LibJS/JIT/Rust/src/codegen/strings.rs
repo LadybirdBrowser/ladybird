@@ -493,14 +493,18 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Jumps to `yes` if `value` is the function object of `builtin`, like
     /// `validate_builtin` checks it. Other values branch to `no` or fall through.
     pub(super) fn emit_builtin_test(&mut self, node: NodeId, value: Gpr, builtin: Builtin, yes: Label, no: Label) {
-        let (scratch, function) = (self.pinned.scratch, self.temp(node, 0));
+        let function = self.temp(node, 0);
         let layout = self.runtime.layout;
         self.unbox_object_or_branch(function, value, no);
         self.branch_on_object_flags(Condition::Zero, function, self.runtime.object_flag_is_function, no);
-        self.masm
-            .load8(scratch, &Address::new(function, layout.function_object_builtin as i32));
-        self.masm
-            .branch32_imm(Condition::Equal, scratch, i32::from(builtin as u8) + 1, yes);
+        // The builtin byte reserves zero for functions without a builtin.
+        const { assert!(Builtin::ALL.len() <= u8::MAX as usize) };
+        self.masm.branch8_memory_imm(
+            Condition::Equal,
+            &Address::new(function, layout.function_object_builtin as i32),
+            builtin as u8 + 1,
+            yes,
+        );
     }
 
     /// `StringLength`: the length of a string.

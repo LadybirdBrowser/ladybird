@@ -76,12 +76,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             scratch,
             slow,
         );
-        self.masm
-            .load8(scratch, &Address::new(keys, layout.property_iterator_fast_path as i32));
-        self.masm.branch32_imm(
+        self.masm.branch8_memory_imm(
             Condition::NotEqual,
-            scratch,
-            i32::from(layout.property_iterator_fast_path_plain_named),
+            &Address::new(keys, layout.property_iterator_fast_path as i32),
+            layout.property_iterator_fast_path_plain_named,
             slow,
         );
         for unusual in [
@@ -169,14 +167,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             i32::from(layout.property_iterator_fast_path_packed_indexed),
             no,
         );
-        self.masm.load8(
-            scratch,
-            &Address::new(object, layout.object_indexed_storage_kind as i32),
-        );
-        self.masm.branch32_imm(
+        self.masm.branch8_memory_imm(
             Condition::NotEqual,
-            scratch,
-            i32::from(layout.indexed_storage_kind_packed),
+            &Address::new(object, layout.object_indexed_storage_kind as i32),
+            layout.indexed_storage_kind_packed,
             no,
         );
         self.masm.load32(

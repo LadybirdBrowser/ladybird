@@ -42,12 +42,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_load_class(scratch, object);
         self.masm
             .branch64_imm(Condition::NotEqual, scratch, layout.array_iterator_class as i64, fail);
-        self.masm
-            .load8(scratch, &Address::new(object, layout.array_iterator_kind as i32));
-        self.masm.branch32_imm(
+        self.masm.branch8_memory_imm(
             Condition::NotEqual,
-            scratch,
-            i32::from(layout.array_iterator_kind_value),
+            &Address::new(object, layout.array_iterator_kind as i32),
+            layout.array_iterator_kind_value,
             fail,
         );
         if !invert {

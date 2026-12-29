@@ -1063,6 +1063,21 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         });
     }
 
+    fn branch8_memory_imm(&mut self, condition: Condition, address: &Address, imm: u8, target: Label) {
+        // Both operands are zero-extended bytes, so their order is unsigned.
+        let condition = match condition {
+            Condition::LessThan | Condition::Negative => Condition::Below,
+            Condition::LessThanOrEqual => Condition::BelowOrEqual,
+            Condition::GreaterThan => Condition::Above,
+            Condition::GreaterThanOrEqual | Condition::PositiveOrZero => Condition::AboveOrEqual,
+            other => other,
+        };
+        self.branch_group(|m| {
+            m.assembler.cmp8_mi(address, imm);
+            m.assembler.jcc(condition_code(condition), target);
+        });
+    }
+
     fn branch16_memory_imm(&mut self, condition: Condition, address: &Address, imm: u16, target: Label) {
         // NB: 16-bit compares only see the low 16 bits, so a sign-extended
         //     imm8 matches the zero-extended value if it has the same bits.
