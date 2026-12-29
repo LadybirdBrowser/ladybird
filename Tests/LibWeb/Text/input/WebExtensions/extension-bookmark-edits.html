@@ -177,9 +177,10 @@
         println(`move folder dates: ${sourceAfterMove.dateGroupModified > 0 && targetAfterMove.dateGroupModified > 0 && datedMove.parentId === "date-target"}`);
 
         const staleItem = { id: "stale", type: "folder", title: "Old", dateAdded: 1, lastModified: 0, children: [] };
+        const stalePage = { id: "stale-page", type: "bookmark", title: "Old page", url: "https://example.test/", dateAdded: 1, lastModified: 0 };
         const staleError = await internals.changeHistoryForTesting(
             "bookmarks-set",
-            JSON.stringify({ extension: id, items: [staleItem] })
+            JSON.stringify({ extension: id, items: [staleItem, stalePage] })
         );
         if (staleError) throw new Error(staleError);
         const unchangedDate = await call("update", "stale", { title: "Old" });
@@ -187,6 +188,12 @@
         const updatedDate = await call("update", "stale", { title: "New" });
         await event("onChanged", "stale");
         println(`updated old timestamp: ${updatedDate.dateGroupModified > 0}`);
+        const pageTimestamp = () => internals.changeHistoryForTesting(
+            "bookmarks-last-modified", JSON.stringify({ extension: id, id: "stale-page" })
+        );
+        const oldPageTimestamp = await pageTimestamp();
+        await call("update", "stale-page", { title: "Old page" });
+        println(`unchanged bookmark timestamp updated: ${oldPageTimestamp === "0" && Number(await pageTimestamp()) > 0}`);
         let deepTree = { id: "f62", type: "folder", title: "62", children: [] };
         for (let depth = 61; depth > 0; --depth)
             deepTree = { id: `f${depth}`, type: "folder", title: String(depth), children: [deepTree] };

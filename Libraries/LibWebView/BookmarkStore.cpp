@@ -484,7 +484,7 @@ bool BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> 
     bookmark.title = move(title);
     item->last_modified = last_modified.value_or(UnixDateTime::now());
 
-    return commit_edit(move(items), *item, { title_changed, url_changed }, position, folder_change);
+    return commit_edit(move(items), *item, { title_changed, url_changed, true }, position, folder_change);
 }
 
 bool BookmarkStore::edit_folder(StringView id, Optional<String> title, FolderChange folder_change, Optional<UnixDateTime> last_modified)
@@ -508,7 +508,7 @@ bool BookmarkStore::commit_edit(Vector<BookmarkItem> items, BookmarkItem const& 
     if (folder_change.original != folder_change.selected && position.parent_id != folder_change.selected)
         return commit_move(move(items), { &item.id, 1 }, folder_change.selected, NumericLimits<size_t>::max(), fields);
 
-    if (!fields.title && !fields.url)
+    if (!fields.title && !fields.url && !fields.persist_unchanged)
         return true;
     if (!commit_items(move(items)))
         return false;

@@ -455,6 +455,15 @@ String play_ui_for_testing(StringView action, StringView json)
             return "Could not save folder"_string;
         return {};
     }
+    if (action == "bookmarks-last-modified"sv) {
+        auto extension = Application::extension_registry().find_by_id(object.get_string("extension"sv).value_or({}));
+        if (!extension)
+            return "Unknown extension"_string;
+        auto item = bookmarks_for_testing(*extension).find_item_by_id(object.get_string("id"sv).value_or({}));
+        if (!item.has_value())
+            return "Unknown bookmark"_string;
+        return MUST(String::formatted("{}", item->last_modified.milliseconds_since_epoch()));
+    }
     auto url = URL::Parser::basic_parse(object.get_string("url"sv).value_or({}));
     if (!url.has_value())
         return "Invalid URL"_string;

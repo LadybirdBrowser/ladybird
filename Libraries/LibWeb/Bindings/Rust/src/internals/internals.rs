@@ -2103,6 +2103,7 @@ impl Internals {
             "bookmarks-set",
             "bookmarks-change",
             "bookmarks-edit-folder",
+            "bookmarks-last-modified",
             "sessions-close",
             "sessions-keep-values",
             "sessions-release-values",
