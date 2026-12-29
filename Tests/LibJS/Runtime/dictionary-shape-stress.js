@@ -792,3 +792,26 @@ describe("constructor patterns with dictionaries", () => {
         expect(things[4].p10).toBe(50);
     });
 });
+
+test("growing named storage keeps old and new values alive", () => {
+    const first = {};
+    const second = {};
+    for (let i = 0; i < 8192; ++i) {
+        const key = "name" + i;
+        first[key] = { i };
+        second[key] = first;
+        if (i === 2047 || i === 4095) {
+            gc();
+            first.name1 = { i: 1 };
+        }
+    }
+    gc();
+    let sum = 0;
+    for (let i = 0; i < 8192; ++i) {
+        const key = "name" + i;
+        sum += second[key][key].i;
+    }
+    expect(sum).toBe((8192 * 8191) / 2);
+    expect(first.name1.i).toBe(1);
+    expect(first.name8191.i).toBe(8191);
+});

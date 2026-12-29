@@ -11,8 +11,8 @@
 //! beyond the largest size class is a large cell (see gc_allocator_set_large()), with blocks of its own.
 //!
 //! The object that owns the storage visits the values it uses and the ValueStorage cell, which visits nothing itself.
-//! Large indexed storage goes back to the heap as soon as its owner replaces it. Other storage is collected once
-//! its owner drops it. Storage allocation never collects garbage, so an object may grow its storage in the middle
+//! An object can return large storage to the heap as soon as it replaces it. Smaller cells share a block
+//! and are collected normally. Storage allocation never collects garbage, so an object may grow its storage in the middle
 //! of a change (a new shape set before its storage grows).
 
 use core::cell::Cell;
@@ -207,13 +207,15 @@ fn allocate_large(heap: &Heap, capacity: u32, fill: Value) -> *mut Value {
         .cast::<Value>()
 }
 
-/// Tries to resize large indexed storage without copying it. Shrinking can return whole blocks,
+/// Tries to resize a large storage cell without copying it. Shrinking can return whole blocks,
 /// and growing only needs the extra blocks instead of space for both the old and new storage.
 ///
 /// # Safety
 ///
-/// `values` must be large indexed storage, exclusively held by the caller.
-pub unsafe fn try_resize_indexed(heap: &Heap, values: *mut Value, new_capacity: u32) -> bool {
+/// `values` must point to the first value in a large storage cell owned exclusively by the caller.
+/// `fill` must not hold a cell.
+pub unsafe fn try_resize(heap: &Heap, values: *mut Value, new_capacity: u32, fill: Value) -> bool {
+    assert!(!fill.is_cell());
     assert!((MAX_CELL_CAPACITY + 1..=MAX_CAPACITY).contains(&new_capacity));
     // SAFETY: The caller owns the storage.
     let old_capacity = unsafe { capacity(values) };
@@ -230,21 +232,21 @@ pub unsafe fn try_resize_indexed(heap: &Heap, values: *mut Value, new_capacity: 
     let end = (size - VALUES_OFFSET) / size_of::<Value>();
     for index in old_capacity.min(new_capacity) as usize..end {
         // SAFETY: The resized cell contains exactly this many values.
-        unsafe { values.add(index).write(Value::EMPTY) };
+        unsafe { values.add(index).write(fill) };
     }
     // SAFETY: The caller has exclusive access to the storage.
     unsafe { (*storage.as_ptr()).capacity = new_capacity };
     true
 }
 
-/// Returns the blocks of outgrown indexed storage without waiting for another allocation to trigger a
+/// Returns the blocks of outgrown storage without waiting for another allocation to trigger a
 /// collection. Smaller cells share a block and are collected normally.
 ///
 /// # Safety
 ///
-/// `values` must be null or indexed storage that nothing uses any more.
+/// `values` must be null or point to the first value in a storage cell that nothing uses any more.
 #[inline]
-pub unsafe fn release_indexed(heap: &Heap, values: *mut Value) {
+pub unsafe fn release(heap: &Heap, values: *mut Value) {
     // SAFETY: The caller has relinquished the storage. The capacity determines if it has blocks of its own.
     if !values.is_null() && unsafe { capacity(values) } > MAX_CELL_CAPACITY {
         // SAFETY: The cell is a large ValueStorage of this heap, and no pointers into it remain.

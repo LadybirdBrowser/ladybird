@@ -210,7 +210,7 @@ impl IndexedDictionary {
             }
         }
         // SAFETY: Only this dictionary used the old table, and all its entries have been transferred.
-        unsafe { value_storage::release_indexed(vm.heap(), old_table) };
+        unsafe { value_storage::release(vm.heap(), old_table) };
     }
 
     /// Adds an element for `index`, which the table does not hold and has room for.
