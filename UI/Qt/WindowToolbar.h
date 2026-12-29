@@ -65,6 +65,7 @@ public:
     virtual ~WindowToolbar() override;
 
     static int toolbar_height(bool window_controls_visible);
+    static QSize window_control_button_size();
 
     void bind(Tab*);
     QAction& zoom_level_action() const { return m_zoom_level_action.action(); }
