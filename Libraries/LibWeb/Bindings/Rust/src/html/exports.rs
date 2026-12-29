@@ -37,6 +37,7 @@ use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
+use crate::bindings::wrapper;
 use crate::css::highlight_registry;
 use crate::dom::event::EventInit;
 use crate::dom::event_hooks;
@@ -230,6 +231,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
     highlight_registry::register();
     html_media_element::register();
     mutation_observer::register();
+    wrapper::register();
     // SAFETY: The caller's thread has no VM.
     unsafe { js_embedder_create_vm() };
 }

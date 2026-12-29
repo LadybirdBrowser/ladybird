@@ -33,12 +33,11 @@ use crate::bindings::Exception;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
+use crate::bindings::interface::{realm_of_node_document, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::on_main_thread;
 use crate::bindings::world::{self, StoredPromise};
 use crate::dom::document::CppDocument;
-use crate::dom::element::relevant_realm_of_node_document;
 use crate::dom::event::Event;
 use crate::dom::node::node_of;
 
@@ -210,7 +209,7 @@ impl LockRequestError {
 ///     ends its request, may be in another one by the time the task runs.
 fn queue_a_task_to_fail(vm: &Vm, element: DomNode, promise: StoredPromise, error: LockRequestError) {
     let cx = on_main_thread(vm);
-    let realm = relevant_realm_of_node_document(&element);
+    let realm = realm_of_node_document(element.cell());
     queue_a_global_task(
         vm,
         realm.global_object(),
@@ -231,7 +230,7 @@ fn queue_a_task_to_fail(vm: &Vm, element: DomNode, promise: StoredPromise, error
 /// NB: The event goes to the element's node document as the task is queued, see queue_a_task_to_fail().
 fn queue_a_task_to_succeed(vm: &Vm, element: DomNode, promise: StoredPromise) {
     let cx = on_main_thread(vm);
-    let realm = relevant_realm_of_node_document(&element);
+    let realm = realm_of_node_document(element.cell());
     queue_a_global_task(
         vm,
         realm.global_object(),
@@ -284,7 +283,7 @@ pub(crate) fn request_pointer_lock(vm: &Vm, element: DomNode, promise: StoredPro
     //    2. Return promise.
     // NB: The chrome decides these as it answers the lock request, see handle_lock_request_response(), as it does not
     //     take the page's word for them. It hears whether the window has transient activation, which it may only doubt.
-    let has_transient_activation = window_from_global_object(relevant_realm_of_node_document(&element).global_object())
+    let has_transient_activation = window_from_global_object(realm_of_node_document(element.cell()).global_object())
         .is_some_and(|window| window.has_transient_activation());
 
     // 5. If options["unadjustedMovement"] is true and the platform does not support unadjustedMovement:
@@ -440,7 +439,7 @@ fn handle_lock_request_response(vm: &Vm, page_id: u64, response: u8) {
         page_id,
         PointerLockState {
             target: element,
-            realm: relevant_realm_of_node_document(&element),
+            realm: realm_of_node_document(element.cell()),
             cursor_position: (screen_x, screen_y),
             cursor_visual_viewport_position: (visual_viewport_x, visual_viewport_y),
         },

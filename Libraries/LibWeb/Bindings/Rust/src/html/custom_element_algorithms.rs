@@ -25,12 +25,11 @@ use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::{DomNode, wrap_wrappable};
-use crate::bindings::interface::{Ref, report_an_exception_to_global_object};
+use crate::bindings::interface::{Ref, realm_of_node_document, report_an_exception_to_global_object};
 use crate::bindings::promise::exception_value;
 use crate::bindings::world;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::world::with_call_context;
-use crate::dom::element::relevant_realm_of_node_document;
 use crate::html::custom_element_registry::{
     CustomElementRegistry, DefinitionRef, definition_of, handle_of_definition, registry_of,
 };
@@ -170,7 +169,7 @@ fn upgrade_an_element(vm: &Vm, element: DomNode, definition: DefinitionRef) -> T
         // 1. If definition's disable shadow is true and element's shadow root is non-null, then throw a
         //    "NotSupportedError" DOMException.
         if definition.disable_shadow() && dom_bindings::shadow_root(cx, element.cell()).is_some() {
-            let realm = relevant_realm_of_node_document(&element);
+            let realm = realm_of_node_document(element.cell());
             return Err(not_supported_error(
                 vm,
                 realm,
@@ -279,7 +278,7 @@ pub(crate) fn construct_autonomous_custom_element_and_report(
         else {
             return Err(Throw::new(exception_value(
                 vm,
-                relevant_realm_of_node_document(&document),
+                realm_of_node_document(document.cell()),
                 Exception::type_error("Custom element constructor must return an object that implements HTMLElement"),
             )));
         };
@@ -320,7 +319,7 @@ pub(crate) fn construct_autonomous_custom_element_and_report(
         };
         Err(not_supported_error(
             vm,
-            relevant_realm_of_node_document(&document),
+            realm_of_node_document(document.cell()),
             message,
         ))
     })();

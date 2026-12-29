@@ -151,7 +151,7 @@ fn run_request_picture_in_picture_steps(vm: &Vm, this: &DomNode, promise: Stored
     let picture_in_picture_element =
         dom_bindings::picture_in_picture_element_of_document(this.on_main_thread(), this.cell());
     if picture_in_picture_element.is_none() {
-        let global_object = realm_of_node_document(this.as_ptr()).global_object();
+        let global_object = realm_of_node_document(this.cell()).global_object();
         let window = window_from_global_object(global_object).expect("a document of a page has a Window");
 
         // 1. If this's relevant global object does not have a transient activation, then return a promise rejected

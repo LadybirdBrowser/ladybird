@@ -290,7 +290,7 @@ pub(crate) fn move_node(
             id_map::element_moved(main_thread, inclusive_descendant, old_parent_root, new_root);
             moved_named_elements.note(main_thread, inclusive_descendant);
         }
-        moved_named_elements.finish(main_thread, node.document());
+        moved_named_elements.finish(node.document());
     }
 
     crate::css::style::arrival_walk::record_node_moved(main_thread, node, old_parent, new_parent);

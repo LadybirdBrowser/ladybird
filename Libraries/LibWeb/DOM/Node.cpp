@@ -1560,12 +1560,6 @@ void web_clipboard_write_selected_contents(Node* document, size_t html, size_t t
 // Defined in Bindings/Rust/src/html/speculative_html_parser.rs.
 extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::SpeculativeFetch const*);
 
-// Defined in Bindings/Rust/src/dom/collection.rs.
-extern "C" Bindings::RustInterfaceCell* web_dom_create_collection(Node* root, RustFFI::CollectionScope, RustFFI::CollectionFilter, u8 flags, size_t name);
-
-// Defined in Bindings/Rust/src/bindings/wrapper.rs.
-extern "C" void web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper(Node*);
-
 // Defined in Bindings/Rust/src/dom/dom_token_list.rs.
 extern "C" {
 void* web_dom_token_list_create_reflected(Node* element, RustFFI::TokenListAttribute);
@@ -1585,7 +1579,6 @@ void* web_style_property_map_create(void* properties);
 extern "C" {
 void web_dom_element_perform_a_scroll(Node*, CSSPixelPoint const* position, u8 behavior, CSSPixelPoint const* relative_displacement, void* promise);
 void web_html_window_scroll(EventTarget*, double x, double y, CSSPixelPoint const* relative_displacement, void* promise);
-void web_bindings_with_temporary_execution_context_of_node_document(Node*, void (*run)(void*), void* context);
 void web_webidl_resolve_promise_with_undefined(void* promise);
 void web_webidl_reject_promises(void* const* promises, size_t count, size_t name, size_t message);
 }
@@ -1663,15 +1656,12 @@ void web_page_client_request_select_dropdown(Node* node, ReadonlySpan<RustFFI::S
 
 static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .tell_pointers_of_removal = RustDOMHooks::tell_pointers_of_removal,
-    .preserve_main_world_wrapper = Bindings::web_bindings_preserve_main_world_wrapper_of_node,
     .throw_not_supported_error = RustDOMHooks::throw_not_supported_error,
     .selected_range_changed = RustRangeHooks::selected_range_changed,
     .update_primary_selection = [](Node* document) { as<Document>(*document).page().update_primary_selection(); },
     .request_frame_for_pending_repaint = [](Node* document) { as<Document>(*document).request_frame_for_pending_repaint(); },
     .create_range = RustDOMHooks::create_range,
     .ensure_rare_data = RustDOMHooks::ensure_rare_data,
-    .create_collection = web_dom_create_collection,
-    .invalidate_property_lookup_caches_of_main_world_wrapper = web_bindings_invalidate_property_lookup_caches_of_main_world_wrapper,
     .mutation_side_effects = RustDOMHooks::mutation_side_effects,
     .synchronize_style_attribute = RustAttributeHooks::synchronize_style_attribute,
     .ensure_attribute_map = [](Node* element) { (void)static_cast<Element&>(*element).attributes(); },
@@ -1753,7 +1743,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .scroll_window = web_html_window_scroll,
         .resolve_promise = web_webidl_resolve_promise_with_undefined,
         .reject_promises = web_webidl_reject_promises,
-        .with_temporary_execution_context = web_bindings_with_temporary_execution_context_of_node_document,
         .create_text_track = web_rust_text_track_create,
         .track_element_attribute_changed = web_rust_html_track_element_attribute_changed,
         .track_element_inserted = web_rust_html_track_element_inserted,

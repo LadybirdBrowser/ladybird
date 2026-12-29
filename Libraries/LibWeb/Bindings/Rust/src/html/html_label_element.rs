@@ -13,7 +13,6 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
-use crate::dom::collection::new_collection;
 use crate::dom::node::node_of;
 use crate::dom::node_list::NodeList;
 
@@ -28,8 +27,7 @@ pub(crate) fn form(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<
 }
 
 pub(crate) fn labels_of(this: &DomNode, cx: &BrandedCallContext<'_>) -> Option<Ref<NodeList>> {
-    // SAFETY: The element is live, and this runs on the main thread.
-    let labels = dom_bindings::labels(cx, this.cell(), |recipe| unsafe { new_collection(this.cell(), recipe) })?;
+    let labels = dom_bindings::labels(cx, this.cell())?;
     // SAFETY: The element keeps the cell of the list alive.
     Some(unsafe { cell_from_abi(labels.as_ptr()) })
 }

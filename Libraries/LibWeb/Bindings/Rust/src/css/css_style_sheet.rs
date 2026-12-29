@@ -356,7 +356,7 @@ impl CSSStyleSheet {
             .native()
             .constructor_document_cell(cx)
             .expect("a constructed sheet remembers the document whose realm created it");
-        let realm = realm_of_node_document(std::ptr::from_ref(document).cast_mut().cast());
+        let realm = realm_of_node_document(document);
         let object = self.object.borrow().expect("a sheet knows its object");
         deferred_invoke(
             cx.vm(),

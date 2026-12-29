@@ -1,0 +1,55 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What the Rust bindings, which make the objects that script has of nodes, do with these objects for the algorithms in
+//! this crate. The bindings depend on this crate, and so register it.
+
+use core::ptr::NonNull;
+use std::sync::OnceLock;
+
+use super::collection::{CollectionCell, CollectionRecipe};
+use super::node::NodeCell;
+use super::node_ref::NodeRef;
+use crate::stage::MainThread;
+
+pub struct NodeObjectHooks {
+    /// Preserves the wrapper of the node in the main world, so that the node keeps the realm it was created in.
+    /// https://dom.spec.whatwg.org/#create-a-node
+    pub preserve_main_world_wrapper: fn(&NodeCell),
+    /// Invalidates the property lookup caches of the wrapper of the node in the main world, if it has one, as a
+    /// supported property name of the node joins.
+    pub invalidate_property_lookup_caches_of_main_world_wrapper: fn(&NodeCell),
+    /// A new HTMLCollection or NodeList that is rooted at the node.
+    pub create_collection: fn(root: &NodeCell, CollectionRecipe) -> NonNull<CollectionCell>,
+    /// Runs the steps with a temporary execution context of the relevant realm of the node document of the node.
+    pub with_temporary_execution_context: fn(&NodeCell, steps: &mut dyn FnMut()),
+}
+
+static HOOKS: OnceLock<NodeObjectHooks> = OnceLock::new();
+
+pub(crate) fn hooks() -> &'static NodeObjectHooks {
+    HOOKS
+        .get()
+        .expect("the bindings register the node object hooks before any node exists")
+}
+
+/// Registers what the bindings do with the objects of nodes, which each agent does as it starts. All of them register
+/// the same hooks, of which the first stay.
+pub fn register_node_object_hooks(hooks: NodeObjectHooks) {
+    HOOKS.get_or_init(|| hooks);
+}
+
+/// Runs `steps` with a temporary execution context of the relevant realm of the node document of `node`.
+pub(crate) fn with_temporary_execution_context<'m, F: FnOnce(&mut MainThread<'m>)>(
+    main_thread: &mut MainThread<'m>,
+    node: NodeRef,
+    steps: F,
+) {
+    let mut steps = Some(steps);
+    (hooks().with_temporary_execution_context)(node.cell(), &mut || {
+        (steps.take().expect("the steps run once"))(main_thread);
+    });
+}

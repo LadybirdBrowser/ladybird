@@ -66,6 +66,7 @@ pub mod node_core;
 pub mod node_directory;
 pub mod node_interface;
 pub mod node_mixins;
+pub mod node_object_hooks;
 pub mod node_objects;
 pub mod node_ref;
 pub mod observer_geometry;

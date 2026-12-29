@@ -1733,10 +1733,9 @@ pub(crate) fn get_elements_by_name(
     element_name: Utf16String,
 ) -> WebIdlResult<Ref<NodeList>> {
     let recipe = dom_bindings::elements_by_name_recipe(Utf16FlyString::from_utf16_string(&element_name));
-    // SAFETY: The document is live, and the bindings run on the main thread.
-    let collection = unsafe { new_collection(this.cell(), recipe) };
+    let collection = new_collection(this.cell(), recipe);
     // SAFETY: The cell is that of a new NodeList, which nothing else holds before it is wrapped.
-    Ok(unsafe { cell_from_abi(collection.as_ptr()) })
+    Ok(unsafe { cell_from_abi(collection.as_ptr().cast()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open

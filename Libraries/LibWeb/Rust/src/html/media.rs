@@ -49,6 +49,7 @@ use crate::dom::hooks::MediaStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
+use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -1212,7 +1213,7 @@ fn take_play_promises_held_for_kept_task(element: NodeRef, id: u64) -> Vec<Forei
 /// https://html.spec.whatwg.org/multipage/media.html#resolve-pending-play-promises
 fn resolve_pending_play_promises(main_thread: &mut MainThread<'_>, element: NodeRef, promises: &[ForeignCellRoot]) {
     // AD-HOC: An execution context is required for Promise resolving hooks.
-    hooks::with_temporary_execution_context(main_thread, element, |main_thread| {
+    with_temporary_execution_context(main_thread, element, |main_thread| {
         // To resolve pending play promises for a media element given promises (a list of promises), the user agent must
         // resolve each promise in promises with undefined.
         for promise in promises {
@@ -1230,7 +1231,7 @@ pub(crate) fn reject_pending_play_promises(
     message: &str,
 ) {
     // AD-HOC: An execution context is required for Promise rejection hooks.
-    hooks::with_temporary_execution_context(main_thread, element, |main_thread| {
+    with_temporary_execution_context(main_thread, element, |main_thread| {
         // To reject pending play promises for a media element given promises (a list of promises) and error (an
         // exception name), the user agent must reject each promise in promises with error.
         let promises: Vec<_> = promises.iter().map(|promise| promise.cell().as_ptr()).collect();

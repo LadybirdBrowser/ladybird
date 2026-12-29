@@ -18,9 +18,9 @@ use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, check_validity, hook_exception_in_realm};
-use crate::bindings::interface::Ref;
+use crate::bindings::interface::{Ref, realm_of_node_document};
 use crate::bindings::{Exception, WebIdlResult};
-use crate::dom::element::{relevant_global_object_of_node_document, relevant_realm_of_node_document};
+use crate::dom::element::relevant_global_object_of_node_document;
 use crate::dom::node::node_of;
 use crate::html::sanitizer::{SetHTMLOptions, SetHTMLUnsafeOptions};
 use crate::html::sanitizer_configuration::{SanitizerOptions, get_a_sanitizer_config_from_options};
@@ -397,7 +397,7 @@ pub(crate) fn is_in_xml_document(node: &DomNode) -> bool {
 fn realm_for_exceptions(node: &DomNode) -> Gc<Realm> {
     Vm::of_this_thread()
         .current_realm()
-        .unwrap_or_else(|| relevant_realm_of_node_document(node))
+        .unwrap_or_else(|| realm_of_node_document(node.cell()))
 }
 
 /// The result of creating an element given node's node document, "body", and the HTML namespace.

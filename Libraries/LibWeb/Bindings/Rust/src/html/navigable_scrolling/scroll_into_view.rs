@@ -20,10 +20,6 @@ use crate::bindings::interface::{realm_of_node_document, with_temporary_executio
 use crate::bindings::promise::get_promise_for_wait_for_all;
 use crate::bindings::world::{self, StoredPromise};
 
-fn cell_pointer(node: &NodeCell) -> *mut core::ffi::c_void {
-    (&raw const *node).cast_mut().cast()
-}
-
 struct Steps<'vm> {
     behavior: ScrollBehavior,
     ancestor_promises: MarkedVec<'vm, StoredPromise>,
@@ -48,9 +44,10 @@ impl ScrollIntoViewSteps for Steps<'_> {
             return;
         };
         let element = element.map(|element| {
-            // SAFETY: The element is live.
-            let cell = unsafe { CppCell::from_raw(cell_pointer(element)) };
-            (cell, cssom_view::unique_id_of(on_main_thread(), element))
+            (
+                CppCell::of_node(element),
+                cssom_view::unique_id_of(on_main_thread(), element),
+            )
         });
         let promise = scrolling.perform_a_scroll(element, position, self.behavior, None);
         self.ancestor_promises.push(promise);
@@ -75,7 +72,7 @@ pub(crate) fn scroll_a_target_into_view(
     //         not necessarily have a JavaScript execution context. The scrolling algorithms create
     //         promises even when their caller does not request one, so provide the target Document's
     //         relevant settings object while those promises are created and resolved.
-    with_temporary_execution_context(realm_of_node_document(cell_pointer(target_node)), || {
+    with_temporary_execution_context(realm_of_node_document(target_node), || {
         let vm = Vm::of_this_thread();
         let mut steps = Steps {
             behavior,
@@ -130,7 +127,7 @@ pub(crate) fn scroll_element_into_view(
     // 7. If the element does not have any associated box, or is not available to user-agent features, then return a
     //    resolved Promise and abort the remaining steps.
     cssom_view::update_layout_for_scroll(on_main_thread(), element, ScrollLayoutUpdate::ScrollIntoView);
-    with_temporary_execution_context(realm_of_node_document(cell_pointer(element)), || {
+    with_temporary_execution_context(realm_of_node_document(element), || {
         if !cssom_view::has_layout_box(on_main_thread(), element) {
             if let Some(promise) = promise {
                 promise.resolve(Vm::of_this_thread(), Value::UNDEFINED);

@@ -151,7 +151,7 @@ fn fetch_media_resource(element: &NodeCell, first_byte: u64, fetch_generation: u
     );
 
     // 4. Set request's client to the media element's node document's relevant settings object.
-    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm_of_node_document(element.as_ptr()));
+    let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm_of_node_document(element.cell()));
     request.client = Some(FetchClient::SettingsObject(settings_object));
 
     // 5. Set request's initiator type to destination.
@@ -268,7 +268,7 @@ pub extern "C" fn web_rust_html_media_element_process_response(
     let response = response.unsafe_response();
 
     // 1. Let global be the media element's node document's relevant global object.
-    let global = realm_of_node_document(element.as_ptr());
+    let global = realm_of_node_document(element.cell());
 
     if let ExtractedHeaderListValues::Values(accept_ranges) = response
         .header_list

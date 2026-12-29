@@ -42,6 +42,7 @@ use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_update;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
+use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
 use crate::dom::node_ref::RawNullableNodeRef;
@@ -655,7 +656,7 @@ fn run_disable_picture_in_picture_steps(main_thread: &mut MainThread<'_>, video:
     // 1. Reject any pending promises returned by the requestPictureInPicture() method with InvalidStateError.
     let pending_promises = media::roots_of(video_core(&video).pending_picture_in_picture_promises.take());
     for promise in &pending_promises {
-        hooks::with_temporary_execution_context(main_thread, video, |main_thread| {
+        with_temporary_execution_context(main_thread, video, |main_thread| {
             hooks::reject_promises(
                 main_thread,
                 &[promise.cell().as_ptr()],

@@ -23,9 +23,9 @@ use ak::Utf16StringUnits;
 use hashbrown::HashSet;
 
 use crate::dom::element::as_element;
-use crate::dom::hooks;
 use crate::dom::id_map;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_object_hooks;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{DOCUMENT_POSITION_FOLLOWING, compare_document_position};
 use crate::dom::slots::NodeListField;
@@ -306,8 +306,8 @@ fn remove(elements: &NodeListField, element: NodeRef) -> bool {
     true
 }
 
-fn did_add_supported_property_name(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    hooks::invalidate_property_lookup_caches_of_main_world_wrapper(main_thread, document);
+fn did_add_supported_property_name(document: NodeRef) {
+    (node_object_hooks::hooks().invalidate_property_lookup_caches_of_main_world_wrapper)(document.cell());
 }
 
 /// Puts `element`, which has just connected, among the potentially named elements of its document if it is one.
@@ -322,7 +322,7 @@ pub(crate) fn element_connected(main_thread: &mut MainThread<'_>, element: NodeR
     }
     insert_in_tree_order(potentially_named_elements(element.document()), element);
     if has_name || (has_id && is_named_element_by_id(element, has_name)) {
-        did_add_supported_property_name(main_thread, element.document());
+        did_add_supported_property_name(element.document());
     }
 }
 
@@ -367,7 +367,7 @@ pub(crate) fn element_id_or_name_changed(
         ChangedAttribute::Name => has_name,
     };
     if added_name {
-        did_add_supported_property_name(main_thread, element.document());
+        did_add_supported_property_name(element.document());
     }
 }
 
@@ -399,7 +399,7 @@ impl MovedElements {
     }
 
     /// Puts the moved elements back in the list of `document`, in tree order.
-    pub(crate) fn finish(self, main_thread: &mut MainThread<'_>, document: NodeRef) {
+    pub(crate) fn finish(self, document: NodeRef) {
         // NB: Every moved entry is removed before any of them is reinserted, so stale positions of later descendants
         //     cannot affect where earlier descendants are inserted.
         let elements = potentially_named_elements(document);
@@ -407,7 +407,7 @@ impl MovedElements {
             insert_in_tree_order(elements, element);
         }
         if self.changed || !self.elements.is_empty() {
-            did_add_supported_property_name(main_thread, document);
+            did_add_supported_property_name(document);
         }
     }
 }

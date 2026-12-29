@@ -32,7 +32,7 @@ use crate::bindings::dom_node::{
     DomNode, HTMLElementLocalName, create_an_html_element, current_global_object_associated_document,
     set_an_attribute_value,
 };
-use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
+use crate::bindings::interface::{realm_of_node_document, with_temporary_execution_context_and_callbacks};
 use crate::bindings::promise::{
     OnceSteps, TaskSource, pending_steps, queue_a_global_task, queue_a_microtask, queue_an_element_task,
     run_pending_steps,
@@ -42,7 +42,6 @@ use crate::bindings::world::StoredPromise;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::long_layout_metric;
-use crate::dom::element::relevant_realm_of_node_document;
 use crate::dom::node::node_of;
 use crate::html::shared_resource_request::{PixelUse, RequestRef, add_callbacks, request_from_cell};
 use crate::streams::cpp::CppSteps;
@@ -260,7 +259,7 @@ pub(crate) fn decode(this: &DomNode, _: &BrandedCallContext<'_>, promise: Stored
         // 1. Let global be this's relevant global object.
         // NB: The relevant settings object of the node document only names the global object that tasks are queued
         //     for, and the promise settles in its own realm.
-        let global_realm = relevant_realm_of_node_document(&image);
+        let global_realm = realm_of_node_document(image.cell());
 
         // 2. If any of the following are true:
         //    - this's node document is not fully active;

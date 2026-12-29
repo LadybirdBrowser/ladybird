@@ -46,10 +46,7 @@ pub(crate) fn child_collection<T: Interface>(
     cx: &BrandedCallContext<'_>,
     which: ChildCollection,
 ) -> Ref<T> {
-    let collection = dom_bindings::child_collection(cx, this.cell(), which, |recipe| {
-        // SAFETY: The node is live, and the bindings run on the main thread.
-        unsafe { new_collection(this.cell(), recipe) }
-    });
+    let collection = dom_bindings::child_collection(cx, this.cell(), which);
     // SAFETY: The node keeps the cell of the collection alive.
     unsafe { cell_from_abi(collection.as_ptr()) }
 }
@@ -57,20 +54,16 @@ pub(crate) fn child_collection<T: Interface>(
 /// The collection that getElementsByTagName() returns with the node as root.
 fn collection_by_tag_name(this: &DomNode, cx: impl OnMainThread, qualified_name: &Utf16String) -> Ref<HTMLCollection> {
     let qualified_name = Utf16FlyString::from_utf16_string(qualified_name);
-    let collection = dom_bindings::elements_by_tag_name(cx, this.cell(), qualified_name, |recipe| {
-        // SAFETY: The node is live, and the bindings run on the main thread.
-        unsafe { new_collection(this.cell(), recipe) }
-    });
+    let collection = dom_bindings::elements_by_tag_name(cx, this.cell(), qualified_name);
     // SAFETY: The cell is that of a live HTMLCollection, which the caller holds as it is wrapped.
     unsafe { cell_from_abi(collection.as_ptr()) }
 }
 
 /// A new collection rooted at the node, made with `recipe`.
 fn new_collection_of(this: &DomNode, recipe: CollectionRecipe) -> Ref<HTMLCollection> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    let collection = unsafe { new_collection(this.cell(), recipe) };
+    let collection = new_collection(this.cell(), recipe);
     // SAFETY: The cell is that of a new HTMLCollection, which the caller holds as it is wrapped.
-    unsafe { cell_from_abi(collection.as_ptr()) }
+    unsafe { cell_from_abi(collection.as_ptr().cast()) }
 }
 
 /// https://dom.spec.whatwg.org/#dom-documentorshadowroot-customelementregistry
