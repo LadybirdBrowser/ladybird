@@ -20,16 +20,14 @@ use crate::bindings::dom_node::{
 use crate::bindings::interface::Ref;
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::document_or_shadow_root::child_collection;
-use crate::dom::element::relevant_global_object_of_node_document;
 use crate::dom::node_list::NodeList;
 use crate::html::html_insertion::{
     FragmentParserMode, InsertionOptions, filter_and_pre_insert_html, filter_and_replace_with_html,
-    parent_for_html_insertion,
+    get_trusted_type_compliant_input_for_unsafe_sink, parent_for_html_insertion,
 };
 use crate::html::sanitizer::SetHTMLOptions;
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
 use crate::trusted_types::trusted_html_parser_options::SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions;
-use crate::trusted_types::trusted_type_policy::{DocumentType, get_trusted_type_compliant_input};
 
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
 #[inline(always)]
@@ -521,15 +519,8 @@ pub(crate) fn before_html_unsafe(
 ) -> WebIdlResult<()> {
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with this's relevant global object, html, options, and "Node beforeHTMLUnsafe".
-    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
-        cx.vm(),
-        relevant_global_object_of_node_document(this),
-        html,
-        options,
-        "Node beforeHTMLUnsafe",
-        DocumentType::Html,
-        true,
-    )?;
+    let (compliant_html, compliant_options) =
+        get_trusted_type_compliant_input_for_unsafe_sink(cx.vm(), this, html, options, "Node beforeHTMLUnsafe")?;
 
     // 2. Let parent be the parent for HTML insertion given this.
     // 3. If parent is null, then return.
@@ -557,15 +548,8 @@ pub(crate) fn after_html_unsafe(
 ) -> WebIdlResult<()> {
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with this's relevant global object, html, options, and "Node afterHTMLUnsafe".
-    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
-        cx.vm(),
-        relevant_global_object_of_node_document(this),
-        html,
-        options,
-        "Node afterHTMLUnsafe",
-        DocumentType::Html,
-        true,
-    )?;
+    let (compliant_html, compliant_options) =
+        get_trusted_type_compliant_input_for_unsafe_sink(cx.vm(), this, html, options, "Node afterHTMLUnsafe")?;
 
     // 2. Let parent be the parent for HTML insertion given this.
     // 3. If parent is null, then return.
@@ -593,15 +577,8 @@ pub(crate) fn replace_with_html_unsafe(
 ) -> WebIdlResult<()> {
     // 1. Let (compliantHTML, compliantOptions) be the result of invoking the get trusted type compliant input algorithm
     //    with this's relevant global object, html, options, and "Node replaceWithHTMLUnsafe".
-    let (compliant_html, compliant_options) = get_trusted_type_compliant_input(
-        cx.vm(),
-        relevant_global_object_of_node_document(this),
-        html,
-        options,
-        "Node replaceWithHTMLUnsafe",
-        DocumentType::Html,
-        true,
-    )?;
+    let (compliant_html, compliant_options) =
+        get_trusted_type_compliant_input_for_unsafe_sink(cx.vm(), this, html, options, "Node replaceWithHTMLUnsafe")?;
 
     // 2. Let parent be the parent for HTML insertion given this.
     // 3. If parent is null, then return.

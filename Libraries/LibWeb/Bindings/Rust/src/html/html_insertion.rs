@@ -480,6 +480,27 @@ pub(crate) fn get_trusted_type_compliant_input_for_legacy_sink(
     Ok((compliant_string, trusted_options))
 }
 
+/// The compliantHTML and compliantOptions of a method of node that takes HTML and options and does not sanitize: the
+/// result of invoking the get trusted type compliant input algorithm with node's relevant global object, html, options,
+/// and sink.
+pub(crate) fn get_trusted_type_compliant_input_for_unsafe_sink(
+    vm: &Vm,
+    node: &DomNode,
+    html: TrustedHTMLOrDOMString,
+    options: SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions,
+    sink: &str,
+) -> WebIdlResult<(Utf16String, SetHTMLUnsafeOptionsOrTrustedHTMLParserOptions)> {
+    get_trusted_type_compliant_input(
+        vm,
+        relevant_global_object_of_node_document(node),
+        html,
+        options,
+        sink,
+        DocumentType::Html,
+        true,
+    )
+}
+
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-serializing-algorithm-steps
 /// NB: With outer, LibWeb serializes node itself, which outerHTML returns, rather than a fictional node whose only child
 ///     is node.
