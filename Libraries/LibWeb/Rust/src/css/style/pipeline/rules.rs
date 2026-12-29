@@ -1284,7 +1284,7 @@ impl IndexEntries {
 
     fn own_mut(&mut self, id: u32) -> &mut IndexedEntry {
         debug_assert!(self.segment_holding(id).is_none(), "a bound segment holds its entries");
-        self.own.get_mut((id - self.first) as usize)
+        &mut self.own[(id - self.first) as usize]
     }
 }
 
@@ -1324,7 +1324,7 @@ impl UserAgentIndex {
                     index.bucket(id);
                 }
                 for number in first..index.entries.own.len() {
-                    index.entries.own.get_mut(number).rule = EntryRule::user_agent(rule);
+                    index.entries.own[number].rule = EntryRule::user_agent(rule);
                 }
             }
         }
@@ -1707,8 +1707,8 @@ pub(in crate::css::style) struct ProcessRuleIndexes {
     sheet_rule_orders: std::sync::Mutex<WeakPool<crate::css::style::order::OrderMaintenance>>,
     /// The pages of the documents' rule records, rule versions and native rule targets, which
     /// documents holding their rules alike share.
-    pub(super) rule_record_pages: super::rule_store::RuleRecordPages,
-    pub(super) rule_version_pages: super::rule_store::RuleVersionPages,
+    pub(super) rule_record_pages: PagePool<super::rule_store::Rule>,
+    pub(super) rule_version_pages: PagePool<RuleVersion>,
     pub(super) target_pages: super::rule_store::TargetPages,
 }
 

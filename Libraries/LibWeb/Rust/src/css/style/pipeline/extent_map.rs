@@ -465,10 +465,10 @@ impl<V: Copy + Default + PartialEq + std::hash::Hash> PagedExtentMap<V> {
             self.unused += (room - extent.room) as usize;
             extent.room = room;
         }
-        *self.backing.get_mut((extent.start + extent.len) as usize) = value;
+        self.backing[(extent.start + extent.len) as usize] = value;
         extent.len += 1;
         self.unused -= 1;
-        *self.extents.get_mut(key) = extent;
+        self.extents[key] = extent;
     }
 
     /// Keep only the values of the list of `key` that `keep` holds to, answering how many are left.
@@ -480,7 +480,7 @@ impl<V: Copy + Default + PartialEq + std::hash::Hash> PagedExtentMap<V> {
             let value = self.backing[index];
             if keep(&value) {
                 if kept != index {
-                    *self.backing.get_mut(kept) = value;
+                    self.backing[kept] = value;
                 }
                 kept += 1;
             }
@@ -489,7 +489,7 @@ impl<V: Copy + Default + PartialEq + std::hash::Hash> PagedExtentMap<V> {
         if len != range.len() {
             self.unused += range.len() - len;
             extent.len = u32::try_from(len).expect("extent map space exhausted");
-            *self.extents.get_mut(key) = extent;
+            self.extents[key] = extent;
         }
         len
     }
@@ -499,7 +499,7 @@ impl<V: Copy + Default + PartialEq + std::hash::Hash> PagedExtentMap<V> {
         if extent.room != 0 {
             // NB: The room past the list's end is unused already.
             self.unused += extent.len as usize;
-            *self.extents.get_mut(key) = Extent::default();
+            self.extents[key] = Extent::default();
         }
     }
 
@@ -523,7 +523,7 @@ impl<V: Copy + Default + PartialEq + std::hash::Hash> PagedExtentMap<V> {
                         room: extent.len,
                     })
                 {
-                    *self.extents.get_mut(key) = Extent {
+                    self.extents[key] = Extent {
                         start,
                         len: extent.len,
                         room: extent.len,

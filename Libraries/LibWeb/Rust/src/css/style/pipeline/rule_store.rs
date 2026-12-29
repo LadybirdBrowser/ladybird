@@ -25,21 +25,16 @@
 
 mod identities;
 pub(in crate::css::style) mod native;
-mod rule_records;
-mod rule_versions;
 pub(in crate::css::style) use native::TargetPages;
-pub(in crate::css::style) use rule_records::RuleRecordPages;
-pub(in crate::css::style) use rule_versions::RuleVersionPages;
 mod sheet_occurrences;
 mod staging;
 mod user_agent;
 use super::super::element_declarations::ElementDeclarations;
+use super::shared_pages::SharedPages;
 use crate::css::declaration_block::DeclarationEntry;
 use crate::css::declaration_block::SharedDeclarationBlock;
 pub use identities::*;
 pub use libweb_css_parser::css::style::pipeline::rule_store::*;
-use rule_records::RuleRecordTable;
-use rule_versions::RuleVersionTable;
 pub(in crate::css::style) use sheet_occurrences::ScopeSheetOccurrences;
 pub(in crate::css::style) use staging::{ProgramStaging, RuleChanges, SheetRuleReplacement};
 use user_agent::UserAgentBinding;
@@ -172,7 +167,7 @@ impl SheetSelectors {
 }
 
 #[derive(Clone)]
-struct Rule {
+pub(super) struct Rule {
     sheet: SheetID,
     /// Whether the conditions of the groups this rule sits inside currently hold. A rule behind an
     /// `@media` that does not match keeps its identity, its position and its selectors; it
@@ -310,12 +305,12 @@ pub struct RuleStore {
     /// finding what their departure moves reads them.
     departed_rules: Vec<RuleID>,
     sheets: Vec<Sheet>,
-    rules: RuleRecordTable,
+    rules: SharedPages<Rule>,
     rule_children: Vec<Vec<RuleID>>,
     /// How many rules declare a custom property. A document without any resolves no environment
     /// of its own, and a cascade need not look.
     rules_declaring_custom_properties: usize,
-    rule_versions: RuleVersionTable,
+    rule_versions: SharedPages<RuleVersion>,
 
     /// Sheet order within each tree context. Sheets in different tree contexts are ordered by the
     /// encapsulation component of cascade priority, not by these tokens.
@@ -449,7 +444,7 @@ impl RuleStore {
             + self.rules.heap_size(sizer, |_, _| 0)
             + vec_bytes(&self.rule_children)
             + self.rule_children.iter().map(vec_bytes).sum::<usize>()
-            + self.rule_versions.heap_size(sizer)
+            + self.rule_versions.heap_size(sizer, |_, _| 0)
             + vec_bytes(&self.scope_chains)
             + self
                 .scope_chains
@@ -913,7 +908,10 @@ impl RuleStore {
         if previous != contents.scope {
             self.release_scope(previous);
         }
-        self.rule_versions.set(rule.0 as usize, contents);
+        // NB: An equal version is not written, as a write makes its page private to this document.
+        if self.rule_versions[rule.0 as usize] != contents {
+            self.rule_versions[rule.0 as usize] = contents;
+        }
     }
 
     pub(crate) fn set_rule_liveness(&mut self, changes: &[(RuleID, bool)]) {
@@ -1555,6 +1553,7 @@ impl RuleStore {
 
 #[cfg(test)]
 mod tests {
+    use super::super::shared_pages::VALUES_PER_PAGE;
     use super::*;
     use crate::css::style::cascade::CascadeOperator;
 
@@ -1687,6 +1686,36 @@ mod tests {
         program.set_rule_liveness(&[(staying, false), (reserved, false)]);
         assert!(program.all_top_level_rules_in_sheet(sheet).is_empty());
         program.let_go_of_departed_rules();
+    }
+
+    #[test]
+    fn shared_rules_detach_flags_and_keep_child_lists_document_local() {
+        let pools = crate::css::style::pipeline::ProcessRuleIndexes::default();
+        let make_program = || {
+            let mut program = RuleStore::new();
+            let sheet = program.add_sheet(CascadeOrigin::Author);
+            for _ in 0..=VALUES_PER_PAGE {
+                program.append_rule(sheet, None, RuleKind::Style);
+            }
+            program.share_rule_storage(Some(&pools));
+            program
+        };
+        let first = make_program();
+        let mut second = make_program();
+        assert!(!second.set_rule_live(RuleID(0), first.rules[0].live));
+        assert_eq!(first.rules.pages_shared_with(&second.rules), [true, true]);
+        let changed = RuleID(VALUES_PER_PAGE as u32);
+        second.set_rule_conditions_hold(changed, false);
+        assert!(first.rule_conditions_hold(changed));
+        assert!(!second.rule_conditions_hold(changed));
+        assert_eq!(first.rules.pages_shared_with(&second.rules), [true, false]);
+        second.share_rule_storage(Some(&pools));
+
+        let parent = RuleID(0);
+        let child = second.append_rule(second.rule_sheet(parent), Some(parent), RuleKind::Style);
+        assert!(first.rule_children(parent).is_empty());
+        assert_eq!(second.rule_children(parent), &[child]);
+        assert_eq!(first.rules.pages_shared_with(&second.rules), [false, false]);
     }
 
     fn program_with_sheet() -> (RuleStore, SheetID) {
