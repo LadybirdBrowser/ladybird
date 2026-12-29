@@ -1,0 +1,8 @@
+outermost: click (3, 3), script (3, 3)
+shape: click (65, 65), script (65, 65)
+transformedShape: click (35, 25), script (35, 25)
+shapeInNestedSvg: click (40, 70), script (40, 70)
+foreignElement: click (3, 3), script (3, 3)
+shapeInViewBox: click (35, 35), script (35, 35)
+shapeInTransformedSvg: click (21, 16), script (21, 16)
+textSpan: script (75, 75)

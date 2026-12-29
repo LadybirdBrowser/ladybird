@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	rect offsetX/Y is relative to the root svg
+Pass	tspan offsetX/Y is relative to the root svg
