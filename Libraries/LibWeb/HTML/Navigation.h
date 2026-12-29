@@ -33,6 +33,8 @@ public:
     // entries and events disabled.
     void for_each_entry(Function<void(SessionHistoryEntry&)> const&) const;
 
+    bool has_entries_and_events_disabled() const;
+
     void clear_ongoing_navigate_event_and_api_method_tracker();
 
     bool suppress_normal_scroll_restoration_during_ongoing_navigation() const;
