@@ -320,19 +320,13 @@ pub(crate) trait AlgorithmMethods: Trace {
         Err(Exception::dom("NotSupportedError", "decalpsulate is not supported"))
     }
 
-    fn validate_encrypt_parameters(&self) -> WebIdlResult<()> {
+    /// The steps of the encrypt and decrypt operations that check the normalized algorithm, which are the same.
+    fn validate_cipher_parameters(&self) -> WebIdlResult<()> {
         Ok(())
     }
 
-    fn validate_decrypt_parameters(&self) -> WebIdlResult<()> {
-        Ok(())
-    }
-
-    fn validate_sign_parameters(&self) -> WebIdlResult<()> {
-        Ok(())
-    }
-
-    fn validate_verify_parameters(&self) -> WebIdlResult<()> {
+    /// The steps of the sign and verify operations that check the normalized algorithm, which are the same.
+    fn validate_signature_parameters(&self) -> WebIdlResult<()> {
         Ok(())
     }
 
@@ -1396,7 +1390,7 @@ impl KmacImportParams {
 
 impl AlgorithmMethods for KmacParams {
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-sign
-    fn validate_sign_parameters(&self) -> WebIdlResult<()> {
+    fn validate_signature_parameters(&self) -> WebIdlResult<()> {
         // NB: Step 2 fails for the output lengths and customizations that our KMAC does not support.
         let normalized_algorithm = self;
 
@@ -1443,22 +1437,6 @@ impl AlgorithmMethods for KmacParams {
 
         // 4. Return the Keccak encoding of mac.
         Ok(mac)
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-verify
-    fn validate_verify_parameters(&self) -> WebIdlResult<()> {
-        // NB: Step 2 fails for the output lengths and customizations that our KMAC does not support.
-        let normalized_algorithm = self;
-
-        let result = libcrypto_rust::kmac_validate_parameters(
-            normalized_algorithm.output_length,
-            normalized_algorithm.customization.as_ref().map(Bytes::as_slice),
-        );
-        if !result {
-            return Err(Exception::dom("OperationError", "KMAC operation failed"));
-        }
-
-        Ok(())
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#kmac-operations-verify
@@ -2963,7 +2941,9 @@ impl Aes {
             parameters: AesParameters::from_value(vm, object, parameter_type)?,
         })
     }
+}
 
+impl AlgorithmMethods for Aes {
     fn validate_cipher_parameters(&self) -> WebIdlResult<()> {
         match &self.parameters {
             AesParameters::Cbc(normalized_algorithm) => validate_aes_cbc_parameters(normalized_algorithm),
@@ -2972,16 +2952,6 @@ impl Aes {
             AesParameters::Ocb(normalized_algorithm) => validate_aes_ocb_parameters(normalized_algorithm),
             _ => unreachable!("the operation uses the parameters of a mode"),
         }
-    }
-}
-
-impl AlgorithmMethods for Aes {
-    fn validate_encrypt_parameters(&self) -> WebIdlResult<()> {
-        self.validate_cipher_parameters()
-    }
-
-    fn validate_decrypt_parameters(&self) -> WebIdlResult<()> {
-        self.validate_cipher_parameters()
     }
 
     fn encrypt(&self, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
@@ -3342,7 +3312,7 @@ impl ChaCha20Poly1305 {
 
 impl AlgorithmMethods for ChaCha20Poly1305 {
     // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-encrypt
-    fn validate_encrypt_parameters(&self) -> WebIdlResult<()> {
+    fn validate_cipher_parameters(&self) -> WebIdlResult<()> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses AEAD parameters");
 
         // 1. If the iv member of normalizedAlgorithm does not have a length of 12 bytes, then throw an OperationError.
@@ -3362,8 +3332,8 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
     fn encrypt(&self, key: Ref<CryptoKey>, plaintext: &Bytes) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses AEAD parameters");
 
-        // NB: Steps 1 and 2 are performed by validate_encrypt_parameters().
-        self.validate_encrypt_parameters()?;
+        // NB: Steps 1 and 2 are performed by validate_cipher_parameters().
+        self.validate_cipher_parameters()?;
 
         // 3. Let additionalData be the additionalData member of normalizedAlgorithm if present or the empty octet string otherwise.
         let additional_data = bytes_or_empty(normalized_algorithm.additional_data.as_ref());
@@ -3393,28 +3363,11 @@ impl AlgorithmMethods for ChaCha20Poly1305 {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-decrypt
-    fn validate_decrypt_parameters(&self) -> WebIdlResult<()> {
-        let normalized_algorithm = self.parameters.as_ref().expect("the operation uses AEAD parameters");
-
-        // 1. If the iv member of normalizedAlgorithm does not have a length of 12 bytes, then throw an OperationError.
-        if normalized_algorithm.iv.as_slice().len() != 12 {
-            return Err(Exception::dom("OperationError", "IV must have a length of 12 bytes"));
-        }
-
-        // 2. If the tagLength member of normalizedAlgorithm is present and is not 128, then throw an OperationError.
-        if normalized_algorithm.tag_length.is_some_and(|length| length != 128) {
-            return Err(Exception::dom("OperationError", "tagLength must be 128"));
-        }
-
-        Ok(())
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#chacha20-poly1305-operations-decrypt
     fn decrypt(&self, key: Ref<CryptoKey>, ciphertext: &Bytes) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses AEAD parameters");
 
-        // NB: Steps 1 and 2 are performed by validate_decrypt_parameters().
-        self.validate_decrypt_parameters()?;
+        // NB: Steps 1 and 2 are performed by validate_cipher_parameters().
+        self.validate_cipher_parameters()?;
 
         // 3. If ciphertext has a length less than 128 bits, then throw an OperationError.
         if ciphertext.as_slice().len() < 16 {
@@ -5190,7 +5143,7 @@ impl Ec {
 
 impl AlgorithmMethods for Ec {
     // https://w3c.github.io/webcrypto/#ecdsa-operations-sign
-    fn validate_sign_parameters(&self) -> WebIdlResult<()> {
+    fn validate_signature_parameters(&self) -> WebIdlResult<()> {
         // NB: Step 3 fails for the hash functions that our ECDSA does not support.
         let EcParameters::SignOrVerify(normalized_algorithm) = &self.parameters else {
             unreachable!("the operation uses EC signature parameters")
@@ -5253,18 +5206,6 @@ impl AlgorithmMethods for Ec {
 
         // 7. Return result.
         Ok(result)
-    }
-
-    // https://w3c.github.io/webcrypto/#ecdsa-operations-verify
-    fn validate_verify_parameters(&self) -> WebIdlResult<()> {
-        // NB: Step 3 fails for the hash functions that our ECDSA does not support.
-        let EcParameters::SignOrVerify(normalized_algorithm) = &self.parameters else {
-            unreachable!("the operation uses EC signature parameters")
-        };
-        sha_hash_kind(&normalized_algorithm.hash.name)
-            .map_err(|message| Exception::Dom("NotSupportedError", message))?;
-
-        Ok(())
     }
 
     // https://w3c.github.io/webcrypto/#ecdsa-operations-verify
@@ -6757,7 +6698,7 @@ impl MlDsa {
 
 impl AlgorithmMethods for MlDsa {
     // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-sign
-    fn validate_sign_parameters(&self) -> WebIdlResult<()> {
+    fn validate_signature_parameters(&self) -> WebIdlResult<()> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses ContextParams");
 
         // 1. If the context member of normalizedAlgorithm is present and has a length greater than 255 bytes, then throw
@@ -6777,8 +6718,8 @@ impl AlgorithmMethods for MlDsa {
     fn sign(&self, params: &AlgorithmParams, key: Ref<CryptoKey>, message: &Bytes) -> WebIdlResult<Bytes> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses ContextParams");
 
-        // NB: Step 1 is performed by validate_sign_parameters().
-        self.validate_sign_parameters()?;
+        // NB: Step 1 is performed by validate_signature_parameters().
+        self.validate_signature_parameters()?;
 
         // 2. If the [[type]] internal slot of key is not "private", then throw an InvalidAccessError.
         require_private_key(key)?;
@@ -6812,23 +6753,6 @@ impl AlgorithmMethods for MlDsa {
     }
 
     // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-verify
-    fn validate_verify_parameters(&self) -> WebIdlResult<()> {
-        let normalized_algorithm = self.parameters.as_ref().expect("the operation uses ContextParams");
-
-        // 1. If the context member of normalizedAlgorithm is present and has a length greater than 255 bytes, then throw
-        //    an OperationError.
-        if normalized_algorithm
-            .context
-            .as_ref()
-            .is_some_and(|context| context.as_slice().len() > 255)
-        {
-            return Err(Exception::dom("OperationError", "Context is too long"));
-        }
-
-        Ok(())
-    }
-
-    // https://wicg.github.io/webcrypto-modern-algos/#ml-dsa-operations-verify
     fn verify(
         &self,
         params: &AlgorithmParams,
@@ -6838,8 +6762,8 @@ impl AlgorithmMethods for MlDsa {
     ) -> WebIdlResult<bool> {
         let normalized_algorithm = self.parameters.as_ref().expect("the operation uses ContextParams");
 
-        // NB: Step 1 is performed by validate_verify_parameters().
-        self.validate_verify_parameters()?;
+        // NB: Step 1 is performed by validate_signature_parameters().
+        self.validate_signature_parameters()?;
 
         // 2. If the [[type]] internal slot of key is not "public", then throw an InvalidAccessError.
         require_public_key(key)?;
