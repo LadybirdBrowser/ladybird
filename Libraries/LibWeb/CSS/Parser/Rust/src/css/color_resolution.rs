@@ -11,10 +11,7 @@
 // The FFI consumer of to_color() lands with the FFI flip.
 // Color values use the same thread-confined shared graph as the rest of the style core.
 
-use crate::css::style_value::{
-    CalculatedPayload, ColorFunctionPayload, ColorMixPayload, LightDarkPayload, StyleValueBox,
-};
-use crate::css::style_value_arc::StyleValueArc;
+use crate::css::style_value::{CalculatedPayload, ColorFunctionPayload, ColorMixPayload, LightDarkPayload};
 use ak::math;
 
 use crate::css::calc::{
@@ -29,8 +26,7 @@ use crate::css::css_enums::keyword_to_channel_keyword;
 use crate::css::serialize::TextSink;
 use crate::css::style_compute::FfiLengthResolutionContext;
 use crate::css::style_value::{
-    ColorBase, CssString, RetainedStyleValueData, RetainedStyleValueDataList, StyleValueData, is_none_keyword,
-    value_depends_on_current_color,
+    RetainedStyleValueData, RetainedStyleValueDataList, StyleValueData, is_none_keyword, value_depends_on_current_color,
 };
 
 /// Mirrors Gfx::Color: 8-bit unpremultiplied sRGB with alpha 255 meaning fully opaque.
@@ -804,16 +800,6 @@ pub fn resolve_alpha(style_value: &StyleValueData, input: &ColorResolutionInput)
     }
 }
 
-// Shared-graph retained-value constructors, mirroring make_result() in color_interpolation.rs.
-
-fn retained_value(value: StyleValueData) -> RetainedStyleValueData {
-    RetainedStyleValueData::from_arc(StyleValueArc::new(value))
-}
-
-fn retained_null() -> RetainedStyleValueData {
-    RetainedStyleValueData::none()
-}
-
 /// Clamp a legacy RGB channel to a byte. NaN becomes 0, then values round half away from zero.
 fn clamp_to_byte(value: f64) -> u8 {
     let value = if value.is_nan() { 0.0 } else { value };
@@ -1114,7 +1100,7 @@ pub fn resolve_relative_form(value: &StyleValueData, input: &ColorResolutionInpu
     let resolve_channel = |channel: &RetainedStyleValueData, index: usize| -> StyleValueData {
         let value = channel.data();
         if is_none_keyword(value) || refers_to_missing_component(value) {
-            return StyleValueData::Keyword { keyword: keyword::NONE };
+            return StyleValueData::number_or_none(None);
         }
         let channel_descriptor = &descriptor.channels[index];
         let resolved = if channel_descriptor.is_hue {
@@ -1150,18 +1136,13 @@ pub fn resolve_relative_form(value: &StyleValueData, input: &ColorResolutionInpu
         }
     };
 
-    Some(StyleValueData::ColorFunction(StyleValueBox::new(
-        ColorFunctionPayload {
-            color_base: *color_base,
-            channel_0: retained_value(resolve_channel(channel_0, 0)),
-            channel_1: retained_value(resolve_channel(channel_1, 1)),
-            channel_2: retained_value(resolve_channel(channel_2, 2)),
-            alpha: retained_value(resolved_alpha),
-            has_name: false,
-            name: CssString::none(),
-            origin_color: retained_null(),
-        },
-    )))
+    let channels = [
+        resolve_channel(channel_0, 0),
+        resolve_channel(channel_1, 1),
+        resolve_channel(channel_2, 2),
+        resolved_alpha,
+    ];
+    Some(StyleValueData::absolute_color(target_color_type, channels))
 }
 
 /// Resolves alpha(from <color> / <alpha>) to an absolute color in the color space of its origin color.
@@ -1174,15 +1155,8 @@ fn resolve_relative_alpha(
     // The color components of the origin color are unchanged, the alpha component is modified or replaced.
     // The result of this function is in the color space of the origin color.
     let (color_type, components, missing) = resolve_origin_channels(origin_color, input)?;
-    let component = |index: usize| {
-        if missing[index] {
-            StyleValueData::Keyword { keyword: keyword::NONE }
-        } else {
-            StyleValueData::Number {
-                value: f64::from(components[index]),
-            }
-        }
-    };
+    let component =
+        |index: usize| StyleValueData::number_or_none((!missing[index]).then_some(f64::from(components[index])));
 
     // alpha is a <number> that corresponds to the origin color's alpha transparency.
     let mut channels: RelativeColorContext = [None; 13];
@@ -1201,22 +1175,8 @@ fn resolve_relative_alpha(
         }
     };
 
-    Some(StyleValueData::ColorFunction(StyleValueBox::new(
-        ColorFunctionPayload {
-            color_base: ColorBase {
-                has_color_type: true,
-                color_type,
-                color_syntax: crate::css::value_codes::COLOR_SYNTAX_MODERN,
-            },
-            channel_0: retained_value(component(0)),
-            channel_1: retained_value(component(1)),
-            channel_2: retained_value(component(2)),
-            alpha: retained_value(resolved_alpha),
-            has_name: false,
-            name: CssString::none(),
-            origin_color: retained_null(),
-        },
-    )))
+    let components = [component(0), component(1), component(2), resolved_alpha];
+    Some(StyleValueData::absolute_color(color_type, components))
 }
 
 /// The computed value form of an absolute rgb(), hsl() or hwb() function: the same color as
@@ -1252,19 +1212,13 @@ pub fn relative_color_computed_value_form(value: StyleValueData) -> StyleValueDa
         Some(StyleValueData::Number { value }) => Some(*value),
         _ => None,
     };
-    let none = || StyleValueData::Keyword { keyword: keyword::NONE };
     let alpha = match alpha.optional_data() {
-        None => StyleValueData::Number { value: 1.0 },
-        Some(alpha) if is_none_keyword(alpha) => none(),
-        Some(_) => StyleValueData::Number {
-            value: number(alpha).unwrap_or(0.0),
-        },
+        None => Some(1.0),
+        Some(value) if is_none_keyword(value) => None,
+        Some(_) => Some(number(alpha).unwrap_or(0.0)),
     };
     let channels = if color_type == ct::RGB {
-        [channel_0, channel_1, channel_2].map(|channel| match number(channel) {
-            Some(value) => StyleValueData::Number { value: value / 255.0 },
-            None => none(),
-        })
+        [channel_0, channel_1, channel_2].map(|channel| number(channel).map(|value| value / 255.0))
     } else {
         let native = [
             number(channel_0).unwrap_or(0.0) as f32,
@@ -1272,30 +1226,12 @@ pub fn relative_color_computed_value_form(value: StyleValueData) -> StyleValueDa
             (number(channel_2).unwrap_or(0.0) / 100.0) as f32,
             1.0,
         ];
-        let srgb = if color_type == ct::HSL {
-            ct::hsl_to_srgb(native)
-        } else {
-            ct::hwb_to_srgb(native)
-        };
-        [0, 1, 2].map(|index| StyleValueData::Number {
-            value: f64::from(srgb[index]),
-        })
+        let [red, green, blue, _] = ct::legacy_color_to_srgb(color_type, native).expect("HSL and HWB convert to sRGB");
+        [red, green, blue].map(|channel| Some(f64::from(channel)))
     };
     let [channel_0, channel_1, channel_2] = channels;
-    StyleValueData::ColorFunction(StyleValueBox::new(ColorFunctionPayload {
-        color_base: ColorBase {
-            has_color_type: true,
-            color_type: ct::SRGB,
-            color_syntax: crate::css::value_codes::COLOR_SYNTAX_MODERN,
-        },
-        channel_0: retained_value(channel_0),
-        channel_1: retained_value(channel_1),
-        channel_2: retained_value(channel_2),
-        alpha: retained_value(alpha),
-        has_name: false,
-        name: CssString::none(),
-        origin_color: retained_null(),
-    }))
+    let components = [channel_0, channel_1, channel_2, alpha].map(StyleValueData::number_or_none);
+    StyleValueData::absolute_color(ct::SRGB, components)
 }
 
 /// Resolves the origin color of a relative color to its color space, its components in the units of its channels, and
@@ -1695,7 +1631,8 @@ pub fn to_color(value: &StyleValueData, input: &ColorResolutionInput) -> Option<
 #[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
-    use crate::css::style_value::ColorBase;
+    use crate::css::style_value::{ColorBase, CssString, StyleValueBox};
+    use crate::css::style_value_arc::StyleValueArc;
 
     fn fraction_for(alpha: u8) -> String {
         let (digits, length) = format_to_8bit_compatible(alpha);
@@ -1842,6 +1779,14 @@ mod tests {
 
     fn percentage(value: f64) -> StyleValueData {
         StyleValueData::Percentage { value }
+    }
+
+    fn retained_value(value: StyleValueData) -> RetainedStyleValueData {
+        RetainedStyleValueData::from_arc(StyleValueArc::new(value))
+    }
+
+    fn retained_null() -> RetainedStyleValueData {
+        RetainedStyleValueData::none()
     }
 
     fn keyword_value(code: u16) -> StyleValueData {

@@ -8,12 +8,8 @@
 
 // Color values use the same thread-confined shared graph as the rest of the style core.
 
-use crate::css::style_value::ColorFunctionPayload;
-use crate::css::style_value_arc::StyleValueArc;
-
 use crate::css::color_conversion::{self, Components};
-use crate::css::style_value::{ColorBase, RetainedStyleValueData, StyleValueBox, StyleValueData};
-use crate::css::value_codes::*;
+use crate::css::style_value::StyleValueData;
 
 pub struct ResolvedColor {
     pub color_type: u8,
@@ -191,24 +187,6 @@ pub fn substitute_missing_components(
     }
 }
 
-fn retained_number(value: f32) -> RetainedStyleValueData {
-    RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Number { value: value as f64 }))
-}
-
-fn retained_none() -> RetainedStyleValueData {
-    RetainedStyleValueData::from_arc(StyleValueArc::new(StyleValueData::Keyword {
-        keyword: crate::css::style_compute::none_keyword(),
-    }))
-}
-
-fn retained_component(value: f32, missing: bool) -> RetainedStyleValueData {
-    if missing {
-        retained_none()
-    } else {
-        retained_number(value)
-    }
-}
-
 fn make_result(color_type: u8, components: [f32; 4], missing: [bool; 4]) -> StyleValueData {
     let (color_type, components, missing) = match color_type {
         // https://drafts.csswg.org/css-color-5/#serial-color-mix
@@ -234,20 +212,9 @@ fn make_result(color_type: u8, components: [f32; 4], missing: [bool; 4]) -> Styl
         ),
         _ => (color_type, components, missing),
     };
-    StyleValueData::ColorFunction(StyleValueBox::new(ColorFunctionPayload {
-        color_base: ColorBase {
-            has_color_type: true,
-            color_type,
-            color_syntax: COLOR_SYNTAX_MODERN,
-        },
-        channel_0: retained_component(components[0], missing[0]),
-        channel_1: retained_component(components[1], missing[1]),
-        channel_2: retained_component(components[2], missing[2]),
-        alpha: retained_component(components[3], missing[3]),
-        has_name: false,
-        name: unsafe { crate::css::style_value::CssString::from_leaked_raw(0) },
-        origin_color: RetainedStyleValueData::none(),
-    }))
+    let component =
+        |index: usize| StyleValueData::number_or_none((!missing[index]).then_some(f64::from(components[index])));
+    StyleValueData::absolute_color(color_type, [component(0), component(1), component(2), component(3)])
 }
 
 // https://drafts.csswg.org/css-color-4/#interpolation

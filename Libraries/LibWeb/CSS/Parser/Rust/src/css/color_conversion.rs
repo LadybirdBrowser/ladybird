@@ -353,14 +353,6 @@ fn hwb_color_to_srgb(color: Color) -> Color {
     ]
 }
 
-pub(crate) fn hsl_to_srgb(color: Components) -> Components {
-    narrow(hsl_color_to_srgb(widen(color)))
-}
-
-pub(crate) fn hwb_to_srgb(color: Components) -> Components {
-    narrow(hwb_color_to_srgb(widen(color)))
-}
-
 // https://drafts.csswg.org/css-color-4/#rgb-to-hsl
 fn srgb_to_hsl(color: Color) -> Color {
     let [red, green, blue, alpha] = color;

@@ -8,15 +8,13 @@
 
 use crate::css::color_conversion;
 use crate::css::color_resolution::{EMPTY_INPUT, resolve_color_for_interpolation, to_color};
-use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::TokenizerInput;
+use crate::css::parser::color_parser::make_legacy_color;
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex, parse_entire_css_primitive_from_source};
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
-use crate::css::style_value::{
-    ColorBase, ColorFunctionPayload, RetainedStyleValueData, StyleValueBox, StyleValueData, shared_style_value,
-};
+use crate::css::style_value::StyleValueData;
 use crate::css::style_value_arc::StyleValueArc;
-use crate::css::value_codes::{COLOR_SYNTAX_MODERN, VALUE_TYPE_COLOR};
+use crate::css::value_codes::VALUE_TYPE_COLOR;
 use crate::dom::element::as_element;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::{StringField, equals_ignoring_ascii_case};
@@ -113,31 +111,11 @@ pub(crate) fn update_a_color_well_control_color(
 
     // 3. Let color be the result of parsing value.
     // 4. If color is failure, then set color to opaque black.
-    let color = parse_a_css_color_value(value).unwrap_or_else(opaque_black);
+    let color =
+        parse_a_css_color_value(value).unwrap_or_else(|| StyleValueArc::new(make_legacy_color([0, 0, 0, 255], None)));
 
     // 5. Set element's value to the result of serializing a color well control color given element and color.
     serialize_a_color_well_control_color(main_thread, input, &color)
-}
-
-/// Opaque black, as rgb(0, 0, 0) in the legacy syntax.
-fn opaque_black() -> StyleValueArc {
-    let number = |value| RetainedStyleValueData::from_arc(shared_style_value(StyleValueData::Number { value }));
-    StyleValueArc::new(StyleValueData::ColorFunction(StyleValueBox::new(
-        ColorFunctionPayload {
-            color_base: ColorBase {
-                has_color_type: true,
-                color_type: color_conversion::RGB,
-                color_syntax: 0,
-            },
-            channel_0: number(0.0),
-            channel_1: number(0.0),
-            channel_2: number(0.0),
-            alpha: number(1.0),
-            has_name: false,
-            name: CssString::none(),
-            origin_color: RetainedStyleValueData::none(),
-        },
-    )))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-colorspace
@@ -216,25 +194,10 @@ fn serialize_a_color_well_control_color(
         return ak::Utf16String::from_ascii(format!("#{red:02x}{green:02x}{blue:02x}").as_bytes());
     }
 
-    let number = |index: usize| {
-        RetainedStyleValueData::from_arc(shared_style_value(StyleValueData::Number {
-            value: f64::from(components[index]),
-        }))
-    };
-    let serialized_color = StyleValueData::ColorFunction(StyleValueBox::new(ColorFunctionPayload {
-        color_base: ColorBase {
-            has_color_type: true,
-            color_type,
-            color_syntax: COLOR_SYNTAX_MODERN,
-        },
-        channel_0: number(0),
-        channel_1: number(1),
-        channel_2: number(2),
-        alpha: number(3),
-        has_name: false,
-        name: CssString::none(),
-        origin_color: RetainedStyleValueData::none(),
-    }));
+    let components = components.map(|value| StyleValueData::Number {
+        value: f64::from(value),
+    });
+    let serialized_color = StyleValueData::absolute_color(color_type, components);
     let mut sink = TextSink::new();
     serialize_style_value(&mut sink, &serialized_color, SerializationMode::Normal);
     sink.into_utf16_string()
