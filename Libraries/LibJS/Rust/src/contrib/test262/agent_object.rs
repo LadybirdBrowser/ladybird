@@ -26,7 +26,6 @@ use {
     crate::runtime::array_buffer::{ArrayBuffer, DataBlockStorage},
     crate::runtime::big_int::{BigInt, SignedBigInteger},
     crate::runtime::error::ErrorKind,
-    crate::runtime::primitive_string::PrimitiveString,
     crate::utf16::Utf16View,
     ak::Utf16String,
     std::sync::Arc,
@@ -151,7 +150,7 @@ impl AgentObject {
         match agents::take_report() {
             Ok(Some(report)) => {
                 let report = Utf16String::from_wtf8(&report).expect("agents report WTF-8");
-                Ok(Value::from_string(PrimitiveString::create(vm, report)))
+                Ok(Value::from_utf16_string(vm, report))
             }
             Ok(None) => Ok(Value::NULL),
             // Keeping an unimplemented feature an InternalError lets the runner count the test as a TODO.

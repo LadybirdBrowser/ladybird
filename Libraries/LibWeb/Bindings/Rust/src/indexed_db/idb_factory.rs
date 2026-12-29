@@ -10,7 +10,7 @@
 //! IDBFactory, https://w3c.github.io/IndexedDB/#factory-interface
 
 use ak::Utf16String;
-use libjs_rust::api::{Array, Gc, Must, Object, PrimitiveString, PropertyKey, Realm, Trace, Value, Vm};
+use libjs_rust::api::{Array, Gc, Must, Object, PropertyKey, Realm, Trace, Value, Vm};
 
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -346,7 +346,7 @@ fn resolve_database_info_list_promise(vm: &Vm, realm: Gc<Realm>, promise: Stored
         info.create_data_property(
             vm,
             const { &PropertyKey::from_constant_string("name") },
-            Value::from_string(PrimitiveString::create(vm, name)),
+            Value::from_utf16_string(vm, name),
             None,
             None,
         )

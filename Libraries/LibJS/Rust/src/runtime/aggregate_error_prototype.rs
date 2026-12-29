@@ -33,7 +33,7 @@ impl AggregateErrorPrototype {
         object.define_direct_property(
             vm,
             &NAMES.message,
-            Value::from_string(PrimitiveString::create(vm, Utf16String::default())),
+            Value::from_utf16_string(vm, Utf16String::default()),
             attributes,
         );
     }

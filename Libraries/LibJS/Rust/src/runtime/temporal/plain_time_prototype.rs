@@ -6,8 +6,6 @@
 
 //! %Temporal.PlainTime.prototype%.
 
-use ak::Utf16String;
-
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -24,7 +22,6 @@ use crate::runtime::intl::date_time_format::{FormattableDateTime, format_date_ti
 use crate::runtime::intl::date_time_format_constructor::{OptionDefaults, OptionRequired, create_date_time_format};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
@@ -54,10 +51,6 @@ define_prototype!(PlainTimePrototype);
 
 fn typed_this_plain_time(vm: &Vm) -> ThrowCompletionOr<Gc<PlainTime>> {
     typed_this_object::<PlainTime>(vm, "Temporal.PlainTime")
-}
-
-fn string_value(vm: &Vm, string: &str) -> Value {
-    Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(string)))
 }
 
 impl PlainTimePrototype {
@@ -430,7 +423,7 @@ impl PlainTimePrototype {
         );
 
         // 12. Return TimeRecordToString(roundResult, precision.[[Precision]]).
-        Ok(string_value(
+        Ok(Value::from_utf8(
             vm,
             &time_record_to_string(&round_result, precision.precision),
         ))
@@ -461,7 +454,7 @@ impl PlainTimePrototype {
 
         // 4. Return ? FormatDateTime(dateFormat, plainTime).
         let formatted = format_date_time(vm, &date_format, &FormattableDateTime::PlainTime(plain_time))?;
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 
     // 4.3.18 Temporal.PlainTime.prototype.toJSON ( ), https://tc39.es/proposal-temporal/#sec-temporal.plaintime.prototype.tojson
@@ -471,7 +464,7 @@ impl PlainTimePrototype {
         let plain_time = typed_this_plain_time(vm)?;
 
         // 3. Return TimeRecordToString(plainTime.[[Time]], AUTO).
-        Ok(string_value(
+        Ok(Value::from_utf8(
             vm,
             &time_record_to_string(&plain_time.time(), SecondsPrecision::Auto),
         ))

@@ -321,7 +321,7 @@ fn target_id(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     }
     // SAFETY: The callee gave up the string.
     let id = unsafe { Utf16String::from_raw_owned(id) };
-    Ok(Value::from_string(PrimitiveString::create(vm, id)))
+    Ok(Value::from_utf16_string(vm, id))
 }
 
 fn get_menu_target_element(vm: &Vm) -> ThrowCompletionOr<Value> {
@@ -428,7 +428,7 @@ fn public_suffix(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
         PUBLIC_SUFFIX_STRING => {
             // SAFETY: The callee gave up the string.
             let string = unsafe { Utf16String::from_raw_owned(result) };
-            Ok(Value::from_string(PrimitiveString::create(vm, string)))
+            Ok(Value::from_utf16_string(vm, string))
         }
         _ => Ok(Value::UNDEFINED),
     }
@@ -512,7 +512,7 @@ fn encode_message_value(
         return Ok(Value::UNDEFINED);
     }
     let encoded = ak::encode_base64(&bytes, ak::Base64Alphabet::Base64, false);
-    Ok(Value::from_string(PrimitiveString::create(vm, encoded)))
+    Ok(Value::from_utf16_string(vm, encoded))
 }
 
 fn decode_message(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
@@ -694,7 +694,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             None,
         );
         arguments.push(Value::from_object(set_handler.upcast::<Object>()));
-        arguments.push(Value::from_string(PrimitiveString::create(vm, bootstrap_json)));
+        arguments.push(Value::from_utf16_string(vm, bootstrap_json));
         arguments.push(Value::from_object(realm.global_object()));
         arguments.push(Value::from_bool(is_content_script));
         let public_suffix = NativeFunction::create(

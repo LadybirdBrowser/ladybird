@@ -14,7 +14,6 @@ use crate::runtime::intl::segmenter::Segmenter;
 use crate::runtime::intl::segments::Segments;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 
@@ -64,20 +63,13 @@ impl SegmenterPrototype {
         //     c. Assert: v is not undefined.
         //     d. Perform ! CreateDataPropertyOrThrow(options, p, v).
         options
-            .create_data_property_or_throw(
-                vm,
-                &names.locale,
-                Value::from_string(PrimitiveString::create(vm, segmenter.locale())),
-            )
+            .create_data_property_or_throw(vm, &names.locale, Value::from_utf16_string(vm, segmenter.locale()))
             .must();
         options
             .create_data_property_or_throw(
                 vm,
                 &names.granularity,
-                Value::from_string(PrimitiveString::create_from_utf8(
-                    vm,
-                    segmenter.segmenter_granularity_string(),
-                )),
+                Value::from_utf8(vm, segmenter.segmenter_granularity_string()),
             )
             .must();
 

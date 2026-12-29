@@ -20,7 +20,6 @@ use crate::runtime::intl::mathematical_value::MathematicalValue;
 use crate::runtime::intl::number_format::{NumberFormat, format_numeric};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 
 define_prototype!(BigIntPrototype);
@@ -81,10 +80,10 @@ impl BigIntPrototype {
         }
 
         // 5. Return BigInt::toString(x, radixMV).
-        Ok(Value::from_string(PrimitiveString::create_from_utf8(
+        Ok(Value::from_utf8(
             vm,
             &big_int_algorithms::to_base(bigint.big_integer(), radix as u32),
-        )))
+        ))
     }
 
     // 21.2.3.2 BigInt.prototype.toLocaleString ( [ reserved1 [ , reserved2 ] ] ), https://tc39.es/ecma262/#sec-bigint.prototype.tolocalestring
@@ -113,7 +112,7 @@ impl BigIntPrototype {
             &number_format,
             &MathematicalValue::from_value(Value::from_bigint(bigint)),
         );
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 
     // 21.2.3.4 BigInt.prototype.valueOf ( ), https://tc39.es/ecma262/#sec-bigint.prototype.valueof

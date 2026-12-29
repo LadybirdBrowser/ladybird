@@ -19,7 +19,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::{ORDINARY_OBJECT_METHODS, define_object_class};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 
 /// %Boolean.prototype%, which is a Boolean object whose [[BooleanData]] is false.
@@ -82,10 +81,7 @@ impl BooleanPrototype {
         let b = this_boolean_value(vm, vm.this_value())?;
 
         // 2. If b is true, return "true"; else return "false".
-        Ok(Value::from_string(PrimitiveString::create_from_utf8(
-            vm,
-            if b { "true" } else { "false" },
-        )))
+        Ok(Value::from_utf8(vm, if b { "true" } else { "false" }))
     }
 
     // 20.3.3.3 Boolean.prototype.valueOf ( ), https://tc39.es/ecma262/#sec-boolean.prototype.valueof

@@ -1419,11 +1419,7 @@ impl RegExpPrototype {
             let match_string_is_empty = Utf16View::of_string(&match_string).is_empty();
 
             // 2. Perform ! CreateDataPropertyOrThrow(A, ! ToString(𝔽(n)), matchStr).
-            array.indexed_put(
-                n,
-                Value::from_string(PrimitiveString::create(vm, match_string)),
-                DEFAULT_ATTRIBUTES,
-            );
+            array.indexed_put(n, Value::from_utf16_string(vm, match_string), DEFAULT_ATTRIBUTES);
 
             // 3. If matchStr is the empty String, then
             if match_string_is_empty {
@@ -1567,10 +1563,7 @@ impl RegExpPrototype {
         let matcher = construct(
             vm,
             constructor,
-            &[
-                Value::from_object(regexp_object),
-                Value::from_string(PrimitiveString::create(vm, flags)),
-            ],
+            &[Value::from_object(regexp_object), Value::from_utf16_string(vm, flags)],
             None,
         )?;
 
@@ -2212,7 +2205,7 @@ impl RegExpPrototype {
                 });
             let template = Utf16View::of_string(template);
             let result = replace_with_template(vm, string.utf16_string_view(), template, matches)?;
-            return Ok(Value::from_string(PrimitiveString::create(vm, result)));
+            return Ok(Value::from_utf16_string(vm, result));
         }
 
         let string_data = string.utf16_string();
@@ -2288,7 +2281,7 @@ impl RegExpPrototype {
                     // ii. If capN is not undefined, then
                     if !capture.is_undefined() {
                         // 1. Set capN to ? ToString(capN).
-                        capture = Value::from_string(PrimitiveString::create(vm, capture.to_utf16_string(vm)?));
+                        capture = Value::from_utf16_string(vm, capture.to_utf16_string(vm)?);
                     }
 
                     // iii. Append capN as the last element of captures.
@@ -2548,7 +2541,7 @@ impl RegExpPrototype {
         let Some(source) = typed_regexp_object.escape_regexp_pattern() else {
             return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
         };
-        Ok(Value::from_string(PrimitiveString::create(vm, source)))
+        Ok(Value::from_utf16_string(vm, source))
     }
 
     // 22.2.6.14 RegExp.prototype [ @@split ] ( string, limit ), https://tc39.es/ecma262/#sec-regexp.prototype-@@split
@@ -2825,7 +2818,7 @@ impl RegExpPrototype {
             constructor,
             &[
                 Value::from_object(regexp_object),
-                Value::from_string(PrimitiveString::create(vm, new_flags)),
+                Value::from_utf16_string(vm, new_flags),
             ],
             None,
         )?;
@@ -3095,7 +3088,7 @@ impl RegExpPrototype {
             ErrorType::StringSizeMustNotOverflow,
         )?;
         // 6. Return result.
-        Ok(Value::from_string(PrimitiveString::create(
+        Ok(Value::from_utf16_string(
             vm,
             concatenate(&[
                 Utf16View::Ascii(b"/"),
@@ -3103,7 +3096,7 @@ impl RegExpPrototype {
                 Utf16View::Ascii(b"/"),
                 flags.utf16_string_view(),
             ]),
-        )))
+        ))
     }
 
     // B.2.4.1 RegExp.prototype.compile ( pattern, flags ), https://tc39.es/ecma262/#sec-regexp.prototype.compile
@@ -3150,10 +3143,10 @@ impl RegExpPrototype {
             }
 
             // b. Let P be pattern.[[OriginalSource]].
-            pattern = Value::from_string(PrimitiveString::create(vm, regexp_pattern.pattern()));
+            pattern = Value::from_utf16_string(vm, regexp_pattern.pattern());
 
             // c. Let F be pattern.[[OriginalFlags]].
-            flags = Value::from_string(PrimitiveString::create(vm, regexp_pattern.flags()));
+            flags = Value::from_utf16_string(vm, regexp_pattern.flags());
         }
         // 8. Else,
         //     a. Let P be pattern.

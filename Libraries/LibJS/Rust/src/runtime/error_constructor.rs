@@ -24,7 +24,6 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, define_constructor, define_native_function_class, raw_native};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
@@ -107,11 +106,7 @@ impl ErrorConstructor {
             let msg = message.to_utf16_string(vm)?;
 
             // b. Perform CreateNonEnumerableDataPropertyOrThrow(O, "message", msg).
-            error.create_non_enumerable_data_property_or_throw(
-                vm,
-                &NAMES.message,
-                Value::from_string(PrimitiveString::create(vm, msg)),
-            );
+            error.create_non_enumerable_data_property_or_throw(vm, &NAMES.message, Value::from_utf16_string(vm, msg));
         }
 
         // 4. Perform ? InstallErrorCause(O, options).
@@ -151,7 +146,7 @@ impl ErrorConstructor {
         // NB: The stack is that of the object's realm, whose script may read it, as for an error of that realm.
         let error_data = ErrorData::new_skipping(vm, Some(object.shape().realm()), skipped_frames);
         let stack = if error_data.has_stack() {
-            Value::from_string(PrimitiveString::create(vm, stack_string_of(vm, &object, &error_data)?))
+            Value::from_utf16_string(vm, stack_string_of(vm, &object, &error_data)?)
         } else {
             Value::UNDEFINED
         };
@@ -243,7 +238,7 @@ macro_rules! define_native_error_constructors {
                         error.create_non_enumerable_data_property_or_throw(
                             vm,
                             &NAMES.message,
-                            Value::from_string(PrimitiveString::create(vm, msg)),
+                            Value::from_utf16_string(vm, msg),
                         );
                     }
 

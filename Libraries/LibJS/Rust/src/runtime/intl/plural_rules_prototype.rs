@@ -18,7 +18,6 @@ use crate::runtime::intl::number_format::to_intl_mathematical_value;
 use crate::runtime::intl::plural_rules::{PluralRules, resolve_plural, resolve_plural_range};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
@@ -71,10 +70,7 @@ impl PluralRulesPrototype {
 
         let plural_category_values = MarkedVec::new(vm);
         for category in available_categories {
-            plural_category_values.push(Value::from_string(PrimitiveString::create_from_utf8(
-                vm,
-                unicode::plural_category_to_string(category),
-            )));
+            plural_category_values.push(Value::from_utf8(vm, unicode::plural_category_to_string(category)));
         }
         let plural_categories = Array::create_from_list(vm, realm, &plural_category_values);
 
@@ -89,12 +85,9 @@ impl PluralRulesPrototype {
         let create = |property: &PropertyKey, value: Value| {
             options.create_data_property_or_throw(vm, property, value).must();
         };
-        let string = |string: &str| Value::from_string(PrimitiveString::create_from_utf8(vm, string));
+        let string = |string: &str| Value::from_utf8(vm, string);
 
-        create(
-            &names.locale,
-            Value::from_string(PrimitiveString::create(vm, plural_rules.locale())),
-        );
+        create(&names.locale, Value::from_utf16_string(vm, plural_rules.locale()));
         create(&names.type_, string(plural_rules.type_string()));
         create(&names.notation, string(plural_rules.notation_string()));
         if plural_rules.has_compact_display() {
@@ -160,10 +153,7 @@ impl PluralRulesPrototype {
 
         // 4. Return ! ResolvePlural(pr, n).[[PluralCategory]].
         let plurality = resolve_plural(&plural_rules, &number);
-        Ok(Value::from_string(PrimitiveString::create_from_utf8(
-            vm,
-            unicode::plural_category_to_string(plurality),
-        )))
+        Ok(Value::from_utf8(vm, unicode::plural_category_to_string(plurality)))
     }
 
     // 17.3.4 Intl.PluralRules.prototype.selectRange ( start, end ), https://tc39.es/ecma402/#sec-intl.pluralrules.prototype.selectrange
@@ -191,9 +181,6 @@ impl PluralRulesPrototype {
 
         // 6. Return ? ResolvePluralRange(pr, x, y).
         let plurality = resolve_plural_range(vm, &plural_rules, &x, &y)?;
-        Ok(Value::from_string(PrimitiveString::create_from_utf8(
-            vm,
-            unicode::plural_category_to_string(plurality),
-        )))
+        Ok(Value::from_utf8(vm, unicode::plural_category_to_string(plurality)))
     }
 }

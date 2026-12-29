@@ -14,8 +14,7 @@
 //! every activated event handler runs.
 
 use libjs_rust::api::{
-    Gc, Object, PrimitiveString, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr,
-    Value, Vm,
+    Gc, Object, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr, Value, Vm,
 };
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::event_handlers;
@@ -134,8 +133,8 @@ fn process_event_handler_for_event(
             //     world, as it must never get an object of another world.
             let error = with_call_context(vm, callback.associated_realm(), |cx| error.load(cx).raw());
             let error_arguments = [
-                Value::from_string(PrimitiveString::create(vm, message)),
-                Value::from_string(PrimitiveString::create(vm, filename)),
+                Value::from_utf16_string(vm, message),
+                Value::from_utf16_string(vm, filename),
                 value_from_u32(lineno),
                 value_from_u32(colno),
                 error,

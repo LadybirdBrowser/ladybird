@@ -22,7 +22,6 @@ use crate::runtime::native_function::{
     NATIVE_FUNCTION_METHODS, NATIVE_FUNCTION_VIRTUAL_METHODS, NativeFunction, NativeFunctionMethods,
 };
 use crate::runtime::object::ObjectMethods;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::realm::Realm;
 use crate::runtime::temporal::now::system_utc_epoch_milliseconds;
@@ -97,6 +96,6 @@ impl DateTimeFormatFunction {
 
         // 5. Return ? FormatDateTime(dtf, x).
         let formatted = format_date_time(vm, &date_time_format, &date)?;
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 }

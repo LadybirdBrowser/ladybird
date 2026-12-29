@@ -14,7 +14,6 @@ use crate::runtime::intl::collator::Collator;
 use crate::runtime::intl::collator_compare_function::CollatorCompareFunction;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
@@ -74,13 +73,9 @@ impl CollatorPrototype {
         //             1. Let v be undefined.
         //     d. If v is not undefined, then
         //         i. Perform ! CreateDataPropertyOrThrow(options, p, v).
-        let string = |string: &str| Value::from_string(PrimitiveString::create_from_utf8(vm, string));
+        let string = |string: &str| Value::from_utf8(vm, string);
         options
-            .create_data_property_or_throw(
-                vm,
-                &names.locale,
-                Value::from_string(PrimitiveString::create(vm, collator.locale())),
-            )
+            .create_data_property_or_throw(vm, &names.locale, Value::from_utf16_string(vm, collator.locale()))
             .must();
         options
             .create_data_property_or_throw(vm, &names.usage, string(collator.usage_string()))
@@ -96,11 +91,7 @@ impl CollatorPrototype {
             )
             .must();
         options
-            .create_data_property_or_throw(
-                vm,
-                &names.collation,
-                Value::from_string(PrimitiveString::create(vm, collator.collation())),
-            )
+            .create_data_property_or_throw(vm, &names.collation, Value::from_utf16_string(vm, collator.collation()))
             .must();
         options
             .create_data_property_or_throw(vm, &names.numeric, Value::from_bool(collator.numeric()))

@@ -6,8 +6,7 @@
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, ArrayBuffer, ArrayBufferShared, MarkedVec, PrimitiveString, TypedArrayKind, Value,
-    create_typed_array_on_buffer,
+    Array, ArrayBuffer, ArrayBufferShared, MarkedVec, TypedArrayKind, Value, create_typed_array_on_buffer,
 };
 
 use super::proxy::recorder::bytes_of;
@@ -50,7 +49,7 @@ impl ContextState {
 }
 
 pub(crate) fn string_value(cx: &BrandedCallContext<'_>, string: Utf16String) -> Value {
-    Value::from_string(PrimitiveString::create(cx.vm(), string))
+    Value::from_utf16_string(cx.vm(), string)
 }
 
 pub(crate) fn object_or_null<T: Interface>(cx: &BrandedCallContext<'_>, object: Option<Ref<T>>) -> Value {

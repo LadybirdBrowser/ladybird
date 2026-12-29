@@ -221,6 +221,20 @@ const REMEMBERED_KEY_CONCATENATION_DEPTH: usize = 3;
 pub(crate) const FLY_STRING_HASH_MULTIPLIER: u64 = 0x9e37_79b1_85eb_ca87;
 pub(crate) const FLY_STRING_HASH_SHIFT: u8 = 64 - crate::interpreter::vm::FLY_STRING_CACHE_SIZE.ilog2() as u8;
 
+impl Value {
+    /// A new string value of the characters of `string`.
+    #[inline]
+    pub fn from_utf8(vm: &Vm, string: &str) -> Value {
+        Value::from_string(PrimitiveString::create_from_utf8(vm, string))
+    }
+
+    /// A new string value that holds `string`.
+    #[inline]
+    pub fn from_utf16_string(vm: &Vm, string: Utf16String) -> Value {
+        Value::from_string(PrimitiveString::create(vm, string))
+    }
+}
+
 impl PrimitiveString {
     fn fly_string_cache_slot<'a>(vm: &'a Vm, string: &Utf16FlyString) -> &'a Cell<Option<Gc<Self>>> {
         let hash = (string.raw_identity() as u64).wrapping_mul(FLY_STRING_HASH_MULTIPLIER);

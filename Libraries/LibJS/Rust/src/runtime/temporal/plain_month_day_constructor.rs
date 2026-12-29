@@ -16,7 +16,6 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 use crate::runtime::temporal::abstract_operations::to_integer_with_truncation;
 use crate::runtime::temporal::calendar::canonicalize_calendar;
@@ -67,7 +66,7 @@ impl PlainMonthDayConstructor {
 
         // 5. If calendar is undefined, set calendar to "iso8601".
         if calendar_value.is_undefined() {
-            calendar_value = Value::from_string(PrimitiveString::create_from_utf8(vm, "iso8601"));
+            calendar_value = Value::from_utf8(vm, "iso8601");
         }
 
         // 6. If calendar is not a String, throw a TypeError exception.

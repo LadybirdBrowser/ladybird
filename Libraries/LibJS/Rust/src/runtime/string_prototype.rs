@@ -92,12 +92,8 @@ fn search_string_that_is_no_regexp(vm: &Vm, search_string: Value) -> ThrowComple
     search_string.to_primitive_string(vm)
 }
 
-fn string_value(vm: &Vm, string: Utf16String) -> Value {
-    Value::from_string(PrimitiveString::create(vm, string))
-}
-
 fn empty_string_value(vm: &Vm) -> Value {
-    string_value(vm, Utf16String::default())
+    Value::from_utf16_string(vm, Utf16String::default())
 }
 
 fn substring_value(vm: &Vm, string: Gc<PrimitiveString>, code_unit_offset: usize, code_unit_length: usize) -> Value {
@@ -390,7 +386,7 @@ impl StringPrototype {
         if original.raw_identity() == mapped.raw_identity() {
             return Ok(Value::from_string(string));
         }
-        Ok(string_value(vm, mapped))
+        Ok(Value::from_utf16_string(vm, mapped))
     }
 
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<StringPrototype> {
@@ -1109,7 +1105,7 @@ impl StringPrototype {
         };
 
         // 7. Return ns.
-        Ok(Value::from_string(PrimitiveString::create(vm, normalized)))
+        Ok(Value::from_utf16_string(vm, normalized))
     }
 
     // 22.1.3.16 String.prototype.padEnd ( maxLength [ , fillString ] ), https://tc39.es/ecma262/#sec-string.prototype.padend
@@ -1183,7 +1179,10 @@ impl StringPrototype {
         if count == 1 {
             return Ok(Value::from_string(string));
         }
-        Ok(string_value(vm, string.utf16_string_in_place().repeat(count)))
+        Ok(Value::from_utf16_string(
+            vm,
+            string.utf16_string_in_place().repeat(count),
+        ))
     }
 
     // 22.1.3.19 String.prototype.replace ( searchValue, replaceValue ), https://tc39.es/ecma262/#sec-string.prototype.replace
@@ -1480,7 +1479,7 @@ impl StringPrototype {
             capture_slots: &[],
         };
         let result = replace_with_template(vm, string_view, replace_view, core::iter::once(matched))?;
-        Ok(string_value(vm, result))
+        Ok(Value::from_utf16_string(vm, result))
     }
 
     // 22.1.3.20 String.prototype.replaceAll ( searchValue, replaceValue ), https://tc39.es/ecma262/#sec-string.prototype.replaceall
@@ -1656,10 +1655,10 @@ impl StringPrototype {
                             .substring_view(end_of_last_match, string_length - end_of_last_match)
                             .as_units(),
                     ));
-                return Ok(Value::from_string(PrimitiveString::create(
+                return Ok(Value::from_utf16_string(
                     vm,
                     Utf16String::from_units_concatenation(pieces),
-                )));
+                ));
             }
 
             // OPTIMIZATION: A string replacement can read the preserved text and all substitutions directly from
@@ -1669,7 +1668,7 @@ impl StringPrototype {
                 end: position + search_length,
                 capture_slots: &[],
             });
-            return Ok(string_value(
+            return Ok(Value::from_utf16_string(
                 vm,
                 replace_with_template(vm, string_view, replace_view, matches)?,
             ));
@@ -2190,7 +2189,7 @@ impl StringPrototype {
         let Some(replacement) = string.utf16_string_view().as_ak_view().replace_unpaired_surrogates() else {
             return Ok(Value::from_string(string));
         };
-        Ok(string_value(vm, replacement))
+        Ok(Value::from_utf16_string(vm, replacement))
     }
 
     // 22.1.3.32 String.prototype.trim ( ), https://tc39.es/ecma262/#sec-string.prototype.trim
@@ -2558,7 +2557,7 @@ pub(crate) fn transform_case_string(
     target_case: TargetCase,
 ) -> ThrowCompletionOr<Value> {
     let transformed = transform_case(vm, &string.utf16_string(), locales, target_case)?;
-    Ok(string_value(vm, transformed))
+    Ok(Value::from_utf16_string(vm, transformed))
 }
 
 // 20.1.2.1 TransformCase ( S, locales, targetCase ), https://tc39.es/ecma402/#sec-transform-case

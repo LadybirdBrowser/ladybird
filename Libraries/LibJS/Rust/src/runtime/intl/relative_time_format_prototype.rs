@@ -15,7 +15,6 @@ use crate::runtime::intl::relative_time_format::{
 };
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::utf16::Utf16View;
@@ -74,34 +73,28 @@ impl RelativeTimeFormatPrototype {
             .create_data_property_or_throw(
                 vm,
                 &names.locale,
-                Value::from_string(PrimitiveString::create(vm, relative_time_format.locale())),
+                Value::from_utf16_string(vm, relative_time_format.locale()),
             )
             .must();
         options
             .create_data_property_or_throw(
                 vm,
                 &names.style,
-                Value::from_string(PrimitiveString::create_from_utf8(
-                    vm,
-                    relative_time_format.style_string(),
-                )),
+                Value::from_utf8(vm, relative_time_format.style_string()),
             )
             .must();
         options
             .create_data_property_or_throw(
                 vm,
                 &names.numeric,
-                Value::from_string(PrimitiveString::create_from_utf8(
-                    vm,
-                    relative_time_format.numeric_string(),
-                )),
+                Value::from_utf8(vm, relative_time_format.numeric_string()),
             )
             .must();
         options
             .create_data_property_or_throw(
                 vm,
                 &names.numberingSystem,
-                Value::from_string(PrimitiveString::create(vm, relative_time_format.numbering_system())),
+                Value::from_utf16_string(vm, relative_time_format.numbering_system()),
             )
             .must();
 
@@ -123,7 +116,7 @@ impl RelativeTimeFormatPrototype {
 
         // 5. Return ? FormatRelativeTime(relativeTimeFormat, value, unit).
         let formatted = format_relative_time(vm, &relative_time_format, value.as_f64(), Utf16View::of_string(&unit))?;
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 
     // 18.3.4 Intl.RelativeTimeFormat.prototype.formatToParts ( value, unit ), https://tc39.es/ecma402/#sec-Intl.RelativeTimeFormat.prototype.formatToParts

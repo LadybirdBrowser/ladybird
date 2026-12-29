@@ -2578,7 +2578,7 @@ fn constant_value(vm: &Vm, constant: &ConstantValue) -> Value {
         ConstantValue::String(string) => {
             // String constants are interned so that comparisons with them are pointer comparisons.
             if string.length_in_code_units() > MAXIMUM_INTERNED_CONSTANT_LENGTH {
-                return Value::from_string(PrimitiveString::create(vm, string.clone()));
+                return Value::from_utf16_string(vm, string.clone());
             }
             Value::from_string(PrimitiveString::create_interned(vm, &to_utf16_fly_string(string)))
         }

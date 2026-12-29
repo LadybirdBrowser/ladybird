@@ -8,9 +8,7 @@
 //! TrustedTypePolicy, https://w3c.github.io/trusted-types/dist/spec/#trusted-type-policy
 
 use ak::{Utf16FlyString, Utf16String};
-use libjs_rust::api::{
-    Gc, MarkedVec, Object, PrimitiveString, PropertyKey, Realm, Trace, Utf16View, Value, Vm, utf16_formatted,
-};
+use libjs_rust::api::{Gc, MarkedVec, Object, PropertyKey, Realm, Trace, Utf16View, Value, Vm, utf16_formatted};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::{CallbackFunction, TypedCallbackFunction};
@@ -586,11 +584,8 @@ pub(crate) fn get_trusted_type_compliant_parser_options(
     // 12. If the algorithm threw an error, rethrow the error and abort the following steps.
     let realm = global.shape().realm();
     let arguments = [
-        Value::from_string(PrimitiveString::create(
-            vm,
-            Utf16String::from_ascii(b"TrustedHTMLParserOptions"),
-        )),
-        Value::from_string(PrimitiveString::create(vm, sink.clone())),
+        Value::from_utf16_string(vm, Utf16String::from_ascii(b"TrustedHTMLParserOptions")),
+        Value::from_utf16_string(vm, sink.clone()),
     ];
     let policy_value = to_optional_set_html_unsafe_options(
         vm,
@@ -723,11 +718,8 @@ pub(crate) fn process_value_with_a_default_policy(
     //      false
     //  3. If the algorithm threw an error, rethrow the error and abort the following steps.
     let arguments = [
-        Value::from_string(PrimitiveString::create(
-            vm,
-            Utf16String::from_utf8(trusted_type_name.name()),
-        )),
-        Value::from_string(PrimitiveString::create(vm, sink.clone())),
+        Value::from_utf8(vm, trusted_type_name.name()),
+        Value::from_utf16_string(vm, sink.clone()),
     ];
     let policy_value =
         default_policy.get_trusted_type_policy_value(vm, trusted_type_name, &input.stringified(), &arguments, false)?;

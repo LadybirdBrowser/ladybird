@@ -20,7 +20,6 @@ use crate::runtime::intl::number_format::{
 use crate::runtime::intl::number_format_function::NumberFormatFunction;
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
@@ -128,22 +127,16 @@ impl NumberFormatPrototype {
         let create = |property: &PropertyKey, value: Value| {
             options.create_data_property_or_throw(vm, property, value).must();
         };
-        let string = |string: &str| Value::from_string(PrimitiveString::create_from_utf8(vm, string));
+        let string = |string: &str| Value::from_utf8(vm, string);
 
-        create(
-            &names.locale,
-            Value::from_string(PrimitiveString::create(vm, number_format.locale())),
-        );
+        create(&names.locale, Value::from_utf16_string(vm, number_format.locale()));
         create(
             &names.numberingSystem,
-            Value::from_string(PrimitiveString::create(vm, number_format.numbering_system())),
+            Value::from_utf16_string(vm, number_format.numbering_system()),
         );
         create(&names.style, string(number_format.style_string()));
         if number_format.has_currency() {
-            create(
-                &names.currency,
-                Value::from_string(PrimitiveString::create(vm, number_format.currency())),
-            );
+            create(&names.currency, Value::from_utf16_string(vm, number_format.currency()));
         }
         if number_format.has_currency_display() {
             create(&names.currencyDisplay, string(number_format.currency_display_string()));
@@ -152,10 +145,7 @@ impl NumberFormatPrototype {
             create(&names.currencySign, string(number_format.currency_sign_string()));
         }
         if number_format.has_unit() {
-            create(
-                &names.unit,
-                Value::from_string(PrimitiveString::create(vm, number_format.unit())),
-            );
+            create(&names.unit, Value::from_utf16_string(vm, number_format.unit()));
         }
         if number_format.has_unit_display() {
             create(&names.unitDisplay, string(number_format.unit_display_string()));
@@ -265,7 +255,7 @@ impl NumberFormatPrototype {
 
         // 6. Return ? FormatNumericRange(nf, x, y).
         let formatted = format_numeric_range(vm, &number_format, &x, &y)?;
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 
     // 16.3.5 Intl.NumberFormat.prototype.formatRangeToParts ( start, end ), https://tc39.es/ecma402/#sec-intl.numberformat.prototype.formatrangetoparts

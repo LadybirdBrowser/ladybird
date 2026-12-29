@@ -86,14 +86,14 @@ const DEFAULT_LABEL: &str = "default";
 /// What Utf16String::formatted() makes of a message with a label in it: the label between `before` and `after`.
 fn message_with_label(vm: &Vm, before: &str, label: &Utf16String, after: &str) -> Value {
     let (before, after) = (Utf16String::from_utf8(before), Utf16String::from_utf8(after));
-    Value::from_string(PrimitiveString::create(
+    Value::from_utf16_string(
         vm,
         concatenate(&[
             Utf16View::of_string(&before),
             Utf16View::of_string(label),
             Utf16View::of_string(&after),
         ]),
-    ))
+    )
 }
 
 impl Console {
@@ -166,7 +166,7 @@ impl Console {
                     first.as_string().utf16_string_view(),
                 ]);
                 // 2. Set data[0] to concat.
-                data.set(0, Value::from_string(PrimitiveString::create(vm, concat)));
+                data.set(0, Value::from_utf16_string(vm, concat));
             }
         }
 
@@ -1242,7 +1242,7 @@ impl ConsoleClient {
                 let css_style = current.to_utf16_string(vm)?;
                 self.add_css_style_to_current_message(Utf16View::of_string(&css_style));
             }
-            converted = Some(Value::from_string(PrimitiveString::create(vm, Utf16String::default())));
+            converted = Some(Value::from_utf16_string(vm, Utf16String::default()));
         }
 
         // 7. If any of the previous steps set converted, replace specifier in target with converted.
@@ -1262,7 +1262,7 @@ impl ConsoleClient {
 
         // 7. Let result be a list containing target together with the elements of args starting from the third onward.
         let result = MarkedVec::with_capacity(vm, args.len() - 1);
-        result.push(Value::from_string(PrimitiveString::create(vm, target)));
+        result.push(Value::from_utf16_string(vm, target));
         for i in 2..args.len() {
             result.push(args.get(i).expect("the index is in bounds"));
         }
@@ -1275,7 +1275,7 @@ impl ConsoleClient {
         let values = MarkedVec::new(vm);
         values.push(value);
         let formatted = self.generically_format_values(vm, &values)?;
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 
     pub fn generically_format_values(&self, vm: &Vm, values: &MarkedVec<'_, Value>) -> ThrowCompletionOr<Utf16String> {

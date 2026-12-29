@@ -15,7 +15,6 @@ use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::list_format::{ListFormat, format_list, format_list_to_parts, string_list_from_iterable};
 use crate::runtime::native_function::raw_native;
 use crate::runtime::object::define_prototype;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::prototype_object::typed_this_object;
 use crate::runtime::realm::Realm;
 use crate::utf16::Utf16View;
@@ -71,25 +70,13 @@ impl ListFormatPrototype {
         //     c. Assert: v is not undefined.
         //     d. Perform ! CreateDataPropertyOrThrow(options, p, v).
         options
-            .create_data_property_or_throw(
-                vm,
-                &names.locale,
-                Value::from_string(PrimitiveString::create(vm, list_format.locale())),
-            )
+            .create_data_property_or_throw(vm, &names.locale, Value::from_utf16_string(vm, list_format.locale()))
             .must();
         options
-            .create_data_property_or_throw(
-                vm,
-                &names.type_,
-                Value::from_string(PrimitiveString::create_from_utf8(vm, list_format.type_string())),
-            )
+            .create_data_property_or_throw(vm, &names.type_, Value::from_utf8(vm, list_format.type_string()))
             .must();
         options
-            .create_data_property_or_throw(
-                vm,
-                &names.style,
-                Value::from_string(PrimitiveString::create_from_utf8(vm, list_format.style_string())),
-            )
+            .create_data_property_or_throw(vm, &names.style, Value::from_utf8(vm, list_format.style_string()))
             .must();
 
         // 5. Return options.
@@ -123,7 +110,7 @@ impl ListFormatPrototype {
             Utf16View::of_string(&formatted).length_in_code_units(),
             ErrorType::StringSizeMustNotOverflow,
         )?;
-        Ok(Value::from_string(PrimitiveString::create(vm, formatted)))
+        Ok(Value::from_utf16_string(vm, formatted))
     }
 
     // 14.3.4 Intl.ListFormat.prototype.formatToParts ( list ), https://tc39.es/ecma402/#sec-Intl.ListFormat.prototype.formatToParts

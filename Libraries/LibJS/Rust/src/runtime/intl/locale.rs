@@ -17,7 +17,6 @@ use crate::layout::value::Value;
 use crate::runtime::array::Array;
 use crate::runtime::intl::abstract_operations::{create_array_from_string_list, lookup_matching_locale_by_prefix};
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::realm::Realm;
 use crate::unicode::intl::{self as unicode, Extension, LocaleID, Weekday};
 use crate::utf16::Utf16View;
@@ -219,7 +218,7 @@ pub fn join_with_hyphens(strings: &[Utf16View<'_>]) -> Utf16String {
 }
 
 fn create_array_from_single_string(vm: &Vm, realm: Gc<Realm>, string: Utf16String) -> Gc<Array> {
-    let value = Value::from_string(PrimitiveString::create(vm, string));
+    let value = Value::from_utf16_string(vm, string);
     Array::create_from(vm, realm, &[value])
 }
 

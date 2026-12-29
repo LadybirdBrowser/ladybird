@@ -19,7 +19,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::intl::abstract_operations::get_available_named_time_zone_identifier;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -106,7 +105,7 @@ impl ZonedDateTimeConstructor {
 
         // 8. If calendar is undefined, set calendar to "iso8601".
         if calendar_value.is_undefined() {
-            calendar_value = Value::from_string(PrimitiveString::create_from_utf8(vm, "iso8601"));
+            calendar_value = Value::from_utf8(vm, "iso8601");
         }
 
         // 9. If calendar is not a String, throw a TypeError exception.

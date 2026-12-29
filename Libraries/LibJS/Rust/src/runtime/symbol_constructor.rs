@@ -16,7 +16,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::native_function::{NativeFunction, define_constructor, raw_native};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::PropertyAttributes;
 use crate::runtime::realm::Realm;
 use crate::runtime::symbol::{Kind, Symbol};
@@ -127,8 +126,9 @@ impl SymbolConstructor {
         }
 
         // 2. Return KeyForSymbol(sym).
-        Ok(argument.as_symbol().key().map_or(Value::UNDEFINED, |key| {
-            Value::from_string(PrimitiveString::create(vm, key))
-        }))
+        Ok(argument
+            .as_symbol()
+            .key()
+            .map_or(Value::UNDEFINED, |key| Value::from_utf16_string(vm, key)))
     }
 }

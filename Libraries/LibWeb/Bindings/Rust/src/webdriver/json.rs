@@ -14,8 +14,8 @@ use ak::Span;
 use libgc_api::visitor::EdgeStores;
 use libjs_rust::api::NAMES;
 use libjs_rust::api::{
-    Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, PrimitiveString, PropertyKey, Realm,
-    Root, ShouldThrowExceptions, Trace, Utf16View, Value, Visitor, Vm, call,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, MarkedVec, Object, PropertyKey, Realm, Root,
+    ShouldThrowExceptions, Trace, Utf16View, Value, Visitor, Vm, call,
 };
 use libweb_rust::dom::node_class::NodeClassId;
 
@@ -746,7 +746,7 @@ fn json_value_to_js_value(
         NODE_NULL => Value::NULL,
         NODE_BOOLEAN => Value::from_bool(node.boolean),
         NODE_NUMBER | NODE_INTEGER => Value::from_f64(node.number),
-        NODE_STRING => Value::from_string(PrimitiveString::create(vm, utf16_string_of_utf8(node.string))),
+        NODE_STRING => Value::from_utf16_string(vm, utf16_string_of_utf8(node.string)),
         NODE_ARRAY => {
             let array = Array::create(vm, realm, 0, None).expect("ArrayCreate(0) does not throw");
             for index in 0..node.length {
@@ -781,9 +781,7 @@ fn json_to_js_value(vm: &Vm, realm: Gc<Realm>, json: &Json) -> Value {
         Json::Boolean(boolean) => Value::from_bool(*boolean),
         Json::Integer(integer) => Value::from_f64(*integer as f64),
         Json::Number(number) => Value::from_f64(*number),
-        Json::String(string) => {
-            Value::from_string(PrimitiveString::create(vm, utf16_string_of_utf8(Span::new(string))))
-        }
+        Json::String(string) => Value::from_utf16_string(vm, utf16_string_of_utf8(Span::new(string))),
         Json::Array(items) => {
             let array = Array::create(vm, realm, 0, None).expect("ArrayCreate(0) does not throw");
             for (index, item) in items.iter().enumerate() {

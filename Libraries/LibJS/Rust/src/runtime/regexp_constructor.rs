@@ -250,11 +250,11 @@ impl RegExpConstructor {
             .flatten()
         {
             // a. Let P be pattern.[[OriginalSource]].
-            pattern_value = Value::from_string(PrimitiveString::create(vm, regexp_pattern.pattern()));
+            pattern_value = Value::from_utf16_string(vm, regexp_pattern.pattern());
 
             // b. If flags is undefined, let F be pattern.[[OriginalFlags]].
             if flags.is_undefined() {
-                flags_value = Value::from_string(PrimitiveString::create(vm, regexp_pattern.flags()));
+                flags_value = Value::from_utf16_string(vm, regexp_pattern.flags());
             }
             // c. Else, let F be flags.
             else {

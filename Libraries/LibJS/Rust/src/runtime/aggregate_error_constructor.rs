@@ -20,7 +20,6 @@ use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::iterator::{IteratorHint, get_iterator_impl, iterator_to_list};
 use crate::runtime::native_function::{NativeFunction, define_native_function_class};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::realm::Realm;
 
@@ -90,7 +89,7 @@ impl AggregateErrorConstructor {
             aggregate_error.create_non_enumerable_data_property_or_throw(
                 vm,
                 &NAMES.message,
-                Value::from_string(PrimitiveString::create(vm, msg)),
+                Value::from_utf16_string(vm, msg),
             );
         }
 

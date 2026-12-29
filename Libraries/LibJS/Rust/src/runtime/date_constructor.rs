@@ -17,7 +17,6 @@ use crate::runtime::date_prototype::{this_time_value, to_date_string};
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::intrinsics::Intrinsics;
 use crate::runtime::native_function::{NativeFunction, RawNativeFunctionPointer, define_constructor, raw_native};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -83,10 +82,10 @@ impl DateConstructor {
     #[allow(clippy::unnecessary_wraps, reason = "[[Call]] can throw for other functions")]
     fn call(_: &NativeFunction, vm: &Vm) -> ThrowCompletionOr<Value> {
         // 1. If NewTarget is undefined, return ToDateString(SystemUTCEpochMilliseconds()).
-        Ok(Value::from_string(PrimitiveString::create(
+        Ok(Value::from_utf16_string(
             vm,
             to_date_string(system_utc_epoch_milliseconds()),
-        )))
+        ))
     }
 
     // 21.4.2.1 Date ( ...values ), https://tc39.es/ecma262/#sec-date

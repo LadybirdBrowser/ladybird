@@ -16,7 +16,6 @@ use crate::bytecode::executable_data::{PendingClassBlueprint, PendingClassElemen
 use crate::gc::defer_gc::DeferGc;
 use crate::interpreter::vm::Vm;
 use crate::layout::value::Value;
-use crate::runtime::primitive_string::PrimitiveString;
 
 #[derive(Clone, Trace)]
 pub struct ClassElementDescriptor {
@@ -64,7 +63,7 @@ impl ClassBlueprint {
             PendingLiteralValue::Boolean(true) => Value::TRUE,
             PendingLiteralValue::Boolean(false) => Value::FALSE,
             PendingLiteralValue::Null => Value::NULL,
-            PendingLiteralValue::String(string) => Value::from_string(PrimitiveString::create(vm, string.clone())),
+            PendingLiteralValue::String(string) => Value::from_utf16_string(vm, string.clone()),
         });
         ClassElementDescriptor {
             kind: element.kind,

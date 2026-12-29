@@ -22,9 +22,8 @@ use libcompositing_rust::scrolling::{
 };
 use libjs_rust::api::{
     Array, DEFAULT_ATTRIBUTES, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, GcRefCell,
-    MarkedVec, Object, PrimitiveString, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm,
-    can_be_held_weakly, compile_function_now as js_compile_function_now,
-    functions_share_code as js_functions_share_code, wrappable_of,
+    MarkedVec, Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
+    compile_function_now as js_compile_function_now, functions_share_code as js_functions_share_code, wrappable_of,
 };
 use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, EventCell, HookException, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
@@ -717,7 +716,7 @@ fn define_on_report(cx: &BrandedCallContext<'_>, object: Gc<Object>, name: &str,
 }
 
 fn js_text(cx: &BrandedCallContext<'_>, text: &str) -> Value {
-    Value::from_string(PrimitiveString::create(cx.vm(), Utf16String::from_utf8(text)))
+    Value::from_utf16_string(cx.vm(), Utf16String::from_utf8(text))
 }
 
 /// An object of a report with the names and the numbers as its properties.
@@ -1192,12 +1191,7 @@ impl Internals {
         define_on_report(cx, report, "matches", Value::from_bool(matches));
         if !matches {
             for (name, dump) in [("incremental", incremental), ("full", full)] {
-                define_on_report(
-                    cx,
-                    report,
-                    name,
-                    Value::from_string(PrimitiveString::create(cx.vm(), dump)),
-                );
+                define_on_report(cx, report, name, Value::from_utf16_string(cx.vm(), dump));
             }
         }
         Ok(of_world_of_call(cx, report))

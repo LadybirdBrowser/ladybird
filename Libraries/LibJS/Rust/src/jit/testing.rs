@@ -49,7 +49,6 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::native_function::raw_native;
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
@@ -137,9 +136,7 @@ fn feedback(vm: &Vm) -> ThrowCompletionOr<Value> {
     let description = function
         .bytecode_executable()
         .and_then(|executable| describe_feedback(&executable));
-    Ok(description.map_or(Value::UNDEFINED, |description| {
-        Value::from_string(PrimitiveString::create_from_utf8(vm, &description))
-    }))
+    Ok(description.map_or(Value::UNDEFINED, |description| Value::from_utf8(vm, &description)))
 }
 
 fn compile(vm: &Vm) -> ThrowCompletionOr<Value> {
@@ -204,10 +201,7 @@ fn exit_sites(vm: &Vm) -> ThrowCompletionOr<Value> {
         .map(|executable| executable.jit_exit_sites())
         .unwrap_or_default()
     {
-        sites.push(Value::from_string(PrimitiveString::create_from_utf8(
-            vm,
-            &format!("{kind:?}@{pc}"),
-        )));
+        sites.push(Value::from_utf8(vm, &format!("{kind:?}@{pc}")));
     }
     Ok(Value::from_object(Array::create_from_list(vm, realm, &sites)))
 }

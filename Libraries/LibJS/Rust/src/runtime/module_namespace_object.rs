@@ -119,7 +119,7 @@ impl ModuleNamespaceObject {
         object.define_direct_property(
             vm,
             &PropertyKey::from(vm.well_known_symbols().to_string_tag),
-            Value::from_string(PrimitiveString::create_from_utf8(vm, "Module")),
+            Value::from_utf8(vm, "Module"),
             PropertyAttributes::new(0),
         );
     }

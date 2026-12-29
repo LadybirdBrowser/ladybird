@@ -24,7 +24,6 @@ use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_object::FunctionObject;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, NativeIntrinsicAccessor};
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::{Attribute, PropertyAttributes};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::{Realm, SharedArrayBufferBinding};
@@ -623,7 +622,7 @@ impl GlobalObject {
         // 2. Let preserveEscapeSet be ";/?:@&=+$,#".
         // 3. Return ? Decode(uriString, preserveEscapeSet).
         let decoded = decode(vm, Utf16View::of_string(&uri_string), ";/?:@&=+$,#")?;
-        Ok(Value::from_string(PrimitiveString::create(vm, decoded)))
+        Ok(Value::from_utf16_string(vm, decoded))
     }
 
     // 19.2.6.2 decodeURIComponent ( encodedURIComponent ), https://tc39.es/ecma262/#sec-decodeuricomponent-encodeduricomponent
@@ -636,7 +635,7 @@ impl GlobalObject {
         // 2. Let preserveEscapeSet be the empty String.
         // 3. Return ? Decode(componentString, preserveEscapeSet).
         let decoded = decode(vm, Utf16View::of_string(&uri_string), "")?;
-        Ok(Value::from_string(PrimitiveString::create(vm, decoded)))
+        Ok(Value::from_utf16_string(vm, decoded))
     }
 
     // 19.2.6.3 encodeURI ( uri ), https://tc39.es/ecma262/#sec-encodeuri-uri
@@ -653,7 +652,7 @@ impl GlobalObject {
             Utf16View::of_string(&uri_string),
             ";/?:@&=+$,abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!~*'()#",
         )?;
-        Ok(Value::from_string(PrimitiveString::create(vm, encoded)))
+        Ok(Value::from_utf16_string(vm, encoded))
     }
 
     // 19.2.6.4 encodeURIComponent ( uriComponent ), https://tc39.es/ecma262/#sec-encodeuricomponent-uricomponent
@@ -670,7 +669,7 @@ impl GlobalObject {
             Utf16View::of_string(&uri_string),
             "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.!~*'()",
         )?;
-        Ok(Value::from_string(PrimitiveString::create(vm, encoded)))
+        Ok(Value::from_utf16_string(vm, encoded))
     }
 
     // B.2.1.1 escape ( string ), https://tc39.es/ecma262/#sec-escape-string
@@ -732,10 +731,7 @@ impl GlobalObject {
         }
 
         // 7. Return R.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            Utf16String::from_utf16(&escaped),
-        )))
+        Ok(Value::from_utf16_string(vm, Utf16String::from_utf16(&escaped)))
     }
 
     // B.2.1.2 unescape ( string ), https://tc39.es/ecma262/#sec-unescape-string
@@ -805,10 +801,7 @@ impl GlobalObject {
         }
 
         // 6. Return R.
-        Ok(Value::from_string(PrimitiveString::create(
-            vm,
-            Utf16String::from_utf16(&unescaped),
-        )))
+        Ok(Value::from_utf16_string(vm, Utf16String::from_utf16(&unescaped)))
     }
 }
 

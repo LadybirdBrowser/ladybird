@@ -19,8 +19,8 @@ use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ArrayBuffer, ArrayBufferShared, EmbedderCell, Gc, GcWeak, MarkedVec, Object, PrimitiveString, Realm,
-    RecordedOnceCell, Trace, Value, Visitor, Vm,
+    ArrayBuffer, ArrayBufferShared, EmbedderCell, Gc, GcWeak, MarkedVec, Object, Realm, RecordedOnceCell, Trace, Value,
+    Visitor, Vm,
 };
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
@@ -537,7 +537,7 @@ impl WebSocket {
                     // -> type indicates that the data is Text
                     //    a new DOMString containing data
                     let string = String::from_utf8_lossy(&message);
-                    Value::from_string(PrimitiveString::create(vm, Utf16String::from_utf8(&string)))
+                    Value::from_utf8(vm, &string)
                 } else if this.binary_type.get() == BinaryType::Blob {
                     // -> type indicates that the data is Binary and binary type is "blob"
                     //    a new Blob object, created in the relevant Realm of the WebSocket object, that represents data

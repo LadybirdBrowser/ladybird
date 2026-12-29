@@ -825,7 +825,7 @@ pub(crate) fn instantiate_imported_strings(
         let string_constant = Utf16String::from_utf8(&import.name);
 
         // 3. Let status be ! CreateDataProperty(exportsObject, stringConstant, stringConstant).
-        let value = Value::from_string(PrimitiveString::create(vm, string_constant.clone()));
+        let value = Value::from_utf16_string(vm, string_constant.clone());
         let status = exports_object
             .create_data_property(vm, &PropertyKey::from(&string_constant), value, None, None)
             .must();
