@@ -108,7 +108,6 @@ use super::event_target::EventTargetRef;
 use super::fullscreen;
 use super::hooks;
 pub use super::hooks::HookException;
-pub use super::hooks::TokenListAttribute;
 use super::id_map::get_an_element_by_id;
 use super::insert;
 use super::insert::parser_insert;
@@ -335,6 +334,7 @@ pub use crate::html::popover::PopoverException;
 use crate::html::radio_button_group;
 use crate::html::radio_node_list;
 use crate::html::reflected_token_lists;
+pub use crate::html::reflected_token_lists::TokenListAttribute;
 use crate::html::sanitizer_configuration::SanitizerConfiguration;
 use crate::html::script;
 use crate::html::select;
@@ -3116,12 +3116,10 @@ pub fn set_title_element_text(cx: impl OnMainThread, this: &NodeCell, value: &ak
     title::set_text(&mut main_thread, element, value);
 }
 
-/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-htmlfor, as the start of the cell of the
-/// DOMTokenList, which the element keeps alive.
+/// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-htmlfor
 #[inline(always)]
-pub fn output_element_html_for(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
-    output::html_for(&mut main_thread, element)
+pub fn output_element_html_for(cx: impl OnMainThread, this: &NodeCell) -> InterfaceObjectRef {
+    output::html_for(node(cx, this))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
@@ -3287,40 +3285,43 @@ pub fn set_hyperlink_member(cx: impl OnMainThread, this: &NodeCell, member: Hype
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-rellist
 #[inline(always)]
-pub fn hyperlink_element_rel_list(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
-    let (mut main_thread, element) = main_thread_and_node(cx, this);
-    hyperlink::rel_list(&mut main_thread, element)
+pub fn hyperlink_element_rel_list(cx: impl OnMainThread, this: &NodeCell) -> InterfaceObjectRef {
+    hyperlink::rel_list(node(cx, this))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-classlist
 #[inline(always)]
-pub fn class_list(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+pub fn class_list(cx: impl OnMainThread, this: &NodeCell) -> InterfaceObjectRef {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     element::class_list(&mut main_thread, element)
 }
 
 /// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
 #[inline(always)]
-pub fn style(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+pub fn style(cx: impl OnMainThread, this: &NodeCell) -> InterfaceObjectRef {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     // NB: Script cannot reach the elements of a user agent shadow tree, which are exempt from the check.
     element::check_awaiting_style_attribute(&mut main_thread, element);
-    element::style(&mut main_thread, element)
+    element::style(element)
 }
 
 /// https://drafts.css-houdini.org/css-typed-om-1/#dom-elementcssinlinestyle-attributestylemap
 #[inline(always)]
-pub fn attribute_style_map(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+pub fn attribute_style_map(cx: impl OnMainThread, this: &NodeCell) -> InterfaceObjectRef {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     // NB: See style().
     element::check_awaiting_style_attribute(&mut main_thread, element);
     element::attribute_style_map(&mut main_thread, element)
 }
 
-/// The DOMTokenList of the reflected IDL attribute of `this` that reflects `attribute`, as the start of its cell.
+/// The DOMTokenList of the reflected IDL attribute of `this` that reflects `attribute`.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
 #[inline(always)]
-pub fn reflected_token_list(cx: impl OnMainThread, this: &NodeCell, attribute: TokenListAttribute) -> NonNull<c_void> {
+pub fn reflected_token_list(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    attribute: TokenListAttribute,
+) -> InterfaceObjectRef {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     reflected_token_lists::reflected_token_list(&mut main_thread, element, attribute)
 }
@@ -5878,7 +5879,7 @@ pub fn set_form_element_action(cx: impl OnMainThread, this: &NodeCell, value: ak
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-track-track
-pub fn track_element_text_track(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+pub fn track_element_text_track(cx: impl OnMainThread, this: &NodeCell) -> InterfaceObjectRef {
     html_track_element::text_track(node(cx, this))
 }
 
@@ -5892,9 +5893,8 @@ pub fn track_element_fire_load_or_error_event(cx: impl OnMainThread, this: &Node
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-rellist
-pub fn form_element_rel_list(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
-    let (mut main_thread, form) = main_thread_and_node(cx, this);
-    form::rel_list(&mut main_thread, form)
+pub fn form_element_rel_list(cx: impl OnMainThread, this: &NodeCell) -> InterfaceObjectRef {
+    form::rel_list(node(cx, this))
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements

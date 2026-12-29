@@ -61,8 +61,17 @@ use crate::bindings::intrinsics::{
 use crate::bindings::realm_data::{wrapper_world_if_set_up, wrapper_world_of};
 use crate::bindings::world_realms::{is_window, realm_of_world_for_window, window_of_realm};
 use crate::bindings::wrapper_world::WrapperWorld;
+use crate::css::css_style_properties::{
+    create_css_style_properties, css_style_properties_declarations, css_style_properties_is_updating,
+};
+use crate::css::style_property_map::create_style_property_map;
 use crate::dom::collection::new_collection;
+use crate::dom::dom_token_list::{create_dom_token_list, dom_token_list_attribute_changed};
 use crate::html::environments::agent_data;
+use crate::html::html_canvas_element::{canvas_dimensions_changed, finalize_canvas};
+use crate::html::text_track::{
+    create_text_track_of_element, track_element_attribute_changed, track_element_inserted, track_element_parent_changed,
+};
 
 /// The class that the wrapper class of every interface implemented in Rust derives from.
 #[allow(non_upper_case_globals, reason = "the class keeps the name that C++ gave it")]
@@ -175,6 +184,18 @@ pub(crate) fn register() {
         preserve_main_world_wrapper: preserve_main_world_wrapper_of_node,
         invalidate_property_lookup_caches_of_main_world_wrapper: invalidate_property_lookup_caches_of_node,
         create_collection: new_collection,
+        create_dom_token_list,
+        dom_token_list_attribute_changed,
+        create_css_style_properties,
+        css_style_properties_declarations,
+        css_style_properties_is_updating,
+        create_style_property_map,
+        create_text_track: create_text_track_of_element,
+        track_element_attribute_changed,
+        track_element_inserted,
+        track_element_parent_changed,
+        canvas_dimensions_changed,
+        finalize_canvas,
         with_temporary_execution_context: |node, steps| {
             with_temporary_execution_context(realm_of_node_document(node), steps);
         },

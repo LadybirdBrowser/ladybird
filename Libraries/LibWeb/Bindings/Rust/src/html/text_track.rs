@@ -19,15 +19,16 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, RecordedCell, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
-use libweb_rust::dom::bindings::{TimeMarchesOnReason, TrackElementAttribute};
+use libweb_rust::dom::bindings::{InterfaceObjectRef, TimeMarchesOnReason, TrackElementAttribute};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16String;
+use crate::bindings::interface::{
+    InterfaceCell, Ref, Wrappable, allocate, cell_into_abi, interface_cell, interface_object_ref,
+};
 use crate::bindings::promise::deferred_invoke;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
@@ -887,10 +888,10 @@ pub(crate) enum TrackListEvent {
     RemoveTrack,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_create(track_element: &LentCppCell<cpp_class::Element>) -> *mut c_void {
+/// A new TextTrack of the track element.
+pub(crate) fn create_text_track_of_element(track_element: &NodeCell) -> InterfaceObjectRef {
     let vm = Vm::of_this_thread();
-    cell_into_abi(TextTrack::create(vm, Some(CppCell::from_lent(track_element))))
+    interface_object_ref(TextTrack::create(vm, Some(CppCell::of_node(track_element))))
 }
 
 #[unsafe(no_mangle)]
@@ -898,46 +899,40 @@ pub extern "C" fn web_rust_text_track_event_target(track: &InterfaceCell) -> *mu
     track.implementation::<TextTrack>().event_target.as_ptr()
 }
 
-/// The steps of a track element whose attribute changed, to the value given, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_track_element_attribute_changed(
-    track: &InterfaceCell,
+/// The steps of a track element whose attribute was changed to the value, or removed.
+pub(crate) fn track_element_attribute_changed(
+    track: InterfaceObjectRef,
     attribute: TrackElementAttribute,
-    value: Option<LentUtf16String<'_>>,
+    value: Option<Utf16String>,
 ) {
-    let vm = track.vm();
-    let value = value.map(|value| value.to_utf16_string());
-    track
-        .implementation::<TextTrack>()
-        .attribute_changed(vm, attribute, value);
+    let track = interface_cell(&track).implementation::<TextTrack>();
+    track.attribute_changed(Vm::of_this_thread(), attribute, value);
 }
 
-/// The steps of a track element that was inserted, whose parent is a media element with the list of text tracks given,
-/// if any.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_track_element_inserted(
-    track: &InterfaceCell,
-    parent_text_tracks: Option<&InterfaceCell>,
-) {
-    let vm = track.vm();
-    let parent_list = parent_text_tracks.map(|list| list.object::<TextTrackList>());
-    track.implementation::<TextTrack>().inserted(vm, parent_list);
+/// The steps of a track element that was inserted, given the list of text tracks of its parent if that is a media
+/// element.
+pub(crate) fn track_element_inserted(track: InterfaceObjectRef, parent_text_tracks: Option<InterfaceObjectRef>) {
+    let track = interface_cell(&track).implementation::<TextTrack>();
+    track.inserted(Vm::of_this_thread(), parent_text_tracks.map(text_track_list));
 }
 
-/// The steps of a track element whose parent changed, from a media element with the old list of text tracks given, if
-/// any, to one with the new list of text tracks given, if any.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_track_element_parent_changed(
-    track: &InterfaceCell,
-    old_text_tracks: Option<&InterfaceCell>,
-    new_text_tracks: Option<&InterfaceCell>,
+/// The steps of a track element whose parent changed, given the lists of text tracks of those of the old and the new
+/// parent that are media elements.
+pub(crate) fn track_element_parent_changed(
+    track: InterfaceObjectRef,
+    old_text_tracks: Option<InterfaceObjectRef>,
+    new_text_tracks: Option<InterfaceObjectRef>,
 ) {
-    let vm = track.vm();
-    let old_list = old_text_tracks.map(|list| list.object::<TextTrackList>());
-    let new_list = new_text_tracks.map(|list| list.object::<TextTrackList>());
-    track
-        .implementation::<TextTrack>()
-        .parent_changed(vm, old_list, new_list);
+    let track = interface_cell(&track).implementation::<TextTrack>();
+    track.parent_changed(
+        Vm::of_this_thread(),
+        old_text_tracks.map(text_track_list),
+        new_text_tracks.map(text_track_list),
+    );
+}
+
+fn text_track_list(list: InterfaceObjectRef) -> Ref<TextTrackList> {
+    interface_cell(&list).object()
 }
 
 /// The steps of a track element whose fetch of its track URL, which it started while the src attribute had changed

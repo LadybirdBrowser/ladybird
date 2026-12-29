@@ -43,9 +43,9 @@ use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
-use crate::dom::hooks::TokenListAttribute;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_interface::string_replace_all;
+use crate::dom::node_object_hooks;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::descendant_text_content;
@@ -54,7 +54,7 @@ use crate::dom::rare_extras::rare_extras;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
-use crate::dom::trace::WrappableMember;
+use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef};
 use crate::dom::tree::for_each_shadow_including_descendant;
 use crate::html::environments::EnvironmentSettingsObjectCore;
 use crate::html::hover_link::update_hover_link;
@@ -67,6 +67,7 @@ use crate::html::navigable::{
 use crate::html::navigable_container::node_navigable;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::html::reflected_token_lists::TokenListAttribute;
 use crate::html::web_view_hints::WebViewHints;
 use crate::html::window::WindowCore;
 use crate::layout::node_data::NodeSlotId;
@@ -158,7 +159,7 @@ pub(crate) type HyperlinkUrlField = OnceCell<Box<HyperlinkUrl>>;
 pub struct HyperlinkCore {
     /// The DOMTokenList that the relList IDL attribute returns, which reflects the rel content attribute, from the
     /// first time it is asked for.
-    rel_list: WrappableMember,
+    rel_list: InterfaceObjectMember,
     #[gc(untraced = "a URL holds no cells")]
     url: HyperlinkUrl,
 }
@@ -167,7 +168,7 @@ impl HyperlinkCore {
     #[inline(always)]
     fn new() -> Self {
         Self {
-            rel_list: WrappableMember::null(),
+            rel_list: InterfaceObjectMember::null(),
             url: HyperlinkUrl::default(),
         }
     }
@@ -774,13 +775,13 @@ pub(crate) fn set_hash(main_thread: &mut MainThread<'_>, element: NodeRef, value
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-rellist
 /// https://html.spec.whatwg.org/multipage/image-maps.html#dom-area-rellist
-pub(crate) fn rel_list(main_thread: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
+pub(crate) fn rel_list(element: NodeRef) -> InterfaceObjectRef {
     // The IDL attribute relList must reflect the rel content attribute.
     let core = hyperlink_core(element);
     if let Some(list) = core.rel_list.get() {
         return list;
     }
-    let list = hooks::create_dom_token_list(main_thread, element, TokenListAttribute::Rel);
+    let list = (node_object_hooks::hooks().create_dom_token_list)(element.cell(), TokenListAttribute::Rel);
     hyperlink_core(element).rel_list.set(list);
     list
 }
@@ -831,7 +832,7 @@ pub(crate) fn attribute_change_steps(
         && local_name == ak::fly_string_raw!("rel")
         && let Some(list) = hyperlink_core(element).rel_list.get()
     {
-        hooks::dom_token_list_attribute_changed(main_thread, list);
+        (node_object_hooks::hooks().dom_token_list_attribute_changed)(list);
     }
     if element.class_id() == NodeClassId::HTMLAreaElement
         && (local_name == ak::fly_string_raw!("coords") || local_name == ak::fly_string_raw!("shape"))

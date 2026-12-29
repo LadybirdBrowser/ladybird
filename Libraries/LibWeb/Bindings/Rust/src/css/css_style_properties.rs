@@ -16,15 +16,17 @@ use libjs_rust::api::{
     PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm,
 };
 use libweb_rust::computed_style_read::ComputedStyleDeclarations;
-use libweb_rust::{NativeDeclarationBlock, css_property_names};
+use libweb_rust::dom::bindings::InterfaceObjectRef;
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::{NativeDeclarationBlock, SharedDeclarationBlock, css_property_names};
 
 use super::css_rule::AnyCSSRule;
 use super::css_style_declaration::{
     CSSPropertyID, CSSStyleDeclaration, DeclarationsOwner, DeclaredDeclarations, impl_declaration_wrappable,
 };
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi, inherits};
+use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::interface::{InterfaceCell, Ref, allocate, inherits, interface_cell, interface_object_ref};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::environments::agent_data;
 
@@ -245,24 +247,34 @@ impl CSSStyleProperties {
 }
 
 /// The CSSStyleProperties of the inline style of the element, which takes over the block.
+pub(crate) fn create_css_style_properties(element: &NodeCell, block: NativeDeclarationBlock) -> InterfaceObjectRef {
+    // https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
+    // The style attribute must return a CSS declaration block object whose readonly flag is unset, whose parent CSS
+    // rule is null, and whose owner node is the context object.
+    let owner = DeclarationsOwner::Element(CppCell::of_node(element));
+    interface_object_ref(allocate(Vm::of_this_thread(), |_| CSSStyleProperties {
+        declaration: CSSStyleDeclaration::Declared(DeclaredDeclarations::new(owner, block)),
+    }))
+}
+
+/// create_css_style_properties(), for C++.
 ///
 /// # Safety
 ///
 /// `block` must be a block that the caller owns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_css_style_properties_create(
-    element: &LentCppCell<cpp_class::Element>,
+    element: &NodeCell,
     block: *mut NativeDeclarationBlock,
 ) -> *mut c_void {
     // SAFETY: Guaranteed by the caller.
     let block = unsafe { *Box::from_raw(block) };
-    // https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
-    // The style attribute must return a CSS declaration block object whose readonly flag is unset, whose parent CSS
-    // rule is null, and whose owner node is the context object.
-    let owner = DeclarationsOwner::Element(CppCell::from_lent(element));
-    cell_into_abi(allocate(element.vm(), |_| CSSStyleProperties {
-        declaration: CSSStyleDeclaration::Declared(DeclaredDeclarations::new(owner, block)),
-    }))
+    create_css_style_properties(element, block).cell().as_ptr()
+}
+
+pub(crate) fn css_style_properties_declarations(properties: InterfaceObjectRef) -> SharedDeclarationBlock {
+    let properties = interface_cell(&properties).implementation::<CSSStyleProperties>();
+    properties.declared().block().data()
 }
 
 /// The declarations, which live as long as the object.
@@ -271,9 +283,9 @@ pub extern "C" fn web_css_style_properties_declarations(properties: &InterfaceCe
     properties.object::<CSSStyleProperties>().declared().block()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_properties_is_updating(properties: &InterfaceCell) -> bool {
-    properties.object::<CSSStyleProperties>().declared().is_updating()
+pub(crate) fn css_style_properties_is_updating(properties: InterfaceObjectRef) -> bool {
+    let properties = interface_cell(&properties).implementation::<CSSStyleProperties>();
+    properties.declared().is_updating()
 }
 
 /// Sets the property to the text, or removes it if the text is empty.

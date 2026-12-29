@@ -13,6 +13,10 @@ use std::sync::OnceLock;
 use super::collection::{CollectionCell, CollectionRecipe};
 use super::node::NodeCell;
 use super::node_ref::NodeRef;
+use super::trace::InterfaceObjectRef;
+use crate::css::declaration_block::{DeclarationBlock, SharedDeclarationBlock};
+use crate::html::html_track_element::TrackElementAttribute;
+use crate::html::reflected_token_lists::TokenListAttribute;
 use crate::stage::MainThread;
 
 pub struct NodeObjectHooks {
@@ -24,6 +28,36 @@ pub struct NodeObjectHooks {
     pub invalidate_property_lookup_caches_of_main_world_wrapper: fn(&NodeCell),
     /// A new HTMLCollection or NodeList that is rooted at the node.
     pub create_collection: fn(root: &NodeCell, CollectionRecipe) -> NonNull<CollectionCell>,
+    /// A new DOMTokenList of the element for the attribute.
+    pub create_dom_token_list: fn(element: &NodeCell, TokenListAttribute) -> InterfaceObjectRef,
+    /// Runs the attribute change steps of the DOMTokenList, whose attribute was set or removed.
+    pub dom_token_list_attribute_changed: fn(list: InterfaceObjectRef),
+    /// A new CSSStyleProperties of the declarations of the style attribute of the element.
+    pub create_css_style_properties: fn(element: &NodeCell, DeclarationBlock) -> InterfaceObjectRef,
+    pub css_style_properties_declarations: fn(properties: InterfaceObjectRef) -> SharedDeclarationBlock,
+    /// https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
+    pub css_style_properties_is_updating: fn(properties: InterfaceObjectRef) -> bool,
+    /// A new StylePropertyMap of the declarations of the CSSStyleProperties.
+    pub create_style_property_map: fn(properties: InterfaceObjectRef) -> InterfaceObjectRef,
+    /// A new TextTrack of the track element.
+    pub create_text_track: fn(track: &NodeCell) -> InterfaceObjectRef,
+    /// Runs the steps of a track element whose attribute was changed to the value, or removed.
+    pub track_element_attribute_changed:
+        fn(text_track: InterfaceObjectRef, TrackElementAttribute, value: Option<ak::Utf16String>),
+    /// Runs the steps of a track element that was inserted, given the TextTrackList of its parent if that is a media
+    /// element.
+    pub track_element_inserted: fn(text_track: InterfaceObjectRef, parent_text_tracks: Option<InterfaceObjectRef>),
+    /// Runs the steps of a track element whose parent changed, given the TextTrackLists of those of the old and the new
+    /// parent that are media elements.
+    pub track_element_parent_changed: fn(
+        text_track: InterfaceObjectRef,
+        old_text_tracks: Option<InterfaceObjectRef>,
+        new_text_tracks: Option<InterfaceObjectRef>,
+    ),
+    /// Gives the bitmap of the canvas the size that its dimensions have now, and resets its context.
+    pub canvas_dimensions_changed: fn(canvas: &NodeCell),
+    /// Gives up the canvas of the canvas element in the Compositor, as the collector finalizes the element.
+    pub finalize_canvas: fn(canvas: &NodeCell),
     /// Runs the steps with a temporary execution context of the relevant realm of the node document of the node.
     pub with_temporary_execution_context: fn(&NodeCell, steps: &mut dyn FnMut()),
 }

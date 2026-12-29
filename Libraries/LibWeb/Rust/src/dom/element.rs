@@ -43,7 +43,6 @@ use super::element_style::{
 use super::fullscreen;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
-use super::hooks::TokenListAttribute;
 use super::language::parent_or_shadow_host_element;
 use super::layout_invalidation::LayoutTreeUpdateReason;
 use super::layout_invalidation::LayoutUpdateReason;
@@ -55,6 +54,7 @@ use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE;
 use super::node_core::DOCUMENT_HIGHLIGHT_HAS_CUSTOM_HIGHLIGHTS;
 use super::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
+use super::node_object_hooks;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
@@ -73,6 +73,7 @@ use super::steps::web_dom_element_run_pointer_lock_removing_steps;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::StringField;
+use super::trace::InterfaceObjectRef;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::selector::PseudoElementType;
@@ -104,6 +105,7 @@ use crate::html::hyperlink::creates_a_hyperlink;
 use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
 use crate::html::option::update_selection_label;
 use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::html::reflected_token_lists::TokenListAttribute;
 use crate::html::table;
 use crate::layout::layout_changes;
 use crate::painting::paint_changes;
@@ -351,14 +353,14 @@ fn attribute_change_steps(
         if core.extra_flags() & ELEMENT_EXTRA_HAS_CLASS_LIST != 0
             && let Some(list) = rare_core(&element).and_then(|core| core.class_list.get())
         {
-            hooks::dom_token_list_attribute_changed(main_thread, list);
+            (node_object_hooks::hooks().dom_token_list_attribute_changed)(list);
         }
 
         if element.core().style_node_id().is_none() && element.is_connected() {
             record_waiting_element_classes_changed(main_thread, element);
         }
     } else if local_name == ak::fly_string_raw!("style") {
-        style_attribute_changed(main_thread, element, value);
+        style_attribute_changed(element, value);
     } else if local_name == ak::fly_string_raw!("dir") {
         record_element_input_changed(main_thread, element, ElementInputChange::DirAttribute);
     } else if local_name == ak::fly_string_raw!("lang") {
@@ -371,12 +373,12 @@ fn attribute_change_steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
-fn style_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option<BorrowedString<'_>>) {
+fn style_attribute_changed(element: NodeRef, value: Option<BorrowedString<'_>>) {
     let core = element.element_core().expect("only an element has a style attribute");
     let inline_style = core.inline_style().get();
 
     // https://drafts.csswg.org/cssom/#ref-for-cssstyledeclaration-updating-flag
-    if inline_style.is_some_and(|style| hooks::css_style_properties_is_updating(main_thread, style)) {
+    if inline_style.is_some_and(node_object_hooks::hooks().css_style_properties_is_updating) {
         return;
     }
 
@@ -733,14 +735,14 @@ fn ensure_rare_core<'a>(main_thread: &mut MainThread<'_>, element: &'a NodeRef) 
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-classlist
-pub(super) fn class_list(main_thread: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
+pub(super) fn class_list(main_thread: &mut MainThread<'_>, element: NodeRef) -> InterfaceObjectRef {
     // The classList getter steps are to return a DOMTokenList object whose associated element is this and whose
     // associated attribute’s local name is class.
     if let Some(list) = rare_core(&element).and_then(|core| core.class_list.get()) {
         return list;
     }
     // NB: The list is made before the element keeps it, as making it can collect garbage, which traces the element.
-    let list = hooks::create_dom_token_list(main_thread, element, TokenListAttribute::Class);
+    let list = (node_object_hooks::hooks().create_dom_token_list)(element.cell(), TokenListAttribute::Class);
     ensure_rare_core(main_thread, &element).class_list.set(list);
     let core = &element_prefix(&element).core;
     core.set_extra_flags(core.extra_flags() | ELEMENT_EXTRA_HAS_CLASS_LIST);
@@ -748,53 +750,48 @@ pub(super) fn class_list(main_thread: &mut MainThread<'_>, element: NodeRef) -> 
 }
 
 /// The CSSOM object of the declarations of `element`'s style attribute, or none where it has no declarations.
-fn inline_style(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<NonNull<c_void>> {
+fn inline_style(element: NodeRef) -> Option<InterfaceObjectRef> {
     let core = &element_prefix(&element).core;
     if let Some(style) = core.inline_style().get() {
         return Some(style);
     }
     // NB: The object takes the declarations over from the element's data. Elements that share the data keep theirs.
     let declarations = NonNull::new(core.data().take_inline_declarations())?;
-    // SAFETY: The element gave the declarations up.
-    let style = unsafe { hooks::create_css_style_properties(main_thread, element, declarations) };
+    // SAFETY: The element gave the declarations up, which came from a Box.
+    let declarations = unsafe { *Box::from_raw(declarations.as_ptr()) };
+    let style = (node_object_hooks::hooks().create_css_style_properties)(element.cell(), declarations);
     core.inline_style().set(style);
     Some(style)
 }
 
 /// https://drafts.csswg.org/cssom/#dom-elementcssinlinestyle-style
-pub(super) fn style(main_thread: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
+pub(super) fn style(element: NodeRef) -> InterfaceObjectRef {
     // The style attribute must return a CSSStyleProperties object whose readonly flag is unset, whose parent CSS rule is
     // null, and whose owner node is this.
-    if let Some(style) = inline_style(main_thread, element) {
+    if let Some(style) = inline_style(element) {
         return style;
     }
-    let declarations = Box::new(DeclarationBlock::new(SharedDeclarationBlock::default()));
-    // SAFETY: Nothing else holds the declarations.
-    let style =
-        unsafe { hooks::create_css_style_properties(main_thread, element, NonNull::from(Box::leak(declarations))) };
+    let declarations = DeclarationBlock::new(SharedDeclarationBlock::default());
+    let style = (node_object_hooks::hooks().create_css_style_properties)(element.cell(), declarations);
     element_prefix(&element).core.inline_style().set(style);
     style
 }
 
 /// https://drafts.css-houdini.org/css-typed-om-1/#dom-elementcssinlinestyle-attributestylemap
-pub(super) fn attribute_style_map(main_thread: &mut MainThread<'_>, element: NodeRef) -> NonNull<c_void> {
+pub(super) fn attribute_style_map(main_thread: &mut MainThread<'_>, element: NodeRef) -> InterfaceObjectRef {
     if let Some(map) = rare_core(&element).and_then(|core| core.attribute_style_map.get()) {
         return map;
     }
-    let style = style(main_thread, element);
-    let map = hooks::create_style_property_map(main_thread, style);
+    let map = (node_object_hooks::hooks().create_style_property_map)(style(element));
     ensure_rare_core(main_thread, &element).attribute_style_map.set(map);
     map
 }
 
 /// The declarations of the style attribute of `element`, or none where it has none.
-pub(crate) fn inline_style_declarations(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-) -> Option<SharedDeclarationBlock> {
+pub(crate) fn inline_style_declarations(_: &MainThread<'_>, element: NodeRef) -> Option<SharedDeclarationBlock> {
     let core = &element_prefix(&element).core;
     if let Some(style) = core.inline_style().get() {
-        return Some(hooks::css_style_properties_declarations(main_thread, style));
+        return Some((node_object_hooks::hooks().css_style_properties_declarations)(style));
     }
     // SAFETY: The block is the live block of the element, which nothing changes during this call.
     core.data()
@@ -1098,19 +1095,19 @@ pub extern "C" fn rust_dom_element_matches_removal_selector(element: EntryNode<'
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_element_class_list(element: EntryNode<'_>) -> NonNull<c_void> {
     let (mut main_thread, element) = element.enter();
-    class_list(&mut main_thread, element)
+    class_list(&mut main_thread, element).cell()
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_element_inline_style(element: EntryNode<'_>) -> *mut c_void {
-    let (mut main_thread, element) = element.enter();
-    inline_style(&mut main_thread, element).map_or(core::ptr::null_mut(), NonNull::as_ptr)
+    let (_, element) = element.enter();
+    inline_style(element).map_or(core::ptr::null_mut(), |style| style.cell().as_ptr())
 }
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_dom_element_style(element: EntryNode<'_>) -> NonNull<c_void> {
-    let (mut main_thread, element) = element.enter();
-    style(&mut main_thread, element)
+    let (_, element) = element.enter();
+    style(element).cell()
 }
 
 #[cfg(test)]

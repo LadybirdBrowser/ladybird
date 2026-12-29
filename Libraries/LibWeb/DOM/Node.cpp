@@ -1560,20 +1560,6 @@ void web_clipboard_write_selected_contents(Node* document, size_t html, size_t t
 // Defined in Bindings/Rust/src/html/speculative_html_parser.rs.
 extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::SpeculativeFetch const*);
 
-// Defined in Bindings/Rust/src/dom/dom_token_list.rs.
-extern "C" {
-void* web_dom_token_list_create_reflected(Node* element, RustFFI::TokenListAttribute);
-void web_dom_token_list_attribute_changed(void* list);
-}
-
-// Defined in Bindings/Rust/src/css.
-extern "C" {
-void* web_css_style_properties_create(Node* element, CSS::Parser::ValueParserFFI::DeclarationBlock*);
-CSS::Parser::ValueParserFFI::DeclarationBlock* web_css_style_properties_declarations(void* properties);
-bool web_css_style_properties_is_updating(void* properties);
-void* web_style_property_map_create(void* properties);
-}
-
 // NB: What the Rust bindings do for the scrolls of libweb_rust, which it calls through its DOM hooks. Defined in
 //     Libraries/LibWeb/Bindings/Rust/src.
 extern "C" {
@@ -1581,20 +1567,6 @@ void web_dom_element_perform_a_scroll(Node*, CSSPixelPoint const* position, u8 b
 void web_html_window_scroll(EventTarget*, double x, double y, CSSPixelPoint const* relative_displacement, void* promise);
 void web_webidl_resolve_promise_with_undefined(void* promise);
 void web_webidl_reject_promises(void* const* promises, size_t count, size_t name, size_t message);
-}
-
-// Defined in Bindings/Rust/src/html/text_track.rs.
-extern "C" {
-void* web_rust_text_track_create(Node* track_element);
-void web_rust_html_track_element_attribute_changed(void* text_track, RustFFI::TrackElementAttribute, size_t value);
-void web_rust_html_track_element_inserted(void* text_track, void* parent_text_tracks);
-void web_rust_html_track_element_parent_changed(void* text_track, void* old_text_tracks, void* new_text_tracks);
-}
-
-// Defined in Bindings/Rust/src/html/html_canvas_element.rs.
-extern "C" {
-void web_html_canvas_element_did_change_dimensions(Node* canvas);
-void web_html_canvas_element_finalize(Node* canvas);
 }
 
 // Defined in Bindings/Rust/src/html/browsing_context.rs.
@@ -1675,12 +1647,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .click_labeled_control = RustDOMHooks::click_labeled_control,
-        .create_dom_token_list = web_dom_token_list_create_reflected,
-        .dom_token_list_attribute_changed = web_dom_token_list_attribute_changed,
-        .create_css_style_properties = web_css_style_properties_create,
-        .css_style_properties_declarations = web_css_style_properties_declarations,
-        .css_style_properties_is_updating = web_css_style_properties_is_updating,
-        .create_style_property_map = web_style_property_map_create,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
         .note_element_assigned_slot_changed = RustDOMHooks::note_element_assigned_slot_changed,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
@@ -1743,12 +1709,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .scroll_window = web_html_window_scroll,
         .resolve_promise = web_webidl_resolve_promise_with_undefined,
         .reject_promises = web_webidl_reject_promises,
-        .create_text_track = web_rust_text_track_create,
-        .track_element_attribute_changed = web_rust_html_track_element_attribute_changed,
-        .track_element_inserted = web_rust_html_track_element_inserted,
-        .track_element_parent_changed = web_rust_html_track_element_parent_changed,
-        .canvas_dimensions_changed = web_html_canvas_element_did_change_dimensions,
-        .finalize_canvas = web_html_canvas_element_finalize,
         .create_a_new_browsing_context_and_document = web_html_create_the_browsing_context_and_document_of_a_container,
         .inform_the_navigation_api_about_aborting_navigation = web_html_inform_the_navigation_api_about_aborting_navigation,
         .perform_url_and_history_update_steps_of_creation = web_html_perform_url_and_history_update_steps_of_creation,

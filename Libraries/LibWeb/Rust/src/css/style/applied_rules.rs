@@ -566,7 +566,7 @@ pub fn applied_rules(
         parent_of(&main_thread, element)
     };
     while let Some(element) = ancestor {
-        let declarations = inline_style_declarations(&mut main_thread, element).map(DeclarationBlock::new);
+        let declarations = inline_style_declarations(&main_thread, element).map(DeclarationBlock::new);
         let node_id = unique_id(&mut main_thread, element);
         collector.append_rules_for_element(&mut main_thread, element, declarations.as_ref(), Some(node_id));
         ancestor = parent_of(&main_thread, element);

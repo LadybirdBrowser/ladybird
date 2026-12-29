@@ -33,7 +33,7 @@ use crate::bindings::dom_node::{
     DomNode, check_validity, hook_exception, kept_object, validate_and_extract_exception, validity_exception,
 };
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, allocate, cell_from_abi, realm_of_node_document};
+use crate::bindings::interface::{Ref, allocate, cell_from_abi, interface_cell, realm_of_node_document};
 use crate::bindings::promise::WebIdlPromise;
 use crate::bindings::services::{
     web_bindings_a_require_trusted_types_for_directive_was_made, web_bindings_element_attribute_map,
@@ -738,8 +738,7 @@ pub(crate) enum BooleanOrScrollIntoViewOptions {
 
 /// https://dom.spec.whatwg.org/#dom-element-classlist
 pub(crate) fn class_list(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
-    // SAFETY: The list is a live DOMTokenList.
-    Ok(unsafe { cell_from_abi(dom_bindings::class_list(cx, this.cell()).as_ptr()) })
+    Ok(interface_cell(&dom_bindings::class_list(cx, this.cell())).object())
 }
 
 /// https://drafts.csswg.org/css-shadow-1/#dom-element-part

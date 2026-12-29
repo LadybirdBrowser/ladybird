@@ -16,6 +16,7 @@ use core::ptr::NonNull;
 use crate::dom::hooks;
 use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_object_hooks;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
@@ -144,7 +145,7 @@ pub(crate) fn creation_steps(_: &mut MainThread<'_>, canvas: NodeRef) {
 }
 
 pub(crate) fn finalize(canvas: NodeRef) {
-    hooks::finalize_canvas(canvas);
+    (node_object_hooks::hooks().finalize_canvas)(canvas.cell());
     // SAFETY: The element stays intact until the collector destroys it.
     unsafe { web_html_canvas_element_unregister(canvas) };
 }
@@ -158,7 +159,7 @@ pub(crate) fn attribute_change_steps(
 ) {
     let name = name.local_name().raw_identity();
     if name == ak::fly_string_raw!("width") || name == ak::fly_string_raw!("height") {
-        hooks::canvas_dimensions_changed(main_thread, canvas);
+        (node_object_hooks::hooks().canvas_dimensions_changed)(canvas.cell());
         // SAFETY: The element is live.
         unsafe { web_html_canvas_element_push_paint_facts(canvas) };
         set_needs_layout_update(main_thread, canvas, LayoutUpdateReason::CanvasWidthOrHeightChange);

@@ -482,8 +482,7 @@ pub extern "C" fn web_html_canvas_element_bitmap_renderer_frame(canvas: &NodeCel
 }
 
 /// Gives the bitmap of the canvas element the size that its dimensions have now, and resets its context.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_canvas_element_did_change_dimensions(canvas: &NodeCell) {
+pub(crate) fn canvas_dimensions_changed(canvas: &NodeCell) {
     let canvas = element_from(canvas);
     let size = bitmap_size(&canvas);
     // NB: A blank output bitmap of an ImageBitmapRenderingContext takes the size of the canvas when something reads it,
@@ -525,8 +524,7 @@ pub extern "C" fn web_html_canvas_element_ensure_backing_storage(canvas: &NodeCe
 }
 
 /// Gives up the canvas of the canvas element in the Compositor, as nothing reaches the element anymore.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_canvas_element_finalize(canvas: &NodeCell) {
+pub(crate) fn finalize_canvas(canvas: &NodeCell) {
     let canvas = element_from(canvas);
     if let Some(context) = context_2d(&canvas) {
         context.finalize_backing_storage();

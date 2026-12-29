@@ -15,17 +15,8 @@ use libweb_rust::{NativeRule, NativeRuleType, NativeStyleSheet};
 use super::css_import_rule::CSSImportRule;
 use super::css_rule::RuleText;
 use super::css_style_sheet::CSSStyleSheet;
-use super::style_property_map::StylePropertyMap;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
-use crate::bindings::interface::{InterfaceCell, Ref, cell_from_abi, cell_into_abi};
-
-/// A new StylePropertyMap of the declaration.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_style_property_map_create(declaration: *mut c_void) -> *mut c_void {
-    // SAFETY: LibWeb passes the live cell of a CSSStyleProperties.
-    let (vm, declaration) = unsafe { (vm_of_cell(declaration), cell_from_abi(declaration)) };
-    cell_into_abi(StylePropertyMap::create(vm, declaration))
-}
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::interface::{InterfaceCell, Ref, cell_into_abi};
 
 /// A new CSSImportRule for the import that `import` holds, in the sheet `sheet`, if it is not null.
 ///

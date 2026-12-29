@@ -11,15 +11,13 @@ use libweb_rust::dom::bindings as dom_bindings;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{Ref, cell_from_abi};
+use crate::bindings::interface::{Ref, interface_cell};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::text_track::{ReadinessState, TextTrack};
 
 /// The text track of a track element, which the element keeps alive.
 fn text_track(this: &DomNode, cx: &BrandedCallContext<'_>) -> Ref<TextTrack> {
-    let text_track = dom_bindings::track_element_text_track(cx, this.cell());
-    // SAFETY: The element keeps its text track, a cell of an interface implemented in Rust, alive.
-    unsafe { cell_from_abi(text_track.as_ptr()) }
+    interface_cell(&dom_bindings::track_element_text_track(cx, this.cell())).object()
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-track-readystate
