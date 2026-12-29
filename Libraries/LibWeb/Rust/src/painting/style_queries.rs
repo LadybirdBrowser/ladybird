@@ -307,6 +307,17 @@ pub(crate) fn kind_nests_svg_element(kind: NodeKind) -> bool {
     kind_is_svg_element_box(kind) && kind != NodeKind::SVGForeignObjectBox
 }
 
+/// The box of the outermost svg element around `node` if that is SVG content, or else `node`.
+pub(crate) fn closest_css_box(arena: &impl PaintRead, node: NodeSlotId) -> NodeSlotId {
+    let mut node = node;
+    while let Some(parent) = arena.node_parent_if_live(node)
+        && arena.node_kind_if_live(parent).is_some_and(kind_nests_svg_element)
+    {
+        node = parent;
+    }
+    node
+}
+
 /// Whether `node` is clipped by a clip-path as a CSS box is: in its own border box space rather than an SVG user space.
 /// An outermost svg element, one that no SVG box contains, is a CSS box to its clip path.
 pub(crate) fn is_clipped_as_css_box(arena: &impl PaintRead, node: NodeSlotId) -> bool {

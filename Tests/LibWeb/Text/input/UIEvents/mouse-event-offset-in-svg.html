@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; }
+    .outermost { position: absolute; left: 40px; top: 60px; border: 5px solid; padding: 7px; }
+</style>
+<svg class="outermost" id="outermost" width="100" height="100">
+    <rect id="shape" x="50" y="50" width="30" height="30" />
+    <g transform="translate(20 10) scale(2)"><rect id="transformedShape" width="10" height="10" /></g>
+    <svg x="30" y="60" width="20" height="20"><rect id="shapeInNestedSvg" width="10" height="10" /></svg>
+    <text y="95">text<tspan id="textSpan">span</tspan></text>
+    <foreignObject width="20" height="20"><div id="foreignElement" style="width: 10px; height: 10px; margin: 3px"></div></foreignObject>
+</svg>
+<svg class="outermost" style="left: 240px" width="100" height="100" viewBox="10 10 20 20"><rect id="shapeInViewBox" x="15" y="15" width="5" height="5" /></svg>
+<svg class="outermost" style="left: 440px; transform: translate(10px, 20px) scale(2)" width="100" height="100"><rect id="shapeInTransformedSvg" width="30" height="30" /></svg>
+<script src="../include.js"></script>
+<script>
+    function printOffsets(target, x, y) {
+        const offsets = [];
+        const listener = event => offsets.push(`(${event.offsetX}, ${event.offsetY})`);
+        target.addEventListener("click", listener);
+        internals.click(x, y);
+        target.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y }));
+        target.removeEventListener("click", listener);
+        println(`${target.id}: click ${offsets[0]}, script ${offsets[1]}`);
+    }
+
+    test(() => {
+        printOffsets(outermost, 48, 68);
+        printOffsets(shape, 110, 130);
+        printOffsets(transformedShape, 80, 90);
+        printOffsets(shapeInNestedSvg, 85, 135);
+        printOffsets(foreignElement, 58, 78);
+        printOffsets(shapeInViewBox, 280, 100);
+        printOffsets(shapeInTransformedSvg, 440, 60);
+
+        textSpan.addEventListener("mousemove", event => println(`textSpan: script (${event.offsetX}, ${event.offsetY})`));
+        textSpan.dispatchEvent(new MouseEvent("mousemove", { clientX: 120, clientY: 140 }));
+    });
+</script>
