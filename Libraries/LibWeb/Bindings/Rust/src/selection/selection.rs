@@ -539,23 +539,6 @@ pub extern "C" fn web_selection_collapse(selection: &InterfaceCell, node: &NodeC
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_selection_contains_node(
-    selection: &InterfaceCell,
-    node: &NodeCell,
-    allow_partial_containment: bool,
-) -> bool {
-    // SAFETY: C++ passes a live node, on the main thread.
-    unsafe {
-        selection_core::contains_node(
-            OnMainThreadByContract::new(),
-            &selection.implementation::<Selection>().core,
-            node,
-            allow_partial_containment,
-        )
-    }
-}
-
 /// The TextAffinity of the focus of the selection.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_selection_focus_affinity(selection: &InterfaceCell) -> u8 {

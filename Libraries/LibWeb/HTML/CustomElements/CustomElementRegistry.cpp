@@ -37,14 +37,6 @@ GC::Ptr<CustomElementRegistry> look_up_a_custom_element_registry(DOM::Node const
     return DOM::RustFFI::rust_html_look_up_a_custom_element_registry(&node);
 }
 
-// https://dom.spec.whatwg.org/#is-a-global-custom-element-registry
-bool is_a_global_custom_element_registry(GC::Ptr<CustomElementRegistry> registry)
-{
-    // Null or a CustomElementRegistry object registry is a global custom element registry if registry is non-null and
-    // registry’s is scoped is false.
-    return registry && !registry->is_scoped();
-}
-
 extern "C" {
 
 WEB_API EnvironmentSettingsObject* web_custom_element_registry_relevant_settings_object(DOM::Document&);

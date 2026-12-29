@@ -39,8 +39,6 @@ public:
 
     GC::Ref<Range> clone_range() const;
 
-    bool intersects_node(GC::Ref<Node>) const;
-
     // NB: Only the hooks of Selection/Selection.cpp call this.
     void set_associated_with_selection(bool);
 

@@ -103,9 +103,6 @@ public:
 
     bool constructed() const { return m_native_sheet.flag(RustStyleSheet::Flag::Constructed); }
 
-    // Whether the sheet was injected into its document from outside of it, as by a WebExtension. See StyleScope.
-    bool is_injected() const { return m_native_sheet.flag(RustStyleSheet::Flag::Injected); }
-
     void set_constructor_document(GC::Ptr<DOM::Document const>);
 
     // The text the sheet was parsed from, which its parse shares between the documents it serves.
@@ -142,8 +139,6 @@ public:
 
     RustMediaList const& native_media_list() const { return m_native_sheet.media(); }
     void set_media(Utf16View);
-
-    void set_alternate(bool alternate) { m_native_sheet.set_flag(RustStyleSheet::Flag::Alternate, alternate); }
 
     bool is_origin_clean() const { return m_native_sheet.flag(RustStyleSheet::Flag::OriginClean); }
     void set_origin_clean(bool origin_clean) { m_native_sheet.set_flag(RustStyleSheet::Flag::OriginClean, origin_clean); }

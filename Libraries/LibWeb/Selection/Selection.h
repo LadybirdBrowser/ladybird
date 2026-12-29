@@ -43,7 +43,6 @@ public:
     bool is_collapsed() const;
     // The offset must be in the node.
     void collapse(DOM::Node&, unsigned offset);
-    bool contains_node(GC::Ref<DOM::Node>, bool allow_partial_containment) const;
 
     // Non-standard convenience accessor for the selection's range.
     GC::Ptr<DOM::Range> range() const;

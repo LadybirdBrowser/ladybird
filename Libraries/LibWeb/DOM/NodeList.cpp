@@ -19,12 +19,6 @@ Bindings::RustInterfaceCell* web_dom_create_collection(Node* root, RustFFI::Coll
 void* web_dom_create_static_node_list(ReadonlySpan<GC::Ref<Node>>);
 }
 
-GC::Ref<NodeList> NodeList::create_live(Node& root, RustFFI::CollectionScope scope, RustFFI::CollectionFilter filter, Optional<Utf16FlyString> const& name)
-{
-    auto* list = web_dom_create_collection(&root, scope, filter, RustFFI::COLLECTION_OF_NODES, name.has_value() ? name->raw_identity() : 0);
-    return GC::Ref { *static_cast<NodeList*>(list) };
-}
-
 GC::Ref<NodeList> NodeList::create_static(ReadonlySpan<GC::Ref<Node>> nodes)
 {
     return GC::Ref { *static_cast<NodeList*>(web_dom_create_static_node_list(nodes)) };

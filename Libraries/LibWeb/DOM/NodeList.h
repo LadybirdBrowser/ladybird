@@ -22,7 +22,6 @@ class NodeList : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(NodeList, node_list)
 
 public:
-    [[nodiscard]] static GC::Ref<NodeList> create_live(Node& root, RustFFI::CollectionScope, RustFFI::CollectionFilter, Optional<Utf16FlyString> const& name = {});
     [[nodiscard]] static GC::Ref<NodeList> create_static(ReadonlySpan<GC::Ref<Node>>);
 
     WEB_API u32 length() const;

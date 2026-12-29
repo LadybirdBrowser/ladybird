@@ -21,9 +21,4 @@ WEB_API void dump_tree(StringBuilder&, Layout::Node const&, bool interactive = f
 WEB_API void dump_tree(Layout::Node const&);
 WEB_API void dump_sheet(CSS::StyleSheetState const&);
 
-inline void dump_indent(StringBuilder& builder, int indent_levels)
-{
-    builder.append_repeated("  "sv, indent_levels);
-}
-
 }

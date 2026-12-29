@@ -263,15 +263,6 @@ pub extern "C" fn style_engine_forget_style_nodes_retired_beside_lanes(host: &Do
     host.engine_memo().style_nodes.retired_beside_lanes.borrow_mut().clear();
 }
 
-/// The scope the tree whose root is `document_or_shadow_root` stands in, numbered in the document of `host`, which is
-/// the root's node document, as it first needs one.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_tree_scope_of(host: EntryHost<'_>, document_or_shadow_root: &NodeCell) -> u32 {
-    let (main_thread, host) = host.enter();
-    let node = NodeRef::from_cell(document_or_shadow_root, &main_thread);
-    host.engine_memo().style_nodes.tree_scope_of(node).0
-}
-
 /// The last tree scope numbered in the document of `host`, or zero.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_last_tree_scope(host: &DocumentHost) -> u32 {

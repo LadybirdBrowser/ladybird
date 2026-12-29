@@ -60,8 +60,6 @@ static void record_element_inline_style_properties(DOM::Element&);
 static void publish_element_replaced_content_input(DOM::Element&, StyleEngine&);
 
 static constexpr StyleNodeID no_style_node;
-// Shadow trees get their own scopes with the shadow surface; today everything names the document.
-static constexpr TreeScopeID document_tree_scope;
 
 static StyleEngine* style_engine_for(DOM::Node& node)
 {
@@ -82,19 +80,6 @@ static StyleEngine* style_engine_for_published(DOM::Element& element)
 {
     auto* style_engine = style_engine_for_identified(element);
     return style_engine && !element.initial_style_features_pending() ? style_engine : nullptr;
-}
-
-// The style scope a node belongs to.
-//
-// The document is scope zero. A shadow root's scope is numbered once and kept for as long as the
-// root belongs to this document, which is what makes an attach and its later detach name the same
-// thing - the root's place in the style tree is given up and retaken every time it disconnects, and
-// a scope that moved with it would leave every sheet adopted into it attached forever.
-TreeScopeID style_engine_tree_scope_for(DOM::Node& document_or_shadow_root)
-{
-    if (!is<DOM::ShadowRoot>(document_or_shadow_root))
-        return document_tree_scope;
-    return TreeScopeID { StyleEngineFFI::style_engine_tree_scope_of(document_or_shadow_root.document().style_computer().style_engine().host(), &document_or_shadow_root) };
 }
 
 // How many nodes ahead a loop over a big list of nodes asks for their memory.

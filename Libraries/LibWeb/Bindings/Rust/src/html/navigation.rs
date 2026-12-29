@@ -2206,11 +2206,6 @@ pub extern "C" fn web_rust_navigation_for_each_entry(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_navigation_has_entries_and_events_disabled(navigation: &InterfaceCell) -> bool {
-    navigation.object::<Navigation>().has_entries_and_events_disabled()
-}
-
 /// Sets the Navigation's ongoing navigate event and its ongoing API method tracker to null.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_navigation_clear_ongoing_navigation(navigation: &InterfaceCell) {

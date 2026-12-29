@@ -103,8 +103,6 @@ public:
 
     void build_user_style_sheet_if_needed() const;
 
-    [[nodiscard]] TreeScopeID style_engine_tree_scope() const;
-
     void for_each_active_css_style_sheet(Function<void(CSS::StyleSheetState&)> const& callback) const;
 
     void invalidate_counter_style_cache() const;

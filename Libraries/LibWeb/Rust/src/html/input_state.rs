@@ -26,7 +26,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SEARCH;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::BorrowedString;
@@ -815,11 +814,4 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wante
 /// The keyword of the type attribute state of `input`.
 pub(crate) fn type_keyword(input: NodeRef) -> ak::Utf16FlyString {
     ak::Utf16FlyString::from_utf8(TYPE_KEYWORDS[usize::from(type_state(input))])
-}
-
-/// See [`type_keyword`], whose string passes to the caller as a raw reference, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_type_keyword(input: EntryNode<'_>) -> usize {
-    let (_, input) = input.enter();
-    type_keyword(input).into_raw()
 }

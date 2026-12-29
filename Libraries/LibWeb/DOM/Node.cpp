@@ -316,11 +316,6 @@ u64 Node::dom_tree_version() const
     return RustFFI::rust_dom_dom_tree_version(this);
 }
 
-u64 Node::character_data_version() const
-{
-    return RustFFI::rust_dom_character_data_version(this);
-}
-
 void Node::bump_dom_tree_version()
 {
     RustFFI::rust_dom_bump_dom_tree_version(this);
@@ -622,14 +617,6 @@ void Node::remove_all_children(bool suppress_observers)
     // NB: libweb_rust runs the remove algorithm for each child, see Rust/src/dom/remove.rs, and calls RustDOMHooks for the
     //     steps whose state C++ keeps.
     RustFFI::rust_dom_remove_all_children(this, suppress_observers);
-}
-
-// https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
-u16 Node::compare_document_position(GC::Ptr<Node> other)
-{
-    // NB: libweb_rust runs the method steps, see Rust/src/dom/queries.rs.
-    VERIFY(other);
-    return RustFFI::rust_dom_compare_document_position(this, other.ptr());
 }
 
 // https://dom.spec.whatwg.org/#dom-node-ownerdocument

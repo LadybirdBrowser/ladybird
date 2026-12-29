@@ -342,11 +342,6 @@ void StyleScope::for_each_stylesheet(CascadeOrigin cascade_origin, Function<void
     }
 }
 
-TreeScopeID StyleScope::style_engine_tree_scope() const
-{
-    return style_engine_tree_scope_for(*m_node);
-}
-
 DOM::Document& StyleScope::document() const
 {
     return m_node->document();

@@ -27,9 +27,4 @@ void Position::visit_edges(Visitor& visitor)
     visitor.visit(m_node);
 }
 
-ErrorOr<Utf16String> Position::to_string() const
-{
-    return Utf16String::formatted("DOM::Position({} ({})), {})", node()->node_name(), node().ptr(), offset());
-}
-
 }

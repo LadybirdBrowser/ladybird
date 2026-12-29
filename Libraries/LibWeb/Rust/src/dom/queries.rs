@@ -207,15 +207,6 @@ pub(crate) fn compare_document_position(this: NodeRef, other: NodeRef) -> u16 {
     compare_tree_positions(node1, node2, attr1.is_some(), attr2.is_some())
 }
 
-/// The result of compareDocumentPosition(other) on `this`.
-/// https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_compare_document_position(this: EntryNode<'_>, other: &NodeCell) -> u16 {
-    let (main_thread, this) = this.enter();
-    let other = NodeRef::from_cell(other, &main_thread);
-    compare_document_position(this, other)
-}
-
 /// https://dom.spec.whatwg.org/#concept-shadow-including-root
 pub(super) fn shadow_including_root(node: NodeRef) -> NodeRef {
     // The shadow-including root of an object is its root's host's shadow-including root, if the object's root is a

@@ -1265,30 +1265,6 @@ pub(crate) fn remove_an_attribute_by_namespace_and_local_name(
     attribute.is_some()
 }
 
-/// "Remove an attribute by namespace and local name", answering whether there was an attribute to remove.
-/// https://dom.spec.whatwg.org/#concept-element-attributes-remove-by-namespace
-///
-/// # Safety
-///
-/// The element must be live, `namespace_uri` the raw word of a live interned string or 0, `local_name` that of a live
-/// interned string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_remove_an_attribute_by_namespace_and_local_name(
-    element: EntryNode<'_>,
-    namespace_uri: usize,
-    local_name: usize,
-) -> bool {
-    let (mut main_thread, element) = element.enter();
-    // SAFETY: The strings are live for the call.
-    let (namespace_uri, local_name) = unsafe {
-        (
-            (namespace_uri != 0).then(|| BorrowedString::from_raw(namespace_uri)),
-            BorrowedString::from_raw(local_name),
-        )
-    };
-    remove_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace_uri, local_name)
-}
-
 /// Steps 2 to 6 of toggleAttribute(qualifiedName, force). The caller runs step 1 before.
 /// https://dom.spec.whatwg.org/#dom-element-toggleattribute
 pub(super) fn toggle_attribute(

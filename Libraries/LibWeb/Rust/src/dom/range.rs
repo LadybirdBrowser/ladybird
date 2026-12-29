@@ -9,7 +9,6 @@
 //! live ranges where they were.
 //! https://dom.spec.whatwg.org/#ranges
 
-use crate::dom::entry_node::EntryRange;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
@@ -1345,32 +1344,6 @@ pub unsafe extern "C" fn rust_dom_range_set_associated_with_selection(range: &Ra
     let was_associated = core.has_flag(RANGE_IS_ASSOCIATED_WITH_SELECTION);
     core.set_flag(RANGE_IS_ASSOCIATED_WITH_SELECTION, is_associated);
     was_associated
-}
-
-/// The common ancestor of `range`, for DOM::Range.
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_common_ancestor(range: EntryRange<'_>) -> &NodeCell {
-    let (main_thread, range) = range.enter();
-    let common_ancestor = get_the_common_ancestor(&main_thread, range.core());
-    // SAFETY: The range keeps its start node, and so its ancestors, alive for as long as the range is borrowed.
-    unsafe { &*(common_ancestor.cell() as *const NodeCell) }
-}
-
-/// Whether `range` intersects `node`, as intersectsNode() answers, for DOM::Range.
-///
-/// # Safety
-///
-/// The range and node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_range_intersects_node(range: EntryRange<'_>, node: &NodeCell) -> bool {
-    let (main_thread, range) = range.enter();
-    // SAFETY: The node is live, and nothing changes the DOM while the token is borrowed.
-    let node = unsafe { Node::from_cell(node, &main_thread) };
-    intersects_node(&main_thread, range.core(), node)
 }
 
 /// Which boundary point setStartBefore(), setStartAfter(), setEndBefore() and setEndAfter() set, and to which side of

@@ -645,13 +645,6 @@ fn reset_form_owners_of_elements_with_form_attribute(
     }
 }
 
-/// The form owner of `element`, a form-associated element, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_form_owner(element: EntryNode<'_>) -> *const NodeCell {
-    let (_, element) = element.enter();
-    form_owner(element).map_or(core::ptr::null(), |form| form.cell() as *const NodeCell)
-}
-
 /// The associated elements of `form`, as `count` GC::Member<Node>s, for C++, which reads them while it changes no
 /// form owner.
 ///

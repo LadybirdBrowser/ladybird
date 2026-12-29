@@ -74,11 +74,6 @@ CSSPixelRect absolute_border_box_rect(Layout::Node const& node)
     return rect;
 }
 
-CSSPixelPoint absolute_position(Layout::Node const& node)
-{
-    return absolute_rect(node).location();
-}
-
 CSSPixelSize content_size(Layout::Node const& node)
 {
     CSSPixelSize size;

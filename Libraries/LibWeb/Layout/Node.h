@@ -144,12 +144,6 @@ public:
     void set_needs_compositor_background_color_frame(bool value) { set_needs_compositor_animation_frame(RustFFI::CompositorAnimationFrameKind::BackgroundColor, value); }
 
     bool is_generated_for_pseudo_element() const { return generated_for() != 0; }
-    Optional<CSS::PseudoElement> generated_for_pseudo_element() const
-    {
-        if (!is_generated_for_pseudo_element())
-            return {};
-        return static_cast<CSS::PseudoElement>(generated_for() - 1);
-    }
     static constexpr u8 encode_generated_for(CSS::PseudoElement pseudo_element)
     {
         static_assert(static_cast<u8>(CSS::PseudoElement::UnknownWebKit) < 0xff);

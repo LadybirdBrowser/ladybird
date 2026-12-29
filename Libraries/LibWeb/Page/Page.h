@@ -569,7 +569,7 @@ public:
     void set_accessibility_interested(bool);
 
     // Tells the page's documents whether something but their observers hears of their mutations, see
-    // DOM::Document::has_mutation_listener().
+    // DOCUMENT_HAS_MUTATION_LISTENER.
     void update_documents_with_mutation_listeners();
 
     void container_fullscreen_complete(HTML::CrossProcessId hosted_root_id);

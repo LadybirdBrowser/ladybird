@@ -85,13 +85,6 @@ GC::Ref<Range> Range::clone_range() const
     return Range::create(start_container(), start_offset(), end_container(), end_offset());
 }
 
-// https://dom.spec.whatwg.org/#dom-range-intersectsnode
-bool Range::intersects_node(GC::Ref<Node> node) const
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    return RustFFI::rust_dom_range_intersects_node(this, node.ptr());
-}
-
 Gfx::DoubleRect Range::bounding_client_rect()
 {
     auto rect = RustFFI::rust_dom_range_bounding_client_rect(this);
