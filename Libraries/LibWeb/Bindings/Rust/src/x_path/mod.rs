@@ -9,22 +9,16 @@
 //! libweb_rust compiles and evaluates the expressions, see libweb_rust::dom::xpath. The interfaces here hold what they
 //! give script: an XPathExpression its compiled expression, and an XPathResult the value of an evaluation.
 
-#[cfg(not(test))]
 pub(crate) mod x_path_evaluator;
-#[cfg(not(test))]
 pub(crate) mod x_path_expression;
-#[cfg(not(test))]
 pub(crate) mod x_path_result;
 
-#[cfg(not(test))]
 pub(crate) use evaluation::{compile, evaluate};
 
 /// A callback interface value of XPathNSResolver, whose lookupNamespaceURI() returns a DOMString?,
 /// https://dom.spec.whatwg.org/#mixin-xpathevaluatorbase
-#[cfg(not(test))]
 pub(crate) type XPathNSResolver = crate::bindings::callback::TypedCallbackInterface<Option<ak::Utf16String>>;
 
-#[cfg(not(test))]
 mod evaluation {
     use crate::bindings::world::with_call_context;
     use ak::{Utf16FlyString, Utf16String};
