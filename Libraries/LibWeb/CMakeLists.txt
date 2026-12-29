@@ -53,7 +53,6 @@ set(SOURCES
     CSS/StyleValues/RustStyleValueHandle.cpp
     CSS/Supports.cpp
     CSS/URL.cpp
-    CSS/UpdateStyle.cpp
     DOM/AbortController.cpp
     DOM/AbstractElement.cpp
     DOM/AbstractRange.cpp

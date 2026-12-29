@@ -75,6 +75,7 @@ pub(crate) mod engine_sample;
 pub mod exact_matcher;
 pub(crate) mod host_atoms;
 pub(crate) mod style_job;
+pub mod style_update;
 pub(crate) use crate::fast_hash;
 mod engine_handle;
 mod flush;

@@ -11,6 +11,7 @@ use super::host_atoms;
 use super::scope_sheets::{FfiScopeSheets, for_each_sheet};
 use super::sheet_input::{MediaEnvironmentReaders, flush_deferred_style_change_event, host_of, with_media_environment};
 use super::style_computer::{commit_transition_stabilization_epoch, record_first_pass_transition_baselines};
+use super::style_update::StyleUpdateStatistics;
 use super::tree::StyleNodeID;
 use crate::animations::rendering_trace::note_rendering_trace_event;
 use crate::css::custom_properties::CustomPropertyRegistry;
@@ -71,6 +72,8 @@ pub(crate) struct DocumentStyle {
     animated_custom_property_changes_in_stabilization_epoch: RefCell<FastMap<u32, u64>>,
     animated_custom_property_moves_in_stabilization_epoch: Cell<u64>,
     size_container_moves_in_stabilization_epoch: RefCell<FastMap<StyleNodeID, u64>>,
+
+    pub(super) style_update_statistics: Cell<StyleUpdateStatistics>,
 }
 
 impl Default for DocumentStyle {
@@ -96,6 +99,7 @@ impl Default for DocumentStyle {
             animated_custom_property_changes_in_stabilization_epoch: RefCell::default(),
             animated_custom_property_moves_in_stabilization_epoch: Cell::default(),
             size_container_moves_in_stabilization_epoch: RefCell::default(),
+            style_update_statistics: Cell::default(),
         }
     }
 }
@@ -136,7 +140,7 @@ impl DocumentStyleField {
     }
 }
 
-fn style_of(document: &NodeRef) -> &DocumentStyle {
+pub(super) fn style_of(document: &NodeRef) -> &DocumentStyle {
     document.document_core().style().ensure()
 }
 
@@ -360,10 +364,8 @@ fn flush_dirty_svg_presentation_attribute_styles(main_thread: &mut MainThread<'_
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_synchronize_dirty_style_attributes(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    flush_dirty_svg_presentation_attribute_styles(&mut main_thread, document);
+pub(crate) fn synchronize_dirty_style_attributes(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    flush_dirty_svg_presentation_attribute_styles(main_thread, document);
     // OPTIMIZATION: A style update synchronizes the style attribute of an element whose declarations script changed only
     //               for the selectors and attr()s of the style engine. Where none reads the attribute, it is
     //               synchronized as the DOM reads it, which tells the engine then, and the elements left out are
@@ -377,45 +379,34 @@ pub extern "C" fn style_engine_synchronize_dirty_style_attributes(document: Entr
     let mut elements = style.elements_with_dirty_style_attributes.take();
     if style_attribute_is_known_unread(document) {
         for id in elements {
-            insert_element_id(&mut main_thread, &style.elements_with_unreported_style_attributes, id);
+            insert_element_id(main_thread, &style.elements_with_unreported_style_attributes, id);
         }
         return;
     }
     elements.extend(style.elements_with_unreported_style_attributes.take());
-    visit_connected_elements(&mut main_thread, document, elements, &mut |main_thread, element| {
+    visit_connected_elements(main_thread, document, elements, &mut |main_thread, element| {
         hooks::synchronize_style_attribute(main_thread, element);
     });
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_dirty_style_attributes(document: EntryNode<'_>) -> bool {
-    let (mut main_thread, document) = document.enter();
+pub(crate) fn has_dirty_style_attributes(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     let style = style_of(&document);
-    holds_live_element(&mut main_thread, &style.elements_with_dirty_style_attributes)
-        || holds_live_element(
-            &mut main_thread,
-            &style.elements_with_dirty_svg_presentation_attribute_style,
-        )
+    holds_live_element(main_thread, &style.elements_with_dirty_style_attributes)
+        || holds_live_element(main_thread, &style.elements_with_dirty_svg_presentation_attribute_style)
 }
 
 /// Whether a style update would synchronize any dirty style or SVG presentation attributes.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_dirty_style_attributes_to_report(document: EntryNode<'_>) -> bool {
-    let (mut main_thread, document) = document.enter();
+pub(super) fn has_dirty_style_attributes_to_report(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     let style = style_of(&document);
-    holds_live_element(
-        &mut main_thread,
-        &style.elements_with_dirty_svg_presentation_attribute_style,
-    ) || (holds_live_element(&mut main_thread, &style.elements_with_dirty_style_attributes)
-        && !style_attribute_is_known_unread(document))
+    holds_live_element(main_thread, &style.elements_with_dirty_svg_presentation_attribute_style)
+        || (holds_live_element(main_thread, &style.elements_with_dirty_style_attributes)
+            && !style_attribute_is_known_unread(document))
 }
 
 /// Whether a style update would report the style attributes it left out while nothing read them.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_unreported_style_attributes_to_report(document: EntryNode<'_>) -> bool {
-    let (mut main_thread, document) = document.enter();
+pub(super) fn has_unreported_style_attributes_to_report(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     holds_live_element(
-        &mut main_thread,
+        main_thread,
         &style_of(&document).elements_with_unreported_style_attributes,
     ) && !style_attribute_is_known_unread(document)
 }
@@ -444,14 +435,12 @@ pub(crate) fn style_stabilization_has_style_reactions(document: NodeRef) -> bool
     is_in_style_stabilization_epoch(document) && style_of(&document).style_stabilization_has_style_reactions.get()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_note_style_stabilization_has_style_reactions(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
+pub(super) fn note_style_stabilization_has_style_reactions(document: NodeRef) {
     assert!(is_in_style_stabilization_epoch(document));
     style_of(&document).style_stabilization_has_style_reactions.set(true);
 }
 
-pub(super) fn begin_style_stabilization_epoch(document: NodeRef) {
+pub(crate) fn begin_style_stabilization_epoch(document: NodeRef) {
     let style = style_of(&document);
     let depth = style.style_stabilization_epoch_depth.get();
     style.style_stabilization_epoch_depth.set(depth + 1);
@@ -472,13 +461,7 @@ pub(super) fn begin_style_stabilization_epoch(document: NodeRef) {
     note_rendering_trace_event("style stabilization epoch");
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_begin_style_stabilization_epoch(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    begin_style_stabilization_epoch(document);
-}
-
-pub(super) fn end_style_stabilization_epoch(document: NodeRef) {
+pub(crate) fn end_style_stabilization_epoch(document: NodeRef) {
     let style = style_of(&document);
     let depth = style.style_stabilization_epoch_depth.get();
     assert!(depth > 0);
@@ -492,12 +475,6 @@ pub(super) fn end_style_stabilization_epoch(document: NodeRef) {
         // SAFETY: The document is live.
         unsafe { web_css_leave_style_stabilization_epoch(document.cell()) };
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_end_style_stabilization_epoch(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    end_style_stabilization_epoch(document);
 }
 
 /// The passes after the ordinary rounds within which an epoch settles.
@@ -514,9 +491,7 @@ fn exact_stabilization_round_limit(document: NodeRef, read: &BegunRead) -> u64 {
         + 1
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_style_stabilization_pass(document: EntryNode<'_>, read: &BegunRead) {
-    let (_, document) = document.enter();
+pub(super) fn record_style_stabilization_pass(document: NodeRef, read: &BegunRead) {
     assert!(is_in_style_stabilization_epoch(document));
     let style = style_of(&document);
     note_rendering_trace_event("provisional style pass");
@@ -538,11 +513,9 @@ pub extern "C" fn style_engine_record_style_stabilization_pass(document: EntryNo
     assert!(pass_count <= ORDINARY_STABILIZATION_ROUND_LIMIT + exact_stabilization_round_limit(document, read));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_is_at_style_stabilization_bound(document: EntryNode<'_>, read: &BegunRead) -> bool {
+pub(super) fn is_at_style_stabilization_bound(document: NodeRef, read: &BegunRead) -> bool {
     // NB: A style update runs at most this many passes.
     const PASSES_OF_A_STYLE_UPDATE: u64 = 9;
-    let (_, document) = document.enter();
     style_of(&document).style_stabilization_pass_count.get() + PASSES_OF_A_STYLE_UPDATE
         >= ORDINARY_STABILIZATION_ROUND_LIMIT + exact_stabilization_round_limit(document, read)
 }

@@ -40,6 +40,8 @@ use crate::css::style::bridge::{
     FONT_RESOLUTION_FEATURE_INPUT_COUNT, FfiHostHandle, FontResolutionFeatureInput, FontResolutionRequest,
     FontSizeAdjustKind,
 };
+use crate::css::style::reaction_application::FfiStyleUpdateMode;
+use crate::css::style::style_update::update_style_for_element;
 use crate::css::style::{FontRequest, PublishedFontFaces, ResolvedFor};
 use crate::css::style_compute::{
     FfiComputedNumber, FfiFontMetrics, FfiLengthResolutionContext, collect_external_value_dependencies,
@@ -52,7 +54,9 @@ use crate::css::style_value::{
 };
 use crate::css::table_group_builder::{angle_degrees, length_px_unrounded};
 use crate::css::value_codes::{VALUE_TYPE_COLOR, VALUE_TYPE_LENGTH};
+use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings;
+use crate::dom::bindings::main_thread_and_node;
 use crate::dom::node::NodeCell;
 use crate::platform::font_plugin::FontPlugin;
 use crate::stage::OnMainThread;
@@ -804,4 +808,18 @@ pub fn resolve_font(
         font_size: font_size_px,
         serialized: serialized.into_utf16_string(),
     })
+}
+
+// NB: A style sheet loads and unloads its fonts when it is added, removed, enabled or disabled, but a change of what
+//     its media queries match waits for the next style update. An @font-face rule inside an @media rule can come or go
+//     there, so the font environment generation of a canvas element is current only after that update.
+pub fn update_style_for_font(cx: impl OnMainThread, canvas: &NodeCell) {
+    let (mut main_thread, canvas) = main_thread_and_node(cx, canvas);
+    if canvas.document_core().needs_media_rule_evaluation() {
+        update_style_for_element(
+            &mut main_thread,
+            AbstractElement::of_element(canvas),
+            FfiStyleUpdateMode::OnlyIfNeeded,
+        );
+    }
 }

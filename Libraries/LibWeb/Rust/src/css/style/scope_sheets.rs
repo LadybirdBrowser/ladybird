@@ -24,7 +24,6 @@ use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::bindings::OnMainThread;
 use crate::dom::document_shadow_roots::{self, ShadowRootList, shadow_roots};
 use crate::dom::element::as_element;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{DOCUMENT_POSITION_FOLLOWING, compare_document_position};
@@ -1786,9 +1785,10 @@ pub(crate) fn note_counter_style_scope_to_settle(document: NodeRef, shadow_root:
 
 /// Settles the counter style registry of the style scope of `document` and of each shadow root noted since the last
 /// style update, publishing the registry of each scope where it, or the scope its names pass on to, changed.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_scope_settle_counter_style_scopes(document: EntryNode<'_>, read: &BegunRead) {
-    let (_, document) = document.enter();
+pub(super) fn settle_counter_style_scopes(document: NodeRef, read: &BegunRead) {
+    if !document.document_core().counter_style_scopes_need_update() {
+        return;
+    }
     counter_style_environment_identity(document, read);
     while let Some(shadow_root) = document_shadow_roots::first(document, ShadowRootList::WithCounterStylesToSettle) {
         document_shadow_roots::remove(document, ShadowRootList::WithCounterStylesToSettle, shadow_root);

@@ -15,6 +15,8 @@ use crate::css::absolutize::{
 use crate::css::calc::resolve_calculated_number_without_context;
 use crate::css::parser::value_parser::parse_svg_presentation_attribute_as_css_type;
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
+use crate::css::style::reaction_application::FfiStyleUpdateMode;
+use crate::css::style::style_update;
 pub use crate::css::style_compute::length_unit_is_container_relative;
 use crate::css::style_compute::{
     FfiLengthResolutionContext, absolute_length_to_px, absolutize_length, value_is_computationally_independent,
@@ -23,7 +25,11 @@ use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::table_group_builder::length_px_unrounded;
 use crate::css::typed_om::{DimensionType, dimension_for_unit, serialize_a_number_with_six_fraction_digits};
 use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
+use crate::dom::abstract_element::AbstractElement;
+use crate::dom::bindings::main_thread_and_node;
+use crate::dom::document::{self, UpdateLayoutReason};
 use crate::dom::node::NodeCell;
+use crate::html::navigable_container::node_navigable;
 use crate::stage::OnMainThread;
 
 pub type CssLengthValue = RetainedStyleValueData;
@@ -167,4 +173,27 @@ pub fn px_per_length_unit(cx: impl OnMainThread, element: &NodeCell, unit: u8) -
     let (length, _) = ElementFacts::of_script_call(cx, element).length_resolution_context_and_color_scheme();
     let absolutized = absolutize_length(1.0, usize::from(unit), &length);
     absolutized.handled.then_some(absolutized.px)
+}
+
+/// Brings the style of `element` up to date for a length to resolve against it, and with `update_layout` the layout of its
+/// query containers. Answers whether there is one for the element.
+pub fn update_style_for_element(cx: impl OnMainThread, element: &NodeCell, update_layout: bool) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    // AD-HOC: Other browsers also do this for disconnected elements
+    // FIXME: An element of a document without a navigable holds no style, so we bail on that too which is incorrect
+    if !element.is_connected() || node_navigable(element).is_none() {
+        return false;
+    }
+
+    style_update::update_style_for_element(
+        &mut main_thread,
+        AbstractElement::of_element(element),
+        FfiStyleUpdateMode::OnlyIfNeeded,
+    );
+
+    // NB: Update layout so any container query units are resolved correctly.
+    if update_layout {
+        document::update_layout(&mut main_thread, element.document(), UpdateLayoutReason::SVGLengthValue);
+    }
+    true
 }

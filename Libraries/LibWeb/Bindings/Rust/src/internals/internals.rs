@@ -454,7 +454,6 @@ unsafe extern "C" {
         wakeup_is_armed: &mut bool,
         observation_is_armed: &mut bool,
     );
-    fn web_internals_style_update_statistics(window: *mut c_void, statistics: &mut StyleUpdateStatistics);
     /// Hands `append` the active document of each local navigable of the document of the window and its descendants.
     fn web_internals_for_each_active_document_of_frames(
         window: *mut c_void,
@@ -497,7 +496,6 @@ unsafe extern "C" {
     fn web_internals_screen_wake_lock_active(window: *mut c_void) -> bool;
     fn web_internals_needs_repaint(window: *mut c_void) -> bool;
     fn web_internals_needs_display_list_record(window: *mut c_void) -> bool;
-    fn web_internals_update_style(window: *mut c_void);
     fn web_internals_set_user_style(window: *mut c_void, source: usize);
     fn web_internals_set_preferred_color_scheme(window: *mut c_void, color_scheme: usize);
     fn web_internals_set_page_focus(window: *mut c_void, has_focus: bool);
@@ -1132,22 +1130,6 @@ fn layout_tree_dump(node: &NodeCell) -> Utf16String {
     }
 }
 
-/// The statistics of the style updates of a document, laid out as InternalsStyleUpdateStatistics in Internals.cpp.
-#[repr(C)]
-#[derive(Default)]
-struct StyleUpdateStatistics {
-    reaction_batch_runs: u64,
-    reaction_elements: u64,
-    published_reactions: u64,
-    transaction_setups: u64,
-    transaction_setup_microseconds: u64,
-    update_microseconds: u64,
-    submission_microseconds: u64,
-    bridge_microseconds: u64,
-    apply_microseconds: u64,
-    remainder_microseconds: u64,
-}
-
 struct DisplayListDumpForChanges {
     document_id: i64,
     jsonl: Utf16String,
@@ -1197,9 +1179,7 @@ impl Internals {
 
     pub(crate) fn style_engine_counters<'w>(&self, cx: &mut BrandedCallContext<'w>) -> WebIdlResult<world::Value<'w>> {
         let counters = render_state_testing::style_engine_counters(&*cx, associated_document(cx));
-        let mut statistics = StyleUpdateStatistics::default();
-        // SAFETY: The window is live.
-        unsafe { web_internals_style_update_statistics(self.window.as_ptr(), &mut statistics) };
+        let statistics = render_state_testing::style_update_statistics(&*cx, associated_document(cx));
         let statistics = [
             ("styleEngineReactionBatchRuns", statistics.reaction_batch_runs),
             ("styleEngineReactionElements", statistics.reaction_elements),
@@ -4148,9 +4128,8 @@ impl Internals {
         ))
     }
 
-    pub(crate) fn update_style(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        // SAFETY: The window is live.
-        unsafe { web_internals_update_style(self.window.as_ptr()) };
+    pub(crate) fn update_style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        render_state_testing::update_style(cx, associated_document(cx));
         Ok(())
     }
 
@@ -4820,8 +4799,7 @@ impl Internals {
         options: StyleRecordsDumpOptions,
     ) -> WebIdlResult<Utf16String> {
         if !options.layout {
-            // SAFETY: The window is live.
-            unsafe { web_internals_update_style(self.window.as_ptr()) };
+            render_state_testing::update_style(cx, associated_document(cx));
         }
         Ok(render_state_testing::dump_style_records(
             cx,

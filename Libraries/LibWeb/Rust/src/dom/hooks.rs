@@ -232,7 +232,6 @@ pub struct ElementStepHooks {
     pub document_title_changed: extern "C" fn(document: RawNodeRef),
     pub click_labeled_control: extern "C" fn(label: RawNodeRef, event: RawEventRef, control: RawNodeRef) -> bool,
     pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
-    pub note_element_assigned_slot_changed: extern "C" fn(element: RawNodeRef),
     pub obtain_theme_color: extern "C" fn(document: RawNodeRef),
     pub obtain_supported_color_schemes: extern "C" fn(document: RawNodeRef),
     pub set_referrer_policy_from_meta_content: unsafe extern "C" fn(document: RawNodeRef, content: usize),
@@ -1038,14 +1037,6 @@ pub(crate) fn keyboard_scroll_dom_tree_changed(main_thread: &mut MainThread<'_>,
     {
         (hooks(main_thread).element_steps.keyboard_scroll_dom_tree_changed)(node);
     }
-}
-
-/// Has the next style update settle the animations of `element`, whose place in the flat tree changed.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn note_element_assigned_slot_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    (hooks(main_thread).element_steps.note_element_assigned_slot_changed)(element);
 }
 
 /// A step that C++ takes for an img element or for the source set of an img or link element, see [`image_step`].

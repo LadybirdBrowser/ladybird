@@ -14,7 +14,7 @@ use super::StyleEngine;
 use super::atoms::AtomLease;
 use super::bridge::{
     FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiRecordDemand, FfiRecordDemandAnswer,
-    PseudoElementRecordDemand, borrow,
+    PseudoElementRecordDemand,
 };
 use super::custom_property_environments::{environment_identity, retained_store};
 use super::font_resolution::{FontResolverHost, PublishedFontFaces};
@@ -31,7 +31,6 @@ use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use super::{HashMap, StyleAtomID};
 use crate::css::custom_properties::CustomPropertyStore;
 use crate::css::transition::{FfiTransitionAction, FfiTransitionInput, TransitionDecision};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::TimerMember;
 use crate::dom::node_ref::NodeRef;
@@ -492,12 +491,6 @@ pub extern "C" fn style_engine_defer_element_validity_states(host: &DocumentHost
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_record_deferred_validity_states(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    record_deferred_validity_states(document);
-}
-
 pub(super) fn record_deferred_validity_states(document: NodeRef) {
     let nodes = host_of(document)
         .engine_memo()
@@ -711,7 +704,7 @@ pub(crate) struct EngineMemo {
     pub(crate) validity_state_is_withheld: std::cell::Cell<bool>,
     /// Geometry reads establish the before-change style used by CSS transitions. This never goes back to false, because
     /// an inactive rule or a later inline edit can expose the transition only after that boundary.
-    pub(super) css_transitions_may_observe_style_changes: std::cell::Cell<bool>,
+    pub(crate) css_transitions_may_observe_style_changes: std::cell::Cell<bool>,
 }
 
 impl EngineMemo {
@@ -1072,8 +1065,7 @@ pub(super) fn element_custom_property_environments(
 
 /// Whether the engine has a style update pending, which the host knows without asking where it wrote nothing
 /// since its last job.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_pending_transaction(host: &DocumentHost, read: &BegunRead) -> bool {
+pub(super) fn has_pending_transaction(host: &DocumentHost, read: &BegunRead) -> bool {
     match host.known_engine_facts() {
         Some(facts) => facts.has_pending_style_update,
         None => with_engine(read, host, |engine| engine.has_pending_transaction()),
@@ -1083,16 +1075,7 @@ pub extern "C" fn style_engine_has_pending_transaction(host: &DocumentHost, read
 /// Whether the host's unpublished writes or pending engine transaction may affect any element in `chain` (an
 /// element and its inclusive ancestors up to the document root). Answers conservatively (`true`) whenever the
 /// document has `:has()` selectors, pending engine-side work, or unknown facts.
-///
-/// # Safety
-/// `host` must be a live document host, and `chain` must point at `chain_len` readable `u32` style node IDs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_unpublished_writes_may_affect_chain(
-    host: &DocumentHost,
-    read: &BegunRead,
-    chain: *const u32,
-    chain_len: usize,
-) -> bool {
+pub(super) fn unpublished_writes_may_affect_chain(host: &DocumentHost, read: &BegunRead, chain: &[u32]) -> bool {
     if host.non_author_sheets().has_text_selectors.get() {
         return true;
     }
@@ -1115,8 +1098,6 @@ pub unsafe extern "C" fn style_engine_unpublished_writes_may_affect_chain(
     if !unpublished.backing_elements.is_empty() {
         return true;
     }
-    // SAFETY: Guaranteed by the caller.
-    let chain = unsafe { borrow(chain, chain_len) };
     if unpublished.declarations.iter().any(|delta| chain.contains(&delta.node))
         || unpublished
             .inline_declarations
@@ -1128,17 +1109,15 @@ pub unsafe extern "C" fn style_engine_unpublished_writes_may_affect_chain(
     memo.projection.borrow().unpublished_writes_may_affect_chain(chain)
 }
 
-/// Whether the engine defers any element style input, which the host knows without asking where it wrote nothing since
-/// its last job.
 /// Whether the host knows what the engine answers of itself without asking: no write it queued since the last job may
 /// have moved it.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_knows_engine_facts(host: &DocumentHost) -> bool {
+pub(super) fn knows_engine_facts(host: &DocumentHost) -> bool {
     host.known_engine_facts().is_some()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_deferred_element_style_inputs(host: &DocumentHost, read: &BegunRead) -> bool {
+/// Whether the engine defers any element style input, which the host knows without asking where it wrote nothing since
+/// its last job.
+pub(super) fn has_deferred_element_style_inputs(host: &DocumentHost, read: &BegunRead) -> bool {
     match host.known_engine_facts() {
         Some(facts) => facts.has_deferred_element_style_inputs,
         None => with_engine(read, host, |engine| engine.has_deferred_element_style_inputs()),

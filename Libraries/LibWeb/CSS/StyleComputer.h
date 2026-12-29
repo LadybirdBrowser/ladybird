@@ -61,9 +61,6 @@ public:
 
     static CSSPixels default_user_font_size();
 
-    void begin_style_update() const { StyleEngineFFI::style_engine_begin_style_update_scope(m_style_engine.host()); }
-    void end_style_update() const { StyleEngineFFI::style_engine_end_style_update_scope(m_style_engine.host()); }
-
     [[nodiscard]] ComputedStyleRecordView computed_style_record_view(InstalledStyle const&) const;
     void begin_style_record_view_epoch() const { StyleEngineFFI::style_engine_begin_style_record_view_epoch(m_style_engine.host()); }
     void end_style_record_view_epoch() const { StyleEngineFFI::style_engine_end_style_record_view_epoch(m_style_engine.host()); }

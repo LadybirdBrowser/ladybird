@@ -35,15 +35,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-unsafe extern "C" {
-    /// Whether a style update of `document` flew, whose styles the document has not installed yet.
-    fn web_css_has_flown_style_update(document: &NodeCell) -> bool;
-}
-
-pub(crate) fn has_flown_style_update(document: NodeRef) -> bool {
-    // SAFETY: The document is live.
-    unsafe { web_css_has_flown_style_update(document.cell()) }
-}
+unsafe extern "C" {}
 
 /// Adds the faces of a font computer to the table that it publishes.
 pub type AddFontFaces<'a> = &'a dyn Fn(&mut FontFaceTable);
@@ -202,7 +194,7 @@ impl FontComputerState {
         // NB: A style update resolves fonts, and publishes the feature values for the current font environment
         //     generation. One that a geometry read deferred runs before anything is forgotten, so that it does not
         //     publish feature values that are changing for the generation they have changed by.
-        if !has_flown_style_update(document) {
+        if !document.document_core().has_flown_style_update() {
             super::sheet_input::flush_deferred_style_change_event(document);
         }
         self.has_published_font_feature_values.set(false);
@@ -328,7 +320,7 @@ impl FontComputerState {
     // now: one whose font-family names one of the families, or whose cascade is one of the font lists. Beside a style
     // transaction that flew, the elements are found once its drain has installed the styles it computed.
     fn record_font_input_changes(&self, document: NodeRef, mut changes: FontInputChanges) {
-        if has_flown_style_update(document) {
+        if document.document_core().has_flown_style_update() {
             let mut beside = self.beside_flown_transaction.borrow_mut();
             let stashed = &mut beside.get_or_insert_default().changes;
             stashed.families.append(&mut changes.families);
@@ -348,7 +340,7 @@ impl FontComputerState {
     // metrics of a filled cascade's first available font; every other style keeps its record, and the boxes whose text a
     // filled cascade renders lay out again.
     fn fill_loaded_font_faces(&self, document: NodeRef, mut loaded_face_fills: Vec<LoadedFaceFill>) {
-        if has_flown_style_update(document) {
+        if document.document_core().has_flown_style_update() {
             self.beside_flown_transaction
                 .borrow_mut()
                 .get_or_insert_default()
@@ -509,14 +501,4 @@ fn add_declared_font_feature_values(sheet: &NativeStyleSheet, declarations: &mut
             _ => return,
         });
     });
-}
-
-#[cfg(test)]
-mod test_stubs {
-    use super::NodeCell;
-
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_has_flown_style_update(_: &NodeCell) -> bool {
-        false
-    }
 }

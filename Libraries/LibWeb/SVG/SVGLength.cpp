@@ -29,7 +29,6 @@ extern "C" {
 // Called by Bindings/Rust/src/svg/svg_length.rs.
 size_t web_svg_animated_length(SVGElement&, size_t name);
 void web_svg_length_viewport_size(SVGElement&, double* out_width, double* out_height);
-bool web_svg_length_update_style(SVGElement&, bool update_layout);
 }
 
 size_t web_svg_animated_length(SVGElement& element, size_t name)
@@ -115,23 +114,6 @@ void web_svg_length_viewport_size(SVGElement& element, double* out_width, double
     auto viewport = viewport_size_for_percentage_resolution(read, element);
     *out_width = viewport.width();
     *out_height = viewport.height();
-}
-
-// Brings the style of the element up to date for a length to resolve against it, and the layout of its query containers if
-// asked. Returns whether there is one for the element.
-bool web_svg_length_update_style(SVGElement& element, bool update_layout)
-{
-    // AD-HOC: Other browsers also do this for disconnected elements
-    // FIXME: An element of a document without a navigable holds no style, so we bail on that too which is incorrect
-    if (!element.is_connected() || !element.navigable())
-        return false;
-
-    element.document().update_style_for_element(element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
-
-    // NB: Update layout so any container query units are resolved correctly.
-    if (update_layout)
-        element.document().update_layout(DOM::UpdateLayoutReason::SVGLengthValue);
-    return true;
 }
 
 }

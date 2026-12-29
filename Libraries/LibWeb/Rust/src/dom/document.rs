@@ -82,15 +82,21 @@ use crate::css::element_states::link_href;
 use crate::css::scroll_state::snapshot_post_layout_state;
 use crate::css::style::arrival_walk::has_pending_list_box_updates;
 use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::document_style::begin_style_stabilization_epoch;
+use crate::css::style::document_style::end_style_stabilization_epoch;
+use crate::css::style::document_style::has_dirty_style_attributes;
+use crate::css::style::document_style::synchronize_dirty_style_attributes;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::engine_calls::has_size_containers_needing_evaluation_after_layout;
 use crate::css::style::engine_calls::may_have_styles_decided_by_size_containers;
 use crate::css::style::engine_calls::pending_layout_may_change_styles;
-use crate::css::style::engine_calls::style_engine_has_pending_transaction;
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::sheet_input::host_of;
 use crate::css::style::style_computer::style_engine_begin_style_record_view_epoch;
 use crate::css::style::style_computer::style_engine_end_style_record_view_epoch;
+use crate::css::style::style_update::can_keep_style_for_geometry_read;
+use crate::css::style::style_update::drain_flown_style_update;
+use crate::css::style::style_update::update_style;
 use crate::css::style::transaction;
 use crate::domurl;
 use crate::encoding_detection::get_an_encoding;
@@ -1563,24 +1569,15 @@ impl UpdateLayoutReason {
 pub struct DocumentLayoutState {
     /// Whether the document reads its layout as a frame in flight left it.
     pub reads_layout_as_it_flew: bool,
-    /// Whether a style update computed off the main thread isn't applied yet.
-    pub has_flown_style_update: bool,
     pub has_layout_node_arena: bool,
 }
 
-/// The work that waits for the next style or layout update of a document, and what that work may affect.
+/// The scroll containers that wait to be re-snapped after the next layout update of a document.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct DocumentPendingWork {
-    pub has_completed_style_update: bool,
-    /// Whether elements have style or SVG presentation attributes that are not synchronized yet.
-    pub has_dirty_style_attributes: bool,
-    /// Whether the style engine is still to submit input that the host recorded for it.
-    pub has_recorded_style_input: bool,
-    pub needs_media_rule_evaluation: bool,
     pub needs_scroll_container_resnap: bool,
     pub may_have_scroll_snap_areas: bool,
-    pub css_transitions_may_observe_style_changes: bool,
 }
 
 /// A step of bringing the style or layout of a document up to date.
@@ -1588,14 +1585,17 @@ pub struct DocumentPendingWork {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocumentLayoutStep {
     ObserveIntersectionsInLayoutInFlight,
-    DrainFlownStyleUpdate,
     NoteStyleReadBetweenRenderingUpdates,
-    SynchronizeDirtyStyleAttributes,
-    UpdateStyle,
-    /// Answers whether a style update would do nothing.
-    CanKeepStyleForGeometryRead,
-    BeginStyleStabilizationEpoch,
-    EndStyleStabilizationEpoch,
+    EnsureStyleEngineTracksTree,
+    PrepareElementsForStyleComputation,
+    EvaluateMediaRules,
+    /// Records the user-agent and user sheets of the document with its style engine.
+    RecordNonAuthorStyleSheets,
+    /// Answers whether they are the ones recorded, in order.
+    NonAuthorStyleSheetsAreRecorded,
+    DidDrainStyleUpdateBesideRenderingUpdate,
+    /// Answers whether a read of an element's style wanted any, which may be there by now.
+    RequestFontFacesWantedByStyleRead,
     RequestWantedFontFaces,
     /// Answers whether an image or a font face that the last layout update went without may be there by now.
     TakeOwedImageOrFontFace,
@@ -1625,7 +1625,7 @@ pub(crate) fn layout_step(_: &mut MainThread<'_>, document: NodeRef, step: Docum
 }
 
 /// The read of the render state of `document` that a layout read holds, and the host it reads.
-fn begin_layout_read(document: NodeRef) -> (&'static DocumentHost, &'static BegunRead) {
+pub(crate) fn begin_layout_read(document: NodeRef) -> (&'static DocumentHost, &'static BegunRead) {
     let host = host_of(document);
     (host, host.begun_read_of_script_call(forced_read()))
 }
@@ -1646,7 +1646,10 @@ fn layout_is_up_to_date_in(document: NodeRef, state: &DocumentLayoutState) -> bo
     }
     // Style that flew is pending until a read of the document drains it: a read of a document it embeds asks here, and
     // lays the document out to drain it. Without an arena there is no layout root either, so there is a tree to build.
-    if state.has_flown_style_update || !state.has_layout_node_arena || has_pending_top_layer_changes(document) {
+    if document.document_core().has_flown_style_update()
+        || !state.has_layout_node_arena
+        || has_pending_top_layer_changes(document)
+    {
         return false;
     }
     layout_of_host_is_up_to_date(host_of(document))
@@ -1676,7 +1679,7 @@ pub(crate) fn known_layout_staleness(document: NodeRef) -> KnownLayoutStaleness 
     if !is_active(document) || state.reads_layout_as_it_flew {
         return KnownLayoutStaleness::NoneKnown;
     }
-    if state.has_flown_style_update {
+    if document.document_core().has_flown_style_update() {
         return KnownLayoutStaleness::FlownStyleUpdate;
     }
     if !state.has_layout_node_arena {
@@ -1843,27 +1846,22 @@ impl GeometryReadConcerns {
     }
 }
 
-/// Whether style input of `document` is pending that no style update has taken in yet.
-fn has_pending_style_transaction(
-    state: &DocumentLayoutState,
-    work: &DocumentPendingWork,
-    host: &DocumentHost,
-    read: &BegunRead,
-) -> bool {
-    work.has_recorded_style_input || state.has_flown_style_update || style_engine_has_pending_transaction(host, read)
-}
-
 /// The work `document` has pending, without that of the documents that embed it.
-fn pending_work_concerns(document: NodeRef, work: &DocumentPendingWork) -> GeometryReadConcerns {
+fn pending_work_concerns(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    work: &DocumentPendingWork,
+) -> GeometryReadConcerns {
     use GeometryReadConcern as Concern;
+    let core = document.document_core();
     let (host, read) = begin_layout_read(document);
     let state = layout_state(document);
     let mut concerns = GeometryReadConcerns::default();
-    concerns.note(!work.has_completed_style_update, Concern::FirstStyleUpdate);
+    concerns.note(!core.has_completed_style_update(), Concern::FirstStyleUpdate);
     concerns.note(state.reads_layout_as_it_flew, Concern::ReadsLayoutAsItFlew);
     // OPTIMIZATION: Once layout is stale, only the cases the host knows about need distinct concerns.
     //               All other reasons the render state could give us count as layout work.
-    if state.has_flown_style_update {
+    if core.has_flown_style_update() {
         concerns.note(true, Concern::FlownStyleUpdate);
     } else if !layout_is_up_to_date_in(document, &state) {
         concerns.note(
@@ -1877,12 +1875,12 @@ fn pending_work_concerns(document: NodeRef, work: &DocumentPendingWork) -> Geome
             },
         );
     }
-    concerns.note(work.has_dirty_style_attributes, Concern::DirtyStyleAttributes);
     concerns.note(
-        has_pending_style_transaction(&state, work, host, read),
-        Concern::StyleTransaction,
+        has_dirty_style_attributes(main_thread, document),
+        Concern::DirtyStyleAttributes,
     );
-    concerns.note(work.needs_media_rule_evaluation, Concern::MediaRuleEvaluation);
+    concerns.note(transaction::has_pending(document, read), Concern::StyleTransaction);
+    concerns.note(core.needs_media_rule_evaluation(), Concern::MediaRuleEvaluation);
     concerns.note(needs_animated_style_update(document), Concern::AnimatedStyleUpdate);
     concerns.note(has_pending_list_box_updates(host), Concern::ListBoxUpdate);
     concerns.note(
@@ -1903,9 +1901,9 @@ fn pending_work_concerns(document: NodeRef, work: &DocumentPendingWork) -> Geome
 }
 
 /// Everything that may stop a geometry read of `document` from answering without the pending work.
-fn geometry_read_concerns(main_thread: &MainThread<'_>, document: NodeRef) -> GeometryReadConcerns {
+fn geometry_read_concerns(main_thread: &mut MainThread<'_>, document: NodeRef) -> GeometryReadConcerns {
     let work = pending_work(document);
-    let mut concerns = pending_work_concerns(document, &work);
+    let mut concerns = pending_work_concerns(main_thread, document, &work);
     // OPTIMIZATION: Where the concerns so far stop every path already, the rest adds nothing.
     if concerns.stop_every_read() {
         return concerns;
@@ -1917,7 +1915,7 @@ fn geometry_read_concerns(main_thread: &MainThread<'_>, document: NodeRef) -> Ge
         .map(NodeRef::document)
         .filter(|&embedding_document| embedding_document != embedded_document)
     {
-        if pending_work_concerns(embedding_document, &pending_work(embedding_document))
+        if pending_work_concerns(main_thread, embedding_document, &pending_work(embedding_document))
             .stop_read(GeometryReadPath::EmbedReadDocument)
         {
             concerns.note(true, GeometryReadConcern::EmbeddingDocument);
@@ -1940,7 +1938,7 @@ fn geometry_read_concerns(main_thread: &MainThread<'_>, document: NodeRef) -> Ge
     let (host, read) = begin_layout_read(document);
     let document_element = document_element(document);
     concerns.note(
-        work.css_transitions_may_observe_style_changes,
+        host.engine_memo().css_transitions_may_observe_style_changes.get(),
         GeometryReadConcern::TransitionsMayObserveStyleChanges,
     );
     concerns.note(
@@ -1984,21 +1982,17 @@ fn settle_geometry_read_by_deferring_pending_style(
     if concerns.stop_read(GeometryReadPath::DeferPendingStyle) {
         return false;
     }
-    layout_step(
-        main_thread,
-        document,
-        DocumentLayoutStep::SynchronizeDirtyStyleAttributes,
-    );
+    synchronize_dirty_style_attributes(main_thread, document);
     // NB: Asking gives the nodes waiting to arrive their identities, whose layout tree update marks can make the layout
     //     stale that was up to date above. An element that holds a mark no build answers, as a child of a shadow host
     //     outside the flat tree does, did not pass the mark of a new child on when the child connected.
-    let (host, read) = begin_layout_read(document);
+    let (_, read) = begin_layout_read(document);
     if transaction::pending_may_affect_layout_geometry(main_thread, document, read) || !layout_is_up_to_date(document) {
         return false;
     }
     // A later inline transition declaration still needs the pending style as its before-change style, even though this
     // geometry read can reuse the current layout.
-    if has_pending_style_transaction(&layout_state(document), &pending_work(document), host, read) {
+    if transaction::has_pending(document, read) {
         transaction::defer_pending_for_geometry_read(main_thread, document, read);
     }
     true
@@ -2051,13 +2045,13 @@ fn layout_for_geometry_read(main_thread: &mut MainThread<'_>, element: NodeRef) 
     //               we can use the concerns we just collected instead of walking the embedding chain again.
     if concerns.are_only(GeometryReadConcern::LayoutWork)
         && !has_pending_list_item_renumbers(document)
-        && layout_step(main_thread, document, Step::CanKeepStyleForGeometryRead)
+        && can_keep_style_for_geometry_read(main_thread, document, begin_layout_read(document).1)
     {
         return LayoutForGeometryRead::Pending;
     }
 
     // NB: The pending style may move layout or not. The style update tells which.
-    layout_step(main_thread, document, Step::UpdateStyle);
+    update_style(main_thread, document);
     process_pending_list_item_renumbers(main_thread, document, begin_layout_read(document).1);
     let concerns = geometry_read_concerns(main_thread, document);
     // NB: A style update that leaves no layout work can still change what a layout update does after it, such as a
@@ -2246,7 +2240,7 @@ fn bring_layout_up_to_date_for_node(main_thread: &mut MainThread<'_>, node: Node
 
     // NB: Whether the read finds style or layout pending is asked behind the style update that flew, which lands
     //     for the read.
-    layout_step(main_thread, document, Step::DrainFlownStyleUpdate);
+    drain_flown_style_update(main_thread, document, begin_layout_read(document).1);
 
     if reason != UpdateLayoutReason::HTMLEventLoopRenderingUpdate {
         layout_step(main_thread, document, Step::NoteStyleReadBetweenRenderingUpdates);
@@ -2368,7 +2362,7 @@ fn update_layout_sampling(
         document,
         DocumentLayoutStep::ObserveIntersectionsInLayoutInFlight,
     );
-    layout_step(main_thread, document, DocumentLayoutStep::DrainFlownStyleUpdate);
+    drain_flown_style_update(main_thread, document, begin_layout_read(document).1);
 
     // An image box that owns its image's provider is handed it once the layout update that built the box is over, and
     // the update lays it out without an image. If the image was already there, the box lays out again with it before
@@ -2418,7 +2412,7 @@ fn update_style_and_layout_once(
     // The stabilization epoch defers microtask checkpoints. It ends after the re-snap below, so that a checkpoint that
     // a re-snap's scroll reaches doesn't run script while the update is still going, which could leave its caller
     // reading layout that the script made stale.
-    layout_step(main_thread, document, Step::BeginStyleStabilizationEpoch);
+    begin_style_stabilization_epoch(document);
 
     let host = layout_node_arena_host(document, true).expect("the document makes its layout arena");
 
@@ -2448,7 +2442,7 @@ fn update_style_and_layout_once(
         layout_step(main_thread, document, Step::ReSnapScrollContainers);
     }
     layout_step(main_thread, document, Step::FlushPendingDomMutations);
-    layout_step(main_thread, document, Step::EndStyleStabilizationEpoch);
+    end_style_stabilization_epoch(document);
 }
 
 /// Brings the layout of `document` up to date for a read of its font face set, unless a layout update that is running

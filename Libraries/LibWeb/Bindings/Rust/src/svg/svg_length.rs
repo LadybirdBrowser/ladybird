@@ -30,7 +30,6 @@ use crate::svg::svg_list::reserialize_reflected_attribute;
 unsafe extern "C" {
     fn web_svg_animated_length(element: *mut c_void, name: usize) -> usize;
     fn web_svg_length_viewport_size(element: *mut c_void, out_width: &mut f64, out_height: &mut f64);
-    fn web_svg_length_update_style(element: *mut c_void, update_layout: bool) -> bool;
 }
 
 const SVG_LENGTHTYPE_UNKNOWN: u16 = 0;
@@ -320,7 +319,9 @@ impl SVGLength {
         // - has an associated element
         //     size is the computed value of the associated element's font-size property
         // SAFETY: The element is live.
-        unsafe { web_svg_length_update_style(element, update_layout).then(|| &*element.cast::<NodeCell>()) }
+        let element = unsafe { &*element.cast::<NodeCell>() };
+        let cx = on_main_thread(Vm::of_this_thread());
+        svg_length_value::update_style_for_element(cx, element, update_layout).then_some(element)
     }
 
     // https://w3c.github.io/svgwg/svg2-draft/types.html#__svg__SVGLength__value

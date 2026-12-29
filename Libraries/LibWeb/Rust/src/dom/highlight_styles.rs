@@ -8,7 +8,6 @@
 //! ancestors in the flat tree, from which the highlight pseudo-elements inherit. The style engine keeps the styles of
 //! the highlight pseudo-elements of those elements only.
 
-use crate::dom::entry_node::EntryNode;
 use std::collections::{HashMap, HashSet};
 
 use super::document_highlights::{
@@ -385,9 +384,7 @@ fn highlight_styles_that_need_update(document: NodeRef) -> u16 {
 }
 
 /// Whether a style update of `document` has highlight styles to bring up to date.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_needs_highlight_style_update(document: EntryNode<'_>) -> bool {
-    let (_, document) = document.enter();
+pub(crate) fn needs_highlight_style_update(document: NodeRef) -> bool {
     let core = document.document_core();
     // NB: An editing command's action leaves the selection's highlight style for after it, so no read in the action
     //     waits for it.
@@ -400,10 +397,7 @@ pub extern "C" fn rust_dom_needs_highlight_style_update(document: EntryNode<'_>)
 
 /// Finds the elements whose style each highlight of `document` that moved since the last call affects, and hands them to
 /// the style engine.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_update_highlight_styles(document: EntryNode<'_>) {
-    let (main_thread, document) = document.enter();
-    let main_thread = &main_thread;
+pub(crate) fn update_styles_of_moved_highlights(main_thread: &MainThread<'_>, document: NodeRef) {
     let core = document.document_core();
     let host = core.style_engine_host();
 

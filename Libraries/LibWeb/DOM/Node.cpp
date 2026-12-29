@@ -1481,11 +1481,6 @@ public:
         node->document().page().keyboard_scroll_dom_tree_changed(*node);
     }
 
-    static void note_element_assigned_slot_changed(Node* element)
-    {
-        element->document().note_element_assigned_slot_changed(as<Element>(*element));
-    }
-
     static void remove_task(u64 task_id)
     {
         HTML::main_thread_event_loop().task_queue().remove_tasks_matching([&](auto const& task) {
@@ -1609,7 +1604,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .click_labeled_control = RustDOMHooks::click_labeled_control,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
-        .note_element_assigned_slot_changed = RustDOMHooks::note_element_assigned_slot_changed,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,

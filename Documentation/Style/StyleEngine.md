@@ -72,7 +72,7 @@ computed read-only into an overlay, kept until a record it depends on could move
 ## Installation
 
 `install.rs` turns the records that moved into rows, and the render side installs them into the layout arena's style columns.
-The main thread takes the same rows at the end of a style update (`CSS/UpdateStyle.cpp`) and does what depends on the DOM:
+The main thread takes the same rows at the end of a style update (`style_update.rs`) and does what depends on the DOM:
 starting transitions and animations, applying the effects `main_effects.rs` decided, and invalidating layout.
 
 An update can fly: it runs beside the event loop, and the next update takes in its results once it has landed. Script reading

@@ -1337,9 +1337,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         ("FlyStringField", "AK::Utf16FlyString"),
         ("Utf16FlyString", "AK::Utf16FlyString"),
         ("StringField", "AK::Utf16String"),
-        ("HostElement", "Web::DOM::Element"),
-        ("HostElementPtr", "void*"),
-        ("HostStyleReactionApplication", "Web::CSS::StyleReactionApplication"),
     ] {
         style_engine_config.export.exclude.push(name.to_string());
         style_engine_config
@@ -1350,7 +1347,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     style_engine_config
         .after_includes
         .get_or_insert_with(String::new)
-        .push_str("\nnamespace GC { template<class T> class Ref; }\nnamespace Web::DOM { class Element; class Node; }\nnamespace Web::CSS { struct StyleReactionApplication; }");
+        .push_str("\nnamespace GC { template<class T> class Ref; }\nnamespace Web::DOM { class Element; class Node; }");
     // The native sheets, rules and declaration blocks the host publishes are named as the value parser header declares
     // them.
     for name in [
@@ -1437,6 +1434,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/style/computed_style_read.rs"),
             manifest_dir.join("src/css/style/style_computer.rs"),
             manifest_dir.join("src/css/style/style_job.rs"),
+            manifest_dir.join("src/css/style/style_update.rs"),
             manifest_dir.join("src/css/style/transaction.rs"),
             manifest_dir.join("src/css/style/computation_inputs.rs"),
             manifest_dir.join("src/css/custom_property_registration.rs"),

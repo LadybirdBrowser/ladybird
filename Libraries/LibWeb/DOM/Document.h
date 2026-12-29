@@ -37,7 +37,6 @@
 #include <LibUnicode/Forward.h>
 #include <LibWeb/CSS/RustInlineStyleBlocks.h>
 #include <LibWeb/CSS/StyleScope.h>
-#include <LibWeb/CSS/StyleUpdateInputs.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/Range.h>
 #include <LibWeb/Export.h>
@@ -207,14 +206,6 @@ public:
     GC::Ptr<Selection::Selection> selection_object() const { return m_document_core.selection; }
     void request_frame_for_pending_repaint();
 
-    // NB: libweb_rust finds what the highlights affect the style of, see Rust/src/dom/highlight_styles.rs.
-    [[nodiscard]] bool needs_highlight_style_update() const { return highlight_styles_may_need_update() && RustFFI::rust_dom_needs_highlight_style_update(this); }
-    void update_highlight_style_observability()
-    {
-        if (highlight_styles_may_need_update())
-            RustFFI::rust_dom_update_highlight_styles(this);
-    }
-
     bool has_spelling_markers() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_SPELLING_MARKERS; }
     bool editing_follows_caret() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_EDITING_FOLLOWS_CARET; }
 
@@ -359,11 +350,11 @@ public:
     // transaction's. Where none flew, that is one test.
     void drain_flown_style_update(Layout::BegunRead const& read)
     {
-        if (m_flown_style_update_inputs.has_value()) [[unlikely]]
-            drain_style_update_that_flew(read);
+        if (has_flown_style_update()) [[unlikely]]
+            CSS::StyleEngineFFI::rust_css_drain_flown_style_update(this, &read);
     }
     // Whether a style update flew whose reactions have not been drained yet.
-    bool has_flown_style_update() const { return m_flown_style_update_inputs.has_value(); }
+    bool has_flown_style_update() const { return m_document_core.style_update_flags & RustFFI::DOCUMENT_STYLE_UPDATE_HAS_FLOWN; }
     // Records what update_style() records before it runs the document's style update, and lets the update fly
     // beside the event loop where `blocker` is none. The next update_style() takes its reactions in. Answers whether
     // the update flies.
@@ -444,11 +435,7 @@ public:
     void add_element_with_viewport_dependent_style(Element& element) { m_elements_with_viewport_dependent_style.set(element); }
     bool suppresses_attribute_style_invalidation() const { return m_suppresses_attribute_style_invalidation; }
     void set_suppresses_attribute_style_invalidation(bool suppresses) { m_suppresses_attribute_style_invalidation = suppresses; }
-    enum class StyleUpdateMode : u8 {
-        Normal,
-        OnlyIfNeeded,
-        StopAtDisplayNone,
-    };
+    using StyleUpdateMode = CSS::StyleEngineFFI::FfiStyleUpdateMode;
     bool update_style_for_element(AbstractElement const&);
     bool update_style_for_element(AbstractElement const&, StyleUpdateMode);
     void update_layout(UpdateLayoutReason);
@@ -464,7 +451,6 @@ public:
     // Answers what the step answers, or false where it answers nothing.
     bool take_layout_step(RustFFI::DocumentLayoutStep);
     void clear_devtools_layout_inspection_data();
-    void update_style_computer_viewport_rect();
     bool needs_animated_style_update() const;
     void set_cursor_may_be_stale() { m_cursor_may_be_stale = true; }
     [[nodiscard]] bool take_cursor_may_be_stale() { return exchange(m_cursor_may_be_stale, false); }
@@ -691,12 +677,11 @@ public:
 
     void evaluate_media_queries_and_report_changes();
     bool needs_media_query_list_evaluation() const { return m_document_core.needs_media_query_list_evaluation; }
-    bool needs_media_rule_evaluation() const { return m_needs_media_rule_evaluation; }
-    void evaluate_media_rules_for_style_update() { evaluate_media_rules(); }
+    bool needs_media_rule_evaluation() const { return m_document_core.style_update_flags & RustFFI::DOCUMENT_STYLE_UPDATE_NEEDS_MEDIA_RULE_EVALUATION; }
     void set_needs_media_query_evaluation()
     {
         m_document_core.needs_media_query_list_evaluation = true;
-        m_needs_media_rule_evaluation = true;
+        set_needs_media_rule_evaluation(true);
     }
     void set_needs_media_query_evaluation_for_viewport_change();
     CSS::Parser::ValueParserFFI::FfiSteadyViewport& steady_viewport_for_media_query_lists() const { return m_steady_viewport_for_media_query_lists; }
@@ -723,25 +708,8 @@ public:
     void register_document_observer(Badge<DocumentObserver>, DocumentObserver&);
     void unregister_document_observer(Badge<DocumentObserver>, DocumentObserver&);
 
-    bool has_completed_style_update() const { return m_has_completed_style_update; }
-    bool has_dirty_style_attributes() const { return CSS::StyleEngineFFI::style_engine_has_dirty_style_attributes(this); }
-    // Whether a tree scope's counter styles may have moved since a style update last settled every scope's.
-    bool counter_style_scopes_need_update() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE; }
+    bool has_completed_style_update() const { return m_document_core.style_update_flags & RustFFI::DOCUMENT_STYLE_UPDATE_HAS_COMPLETED; }
 
-    // Where a slottable's slot leaves or takes it out of a `display: none` subtree, its animations terminate or resume.
-    // That is decided at the next style update, as an assignment can go through no slot on its way to another.
-    void note_element_assigned_slot_changed(Element&);
-    void forget_assigned_slot_change_note(Element&);
-    bool has_assigned_slot_change_notes() const { return !m_elements_whose_assigned_slot_changed.is_empty(); }
-    // What a style update that flies knows of is settled as it lands. What comes beside it is the next update's.
-    void note_style_update_flew_past_assigned_slot_changes();
-    enum class AssignedSlotChanges : u8 {
-        Recorded,
-        FlewPast,
-    };
-    void settle_elements_whose_assigned_slot_changed(AssignedSlotChanges, Layout::BegunRead const&);
-    void set_has_completed_style_update() { m_has_completed_style_update = true; }
-    void synchronize_dirty_style_attributes();
     void flush_deferred_style_change_event();
     // Whether the style engine may have a deferred style change event to consume, which libweb_rust reads before it
     // asks for the flush as it mutates the tree.
@@ -935,27 +903,6 @@ public:
 
     GC::Ptr<Element const> scrolling_element() const;
 
-    // What the style updates of the document measured, for the style update capture tools, and how often a style
-    // update stopped at its pass guard.
-    struct StyleUpdateStatistics {
-        // A run consumes one non-empty semantic reaction batch. The element count includes derived
-        // inheritance reactions; the published count names reactions emitted at the transaction
-        // boundary before that propagation.
-        u64 style_engine_reaction_batch_runs { 0 };
-        u64 style_engine_reaction_elements { 0 };
-        u64 style_engine_published_reactions { 0 };
-        u64 style_update_pass_guard_hits { 0 };
-        u64 style_engine_transaction_setups { 0 };
-        u64 style_engine_transaction_setup_microseconds { 0 };
-        // Exclusive intervals within style_update_microseconds. Rust phases subdivide bridge.
-        u64 style_update_submission_microseconds { 0 };
-        u64 style_update_bridge_microseconds { 0 };
-        u64 style_update_apply_microseconds { 0 };
-        u64 style_update_remainder_microseconds { 0 };
-        u64 style_update_microseconds { 0 };
-    };
-    StyleUpdateStatistics& style_update_statistics() const { return m_style_update_statistics; }
-
     enum class AccumulatedVisualContextUpdateScope : u8 {
         Values,
         Structure,
@@ -1010,14 +957,9 @@ public:
     // NB: The removal of a node of the document then tells its event handler, see EventHandler::did_remove_nodes_from().
 
     size_t transition_generation() const { return m_transition_generation; }
-    void begin_style_stabilization_epoch();
-    void record_style_stabilization_pass(Layout::BegunRead const& read);
-    [[nodiscard]] bool is_at_style_stabilization_bound(Layout::BegunRead const& read) const;
     // Whether the dependents of a size container whose box moved are computed again, as they are for its first few
     // moves in a style stabilization epoch.
     [[nodiscard]] bool note_size_container_moved_in_stabilization_epoch(CSS::StyleNodeID);
-    void end_style_stabilization_epoch();
-    void note_style_stabilization_has_style_reactions();
     void did_enter_style_stabilization_epoch();
     void did_leave_style_stabilization_epoch();
 
@@ -1188,14 +1130,12 @@ private:
     // Whether the first round of a rendering update's layout may be sealed: list items that wait to be renumbered and top
     // layer work are the layout update's to do first.
     Layout::RustFFI::FfiLayoutUpdateInputs first_layout_round_inputs() const;
-    [[nodiscard]] bool can_keep_style_for_geometry_read(Layout::BegunRead const&);
 
     friend class CSS::StyleScope;
     friend struct CompositorAnimationUpdatePass;
 
     void service_compositor_animation_wakeup(double timestamp);
 
-    void drain_style_update_that_flew(Layout::BegunRead const&);
     enum class FirstLayoutRound : u8 {
         DoesNotFly,
         Flies,
@@ -1226,6 +1166,11 @@ private:
     bool showing_an_unload_prompt_is_unlikely_to_be_annoying_deceptive_or_pointless() const;
 
     void evaluate_media_rules();
+    void set_needs_media_rule_evaluation(bool value)
+    {
+        auto flag = RustFFI::DOCUMENT_STYLE_UPDATE_NEEDS_MEDIA_RULE_EVALUATION;
+        m_document_core.style_update_flags = static_cast<u8>(value ? (m_document_core.style_update_flags | flag) : (m_document_core.style_update_flags & ~flag));
+    }
 
     template<typename GetNotifier, typename... Args>
     void notify_each_document_observer(GetNotifier&& get_notifier, Args&&... args)
@@ -1341,19 +1286,11 @@ private:
 
     HashTable<NonnullRefPtr<CSS::StyleSheetImport>> m_pending_css_import_rules;
 
-    // Used by evaluate_media_queries_and_report_changes().
-    bool m_needs_media_rule_evaluation { false };
-
     // The viewport sizes over which what was evaluated last answers the same. Evaluating in the environments lent to
     // libweb_rust narrows them, and nothing is evaluated yet where they hold no size.
     mutable CSS::Parser::ValueParserFFI::FfiSteadyViewport m_steady_viewport_for_media_query_lists {};
     mutable CSS::Parser::ValueParserFFI::FfiSteadyViewport m_steady_viewport_for_media_rules {};
 
-    // Viewport axes whose readers have been marked since the last style update.
-    StyleEnvironmentChange m_invalidated_viewport_axes {};
-
-    bool m_has_completed_style_update { false };
-    // NB: Declared beside the flags above, so that they pack without padding.
     bool m_suppresses_attribute_style_invalidation { false };
     GC::WeakHashSet<Element> m_elements_with_viewport_dependent_style;
 
@@ -1367,8 +1304,6 @@ private:
     u64 m_svg_paint_resource_changes { 0 };
     u64 m_svg_paint_resource_changes_when_style_flew { 0 };
     u64 m_svg_paint_resource_changes_when_layout_flew { 0 };
-    // The inputs the style update that flew was sealed with, which its drain takes its reactions in against.
-    Optional<CSS::StyleUpdateInputs> m_flown_style_update_inputs;
 
     // Document should not visit DocumentObserver to avoid leaks.
     // It's responsibility of object that requires DocumentObserver to keep it alive.
@@ -1390,17 +1325,6 @@ private:
     // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
 
     // https://w3c.github.io/selection-api/#dfn-selection
-
-    // OPTIMIZATION: Settled highlight styles, which nearly every style update finds, are known without calling into Rust.
-    bool highlight_styles_may_need_update() const
-    {
-        constexpr u16 flags = RustFFI::DOCUMENT_HIGHLIGHT_SELECTION_STYLE_NEEDS_UPDATE
-            | RustFFI::DOCUMENT_HIGHLIGHT_SEARCH_TEXT_STYLE_NEEDS_UPDATE
-            | RustFFI::DOCUMENT_HIGHLIGHT_SPELLING_ERROR_STYLE_NEEDS_UPDATE
-            | RustFFI::DOCUMENT_HIGHLIGHT_CUSTOM_STYLE_NEEDS_UPDATE
-            | RustFFI::DOCUMENT_HIGHLIGHT_CUSTOM_OBSERVERS_READ_STATIC_RANGES;
-        return m_document_core.highlight_flags & flags || m_document_core.highlight_styles_dom_tree_version != dom_tree_version();
-    }
 
     // https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
     // NB: libweb_rust keeps the list, which the document owns.
@@ -1459,11 +1383,6 @@ private:
     Optional<HitTestItemsOnScreen> m_hit_test_items_on_screen;
     [[nodiscard]] bool hit_test_items_on_screen_are_as_adopted() const;
     Optional<CSSPixelRect> m_caret_hit_test_debug_rect;
-
-    mutable StyleUpdateStatistics m_style_update_statistics;
-
-    Vector<GC::Ref<Element>> m_elements_whose_assigned_slot_changed;
-    Vector<GC::Ref<Element>> m_elements_whose_assigned_slot_change_flew_past;
 
     struct ContentBlockerRemovals;
     OwnPtr<ContentBlockerRemovals> m_content_blocker_removals;

@@ -13,20 +13,19 @@ use super::boundary::StyleChange;
 use super::bridge::{FfiFeatureKind, FfiFeatureValueKind, FfiLocalFeatureDelta, FfiStateFact};
 use super::computation_inputs::gather_computation_inputs;
 use super::engine_calls::{
-    note_style_update_for_scratch_trim, record_deferred_validity_states, row_holds_attribute,
-    style_engine_has_pending_transaction, style_engine_has_recorded_input, with_engine,
+    has_pending_transaction, note_style_update_for_scratch_trim, record_deferred_validity_states, row_holds_attribute,
+    style_engine_has_recorded_input, with_engine,
 };
-use super::font_computer::has_flown_style_update;
 use super::host_atoms;
 use super::sheet_input::host_of;
 use super::style_computer::{style_engine_begin_style_record_view_epoch, style_engine_end_style_record_view_epoch};
 use super::style_job;
+use super::style_update::update_style;
 use super::tree::StyleNodeID;
 use crate::css::element_states::link_href;
 use crate::css::state_invalidation::{record_current_state, record_validity_states};
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::cssom_view::forced_read;
-use crate::dom::document::{DocumentLayoutStep, layout_step};
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
 use crate::dom::element_style::restyle_children_changed_beside_flown_transaction;
@@ -62,14 +61,12 @@ fn font_computer_step(_: &mut MainThread<'_>, document: NodeRef, step: FontCompu
     unsafe { web_css_font_computer_step(document.cell(), step) };
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct FfiStyleTransactionTimings {
-    pub submission_microseconds: u64,
-    pub bridge_microseconds: u64,
+pub(super) struct StyleTransactionTimings {
+    pub(super) submission_microseconds: u64,
+    pub(super) bridge_microseconds: u64,
 }
 
-impl FfiStyleTransactionTimings {
+impl StyleTransactionTimings {
     fn since(submission_started_at: Instant, bridge_started_at: Instant) -> Self {
         Self {
             submission_microseconds: (bridge_started_at - submission_started_at).as_micros() as u64,
@@ -189,7 +186,7 @@ pub(super) fn run(
     document: NodeRef,
     read: &BegunRead,
     root: StyleNodeID,
-) -> FfiStyleTransactionTimings {
+) -> StyleTransactionTimings {
     let submission_started_at = Instant::now();
     submit_recorded_input(main_thread, document);
     let inputs = gather_computation_inputs(document);
@@ -198,18 +195,7 @@ pub(super) fn run(
     // SAFETY: Nothing changed the document since the inputs were gathered.
     unsafe { style_job::run_style_job(host_of(document), read, root, inputs.inputs) };
     note_style_update_for_scratch_trim(document);
-    FfiStyleTransactionTimings::since(submission_started_at, bridge_started_at)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_run_style_transaction(
-    document: EntryNode<'_>,
-    read: &BegunRead,
-    root: u32,
-) -> FfiStyleTransactionTimings {
-    let (mut main_thread, document) = document.enter();
-    let root = StyleNodeID::from_raw(root).expect("a document element whose style updates has a style node");
-    run(&mut main_thread, document, read, root)
+    StyleTransactionTimings::since(submission_started_at, bridge_started_at)
 }
 
 /// Takes in the transaction of `document` that flew, waiting for it to land, to drain its reactions against the inputs
@@ -218,7 +204,7 @@ pub(super) fn drain_flown(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     read: &BegunRead,
-) -> FfiStyleTransactionTimings {
+) -> StyleTransactionTimings {
     let host = host_of(document);
     let submission_started_at = Instant::now();
     // What was recorded beside the transaction is queued behind its drain, as the next transaction's input.
@@ -228,16 +214,7 @@ pub(super) fn drain_flown(
     note_style_update_for_scratch_trim(document);
     // The transaction's reactions were read inside the style record view epoch its seal opened.
     style_engine_end_style_record_view_epoch(host);
-    FfiStyleTransactionTimings::since(submission_started_at, bridge_started_at)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_drain_flown_style_transaction(
-    document: EntryNode<'_>,
-    read: &BegunRead,
-) -> FfiStyleTransactionTimings {
-    let (mut main_thread, document) = document.enter();
-    drain_flown(&mut main_thread, document, read)
+    StyleTransactionTimings::since(submission_started_at, bridge_started_at)
 }
 
 pub(super) fn end_flown_drain(main_thread: &mut MainThread<'_>, document: NodeRef) {
@@ -246,12 +223,6 @@ pub(super) fn end_flown_drain(main_thread: &mut MainThread<'_>, document: NodeRe
     if style_job::end_flown_style_drain(host_of(document)) {
         queue_changes_that_waited_for_flown_drain(main_thread, document);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_end_flown_style_drain(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    end_flown_drain(&mut main_thread, document);
 }
 
 /// Queues what a drain that ended while the writes of `document` were set aside left to wait behind them.
@@ -282,12 +253,6 @@ pub(super) fn take_in_fonts_resolved_against_older_tables(main_thread: &mut Main
     );
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_take_in_fonts_resolved_against_older_tables(document: EntryNode<'_>) {
-    let (mut main_thread, document) = document.enter();
-    take_in_fonts_resolved_against_older_tables(&mut main_thread, document);
-}
-
 /// Lets the pending transaction of `document` under `root`, its document element, fly beside the event loop where
 /// `blocker` is none, and answers whether it flies. The next style update drains it first, with drain_flown().
 pub(super) fn let_fly(
@@ -311,22 +276,11 @@ pub(super) fn let_fly(
     flies
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_let_style_transaction_fly(
-    document: EntryNode<'_>,
-    root: u32,
-    blocker: FfiFlightBlocker,
-) -> bool {
-    let (mut main_thread, document) = document.enter();
-    let root = StyleNodeID::from_raw(root).expect("a document element whose style updates has a style node");
-    let_fly(&mut main_thread, document, root, blocker)
-}
-
 pub(crate) fn has_pending(document: NodeRef, read: &BegunRead) -> bool {
     let host = host_of(document);
     style_engine_has_recorded_input(host)
-        || has_flown_style_update(document)
-        || style_engine_has_pending_transaction(host, read)
+        || document.document_core().has_flown_style_update()
+        || has_pending_transaction(host, read)
 }
 
 #[unsafe(no_mangle)]
@@ -380,7 +334,7 @@ pub(super) fn flush_deferred(main_thread: &mut MainThread<'_>, document: NodeRef
     if !begun {
         document.document_core().set_may_have_deferred_style_change_event(false);
     }
-    layout_step(main_thread, document, DocumentLayoutStep::UpdateStyle);
+    update_style(main_thread, document);
     if begun {
         host.queue_change(ArenaChange::Style(StyleChange::EndDeferredGeometryTransactionFlush));
     }

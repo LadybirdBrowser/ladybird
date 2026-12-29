@@ -40,7 +40,9 @@ pub mod inline_level_iterator;
 mod intrinsic_sizing;
 pub(crate) mod layout_changes;
 mod layout_node_arena;
-pub(crate) use layout_node_arena::main_thread_entries::render_state_reinherit_display_contents_text;
+pub(crate) use layout_node_arena::main_thread_entries::{
+    render_state_refresh_line_and_letter_styles, render_state_reinherit_display_contents_text,
+};
 pub(crate) use layout_node_arena::render_state_row_scroll_offset;
 mod layout_pass;
 pub(crate) mod line_box;

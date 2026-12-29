@@ -19,6 +19,7 @@ use super::publication::pseudo_kind;
 use super::reaction_application::FfiStyleUpdateMode;
 use super::sheet_input;
 use super::style_computer::{compose_installed_engine_record, custom_property_registry};
+use super::style_update::{container_query_style_awaits_layout, update_style_for_element};
 use crate::animations::timeline_source::row_of;
 use crate::css::computed_color;
 use crate::css::computed_value_types::ComputedStyleValueHandle;
@@ -38,7 +39,7 @@ use crate::css::serialize::{shorthand_value, shorthand_value_of_longhands};
 use crate::css::style_compute::map_logical_alias_to_physical;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
-use crate::dom::abstract_element::{AbstractElement, NO_PSEUDO_ELEMENT};
+use crate::dom::abstract_element::AbstractElement;
 use crate::dom::bindings::{self, OnMainThread};
 use crate::dom::cssom_view::{forced_read, host_of};
 use crate::dom::document::{UpdateLayoutReason, layout_is_up_to_date, update_layout_if_needed_for_node};
@@ -58,15 +59,9 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 unsafe extern "C" {
-    /// Brings the style of `element`, or of its pseudo-element `pseudo_element`, up to date for a read of it.
-    /// Answers whether it has a style then.
-    fn web_css_update_style_for_element(element: &NodeCell, pseudo_element: u8, mode: FfiStyleUpdateMode) -> bool;
     fn web_css_prepare_to_take_frame_in(element: &NodeCell);
     fn web_css_prepare_to_disconnect(node: &NodeCell);
     fn web_css_update_view_transition_pseudo_element_styles(document: &NodeCell);
-    /// Whether the style of the element or pseudo-element, or one it inherits from, depends on the size of a query
-    /// container that layout or a style update has yet to settle.
-    fn web_css_container_query_style_awaits_layout(element: &NodeCell, pseudo_element: u8) -> bool;
 }
 
 /// Lets the event loop take the layout in flight of the document of `node` in, where it has to before something else
@@ -217,17 +212,12 @@ pub(crate) fn has_inclusive_ancestor_hidden_by_display_none(main_thread: &MainTh
 }
 
 /// Updates the style of `element`, and answers whether it has one, which it does not beneath a display: none element.
-pub(crate) fn update_style_stopping_at_display_none(_: &mut MainThread<'_>, element: NodeRef) -> bool {
-    // SAFETY: The element is live.
-    unsafe {
-        web_css_update_style_for_element(element.cell(), NO_PSEUDO_ELEMENT, FfiStyleUpdateMode::StopAtDisplayNone)
-    }
-}
-
-/// Whether the style of `element`, or one it inherits from, depends on a query container size that is not settled yet.
-pub(crate) fn container_query_style_awaits_layout(_: &MainThread<'_>, element: NodeRef) -> bool {
-    // SAFETY: The element is live.
-    unsafe { web_css_container_query_style_awaits_layout(element.cell(), NO_PSEUDO_ELEMENT) }
+pub(crate) fn update_style_stopping_at_display_none(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+    update_style_for_element(
+        main_thread,
+        AbstractElement::of_element(element),
+        FfiStyleUpdateMode::StopAtDisplayNone,
+    )
 }
 
 /// A pseudo-element the engine gives no answer for keeps the record it holds.
@@ -318,9 +308,8 @@ impl AbstractElement {
             && has_inclusive_ancestor_hidden_by_display_none(main_thread, self.element)
     }
 
-    fn update_style(self, _: &mut MainThread<'_>, mode: FfiStyleUpdateMode) {
-        // SAFETY: The element is live.
-        unsafe { web_css_update_style_for_element(self.element.cell(), self.pseudo_element_for_host(), mode) };
+    fn update_style(self, main_thread: &mut MainThread<'_>, mode: FfiStyleUpdateMode) {
+        update_style_for_element(main_thread, self, mode);
     }
 
     fn update_style_for_read(self, main_thread: &mut MainThread<'_>, box_of_read: BoxOfRead) {
@@ -581,8 +570,7 @@ impl AbstractElement {
 
         // Container queries and container-relative units need layout to resolve. Avoid forcing layout for every
         // getComputedStyle() call; only elements that actually depend on a query container need the post-layout style.
-        // SAFETY: The element is live.
-        if unsafe { web_css_container_query_style_awaits_layout(self.element.cell(), self.pseudo_element_for_host()) } {
+        if container_query_style_awaits_layout(main_thread, self) {
             update_layout_if_needed_for_node(
                 main_thread,
                 self.element,
@@ -1273,19 +1261,11 @@ mod ffi_test_stubs {
     use super::*;
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_update_style_for_element(_: &NodeCell, _: u8, _: FfiStyleUpdateMode) -> bool {
-        true
-    }
-    #[unsafe(no_mangle)]
     extern "C" fn web_css_enter_style_stabilization_epoch(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_leave_style_stabilization_epoch(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_prepare_to_take_frame_in(_: &NodeCell) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_container_query_style_awaits_layout(_: &NodeCell, _: u8) -> bool {
-        false
-    }
     #[unsafe(no_mangle)]
     extern "C" fn web_css_update_view_transition_pseudo_element_styles(_: &NodeCell) {}
     #[unsafe(no_mangle)]

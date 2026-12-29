@@ -49,8 +49,6 @@ void style_engine_set_element_replaced_content_input(DocumentHost const*, StyleN
 void style_engine_note_size_container_needs_evaluation_after_layout(DocumentHost const*, StyleNodeID node);
 void style_engine_record_size_container_query_dependents(DocumentHost const*, StyleNodeID container);
 void style_engine_evaluate_size_containers_needing_evaluation_after_layout(DocumentHost const*);
-bool style_engine_self_check_is_enabled(DocumentHost const*);
-bool style_engine_flown_update_awaits_self_check(DocumentHost const*);
 }
 
 }
@@ -84,8 +82,6 @@ public:
     // The document's style node identities are minted here, without asking the engine, and the engine is told of each
     // mint ahead of anything recorded about its node. Identity 0 is never minted; it means "no node".
     StyleNodeID mint_style_node();
-    // Whether any element waits to have its initial features published, or to be prepared for style computation.
-    [[nodiscard]] bool has_elements_awaiting_initial_style_work() const { return StyleEngineFFI::style_engine_has_elements_awaiting_initial_style_work(host()); }
     Vector<StyleNodeID> take_elements_awaiting_preparation_for_style_computation();
 
     // Which longhand properties one of an element's own declarations covers, their canonical

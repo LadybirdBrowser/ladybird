@@ -407,8 +407,7 @@ const TAKES_FINISHED_STYLE_IN: TakesFinishedStyleIn = TakesFinishedStyleIn { _pr
 
 /// Ends the transaction the host took last. The engine releases the identities its end released once it applies the
 /// write, which the host takes back to mint again as it has that job back.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_end_style_update(host: &DocumentHost) {
+pub(super) fn end_style_update(host: &DocumentHost) {
     let pinned = host.end_style_update();
     host.queue_change(crate::render_state::ArenaChange::Engine(
         super::engine_calls::EngineWrite::EndStyleUpdate { pinned: pinned.into() },

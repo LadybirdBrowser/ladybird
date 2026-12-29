@@ -199,12 +199,12 @@ impl StyleComputer {
         }
     }
 
-    fn begin_style_update(&self) {
+    pub(super) fn begin_style_update(&self) {
         self.style_update_depth.set(self.style_update_depth.get() + 1);
         self.note_style_change();
     }
 
-    fn end_style_update(&self) {
+    pub(super) fn end_style_update(&self) {
         let depth = self.style_update_depth.get();
         assert!(depth > 0);
         self.style_update_depth.set(depth - 1);
@@ -221,13 +221,13 @@ impl StyleComputer {
         self.style_change_generation.get()
     }
 
-    fn begin_inheritance_chain_read(&self) {
+    pub(super) fn begin_inheritance_chain_read(&self) {
         self.inheritance_chain_read_depth
             .set(self.inheritance_chain_read_depth.get() + 1);
         self.note_style_change();
     }
 
-    fn end_inheritance_chain_read(&self) {
+    pub(super) fn end_inheritance_chain_read(&self) {
         let depth = self.inheritance_chain_read_depth.get();
         assert!(depth > 0);
         self.inheritance_chain_read_depth.set(depth - 1);
@@ -246,7 +246,11 @@ impl StyleComputer {
         }
     }
 
-    fn update_viewport_rect(&self, viewport_rect: FfiCssPixelRect) {
+    pub(super) fn viewport_rect(&self) -> FfiCssPixelRect {
+        self.viewport_rect.get()
+    }
+
+    pub(super) fn update_viewport_rect(&self, viewport_rect: FfiCssPixelRect) {
         if self.viewport_rect.replace(viewport_rect) != viewport_rect {
             self.viewport_environment_version
                 .set(self.viewport_environment_version.get() + 1);
@@ -487,37 +491,6 @@ pub(crate) fn republish_element_custom_property_environments(
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_begin_style_update_scope(host: &DocumentHost) {
-    host.engine_memo().style_computer.begin_style_update();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_end_style_update_scope(host: &DocumentHost) {
-    host.engine_memo().style_computer.end_style_update();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_begin_inheritance_chain_read(host: &DocumentHost) {
-    host.engine_memo().style_computer.begin_inheritance_chain_read();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_end_inheritance_chain_read(host: &DocumentHost) {
-    host.engine_memo().style_computer.end_inheritance_chain_read();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_update_viewport_rect(host: &DocumentHost, viewport_rect: &FfiCssPixelRect) {
-    host.engine_memo().style_computer.update_viewport_rect(*viewport_rect);
-}
-
-/// Whether `viewport_rect` is the viewport that styles resolve viewport units against.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_viewport_rect_is(host: &DocumentHost, viewport_rect: &FfiCssPixelRect) -> bool {
-    host.engine_memo().style_computer.viewport_rect.get() == *viewport_rect
-}
-
 /// The environment as a compositor animation request names it: the document's version and the viewport's.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_style_environment_version_for_sharing(document: EntryNode<'_>) -> u64 {
@@ -562,11 +535,6 @@ pub extern "C" fn style_engine_end_style_record_view_epoch(host: &DocumentHost) 
     if depth.get() == 0 {
         host.queue_change(ArenaChange::Style(StyleChange::EndStyleRecordViewEpoch));
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_sweep_custom_property_environments(host: &DocumentHost) {
-    host.engine_memo().style_computer.sweep_custom_property_environments();
 }
 
 /// https://drafts.csswg.org/css-transitions-2/#defining-before-change-style

@@ -61,7 +61,6 @@ unsafe extern "C" {
     fn web_canvas_2d_canvas_did_create_backing_storage(canvas: *mut c_void);
     #[expect(improper_ctypes, reason = "C++ holds the connection opaque, by pointer")]
     fn web_canvas_2d_create_transport(settings_object: *mut c_void, out_transport: *mut TransportAbi) -> bool;
-    fn web_canvas_2d_canvas_update_style_for_font(canvas: *mut c_void);
     fn web_canvas_2d_canvas_font_environment(
         canvas: *mut c_void,
         update_layout: bool,
@@ -74,7 +73,6 @@ unsafe extern "C" {
         out_viewport_height: *mut f64,
         out_color_style: *mut FfiColorResolutionStyle,
     );
-    fn web_canvas_2d_canvas_update_style_for_filter(canvas: *mut c_void);
     fn web_canvas_2d_image_frame_from_pixels(
         first_row: *const u8,
         pitch: usize,
@@ -407,7 +405,8 @@ impl Canvas {
     pub(crate) fn update_style_for_font(self) {
         if let Self::Element(cell) = self {
             // SAFETY: The cell is the live canvas element.
-            unsafe { web_canvas_2d_canvas_update_style_for_font(cell.as_ptr()) }
+            let canvas = unsafe { cell.cast::<NodeCell>().as_ref() };
+            libweb_rust::canvas_values::update_style_for_font(on_main_thread(Vm::of_this_thread()), canvas);
         }
     }
 
@@ -571,8 +570,6 @@ impl Canvas {
                     let Self::Element(cell) = self else {
                         return None;
                     };
-                    // SAFETY: See above.
-                    unsafe { web_canvas_2d_canvas_update_style_for_filter(cell.as_ptr()) };
                     let (filter, frames) = libweb_rust::build_canvas_filter(
                         on_main_thread(Vm::of_this_thread()),
                         // SAFETY: The cell is that of a live node.
