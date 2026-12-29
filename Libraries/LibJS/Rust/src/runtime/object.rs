@@ -3700,6 +3700,19 @@ impl Object {
             }
         }
 
+        // 3. For each own property key P of O such that Type(P) is String and P is not an array index, in ascending chronological order of property creation, do
+        //     a. Add P as the last element of keys.
+        // 4. For each own property key P of O such that Type(P) is Symbol, in ascending chronological order of property creation, do
+        //     a. Add P as the last element of keys.
+        self.push_named_property_keys(vm, &keys);
+
+        // 5. Return keys.
+        Ok(keys)
+    }
+
+    /// Appends the keys of the properties in the shape to `keys`: first the strings, then the symbols, both in the
+    /// order in which the properties were created. Private names are left out.
+    pub(crate) fn push_named_property_keys(&self, vm: &Vm, keys: &MarkedVec<Value>) {
         // The keys are copied out first, since turning them into values allocates.
         let string_keys = MarkedVec::new(vm);
         let symbol_keys = MarkedVec::new(vm);
@@ -3712,22 +3725,15 @@ impl Object {
             ControlFlow::Continue(())
         });
 
-        // 3. For each own property key P of O such that Type(P) is String and P is not an array index, in ascending chronological order of property creation, do
         for index in 0..string_keys.len() {
             let property_key: PropertyKey = string_keys.get(index).expect("the index is in bounds");
-            // a. Add P as the last element of keys.
             keys.push(property_key.to_value(vm));
         }
 
-        // 4. For each own property key P of O such that Type(P) is Symbol, in ascending chronological order of property creation, do
         for index in 0..symbol_keys.len() {
             let property_key: PropertyKey = symbol_keys.get(index).expect("the index is in bounds");
-            // a. Add P as the last element of keys.
             keys.push(property_key.to_value(vm));
         }
-
-        // 5. Return keys.
-        Ok(keys)
     }
 
     // 10.4.7.2 SetImmutablePrototype ( O, V ), https://tc39.es/ecma262/#sec-set-immutable-prototype

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use core::ops::{ControlFlow, Deref};
+use core::ops::Deref;
 
 use libgc_api::Trace;
 
@@ -277,31 +277,11 @@ impl StringObject {
             }
         }
 
-        // The keys are copied out first, since turning them into values allocates.
-        let string_keys = MarkedVec::new(vm);
-        let symbol_keys = MarkedVec::new(vm);
-        object.shape().for_each_property_in_insertion_order(|property_key, _| {
-            if property_key.is_string() {
-                string_keys.push(property_key.clone());
-            } else if property_key.is_symbol() && !property_key.is_private() {
-                symbol_keys.push(property_key.clone());
-            }
-            ControlFlow::Continue(())
-        });
-
         // 7. For each own property key P of O such that P is a String and P is not an array index, in ascending chronological order of property creation, do
-        for index in 0..string_keys.len() {
-            let property_key: PropertyKey = string_keys.get(index).expect("the index is in bounds");
-            // a. Add P as the last element of keys.
-            keys.push(property_key.to_value(vm));
-        }
-
+        //     a. Add P as the last element of keys.
         // 8. For each own property key P of O such that P is a Symbol, in ascending chronological order of property creation, do
-        for index in 0..symbol_keys.len() {
-            let property_key: PropertyKey = symbol_keys.get(index).expect("the index is in bounds");
-            // a. Add P as the last element of keys.
-            keys.push(property_key.to_value(vm));
-        }
+        //     a. Add P as the last element of keys.
+        object.push_named_property_keys(vm, &keys);
 
         // 9. Return keys.
         Ok(keys)
