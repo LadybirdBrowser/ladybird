@@ -723,16 +723,14 @@ fn restyle_children_reading_sibling_position(main_thread: &MainThread<'_>, paren
 }
 
 /// Counts the children again that changed beside the transaction that flew, behind the writes made beside it.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_restyle_children_changed_beside_flown_transaction(document: EntryNode<'_>) {
-    let (main_thread, document) = document.enter();
+pub(crate) fn restyle_children_changed_beside_flown_transaction(main_thread: &MainThread<'_>, document: NodeRef) {
     let parents = sheet_input::host_of(document)
         .engine_memo()
         .parents_whose_children_changed_beside_flown_transaction
         .take();
     for parent in parents {
         if let Some(parent) = node_for_style_node(document, parent.raw()) {
-            restyle_children_reading_sibling_position(&main_thread, parent);
+            restyle_children_reading_sibling_position(main_thread, parent);
         }
     }
 }

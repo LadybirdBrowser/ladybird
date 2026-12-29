@@ -8,7 +8,6 @@
 //! records its arrival, and a publication writes the features an element arrives with in the same row.
 
 use crate::dom::cssom_view::host_of;
-use crate::dom::entry_node::EntryNode;
 use crate::fast_hash::{FastMap, FastSet};
 use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
@@ -1069,7 +1068,7 @@ fn record_subtree_arrivals_with(
 /// Publishes the initial features of the elements whose arrivals were submitted without them. An inserted subtree takes
 /// its identities before its insertion steps mark its nodes connected, so a step that submits the recorded input on
 /// the way finds the elements after it unconnected: their features wait for the next submit.
-fn publish_pending_element_features(
+pub(super) fn publish_pending_element_features(
     main_thread: &mut MainThread<'_>,
     host: &DocumentHost,
     document: NodeRef,
@@ -1115,22 +1114,6 @@ fn publish_pending_element_features(
 }
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-/// Publishes the initial features of the elements of `document`, the document of `host`, whose arrivals were submitted
-/// without them, under `read`.
-///
-/// # Safety
-///
-/// `host` must be the live host of `document`, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_publish_pending_element_features(
-    host: &DocumentHost,
-    document: EntryNode<'_>,
-    read: &BegunRead,
-) {
-    let (mut main_thread, document) = document.enter();
-    publish_pending_element_features(&mut main_thread, host, document, read);
-}
 
 /// Whether elements of the document of `host` wait for their initial features or to be prepared for their style
 /// computation.

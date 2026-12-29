@@ -295,7 +295,7 @@ Document::WritesSetAside::~WritesSetAside()
     // A recording made while the writes were set aside painted without them, and took the requests to record they made.
     if (Layout::RustFFI::document_host_queue_writes_set_aside(m_document->layout_node_arena().host()))
         m_document->set_needs_repaint(InvalidateDisplayList::PaintCommandsAndHitTestList);
-    m_document->style_computer().style_engine().did_queue_writes_set_aside();
+    CSS::StyleEngineFFI::rust_css_did_queue_style_writes_set_aside(m_document.ptr());
     HTML::main_thread_event_loop().resume_microtask_checkpoints();
 }
 

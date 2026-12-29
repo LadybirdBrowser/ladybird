@@ -137,11 +137,10 @@ void StyleEngineFFI::web_css_run_style_update(StyleReactionApplication* applicat
 {
     auto const& read = application->read;
     auto& document = *application->document;
-    auto& style_engine = document.style_computer().style_engine();
     auto& counters = document.style_update_statistics();
-    StyleEngine::StyleUpdateTimings transaction {};
+    FfiStyleTransactionTimings transaction {};
     if (flown) {
-        transaction = style_engine.drain_flown_style_update(read);
+        transaction = rust_css_drain_flown_style_transaction(&document, &read);
     } else {
         auto transaction_setup_started_at = MonotonicTime::now();
         ++counters.style_engine_transaction_setups;
@@ -151,10 +150,10 @@ void StyleEngineFFI::web_css_run_style_update(StyleReactionApplication* applicat
         counters.style_update_submission_microseconds += setup_microseconds;
         auto* root = document.document_element();
         if (!root || root->style_node_id() == 0) {
-            style_engine.flush();
+            rust_css_flush_style_engine(&document);
             return;
         }
-        transaction = style_engine.run_style_update(read, root->style_node_id());
+        transaction = rust_css_run_style_transaction(&document, &read, root->style_node_id().value());
     }
     counters.style_update_submission_microseconds += transaction.submission_microseconds;
     counters.style_update_bridge_microseconds += transaction.bridge_microseconds;
@@ -342,7 +341,7 @@ static void update_style(Layout::BegunRead const& read, DOM::Document& document,
             return;
 
         // NB: A read of an element's style outside any transaction may have resolved fonts against an older table.
-        document.style_computer().style_engine().take_in_fonts_resolved_against_older_tables();
+        StyleEngineFFI::rust_css_take_in_fonts_resolved_against_older_tables(&document);
     }
 
     // A document that has no style work returns before anything below begins. Where LIBWEB_STYLE_SELFCHECK is set, it
@@ -410,10 +409,11 @@ static void update_style(Layout::BegunRead const& read, DOM::Document& document,
     // as the next transaction's input.
     ScopeGuard end_flown_style_drain = [&] {
         if constexpr (drains_flown_transaction)
-            document.style_computer().style_engine().end_flown_style_drain();
+            StyleEngineFFI::rust_css_end_flown_style_drain(&document);
     };
     ScopeGuard discard_style_engine_transaction_outputs = [&] {
-        document.style_computer().style_engine().discard_style_update_outputs();
+        // The end of the transaction releases the identities no reader can name any more, which are minted again first.
+        StyleEngineFFI::style_engine_end_style_update(document.style_computer().style_engine().host());
     };
     StyleReactionApplication application { read, document };
     auto applied = StyleEngineFFI::style_engine_update_style(&document, &read, &application, drains_flown_transaction);
@@ -485,7 +485,7 @@ static Optional<StyleUpdateInputs> let_style_update_fly(Layout::BegunRead const&
     if (!style_computer.style_engine().has_pending_transaction(read))
         return {};
     prepare_for_style_engine_transaction(read, document);
-    if (!style_computer.style_engine().let_style_update_fly(*inputs, root->style_node_id(), blocker))
+    if (!StyleEngineFFI::rust_css_let_style_transaction_fly(&document, root->style_node_id().value(), blocker))
         return {};
     document.note_style_update_flew_past_assigned_slot_changes();
     return inputs;
@@ -527,7 +527,7 @@ static bool document_has_style_work_a_read_waits_for(Layout::BegunRead const& re
     // recomputation.
     return !document.has_completed_style_update()
         || style_engine.has_recorded_input()
-        || style_engine.has_flown_style_update()
+        || document.has_flown_style_update()
         || StyleEngineFFI::style_engine_subtree_arrivals_may_be_due(style_engine.host(), &document, &read)
         || document.has_assigned_slot_change_notes()
         || document.has_dirty_style_attributes()
@@ -625,7 +625,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
         auto& style_computer = document.style_computer();
         auto& style_engine = style_computer.style_engine();
         // A form or fieldset with deferred validity states holds no unpublished write yet for the check below to see.
-        style_engine.record_deferred_validity_states();
+        StyleEngineFFI::style_engine_record_deferred_validity_states(&document);
         if (!StyleEngineFFI::style_engine_has_dirty_style_attributes_to_report(&document)
             && !StyleEngineFFI::style_engine_has_unreported_style_attributes_to_report(&document)
             && !document.has_assigned_slot_change_notes()
@@ -635,7 +635,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
             && !document.counter_style_scopes_need_update()
             && styles_resolve_against_current_viewport(document)
             && non_author_stylesheets_are_recorded(document)
-            && !style_engine.has_flown_style_update()
+            && !document.has_flown_style_update()
             && embedding_document_chain_has_no_pending_style_or_layout_work(document)) {
             Vector<u32, 16> chain_style_ids;
             bool chain_settled = true;
@@ -901,7 +901,7 @@ bool Document::can_keep_style_for_geometry_read(Layout::BegunRead const& read)
 
     // NB: As in update_style(), account for fonts resolved against older tables before checking for style work.
     auto& engine = style_computer().style_engine();
-    engine.take_in_fonts_resolved_against_older_tables();
+    CSS::StyleEngineFFI::rust_css_take_in_fonts_resolved_against_older_tables(this);
     return !has_style_work(read) && !CSS::StyleEngineFFI::style_engine_self_check_is_enabled(engine.host());
 }
 

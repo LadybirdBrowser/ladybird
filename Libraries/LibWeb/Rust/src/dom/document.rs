@@ -91,6 +91,7 @@ use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::sheet_input::host_of;
 use crate::css::style::style_computer::style_engine_begin_style_record_view_epoch;
 use crate::css::style::style_computer::style_engine_end_style_record_view_epoch;
+use crate::css::style::transaction;
 use crate::domurl;
 use crate::encoding_detection::get_an_encoding;
 use crate::html::body::body_element;
@@ -1591,9 +1592,6 @@ pub enum DocumentLayoutStep {
     NoteStyleReadBetweenRenderingUpdates,
     SynchronizeDirtyStyleAttributes,
     UpdateStyle,
-    /// Answers whether the pending style input may move layout.
-    PendingStyleMayAffectLayoutGeometry,
-    DeferPendingStyleForGeometryRead,
     /// Answers whether a style update would do nothing.
     CanKeepStyleForGeometryRead,
     BeginStyleStabilizationEpoch,
@@ -1621,7 +1619,7 @@ fn pending_work(document: NodeRef) -> DocumentPendingWork {
 }
 
 /// Can allocate. Runs no script.
-fn layout_step(_: &mut MainThread<'_>, document: NodeRef, step: DocumentLayoutStep) -> bool {
+pub(crate) fn layout_step(_: &mut MainThread<'_>, document: NodeRef, step: DocumentLayoutStep) -> bool {
     // SAFETY: The document is live, and the call is made on the main thread.
     unsafe { web_dom_document_layout_step(document, step) }
 }
@@ -1994,23 +1992,14 @@ fn settle_geometry_read_by_deferring_pending_style(
     // NB: Asking gives the nodes waiting to arrive their identities, whose layout tree update marks can make the layout
     //     stale that was up to date above. An element that holds a mark no build answers, as a child of a shadow host
     //     outside the flat tree does, did not pass the mark of a new child on when the child connected.
-    if layout_step(
-        main_thread,
-        document,
-        DocumentLayoutStep::PendingStyleMayAffectLayoutGeometry,
-    ) || !layout_is_up_to_date(document)
-    {
+    let (host, read) = begin_layout_read(document);
+    if transaction::pending_may_affect_layout_geometry(main_thread, document, read) || !layout_is_up_to_date(document) {
         return false;
     }
     // A later inline transition declaration still needs the pending style as its before-change style, even though this
     // geometry read can reuse the current layout.
-    let (host, read) = begin_layout_read(document);
     if has_pending_style_transaction(&layout_state(document), &pending_work(document), host, read) {
-        layout_step(
-            main_thread,
-            document,
-            DocumentLayoutStep::DeferPendingStyleForGeometryRead,
-        );
+        transaction::defer_pending_for_geometry_read(main_thread, document, read);
     }
     true
 }

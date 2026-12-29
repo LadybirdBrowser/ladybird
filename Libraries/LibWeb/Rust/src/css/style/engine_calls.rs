@@ -13,7 +13,7 @@
 use super::StyleEngine;
 use super::atoms::AtomLease;
 use super::bridge::{
-    FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiLocalFeatureDelta, FfiRecordDemand, FfiRecordDemandAnswer,
+    FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiRecordDemand, FfiRecordDemandAnswer,
     PseudoElementRecordDemand, borrow,
 };
 use super::custom_property_environments::{environment_identity, retained_store};
@@ -34,6 +34,7 @@ use crate::css::transition::{FfiTransitionAction, FfiTransitionInput, Transition
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::TimerMember;
+use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastSet;
 use crate::platform::font_plugin::FontPlugin;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
@@ -441,26 +442,12 @@ pub(crate) fn mint_style_nodes(host: &DocumentHost, count: usize) -> MintedEleme
 }
 
 /// Whether the host's projection row of `node` holds the attribute `name`.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_row_holds_attribute(host: &DocumentHost, node: u32, name: u32) -> bool {
-    let name = StyleAtomID(name);
-    StyleNodeID::from_raw(node).is_some_and(|node| {
-        host.engine_memo()
-            .projection
-            .borrow()
-            .written_facts(node)
-            .is_some_and(|facts| facts.attributes().iter().any(|attribute| attribute.name == name))
-    })
-}
-
-/// Writes the local feature delta `delta` into the host's projection rows.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_stage_local_feature_delta(host: &DocumentHost, delta: &FfiLocalFeatureDelta) {
+pub(super) fn row_holds_attribute(host: &DocumentHost, node: StyleNodeID, name: StyleAtomID) -> bool {
     host.engine_memo()
         .projection
-        .borrow_mut()
-        .writes()
-        .record_ffi_local_feature(delta);
+        .borrow()
+        .written_facts(node)
+        .is_some_and(|facts| facts.attributes().iter().any(|attribute| attribute.name == name))
 }
 
 /// Keeps the element declaration delta `delta` for the host's next barrier.
@@ -508,6 +495,10 @@ pub extern "C" fn style_engine_defer_element_validity_states(host: &DocumentHost
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_record_deferred_validity_states(document: EntryNode<'_>) {
     let (_, document) = document.enter();
+    record_deferred_validity_states(document);
+}
+
+pub(super) fn record_deferred_validity_states(document: NodeRef) {
     let nodes = host_of(document)
         .engine_memo()
         .nodes_with_deferred_validity_states
@@ -1231,14 +1222,12 @@ pub(crate) fn memory_report(
 /// Each update starts the wait over, so a document that styles every frame, as an animation does, keeps it.
 const SCRATCH_TRIM_DELAY: Duration = Duration::from_seconds(1);
 
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_note_style_update_for_scratch_trim(document: EntryNode<'_>) {
+pub(super) fn note_style_update_for_scratch_trim(document: NodeRef) {
     unsafe extern "C" fn trim(document: *mut c_void, _: usize) {
         // SAFETY: The timer keeps the document alive.
         unsafe { web_css_trim_style_scratch(&*document.cast::<NodeCell>()) };
     }
 
-    let (_, document) = document.enter();
     let memo = host_of(document).engine_memo();
     // NB: An update only notes its time, so that a document styling every frame does not move the timer each frame.
     //     The timer, once it fires, waits again for what is left of the delay after the last update.

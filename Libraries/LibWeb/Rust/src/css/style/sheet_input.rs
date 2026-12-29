@@ -7,6 +7,7 @@
 //! What a document's style engine hears of its style sheets: a sheet attaching to a tree scope and leaving it, its rules
 //! compiling into the sheet's program, and its rules changing in every engine that holds a copy of them.
 
+use super::arrivals::{self, HiddenChildArrivals};
 use super::boundary::StyleChange;
 use super::bridge::FfiCascadeOrigin;
 use super::document_style::note_matching_dark_color_scheme_query;
@@ -28,11 +29,13 @@ use crate::css::style_sheet::{
     NativeStyleSheet, NativeStyleSheetFlag, NativeStyleSheetMediaEvaluation, NativeStyleSheetMediaState,
 };
 use crate::dom::bindings::OnMainThread;
+use crate::dom::cssom_view::forced_read;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::render_state::{ArenaChange, DocumentHost};
+use crate::stage::MainThread;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::{Rc, Weak};
@@ -51,9 +54,6 @@ pub enum MediaEnvironmentReaders {
 }
 
 unsafe extern "C" {
-    fn web_css_flush_deferred_style_change_event(document: &NodeCell);
-    /// Submits what was recorded of `document` to its style engine and flushes it.
-    fn web_css_flush_style_engine(document: &NodeCell);
     /// The Layout::RustFFI::DocumentHost of the style engine of `document`.
     fn web_css_style_engine_host(document: &NodeCell) -> *const c_void;
     /// Lends the media environment of `document` to `call`, which it makes with `context`. What `readers` read of the
@@ -64,8 +64,6 @@ unsafe extern "C" {
         context: *mut c_void,
         call: unsafe extern "C" fn(*mut c_void, FfiMediaEnvironment<'_>),
     );
-    /// Takes in the subtrees that wait to arrive in `document`, under a read of its render state.
-    fn web_css_take_in_pending_style_arrivals(document: &NodeCell);
     /// Notes that script asked for a dark color scheme with a media query that matches `document`.
     /// Whether the render owner takes the rules of a sheet in beside the host as `document` parses: until its first
     /// style update, while it has a navigable.
@@ -154,19 +152,21 @@ pub(super) unsafe fn node(cell: &NodeCell) -> NodeRef {
 
 pub(crate) fn flush_deferred_style_change_event(document: NodeRef) {
     if document.document_core().may_have_deferred_style_change_event() {
-        // SAFETY: The document is live.
-        unsafe { web_css_flush_deferred_style_change_event(document.cell()) };
+        // SAFETY: The document is only reached on the main thread.
+        super::transaction::flush_deferred(&mut unsafe { main_thread() }, document);
     }
 }
 
-pub(crate) fn take_in_pending_style_arrivals(document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_css_take_in_pending_style_arrivals(document.cell()) };
+/// Takes in the subtrees that wait to arrive in `document`, their children too.
+pub(crate) fn take_in_pending_style_arrivals(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let host = host_of(document);
+    let read = host.begun_read_of_script_call(forced_read());
+    arrivals::take_in_pending_style_arrivals(main_thread, host, document, HiddenChildArrivals::TakeIn, read, false);
 }
 
 pub(crate) fn flush_style_engine(document: NodeRef) {
-    // SAFETY: The document is live.
-    unsafe { web_css_flush_style_engine(document.cell()) };
+    // SAFETY: The document is only reached on the main thread.
+    super::transaction::flush(&mut unsafe { main_thread() }, document);
 }
 
 pub(super) fn with_media_environment(
@@ -406,7 +406,8 @@ fn compile_rules_into(
 ) {
     // An implicit scope is named by its root's identity, which a root still waiting to arrive takes first.
     if crate::css::rule::read::rule_list_has_implicit_scope(sheet.rules()) {
-        take_in_pending_style_arrivals(document);
+        // SAFETY: The document is only reached on the main thread.
+        take_in_pending_style_arrivals(&mut unsafe { main_thread() }, document);
     }
     let compilation = CompilationHost {
         implicit_scope_root: &implicit_scope_root,
@@ -1580,10 +1581,6 @@ mod ffi_test_stubs {
     use super::*;
 
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_flush_deferred_style_change_event(_: &NodeCell) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_flush_style_engine(_: &NodeCell) {}
-    #[unsafe(no_mangle)]
     extern "C" fn web_css_style_engine_host(_: &NodeCell) -> *const c_void {
         std::ptr::null()
     }
@@ -1595,8 +1592,6 @@ mod ffi_test_stubs {
         _: unsafe extern "C" fn(*mut c_void, FfiMediaEnvironment<'_>),
     ) {
     }
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_take_in_pending_style_arrivals(_: &NodeCell) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_note_matching_dark_color_scheme_query(_: &NodeCell) {}
     #[unsafe(no_mangle)]

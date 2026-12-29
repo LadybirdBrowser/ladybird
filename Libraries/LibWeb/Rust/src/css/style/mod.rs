@@ -126,6 +126,7 @@ pub(crate) mod sheet_owners;
 pub(crate) mod style_computer;
 pub(crate) mod style_invalidation;
 pub(crate) mod style_nodes;
+pub(crate) mod transaction;
 pub(crate) use style_invalidation::{SampleBounds, style_value_is_none};
 pub(crate) mod pipeline;
 mod transition_baselines;

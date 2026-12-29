@@ -51,8 +51,6 @@ WEB_API void record_document_tree_tracked(DOM::Document&);
 
 // The hover moves to the element `node` is, or is inside of, or off the document for none.
 
-WEB_API void publish_withheld_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
-
 // Called once every element of a shadow tree has recorded its own removal, so nothing still names
 // the root as a parent. A shadow root's identity follows its host's lifetime: keeping it across a
 // move to another document would name an identity that document's engine never minted.

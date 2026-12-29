@@ -25,6 +25,7 @@
 #include <AK/Utf8View.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
+#include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
@@ -215,7 +216,7 @@ JsonValue StyleComputer::collect_devtools_applied_style_rules(Layout::BegunRead 
     // Asking for the rules that match is an observation boundary. A read of the style of a detached document can arrive
     // while mutation facts are still staged, which the committed arrangement does not know.
     if (style_engine().has_pending_transaction(read))
-        style_engine().flush();
+        StyleEngineFFI::rust_css_flush_style_engine(&document());
     return WebDriver::build_json_value([&](WebDriver::JSONBuilder& builder) {
         web_css_collect_devtools_applied_style_rules(&abstract_element.element(), abstract_element.pseudo_element().has_value(),
             abstract_element.inline_style_declarations(), include_inherited, include_user_agent_styles, builder);
@@ -275,7 +276,7 @@ StyleRecordID StyleComputer::intern_document_style(Layout::BegunRead const& read
     if (auto record = ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, &input, document().style_node_id().value()))
         return StyleRecordID { record };
     // The engine resolves the document style's font, so a document never styled gives it its fonts first.
-    m_style_engine.publish_font_faces(document());
+    web_css_font_computer_publish(document().font_computer());
     return StyleRecordID { ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, &input, document().style_node_id().value()) };
 }
 

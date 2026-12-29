@@ -2011,6 +2011,15 @@ impl DocumentCore {
         self.style_flags.get() & DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT != 0
     }
 
+    pub(crate) fn set_may_have_deferred_style_change_event(&self, value: bool) {
+        let flags = self.style_flags.get() & !DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT;
+        self.style_flags.set(if value {
+            flags | DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT
+        } else {
+            flags
+        });
+    }
+
     /// Whether the boundary events of a pointer have targeted a node of the document, see
     /// DOCUMENT_STYLE_HAS_HAD_POINTER_BOUNDARY_TARGET.
     #[inline(always)]

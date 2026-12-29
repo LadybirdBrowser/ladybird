@@ -41,7 +41,6 @@ set(TEST_SOURCES
     TestSessionHistoryEntry.cpp
     TestSharedCompiledStyleSheet.cpp
     TestSimpleRealm.cpp
-    TestStyleEngineBridge.cpp
     TestWindowProxyWorld.cpp
     TestWrapperWorld.cpp
 )
@@ -56,6 +55,7 @@ if (NOT WIN32)
         TestStructuredSerializeFormat.cpp
         TestStructuredSerializeHardening.cpp
         TestStructuredSerializeSharedArrayBuffer.cpp
+        TestStyleEngineBridge.cpp
     )
 endif()
 

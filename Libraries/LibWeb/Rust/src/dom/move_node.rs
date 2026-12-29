@@ -156,7 +156,7 @@ fn begin_move(
     // A move keeps the identities in the style engine's tree, so every node on either side of it is named before the
     // move is recorded against them.
     if node.is_connected() {
-        take_in_pending_style_arrivals(document);
+        take_in_pending_style_arrivals(main_thread, document);
     }
 
     let holds_a_propagating_state_source =

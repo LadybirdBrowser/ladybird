@@ -5,6 +5,7 @@
  */
 
 #include <LibWeb/Animations/RecordHandles.h>
+#include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -287,56 +288,6 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
         set_replaced_content_input(style_engine, node, Kind::Canvas, 0, DOM::RustFFI::rust_html_canvas_width(canvas), DOM::RustFFI::rust_html_canvas_height(canvas));
 }
 
-void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer& style_computer, Layout::BegunRead const& read)
-{
-    auto now_read = style_engine.take_withheld_features_now_read(read);
-    if (!now_read.states.local_link_state && !now_read.states.validity_state && now_read.attributes.is_empty())
-        return;
-    struct NameNowRead {
-        StyleEngine::WithheldAttributeName name;
-        StyleAtomID atom;
-    };
-    Vector<NameNowRead, 2> names_now_read;
-    names_now_read.ensure_capacity(now_read.attributes.size());
-    for (auto const& name : now_read.attributes)
-        names_now_read.unchecked_append({ name, style_engine.intern_attribute_name(name.local_name, name.namespace_uri) });
-    // NB: A name comes to be read once in a document's life, so nothing is kept per element for it. An element whose
-    //     initial features still wait reads the names as they are by then.
-    for (u32 index = 1, count = StyleEngineFFI::style_engine_element_style_node_slot_count(style_engine.host()); index < count; ++index) {
-        auto registered = style_computer.element_for_style_node(StyleNodeID { index });
-        if (!registered || !registered->is_connected() || registered->initial_style_features_pending())
-            continue;
-        auto& element = *registered;
-        auto node = element.style_node_id();
-        // NB: The row may hold that the link was a local link before a URL change that was withheld.
-        if (now_read.states.local_link_state && element.matches_link_pseudo_class())
-            StyleEngineFFI::style_engine_record_element_state_changed(&element, StyleEngineFFI::FfiStateFact::LocalLink, element.matches_local_link_pseudo_class());
-        auto const* html_element = as_if<HTML::HTMLElement>(element);
-        if (now_read.states.validity_state && html_element && (HTML::is_form_associated_element(*html_element) || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLFieldSetElement>(element)))
-            Invalidation::record_validity_states(element);
-        for (auto const& [name, atom] : names_now_read) {
-            if (auto value = element.get_attribute_ns(name.namespace_uri, name.local_name); value.has_value()) {
-                style_engine.record_local_feature_delta({
-                    .node = node.value(),
-                    .feature_kind = StyleEngineFFI::FfiFeatureKind::Attribute,
-                    .name_atom = atom.value(),
-                    .new_kind = StyleEngineFFI::FfiFeatureValueKind::Atom,
-                    .new_atom = style_engine.intern_attribute_value(atom, *value).value(),
-                });
-            } else if (StyleEngineFFI::style_engine_row_holds_attribute(style_engine.host(), node.value(), atom.value())) {
-                // NB: The row holds a value published before the name was known to be unread, of an attribute removed since.
-                style_engine.record_local_feature_delta({
-                    .node = node.value(),
-                    .feature_kind = StyleEngineFFI::FfiFeatureKind::Attribute,
-                    .name_atom = atom.value(),
-                    .new_kind = StyleEngineFFI::FfiFeatureValueKind::Absent,
-                    .new_atom = 0,
-                });
-            }
-        }
-    }
-}
-
 DOM::Node const* StyleEngineFFI::web_css_begin_subtree_arrivals(DOM::Node const* document_node)
 {
     return hovered_element_of(as<DOM::Document>(*document_node).hovered_node());
@@ -542,14 +493,21 @@ static StyleSheetState& state_of(void const* companion)
     return const_cast<StyleSheetState&>(*static_cast<StyleSheetState const*>(companion));
 }
 
-void StyleEngineFFI::web_css_flush_deferred_style_change_event(DOM::Node const* document)
+void StyleEngineFFI::web_css_font_computer_step(DOM::Node const* document, FontComputerStep step)
 {
-    document_of(document).flush_deferred_style_change_event();
-}
-
-void StyleEngineFFI::web_css_flush_style_engine(DOM::Node const* document)
-{
-    document_of(document).style_computer().style_engine().flush();
+    auto const& font_computer = document_of(document).font_computer();
+    switch (step) {
+    case FontComputerStep::Publish:
+        web_css_font_computer_publish(font_computer);
+        return;
+    case FontComputerStep::TakeInResolutionsAgainstOlderTables:
+        web_css_font_computer_take_in_resolutions_against_older_tables(font_computer);
+        return;
+    case FontComputerStep::DidEndFlownStyleDrain:
+        web_css_font_computer_did_end_flown_style_drain(font_computer);
+        return;
+    }
+    VERIFY_NOT_REACHED();
 }
 
 void const* StyleEngineFFI::web_css_style_engine_host(DOM::Node const* document)
@@ -577,12 +535,6 @@ void StyleEngineFFI::web_css_enter_style_stabilization_epoch(DOM::Node const* do
 void StyleEngineFFI::web_css_leave_style_stabilization_epoch(DOM::Node const* document)
 {
     document_of(document).did_leave_style_stabilization_epoch();
-}
-
-void StyleEngineFFI::web_css_take_in_pending_style_arrivals(DOM::Node const* document_node)
-{
-    auto& document = document_of(document_node);
-    style_engine_take_in_pending_style_arrivals(document.style_computer().style_engine().host(), &document, Layout::ForcedReadScope { document });
 }
 
 bool StyleEngineFFI::web_css_streams_rule_writes(DOM::Node const* document_node)

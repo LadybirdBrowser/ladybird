@@ -44,7 +44,6 @@ void style_engine_set_node_dom_paint_facts(DocumentHost const*, StyleNodeID node
 void style_engine_set_element_unique_node_id(DocumentHost const*, StyleNodeID node, u64 unique_node_id);
 void style_engine_record_environment_change(DocumentHost const*, u8 changes);
 void style_engine_flush(DocumentHost const*);
-void style_engine_end_deferred_geometry_transaction_flush(DocumentHost const*);
 void style_engine_record_derived_element_style_input(DocumentHost const*, StyleNodeID node, u8 reaction, u8 inherited_style_groups);
 void style_engine_set_element_replaced_content_input(DocumentHost const*, StyleNodeID node, u8 kind, u8 present, u32 const* values);
 void style_engine_note_size_container_needs_evaluation_after_layout(DocumentHost const*, StyleNodeID node);
@@ -52,10 +51,6 @@ void style_engine_record_size_container_query_dependents(DocumentHost const*, St
 void style_engine_evaluate_size_containers_needing_evaluation_after_layout(DocumentHost const*);
 bool style_engine_self_check_is_enabled(DocumentHost const*);
 bool style_engine_flown_update_awaits_self_check(DocumentHost const*);
-bool style_engine_pending_transaction_may_affect_layout_geometry(DocumentHost const*, BegunRead const*);
-void style_engine_defer_pending_transaction_for_geometry_read(DocumentHost const*, BegunRead const*);
-bool style_engine_begin_deferred_geometry_transaction_flush(DocumentHost const*, BegunRead const*);
-bool style_engine_has_deferred_geometry_transaction(DocumentHost const*, BegunRead const*);
 }
 
 }
@@ -66,7 +61,6 @@ enum class StyleRecordDependencyFlag : u8;
 
 class CustomPropertyData;
 class StyleComputer;
-class StyleUpdateInputs;
 class RustDeclarationBlock;
 struct PresentationalHint;
 
@@ -118,41 +112,6 @@ public:
     // A name both a selector and the DOM produce as text, with no interned identity on either side:
     // a language subtag and a `:dir()` keyword. Matched ASCII case-insensitively.
 
-    // Interns the name an attribute fact is published under. The document host works out the other names it answers to
-    // once per name, as demand expansion revisits every live attribute.
-    StyleAtomID intern_attribute_name(Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_uri)
-    {
-        auto namespace_identity = namespace_uri.has_value() && !namespace_uri->is_empty() ? namespace_uri->raw_identity() : 0;
-        return StyleAtomID { StyleEngineFFI::document_host_intern_attribute_name(host(), local_name.raw_identity(), namespace_identity) };
-    }
-
-    // Interns an attribute value and hands the engine what it spells unless the host knows that no selector and no
-    // attr() reads this name. The engine keeps the text only where something reads it.
-    StyleAtomID intern_attribute_value(StyleAtomID name, Utf16String const& value)
-    {
-        return StyleAtomID { StyleEngineFFI::document_host_intern_attribute_value(host(), name.value(), Utf16FlyString { value }.raw_identity()) };
-    }
-
-    // What an element arrives with that the host knows nothing reads is withheld from the engine: whether a link is a
-    // local link where no selector tests `:local-link`, a control's validity where none tests that, and each attribute
-    // no selector and no attr() reads. Each
-    // withheld fact notes the element it was withheld from, so that once something may read it, it is published for
-    // those elements alone.
-    struct WithheldAttributeName {
-        Utf16FlyString local_name;
-        Optional<Utf16FlyString> namespace_uri;
-    };
-    // NB: An element's identity may have been retired, or taken by another element, by the time a fact withheld from
-    //     it is published: what is published is read from whatever element holds the identity then.
-    // What was withheld that something may read now, which is withheld no longer, with the elements it was withheld
-    // from.
-    struct WithheldFeaturesNowRead {
-        StyleEngineFFI::FfiWithheldStatesNowRead states {};
-        Vector<WithheldAttributeName> attributes;
-    };
-    WithheldFeaturesNowRead take_withheld_features_now_read(Layout::BegunRead const&);
-
-    void record_local_feature_delta(StyleEngineFFI::FfiLocalFeatureDelta const&);
     // The value of one of an identified element's attributes changed: the engine stages it as a fact where
     // `is_published` says the element's initial features are, which they say what it is until. An attribute name
     // nothing reads is withheld instead.
@@ -182,47 +141,8 @@ public:
     [[nodiscard]] Vector<StyleNodeID> viewport_dependent_style_nodes(Layout::BegunRead const& read, u8 moved_axes);
     [[nodiscard]] bool has_recorded_input() const;
     void defer_element_validity_states(DOM::Element&);
-    void record_deferred_validity_states();
     [[nodiscard]] bool has_pending_transaction(Layout::BegunRead const& read) const;
-    [[nodiscard]] bool has_deferred_geometry_transaction(Layout::BegunRead const& read) const;
-    // Whether a geometry read deferred a transaction that has_deferred_geometry_transaction() may still find, which the
-    // host knows without reading the render state.
-    [[nodiscard]] bool may_have_deferred_geometry_transaction() const;
-    [[nodiscard]] bool pending_transaction_may_affect_layout_geometry(Layout::BegunRead const& read);
-    void defer_pending_transaction_for_geometry_read(Layout::BegunRead const& read);
-    [[nodiscard]] bool begin_deferred_geometry_transaction_flush(Layout::BegunRead const& read);
     [[nodiscard]] bool css_transitions_may_observe_style_changes() const { return StyleEngineFFI::style_engine_css_transitions_may_observe_style_changes(host()); }
-
-    // Submits everything recorded since the last flush as one transaction and normalizes it.
-    void flush();
-
-    struct StyleUpdateTimings {
-        u64 submission_microseconds { 0 };
-        u64 bridge_microseconds { 0 };
-    };
-
-    // Takes pending inputs, and answers how long that took.
-    StyleUpdateTimings run_style_update(Layout::BegunRead const& read, StyleNodeID root);
-    // Lets the pending style update under root, taken against `inputs`, fly beside the event loop where `blocker` is
-    // none, and answers whether it flies. The next style update drains it first, with drain_flown_style_update().
-    [[nodiscard]] bool let_style_update_fly(StyleUpdateInputs const& inputs, StyleNodeID root, Layout::RustFFI::FfiFlightBlocker blocker);
-    // Whether a style update flew whose reactions have not been drained yet, which its document knows.
-    [[nodiscard]] bool has_flown_style_update() const;
-    // Takes the style update that flew in, waiting for it to land, to drain its reactions against the inputs it
-    // was sealed with. What was written beside it waits for end_flown_style_drain(): it is the next transaction's.
-    StyleUpdateTimings drain_flown_style_update(Layout::BegunRead const& read);
-
-    void end_flown_style_drain();
-    // Queues what a drain that ended while the host's writes were set aside left to wait behind them.
-    void did_queue_writes_set_aside();
-    // Takes in the fonts passes resolved against a table older than the document's. Those of a transaction that flew wait
-    // for the end of its drain, as what was written beside it does; a drain's own later passes publish the newer table
-    // ahead of that.
-    void take_in_fonts_resolved_against_older_tables();
-    void discard_style_update_outputs();
-
-    // Give the engine the document's @font-face table and cascade memo, when they moved since it was last given them.
-    void publish_font_faces(DOM::Document const&);
 
     // The render state that owns the engine, which the document's layout node arena shares.
     [[nodiscard]] Layout::RenderDocument& render_document() { return *m_render_document; }
@@ -232,11 +152,6 @@ public:
     [[nodiscard]] Layout::RustFFI::DocumentHost* host() const { return m_render_document->host(); }
 
 private:
-    void submit_recorded_input();
-    void publish_attribute_value_texts_if_requirements_moved(Layout::BegunRead const& read);
-
-    void queue_changes_that_waited_for_flown_style_drain();
-
     NonnullRefPtr<Layout::RenderDocument> m_render_document;
     GC::Ptr<StyleComputer> m_style_computer;
 };
