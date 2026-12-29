@@ -1,0 +1,2 @@
+from A to C: text/plain AC
+from C to C: text/html,text/plain C

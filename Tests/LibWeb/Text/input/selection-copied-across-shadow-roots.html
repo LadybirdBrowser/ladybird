@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<div id="named"><template shadowrootmode="open"><slot name="b"></slot><slot name="a" style="user-select: all"></slot></template><span slot="a">A</span><span slot="b">B</span></div>
+<div id="manual"><span>A</span><span>B</span></div>
+<div id="cells"><template shadowrootmode="open"><slot name="b"></slot><slot name="a"></slot></template><span slot="a" style="display: table-cell">A</span><span slot="b" style="display: table-cell">B</span></div>
+<div id="editor" contenteditable><template shadowrootmode="open"><slot name="b"></slot><slot name="a"></slot></template><span slot="a">A</span><span slot="b">B</span></div>
+<div id="before">before</div>
+<div id="shadowHost"><template shadowrootmode="open">shadow</template></div>
+<script>
+    test(() => {
+        const shadowRoot = manual.attachShadow({ mode: "open", slotAssignment: "manual" });
+        shadowRoot.innerHTML = '<slot style="user-select: all"></slot>';
+        shadowRoot.firstChild.assign(manual.children[1], manual.children[0]);
+
+        for (const host of [named, manual]) {
+            getSelection().selectAllChildren(host);
+            println(`${host.id}, all children: ${internals.selectedTextForClipboard()}`);
+            getSelection().removeAllRanges();
+            const { left, top } = host.children[0].getBoundingClientRect();
+            internals.click(left + 3, top + 5);
+            println(`${host.id}, click on A: ${internals.selectedTextForClipboard()}`);
+        }
+
+        getSelection().selectAllChildren(cells);
+        println(`table cells: ${JSON.stringify(internals.selectedTextForClipboard())}`);
+
+        getSelection().setBaseAndExtent(editor.children[0].firstChild, 0, editor.children[1].firstChild, 1);
+        println(`from A to B in an editing host: ${internals.selectedTextForClipboard()}`);
+
+        for (const [slots, last] of [["bac", 2], ["acb", 1]]) {
+            editor.innerHTML = '<span slot="a">A</span><span slot="b">B</span><span slot="c">C</span>';
+            editor.shadowRoot.innerHTML = [...slots].map(name => `<slot name="${name}"></slot>`).join("");
+            getSelection().setBaseAndExtent(editor.firstChild.firstChild, 0, editor.children[last].firstChild, 1);
+            println(`first ${last + 1} in an editing host that shows ${slots}: ${internals.selectedTextForClipboard()}`);
+        }
+
+        editor.innerHTML = "before <span><b>hidden</b></span> after";
+        editor.shadowRoot.innerHTML = "<slot></slot>";
+        editor.children[0].attachShadow({ mode: "open" }).innerHTML = "shadow";
+        getSelection().selectAllChildren(editor);
+        println(`shadow tree in an editing host: ${internals.selectedTextForClipboard()}`);
+
+        for (const end of [shadowHost, shadowHost.shadowRoot]) {
+            getSelection().setBaseAndExtent(before.firstChild, 0, end, 0);
+            println(`up to the start of ${end.nodeName}: ${JSON.stringify(internals.selectedTextForClipboard())}`);
+        }
+    });
+</script>

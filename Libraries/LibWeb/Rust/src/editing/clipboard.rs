@@ -24,6 +24,7 @@ use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::editability::{editing_host, is_editing_host};
 use crate::dom::element_core::Attribute;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
+use crate::dom::flat_tree::{BoundaryPlace, Document, FlatRange, FlatTree};
 use crate::dom::hooks;
 use crate::dom::html_serialization::html_fragment_serialization;
 use crate::dom::node_class::NodeClassId;
@@ -64,7 +65,7 @@ use crate::painting::ffi::{render_state_text_has_lines, render_state_text_line_b
 use crate::painting::paint_read::PaintSource;
 use crate::render_state::DocumentHost;
 use crate::selection::caret_navigation::read_layout_for_editing;
-use crate::selection::core::selection_range_of;
+use crate::selection::core::{get_selection, selection_range_of};
 use crate::stage::MainThread;
 use ak::character_types::is_ascii_space;
 
@@ -252,37 +253,11 @@ struct RangeTextSerializer<'a, 'm> {
     host: &'a DocumentHost,
     rows: &'a RowSnapshot,
     paint: &'a PaintSource<'a>,
-    start: BoundaryPoint,
-    end: BoundaryPoint,
+    tree: Document,
+    start: BoundaryPlace,
+    end: BoundaryPlace,
     destination: TextDestination,
     out: TextBuilder,
-}
-
-/// The children of a node that a range intersects, each with whether the range contains it fully.
-struct ChildrenIntersectingRange {
-    next: Option<NodeRef>,
-    stop_at: Option<NodeRef>,
-    child_on_path_to_start: Option<NodeRef>,
-    child_on_path_to_end: Option<NodeRef>,
-    all_fully_contained: bool,
-}
-
-impl Iterator for ChildrenIntersectingRange {
-    type Item = (NodeRef, bool);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let child = self.next.filter(|&child| Some(child) != self.stop_at)?;
-        self.next = child.next_sibling();
-        let fully_contained = self.all_fully_contained
-            || (Some(child) != self.child_on_path_to_start && Some(child) != self.child_on_path_to_end);
-        Some((child, fully_contained))
-    }
-}
-
-fn child_on_path_to(ancestor: NodeRef, descendant: NodeRef) -> Option<NodeRef> {
-    descendant
-        .inclusive_ancestors()
-        .find(|node| node.parent() == Some(ancestor))
 }
 
 impl RangeTextSerializer<'_, '_> {
@@ -295,40 +270,34 @@ impl RangeTextSerializer<'_, '_> {
         self.out.text
     }
 
+    /// The children of `node` that the range intersects, each with whether the range contains it fully.
     // NB: Only the nodes the range intersects are visited. Those that are not inclusive ancestors of a boundary node
     //     lie entirely inside the range, and so do all of their descendants. Testing each child for intersection
     //     instead would walk its preceding siblings every time, which is quadratic in a wide tree.
-    fn children_intersecting_range(&self, node: NodeRef, node_is_fully_contained: bool) -> ChildrenIntersectingRange {
+    fn children_intersecting_range(&self, node: NodeRef, node_is_fully_contained: bool) -> Vec<(NodeRef, bool)> {
+        let children = self.tree.children(node);
         if node_is_fully_contained {
-            return ChildrenIntersectingRange {
-                next: node.first_child(),
-                stop_at: None,
-                child_on_path_to_start: None,
-                child_on_path_to_end: None,
-                all_fully_contained: true,
-            };
+            return children.map(|child| (child, true)).collect();
         }
 
-        let (start_node, start_offset) = self.start;
-        let (end_node, end_offset) = self.end;
-        let child_on_path_to_start = child_on_path_to(node, start_node);
-        let child_on_path_to_end = child_on_path_to(node, end_node);
-
-        ChildrenIntersectingRange {
-            next: if node == start_node {
-                child_at_index(node, start_offset as usize)
-            } else {
-                child_on_path_to_start.or_else(|| node.first_child())
-            },
-            stop_at: if node == end_node {
-                child_at_index(node, end_offset as usize)
-            } else {
-                child_on_path_to_end.and_then(|child| child.next_sibling())
-            },
-            child_on_path_to_start,
-            child_on_path_to_end,
-            all_fully_contained: false,
+        let on_path_to_start = self.start.child_on_path_from(node);
+        let on_path_to_end = self.end.child_on_path_from(node);
+        let is_before_start = |child: &NodeRef| match node == self.start.container {
+            true => Some(*child) != self.start.child,
+            false => on_path_to_start.is_some_and(|start| *child != start),
+        };
+        let mut intersecting = Vec::new();
+        for child in children.skip_while(is_before_start) {
+            if node == self.end.container && Some(child) == self.end.child {
+                break;
+            }
+            let is_on_path_to_end = Some(child) == on_path_to_end;
+            intersecting.push((child, !is_on_path_to_end && Some(child) != on_path_to_start));
+            if is_on_path_to_end {
+                break;
+            }
         }
+        intersecting
     }
 
     /// The row of the layout node of `node`, if it has one. A box in the contents of an element that skips them is
@@ -391,6 +360,7 @@ impl RangeTextSerializer<'_, '_> {
             return true;
         }
         self.children_intersecting_range(node, node_is_fully_contained)
+            .into_iter()
             .any(|(child, fully_contained)| self.has_visible_table_content(child, fully_contained))
     }
 
@@ -411,9 +381,13 @@ impl RangeTextSerializer<'_, '_> {
             white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS
         );
         let length = length_of(self.main_thread, text);
-        let range_start = if text == self.start.0 { self.start.1 as usize } else { 0 };
-        let range_end = if text == self.end.0 {
-            self.end.1 as usize
+        let range_start = if text == self.start.container {
+            self.start.offset as usize
+        } else {
+            0
+        };
+        let range_end = if text == self.end.container {
+            self.end.offset as usize
         } else {
             length
         };
@@ -620,7 +594,7 @@ impl RangeTextSerializer<'_, '_> {
             self.out.request_line_breaks(block_line_breaks);
         }
 
-        if self.end == (node, 0) && self.out.pending_line_breaks != 0 {
+        if self.end.container == node && self.end.offset == 0 && self.out.pending_line_breaks != 0 {
             self.out.flush_pending_breaks();
         }
 
@@ -693,11 +667,11 @@ impl RangeTextSerializer<'_, '_> {
         {
             let display = style.display();
             // A space trimmed from the end of a cell's text belongs to that cell, not to the next one.
-            if display.is_table_cell() && node.next_sibling().is_some() {
+            if display.is_table_cell() && self.tree.has_next_sibling_outside_slots(node) {
                 self.out.pending_space = false;
                 self.out.append(&[TAB]);
             }
-            if display.is_table_row() && node.next_sibling().is_some() {
+            if display.is_table_row() && self.tree.has_next_sibling_outside_slots(node) {
                 self.out.request_explicit_line_break();
             }
         }
@@ -708,17 +682,15 @@ impl RangeTextSerializer<'_, '_> {
     }
 }
 
-/// The text `range` serializes to for `destination`, reading the layout as it is.
-fn serialize_range_as_plain_text(
+/// The text of what is in `range`, as it serializes to for `destination`, reading the layout as it is.
+fn serialize_as_plain_text(
     main_thread: &mut MainThread<'_>,
-    range: &RangeCell,
+    range: FlatRange,
     destination: TextDestination,
 ) -> Vec<u16> {
-    let ((start_node, start_offset), (end_node, end_offset)) = range_boundary_points(main_thread, range);
-    let start = (NodeRef::from(start_node), start_offset);
-    let end = (NodeRef::from(end_node), end_offset);
-    let common_ancestor = NodeRef::from(range_common_ancestor(main_thread, range));
-    let document = start.0.document();
+    let common_ancestor = range.common_ancestor();
+    let FlatRange { tree, start, end } = range;
+    let document = start.container.document();
     read_layout_for_editing(main_thread, document, |main_thread, host, read| {
         host.read_rows_with_snapshot(read, |rows, paint| {
             let serializer = RangeTextSerializer {
@@ -726,6 +698,7 @@ fn serialize_range_as_plain_text(
                 host,
                 rows,
                 paint,
+                tree,
                 start,
                 end,
                 destination,
@@ -737,15 +710,32 @@ fn serialize_range_as_plain_text(
     .unwrap_or_default()
 }
 
+/// The text that copying what is selected from `start` to `end` puts on the clipboard, reading the layout as it is.
+fn serialize_as_plain_text_for_clipboard(
+    main_thread: &mut MainThread<'_>,
+    start: BoundaryPoint,
+    end: BoundaryPoint,
+) -> Vec<u16> {
+    let Some(range) = FlatRange::between(main_thread, start, end) else {
+        return Vec::new();
+    };
+    serialize_as_plain_text(main_thread, range, TextDestination::Clipboard)
+}
+
 /// The text the stringifier of a selection whose range is `range` returns, where the range is not collapsed, the
 /// selection is not within a text control, and the layout is up to date.
 /// https://w3c.github.io/selection-api/#dom-selection-stringifier
 pub(crate) fn serialize_selection_as_plain_text(main_thread: &mut MainThread<'_>, range: &RangeCell) -> Utf16String {
-    Utf16String::from_utf16(&serialize_range_as_plain_text(
-        main_thread,
-        range,
-        TextDestination::Selection,
-    ))
+    let ((start_node, start_offset), (end_node, end_offset)) = range_boundary_points(main_thread, range);
+    let place_of = |point| BoundaryPlace::of_boundary_point(Document::Dom, point);
+    let (start, end) = (
+        place_of((start_node.into(), start_offset)),
+        place_of((end_node.into(), end_offset)),
+    );
+    let Some(range) = FlatRange::between_places(Document::Dom, start, end) else {
+        return Utf16String::default();
+    };
+    Utf16String::from_utf16(&serialize_as_plain_text(main_thread, range, TextDestination::Selection))
 }
 
 // --- Styled markup ---
@@ -1696,12 +1686,10 @@ fn serialize_accumulated_fragment(
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_editing_serialize_range_as_plain_text_for_clipboard(range: EntryRange<'_>) -> usize {
     let (mut main_thread, range) = range.enter();
-    Utf16String::from_utf16(&serialize_range_as_plain_text(
-        &mut main_thread,
-        range,
-        TextDestination::Clipboard,
-    ))
-    .into_raw()
+    let ((start_node, start_offset), (end_node, end_offset)) = range_boundary_points(&main_thread, range);
+    let start = (NodeRef::from(start_node), start_offset);
+    let end = (NodeRef::from(end_node), end_offset);
+    Utf16String::from_utf16(&serialize_as_plain_text_for_clipboard(&mut main_thread, start, end)).into_raw()
 }
 
 /// The text that is selected in `document`, as it is copied. Updates the layout.
@@ -1718,16 +1706,11 @@ pub(crate) fn selected_text(main_thread: &mut MainThread<'_>, document: NodeRef)
     if let Some(text) = selected_text_of_active_text_control(main_thread, document) {
         return text;
     }
-    let Some(range) = selection_range_of(document) else {
+    let Some((start, end)) = get_selection(document).and_then(|selection| selection.composed_points(main_thread))
+    else {
         return Utf16String::default();
     };
-    // SAFETY: The selection keeps its range alive, and serializing it runs no script.
-    let range = unsafe { range.as_ref() };
-    Utf16String::from_utf16(&serialize_range_as_plain_text(
-        main_thread,
-        range,
-        TextDestination::Clipboard,
-    ))
+    Utf16String::from_utf16(&serialize_as_plain_text_for_clipboard(main_thread, start, end))
 }
 
 /// The markup of what is selected in `document`, as it is copied, which is empty for a selection in a text control.
@@ -1742,6 +1725,14 @@ pub(crate) fn selected_html(main_thread: &mut MainThread<'_>, document: NodeRef)
     // SAFETY: The selection keeps its range alive, and serializing it runs no script.
     let range = unsafe { range.as_ref() };
     if range_collapsed(range.core()) {
+        return Utf16String::default();
+    }
+    // The markup is that of the DOM range. Where the page shows something else as selected, only the text is copied.
+    let ((start_node, start_offset), (end_node, end_offset)) = range_boundary_points(main_thread, range);
+    let (start, end) = ((start_node.into(), start_offset), (end_node.into(), end_offset));
+    if Document::ordering_selection_between(main_thread, start.0, end.0) == Document::Selectable
+        && FlatRange::shown_with_nodes_of_dom(start, end).is_none()
+    {
         return Utf16String::default();
     }
     let common_ancestor = NodeRef::from(range_common_ancestor(main_thread, range));

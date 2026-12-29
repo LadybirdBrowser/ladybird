@@ -205,12 +205,12 @@
             slots.attachShadow({ mode: "open" }).innerHTML = `<slot name="first"></slot><slot name="last"></slot>`;
             document.body.prepend(slots);
             const slotted = slots.lastChild.getBoundingClientRect();
-            getSelection().setBaseAndExtent(slots.firstChild.firstChild, 0, slots.lastChild.firstChild, 3);
+            getSelection().selectAllChildren(slots);
             await checkSelectionInLinkMenu(
                 "text of a slotted link",
                 slotted.left + 2,
                 slotted.top + slotted.height / 2,
-                "onetwo"
+                "twoone"
             );
             slots.remove();
 
@@ -223,7 +223,11 @@
             const inShadow = host.shadowRoot.firstChild.getBoundingClientRect();
             const clickInShadow = [inShadow.left + 2, inShadow.top + inShadow.height / 2];
             getSelection().selectAllChildren(holder);
-            await checkSelectionInLinkMenu("text of a link in a shadow tree", ...clickInShadow, isMac ? "shadow link" : "before after");
+            await checkSelectionInLinkMenu(
+                "text of a link in a shadow tree",
+                ...clickInShadow,
+                isMac ? "shadow link" : "before shadow link after"
+            );
             getSelection().selectAllChildren(holder.firstChild);
             await checkSelectionInLinkMenu(
                 "text beside the shadow tree of a link",

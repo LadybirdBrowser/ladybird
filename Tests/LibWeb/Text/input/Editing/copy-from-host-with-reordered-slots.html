@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="host"><template shadowrootmode="open"><slot name="b"></slot><slot name="a"></slot><slot name="c"></slot></template><span slot="a">A</span><span slot="b">B</span><span slot="c">C</span></div>
+<div id="editor" contenteditable></div>
+<script>
+    asyncTest(async done => {
+        const modCtrl = (1 << 1) | (1 << 3); // Ctrl and Super, to cover the platform clipboard modifier everywhere.
+        for (const first of [0, 2]) {
+            getSelection().setBaseAndExtent(host.children[first].firstChild, 0, host.children[2].firstChild, 1);
+            internals.sendKey(document.body, "C", modCtrl);
+            editor.focus();
+            const pasted = new Promise(resolve => editor.addEventListener("paste", resolve, { once: true }));
+            internals.pasteFromClipboard();
+            const { clipboardData } = await pasted;
+            println(`from ${"ABC"[first]} to C: ${clipboardData.types} ${clipboardData.getData("text/plain")}`);
+        }
+        done();
+    });
+</script>

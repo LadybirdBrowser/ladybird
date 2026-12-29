@@ -1,0 +1,11 @@
+named, all children: BA
+named, click on A: A
+manual, all children: BA
+manual, click on A: A
+table cells: "B\tA"
+from A to B in an editing host: AB
+first 3 in an editing host that shows bac: ABC
+first 2 in an editing host that shows acb: AB
+shadow tree in an editing host: before shadow after
+up to the start of DIV: "before\n"
+up to the start of #document-fragment: "before\n"
