@@ -13,6 +13,8 @@
 #include <LibWebView/BookmarkStore.h>
 #include <LibWebView/FaviconStore.h>
 
+#include <QDir>
+#include <QFile>
 #include <QTemporaryDir>
 
 static URL::URL parse_url(StringView url)
@@ -256,6 +258,22 @@ TEST_CASE(moving_several_items_keeps_the_given_order_and_notifies_once)
 
     auto reloaded = WebView::BookmarkStore::create(qPrintable(directory.filePath("Bookmarks.json")), *favicons);
     EXPECT_EQ(describe(reloaded.root_items()), "outer(b c e inner()) a d f"sv);
+
+    // Replacing the file with a directory makes the atomic write fail on every platform.
+    auto path = directory.filePath("Bookmarks.json");
+    VERIFY(QFile::remove(path));
+    VERIFY(QDir().mkdir(path));
+    EXPECT(!bookmarks.add_folder("Unsaved"_string).has_value());
+    EXPECT(!bookmarks.edit_bookmark("a"sv, parse_url("https://changed.example/"sv), "Unsaved"_string, {}));
+    EXPECT(!bookmarks.move_item("a"_string, {}, 0));
+    EXPECT(!bookmarks.remove_item("a"_string));
+    EXPECT_EQ(describe(bookmarks.root_items()), "outer(b c e inner()) a d f"sv);
+    EXPECT(!bookmarks.find_item_by_id("a"sv)->bookmark().title.has_value());
+    EXPECT_EQ(changes.count, 2u);
+
+    auto unreadable = WebView::BookmarkStore::create(qPrintable(path), *favicons);
+    EXPECT(!unreadable.add_folder("Unsaved"_string).has_value());
+    EXPECT(unreadable.root_items().is_empty());
 }
 
 TEST_CASE(moving_a_folder_along_with_items_in_it_keeps_them_in_it)
