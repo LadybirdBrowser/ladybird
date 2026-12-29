@@ -468,15 +468,18 @@ impl ContextPresenting {
         self.window_resize_in_progress = false;
     }
 
-    /// The viewport rect of the next frame, or of the frame presented last, at the viewport size.
-    pub fn viewport_rect_of_current_frame(&self) -> Option<IntRect> {
-        if self.viewport_size.is_empty() {
-            return None;
+    /// The viewport rect for a frame that the page didn't send. A paused page can't send one at a new viewport size, so
+    /// every such frame takes that size.
+    pub fn viewport_rect_to_present(&self, requested_rect: Option<IntRect>, page_is_paused: bool) -> Option<IntRect> {
+        let pending_rect = self.pending_present_frame.as_ref().map(|frame| frame.viewport_rect);
+        let known_rect = requested_rect.or(pending_rect);
+        if known_rect.is_some() && !page_is_paused {
+            return known_rect;
         }
-        let mut viewport_rect = match &self.pending_present_frame {
-            Some(pending_frame) => pending_frame.viewport_rect,
-            None => self.presented_frame.unwrap_or_default(),
-        };
+        if self.viewport_size.is_empty() {
+            return known_rect;
+        }
+        let mut viewport_rect = known_rect.or(self.presented_frame).unwrap_or_default();
         viewport_rect.width = self.viewport_size.width;
         viewport_rect.height = self.viewport_size.height;
         Some(viewport_rect)
@@ -1033,11 +1036,15 @@ impl ContextPresenting {
         }
     }
 
-    pub fn self_present_rect(&self) -> Option<IntRect> {
-        if self.presented_frame.is_some() {
-            return self.presented_frame;
-        }
-        (!self.viewport_size.is_empty()).then(|| rect_of_size(self.viewport_size))
+    pub fn queue_frame_for_changed_content(&mut self) -> bool {
+        let rect = self
+            .frame_rect_to_repaint()
+            .or_else(|| self.viewport_rect_to_present(None, false));
+        let Some(rect) = rect else {
+            return false;
+        };
+        self.queue_present_frame(PendingFrame::within(rect));
+        true
     }
 
     pub fn draws_canvas(&self, canvas_id: u64) -> bool {
@@ -1048,6 +1055,14 @@ impl ContextPresenting {
 
     pub fn did_submit_prepared_frame(&mut self, viewport_rect: IntRect) {
         self.presented_frame = Some(viewport_rect);
+    }
+
+    fn requeue_if_blocked(&mut self, frame: PendingFrame) -> bool {
+        if !self.is_present_blocked() {
+            return false;
+        }
+        self.queue_present_frame(frame);
+        true
     }
 
     fn is_present_blocked(&self) -> bool {
@@ -1128,8 +1143,7 @@ impl ContextPresenting {
         frame_inputs: Option<FrameInputs>,
         submit_stack_work: &dyn Fn(StackPreparationTask),
     ) -> Option<PreparedFrame> {
-        if self.is_present_blocked() {
-            self.queue_present_frame(pending_frame);
+        if self.requeue_if_blocked(pending_frame) {
             return None;
         }
         if !self.can_render_frame(display_list) {
@@ -1711,6 +1725,123 @@ pub(crate) fn composite_inside_effects_of_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const WINDOW: IntRect = IntRect::new(12, 80, 960, 540);
+    const FULLSCREEN: IntRect = IntRect::new(0, 0, 1920, 1080);
+
+    fn with_backing_stores() -> ContextPresenting {
+        use crate::backing_stores::NewStore;
+        use crate::surfaces::painting_surface::testing::surface_for_testing;
+
+        let mut presenting = ContextPresenting::new(true);
+        let stores = &mut presenting.backing_stores;
+        let publication = StorePublication::Unpublished;
+        let size = size_of(FULLSCREEN);
+        let allocation = stores.resize_if_needed(size, false, publication).unwrap();
+        stores.allocate(allocation, publication, false, &mut |_, size| {
+            Some(NewStore {
+                surface: surface_for_testing(size, 0),
+                window_server_surface: None,
+                shared_image_buffer: None,
+                shared_image: None,
+            })
+        });
+        presenting
+    }
+
+    #[test]
+    fn live_content_keeps_the_pending_page_rect() {
+        let mut presenting = with_backing_stores();
+        presenting.did_submit_prepared_frame(WINDOW);
+        presenting.set_viewport_size(size_of(FULLSCREEN), 1.0, false);
+        presenting.queue_present_frame(PendingFrame::within(FULLSCREEN));
+
+        let mut presented = Vec::new();
+        for _ in 0..3 {
+            assert!(presenting.queue_frame_for_changed_content());
+            let frame = presenting.take_pending_present_frame_if_unblocked().unwrap();
+            presented.push(frame.viewport_rect);
+            presenting.did_submit_prepared_frame(frame.viewport_rect);
+            assert!(presenting.take_pending_present_frame_if_unblocked().is_none());
+        }
+        assert_eq!(presented, [FULLSCREEN; 3]);
+    }
+
+    #[test]
+    fn leaving_fullscreen_keeps_the_last_of_several_page_rects() {
+        let mut presenting = ContextPresenting::new(true);
+        presenting.did_submit_prepared_frame(FULLSCREEN);
+        for rect in [IntRect::new(0, 0, 1280, 720), WINDOW] {
+            presenting.set_viewport_size(size_of(rect), 1.0, false);
+            presenting.queue_present_frame(PendingFrame::within(rect));
+            assert!(presenting.queue_frame_for_changed_content());
+        }
+        assert_eq!(presenting.frame_rect_to_repaint(), Some(WINDOW));
+    }
+
+    #[test]
+    fn a_blocked_resize_keeps_its_rect_and_full_repaint() {
+        let mut presenting = with_backing_stores();
+        presenting.did_submit_prepared_frame(WINDOW);
+        presenting.set_viewport_size(size_of(FULLSCREEN), 1.0, true);
+        presenting.present_next_frame_in_full();
+        presenting.queue_present_frame(PendingFrame::within(FULLSCREEN));
+        let frame = presenting.take_pending_present_frame_if_unblocked().unwrap();
+        let (store, _) = presenting.backing_stores.acquire_render_target().unwrap();
+        assert!(presenting.requeue_if_blocked(frame));
+        assert!(presenting.queue_frame_for_changed_content());
+        assert!(presenting.take_pending_present_frame_if_unblocked().is_none());
+        presenting.did_finish_gpu_present(store, size_of(WINDOW));
+        let frame = presenting.take_pending_present_frame_if_unblocked().unwrap();
+        assert!(presenting.window_resize_in_progress());
+        assert!(presenting.presents_next_frame_in_full);
+        assert_eq!(frame.viewport_rect, FULLSCREEN);
+    }
+
+    #[test]
+    fn live_content_in_a_nested_context_keeps_its_first_page_rect() {
+        let mut child = ContextPresenting::new(false);
+        child.set_viewport_size(size_of(WINDOW), 1.0, false);
+        child.queue_present_frame(PendingFrame::within(WINDOW));
+        let generation = child.frame_generation();
+        assert!(child.queue_frame_for_changed_content());
+        assert!(child.frame_generation() > generation);
+        assert_eq!(child.frame_rect_to_repaint(), Some(WINDOW));
+    }
+
+    #[test]
+    fn a_display_tick_keeps_the_pending_page_rect_during_another_resize() {
+        let mut presenting = ContextPresenting::new(true);
+        presenting.set_viewport_size(size_of(FULLSCREEN), 1.0, true);
+        presenting.queue_present_frame(PendingFrame::within(WINDOW));
+        assert_eq!(presenting.viewport_rect_to_present(None, false), Some(WINDOW));
+    }
+
+    #[test]
+    fn a_paused_page_is_repainted_at_the_new_viewport_size() {
+        let mut presenting = ContextPresenting::new(true);
+        presenting.did_submit_prepared_frame(WINDOW);
+        presenting.set_viewport_size(size_of(FULLSCREEN), 1.0, false);
+        let resized = IntRect::new(WINDOW.x, WINDOW.y, FULLSCREEN.width, FULLSCREEN.height);
+        assert_eq!(presenting.viewport_rect_to_present(None, true), Some(resized));
+
+        presenting.queue_present_frame(PendingFrame::within(WINDOW));
+        let rect = presenting.viewport_rect_to_present(None, true).unwrap();
+        assert_eq!(rect, resized);
+        presenting.queue_present_frame(PendingFrame::within(rect));
+
+        let scrolled = IntRect::new(WINDOW.x, WINDOW.y + 40, WINDOW.width, WINDOW.height);
+        assert_eq!(
+            presenting.viewport_rect_to_present(Some(scrolled), false),
+            Some(scrolled)
+        );
+        let resized = IntRect::new(scrolled.x, scrolled.y, FULLSCREEN.width, FULLSCREEN.height);
+        let rect = presenting.viewport_rect_to_present(Some(scrolled), true).unwrap();
+        assert_eq!(rect, resized);
+        presenting.queue_present_frame(PendingFrame::within(rect));
+        assert!(presenting.queue_frame_for_changed_content());
+        assert_eq!(presenting.frame_rect_to_repaint(), Some(resized));
+    }
 
     const UNSCALED: FloatSize = FloatSize {
         width: 1.0,

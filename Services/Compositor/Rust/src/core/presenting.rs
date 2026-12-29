@@ -239,10 +239,8 @@ impl CompositorCore {
                 let Some(presenting) = self.presenting_of(request.context_id) else {
                     continue;
                 };
-                let viewport_rect = request
-                    .viewport_rect
-                    .or_else(|| presenting.borrow().viewport_rect_of_current_frame());
-                let Some(viewport_rect) = viewport_rect else {
+                let Some(viewport_rect) = self.viewport_rect_to_present(request.context_id, request.viewport_rect)
+                else {
                     continue;
                 };
                 let frame = PendingFrame::within(viewport_rect);
@@ -252,6 +250,19 @@ impl CompositorCore {
                 }
             }
         }
+    }
+
+    fn viewport_rect_to_present(
+        &self,
+        context_id: CompositorContextId,
+        requested_rect: Option<IntRect>,
+    ) -> Option<IntRect> {
+        let page_is_paused = self
+            .context_if_present(context_id)
+            .is_some_and(|context| context.borrow().page_is_paused());
+        self.presenting_of(context_id)?
+            .borrow()
+            .viewport_rect_to_present(requested_rect, page_is_paused)
     }
 
     pub(super) fn schedule_present_frame(
@@ -755,7 +766,7 @@ impl CompositorCore {
         let presenting = self.presenting_of(context_id);
         let laid_out_by_page = self
             .context_if_present(context_id)
-            .is_some_and(|context| context.borrow().size_laid_out_by_page == viewport_size);
+            .is_some_and(|context| context.borrow().size_laid_out_by_page == Some(viewport_size));
         let latest_rendered_store = || {
             presenting.as_ref().and_then(|presenting| {
                 presenting
@@ -1500,7 +1511,7 @@ impl CompositorCore {
             );
         }
         if screenshot_inputs.scrollbar_fades_changed {
-            let viewport_rect = presenting.borrow().viewport_rect_of_current_frame();
+            let viewport_rect = self.viewport_rect_to_present(context_id, None);
             if let Some(viewport_rect) = viewport_rect {
                 self.schedule_present_frame(context_id, PendingFrame::within(viewport_rect), now);
             }
@@ -1528,11 +1539,12 @@ impl CompositorCore {
         if !self.context_is_effectively_visible_inner(context_id) {
             return;
         }
-        let rect = self
-            .presenting_of(context_id)
-            .and_then(|presenting| presenting.borrow().self_present_rect());
-        if let Some(rect) = rect {
-            self.schedule_present_frame(context_id, PendingFrame::within(rect), now);
+        let Some(presenting) = self.presenting_of(context_id) else {
+            return;
+        };
+        let queued = presenting.borrow_mut().queue_frame_for_changed_content();
+        if queued {
+            self.schedule_pending_present_frame(context_id, now);
         }
     }
 
