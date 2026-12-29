@@ -4609,8 +4609,8 @@ fn sequence_length<'item>(
             ItemType::BlockLevelBox => break,
             // NB: The edges of an inline box that no item took, such as those after white space that was removed at
             //     the end of the block, offer no soft wrap opportunity: They stay on the line with the content
-            //     before them.
-            ItemType::InlineEdge => {
+            //     before them. Neither does an absolutely positioned box, which takes no room on the line.
+            ItemType::InlineEdge | ItemType::AbsolutelyPositionedElement => {
                 length += 1;
                 continue;
             }

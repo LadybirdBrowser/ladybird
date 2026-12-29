@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @font-face { font-family: "Ahem"; src: url("../../../Ref/data/fonts/Ahem.ttf"); }
+    .container { width: 60px; font: 10px/1 "Ahem"; }
+    b { position: absolute; }
+</style>
+<div id="root"></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("10px Ahem");
+        for (const content of [
+            "XXX-XX<b></b>X",
+            "XXX-X<b></b>X<b></b>X",
+            "XXXX&shy;X<b></b>XX",
+            "XX XXX<b></b>XX",
+            "XX XXX<b></b>",
+            "XX <b></b>XXXXX",
+            "XX<b></b> XXXXX",
+            "XXXXXXX<b></b>XX",
+        ]) {
+            root.innerHTML = `<div class="container">${content}</div>`;
+            const container = root.firstChild;
+            const origin = container.getBoundingClientRect().top;
+            const lines = [];
+            for (const node of container.childNodes) {
+                for (let i = 0; i < (node.data?.length ?? 0); ++i) {
+                    if (" \u00ad".includes(node.data[i]))
+                        continue;
+                    const range = new Range();
+                    range.setStart(node, i);
+                    range.setEnd(node, i + 1);
+                    const line = (range.getBoundingClientRect().top - origin) / 10;
+                    lines[line] = (lines[line] ?? "") + node.data[i];
+                }
+            }
+            println(`${content}: ${lines.join(" / ")}`);
+        }
+        root.remove();
+        done();
+    });
+</script>
