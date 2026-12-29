@@ -35,6 +35,7 @@ empty changes: rejected
 unexpected change: rejected
 unchanged after invalid updates: true
 redundant update: false
+updated old timestamp: true
 created folder "Last" at 0, matching event: true, stored: true
 folder depth limit: rejected
 bookmark depth limit: rejected

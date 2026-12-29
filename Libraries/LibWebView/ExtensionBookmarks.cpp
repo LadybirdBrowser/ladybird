@@ -102,13 +102,15 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
     auto title = edit.get_string("title"sv).copy();
     auto text = edit.get_string("url"sv);
     auto updated = *item;
+    auto now = UnixDateTime::now();
+    updated.last_modified = now;
     if (item->is_folder()) {
         if (text.has_value())
             return "Cannot give a bookmark folder a URL"_string;
         updated.folder().title = title;
         if (!store.can_replace_item(updated, FFI::MAX_TREE_JSON_LENGTH))
             return "Bookmark tree is too large"_string;
-        store.edit_folder(id, move(title));
+        store.edit_folder(id, move(title), now);
     } else {
         auto const& bookmark = item->bookmark();
         auto url = bookmark.url;
@@ -122,9 +124,13 @@ static ErrorOr<JsonObject, String> update_bookmark(BookmarkStore& store, JsonObj
             title = bookmark.title;
         updated.bookmark().url = url;
         updated.bookmark().title = title;
+        if (!bookmark.url.equals(url, URL::ExcludeFragment::Yes)) {
+            updated.bookmark().favicon_hash.clear();
+            updated.bookmark().favicon_is_site_fallback = false;
+        }
         if (!store.can_replace_item(updated, FFI::MAX_TREE_JSON_LENGTH))
             return "Bookmark tree is too large"_string;
-        store.edit_bookmark(id, move(url), move(title), {});
+        store.edit_bookmark(id, move(url), move(title), {}, false, now);
     }
     return edited_item(store, id);
 }

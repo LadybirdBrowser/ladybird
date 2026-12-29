@@ -87,6 +87,15 @@
         const [stored] = await call("get", page.id);
         println(`unchanged after invalid updates: ${same(stored, renamed)}`);
         println(`redundant update: ${messages.some(message => message.event === "onChanged" && message.id === page.id)}`);
+        const staleItem = { id: "stale", type: "folder", title: "Old", dateAdded: 1, lastModified: 0, children: [] };
+        const staleError = await internals.changeHistoryForTesting(
+            "bookmarks-set",
+            JSON.stringify({ extension: id, items: [staleItem] })
+        );
+        if (staleError) throw new Error(staleError);
+        const updatedDate = await call("update", "stale", { title: "New" });
+        await event("onChanged", "stale");
+        println(`updated old timestamp: ${updatedDate.dateGroupModified > 0}`);
         let deepTree = { id: "f62", type: "folder", title: "62", children: [] };
         for (let depth = 61; depth > 0; --depth)
             deepTree = { id: `f${depth}`, type: "folder", title: String(depth), children: [deepTree] };
