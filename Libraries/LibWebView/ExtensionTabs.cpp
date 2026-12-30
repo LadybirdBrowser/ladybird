@@ -1435,7 +1435,7 @@ static ErrorOr<void, String> open_settings_page(URL::URL const& url, Optional<Vi
             // The same fragment won't fire hashchange. Focus the editor without losing drafts.
             if (auto page = showing->traversable().display_page()) {
                 if (auto* ui = as_if<ExtensionsUI>(page->web_ui().ptr()))
-                    ui->focus_shortcuts();
+                    ui->focus_shortcuts(url.serialize());
             }
         }
         show(*showing);

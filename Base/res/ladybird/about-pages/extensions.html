@@ -271,28 +271,30 @@
                     .join("+");
             }
 
+            function updateSaveButton(form) {
+                const input = form.querySelector("input");
+                form.querySelector("button").disabled =
+                    shortcutText(input) === (form.pendingSave?.shortcut ?? input.defaultValue);
+            }
+
             function setCommand(form, command) {
                 const input = form.querySelector("input");
                 form.querySelector("span").textContent =
                     command.description || actionNames.get(command.name) || command.name;
-                // Every save reports all the commands. A different save may still be pending,
-                // or the user may have started another edit before this reply arrived.
-                const saved = form.pendingShortcut === command.shortcut;
-                if (!saved && input.defaultValue === command.shortcut) return;
-                const editing = form.pendingShortcut !== undefined || input.value !== input.defaultValue;
-                const draft = shortcutText(input);
-                if (saved) delete form.pendingShortcut;
+                if (input.defaultValue === command.shortcut) return;
+                // The new binding can come from another field, tab or extension API call.
+                // Keep drafts and acknowledge saves separately, even for identical shortcuts.
+                const editing = form.pendingSave || input.value !== input.defaultValue;
                 input.defaultValue = command.shortcut;
-                if (editing && draft !== command.shortcut) {
-                    form.querySelector("button").disabled = draft === form.pendingShortcut;
-                    return;
+                if (!editing) input.value = command.shortcut;
+                if (!form.pendingSave && shortcutText(input) === command.shortcut) {
+                    input.removeAttribute("aria-invalid");
+                    form.querySelector(".shortcut-error").textContent = "";
                 }
-                input.value = command.shortcut;
-                input.removeAttribute("aria-invalid");
-                form.querySelector("button").disabled = true;
-                form.querySelector(".shortcut-error").textContent = "";
+                updateSaveButton(form);
             }
 
+            let nextSaveId = 0;
             let nextShortcutErrorId = 0;
             function renderShortcuts(row, extension) {
                 // Commands belong to one load of the extension. Keep the controls, including unsaved edits,
@@ -317,19 +319,18 @@
                     input.addEventListener("input", () => {
                         input.removeAttribute("aria-invalid");
                         error.textContent = "";
-                        const draft = shortcutText(input);
-                        button.disabled = draft === input.defaultValue || draft === form.pendingShortcut;
+                        updateSaveButton(form);
                     });
                     form.addEventListener("submit", event => {
                         event.preventDefault();
                         if (button.disabled) return;
-                        form.pendingShortcut = shortcutText(input);
+                        form.pendingSave = { requestId: ++nextSaveId, shortcut: shortcutText(input) };
                         button.disabled = true;
                         ladybird.sendMessage("setShortcut", {
                             id: extension.id,
                             loadSerial: extension.loadSerial,
                             name: command.name,
-                            shortcut: form.pendingShortcut,
+                            ...form.pendingSave,
                         });
                     });
                     details.append(form);
@@ -510,10 +511,10 @@
                     return;
                 }
                 if (name === "focusShortcuts") {
-                    showRequestedShortcuts();
+                    if (location.href === data) showRequestedShortcuts();
                     return;
                 }
-                if (name !== "commandsChanged" && name !== "shortcutError") return;
+                if (name !== "commandsChanged" && name !== "shortcutResult") return;
                 const row = [...rows.values()].find(row => row.extension.loadSerial === data.loadSerial);
                 if (!row) return;
                 if (name === "commandsChanged") {
@@ -522,17 +523,23 @@
                         if (form) setCommand(form, command);
                     }
                 }
-                if (name === "shortcutError") {
+                if (name === "shortcutResult") {
                     const form = row.shortcutForms.get(data.name);
-                    if (!form) return;
+                    if (!form?.pendingSave || form.pendingSave.requestId !== data.requestId) return;
                     const input = form.querySelector("input");
-                    if (form.pendingShortcut !== data.shortcut) return;
-                    delete form.pendingShortcut;
-                    if (shortcutText(input) !== data.shortcut) return;
-                    form.querySelector(".shortcut-error").textContent = data.message;
-                    form.querySelector("button").disabled = false;
-                    input.setAttribute("aria-invalid", "true");
-                    if (form.contains(document.activeElement)) input.focus();
+                    const edited = shortcutText(input) !== form.pendingSave.shortcut;
+                    delete form.pendingSave;
+                    if (!edited) {
+                        form.querySelector(".shortcut-error").textContent = data.error ?? "";
+                        if (data.error) {
+                            input.setAttribute("aria-invalid", "true");
+                            if (form.contains(document.activeElement)) input.focus();
+                        } else {
+                            input.removeAttribute("aria-invalid");
+                            input.value = input.defaultValue;
+                        }
+                    }
+                    updateSaveButton(form);
                 }
             });
 
