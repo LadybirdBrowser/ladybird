@@ -93,9 +93,7 @@
 #include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/Selection/Selection.h>
-#include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/WebDriver/BiDi/Network.h>
-#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWeb/XHR/FormData.h>
 #include <LibWebCommon/CSS/SystemColor.h>
@@ -149,6 +147,7 @@ extern "C" {
 void web_html_inform_the_navigation_api_about_aborting_navigation(LocalNavigable*);
 void web_html_local_navigable_navigate_to_a_fragment(LocalNavigable*, URL::FFI::RustUrl const*, HistoryHandlingBehavior, u8 user_involvement, DOM::Element* source_element, ReadonlyBytes const* navigation_api_state, FlatPtr raw_navigation_id, NavigationAPIMethodTracker*, URL::FFI::FfiOrigin const* initiator_origin);
 void web_html_local_navigable_begin_navigation(LocalNavigable*, FfiPreparedNavigation const*);
+void web_html_listen_for_go_back(DOM::Document&);
 void web_html_local_navigable_navigate_to_a_javascript_url_from_hub_process(LocalNavigable*, URL::FFI::RustUrl const*, HistoryHandlingBehavior, URL::FFI::FfiOrigin const* initiator_origin, SourceSnapshotParams*, SandboxingFlagSet source_sandboxing_flags, TargetSnapshotParams const*, u8 user_involvement, DOM::RustFFI::CspNavigationType, FlatPtr raw_navigation_id);
 }
 
@@ -1375,32 +1374,6 @@ static RejectedCertificateKind rejected_certificate_kind(LocalNavigable& navigab
     return RejectedCertificateKind::None;
 }
 
-// Script cannot tell whether to go back or open about:blank: history.length includes forward entries,
-// and the error page's opaque origin disables the Navigation API.
-static void add_go_back_listener(DOM::Document& document)
-{
-    auto button_id = "go-back"_utf16;
-    auto* button = const_cast<DOM::Node*>(DOM::RustFFI::rust_dom_get_element_by_id(&document, button_id.raw_identity()));
-    if (!button)
-        return;
-    auto callback = WebIDL::create_native_callback(document.relevant_settings_object(), GC::create_function(GC::Heap::the(), GC::captures(document), [](DOM::Document& document, DOM::Event*) {
-        auto navigable = document.navigable();
-        if (!navigable || !navigable->active_document_is(document))
-            return;
-        if (document.history()->index() > 0) {
-            document.page().history_executor().traverse_the_history_by_delta(-1, document);
-            return;
-        }
-        MUST(navigable->navigate({
-            .url = URL::about_blank(),
-            .source_document = document,
-            .history_handling = Bindings::NavigationHistoryBehavior::Replace,
-            .user_involvement = UserNavigationInvolvement::Activation,
-        }));
-    }));
-    button->add_event_listener(UIEvents::EventNames::click, *callback, {});
-}
-
 static void populate_navigation_error_document(GC::Ref<DOM::Document> document, NavigationParams const& navigation_params, URL::URL const& url, Utf16String const& error_message)
 {
     auto const& page = navigation_params.navigable->page();
@@ -1427,7 +1400,7 @@ static void populate_navigation_error_document(GC::Ref<DOM::Document> document, 
         document.set_encoding("UTF-8"_utf16);
         auto parser = HTMLParser::create_with_uncertain_encoding(document, error_html.bytes());
         parser->run();
-        add_go_back_listener(document);
+        web_html_listen_for_go_back(document);
 
         // FIXME: Directly calling parser->the_end results in a deadlock, because it waits for the warning image to load.
         //        However the response is never processed when parser->the_end is called.

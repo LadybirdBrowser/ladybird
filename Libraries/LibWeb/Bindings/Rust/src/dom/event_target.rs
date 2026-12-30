@@ -21,13 +21,11 @@ use libweb_rust::dom::event::EventCell;
 
 use crate::bindings::Exception;
 use crate::bindings::WebIdlResult;
-use crate::bindings::callback::{CallbackInterface, CallbackInterfaceObject, CallbackTypeData};
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
+use crate::bindings::callback::{CallbackInterfaceObject, CallbackTypeData};
 use crate::bindings::dom_event_target::DomEventTarget;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::{CppEventTarget, WeakCppEventTarget};
 use crate::bindings::interface::{ConstructedCppCell, Ref};
-use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::abort_signal::{AbortAlgorithm, AbortSignal};
 use crate::dom::document::document_of;
@@ -359,32 +357,6 @@ pub(crate) fn construct(_: &BrandedCallContext<'_>) -> WebIdlResult<ConstructedC
     Ok(ConstructedCppCell(
         core::ptr::NonNull::new(target).expect("LibWeb creates the event target"),
     ))
-}
-
-/// Adds an event listener with the event target and an event listener of the type and the callback, for C++.
-/// https://dom.spec.whatwg.org/#dom-eventtarget-addeventlistener
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_event_target_add_event_listener(
-    event_target: &EventTargetCell,
-    r#type: LentUtf16FlyString<'_>,
-    callback: &LentCppCell<cpp_class::CallbackType>,
-    capture: bool,
-    once: bool,
-) {
-    let vm = callback.vm();
-    let callback = CallbackInterface::from_lent(callback).cell();
-    add_an_event_listener(
-        vm,
-        event_target,
-        r#type.to_utf16_fly_string(),
-        Some((callback.callback_object(), callback.callback_context())),
-        Some(callback),
-        FlattenedOptions {
-            capture,
-            once,
-            ..FlattenedOptions::default()
-        },
-    );
 }
 
 /// Dispatches the event to the event target, for C++. https://dom.spec.whatwg.org/#concept-event-dispatch

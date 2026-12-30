@@ -196,18 +196,6 @@ impl ListenerCallback<'_> {
     }
 }
 
-/// The compressed pointer of the JS object of `callback`.
-///
-/// # Safety
-///
-/// `callback` must be a live WebIDL::CallbackType.
-#[inline(always)]
-unsafe fn callback_identity(callback: NonNull<c_void>) -> NonZeroU32 {
-    // SAFETY: The callback keeps its object alive at the offset the bindings assert.
-    let object = unsafe { *callback.as_ptr().byte_add(CALLBACK_TYPE_CALLBACK_OFFSET).cast::<u32>() };
-    NonZeroU32::new(object).expect("a callback has an object")
-}
-
 /// A listener held by the code that adds, removes or invokes it, valid for as long as something keeps it alive: the
 /// list it is read from while nothing calls into C++, or a clone of the list on the stack.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -695,31 +683,6 @@ pub(super) fn append_event_listener(
         false => core.set_listener_types(core.capture_listener_types(), core.bubble_listener_types() | bit),
     }
     event_listener_list_changed(main_thread, target, listener, true);
-}
-
-/// Step 2 of the removeEventListener() steps of DOM::EventTarget: if `target`'s event listener list contains an event
-/// listener whose type is the interned string whose raw word is `type_raw`, whose callback is `callback`, and whose
-/// capture is `capture`, then removes an event listener with the target and that listener.
-/// https://dom.spec.whatwg.org/#dom-eventtarget-removeeventlistener
-///
-/// # Safety
-///
-/// The target, and the callback where it is not null, must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_remove_matching_event_listener(
-    target: EntryEventTarget<'_>,
-    type_raw: usize,
-    callback: Option<NonNull<c_void>>,
-    capture: bool,
-) {
-    let Some(callback) = callback else {
-        // NB: The callback of every listener in the list is not null.
-        return;
-    };
-    let (mut main_thread, target) = target.enter();
-    // SAFETY: The callback is live.
-    let callback = unsafe { callback_identity(callback) };
-    remove_matching_event_listener(&mut main_thread, target, type_raw, callback, capture);
 }
 
 /// https://dom.spec.whatwg.org/#remove-all-event-listeners

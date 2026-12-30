@@ -285,7 +285,6 @@ set(SOURCES
     WebExtensions/ContentScripts.cpp
     WebExtensions/ExtensionAPI.cpp
     WebGL/WebGLRenderingContextBase.cpp
-    WebIDL/AbstractOperations.cpp
     WebIDL/CallbackType.cpp
     WebIDL/DOMException.cpp
     WebIDL/Promise.cpp
