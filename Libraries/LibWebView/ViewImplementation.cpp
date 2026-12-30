@@ -5538,6 +5538,8 @@ void ViewImplementation::display_page_changed(RefPtr<WebContentPage> previous_pa
     Application::the().update_compositor_context_scales_frames_to_fit(compositor_context_id, m_scales_frames_to_fit);
     if (m_page_host)
         m_page_host->display_page_of_view_changed({}, *this);
+    else
+        PageHost::display_page_of_view_without_host_changed({}, page);
     Application::the().update_compositor_viewport(compositor_context_id, viewport_size().to_type<int>(), m_device_pixel_ratio);
     Application::the().update_compositor_context_visibility(compositor_context_id, traversable().system_visibility_state());
     Application::the().update_compositor_context_presents_from_cpu_memory(compositor_context_id, m_presents_from_cpu_memory);
