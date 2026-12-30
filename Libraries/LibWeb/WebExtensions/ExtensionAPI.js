@@ -164,10 +164,15 @@
     function request(namespaceName, functionName, args) {
         // JSON turns NaN and infinities into null. For an optional argument like a tab ID that can silently
         // change the target of an operation. Storage and session values, however, are themselves JSON data.
+        const setsSessionValue =
+            namespaceName === "sessions" && (functionName === "setTabValue" || functionName === "setWindowValue");
         const carriesJSON =
-            call(StringPrototypeStartsWith, namespaceName, "storage.") ||
-            (namespaceName === "sessions" && (functionName === "setTabValue" || functionName === "setWindowValue"));
-        return requestWithJSON(namespaceName, functionName, () => serialize(args, !carriesJSON));
+            call(StringPrototypeStartsWith, namespaceName, "storage.") || setsSessionValue;
+        return requestWithJSON(namespaceName, functionName, () => {
+            if (setsSessionValue && typeof args[0] === "number" && !NumberIsFinite(args[0]))
+                throw new TypeErrorConstructor("A non-finite number cannot be sent");
+            return serialize(args, !carriesJSON);
+        });
     }
 
     // Sends a request whose arguments the function serializes, or gives serialized already. The promise rejects with
