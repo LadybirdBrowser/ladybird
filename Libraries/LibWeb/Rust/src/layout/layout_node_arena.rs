@@ -850,6 +850,7 @@ pub struct FfiStyleRecordHostCallbacks {
     pub shell_style_changed: unsafe extern "C" fn(
         *mut c_void,
         *mut c_void,
+        NodeKind,
         u64,
         *const crate::css::computed_value_views::StyleRecordGroups,
         bool,
