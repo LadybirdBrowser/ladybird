@@ -126,7 +126,6 @@
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/VisibilityStateEntry.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WindowProxy.h>
@@ -2010,20 +2009,6 @@ Page const& Document::page() const
     return m_page;
 }
 
-// https://w3c.github.io/navigation-timing/#queue-the-navigation-timing-entry
-void Document::queue_navigation_timing_entry()
-{
-    // AD-HOC: Documents that were not created from a navigation response (such as the initial about:blank Document)
-    //         have no navigation timing entry.
-    if (!m_document_core.navigation_timing_entry)
-        return;
-
-    // Queue document's navigation timing entry.
-    // NB: The spec links "queue" to an HTML "queue a navigation PerformanceEntry" algorithm that HTML no longer
-    //     defines; the intended target is Performance Timeline's "queue a PerformanceEntry".
-    HTML::queue_performance_entry(relevant_settings_object(), *m_document_core.navigation_timing_entry);
-}
-
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-finish-loading
 void Document::completely_finish_loading()
 {
@@ -2127,19 +2112,6 @@ void Document::media_element_audio_play_state_changed()
 {
     if (auto window = this->window(); window && &window->associated_document() == this)
         web_html_window_timers_document_audio_play_state_changed(*window);
-}
-
-// https://html.spec.whatwg.org/multipage/interaction.html#visibilitystateentry
-void Document::queue_a_new_visibility_state_entry(HTML::VisibilityState visibility_state, HighResolutionTime::DOMHighResTimeStamp timestamp)
-{
-    auto window = this->window();
-    if (!window)
-        return;
-
-    // https://w3c.github.io/performance-timeline/#dfn-queue-a-performanceentry
-    auto entry = HTML::VisibilityStateEntry::create(visibility_state, timestamp);
-    HTML::queue_performance_entry(window->relevant_settings_object(), entry);
-    HTML::add_performance_entry(window->relevant_settings_object(), entry, HTML::CheckIfPerformanceBufferIsFull::Yes);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#update-the-visibility-state
@@ -2558,12 +2530,6 @@ void Document::run_lifecycle_operation(RustFFI::DocumentLifecycleOperation opera
 
     case RenderingPendingDocumentChanged:
         rendering_pending_document_changed(*this);
-        return;
-    case QueueInitialVisibilityStateEntry:
-        queue_a_new_visibility_state_entry(visibility_state(), 0);
-        return;
-    case QueueVisibilityStateEntry:
-        queue_a_new_visibility_state_entry(visibility_state(), HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
         return;
     case RunViewTransitionPageVisibilityChangeSteps:
         web_rust_document_view_transition_page_visibility_change_steps(*this);

@@ -12,7 +12,7 @@ use libjs_rust::api::{MarkedVec, RecordedCell, ThrowCompletionOr, Trace, Value};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::ToJs;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, wrap};
+use crate::bindings::interface::{Ref, Wrappable, wrap};
 use crate::bindings::world::BrandedCallContext;
 use crate::event_timing::performance_event_timing::PerformanceEventTiming;
 use crate::html::visibility_state_entry::VisibilityStateEntry;
@@ -123,31 +123,6 @@ impl ToJs for AnyPerformanceEntry {
 }
 
 impl AnyPerformanceEntry {
-    pub(crate) fn from_abi(cell: &InterfaceCell) -> Self {
-        if let Some(object) = cell.object_if() {
-            return Self::LargestContentfulPaint(object);
-        }
-        if let Some(object) = cell.object_if() {
-            return Self::PerformanceEventTiming(object);
-        }
-        if let Some(object) = cell.object_if() {
-            return Self::PerformanceMark(object);
-        }
-        if let Some(object) = cell.object_if() {
-            return Self::PerformanceMeasure(object);
-        }
-        if let Some(object) = cell.object_if() {
-            return Self::PerformanceNavigationTiming(object);
-        }
-        if let Some(object) = cell.object_if() {
-            return Self::PerformancePaintTiming(object);
-        }
-        if let Some(object) = cell.object_if() {
-            return Self::PerformanceResourceTiming(object);
-        }
-        Self::VisibilityStateEntry(cell.object())
-    }
-
     pub(crate) fn entry(&self) -> &PerformanceEntry {
         match self {
             Self::LargestContentfulPaint(object) => object,

@@ -9,11 +9,12 @@
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Wrappable, allocate, inherits};
+use crate::bindings::interface::{Wrappable, allocate, inherits, realm_of_node_document};
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::fetch::infrastructure::fetch_timing_info::CppFetchTimingInfo;
 use crate::performance_timeline::performance_entry::AnyPerformanceEntry;
 use crate::performance_timeline::performance_timeline::PerformanceTimeline;
@@ -164,6 +165,22 @@ impl PerformanceNavigationTiming {
         // FIXME: Implement the `Critical-CH` restart time.
         Ok(0.0)
     }
+}
+
+/// See WindowHooks.
+pub(crate) fn queue_navigation_timing_entry(document: &NodeCell) {
+    let vm = Vm::of_this_thread();
+    // AD-HOC: Documents that were not created from a navigation response (such as the initial about:blank Document)
+    //         have no navigation timing entry.
+    let Some(entry) = document_of(vm, document).navigation_timing_entry() else {
+        return;
+    };
+
+    // Queue document's navigation timing entry.
+    // NB: The spec links "queue" to an HTML "queue a navigation PerformanceEntry" algorithm that HTML no longer
+    //     defines; the intended target is Performance Timeline's "queue a PerformanceEntry".
+    PerformanceTimeline::of(vm, realm_of_node_document(document))
+        .queue_performance_entry(vm, &AnyPerformanceEntry::PerformanceNavigationTiming(entry));
 }
 
 // https://w3c.github.io/navigation-timing/#dfn-create-the-navigation-timing-entry

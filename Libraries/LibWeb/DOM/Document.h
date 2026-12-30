@@ -564,7 +564,6 @@ public:
 
     void completely_finish_loading();
     bool completely_loaded_deferred() const { return has_lifecycle_flag(RustFFI::DocumentLifecycleFlag::CompletelyLoadedIsDeferred); }
-    void queue_navigation_timing_entry();
 
     // NB: Callers outside LibWeb reach the focusing steps and the unfocusing steps through the document.
     void run_focusing_steps(Node& new_focus_target, HTML::FocusTrigger = HTML::FocusTrigger::Other);
@@ -1061,8 +1060,6 @@ private:
     }
 
     void report_accessibility_focus();
-
-    void queue_a_new_visibility_state_entry(HTML::VisibilityState, HighResolutionTime::DOMHighResTimeStamp timestamp);
 
     // Records the document's viewport for the host to publish, or, given `committed`, commits the recording.
     Optional<Painting::DisplayListRecording> start_recording(Layout::BegunRead const&, HTML::PaintConfig, Painting::PaintCommandCacheMode, Optional<Compositor::FlightPresentation>&& committed);

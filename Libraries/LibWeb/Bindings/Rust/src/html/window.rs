@@ -92,11 +92,13 @@ use crate::html::structured_serialize::transfer_record::{TransferRecord, Transfe
 use crate::html::structured_serialize::{
     TransferListEntry, structured_deserialize_with_transfer, structured_serialize_with_transfer,
 };
+use crate::html::visibility_state_entry::queue_visibility_state_entry;
 use crate::html::window_or_worker_global_scope::{
     objects_of_global_scope, relevant_settings_object_of, wrapped_global_scope_object,
 };
 use crate::html::window_proxy::web_html_global_this_window_proxy_of_window;
 use crate::media_capture::media_devices::MediaDevices;
+use crate::navigation_timing::performance_navigation_timing::queue_navigation_timing_entry;
 use crate::page::page::CppPage;
 use crate::request_idle_callback::idle_callbacks;
 use crate::request_idle_callback::idle_request::IdleRequestOptions;
@@ -892,6 +894,8 @@ pub(crate) const HOOKS: WindowHooks = WindowHooks {
     },
     close_watcher_manager: |window| NonNull::from(&window_of(window).state().close_watcher_manager),
     inner_height: |window| window_of(window).state().inner_height(),
+    queue_visibility_state_entry,
+    queue_navigation_timing_entry,
 };
 
 #[unsafe(no_mangle)]
