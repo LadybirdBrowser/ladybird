@@ -198,6 +198,9 @@ private:
     bool m_has_keyboard_focus { false };
 };
 
+// Shows a hidden sidebar at once if the anchor is in it, so that what opens from the anchor opens in the window.
+void bring_anchor_into_view(QWidget const& anchor);
+
 // Which edges of the popover's card and its anchor line up.
 enum class PopoverAlignment : u8 {
     Leading,

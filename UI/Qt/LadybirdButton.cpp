@@ -11,6 +11,7 @@
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/LadybirdButton.h>
+#include <UI/Qt/Popover.h>
 #include <UI/Qt/Theme.h>
 
 #include <QFocusEvent>
@@ -169,6 +170,7 @@ void LadybirdButton::show_menu()
     if (!menu)
         return;
 
+    bring_anchor_into_view(*this);
     setDown(true);
     // The menu hangs from the tile's bottom left corner, a few points below it.
     auto tile_bottom_left = QPoint((width() - TILE_SIZE.width()) / 2, (height() + TILE_SIZE.height()) / 2 + 4);

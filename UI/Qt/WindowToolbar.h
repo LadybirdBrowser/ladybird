@@ -99,14 +99,8 @@ public:
     void set_sidebar_footer_leading_room(int);
     // The row of its own that the tab performance monitor shows in, which ends the page column in every layout.
     QWidget& performance_monitor_row() { return *m_performance_monitor_row; }
-    // The toolbar's height in either arrangement, whichever it is in now.
-    int height_in_row() const;
-    int height_in_sidebar() const;
-    // While the sidebar opens or closes, the toolbar's contents fade out of one arrangement and into the other.
-    void set_contents_opacity(qreal);
-    // While the sidebar opens or closes, the field's panel shows only within this part of the window, as the page and the
-    // sidebar slide under it.
-    void set_field_clip(Optional<QRect>);
+    // The field floats in a panel of the window's own, which is not a child of the toolbar.
+    bool field_panel_holds(QWidget const&) const;
 
     enum class TakesKeyboard : u8 {
         No,
@@ -167,7 +161,6 @@ private:
     bool field_panel_should_expand() const;
     void update_field_panel();
     void raise_field_panel();
-    void apply_contents_opacity();
     void update_performance_monitor_row();
 
     WebView::IsPrivate m_is_private { WebView::IsPrivate::No };
@@ -189,8 +182,6 @@ private:
     int m_sidebar_inset { 0 };
     int m_leading_room { 0 };
     int m_sidebar_footer_leading_room { 0 };
-    qreal m_contents_opacity { 1 };
-    Optional<QRect> m_field_clip;
     // NB: The fields of the tabs shown so far share this layout, which leaves room around them for the focus ring.
     QHBoxLayout* m_location_edit_layout { nullptr };
     QPointer<LocationEdit> m_location_edit;

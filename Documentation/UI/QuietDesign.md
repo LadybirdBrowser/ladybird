@@ -135,7 +135,8 @@ All sizes are in logical pixels.
 | Header | Traffic lights, Ladybird button, optional All Tabs button, then empty space, then the hide-sidebar toggle at the sidebar's right edge. With the sidebar collapsed, the toolbar starts the same way: traffic lights, Ladybird button, optional All Tabs, show-sidebar toggle. |
 | Background | Use the `toolbar` fill throughout the sidebar and rail, with a 1 px `divider` against the page. |
 | Sidebar on the right | All Tabs and the toggle move to the right, before any window controls. The Ladybird button stays on the left. Rail badges keep their corners. Drag tabs toward the page to detach them. |
-| Everything in the sidebar | A third tab layout: no toolbar row; the page runs to the top of the window. The sidebar holds, top to bottom: the top row (traffic lights, Ladybird button, then back, forward and reload at the right end, 26 × 28 each so they fit), the full-width address field below it, inset 8 px on the sides and bottom (domain only while idle; the full URL when focused), pinned tabs, the tab list and new tab, and a bottom bar with the sidebar toggle and optional All Tabs and Bookmarks on the left and extensions, Downloads, Feedback and updates on the right. This is the one layout where All tabs and the toggle leave the top row. The page meets the sidebar at the `divider` line. Focus alone never grows the field: it grows into the suggestions surface (see Suggestions) once there are rows to show, and Esc, Return or a click outside shrink it back. Collapsing the sidebar falls back to the normal collapsed layout (toolbar row plus rail), except that the sidebar toggle stays at the bottom left of the rail, in the same place as in the open sidebar. On Windows and Linux, nothing holds the minimize, maximize and close buttons here, so they stay out of sight: when the pointer comes within 10 px of the window's top edge above where they go, they slide down over the page's top right corner in the `toolbar` color, with the `divider` line along their two edges on the page. The corner stays square. They slide away 300 ms after the pointer leaves them, with 16 px of leeway. A drag that ends up in the corner doesn't reveal them. |
+| Everything in the sidebar | A third tab layout: no toolbar row; the page runs to the top of the window. The sidebar holds, top to bottom: the top row (traffic lights, Ladybird button, then back, forward and reload at the right end, 26 × 28 each so they fit), the full-width address field below it, inset 8 px on the sides and bottom (domain only while idle; the full URL when focused), pinned tabs, the tab list and new tab, and a bottom bar with the sidebar toggle and optional All Tabs and Bookmarks on the left and extensions, Downloads, Feedback and updates on the right. This is the one layout where All tabs and the toggle leave the top row. The page meets the sidebar at the `divider` line. Focus alone never grows the field: it grows into the suggestions surface (see Suggestions) once there are rows to show, and Esc, Return or a click outside shrink it back. Collapsing the sidebar hides it completely (see Hidden sidebar): this layout has no rail and never a toolbar row. On Windows and Linux, nothing holds the minimize, maximize and close buttons here, so they stay out of sight: when the pointer comes within 10 px of the window's top edge above where they go, they slide down over the page's top right corner in the `toolbar` color, with the `divider` line along their two edges on the page. The corner stays square. They slide away 300 ms after the pointer leaves them, with 16 px of leeway. A drag that ends up in the corner doesn't reveal them. |
+| Hidden sidebar | With everything in the sidebar, the collapsed sidebar leaves nothing in the window but the page. The page fills the window, and the window controls leave with the sidebar, the traffic lights included. Within 8 px of the window's left edge, or up to 24 px outside it, the pointer brings the sidebar back over the page, which stays in place. So does focusing the address field, or opening anything that hangs from the sidebar. A press at the edge or a drag that ends up there doesn't, unless it carries something to drop. The sidebar slides away 300 ms after it is last in use, with 16 px of leeway for the pointer. It is in use while the pointer is over it, it has the keyboard focus, or a menu or popover of the window is open. A pointer that returns to the sidebar while it slides away brings it back, unless the user hid it. |
 
 ### Popovers and pages
 
@@ -725,26 +726,18 @@ white). The tab is titled "New Tab", and the address field never shows "about:ne
 
 ### Sidebar collapse with everything in the sidebar
 
-Collapsed, this layout is the normal collapsed layout (toolbar row plus rail), so expanding
-and collapsing move the toolbar's controls into the sidebar and back. Nothing flies from
-one place to the other: controls that change place fade out and in, and only edges move.
+Collapsed, the sidebar is past the window's left edge in its open layout, so nothing in it
+changes, fades or resizes on the way. It only slides.
 
-- Expanding, all over `slow` (220 ms) with `move`:
-  1. The toolbar row's contents (back, forward, reload, field, buttons) fade out in the
-     first 80 ms.
-  2. The sidebar widens from 52 to 236 px while the toolbar row's height shrinks to 0. The
-     page slides up with the toolbar row's bottom edge and is covered by the widening
-     sidebar; it is moved, not laid out again, on every frame.
-  3. The sidebar's back, forward and reload (in the top row), field and bottom bar fade in
-     over the last 120 ms. Rail tiles
-     become rows as in the normal sidebar: the titles fade in, and the favicons stay put.
-  4. The page resizes once, at the end, to its new width and height.
-- Collapsing is the same in reverse: sidebar contents fade out first, the width and the
-  toolbar row animate together, and the toolbar contents fade in last.
-- The traffic lights, Ladybird button and sidebar toggle (at the bottom left) are in the
-  same place in both layouts and never move.
-- If the address field is focused, focus, text, selection and caret move to the other
-  field.
+- Expanding and collapsing, over `slow` (220 ms) with `move`: the sidebar and the page slide
+  together, the page's left edge on the sidebar's right one. The page fills the rest of the
+  window all the way, resizing on every frame, so what it centers goes straight to its place.
+- Showing the collapsed sidebar over the page, over `fast` (100 ms) with `enter`, and `exit`
+  as it leaves: only the sidebar moves. It has the delay and the duration that are configured
+  for expanding vertical tabs on hover. Expanding it from there moves only the page.
+- The traffic lights are part of the sidebar's top row, and slide with it.
+- What opens from the collapsed sidebar with the keyboard, such as All Tabs, has it there at
+  once rather than sliding in behind.
 
 The full motion catalog (tabs, sidebar, suggestions, swipe navigation, find, bookmarks,
 zoom chip, drag and drop) is on the canvas's motion spec board.
