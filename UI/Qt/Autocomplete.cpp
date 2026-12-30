@@ -232,7 +232,8 @@ public:
     {
         painter->save();
         painter->setRenderHint(QPainter::Antialiasing, true);
-        auto const& panel = Theme::panel(*option.widget);
+        auto palette = Theme::chrome_palette(*option.widget);
+        auto const& panel = Theme::panel(palette);
 
         auto row_rect = option.rect;
         if (index.data(StartsGroupRole).toBool()) {
@@ -249,8 +250,9 @@ public:
             painter->drawRoundedRect(QRectF(row_rect), ROW_CORNER_RADIUS, ROW_CORNER_RADIUS);
         }
 
-        auto text_color = selected ? QColor(Qt::white) : panel.text;
-        auto detail_color = selected ? QColor(255, 255, 255, 224) : panel.muted;
+        auto [text_color, detail_color] = selected
+            ? Theme::SuggestionColors { Qt::white, QColor(255, 255, 255, 224) }
+            : Theme::suggestion_colors(palette, hovered);
 
         auto favicon = index.data(FaviconRole).value<QIcon>();
         auto source = static_cast<WebView::AutocompleteSuggestionSource>(index.data(SourceRole).toInt());
@@ -272,7 +274,7 @@ public:
 
         int x = row_rect.left() + CELL_LEADING_PADDING;
         QRect icon_rect(x, row_rect.top() + (row_rect.height() - CELL_ICON_SIZE) / 2, CELL_ICON_SIZE, CELL_ICON_SIZE);
-        auto icon_color = selected ? QColor(Qt::white) : panel.muted;
+        auto icon_color = selected ? QColor(Qt::white) : detail_color;
         if (source == WebView::AutocompleteSuggestionSource::Search || source == WebView::AutocompleteSuggestionSource::ChooseSearchEngine)
             create_chrome_icon(ChromeIcon::Search, icon_color).paint(painter, icon_rect);
         else if (source == WebView::AutocompleteSuggestionSource::Extension)

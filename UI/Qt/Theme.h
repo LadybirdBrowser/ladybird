@@ -122,6 +122,12 @@ PanelColors const& panel();
 PanelColors const& panel(QPalette const&);
 PanelColors const& panel(QWidget const&);
 
+struct SuggestionColors {
+    QColor text;
+    QColor detail;
+};
+SuggestionColors suggestion_colors(QPalette const&, bool hovered);
+
 // The palette for widgets that take the interface theme's appearance, such as the reviews of reports. Some platform
 // themes keep the system's palette whatever color scheme is asked for, and the panel colors then stand in for it.
 QPalette interface_palette(QPalette);
