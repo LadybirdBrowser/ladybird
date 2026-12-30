@@ -146,18 +146,6 @@ Utf16String Node::node_name() const
     return Utf16String::adopt_raw(RustFFI::rust_dom_node_name(this));
 }
 
-// https://dom.spec.whatwg.org/#concept-doctype-publicid
-Utf16String document_type_public_id(DocumentType const& doctype)
-{
-    return Utf16String::adopt_raw(RustFFI::rust_dom_document_type_public_id(&doctype));
-}
-
-// https://dom.spec.whatwg.org/#concept-doctype-systemid
-Utf16String document_type_system_id(DocumentType const& doctype)
-{
-    return Utf16String::adopt_raw(RustFFI::rust_dom_document_type_system_id(&doctype));
-}
-
 // https://dom.spec.whatwg.org/#ref-for-dom-node-textcontent%E2%91%A0
 WebIDL::ExceptionOr<void> Node::set_text_content(Optional<Utf16String> const& maybe_content)
 {
