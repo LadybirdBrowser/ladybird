@@ -66,10 +66,37 @@ Vector<SessionHistoryTraversalQueue::Item> SessionHistoryTraversalQueue::take_sy
     return taken;
 }
 
+bool SessionHistoryTraversalQueue::run_nested_steps(Item item, Function<void()> on_end)
+{
+    VERIFY(!is_running_nested_steps());
+    auto promise = Core::Promise<Empty>::construct();
+    m_running_nested_steps = promise;
+    item.steps(promise);
+
+    if (promise->is_resolved()) {
+        // NB: The steps that these ran within can have ended meanwhile.
+        schedule_processing();
+        return true;
+    }
+
+    promise->when_resolved([weak_this = make_weak_ptr(), on_end = move(on_end)](Empty) {
+        if (!weak_this)
+            return;
+        on_end();
+        if (weak_this)
+            weak_this->process_queue();
+    });
+    return false;
+}
+
 void SessionHistoryTraversalQueue::process_queue()
 {
     for (;;) {
-        if (is_running_steps()) {
+        // NB: The queue is processed again once these end.
+        if (is_running_nested_steps())
+            return;
+
+        if (is_pending(m_running_steps)) {
             m_running_steps->when_resolved([weak_this = make_weak_ptr()](Empty) {
                 if (weak_this)
                     weak_this->process_queue();

@@ -71,16 +71,25 @@ public:
     // Takes the synchronous navigation steps of a navigable that end with those that finalize the given entry, if any do.
     Vector<Item> take_synchronous_navigation_steps_through(Web::HTML::CrossProcessId target_navigable, Web::HTML::SessionHistoryEntryIdentity const& last_target_entry);
 
+    // Runs steps taken from the queue while others are running. The queue goes on once both have ended.
+    // Returns whether the steps ended synchronously. If they didn't, on_end is called once they do.
+    [[nodiscard]] bool run_nested_steps(Item, Function<void()> on_end);
+
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#tn-running-nested-apply-history-step
+    bool is_running_nested_steps() const { return is_pending(m_running_nested_steps); }
+
     u64 last_enqueued_sequence_number() const { return m_last_enqueued_sequence_number; }
 
     bool current_item_is_synchronous_navigation_steps() const { return m_current_item_is_synchronous_navigation_steps; }
 
     bool is_empty() const { return m_algorithm_set.is_empty(); }
-    bool is_running_steps() const { return m_running_steps && !m_running_steps->is_resolved() && !m_running_steps->is_rejected(); }
+    bool is_running_steps() const { return is_pending(m_running_steps) || is_running_nested_steps(); }
 
     void schedule_processing();
 
 private:
+    static bool is_pending(RefPtr<Core::Promise<Empty>> const& steps) { return steps && !steps->is_resolved() && !steps->is_rejected(); }
+
     void process_queue();
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#session-history-traversal-parallel-queue-algorithm-set
@@ -91,6 +100,7 @@ private:
     bool m_processing_scheduled { false };
     bool m_current_item_is_synchronous_navigation_steps { false };
     RefPtr<Core::Promise<Empty>> m_running_steps;
+    RefPtr<Core::Promise<Empty>> m_running_nested_steps;
 };
 
 }

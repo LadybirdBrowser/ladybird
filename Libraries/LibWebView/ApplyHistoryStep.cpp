@@ -25,10 +25,8 @@ ApplyHistoryStep::ApplyHistoryStep(
     Web::HTML::UserNavigationInvolvement user_involvement,
     Optional<Web::Bindings::NavigationType> navigation_type)
     : m_traversable(traversable)
-    , m_weak_traversable(traversable.make_weak_ptr<CanonicalTraversable>())
     , m_session_history(traversable.m_session_history)
     , m_session_history_traversal_queue(traversable.m_history_traversal_queue)
-    , m_traversable_state(traversable.m_apply_history_step_traversable_state)
     , m_operation(operation)
     , m_operation_id(operation_id)
     , m_operation_sequence_number(operation_sequence_number)
@@ -40,13 +38,6 @@ ApplyHistoryStep::ApplyHistoryStep(
     , m_user_involvement(user_involvement)
     , m_navigation_type(navigation_type)
 {
-}
-
-ApplyHistoryStep::~ApplyHistoryStep()
-{
-    // NB: A finished operation is destroyed in a later turn of the event loop, and its tab can close before that.
-    if (m_running_synchronous_navigation_steps && m_weak_traversable)
-        m_traversable_state.running_nested_apply_history_step = false;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step
@@ -328,7 +319,7 @@ void ApplyHistoryStep::nonchanging_navigable_updated()
 
 void ApplyHistoryStep::process_changing_navigable_continuations()
 {
-    if (m_continuation_being_applied || m_running_synchronous_navigation_steps)
+    if (m_continuation_being_applied || m_is_waiting_for_synchronous_navigation_steps)
         return;
 
     // AD-HOC: The run waits for its loads outside the session history traversal queue, and goes on in it.
@@ -348,7 +339,7 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
         //         navigation jump into that application. Both pushes could otherwise derive their target from the same
         //         current history step and the later push could remove the earlier entry as forward history.
         if (!m_session_history_traversal_queue.current_item_is_synchronous_navigation_steps()
-            && !m_traversable_state.running_nested_apply_history_step) {
+            && !m_session_history_traversal_queue.is_running_nested_steps()) {
             // IPC allows WebContent to append more steps while a nested run is pending. Limit this pass to the steps present at its
             // start so a ready continuation cannot be starved.
             if (!m_synchronous_navigation_steps_to_jump_through.has_value())
@@ -368,27 +359,19 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
                     break;
 
                 // 3. Set traversable's running nested apply history step to true.
-                m_traversable_state.running_nested_apply_history_step = true;
-
                 // 4. Run steps.
-                auto promise = Core::Promise<Empty>::construct();
-                item->steps(promise);
-
                 // 5. Set traversable's running nested apply history step to false.
-                if (promise->is_resolved()) {
-                    m_traversable_state.running_nested_apply_history_step = false;
-                    continue;
-                }
-                m_running_synchronous_navigation_steps = promise;
-                promise->when_resolved([&traversable = m_traversable, operation_id = m_operation_id](Empty&) {
+                auto steps_ended = m_session_history_traversal_queue.run_nested_steps(item.release_value(), [&traversable = m_traversable, operation_id = m_operation_id] {
                     auto* run = traversable.find_history_step_run(operation_id);
                     if (!run)
                         return;
-                    run->m_traversable_state.running_nested_apply_history_step = false;
-                    run->m_running_synchronous_navigation_steps = nullptr;
+                    run->m_is_waiting_for_synchronous_navigation_steps = false;
                     run->process_changing_navigable_continuations();
                 });
-                return;
+                if (!steps_ended) {
+                    m_is_waiting_for_synchronous_navigation_steps = true;
+                    return;
+                }
             }
 
             m_synchronous_navigation_steps_to_jump_through.clear();
