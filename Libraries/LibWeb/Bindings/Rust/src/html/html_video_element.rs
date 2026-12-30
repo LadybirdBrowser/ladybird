@@ -33,17 +33,7 @@ use crate::html::video_playback_quality::VideoPlaybackQuality;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
 use crate::picture_in_picture::picture_in_picture_window::PictureInPictureWindow;
 
-/// The current high resolution time of the relevant global object of a video element and its video frame counts since
-/// it last loaded, as HTMLVideoElement.cpp has them.
-#[repr(C)]
-struct PlaybackQualityValues {
-    current_time: f64,
-    presented_frames: u64,
-    dropped_frames: u64,
-}
-
 unsafe extern "C" {
-    fn web_html_video_element_playback_quality_values(video: *mut c_void) -> PlaybackQualityValues;
     fn web_html_video_element_has_picture_in_picture_support(video: *mut c_void) -> bool;
     fn web_html_video_element_enqueue_picture_in_picture_request(video: *mut c_void, promise: *mut c_void);
 }
@@ -195,8 +185,7 @@ pub(crate) fn get_video_playback_quality(
     this: &DomNode,
     cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Ref<VideoPlaybackQuality>> {
-    // SAFETY: The node is a live video element.
-    let values = unsafe { web_html_video_element_playback_quality_values(this.as_ptr()) };
+    let values = dom_bindings::video_playback_quality_values(cx, this.cell());
     let clamp_count = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
 
     // 1. Let playbackQuality be a new instance of VideoPlaybackQuality.

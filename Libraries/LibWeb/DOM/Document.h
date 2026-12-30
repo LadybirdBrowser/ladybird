@@ -980,7 +980,7 @@ public:
     GC::Ptr<Element> fullscreen_element() const;
 
     void fully_exit_fullscreen();
-    void exit_fullscreen(Optional<HTML::CrossProcessId> requesting_navigable_id = {});
+    void exit_fullscreen(HTML::CrossProcessId const& requesting_navigable_id);
 
     // https://w3c.github.io/picture-in-picture/#picture-in-picture-element
     GC::Ptr<Element> picture_in_picture_element() const { return m_document_core.picture_in_picture_element; }

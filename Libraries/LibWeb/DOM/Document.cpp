@@ -55,7 +55,6 @@
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/CommitMessages.h>
-#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentObserver.h>
@@ -778,7 +777,7 @@ void Document::apply_content_blocker_removals()
                 if (rule.attribute)
                     element->remove_attribute(name);
                 else if (element->has_class(name))
-                    element->class_list()->remove(name.view());
+                    RustFFI::rust_dom_element_remove_class(element.ptr(), name.raw_identity());
             }
         }
     }
@@ -3500,9 +3499,9 @@ void Document::fully_exit_fullscreen()
 
 // NB: The bindings run the steps, see Bindings/Rust/src/page/fullscreen.rs.
 // https://fullscreen.spec.whatwg.org/#exit-fullscreen
-void Document::exit_fullscreen(Optional<HTML::CrossProcessId> requesting_navigable_id)
+void Document::exit_fullscreen(HTML::CrossProcessId const& requesting_navigable_id)
 {
-    web_page_exit_fullscreen(*this, requesting_navigable_id.has_value() ? &requesting_navigable_id.value() : nullptr);
+    web_page_exit_fullscreen(*this, requesting_navigable_id);
 }
 
 void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
@@ -3519,11 +3518,11 @@ void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
 
     // NB: A Picture-in-Picture video stays on screen while its document is hidden, so it may keep the screen awake.
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(old_element.ptr())) {
-        HTML::update_media_controls(*media_element);
+        RustFFI::rust_html_media_update_controls(media_element);
         HTML::update_screen_wake_lock(*media_element);
     }
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(element.ptr())) {
-        HTML::update_media_controls(*media_element);
+        RustFFI::rust_html_media_update_controls(media_element);
         HTML::update_screen_wake_lock(*media_element);
     }
 

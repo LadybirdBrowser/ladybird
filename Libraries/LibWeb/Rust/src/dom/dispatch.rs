@@ -117,6 +117,8 @@ pub struct EventHooks {
     pub listener_is_of_world_of_event: fn(event: &EventCell, callback: ListenerCallback<'_>) -> bool,
     /// Whether the event is a PointerEvent whose pointerType is "mouse".
     pub is_mouse_pointer_event: fn(event: &EventCell) -> bool,
+    /// The keyCode attribute of the event, if it is a KeyboardEvent.
+    pub key_code: fn(event: &EventCell) -> Option<u32>,
     /// Retargets the touch lists of the event against its currentTarget, if it is a TouchEvent.
     pub retarget_touch_lists: fn(event: &EventCell),
     pub set_target_of_coalesced_events: fn(event: &EventCell),
@@ -732,7 +734,7 @@ pub(crate) fn dispatch_pending_animation_event(
     (hooks(main_thread).dispatch_pending_animation_event)(animation, event);
 }
 
-fn hooks(_main_thread: &mut MainThread<'_>) -> &'static EventHooks {
+pub(crate) fn hooks(_main_thread: &mut MainThread<'_>) -> &'static EventHooks {
     &bindings_hooks().events
 }
 

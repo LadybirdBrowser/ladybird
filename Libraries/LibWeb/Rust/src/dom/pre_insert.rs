@@ -235,6 +235,15 @@ pub(crate) fn pre_insert(
     PreInsertValidity::Valid
 }
 
+/// Appends `node`, which may go there, to `parent`.
+/// https://dom.spec.whatwg.org/#concept-node-append
+pub(crate) fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef) {
+    let validity = with_nodes_to_insert(main_thread, node, None, |main_thread, nodes| {
+        pre_insert(main_thread, node, parent, None, nodes)
+    });
+    debug_assert!(validity == PreInsertValidity::Valid, "the parent takes the node");
+}
+
 /// https://dom.spec.whatwg.org/#concept-doctype
 pub(super) fn is_doctype(node: Node<'_>) -> bool {
     node.node_type() == NodeType::DOCUMENT_TYPE_NODE

@@ -33,7 +33,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Ref, cell_into_abi, interface_cell, interface_object_ref, realm_of_node_document};
+use crate::bindings::interface::{Ref, interface_cell, interface_object_ref, realm_of_node_document};
 use crate::bindings::promise::{pending_steps, promise_from_abi, run_pending_steps};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
@@ -116,6 +116,7 @@ pub(crate) const HOOKS: MediaElementOps = MediaElementOps {
     set_video_dimensions_from_selected_video_track,
     enable_an_audio_track_if_none_is_enabled,
     select_a_video_track_if_none_is_selected,
+    has_audio_track: |element| !audio_track_list(&DomNode::from(element)).is_empty(),
     has_video_track,
     remove_all_audio_and_video_tracks,
     time_marches_on: |element, reason| text_track_list(element).time_marches_on(Vm::of_this_thread(), reason),
@@ -488,11 +489,6 @@ pub(super) fn has_video_track(element: &NodeCell) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_media_element_has_audio_track(element: &NodeCell) -> bool {
-    !audio_track_list(&DomNode::from(element)).is_empty()
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_rust_html_media_element_has_enabled_audio_track(element: &NodeCell) -> bool {
     audio_track_list(&DomNode::from(element)).has_enabled_track()
 }
@@ -507,20 +503,24 @@ pub extern "C" fn web_rust_html_media_element_has_selected_video_track(element: 
     video_track_list(&DomNode::from(element)).selected_index_value() >= 0
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_media_element_audio_tracks_event_target(element: &NodeCell) -> *mut c_void {
-    audio_track_list(&DomNode::from(element)).event_target().as_ptr()
+fn add_to_audio_track_list(vm: &Vm, this: &DomNode, audio_track: Ref<AudioTrack>) {
+    audio_track_list(this).add_track(vm, audio_track);
+    dom_bindings::media_audio_tracks_changed(this.on_main_thread(), this.cell());
 }
 
 pub(crate) fn add_audio_track(vm: &Vm, this: &DomNode, audio_track: Ref<AudioTrack>) {
-    audio_track_list(this).add_track(vm, audio_track);
+    add_to_audio_track_list(vm, this, audio_track);
     if audio_track.enabled_value() {
         update_playback_of_audio_track(this, &audio_track, true);
     }
 }
 
 pub(crate) fn remove_audio_track(vm: &Vm, this: &DomNode, audio_track: Ref<AudioTrack>) {
-    if audio_track_list(this).remove_track(vm, audio_track) && audio_track.enabled_value() {
+    if !audio_track_list(this).remove_track(vm, audio_track) {
+        return;
+    }
+    dom_bindings::media_audio_tracks_changed(this.on_main_thread(), this.cell());
+    if audio_track.enabled_value() {
         update_playback_of_audio_track(this, &audio_track, false);
     }
 }
@@ -729,7 +729,7 @@ fn on_audio_track_added(vm: &Vm, this: &DomNode, track: &Track) {
 
     // 2. Update the media element's audioTracks attribute's AudioTrackList object with the new AudioTrack object.
     let audio_tracks = audio_track_list(this);
-    audio_tracks.add_track(vm, audio_track);
+    add_to_audio_track_list(vm, this, audio_track);
 
     // 3. Let enable be unknown.
     let mut enable = None;
@@ -873,7 +873,7 @@ pub(crate) fn on_media_stream_track_added(vm: &Vm, this: &DomNode, track: &Track
     let audio_track = AudioTrack::create(vm, this, track);
     audio_track.base().set_id(media_stream_track_id);
     let audio_tracks = audio_track_list(this);
-    audio_tracks.add_track(vm, audio_track);
+    add_to_audio_track_list(vm, this, audio_track);
     audio_track.set_enabled_value(vm, true);
 
     dispatch_track_event(
@@ -1264,22 +1264,4 @@ pub(crate) fn add_text_track(
 ) -> WebIdlResult<Ref<TextTrack>> {
     let list = text_tracks(this, cx)?;
     Ok(text_track_list::add_text_track(cx.vm(), list, kind, label, language))
-}
-
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_html_media_element_buffered(element: &NodeCell) -> *mut c_void {
-    let ranges = dom_bindings::media_buffered_ranges(world::on_main_thread(Vm::of_this_thread()), element);
-    cell_into_abi(create_time_ranges(Vm::of_this_thread(), ranges))
-}
-
-/// # Safety
-///
-/// The node must be a live media element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_html_media_element_seekable(element: &NodeCell) -> *mut c_void {
-    let range = dom_bindings::media_seekable_range(world::on_main_thread(Vm::of_this_thread()), element);
-    cell_into_abi(create_time_ranges(Vm::of_this_thread(), range))
 }

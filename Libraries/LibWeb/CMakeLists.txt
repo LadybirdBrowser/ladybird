@@ -45,7 +45,6 @@ set(SOURCES
     DOM/DocumentBindingsExports.cpp
     DOM/DocumentLoading.cpp
     DOM/DocumentObserver.cpp
-    DOM/DOMTokenList.cpp
     DOM/Element.cpp
     DOM/ElementBindingsExports.cpp
     DOM/ElementFactory.cpp
@@ -126,8 +125,6 @@ set(SOURCES
     HTML/HTMLInputElement.cpp
     HTML/HTMLLinkElement.cpp
     HTML/HTMLMediaElement.cpp
-    HTML/MediaControls.cpp
-    HTML/MediaStatistics.cpp
     HTML/HTMLVideoElement.cpp
     HTML/ImageBitmap.cpp
     HTML/LinkHeaders.cpp
@@ -181,7 +178,6 @@ set(SOURCES
     HTML/Storage.cpp
     HTML/StructuredSerialize.cpp
     HTML/StructuredSerializeRustIntegration.cpp
-    HTML/TimeRanges.cpp
     HTML/Window.cpp
     HTML/WindowOrWorkerGlobalScope.cpp
     HTML/WindowProxy.cpp
@@ -315,10 +311,6 @@ set(SOURCES
 
 generate_css_implementation()
 
-generate_html_implementation()
-
-generate_picture_in_picture_implementation()
-
 generate_web_extensions_implementation()
 
 compile_ipc(../../Services/WebRTCClient/ReceivedAudioReader.ipc ../../Services/WebRTCClient/ReceivedAudioReaderEndpoint.h)
@@ -332,8 +324,6 @@ set(GENERATED_SOURCES
     CSS/Keyword.h
     CSS/PropertyID.cpp
     CSS/PseudoElement.cpp
-    HTML/MediaControlsDOM.cpp
-    PictureInPicture/PictureInPicturePlayerDOM.cpp
     WebExtensions/ExtensionAPISurfaceScriptSource.cpp
 )
 

@@ -17,6 +17,7 @@
 //! through hooks.
 
 use crate::dom::entry_node::EntryNode;
+use crate::html::media_controls;
 use core::cell::OnceCell;
 use core::cell::UnsafeCell;
 
@@ -140,6 +141,9 @@ fn set_fullscreen_flag(main_thread: &mut MainThread<'_>, element: NodeRef, value
     let is_modal_dialog = element.class_id().is_a(NodeClassId::HTMLDialogElement) && dialog::is_modal(element);
     record_element_state_changed(element, FfiStateFact::Modal, value || is_modal_dialog);
     hooks::fullscreen_step(main_thread, element, FullscreenStep::FullscreenFlagChanged, value);
+    if element.class_id().is_a(NodeClassId::HTMLMediaElement) {
+        media_controls::fullscreen_flag_changed(main_thread, element);
+    }
 }
 
 /// The request type of the request that made `element` fullscreen.
@@ -442,6 +446,24 @@ fn run_exit_fullscreen_steps(main_thread: &mut MainThread<'_>, document: NodeRef
 fn exit_fullscreen_without_promise(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if let Some((doc, resize)) = run_exit_fullscreen_steps(main_thread, document) {
         (page::hooks().run_remaining_exit_fullscreen_steps)(doc.cell(), resize);
+    }
+}
+
+/// Makes `element` fullscreen, or exits fullscreen if it is the fullscreen element of its document, as the user asked
+/// for it.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_toggle_fullscreen(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    toggle_fullscreen(&mut main_thread, element);
+}
+
+/// See [`rust_dom_toggle_fullscreen`].
+pub(crate) fn toggle_fullscreen(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let document = element.document();
+    if fullscreen_element(document) == Some(element) {
+        exit_fullscreen_without_promise(main_thread, document);
+    } else {
+        (page::hooks().request_fullscreen)(element.cell());
     }
 }
 

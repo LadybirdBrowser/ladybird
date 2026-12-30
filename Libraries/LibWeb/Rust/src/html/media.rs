@@ -11,6 +11,7 @@
 //! https://html.spec.whatwg.org/multipage/media.html#media-elements
 
 use crate::dom::entry_node::EntryNode;
+use crate::html::media_controls::{self, MediaControls};
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -58,6 +59,7 @@ use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::trace::fields_without_cells;
 use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef, WrappableMember};
+use crate::editing::document_editing::WeakNode;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::TaskSource;
 use crate::html::event_loop::task::queue_a_media_element_task;
@@ -252,6 +254,15 @@ pub(crate) struct MediaElementState {
     pub(super) failure_steps: Cell<Option<FailureSteps>>,
     pub(crate) selected_video_track: InterfaceObjectMember,
     pub(super) media_stream_playback: RefCell<Option<Rc<dyn MediaStreamPlayback>>>,
+    pub(super) controls: RefCell<Option<Rc<MediaControls>>>,
+    /// Whether the element has the event listeners of its controls, which it keeps.
+    pub(super) controls_listen_to_host: Cell<bool>,
+    /// Whether the document has the event listener of the controls of the element for changes of the selection.
+    pub(super) controls_listen_to_selection: Cell<bool>,
+    /// The document in whose next animation frame the controls of the element update their timeline, if any.
+    pub(super) timeline_update_document: RefCell<Option<WeakNode>>,
+    /// The serial number of the latest request for that. The earlier ones do nothing.
+    pub(super) timeline_update_serial: Cell<u64>,
 }
 
 /// The playback of the MediaStream that a media element plays, which the Rust bindings implement.
@@ -294,8 +305,8 @@ impl Drop for MediaElementStateField {
     }
 }
 
-// SAFETY: Visits the promises in place, in memory that the element owns, which nothing changes while a collection runs.
-//         The delayer holds its document weakly.
+// SAFETY: Visits the promises and the parts of the controls in place, in memory that the element owns, which nothing
+//         changes while a collection runs. The delayer holds its document weakly.
 unsafe impl Trace for MediaElementStateField {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         if let Some(state) = self.get() {
@@ -303,6 +314,9 @@ unsafe impl Trace for MediaElementStateField {
             unsafe {
                 (*state.pending_play_promises.as_ptr()).trace(visitor);
                 (*state.play_promises_held_for_kept_tasks.as_ptr()).trace(visitor);
+                if let Some(controls) = &*state.controls.as_ptr() {
+                    controls.trace(visitor);
+                }
             }
             state.selected_video_track.trace(visitor);
         }
@@ -369,6 +383,9 @@ pub const MEDIA_SOURCE_SELECTION_IS_WAITING: u32 = 1 << 22;
 /// Whether the muted state of the element is true or false, which MEDIA_MUTED then holds, rather than "default".
 /// https://html.spec.whatwg.org/multipage/media.html#concept-media-muted-state
 pub const MEDIA_MUTED_STATE_IS_SET: u32 = 1 << 23;
+/// Whether the controls of the element show the statistics, which describe how the media is decoded and played, for
+/// people diagnosing playback.
+pub const MEDIA_SHOWS_STATISTICS: u32 = 1 << 24;
 
 /// The flags of a media element as it is created.
 pub const MEDIA_INITIAL_FLAGS: u32 = MEDIA_SHOW_POSTER | MEDIA_PAUSED | MEDIA_CAN_AUTOPLAY;
@@ -398,6 +415,7 @@ const _: () = {
         MEDIA_HAS_SOURCE_SELECTION,
         MEDIA_SOURCE_SELECTION_IS_WAITING,
         MEDIA_MUTED_STATE_IS_SET,
+        MEDIA_SHOWS_STATISTICS,
     ];
     let mut seen = 0;
     let mut index = 0;
@@ -429,7 +447,6 @@ pub const HAVE_ENOUGH_DATA: u8 = 4;
 pub(super) const MEDIA_CORE_OFFSET: usize = HTML_ELEMENT_PAYLOAD_OFFSET;
 
 /// An exception that setting an attribute of a media element throws.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MediaException {
     /// The setter ran to the end.
@@ -645,7 +662,7 @@ pub(crate) fn attribute_change_steps(
         // FIXME: Propagate the exception.
         load_element(main_thread, element);
     } else if local_name == ak::fly_string_raw!("controls") {
-        step(main_thread, element, MediaStep::UpdateMediaControls);
+        media_controls::update(main_thread, element);
     } else if local_name == ak::fly_string_raw!("loop") {
         // AD-HOC: Other browsers reflect the loop attribute in the ended attribute immediately, rather than once the
         //         event loop reaches step 1.
@@ -654,7 +671,7 @@ pub(crate) fn attribute_change_steps(
         preload_or_autoplay_attribute_changed(main_thread, element);
     } else if name.namespace().is_none() && local_name == ak::fly_string_raw!("muted") {
         muted_attribute_changed(main_thread, element);
-        step(main_thread, element, MediaStep::MutedAttributeChanged);
+        media_controls::volume_state_changed(main_thread, element);
     }
 }
 
@@ -735,9 +752,16 @@ pub(super) fn queue_firing_an_event(main_thread: &mut MainThread<'_>, element: N
         element,
         TaskRetention::DroppedWithDocument,
         move |main_thread, element| {
-            fire_an_event(main_thread, element, event_type, 0);
+            fire_media_event(main_thread, element, event_type);
         },
     );
+}
+
+/// Fires an event of the type `event_type`, the raw word of an interned string that is never freed, at `element`, which
+/// the controls that play its media follow before the page hears of it.
+pub(super) fn fire_media_event(main_thread: &mut MainThread<'_>, element: NodeRef, event_type: usize) {
+    media_controls::follow_media_event(main_thread, element, event_type);
+    fire_an_event(main_thread, element, event_type, 0);
 }
 
 fn queue_time_update_event(main_thread: &mut MainThread<'_>, element: NodeRef) {
@@ -1260,7 +1284,7 @@ fn notify_about_playing(main_thread: &mut MainThread<'_>, element: NodeRef) {
             set_official_playback_position(main_thread, element, starting_position);
 
             // 1. Fire an event named playing at element.
-            fire_an_event(main_thread, element, ak::fly_string_raw!("playing"), 0);
+            fire_media_event(main_thread, element, ak::fly_string_raw!("playing"));
 
             // 2. Resolve pending play promises with promises.
             resolve_pending_play_promises(main_thread, element, &promises);
@@ -1570,7 +1594,7 @@ pub(crate) fn pause_element(main_thread: &mut MainThread<'_>, element: NodeRef) 
                 dispatch_time_update_event(main_thread, element);
 
                 // 2. Fire an event named pause at the element.
-                fire_an_event(main_thread, element, ak::fly_string_raw!("pause"), 0);
+                fire_media_event(main_thread, element, ak::fly_string_raw!("pause"));
 
                 // 3. Reject pending play promises with promises and an "AbortError" DOMException.
                 reject_pending_play_promises(
@@ -1986,7 +2010,7 @@ fn reached_end_of_media_playback(main_thread: &mut MainThread<'_>, element: Node
                 let promises = take_pending_play_promises(element);
 
                 // 2. Fire an event named pause at the media element.
-                fire_an_event(main_thread, element, ak::fly_string_raw!("pause"), 0);
+                fire_media_event(main_thread, element, ak::fly_string_raw!("pause"));
 
                 // 3. Take pending play promises and reject pending play promises with the result and an "AbortError"
                 //    DOMException.
@@ -2871,7 +2895,7 @@ pub(super) fn listen_to_playback_manager(
     let weak = weak_element(element);
     playback_manager.set_on_seekable_ranges_change(Some(Rc::new(move || {
         with_live_element(&weak, |main_thread, element| {
-            step(main_thread, element, MediaStep::SeekableRangesChanged);
+            media_controls::seekable_ranges_changed(main_thread, element);
         });
     })));
 }
@@ -2917,7 +2941,9 @@ fn playback_manager_state_changed(main_thread: &mut MainThread<'_>, element: Nod
     upon_has_ended_playback_possibly_changed(main_thread, element);
 }
 
-fn report_playback_debug_info(main_thread: &mut MainThread<'_>, element: NodeRef, reports: bool) {
+/// Has the playback manager of `element`, if any, report how it decodes and plays the media to its controls, or stops
+/// it.
+pub(super) fn report_playback_debug_info(main_thread: &mut MainThread<'_>, element: NodeRef, reports: bool) {
     let Some(playback_manager) = playback_manager(main_thread, element) else {
         return;
     };
@@ -2927,9 +2953,7 @@ fn report_playback_debug_info(main_thread: &mut MainThread<'_>, element: NodeRef
     }
     let weak = weak_element(element);
     playback_manager.set_debug_info_reporter(Some(Rc::new(move || {
-        with_live_element(&weak, |main_thread, element| {
-            step(main_thread, element, MediaStep::PlaybackDebugInfoReported);
-        });
+        with_live_element(&weak, media_controls::debug_info_reported);
     })));
 }
 
@@ -2941,19 +2965,9 @@ pub unsafe extern "C" fn rust_html_media_adopt_playback_manager(core: &MediaCore
     core.playback_manager.adopt(playback_manager.cast());
 }
 
-// Has the playback manager of `element`, if any, report how it decodes and plays the media to the element, or stops it.
-// The element must be live, and the call made on the main thread.
-#[allow(clippy::missing_safety_doc)]
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_report_playback_debug_info(element: EntryNode<'_>, reports: bool) {
-    let (mut main_thread, element) = element.enter();
-    report_playback_debug_info(&mut main_thread, element, reports);
-}
-
-// Drops the latest report of the playback manager, if any, of the element whose core `core` is.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_clear_playback_debug_info(core: &MediaCore) {
-    if let Some(playback_manager) = core.playback_manager.get() {
+/// Drops the latest report of the playback manager of `element`, if any.
+pub(super) fn clear_latest_playback_debug_info(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if let Some(playback_manager) = playback_manager(main_thread, element) {
         playback_manager.clear_latest_debug_info();
     }
 }
@@ -3035,7 +3049,7 @@ fn dispatch_time_update_event(main_thread: &mut MainThread<'_>, element: NodeRef
     core.set(MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, true);
     core.last_time_update_event_time_ns
         .set(MonotonicTime::now().nanoseconds());
-    fire_an_event(main_thread, element, ak::fly_string_raw!("timeupdate"), 0);
+    fire_media_event(main_thread, element, ak::fly_string_raw!("timeupdate"));
     core.set(MEDIA_RUNNING_TIME_UPDATE_EVENT_HANDLER, false);
 }
 
@@ -3066,17 +3080,9 @@ pub extern "C" fn rust_html_media_fast_seek(element: EntryNode<'_>, time: f64) {
 
 /// Sets the current time of `element` to `time` as the media controls do, which keeps the loop attribute from seeking
 /// back to the start while it stays paused.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_seek_from_media_controls(element: EntryNode<'_>, time: f64) {
-    let (mut main_thread, element) = element.enter();
-    set_current_time(&mut main_thread, element, time);
+pub(super) fn seek_from_media_controls(main_thread: &mut MainThread<'_>, element: NodeRef, time: f64) {
+    set_current_time(main_thread, element, time);
     media_core(&element).set(MEDIA_PREVENT_NEXT_LOOP_WHILE_PAUSED, true);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_set_volume(element: EntryNode<'_>, volume: f64) -> MediaException {
-    let (mut main_thread, element) = element.enter();
-    set_volume(&mut main_thread, element, volume)
 }
 
 #[unsafe(no_mangle)]

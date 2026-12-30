@@ -602,7 +602,7 @@ pub struct KeyStroke {
     pub native_editing_binding_resolved: bool,
 }
 
-fn is_key(key: u32, code: KeyCode) -> bool {
+pub(super) fn is_key(key: u32, code: KeyCode) -> bool {
     key == code as u32
 }
 

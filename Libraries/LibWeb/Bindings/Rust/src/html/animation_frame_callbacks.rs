@@ -12,10 +12,13 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace, Vm};
+use libweb_rust::dom::event_target::EventTargetCell;
+use libweb_rust::html::window_hooks::AnimationFrameSteps;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::realm_data::{RealmData, realm_data};
+use crate::bindings::world::on_main_thread;
 use crate::bindings::wrapper::main_world_wrapper;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::callback_map::CallbackMap;
@@ -32,7 +35,9 @@ unsafe extern "C" {
 enum AnimationFrameCallback {
     /// The callback of requestAnimationFrame().
     Script(CallbackFunction),
-    /// Steps of LibWeb's C++ code, a GC::Function<void(double)>.
+    /// Steps of the browser for an element.
+    Element(AnimationFrameSteps),
+    /// Steps of WebDriver, a GC::Function<void(double)>.
     Steps(CppCell),
 }
 
@@ -95,6 +100,7 @@ impl AnimationFrameCallbacks {
             // 3. Invoke callback with « now » and "report".
             match callback {
                 AnimationFrameCallback::Script(callback) => callback.invoke_and_report(vm, (), (now,)),
+                AnimationFrameCallback::Element(steps) => steps.run(on_main_thread(vm)),
                 // SAFETY: The callback keeps the steps alive for the call.
                 AnimationFrameCallback::Steps(steps) => unsafe {
                     web_html_run_animation_frame_steps(steps.as_ptr(), now);
@@ -313,29 +319,13 @@ pub extern "C" fn web_html_global_scope_run_the_animation_frame_callbacks(
     }
 }
 
-/// Requests an animation frame of the Window, as requestAnimationFrame() does, for steps of LibWeb's C++ code, and
-/// returns their handle.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_window_request_animation_frame(
-    window: &LentCppCell<cpp_class::Window>,
-    steps: &LentCppCell<cpp_class::AnimationFrameSteps>,
-) -> u32 {
-    // SAFETY: C++ lends a live Window.
+/// Requests an animation frame of the Window, as requestAnimationFrame() does, for steps of the browser.
+pub(crate) fn request_animation_frame_for_steps(window: &EventTargetCell, steps: AnimationFrameSteps) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The event target is a live Window.
     unsafe {
-        request_window_animation_frame(
-            window.vm(),
-            NonNull::from(window).cast(),
-            AnimationFrameCallback::Steps(CppCell::from_lent(steps)),
-        )
+        request_window_animation_frame(vm, NonNull::from(window).cast(), AnimationFrameCallback::Element(steps));
     }
-}
-
-/// Cancels the animation frame request of the Window with the handle, as cancelAnimationFrame() does, which a C++
-/// finalizer may do.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_window_cancel_animation_frame(window: &LentCppCell<cpp_class::Window>, handle: u32) {
-    // SAFETY: C++ lends a Window that is not swept yet.
-    unsafe { cancel_window_animation_frame(window.vm(), NonNull::from(window).cast(), handle) };
 }
 
 /// Adds the steps of WebDriver to run with the timestamp when the Window next runs its animation frame callbacks, along

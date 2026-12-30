@@ -34,7 +34,6 @@ use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::entry_node::LentNode;
 use crate::dom::hooks::MediaStep;
 use crate::dom::layout_invalidation::LayoutUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_update;
@@ -69,6 +68,7 @@ use crate::html::media::MediaCore;
 use crate::html::media::current_playback_position;
 use crate::html::media::media_core;
 use crate::html::media::step;
+use crate::html::media_controls;
 use crate::html::media_data::ops;
 use crate::html::presentational_hints::attribute;
 use crate::layout::used_values::OptionalCssPixels;
@@ -276,12 +276,20 @@ pub(crate) fn attribute_change_steps(
     }
 }
 
-fn visual_source(video: &NodeRef) -> Option<NodeRef> {
+pub(super) fn visual_source(video: &NodeRef) -> Option<NodeRef> {
     // SAFETY: The element keeps its visual source alive.
     unsafe { NodeRef::from_member(&video_core(video).visual_source) }
 }
 
-fn set_visual_source(main_thread: &mut MainThread<'_>, video: NodeRef, source: Option<NodeRef>) {
+/// The elements that show the frames of `element`, a media element, in place of their own.
+pub(super) fn visual_clones(element: &NodeRef) -> Vec<WeakNode> {
+    if element.class_id() != NodeClassId::HTMLVideoElement {
+        return Vec::new();
+    }
+    video_core(element).visual_clones.borrow().clone()
+}
+
+pub(super) fn set_visual_source(main_thread: &mut MainThread<'_>, video: NodeRef, source: Option<NodeRef>) {
     let previous_source = visual_source(&video);
     if previous_source == source {
         return;
@@ -303,7 +311,7 @@ fn set_visual_source(main_thread: &mut MainThread<'_>, video: NodeRef, source: O
         step(main_thread, source, MediaStep::VideoSinkTickingInputsChanged);
     }
     step(main_thread, video, MediaStep::PushVideoPaintFacts);
-    step(main_thread, video, MediaStep::MediaElementForControlsChanged);
+    media_controls::media_element_changed(main_thread, video);
 }
 
 pub(crate) fn set_intrinsic_video_dimensions(
@@ -567,7 +575,7 @@ pub(crate) fn shown_poster_frame(video: NodeRef) -> Option<DecodedImageDataRef> 
     poster_frame(visual_source(&video).unwrap_or(video))
 }
 
-fn current_representation(main_thread: &mut MainThread<'_>, video: NodeRef) -> VideoRepresentation {
+pub(super) fn current_representation(main_thread: &mut MainThread<'_>, video: NodeRef) -> VideoRepresentation {
     let core = media_core(&video);
     let has_poster_frame = video_core(&video).poster_frame.image_data().is_some();
 
@@ -908,11 +916,23 @@ pub extern "C" fn rust_html_video_element_visual_source(video: EntryNode<'_>) ->
     visual_source(&video).into()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_set_visual_source(video: EntryNode<'_>, source: &LentNode) {
-    let (mut main_thread, video) = video.enter();
-    let source = source.hold(&main_thread);
-    set_visual_source(&mut main_thread, video, Some(source));
+/// What the media playback quality of a video element is made of.
+#[repr(C)]
+pub struct VideoPlaybackQualityValues {
+    /// The current high resolution time of the relevant global object of the element.
+    pub current_time: f64,
+    /// How many frames the element presented and dropped since it last loaded.
+    pub presented_frames: u64,
+    pub dropped_frames: u64,
+}
+
+unsafe extern "C" {
+    fn web_html_video_element_playback_quality_values(video: RawNodeRef) -> VideoPlaybackQualityValues;
+}
+
+pub(crate) fn playback_quality_values(_: &mut MainThread<'_>, video: NodeRef) -> VideoPlaybackQualityValues {
+    // SAFETY: The function is called on the main thread with a live video element.
+    unsafe { web_html_video_element_playback_quality_values(video) }
 }
 
 /// Calls `on_clone` with `context` and each element that shows the frames of `video` in place of its own.
@@ -927,7 +947,7 @@ pub unsafe extern "C" fn rust_html_video_element_for_each_visual_clone(
     on_clone: unsafe extern "C" fn(context: *mut c_void, clone: RawNodeRef),
 ) {
     let (_, video) = video.enter();
-    let clones = video_core(&video).visual_clones.borrow().clone();
+    let clones = visual_clones(&video);
     for clone in clones.iter().filter_map(WeakNode::get) {
         // SAFETY: The clone is live, and the caller passes the context that the callback takes.
         unsafe { on_clone(context, clone) };

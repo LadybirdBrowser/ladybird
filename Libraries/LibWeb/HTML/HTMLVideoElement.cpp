@@ -98,11 +98,6 @@ GC::Ptr<HTMLVideoElement> video_visual_source(HTMLVideoElement const& video)
     return as_if<HTMLVideoElement>(DOM::RustFFI::rust_html_video_element_visual_source(&video));
 }
 
-void set_video_visual_source(HTMLVideoElement& video, HTMLVideoElement& source)
-{
-    DOM::RustFFI::rust_html_video_element_set_visual_source(&video, &source);
-}
-
 void for_each_visual_clone(HTMLVideoElement const& video, Function<void(HTMLVideoElement&)> const& callback)
 {
     DOM::RustFFI::rust_html_video_element_for_each_visual_clone(&video, const_cast<Function<void(HTMLVideoElement&)>*>(&callback), [](void* callback, DOM::Node* clone) {
@@ -174,29 +169,12 @@ bool web_html_video_element_hold_latest_presented_frame(Node* node, double now, 
     return true;
 }
 
-}
-
-namespace Web::HTML {
-
-// The current high resolution time of the relevant global object of a video element and its video frame counts since
-// it last loaded, which getVideoPlaybackQuality() in html_video_element.rs makes its VideoPlaybackQuality of.
-struct VideoPlaybackQualityValues {
-    double current_time;
-    u64 presented_frames;
-    u64 dropped_frames;
-};
-static_assert(offsetof(VideoPlaybackQualityValues, presented_frames) == 8 && sizeof(VideoPlaybackQualityValues) == 24);
-
-extern "C" {
-// Called by Bindings/Rust/src/html/html_video_element.rs.
-WEB_API VideoPlaybackQualityValues web_html_video_element_playback_quality_values(HTMLVideoElement*);
-}
-
-VideoPlaybackQualityValues web_html_video_element_playback_quality_values(HTMLVideoElement* video)
+VideoPlaybackQualityValues web_html_video_element_playback_quality_values(Node* node)
 {
-    auto frame_counts = video_frame_counts_since_last_load(*video);
+    auto& video = as<HTML::HTMLVideoElement>(*node);
+    auto frame_counts = HTML::video_frame_counts_since_last_load(video);
     return {
-        .current_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*video)),
+        .current_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(video)),
         .presented_frames = frame_counts.presented,
         .dropped_frames = frame_counts.dropped,
     };

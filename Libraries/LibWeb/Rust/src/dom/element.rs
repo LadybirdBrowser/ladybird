@@ -21,6 +21,7 @@ use hashbrown::HashMap;
 
 use super::anchor_name_map;
 use super::attributes::fly_string_of;
+use super::attributes::set_an_attribute_value;
 use super::bindings::main_thread_and_node;
 use super::cssom_view;
 use super::cssom_view::element_scroll_offset;
@@ -1104,10 +1105,48 @@ pub extern "C" fn rust_dom_element_matches_removal_selector(element: EntryNode<'
     super::selector_query::matches(&mut main_thread, element, &selector).unwrap_or(false)
 }
 
+/// Has `element` have the class `class`, or not, as DOMTokenList's toggle(token, force) does.
+/// https://dom.spec.whatwg.org/#dom-domtokenlist-toggle
+pub(crate) fn set_class(main_thread: &mut MainThread<'_>, element: NodeRef, class: &ak::Utf16FlyString, present: bool) {
+    let mut classes: Vec<ak::Utf16FlyString> = Vec::new();
+    for name in element.element_core().expect("only an element has classes").classes() {
+        let name = name.to_fly_string();
+        if !classes.contains(&name) {
+            classes.push(name);
+        }
+    }
+    if classes.contains(class) == present {
+        return;
+    }
+    if present {
+        classes.push(class.clone());
+    } else {
+        classes.retain(|name| name != class);
+    }
+    let mut value = ak::Utf16StringBuilder::new();
+    for (index, class) in classes.iter().enumerate() {
+        if index > 0 {
+            value.append_ascii(" ");
+        }
+        value.append(class.as_units());
+    }
+    set_an_attribute_value(
+        main_thread,
+        element,
+        BorrowedString::of(&ak::fly_string!("class")),
+        value.to_utf16_string(),
+        None,
+        None,
+    );
+}
+
+/// Removes the class `class`, the raw word of an interned string, from `element`.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_class_list(element: EntryNode<'_>) -> NonNull<c_void> {
+pub extern "C" fn rust_dom_element_remove_class(element: EntryNode<'_>, class: usize) {
     let (mut main_thread, element) = element.enter();
-    class_list(&mut main_thread, element).cell()
+    // SAFETY: The caller holds a reference to the string.
+    let class = unsafe { ak::Utf16FlyString::from_raw_borrowed(class) };
+    set_class(&mut main_thread, element, &class, false);
 }
 
 #[unsafe(no_mangle)]

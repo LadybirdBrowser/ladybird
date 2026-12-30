@@ -10,6 +10,7 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
+use core::ptr::NonNull;
 use std::collections::VecDeque;
 
 use libjs_rust::api::{GcRefCell, Trace, Value, Vm};
@@ -37,7 +38,6 @@ unsafe extern "C" {
     fn web_page_take_held_viewport_size(page: *mut c_void);
 }
 
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FullscreenRequester {
     Bindings,
@@ -465,26 +465,29 @@ impl PageState {
 }
 
 /// See [`request_fullscreen`].
+pub(super) fn request_fullscreen_without_promise(element: &NodeCell) {
+    request_fullscreen(
+        Vm::of_this_thread(),
+        DomNode::from(element),
+        None,
+        FullscreenRequester::Bindings,
+        FullscreenRequestType::Standard,
+    );
+}
+
+/// See [`request_fullscreen`], for WebDriver, which does not need the user to have activated the page.
 ///
 /// # Safety
 ///
-/// The promise must be null or a live WebIDL::Promise. Runs script.
+/// The promise must be a live WebIDL::Promise. Runs script.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_page_request_fullscreen(
-    element: &NodeCell,
-    promise: *mut c_void,
-    requester: FullscreenRequester,
-) {
-    // SAFETY: The element is live, and so is the promise, if any.
-    let (element, promise) = unsafe {
-        let promise = (!promise.is_null()).then(|| promise_from_abi(promise));
-        (DomNode::from(element), promise.map(StoredPromise::from))
-    };
+pub unsafe extern "C" fn web_page_request_fullscreen_for_webdriver(element: &NodeCell, promise: NonNull<c_void>) {
     request_fullscreen(
         Vm::of_this_thread(),
-        element,
-        promise,
-        requester,
+        DomNode::from(element),
+        // SAFETY: Guaranteed by the caller.
+        Some(StoredPromise::from(unsafe { promise_from_abi(promise.as_ptr()) })),
+        FullscreenRequester::WebDriver,
         FullscreenRequestType::Standard,
     );
 }
@@ -493,10 +496,10 @@ pub unsafe extern "C" fn web_page_request_fullscreen(
 #[unsafe(no_mangle)]
 pub extern "C" fn web_page_exit_fullscreen(
     document: &LentCppCell<cpp_class::Document>,
-    requesting_navigable: Option<&CrossProcessId>,
+    requesting_navigable: &CrossProcessId,
 ) {
     let document = CppDocument::from_lent(document);
-    exit_fullscreen(Vm::of_this_thread(), &document, None, requesting_navigable.copied());
+    exit_fullscreen(Vm::of_this_thread(), &document, None, Some(*requesting_navigable));
 }
 
 /// Runs the steps of exiting fullscreen that run in parallel, for the document, without a promise.

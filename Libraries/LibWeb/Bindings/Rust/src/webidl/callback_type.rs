@@ -15,7 +15,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, ListenerSteps};
 use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::callback::CallbackInterface;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::interface::realm_of_node_document;
@@ -99,31 +99,35 @@ pub(crate) fn add_native_event_listener<C: Trace + 'static>(
 
 #[derive(Trace)]
 struct ElementListener {
-    element: DomNode,
+    #[gc(untraced = "the reference is weak")]
+    element: WeakCppCell,
     #[gc(untraced)]
     steps: ListenerSteps,
 }
 
-/// Runs `steps` for `element` with each event of the type `event_type` at `target`.
+/// Runs `steps` for `element` with each event of the type `event_type` at `target`, which does not keep the element
+/// alive.
 pub(crate) fn listen_for_events(
     target: &NodeCell,
     event_type: Utf16FlyString,
     element: &NodeCell,
     steps: ListenerSteps,
 ) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The element is live.
+    let element = unsafe { CppCell::from_raw(DomNode::from(element).as_ptr()) };
     let listener = ElementListener {
-        element: DomNode::from(element),
+        element: WeakCppCell::new(vm, &element),
         steps,
     };
-    add_native_event_listener(
-        Vm::of_this_thread(),
-        target,
-        event_type,
-        listener,
-        |vm, listener, event| {
-            listener
-                .steps
-                .run(on_main_thread(vm), listener.element.cell(), event.cell());
-        },
-    );
+    add_native_event_listener(vm, target, event_type, listener, |vm, listener, event| {
+        // SAFETY: The weak reference is to a node.
+        let element = listener
+            .element
+            .get()
+            .and_then(|cell| unsafe { DomNode::from_ptr(cell.as_ptr()) });
+        if let Some(element) = element {
+            listener.steps.run(on_main_thread(vm), element.cell(), event.cell());
+        }
+    });
 }

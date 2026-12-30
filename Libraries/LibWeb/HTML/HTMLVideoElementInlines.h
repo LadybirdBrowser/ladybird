@@ -44,7 +44,6 @@ bool take_pending_picture_in_picture_promise(HTMLVideoElement&, WebIDL::Promise&
 
 // The element whose frames this element shows in place of its own, such as in a Picture-in-Picture window.
 GC::Ptr<HTMLVideoElement> video_visual_source(HTMLVideoElement const&);
-void set_video_visual_source(HTMLVideoElement&, HTMLVideoElement& source);
 void for_each_visual_clone(HTMLVideoElement const&, Function<void(HTMLVideoElement&)> const&);
 void clear_visual_clones(HTMLVideoElement&);
 bool is_video_shown_elsewhere(HTMLVideoElement const&);

@@ -30,6 +30,7 @@ use crate::dom::hooks::MarqueeStep;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pre_insert::append;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::html_element::remove_attribute;
@@ -39,7 +40,6 @@ use crate::html::microsyntaxes::parse_integer;
 use crate::html::microsyntaxes::parse_non_negative_integer;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
-use crate::html::select_rendering::append;
 use crate::stage::MainThread;
 
 /// The state of a marquee element.

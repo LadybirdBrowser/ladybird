@@ -894,6 +894,7 @@ pub(crate) const HOOKS: WindowHooks = WindowHooks {
     },
     close_watcher_manager: |window| NonNull::from(&window_of(window).state().close_watcher_manager),
     inner_height: |window| window_of(window).state().inner_height(),
+    request_animation_frame: crate::html::animation_frame_callbacks::request_animation_frame_for_steps,
     queue_visibility_state_entry,
     queue_navigation_timing_entry,
 };

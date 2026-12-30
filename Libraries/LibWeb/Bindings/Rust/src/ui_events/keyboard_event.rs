@@ -1017,12 +1017,8 @@ pub(crate) fn create_keyboard_event_for_create_event(vm: &Vm) -> Ref<KeyboardEve
     KeyboardEvent::create(vm, ui_event, init, ak::fly_string!(""))
 }
 
-/// Returns false if the event is not a KeyboardEvent.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_ui_events_keyboard_event_key_code(event: &EventCell, key_code: &mut u32) -> bool {
-    let Some(event) = AnyEvent::of_cell(event).downcast::<KeyboardEvent>() else {
-        return false;
-    };
-    *key_code = event.key_code.get();
-    true
+/// The keyCode attribute of the event, if it is a KeyboardEvent.
+pub(crate) fn key_code(event: &EventCell) -> Option<u32> {
+    let event = AnyEvent::of_cell(event).downcast::<KeyboardEvent>()?;
+    Some(event.key_code.get())
 }

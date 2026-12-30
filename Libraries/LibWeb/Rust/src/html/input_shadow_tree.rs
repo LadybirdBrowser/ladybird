@@ -19,6 +19,7 @@ use crate::css::state_invalidation::record_current_state;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::computed_style_read::is_in_display_none_subtree;
 use crate::css::style::replaced_content::record_replaced_content_input;
+use crate::dom::pre_insert::append;
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
@@ -175,11 +176,6 @@ fn set_part(member: &NodeMember, node: Option<NodeRef>) {
 
 fn has_date_picker(input: NodeRef) -> bool {
     facts(type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0
-}
-
-fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, child: NodeRef) {
-    let validity = pre_insert(main_thread, child, parent, None, &[child]);
-    debug_assert!(validity == PreInsertValidity::Valid, "the shadow tree takes the node");
 }
 
 fn create_element(main_thread: &mut MainThread<'_>, input: NodeRef, name: CreatedElementName) -> NodeRef {
@@ -1262,7 +1258,7 @@ fn file_name_for_label(name: ak::Utf16String) -> ak::Utf16String {
 }
 
 /// String replace all with `string` within `parent`.
-fn replace_all_text(main_thread: &mut MainThread<'_>, parent: NodeRef, string: &ak::Utf16String) {
+pub(super) fn replace_all_text(main_thread: &mut MainThread<'_>, parent: NodeRef, string: &ak::Utf16String) {
     let string = BorrowedString::of(string);
     // SAFETY: The list lives for the call.
     unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, parent, string, list)) };

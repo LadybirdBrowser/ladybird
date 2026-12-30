@@ -9,15 +9,14 @@
 
 use libjs_rust::api::{Trace, Vm};
 
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
-#[repr(C)]
 #[derive(Clone, Copy)]
-pub struct TimeRange {
-    pub start: f64,
-    pub end: f64,
+pub(crate) struct TimeRange {
+    pub(crate) start: f64,
+    pub(crate) end: f64,
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#time-ranges
@@ -68,15 +67,4 @@ impl TimeRanges {
         // in seconds measured from the start of the timeline that the object covers.
         Ok(self.range(index)?.end)
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_time_ranges_length(time_ranges: &InterfaceCell) -> usize {
-    time_ranges.implementation::<TimeRanges>().ranges.len()
-}
-
-/// The range at `index` of a TimeRanges object, which has more than `index` ranges.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_time_ranges_range(time_ranges: &InterfaceCell, index: usize) -> TimeRange {
-    time_ranges.implementation::<TimeRanges>().ranges[index]
 }
