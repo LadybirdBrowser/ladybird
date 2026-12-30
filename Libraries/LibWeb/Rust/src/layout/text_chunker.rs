@@ -1695,18 +1695,24 @@ impl<'text> TextChunker<'text> {
         answer
     }
 
+    /// The end of the grapheme cluster at `index`, or the next forced break if that comes first: CR LF is one cluster,
+    /// but a line feed that forces a break starts a chunk of its own.
+    fn next_grapheme_boundary_or_forced_break(&self, index: usize) -> usize {
+        let boundary = self.line_breaker.next_grapheme_boundary(index);
+        if index < self.next_forced_break {
+            boundary.min(self.next_forced_break)
+        } else {
+            boundary
+        }
+    }
+
     fn font_and_boundary(&mut self, code_point: u32) -> (Cow<'text, FontHandle>, ChunkBoundary) {
         let start = self.current_index;
         let next = start + code_unit_length_for_code_point(code_point);
         let mut end = next;
         let mut grapheme_end = self.grapheme_end;
         if start >= grapheme_end {
-            // CRLF is one grapheme, but the line feed must start its own chunk when CSS preserves line breaks.
-            grapheme_end = if self.should_respect_linebreaks && code_point == 0x0d {
-                next
-            } else {
-                self.line_breaker.next_grapheme_boundary(start)
-            };
+            grapheme_end = self.next_grapheme_boundary_or_forced_break(start);
             if next < grapheme_end && code_point != 0x0d {
                 end = self.bidi_levels.map_or(grapheme_end, |levels| {
                     level_run_end(next, grapheme_end, bidi::resolved_level(levels[start]), |index| {
@@ -2054,7 +2060,7 @@ impl<'text> TextChunker<'text> {
 
                     while self.current_index < self.next_forced_break && self.is_collapsible(self.current_code_point())
                     {
-                        self.current_index = self.line_breaker.next_grapheme_boundary(self.current_index);
+                        self.current_index = self.next_grapheme_boundary_or_forced_break(self.current_index);
                         self.grapheme_end = self.current_index;
                     }
 
