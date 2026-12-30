@@ -454,6 +454,17 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
     auto new_view = visit("/write"sv);
     EXPECT_EQ(visit("/copy"sv, old_view->view_id())->title(), "result:empty"sv);
     EXPECT(!new_view->copy_session_history_from(*old_view));
+
+    // The host is the same in both views. Clearing its cookie only affects the new session.
+    size_t old_removals = 0;
+    size_t new_removals = 0;
+    old_view->listen_for_host_cookie_changes([&](auto cookies) { old_removals += cookies.size(); });
+    new_view->listen_for_host_cookie_changes([&](auto cookies) { new_removals += cookies.size(); });
+    new_view->session().cookie_jar->expire_cookies_accessed_since(UnixDateTime::earliest());
+    old_view->stop_listening_for_host_cookie_changes();
+    new_view->stop_listening_for_host_cookie_changes();
+    EXPECT_EQ(old_removals, 0u);
+    EXPECT_EQ(new_removals, 1u);
 }
 
 // RequestServer asks the UI process for the cookies of a request by the ID of the client that made it. The UI process
