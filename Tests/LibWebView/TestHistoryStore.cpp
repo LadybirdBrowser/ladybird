@@ -1032,6 +1032,12 @@ TEST_CASE(persisted_history_page_entries_are_paginated_and_searchable)
     TRY_OR_FAIL(database->execute_raw("ALTER TABLE Favicons RENAME COLUMN unavailable TO png_data;"sv));
     EXPECT_EQ(TRY_OR_FAIL(store->most_visited_pages(4, false, true)).size(), 4uz);
     EXPECT_EQ(TRY_OR_FAIL(store->try_list_entries({}, 0, 4, {})).size(), 4uz);
+
+    // Skip a corrupt counter before applying the limit, just as read_entry() skips the page.
+    TRY_OR_FAIL(database->execute_raw("UPDATE History SET visit_count = 10, direct_visit_count = -1 WHERE url = 'https://docs.ladybird.dev/';"sv));
+    auto pages = TRY_OR_FAIL(store->most_visited_pages(1, false, false));
+    VERIFY(pages.size() == 1);
+    EXPECT_EQ(pages[0].url, "https://beta.example.com/"_string);
 }
 
 TEST_CASE(persisted_history_entries_can_be_removed)
