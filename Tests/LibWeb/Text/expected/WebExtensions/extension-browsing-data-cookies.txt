@@ -1,0 +1,10 @@
+before: domain, host, root
+unchanged: domain, host, root
+after parent domain: host
+after host: none
+removals: domain explicit, host explicit, root explicit
+no private access: normal / private
+normal windows only: - / private
+default store: - / private
+private store: normal / -
+both stores: - / -
