@@ -87,7 +87,7 @@ struct BlockedStart {
     void finish_and_start_again()
     {
         auto is_loaded = false;
-        extension->background_page()->when_loaded_for_testing([&](auto error) { is_loaded = !error.has_value(); });
+        extension->background_page()->when_loaded([&](auto error) { is_loaded = !error.has_value(); });
         server.send_held_responses();
         VERIFY(Test::spin_until([&] { return is_loaded; }));
         view = nullptr;
