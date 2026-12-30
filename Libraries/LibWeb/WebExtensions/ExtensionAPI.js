@@ -4575,8 +4575,18 @@
     }
 
     async function sendNotification(method, args) {
-        const requestArgs = JSONParse(serialize(args, true));
+        let serialized;
+        let serializationFailed = false;
+        let serializationError;
+        try {
+            serialized = serialize(args, true);
+        } catch (error) {
+            serializationFailed = true;
+            serializationError = error;
+        }
         if (pendingNotification !== null) await pendingNotification;
+        if (serializationFailed) throw serializationError;
+        const requestArgs = JSONParse(serialized);
         if (method === "create" || method === "update") {
             const icon = requestArgs[1]?.iconUrl;
             let image = null;
