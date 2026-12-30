@@ -21,9 +21,20 @@ def check_shortcuts(driver, profile):
         "version": "1",
         "browser_specific_settings": {"gecko": {"id": "shortcuts@extensions.tests.ladybird.org"}},
         "commands": {"first": {"description": "First"}, "second": {"description": "Second"}},
+        "options_ui": {"page": "options.html", "open_in_tab": True},
     }
-    with extensions.install_extension(profile, manifest):
-        pass
+    with extensions.install_extension(profile, manifest) as archive:
+        archive.writestr("options.html", '<!doctype html><script src="options.js"></script>')
+        archive.writestr(
+            "options.js",
+            """
+                const { commands } = browser;
+                Promise.all([commands.openShortcutSettings(), commands.openShortcutSettings()]).then(results => {
+                    if (results.every(result => result === undefined))
+                        chrome.commands.openShortcutSettings(() => {});
+                });
+            """,
+        )
     with extensions.browser(driver, profile) as command:
         identifier = manifest["browser_specific_settings"]["gecko"]["id"]
         command("url", url=f"about:extensions#shortcuts/{quote(identifier)}")
@@ -43,6 +54,8 @@ def check_shortcuts(driver, profile):
                     const second = shortcuts.querySelector('form[data-name="second"] input');
                     if (!shortcuts.open || document.activeElement !== first) return done("Shortcut field not focused");
                     function state(input) {
+                        const error = document.getElementById(input.getAttribute("aria-describedby"));
+                        if (!error || error !== input.form.querySelector(".shortcut-error")) return "No associated error";
                         return [input.value, input.defaultValue, input.form.querySelector("button").disabled,
                                 input.getAttribute("aria-invalid"), !!input.form.querySelector(".shortcut-error").textContent];
                     }
@@ -77,6 +90,27 @@ def check_shortcuts(driver, profile):
             4,
             9,
         ], result
+
+        result = command(
+            "execute/async",
+            script="""
+                const done = arguments[0];
+                const input = document.querySelector('form[data-name="first"] input');
+                // All three calls by the options page should focus the same editor without
+                // navigating away, even when the fragment hasn't changed.
+                let calls = 0;
+                document.addEventListener("WebUIMessage", function focused({ detail }) {
+                    if (detail.name !== "focusShortcuts") return;
+                    if (++calls < 3) return;
+                    document.removeEventListener("WebUIMessage", focused);
+                    done([document.activeElement === input, input.value, input.defaultValue]);
+                });
+                document.querySelector("#install").focus();
+                document.querySelector(".extension-options").click();
+            """,
+            args=[],
+        )
+        assert result == [True, "Alt+Shift+K", "Alt+Shift+Y"], result
 
         result = command(
             "execute/async",

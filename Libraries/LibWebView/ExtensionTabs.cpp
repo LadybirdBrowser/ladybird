@@ -15,6 +15,7 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/QuickSort.h>
 #include <AK/TemporaryChange.h>
+#include <AK/TypeCasts.h>
 #include <AK/Weakable.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
@@ -44,6 +45,7 @@
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
+#include <LibWebView/WebUI/ExtensionsUI.h>
 #include <RustFFI.h>
 
 namespace WebView::ExtensionTabs {
@@ -1427,8 +1429,15 @@ static ErrorOr<void, String> open_settings_page(URL::URL const& url, Optional<Vi
         return IterationDecision::Break;
     });
     if (showing.has_value()) {
-        if (shortcuts && showing->url() != url)
+        if (shortcuts && showing->url() != url) {
             showing->load_for_extension(url);
+        } else if (shortcuts && showing->has_traversable()) {
+            // The same fragment won't fire hashchange. Focus the editor without losing drafts.
+            if (auto page = showing->traversable().display_page()) {
+                if (auto* ui = as_if<ExtensionsUI>(page->web_ui().ptr()))
+                    ui->focus_shortcuts();
+            }
+        }
         show(*showing);
         return {};
     }

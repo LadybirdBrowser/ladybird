@@ -293,6 +293,7 @@
                 form.querySelector(".shortcut-error").textContent = "";
             }
 
+            let nextShortcutErrorId = 0;
             function renderShortcuts(row, extension) {
                 // Commands belong to one load of the extension. Keep the controls, including unsaved edits,
                 // while that same copy is running.
@@ -309,10 +310,13 @@
                     row.shortcutForms.set(command.name, form);
                     setCommand(form, command);
                     const input = form.querySelector("input");
+                    const error = form.querySelector(".shortcut-error");
+                    error.id = `shortcut-error-${++nextShortcutErrorId}`;
+                    input.setAttribute("aria-describedby", error.id);
                     const button = form.querySelector("button");
                     input.addEventListener("input", () => {
                         input.removeAttribute("aria-invalid");
-                        form.querySelector(".shortcut-error").textContent = "";
+                        error.textContent = "";
                         const draft = shortcutText(input);
                         button.disabled = draft === input.defaultValue || draft === form.pendingShortcut;
                     });
@@ -503,6 +507,10 @@
                 const { name, data } = event.detail;
                 if (name === "loadExtensions") {
                     render(data);
+                    return;
+                }
+                if (name === "focusShortcuts") {
+                    showRequestedShortcuts();
                     return;
                 }
                 if (name !== "commandsChanged" && name !== "shortcutError") return;
