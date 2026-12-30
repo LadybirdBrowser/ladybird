@@ -25,7 +25,7 @@
 //! The source code of a script's record is registered with the script registry of its responsible document
 //! (script_registry.rs), which DevTools reads it from.
 
-use crate::bindings::global_object::realm_window_associated_document;
+use crate::bindings::global_object::window_from_global_object;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -715,7 +715,8 @@ pub(crate) fn create_a_css_module_script(
         media: MediaListOrDOMString::DOMString(Utf16String::from_ascii(b"")),
         disabled: false,
     };
-    let sheet = CSSStyleSheet::create_constructed(cx, realm_window_associated_document(settings.realm()), options)
+    let window = window_from_global_object(settings.realm().global_object()).expect("only windows have CSS modules");
+    let sheet = CSSStyleSheet::create_constructed(cx, &window.associated_document(), options)
         .unwrap_or_else(|_| unreachable!("a sheet without a base URL constructs"));
 
     // 6. Run the steps to synchronously replace the rules of a CSSStyleSheet on sheet given source.

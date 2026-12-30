@@ -21,13 +21,11 @@
 #include <LibGC/Cell.h>
 #include <LibGC/Member.h>
 #include <LibGC/Weak.h>
-#include <LibURL/URL.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/RustStyleSheet.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/TraversalOrder.h>
-#include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::CSS::StyleEngineFFI {
@@ -55,7 +53,8 @@ public:
         Error,
     };
 
-    [[nodiscard]] static NonnullRefPtr<StyleSheetState> create(RustRuleList, GC::Ptr<DOM::Document>, RustMediaList, Optional<::URL::URL> location, Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy = {}, StyleSheetImport const* import = nullptr);
+    // Adopts an owned reference to the sheet.
+    [[nodiscard]] static NonnullRefPtr<StyleSheetState> create(Parser::ValueParserFFI::NativeStyleSheet const*, GC::Ptr<DOM::Document>);
 
     enum class IsContentBlocker {
         No,
@@ -86,18 +85,7 @@ public:
     GC::Ptr<DOM::Document> owning_document() const;
     void set_disabled(bool);
 
-    Vector<NonnullRefPtr<StyleSheetImport>> const& import_rules() const { return m_import_rules; }
     StyleSheetImport* import_for_rule(u64 identity) const;
-
-    Optional<::URL::URL> base_url() const { return m_base_url; }
-    void set_base_url(Optional<::URL::URL> base_url) { m_base_url = move(base_url); }
-
-    Optional<::URL::URL> style_resource_base_url() const;
-
-    void set_constructor_document(GC::Ptr<DOM::Document const>);
-
-    // The text the sheet was parsed from, which its parse shares between the documents it serves.
-    Optional<Utf16String> source_text() const;
 
     void add_critical_subresource(StyleSheetImport&);
     void remove_critical_subresource(StyleSheetImport&);
@@ -113,45 +101,25 @@ public:
     DOM::Element* owner_node() const;
     void set_owner_node(DOM::Element*);
 
-    Optional<String> href() const;
-    Optional<Utf16String> href_for_bindings() const;
-
-    Optional<::URL::URL> location() const { return m_location; }
-    // The URL the import that loaded this sheet requested, before any redirect.
-    Optional<::URL::URL> const& requested_url() const { return m_requested_url; }
-    void set_location(Optional<::URL::URL> location) { m_location = move(location); }
-
-    // AD-HOC: The referrer policy of the response that this style sheet was fetched from, or none if it was not fetched.
-    //         See fetch_a_style_resource().
-    Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy() const { return m_fetched_referrer_policy; }
-
     void set_media(Utf16View);
-
-    bool is_origin_clean() const { return m_native_sheet.flag(RustStyleSheet::Flag::OriginClean); }
-    void set_origin_clean(bool origin_clean) { m_native_sheet.set_flag(RustStyleSheet::Flag::OriginClean, origin_clean); }
 
     StyleSheetState* parent_style_sheet() { return m_parent_style_sheet.ptr(); }
     StyleSheetState const* parent_style_sheet() const { return m_parent_style_sheet.ptr(); }
     void set_parent_css_style_sheet(StyleSheetState*);
 
 private:
-    StyleSheetState(RustRuleList, GC::Ptr<DOM::Document>, RustMediaList, Optional<::URL::URL> location, Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy, StyleSheetImport const* import);
+    StyleSheetState(Parser::ValueParserFFI::NativeStyleSheet const*, GC::Ptr<DOM::Document>);
 
     void update_owner_chain();
 
     RustStyleSheet m_native_sheet;
     mutable GC::Weak<Bindings::RustInterfaceCell> m_cssom_sheet;
     WeakPtr<StyleSheetState> m_parent_style_sheet;
-    Optional<::URL::URL> m_location;
-    Optional<::URL::URL> m_requested_url;
-    Optional<ReferrerPolicy::ReferrerPolicy> m_fetched_referrer_policy;
 
     Vector<NonnullRefPtr<StyleSheetImport>> m_import_rules;
     HashMap<u64, NonnullRefPtr<StyleSheetImport>> m_imports;
 
     WeakPtr<StyleSheetImport> m_owner_import;
-
-    Optional<::URL::URL> m_base_url;
 
     Vector<StyleSheetImport&> m_critical_subresources;
 

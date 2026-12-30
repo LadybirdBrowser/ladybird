@@ -77,6 +77,11 @@ pub use css::declaration_block::{
 pub use css::descriptor_metadata::at_rule_id;
 pub use css::font_feature_values::FontFeatureValuesRuleKind;
 pub use css::media_list::{MediaList as NativeMediaList, MediaListDeleteResult, MediaQueries as NativeMediaQueries};
+/// https://drafts.csswg.org/css-values-5/#request-url-modifiers
+pub mod request_url_modifiers {
+    pub use crate::css::css_enums::{cross_origin_modifier_value, referrer_policy_modifier_value};
+    pub use crate::css::style_value::RetainedRequestUrlModifier;
+}
 pub use css::parser::syntax_parser::ParsedStyleSheet;
 pub use css::parser::syntax_parser::is_accepted_position_try_property;
 pub use css::parser::value_parser::{
@@ -105,7 +110,7 @@ pub use css::style::computed_style_read;
 pub use css::style::scope_sheets;
 pub use css::style::sheet_input;
 pub use css::style::sheet_parsing::FetchedStyleSheet;
-pub use css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
+pub use css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag, StyleSheetSource};
 
 pub use layout::bidi::BidiLine;
 pub use layout::paint_timing;

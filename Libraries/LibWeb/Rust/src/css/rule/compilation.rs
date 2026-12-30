@@ -489,7 +489,6 @@ mod tests {
     use crate::css::parser::value_parser::ParseContext;
     use crate::css::rule::RulePayload;
     use crate::css::style::sheet_fonts::FontRule;
-    use crate::css::style_sheet::rust_style_sheet_create;
     use std::cell::RefCell;
     use std::ffi::c_void;
 
@@ -1172,23 +1171,20 @@ mod tests {
         let _ = source.rules().visit_rules(&mut |rule| {
             assert!(rule.rule_type() == NativeRuleType::Import);
             import_identity = rule.identity();
-            let media = unsafe {
-                Box::from_raw(crate::css::rule::read::rust_rule_view_import_media(&NativeRuleView {
+            // SAFETY: The export returns an owned reference.
+            let import = unsafe {
+                Rc::from_raw(crate::css::rule::read::rust_rule_view_import(&NativeRuleView {
                     rule,
                     containers: &[],
                 }))
             };
-            let child = unsafe {
-                Rc::from_raw(rust_style_sheet_create(
-                    crate::css::ffi_support::RcRef::new(parsed_child.shared_rules()),
-                    &media,
-                    std::ptr::null(),
-                ))
-            };
+            let child = NativeStyleSheet::new(parsed_child.native_rules(), import.media_list());
             source.set_import(rule.identity(), Some(child.clone()));
             loaded_child = Some(child);
             std::ops::ControlFlow::Break(())
         });
+        // NB: What loads the import holds the rule object of it.
+        let rule_owners = rule_owners + 1;
         drop(parsed_child);
         let child = loaded_child.unwrap();
         let host = crate::render_state::TestHost::new();

@@ -8,11 +8,11 @@
 //! until one gives a font, and tells the faces that wait for it.
 
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
-use core::ptr::{NonNull, null};
+use core::ptr::NonNull;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use libfetch_rust::infrastructure::http::request::{Destination, Mode};
 use libgfx_rust::font_data::FontData;
 use libgfx_rust::font_database::FontDatabase;
 use libgfx_rust::typeface::Typeface;
@@ -20,28 +20,17 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell,
 use libweb_rust::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use libweb_rust::fonts::LoadableFontSource;
 
+use super::fetch::StyleResourceContext;
 use super::font_computer::FontComputer;
 use super::font_face::{CssConnectionRef, FontFace};
 use crate::bindings::interface::Ref;
 use crate::bindings::promise::run_on_thread_pool;
 use crate::dom::document::CppDocument;
-use crate::fetch::fetching::{ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps};
+use crate::fetch::fetching::ProcessResponseConsumeBody;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::infrastructure::http::responses::BodyBytes;
 use crate::html::microtask_queue::run_in_decoded_svg_document;
-
-unsafe extern "C" {
-    /// Fetches the URL of `source`, the style value of a font source, for a rule of the style sheet whose
-    /// CSS::StyleSheetState is `sheet`, or for no style sheet, and passes the response to `steps`. Answers the fetch
-    /// controller, or null where the URL does not parse.
-    fn web_css_fetch_font(
-        environment: *mut c_void,
-        sheet: *const c_void,
-        source: *const c_void,
-        steps: *mut c_void,
-    ) -> *mut c_void;
-}
 
 // OPTIMIZATION: Decompressing a WOFF2 font of up to 128 KiB takes about a millisecond. That is less than the main
 //               thread may take to pick up the result of a decompression on the thread pool, as that waits for whatever
@@ -231,14 +220,13 @@ impl FontLoader {
             // rule, destination "font", CORS mode "cors", and processResponse being the following steps given response
             // res and null, failure or a byte stream stream:
             this.has_received_font_data.set(false);
-            let steps = ProcessResponseConsumeBodySteps::new(vm, ProcessFontResponse(this));
-            let environment = this.font_computer.relevant_settings_object();
-            let sheet = this.connection.map_or(null(), |connection| connection.sheet().state());
-            // SAFETY: The settings object, the sheet, the source and the steps are live.
-            let controller =
-                unsafe { web_css_fetch_font(environment.as_ptr(), sheet, source.as_ptr(), steps.as_ptr()) };
-            // SAFETY: LibWeb answers a live fetch controller, or null.
-            let controller = (!controller.is_null()).then(|| unsafe { CppFetchController::from_raw(controller) });
+            let sheet = this.connection.as_ref().map(|connection| &**connection.sheet());
+            let context = StyleResourceContext::new(this.font_computer.relevant_settings_object(), sheet);
+            let (url, modifiers) = source.url();
+            let steps = ProcessFontResponse(this);
+            let controller = context
+                .resolve(url)
+                .map(|url| context.fetch(vm, url, modifiers, Destination::Font, Mode::Cors, steps));
             let is_fetching = controller.is_some();
             *this.fetch_controller.borrow_mut(vm) = controller;
 

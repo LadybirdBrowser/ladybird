@@ -23,7 +23,6 @@ struct ViewTransitionSize {
     double height;
 };
 
-void web_dom_document_ensure_dynamic_view_transition_style_sheet(DOM::Document*);
 void web_dom_document_set_rendering_suppression_for_view_transitions(DOM::Document*, bool);
 void web_view_transition_document_set_captured_classes(DOM::Document*, FlatPtr const* names, FlatPtr const* classes, size_t count);
 void web_view_transition_update_layout_for_capture(DOM::Document*);
@@ -35,11 +34,6 @@ void web_view_transition_element_border_box_size(DOM::Element*, ViewTransitionSi
 bool web_view_transition_element_document_scoped_view_transition_name(DOM::Element*, FlatPtr* name);
 void web_view_transition_element_view_transition_classes(DOM::Element*, void* classes, void (*append)(void*, FlatPtr));
 DOM::Element* web_view_transition_element_flat_tree_parent_element(DOM::Element*);
-}
-
-void web_dom_document_ensure_dynamic_view_transition_style_sheet(DOM::Document* document)
-{
-    document->ensure_dynamic_view_transition_style_sheet();
 }
 
 void web_dom_document_set_rendering_suppression_for_view_transitions(DOM::Document* document, bool value)

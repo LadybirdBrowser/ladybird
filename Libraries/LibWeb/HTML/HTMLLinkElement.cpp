@@ -10,12 +10,10 @@
 #include <LibCore/Promise.h>
 #include <LibGC/Weak.h>
 #include <LibURL/URL.h>
-#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/HTML/Favicon.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
-#include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 
 namespace Web::DOM::RustFFI {
 
@@ -48,34 +46,6 @@ void web_html_link_element_decode_icon(Node* node, ReadonlyBytes bytes, URL::FFI
         .when_rejected(GC::weak_callback(link, [icon_decoded](HTML::HTMLLinkElement& link, Error&) {
             icon_decoded(link, nullptr);
         }));
-}
-
-static void* leak_native_sheet(NonnullRefPtr<CSS::StyleSheetState> sheet)
-{
-    return const_cast<CSS::Parser::ValueParserFFI::NativeStyleSheet*>(sheet.leak_ref().native_sheet().handle());
-}
-
-void* web_html_link_element_create_style_sheet(Node* document, void const* rules, URL::FFI::RustUrl const* rust_location, URL::FFI::RustUrl const* rust_base_url, u8 referrer_policy)
-{
-    URL::URL location;
-    location.set_from_rust(*rust_location);
-    URL::URL base_url;
-    base_url.set_from_rust(*rust_base_url);
-
-    auto sheet = CSS::StyleSheetState::create(CSS::RustRuleList { static_cast<CSS::Parser::ValueParserFFI::NativeRuleList const*>(rules) }, &as<Document>(*document), {}, location, static_cast<ReferrerPolicy::ReferrerPolicy>(referrer_policy));
-    if (base_url != location)
-        sheet->set_base_url(move(base_url));
-    return leak_native_sheet(move(sheet));
-}
-
-void* web_html_link_element_create_empty_style_sheet(Node* document, URL::FFI::RustUrl const* rust_location)
-{
-    Optional<URL::URL> location;
-    if (rust_location) {
-        location = URL::URL {};
-        location->set_from_rust(*rust_location);
-    }
-    return leak_native_sheet(CSS::StyleSheetState::create({}, &as<Document>(*document), {}, move(location)));
 }
 
 }

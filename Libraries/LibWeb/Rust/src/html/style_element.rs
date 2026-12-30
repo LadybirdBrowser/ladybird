@@ -15,15 +15,18 @@ use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::InlineType;
 use core::cell::Cell;
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use libgc_api::Trace;
+use std::rc::Rc;
 
+use crate::css::media_list::MediaList;
 use crate::css::style::scope_sheets;
 use crate::css::style::scope_sheets::ScopeSheet;
 use crate::css::style::sheet_input;
+use crate::css::style::sheet_parsing::parse_the_rules_of_a_style_sheet;
 use crate::css::style_sheet::NativeStyleSheet;
 use crate::css::style_sheet::NativeStyleSheetFlag;
+use crate::css::style_sheet::StyleSheetSource;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::bindings::OnMainThread;
 use crate::dom::bindings::OnMainThreadByContract;
@@ -60,9 +63,6 @@ use crate::svg::use_element::ensure_svg_style_state;
 use crate::svg::use_element::svg_style_state;
 
 unsafe extern "C" {
-    /// The NativeStyleSheet of a new CSS style sheet parsed from `text` in the node document of `element`, whose
-    /// reference to the state of the sheet passes to the caller.
-    fn web_html_style_element_parse_a_style_sheet(element: NonNull<NodeCell>, text: usize) -> NonNull<c_void>;
     /// The CSS::StyleSheetState::LoadingState of the critical subresources of the state `companion`.
     fn web_html_style_element_sheet_loading_state(companion: *const c_void) -> u8;
 }
@@ -334,12 +334,9 @@ fn create_the_associated_css_style_sheet(
     //        CSS rules
     //          Left uninitialized.
     // AD-HOC: The spec never tells us when to parse this style sheet, but the most logical place is here.
-    // SAFETY: The element is live, the string lives for the call, and C++ returns a live sheet with a reference to its
-    //         state, which the element takes over.
-    let sheet = unsafe {
-        let sheet = web_html_style_element_parse_a_style_sheet(element.cell().into(), child_text.raw_identity());
-        ScopeSheet::adopt(sheet.cast::<NativeStyleSheet>().as_ref())
-    };
+    let document = Some(element.document());
+    let rules = parse_the_rules_of_a_style_sheet(document, child_text.as_units().into(), false);
+    let sheet = ScopeSheet::create(document, rules, MediaList::default(), StyleSheetSource::default());
     let sheet_ref = sheet.retained();
     core.associated_css_style_sheet.set(Some(sheet));
     // SAFETY: The steps run on the main thread.
@@ -607,6 +604,11 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, element: NodeRef,
     }
 }
 
+/// The associated CSS style sheet of `element`, a style element, if it has one.
+pub(crate) fn associated_sheet(element: NodeRef) -> Option<Rc<NativeStyleSheet>> {
+    existing_style_core(element).and_then(|core| core.associated_css_style_sheet.get())
+}
+
 /// The state of the associated CSS style sheet of `element`, a style element, or null.
 pub fn associated_css_style_sheet(cx: impl OnMainThread, element: &NodeCell) -> *const c_void {
     existing_style_core(node(cx, element))
@@ -638,15 +640,6 @@ pub fn set_disabled(cx: impl OnMainThread, element: &NodeCell, value: bool) {
     // 2. If the given value is true, set this's associated CSS style sheet's disabled flag. Otherwise, unset this's
     //    associated CSS style sheet's disabled flag.
     sheet_input::set_disabled(cx, &sheet, value);
-}
-
-/// # Safety
-///
-/// The element must be a live style element, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_style_element_associated_css_style_sheet(element: &NodeCell) -> *const c_void {
-    // SAFETY: Guaranteed by the caller.
-    associated_css_style_sheet(unsafe { OnMainThreadByContract::new() }, element)
 }
 
 /// Runs the steps for the critical subresources of the associated CSS style sheet of `element`, a style element,

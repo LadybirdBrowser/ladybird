@@ -28,32 +28,24 @@ use smallvec::SmallVec;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+use libfetch_rust::infrastructure::http::request::{Destination, Mode};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, Trace, Visitor, Vm};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_core::DocumentCell;
+use libweb_rust::domurl;
 use libweb_rust::html::decoded_image::DecodedImageDataRef;
 use libweb_rust::html::image_hooks::{ImageClient, ImageUpdate, StyleValueData};
 use libweb_rust::image_resource_key::{ImageResourceKey, ImageResourceSource, ResolvedImage, image_resource_key};
 
+use super::fetch::StyleResourceContext;
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
 use crate::dom::document::{CppDocument, document_of};
-use crate::fetch::infrastructure::http::requests::{CppRequest, describe};
+use crate::fetch::infrastructure::http::requests::materialize;
 use crate::html::decoded_image_data::{DecodedImageData, data_from_ref, register_client, unregister_client};
 use crate::html::shared_resource_request::{
     PixelUse, RequestRef, SharedResourceRequest, add_callbacks, get_or_create_for_request, prune_image_caches,
 };
-
-unsafe extern "C" {
-    /// A reference to a new request that fetches the url() image `image`, whose URL resolves to `url_length` UTF-8
-    /// bytes at `url`, as a style resource of the document.
-    fn web_css_create_style_image_request(
-        document: *mut c_void,
-        image: NonNull<c_void>,
-        url: *const u8,
-        url_length: usize,
-    ) -> *mut c_void;
-}
 
 /// How many resources without clients wait for a new client before the first of them go.
 const UNUSED_RESOURCE_LIMIT: usize = 32;
@@ -531,24 +523,31 @@ impl CssImageResources {
 
         // NB: We can't directly fetch a style resource because we want to make use of shared resource requests to
         //     deduplicate image requests.
-        // SAFETY: The document is live, the URL is that many bytes, and LibWeb hands over a reference to the request.
-        let fetch_request = unsafe {
-            CppRequest::adopt(web_css_create_style_image_request(
-                document.as_ptr(),
-                NonNull::from(image).cast(),
-                url.as_ptr(),
-                url.len(),
-            ))
+        // NB: The image's request keeps the modifiers and the referrer context of its style sheet, but takes the URL it
+        //     resolved to, which the CSS image resources of the document key it by.
+        let StyleValueData::Image(image) = image else {
+            unreachable!("only an image has a resource");
         };
-        // SAFETY: The request is live.
-        let described = unsafe { describe(fetch_request.as_ptr(), None) };
-        let request = get_or_create_for_request(vm, document, &described);
+        let resource_context = &image.resource_context;
+        let mut context = StyleResourceContext::new(document.relevant_settings_object(), None);
+        if resource_context.has_base_url
+            && let Some(base_url) = domurl::parse(resource_context.base_url.url_input(), None, None)
+        {
+            context.base_url = base_url;
+            context.sheet_is_origin_clean = resource_context
+                .has_parent_style_sheet_origin_clean
+                .then_some(resource_context.parent_style_sheet_origin_clean);
+        }
+        let url = domurl::parse(url, None, None).expect("the URL of an image resource parses");
+        let fetch_request =
+            context.create_request(url, image.url_modifiers.as_slice(), Destination::Image, Mode::NoCors);
+        let request = get_or_create_for_request(vm, document, &fetch_request);
 
         // NB: A stylesheet's image waits for the fetch without callbacks, or adds them only once the fetch has started,
         //     including a fetch that another user already started.
         request.wait_without_callbacks();
         if request.needs_fetching() {
-            SharedResourceRequest::fetch_resource(request, vm, &fetch_request);
+            SharedResourceRequest::fetch_resource(request, vm, &materialize(&fetch_request));
         }
         request
     }

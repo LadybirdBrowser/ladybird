@@ -22,13 +22,13 @@ class RustStyleSheet {
     AK_MAKE_NONMOVABLE(RustStyleSheet);
 
 public:
-    using Flag = Parser::ValueParserFFI::NativeStyleSheetFlag;
-
-    RustStyleSheet(RustRuleList rules, RustMediaList media, void const* companion)
-        : m_sheet(Parser::ValueParserFFI::rust_style_sheet_create(rules.handle(), media.handle(), companion))
+    // Adopts an owned reference to the sheet, whose state is `companion`.
+    RustStyleSheet(Parser::ValueParserFFI::NativeStyleSheet const* sheet, void const* companion)
+        : m_sheet(sheet)
         , m_rules(Parser::ValueParserFFI::rust_style_sheet_rules(m_sheet), RustRuleList::Ownership::Borrow)
         , m_media(Parser::ValueParserFFI::rust_style_sheet_media(m_sheet), RustMediaList::Ownership::Borrow)
     {
+        Parser::ValueParserFFI::rust_style_sheet_set_companion(m_sheet, companion);
     }
     ~RustStyleSheet() { Parser::ValueParserFFI::rust_style_sheet_release(m_sheet); }
 
@@ -36,12 +36,10 @@ public:
     u64 identity() const { return Parser::ValueParserFFI::rust_style_sheet_identity(m_sheet); }
     RustRuleList& rules() { return m_rules; }
     RustMediaList const& media() const { return m_media; }
-    void set_import(u64 rule_identity, RustStyleSheet const* imported) const
+    void set_import(u64 rule_identity, Parser::ValueParserFFI::NativeStyleSheet const* imported) const
     {
-        Parser::ValueParserFFI::rust_style_sheet_set_import(m_sheet, rule_identity, imported ? imported->handle() : nullptr);
+        Parser::ValueParserFFI::rust_style_sheet_set_import(m_sheet, rule_identity, imported);
     }
-    bool flag(Flag flag) const { return Parser::ValueParserFFI::rust_style_sheet_flag(m_sheet, flag); }
-    void set_flag(Flag flag, bool value) { Parser::ValueParserFFI::rust_style_sheet_set_flag(m_sheet, flag, value); }
     Parser::ValueParserFFI::NativeStyleSheet const* handle() const { return m_sheet; }
     // NB: The engine state starts the native sheet.
     DOM::RustFFI::SheetEngineState& engine() const { return *reinterpret_cast<DOM::RustFFI::SheetEngineState*>(const_cast<Parser::ValueParserFFI::NativeStyleSheet*>(m_sheet)); }

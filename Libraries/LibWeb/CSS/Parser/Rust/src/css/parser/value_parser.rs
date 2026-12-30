@@ -499,35 +499,29 @@ pub(crate) fn parse_url_value(context: &ParseContext, value: &ComponentValue) ->
             let url_type = u8::from(equals_ascii_case_insensitive(name, b"src"));
             let mut values = values.iter().filter(|value| !value.is_whitespace());
             let url = values.next()?.string()?;
-            let mut modifiers = Vec::new();
-            let mut seen_modifier_types = 0u8;
+            // NB: Each modifier may appear once, in any order.
+            let mut modifiers = [None, None, None];
             for modifier in values {
                 let (name, arguments) = modifier.function()?;
-                let (modifier_type, modifier) = if equals_ascii_case_insensitive(name, b"cross-origin") {
+                let (slot, modifier) = if equals_ascii_case_insensitive(name, b"cross-origin") {
                     let keyword = keyword_from_ascii_case_insensitive(single_modifier_argument(arguments)?.ident()?)?;
                     let value = keyword_to_cross_origin_modifier_value(keyword)?;
-                    (0, RetainedRequestUrlModifier::from_enum(0, value))
+                    (0, RetainedRequestUrlModifier::CrossOrigin(value))
                 } else if equals_ascii_case_insensitive(name, b"integrity") {
                     let string = single_modifier_argument(arguments)?.string()?;
-                    (
-                        1,
-                        RetainedRequestUrlModifier::from_string(1, CssString::from_utf16(string)),
-                    )
+                    (1, RetainedRequestUrlModifier::Integrity(CssString::from_utf16(string)))
                 } else if equals_ascii_case_insensitive(name, b"referrer-policy") {
                     let keyword = keyword_from_ascii_case_insensitive(single_modifier_argument(arguments)?.ident()?)?;
                     let value = keyword_to_referrer_policy_modifier_value(keyword)?;
-                    (2, RetainedRequestUrlModifier::from_enum(2, value))
+                    (2, RetainedRequestUrlModifier::ReferrerPolicy(value))
                 } else {
                     return None;
                 };
-                let modifier_bit = 1 << modifier_type;
-                if seen_modifier_types & modifier_bit != 0 {
+                if modifiers[slot].replace(modifier).is_some() {
                     return None;
                 }
-                seen_modifier_types |= modifier_bit;
-                modifiers.push(modifier);
             }
-            modifiers.sort_by_key(RetainedRequestUrlModifier::modifier_type);
+            let modifiers = modifiers.into_iter().flatten().collect();
             (url, url_type, modifiers)
         }
         _ => return None,
@@ -7806,14 +7800,14 @@ mod tests {
         } = &*url_payload;
         assert_eq!(url.ascii_bytes(), b"font.woff2");
         assert_eq!(*url_type, 1);
-        assert_eq!(
-            modifiers
-                .as_slice()
-                .iter()
-                .map(RetainedRequestUrlModifier::modifier_type)
-                .collect::<Vec<_>>(),
-            [0, 1, 2]
-        );
+        assert!(matches!(
+            modifiers.as_slice(),
+            [
+                RetainedRequestUrlModifier::CrossOrigin(_),
+                RetainedRequestUrlModifier::Integrity(_),
+                RetainedRequestUrlModifier::ReferrerPolicy(_)
+            ]
+        ));
 
         let duplicate = component("url(\"a\" integrity(\"one\") integrity(\"two\"))");
         assert!(parse_url_value(&context(), &duplicate).is_none());

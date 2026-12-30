@@ -15,7 +15,6 @@ use crate::css::parser::syntax_parser::{ParsedStyleSheet, SharedSheet};
 use crate::css::rule::NativeRuleList;
 use crate::css::rule::compilation::compile_shared_contents;
 use crate::css::rule::read::rule_list_has_anonymous_layer;
-use crate::css::static_data::StaticArc;
 use crate::css::style_sheet::{NativeMediaEvaluationState, NativeStyleSheet, write_rule_conditions};
 use crate::fast_hash::FastMap;
 use crate::render_state::{ArenaChange, DocumentHost};
@@ -29,7 +28,7 @@ const MAX_DETACHED_SHARED_COMPILED_SHEETS: usize = 8;
 
 pub(crate) struct SharedCompiledSheet {
     contents_lookup: PointerLookup,
-    base_url: Box<[u8]>,
+    base_url: Box<str>,
     contents: Rc<NativeStyleSheet>,
     sheet: u32,
     media_state: RefCell<NativeMediaEvaluationState>,
@@ -41,11 +40,11 @@ impl SharedCompiledSheet {
         &self.contents
     }
 
-    pub(super) fn base_url(&self) -> &[u8] {
+    pub(super) fn base_url(&self) -> &str {
         &self.base_url
     }
 
-    fn has_key(&self, contents_lookup: PointerLookup, base_url: &[u8]) -> bool {
+    fn has_key(&self, contents_lookup: PointerLookup, base_url: &str) -> bool {
         self.contents_lookup == contents_lookup && *self.base_url == *base_url
     }
 
@@ -82,7 +81,7 @@ pub(crate) struct SharedCompiledSheets {
 }
 
 impl SharedCompiledSheets {
-    fn get(&self, contents_lookup: PointerLookup, base_url: &[u8]) -> Option<Rc<SharedCompiledSheet>> {
+    fn get(&self, contents_lookup: PointerLookup, base_url: &str) -> Option<Rc<SharedCompiledSheet>> {
         self.sheets
             .borrow()
             .get(&contents_lookup)?
@@ -117,7 +116,7 @@ pub(crate) fn share_compiled(
     host: &DocumentHost,
     sheet: &NativeStyleSheet,
     tree_scope: TreeScopeID,
-    base_url: &[u8],
+    base_url: &str,
     with_environment: &mut LendMediaEnvironment<'_>,
     declares_transitions: &mut bool,
 ) -> u32 {
@@ -144,7 +143,7 @@ pub(crate) fn share_compiled(
         let contents_key = PointerKey::new(&contents, ());
         let contents = NativeStyleSheet::new(
             NativeRuleList::from_parsed(SharedSheet::Owned(contents)),
-            MediaList::new(StaticArc::default()),
+            MediaList::default(),
         );
         let sheet_id = super::rule_writes::add_sheet(host, super::bridge::FfiCascadeOrigin::Author);
         let shared = Rc::new(SharedCompiledSheet {

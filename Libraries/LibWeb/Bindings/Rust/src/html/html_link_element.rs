@@ -465,7 +465,7 @@ impl ProcessResponseConsumeBody for DefaultFetch {
             is_same_origin_with_document: described
                 .url()
                 .is_some_and(|url| self.element.document().origin().is_same_origin(&url.origin())),
-            referrer_policy: response.parse_referrer_policy() as u8,
+            referrer_policy: response.parse_referrer_policy().to_record(),
         };
         link::process_the_linked_resource(self.element.on_main_thread(), self.element.cell(), resource);
     }

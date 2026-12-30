@@ -8,19 +8,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Debug.h>
-#include <AK/ScopeGuard.h>
-#include <LibFetch/ReferrerPolicy/AbstractOperations.h>
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
-#include <LibWeb/CSS/Fetch.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
-#include <LibWeb/CSS/StyleValues/URLStyleValue.h>
-#include <LibWeb/CSS/Supports.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/Fetch/Fetching/Fetching.h>
-#include <LibWeb/HTML/Window.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 
 namespace Web::CSS {
@@ -31,27 +23,27 @@ using Parser::ValueParserFFI::NativeRule;
 extern "C" void* web_css_import_rule_create(NativeRule const* rule, void* import, void* sheet);
 
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/style_sheet_import.rs.
-extern "C" GC::Cell* web_css_import_process_response_steps_create(StyleSheetImportCell&, DOM::Document&);
+extern "C" bool web_css_fetch_an_import(StyleSheetImportCell&, DOM::Document&, Parser::ValueParserFFI::NativeStyleSheet const* parent_style_sheet, NativeRule const*);
 
 // NB: What the implementation of CSSImportRule and of the fetch of an import in Rust ask of the C++ code of LibWeb.
 extern "C" {
 void* web_css_import_style_sheet(void* import);
-void web_css_import_did_parse_style_sheet(StyleSheetImportCell&, Parser::ValueParserFFI::NativeRuleList const* rules, ::URL::FFI::RustUrl const& url, u8 referrer_policy, bool is_cors_same_origin);
+void web_css_import_start_loading(StyleSheetImportCell&);
+void web_css_import_set_style_sheet(StyleSheetImportCell&, Parser::ValueParserFFI::NativeStyleSheet const*);
 void web_css_import_finish_loading(StyleSheetImportCell&);
 }
 
 GC_DEFINE_ALLOCATOR(StyleSheetImportCell);
 
-GC::Ref<StyleSheetImportCell> StyleSheetImportCell::create(NonnullRefPtr<StyleSheetImport> import, RefPtr<StyleSheetState> loading_parent_style_sheet)
+GC::Ref<StyleSheetImportCell> StyleSheetImportCell::create(NonnullRefPtr<StyleSheetImport> import)
 {
-    return GC::Heap::the().allocate<StyleSheetImportCell>(move(import), move(loading_parent_style_sheet));
+    return GC::Heap::the().allocate<StyleSheetImportCell>(move(import));
 }
 
 void StyleSheetImportCell::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     m_import->visit_edges(visitor);
-    visitor.visit(m_loading_parent_style_sheet);
 }
 
 void* web_css_import_style_sheet(void* import)
@@ -60,11 +52,14 @@ void* web_css_import_style_sheet(void* import)
     return sheet ? &sheet->cssom_sheet() : nullptr;
 }
 
-void web_css_import_did_parse_style_sheet(StyleSheetImportCell& cell, Parser::ValueParserFFI::NativeRuleList const* rules, ::URL::FFI::RustUrl const& rust_url, u8 referrer_policy, bool is_cors_same_origin)
+void web_css_import_start_loading(StyleSheetImportCell& cell)
 {
-    ::URL::URL url;
-    url.set_from_rust(rust_url);
-    cell.import().did_parse_style_sheet(*cell.loading_parent_style_sheet(), RustRuleList { rules }, move(url), static_cast<ReferrerPolicy::ReferrerPolicy>(referrer_policy), is_cors_same_origin);
+    cell.import().start_loading();
+}
+
+void web_css_import_set_style_sheet(StyleSheetImportCell& cell, Parser::ValueParserFFI::NativeStyleSheet const* sheet)
+{
+    cell.import().set_style_sheet(sheet);
 }
 
 void web_css_import_finish_loading(StyleSheetImportCell& cell)
@@ -74,25 +69,14 @@ void web_css_import_finish_loading(StyleSheetImportCell& cell)
 
 NonnullRefPtr<StyleSheetImport> StyleSheetImport::create(RustRuleView const& rule, GC::Ptr<DOM::Document> document)
 {
-    return adopt_ref(*new StyleSheetImport(rule.identity(), rule.import_rule(), rule.import_media(), document));
+    return adopt_ref(*new StyleSheetImport(rule.identity(), rule.import_rule(), document));
 }
 
-StyleSheetImport::StyleSheetImport(u64 identity, RustImportRule rule, RustMediaList media, GC::Ptr<DOM::Document> document)
+StyleSheetImport::StyleSheetImport(u64 identity, RustRule rule, GC::Ptr<DOM::Document> document)
     : m_identity(identity)
     , m_rule(move(rule))
     , m_document(document)
-    , m_media_list(move(media))
 {
-}
-
-RustRule const& StyleSheetImport::native_rule() const
-{
-    if (!m_native_rule.has_value()) {
-        auto* rule = Parser::ValueParserFFI::rust_rule_materialize_import(m_identity, m_rule.handle(), m_media_list.handle());
-        m_native_rule.emplace(rule);
-        Parser::ValueParserFFI::rust_rule_release(rule);
-    }
-    return *m_native_rule;
 }
 
 void StyleSheetImport::set_loading_state(StyleSheetState::LoadingState loading_state)
@@ -118,18 +102,9 @@ Bindings::RustInterfaceCell& StyleSheetImport::cssom_rule() const
     if (!m_cssom_rule) {
         auto import = StyleSheetImportCell::create(const_cast<StyleSheetImport&>(*this));
         auto* sheet = parent_style_sheet();
-        m_cssom_rule = static_cast<Bindings::RustInterfaceCell*>(web_css_import_rule_create(native_rule().handle(), static_cast<GC::Cell*>(import.ptr()), sheet ? &sheet->cssom_sheet() : nullptr));
+        m_cssom_rule = static_cast<Bindings::RustInterfaceCell*>(web_css_import_rule_create(m_rule.handle(), static_cast<GC::Cell*>(import.ptr()), sheet ? &sheet->cssom_sheet() : nullptr));
     }
     return *m_cssom_rule;
-}
-
-URL const& StyleSheetImport::url() const
-{
-    if (!m_cached_url.has_value()) {
-        auto const& url = *static_cast<StyleValueFFI::StyleValueData const*>(m_rule.url_data())->url._0;
-        m_cached_url = url_from_rust_data(url.url, url.modifiers);
-    }
-    return *m_cached_url;
 }
 
 void StyleSheetImport::set_parent_style_sheet(StyleSheetState* parent_style_sheet)
@@ -151,7 +126,7 @@ void StyleSheetImport::set_parent_style_sheet(StyleSheetState* parent_style_shee
         m_parent_style_sheet->add_critical_subresource(*this);
 
     if (m_style_sheet && parent_style_sheet) {
-        parent_style_sheet->native_sheet().set_import(m_identity, &m_style_sheet->native_sheet());
+        parent_style_sheet->native_sheet().set_import(m_identity, m_style_sheet->native_sheet().handle());
         for (auto owning_document_or_shadow_root : parent_style_sheet->owning_documents_or_shadow_roots())
             StyleEngineFFI::rust_style_sheet_add_owner(m_style_sheet->native_sheet().handle(), owning_document_or_shadow_root.ptr());
     }
@@ -164,73 +139,17 @@ void StyleSheetImport::set_parent_style_sheet(StyleSheetState* parent_style_shee
         fetch();
 }
 
-// https://drafts.csswg.org/css-cascade-4/#fetch-an-import
 void StyleSheetImport::fetch()
 {
-    dbgln_if(CSS_LOADER_DEBUG, "StyleSheetImport: Loading import URL: {}", url().url());
-    // To fetch an @import, given an @import rule rule:
-
-    // 1. Let parentStylesheet be rule’s parent CSS style sheet. [CSSOM]
-    VERIFY(parent_style_sheet());
-    auto& parent_style_sheet = *this->parent_style_sheet();
-
-    // 2. If rule has a <supports-condition>, and that condition is not true, return.
-    if (auto supports = m_rule.supports(); supports.has_value() && !supports_condition_matches(*supports)) {
+    if (!web_css_fetch_an_import(StyleSheetImportCell::create(*this), *m_document, m_parent_style_sheet->native_sheet().handle(), m_rule.handle()))
         set_loading_state(StyleSheetState::LoadingState::Loaded);
-        return;
-    }
+}
 
-    RuleOrDeclaration rule_or_declaration {
-        .environment_settings_object = HTML::relevant_settings_object(*m_document),
-        .value = RuleOrDeclaration::Rule {
-            .parent_style_sheet = &parent_style_sheet,
-        },
-        .style_resource_base_url = {},
-        .parent_style_sheet_origin_clean = {},
-    };
-
-    // AD-HOC: An import of the style sheet the rule is in, or of a sheet that imports that one, would fetch and import
-    //         that sheet again, and again without end. So it imports nothing, as an unmet supports condition does. A
-    //         sheet is matched by the URL it was requested from as well as the one a redirect ended at.
-    m_requested_url = resolve_a_style_resource_url(URL { href() }, rule_or_declaration);
-    if (m_requested_url.has_value()) {
-        auto is_import_url = [&](Optional<::URL::URL> const& url) {
-            return url.has_value() && url->equals(*m_requested_url, ::URL::ExcludeFragment::Yes);
-        };
-        for (auto* sheet = &parent_style_sheet; sheet; sheet = sheet->parent_style_sheet()) {
-            if (is_import_url(sheet->location()) || is_import_url(sheet->base_url()) || is_import_url(sheet->requested_url())) {
-                set_loading_state(StyleSheetState::LoadingState::Loaded);
-                return;
-            }
-        }
-    }
-
+void StyleSheetImport::start_loading()
+{
     // NB: Track pending import rules for stylesheet load accounting.
     m_document->add_pending_css_import_rule({}, *this);
     set_loading_state(StyleSheetState::LoadingState::Loading);
-
-    // 3. Fetch a style resource from rule’s URL, with ruleOrDeclaration rule, destination "style", CORS mode "no-cors", and
-    //    processResponse being the following steps given response response and byte stream, null or failure byteStream:
-    // NB: The steps are ProcessImportResponse in Libraries/LibWeb/Bindings/Rust/src/css/style_sheet_import.rs.
-    auto& steps = *web_css_import_process_response_steps_create(StyleSheetImportCell::create(*this, parent_style_sheet), *m_document);
-    (void)fetch_a_style_resource(URL { href() }, rule_or_declaration, Fetch::Infrastructure::Request::Destination::Style, CorsMode::NoCors, Fetch::Fetching::create_process_response_consume_body(steps));
-}
-
-void StyleSheetImport::did_parse_style_sheet(StyleSheetState const& parent_style_sheet, RustRuleList rules, ::URL::URL url, ReferrerPolicy::ReferrerPolicy referrer_policy, bool is_cors_same_origin)
-{
-    // NB: The sheet records its referrer policy, its parent and its requested URL as it is created, before its
-    //     own imports start to load, which read them.
-    auto imported_style_sheet = StyleSheetState::create(move(rules), m_document, m_media_list.retain(), move(url), referrer_policy, this);
-
-    // 5. Set importedStylesheet’s origin-clean flag to parentStylesheet’s origin-clean flag.
-    imported_style_sheet->set_origin_clean(parent_style_sheet.is_origin_clean());
-
-    // 6. If response is not CORS-same-origin, unset importedStylesheet’s origin-clean flag.
-    if (!is_cors_same_origin)
-        imported_style_sheet->set_origin_clean(false);
-
-    // 7. Set rule’s styleSheet to importedStylesheet.
-    set_style_sheet(imported_style_sheet);
 }
 
 void StyleSheetImport::finish_loading()
@@ -248,16 +167,16 @@ void StyleSheetImport::finish_loading()
         set_loading_state(sheet_loading_state);
 }
 
-void StyleSheetImport::set_style_sheet(NonnullRefPtr<StyleSheetState> style_sheet)
+void StyleSheetImport::set_style_sheet(Parser::ValueParserFFI::NativeStyleSheet const* native_sheet)
 {
-    m_style_sheet = style_sheet;
+    // NB: The sheet has its parent before its own imports start to load, which must not import one that imports them.
+    if (m_parent_style_sheet)
+        m_parent_style_sheet->native_sheet().set_import(m_identity, native_sheet);
+    m_style_sheet = StyleSheetState::create(native_sheet, m_document);
     m_style_sheet->set_parent_css_style_sheet(m_parent_style_sheet.ptr());
     m_style_sheet->set_owner_import(*this);
-    if (m_parent_style_sheet)
-        m_style_sheet->set_owner_node(m_parent_style_sheet->owner_node());
-
     if (m_parent_style_sheet) {
-        m_parent_style_sheet->native_sheet().set_import(m_identity, &m_style_sheet->native_sheet());
+        m_style_sheet->set_owner_node(m_parent_style_sheet->owner_node());
         for (auto owning_document_or_shadow_root : m_parent_style_sheet->owning_documents_or_shadow_roots())
             StyleEngineFFI::rust_style_sheet_add_owner(m_style_sheet->native_sheet().handle(), owning_document_or_shadow_root.ptr());
     }

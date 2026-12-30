@@ -8,7 +8,6 @@ use crate::css::css_enums::keyword_from_ascii_case_insensitive;
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::{ParserString, ParserTokenKind, TextDetacher, TokenizerInput, tokenize_for_parser};
-use crate::css::ffi_support::OwnedArc;
 use crate::css::media_features::{MediaFeatureEnvironment, query_media_feature};
 use crate::css::parser::arbitrary_substitution::environment_variable;
 use crate::css::parser::component_value::{
@@ -3183,33 +3182,6 @@ pub(crate) fn parse_supports_condition_handle(
     }))
 }
 
-/// Adds one strong reference to a borrowed query handle.
-///
-/// # Safety
-/// `handle` must be null or point to a live query handle.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn css_query_ref(handle: *const FfiQueryHandle) -> *const FfiQueryHandle {
-    if !handle.is_null() {
-        unsafe { Arc::increment_strong_count(handle) };
-    }
-    handle
-}
-
-/// Releases one strong reference to a query handle.
-#[unsafe(no_mangle)]
-pub extern "C" fn css_query_unref(handle: OwnedArc<FfiQueryHandle>) {
-    drop(handle);
-}
-
-/// Evaluates a retained supports condition whose feature results were captured while parsing.
-/// Returns 3 when the handle does not contain a supports expression.
-#[unsafe(no_mangle)]
-pub extern "C" fn css_query_evaluate_supports(handle: Option<&FfiQueryHandle>) -> u8 {
-    handle
-        .and_then(FfiQueryHandle::evaluate_supports)
-        .map_or(3, |result| result as u8)
-}
-
 /// Evaluate a retained container condition against a container's facts, answering its `style()`
 /// features with `style`.
 ///
@@ -3250,7 +3222,7 @@ pub(crate) fn serialized_query_condition(handle: &FfiQueryHandle) -> ak::Utf16St
 
 /// Whether a retained supports condition matches.
 pub(crate) fn supports_query_matches(handle: &FfiQueryHandle) -> bool {
-    css_query_evaluate_supports(Some(handle)) == 1
+    handle.evaluate_supports() == Some(MatchResult::True)
 }
 
 #[cfg(test)]
@@ -3695,7 +3667,6 @@ mod tests {
             },
         };
 
-        assert_eq!(css_query_evaluate_supports(None), 3);
-        assert_eq!(css_query_evaluate_supports(Some(&handle)), 3);
+        assert!(handle.evaluate_supports().is_none());
     }
 }

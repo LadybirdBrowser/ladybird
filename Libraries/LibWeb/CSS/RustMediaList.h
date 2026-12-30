@@ -92,7 +92,6 @@ public:
         return list;
     }
 
-    RustMediaList retain() const { return RustMediaList { Parser::ValueParserFFI::rust_media_list_retain(m_list) }; }
     bool evaluate(DOM::Document const&) const;
     void set_text(Utf16View text) const { Parser::ValueParserFFI::rust_media_list_set_text(m_list, Parser::ffi_utf16_view(text)); }
     Parser::ValueParserFFI::MediaList const* handle() const { return m_list; }

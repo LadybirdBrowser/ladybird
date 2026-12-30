@@ -10,7 +10,7 @@ use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::descriptor_block::FfiDescriptorBlock;
-use crate::css::ffi_support::{OwnedRc, RcRef};
+use crate::css::ffi_support::OwnedRc;
 use crate::css::font_feature_values::FontFeatureValuesRule;
 use crate::css::font_palette_values::FfiFontPaletteValues;
 use crate::css::function_signature::FunctionSignature;
@@ -897,11 +897,6 @@ fn reserve_rule_identities(count: u64) -> u64 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_retain(rule: RcRef<'_, NativeRule>) -> *const NativeRule {
-    Rc::into_raw(rule.to_rc())
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_rule_release(rule: OwnedRc<NativeRule>) {
     drop(rule);
 }
@@ -962,18 +957,6 @@ fn rule_external_memory_size(rule: &NativeRule) -> usize {
     };
     // Backing data is accounted for by the typed payload consumers.
     size_of::<NativeRule>().saturating_add(payload_size)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_source_text(list: &NativeRuleList, has_text: &mut bool) -> usize {
-    let text = list.source_text();
-    *has_text = text.is_some();
-    text.unwrap_or_default().into_raw()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_create() -> *const NativeRuleList {
-    Rc::into_raw(NativeRuleList::new(Vec::new(), None))
 }
 
 #[unsafe(no_mangle)]

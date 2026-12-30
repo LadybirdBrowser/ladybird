@@ -26,6 +26,7 @@ use libweb_rust::fonts::{
 };
 use libweb_rust::sheet_input::{FfiSheetFontsChange, install_sheet_fonts_change_handler};
 use libweb_rust::{NativeRule, NativeStyleSheet};
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 use super::font_face::{CssConnectionRef, FontFace};
 use super::font_face_set::FontFaceSet;
@@ -37,12 +38,6 @@ use crate::bindings::interface::Ref;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::html::window_or_worker_global_scope::global_scope_objects;
-
-unsafe extern "C" {
-    /// The ReferrerPolicy::ReferrerPolicy of the response that the style sheet of the CSS::StyleSheetState was fetched
-    /// from, or the empty string.
-    fn web_css_sheet_fetched_referrer_policy(sheet: *const c_void) -> u8;
-}
 
 // https://drafts.csswg.org/css-font-loading/#font-source
 #[derive(Trace)]
@@ -269,9 +264,10 @@ impl FontComputer {
             .map(|connection| connection.sheet().style_resource_base_url(on_main_thread(vm)))
             .filter(|base_url| !base_url.is_empty())
             .unwrap_or_else(|| this.relevant_settings_object().api_base_url().as_str().to_owned());
-        // SAFETY: The state of the sheet is live.
-        let referrer_policy =
-            connection.map(|connection| unsafe { web_css_sheet_fetched_referrer_policy(connection.sheet().state()) });
+        let referrer_policy = connection.map(|connection| {
+            let source = connection.sheet().source();
+            source.fetched_referrer_policy.unwrap_or(ReferrerPolicy::EmptyString)
+        });
         let key = FontLoadKey::new(sources, &base_url, referrer_policy);
 
         // NB: A loader that has settled answers a new subscriber at once, which can load further faces and so add to

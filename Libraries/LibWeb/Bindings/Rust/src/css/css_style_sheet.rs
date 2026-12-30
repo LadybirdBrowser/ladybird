@@ -7,14 +7,15 @@
 //! CSSStyleSheet, https://drafts.csswg.org/cssom/#the-cssstylesheet-interface
 
 use core::ffi::c_void;
-use core::ptr::null;
 use std::rc::Rc;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 use libweb_rust::dom::bindings::OnMainThread;
 use libweb_rust::fonts::ScopeSheet;
-use libweb_rust::{NativeMediaList, NativeRuleList, NativeRuleType, NativeStyleSheet, NativeStyleSheetFlag};
+use libweb_rust::{
+    NativeMediaList, NativeRuleList, NativeRuleType, NativeStyleSheet, NativeStyleSheetFlag, StyleSheetSource, domurl,
+};
 
 use super::css_grouping_rule::{insertion_error, validate_rule_removal};
 use super::css_rule::{AnyCSSRule, RuleText, on_main_thread};
@@ -23,7 +24,7 @@ use super::font_computer::disconnect_font_faces_in_sheet;
 use super::media_list::MediaList;
 use super::style_sheet::StyleSheet;
 use crate::bindings::conversions::UsvString;
-use crate::bindings::global_object::realm_window_associated_document;
+use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
     Ref, Wrappable, allocate, cell_from_abi, inherits, realm_of_node_document,
     with_temporary_execution_context_and_callbacks,
@@ -32,16 +33,9 @@ use crate::bindings::promise::deferred_invoke;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::document::CppDocument;
 
 unsafe extern "C" {
-    /// The CSSStyleSheet of a new CSS::StyleSheetState without rules, whose location is the base URL of the document,
-    /// which is its constructor document, and whose base URL is the one given, if it is not null. Null if that is not
-    /// a valid URL.
-    fn web_css_create_constructed_style_sheet(
-        document: *mut c_void,
-        media: *const c_void,
-        base_url: *const usize,
-    ) -> *mut c_void;
     fn web_css_sheet_state_cssom_sheet(companion: *const c_void) -> *mut c_void;
     fn web_css_sheet_state_external_memory_size(companion: *const c_void) -> usize;
 }
@@ -140,20 +134,34 @@ impl CSSStyleSheet {
 
     // https://drafts.csswg.org/cssom/#dom-cssstylesheet-cssstylesheet
     pub(crate) fn construct(cx: &BrandedCallContext<'_>, options: CSSStyleSheetInit) -> WebIdlResult<Ref<Self>> {
-        Self::create_constructed(cx, realm_window_associated_document(cx.realm()), options)
+        let window = window_from_global_object(cx.realm().global_object()).expect("CSSStyleSheet is only in windows");
+        Self::create_constructed(cx, &window.associated_document(), options)
     }
 
     /// The steps of https://drafts.csswg.org/cssom/#dom-cssstylesheet-cssstylesheet, given `document`, the associated
     /// Document for the current principal global object.
     pub(crate) fn create_constructed(
         cx: impl OnMainThread,
-        document: *mut c_void,
+        document: &CppDocument,
         options: CSSStyleSheetInit,
     ) -> WebIdlResult<Ref<Self>> {
         // 1. Construct a new CSSStyleSheet object sheet.
+        // NB: The sheet is made below, once what it is made of is known.
+
         // 2. Set sheet’s location to the base URL of the associated Document for the current principal global object.
+        let location = document.base_url();
+
         // 3. Set sheet’s stylesheet base URL to the baseURL attribute value from options.
-        // 11. Set sheet’s Constructor document to the associated Document for the current global object.
+        let base_url = match &options.base_url {
+            // AD-HOC: This isn't explicitly mentioned in the specification, but multiple modern browsers do this.
+            Some(base_url) => Some(
+                domurl::parse(base_url.as_units(), Some(location.as_url_ref()), None).ok_or_else(|| {
+                    Exception::dom("NotAllowedError", "Constructed style sheets must have a valid base URL")
+                })?,
+            ),
+            None => None,
+        };
+
         // 12. If the media attribute of options is a string, create a MediaList object from the string and assign it as
         //     sheet’s media. Otherwise, serialize a media query list from the attribute and then create a MediaList
         //     object from the resulting string and set it as sheet’s media.
@@ -161,18 +169,19 @@ impl CSSStyleSheet {
             MediaListOrDOMString::MediaList(list) => list.share_media(),
             MediaListOrDOMString::DOMString(text) => NativeMediaList::from_text(text.as_units()),
         };
-        let base_url = options.base_url.as_ref().map(Utf16String::raw_identity);
-        let base_url = base_url.as_ref().map_or(null(), std::ptr::from_ref);
-        // SAFETY: The document, the list and the string are live.
-        let sheet = unsafe { web_css_create_constructed_style_sheet(document, (&raw const media).cast(), base_url) };
-        if sheet.is_null() {
-            return Err(Exception::dom(
-                "NotAllowedError",
-                "Constructed style sheets must have a valid base URL",
-            ));
-        }
-        // SAFETY: LibWeb returns the live cell of a CSSStyleSheet.
-        let sheet: Ref<Self> = unsafe { cell_from_abi(sheet) };
+        let source = StyleSheetSource {
+            location: Some(location),
+            base_url,
+            ..StyleSheetSource::default()
+        };
+
+        // 11. Set sheet’s Constructor document to the associated Document for the current global object.
+        // SAFETY: The state is live, and LibWeb returns the live cell of its CSSStyleSheet.
+        let sheet: Ref<Self> = unsafe {
+            cell_from_abi(web_css_sheet_state_cssom_sheet(
+                ScopeSheet::create_constructed(cx, document.cell(), media, source).state(),
+            ))
+        };
 
         // 4. Set sheet’s parent CSS style sheet to null.
         // 5. Set sheet’s owner node to null.

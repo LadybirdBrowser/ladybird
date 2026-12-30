@@ -821,6 +821,16 @@ pub(crate) fn relevant_window(_main_thread: &mut MainThread<'_>, target: EventTa
     unsafe { web_dom_relevant_window_of_event_target(target) }.into()
 }
 
+/// The document whose base URL is the API base URL of the relevant settings object of `document`: the associated
+/// Document of its relevant global object.
+pub(crate) fn document_with_api_base_url(document: NodeRef) -> NodeRef {
+    // SAFETY: The document is live.
+    let window: Option<EventTargetRef> = unsafe { web_dom_relevant_window_of_event_target(document.into()) }.into();
+    window
+        .and_then(|window| WindowCore::of_event_target(&window).associated_document())
+        .expect("the relevant global object of a document is a Window")
+}
+
 /// Sets `event`'s type attribute value to the interned string whose raw word is `event_type`.
 fn set_event_type(event: EventRef, event_type: usize) {
     // SAFETY: The caller keeps the interned string alive.

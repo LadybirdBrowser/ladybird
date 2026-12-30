@@ -129,25 +129,14 @@ bool StyleEngineFFI::web_css_streams_rule_writes(DOM::Node const* document_node)
     return document.navigable() && !document.has_completed_style_update();
 }
 
-void StyleEngineFFI::web_css_sheet_lend_base_url(void const* companion, DOM::Node const* document_node, void* context, void (*call)(void*, ReadonlySpan<u8>))
-{
-    if (auto base_url = state_of(companion).style_resource_base_url(); base_url.has_value()) {
-        auto serialized_base_url = base_url->serialize();
-        call(context, serialized_base_url.bytes());
-        return;
-    }
-    call(context, document_node ? document_of(document_node).serialized_base_url().bytes() : ReadonlyBytes {});
-}
-
-bool StyleEngineFFI::web_css_sheet_resolves_against_api_base_url(void const* companion, DOM::Node const* document)
-{
-    auto const& sheet = state_of(companion);
-    return !sheet.base_url().has_value() && !sheet.location().has_value() && sheet.owning_document().ptr() == document;
-}
-
 void StyleEngineFFI::web_css_sheet_recalculate_rule_caches(void const* companion)
 {
     state_of(companion).recalculate_rule_caches();
+}
+
+void StyleEngineFFI::web_css_sheet_state_create(Parser::ValueParserFFI::NativeStyleSheet const* sheet, DOM::Node const* document)
+{
+    (void)StyleSheetState::create(sheet, document ? &document_of(document) : nullptr).leak_ref();
 }
 
 void StyleEngineFFI::web_css_sheet_state_ref(void const* companion)

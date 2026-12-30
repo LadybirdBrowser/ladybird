@@ -11,11 +11,6 @@ use liburl_rust::{BasicParseOptions, Url, basic_parse};
 
 use crate::css::style_value::{ImagePayload, RetainedRequestUrlModifier, RetainedString, StyleValueData};
 
-// The kinds of a request URL modifier, as CSS::RequestURLModifier::Type numbers them.
-const CROSS_ORIGIN_MODIFIER: u8 = 0;
-const INTEGRITY_MODIFIER: u8 = 1;
-const REFERRER_POLICY_MODIFIER: u8 = 2;
-
 /// The inputs of a URL resolved against a fixed stylesheet base, without request modifiers.
 pub struct ImageResourceSource {
     url: RetainedString,
@@ -48,11 +43,9 @@ pub struct ResolvedImage {
 pub struct ImageResourceKey {
     /// The serialization of the URL.
     pub url: String,
-    /// The CSS::CrossOriginModifierValue plus one, or 0 for none.
-    cross_origin: u8,
+    cross_origin: Option<u8>,
     integrity: Option<Vec<u16>>,
-    /// The CSS::ReferrerPolicyModifierValue plus one, or 0 for none.
-    referrer_policy: u8,
+    referrer_policy: Option<u8>,
 }
 
 impl ImageResourceKey {
@@ -60,16 +53,15 @@ impl ImageResourceKey {
         // NB: The modifier steps run in sequence, so a later modifier of a kind overrides an earlier one.
         let mut key = ImageResourceKey {
             url,
-            cross_origin: 0,
+            cross_origin: None,
             integrity: None,
-            referrer_policy: 0,
+            referrer_policy: None,
         };
         for modifier in url_modifiers {
-            match modifier.modifier_type() {
-                CROSS_ORIGIN_MODIFIER => key.cross_origin = modifier.enum_value() + 1,
-                INTEGRITY_MODIFIER => key.integrity = Some(modifier.string_value().units().to_vec()),
-                REFERRER_POLICY_MODIFIER => key.referrer_policy = modifier.enum_value() + 1,
-                _ => {}
+            match modifier {
+                RetainedRequestUrlModifier::CrossOrigin(value) => key.cross_origin = Some(*value),
+                RetainedRequestUrlModifier::Integrity(value) => key.integrity = Some(value.units().to_vec()),
+                RetainedRequestUrlModifier::ReferrerPolicy(value) => key.referrer_policy = Some(*value),
             }
         }
         key
@@ -151,9 +143,9 @@ mod tests {
         assert!(key == resolve(&image("a/icon.svg", "https://example.com/", vec![])).key);
         assert!(key != resolve(&image("icon.svg", "https://example.com/b/", vec![])).key);
         for modifier in [
-            RetainedRequestUrlModifier::from_enum(CROSS_ORIGIN_MODIFIER, 0),
-            RetainedRequestUrlModifier::from_enum(REFERRER_POLICY_MODIFIER, 0),
-            RetainedRequestUrlModifier::from_string(INTEGRITY_MODIFIER, CssString::from_utf16(&[b'x' as u16])),
+            RetainedRequestUrlModifier::CrossOrigin(0),
+            RetainedRequestUrlModifier::ReferrerPolicy(0),
+            RetainedRequestUrlModifier::Integrity(CssString::from_utf16(&[b'x' as u16])),
         ] {
             assert!(key != resolve(&image("icon.svg", base, vec![modifier])).key);
         }
@@ -167,11 +159,7 @@ mod tests {
         assert!(matches(&image("icon.svg", base, vec![])));
         assert!(!matches(&image("other.svg", base, vec![])));
         assert!(!matches(&image("icon.svg", "https://example.com/b/", vec![])));
-        let modified = image(
-            "icon.svg",
-            base,
-            vec![RetainedRequestUrlModifier::from_enum(CROSS_ORIGIN_MODIFIER, 0)],
-        );
+        let modified = image("icon.svg", base, vec![RetainedRequestUrlModifier::CrossOrigin(0)]);
         assert!(!matches(&modified));
         assert!(resolve(&modified).source.is_none());
         assert!(resolve(&image("#fragment", base, vec![])).source.is_none());

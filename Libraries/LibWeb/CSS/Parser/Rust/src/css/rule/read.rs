@@ -11,7 +11,6 @@ use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::descriptor_block::DescriptorBlockData;
 use crate::css::font_feature_values::FontFeatureValuesData;
 use crate::css::function_signature::FunctionSignature;
-use crate::css::import_rule::ImportRuleData;
 use crate::css::layer_names::LayerNames;
 use crate::css::media_list::MediaList;
 use crate::css::namespace_rule::NamespaceRuleData;
@@ -23,6 +22,7 @@ use crate::css::selector_parser::RustParsedSelectorList;
 use crate::css::static_data::StaticArc;
 use std::borrow::Cow;
 use std::ops::ControlFlow;
+use std::rc::Rc;
 use std::sync::Arc;
 
 #[derive(Clone, Copy)]
@@ -96,56 +96,26 @@ pub fn rule_list_has_anonymous_layer(list: &NativeRuleList) -> bool {
     .is_break()
 }
 
+/// The rule object of the import rule this views, which shares its media list with every other object of the rule.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_view_import(view: &NativeRuleView<'_>) -> *const ImportRuleData {
-    match view.rule {
-        RuleRef::Shared(rule, _) => Arc::as_ptr(rule.import().unwrap()),
-        RuleRef::Materialized(rule) => {
-            let RulePayload::Import { data, .. } = &rule.payload else {
-                unreachable!()
-            };
-            Arc::as_ptr(data)
-        }
-    }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_view_import_media(view: &NativeRuleView<'_>) -> *mut MediaList {
-    let media = match view.rule {
-        RuleRef::Shared(rule, list) => list
-            .import_media
-            .borrow_mut()
-            .entry(view.rule.identity())
-            .or_insert_with(|| MediaList::new(rule.media_data()))
-            .clone(),
-        RuleRef::Materialized(rule) => {
-            let RulePayload::Import { media, .. } = &rule.payload else {
-                unreachable!()
-            };
-            media.clone()
-        }
+pub extern "C" fn rust_rule_view_import(view: &NativeRuleView<'_>) -> *const NativeRule {
+    let (data, media) = match view.rule {
+        RuleRef::Shared(rule, list) => (
+            rule.import().unwrap().clone(),
+            list.import_media
+                .borrow_mut()
+                .entry(view.rule.identity())
+                .or_insert_with(|| MediaList::new(rule.media_data()))
+                .clone(),
+        ),
+        // SAFETY: An Rc owns every rule object.
+        RuleRef::Materialized(rule) => return Rc::into_raw(unsafe { NativeRule::retained_from_raw(rule) }),
     };
-    Box::into_raw(Box::new(media))
-}
-
-/// Materialize a facade's import rule, including one first exposed after detachment. `identity` must identify this
-/// import, and `media` must be its loading state.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_materialize_import(
-    identity: u64,
-    data: crate::css::ffi_support::ArcRef<'_, ImportRuleData>,
-    media: &MediaList,
-) -> *const NativeRule {
-    let data = data.to_arc();
     let scope = data.scope.clone();
-    std::rc::Rc::into_raw(NativeRule::with_identity(
-        identity,
+    Rc::into_raw(NativeRule::with_identity(
+        view.rule.identity(),
         NativeRuleType::Import,
-        RulePayload::Import {
-            data,
-            media: media.clone(),
-            scope,
-        },
+        RulePayload::Import { data, media, scope },
         None,
         None,
     ))

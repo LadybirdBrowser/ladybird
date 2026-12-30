@@ -229,22 +229,21 @@ fn serialize_a_dimension(sink: &mut TextSink, value: f64, unit_name: &str, mode:
     sink.push_ascii(unit_name);
 }
 
-/// Mirrors Web::CSS::RequestURLModifier::to_utf16_string. Modifier types follow the C++
-/// `RequestURLModifier::Type` declaration order: CrossOrigin, Integrity, ReferrerPolicy.
 fn serialize_request_url_modifier(sink: &mut TextSink, modifier: &crate::css::style_value::RetainedRequestUrlModifier) {
     use crate::css::css_enums::{cross_origin_modifier_value, referrer_policy_modifier_value};
-    match modifier.modifier_type() {
-        0 => {
+    use crate::css::style_value::RetainedRequestUrlModifier;
+    match modifier {
+        RetainedRequestUrlModifier::CrossOrigin(value) => {
             sink.push_ascii("cross-origin(");
-            sink.push_ascii(cross_origin_modifier_value::NAMES[modifier.enum_value() as usize]);
+            sink.push_ascii(cross_origin_modifier_value::NAMES[*value as usize]);
         }
-        1 => {
+        RetainedRequestUrlModifier::Integrity(value) => {
             sink.push_ascii("integrity(");
-            with_fly_string_units(modifier.string_value(), |units| serialize_a_string(sink, &units));
+            with_fly_string_units(value, |units| serialize_a_string(sink, &units));
         }
-        _ => {
+        RetainedRequestUrlModifier::ReferrerPolicy(value) => {
             sink.push_ascii("referrer-policy(");
-            sink.push_ascii(referrer_policy_modifier_value::NAMES[modifier.enum_value() as usize]);
+            sink.push_ascii(referrer_policy_modifier_value::NAMES[*value as usize]);
         }
     }
     sink.push_ascii(")");

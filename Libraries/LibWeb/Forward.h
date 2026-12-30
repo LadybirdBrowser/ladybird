@@ -186,7 +186,6 @@ class PropertyNameAndID;
 class StyleComputer;
 class StyleScope;
 class StyleSheetImport;
-class URL;
 
 enum class PropertyID : u16;
 
@@ -200,7 +199,6 @@ enum class Axis : u8;
 enum class CommonLigValue : u8;
 enum class ContextualAltValue : u8;
 enum class CounterStyleSystem : u8;
-enum class CrossOriginModifierValue : u8;
 enum class Direction : u8;
 enum class DiscretionaryLigValue : u8;
 enum class DisplayBox : u8;
@@ -227,7 +225,6 @@ enum class NumericFractionValue : u8;
 enum class PaintOrder : u8;
 enum class PositionEdge : u8;
 enum class RadialExtent : u8;
-enum class ReferrerPolicyModifierValue : u8;
 enum class RelativeSize : u8;
 enum class Repetition : u8;
 enum class RoundingStrategy : u8;

@@ -6,7 +6,6 @@
 
 //! StyleSheet, https://drafts.csswg.org/cssom/#the-stylesheet-interface
 
-use core::ffi::c_void;
 use std::rc::Rc;
 
 use ak::Utf16String;
@@ -23,10 +22,6 @@ use crate::bindings::conversions::{CppInterface, UsvString};
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
-
-unsafe extern "C" {
-    fn web_css_sheet_state_location(companion: *const c_void, location: *mut usize) -> bool;
-}
 
 #[derive(Trace)]
 pub(crate) struct StyleSheet {
@@ -94,16 +89,12 @@ impl StyleSheet {
     // https://drafts.csswg.org/cssom/#dom-stylesheet-href
     pub(crate) fn href(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<UsvString>> {
         // The href attribute must return the location.
-        let mut location = 0;
-        // SAFETY: The state is live, and the out pointer is valid.
-        if !unsafe { web_css_sheet_state_location(self.sheet.companion(), &raw mut location) } {
-            return Ok(None);
-        }
-        // SAFETY: LibWeb hands over the string.
-        let location = unsafe { Utf16String::from_raw_owned(location) };
-        Ok(Some(UsvString::from_utf16_replacing_lone_surrogates(
-            &location.to_utf16(),
-        )))
+        Ok(self
+            .sheet
+            .source()
+            .location
+            .as_ref()
+            .map(|location| UsvString::from_ascii(location.as_str().as_bytes())))
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheet-ownernode
