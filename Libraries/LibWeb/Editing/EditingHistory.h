@@ -19,10 +19,8 @@ struct RustEditingHooks {
     static void editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo);
     static void set_inline_style_property(DOM::Node* element, u16 property, size_t value);
     static bool parse_a_css_color(size_t value, DOM::Node* context, u32* rgba, u8* flags);
-    static DOM::Node* create_contextual_fragment(DOM::AbstractRange* range, size_t html, bool inert);
     static bool materialized_legacy_font_color(DOM::Node* font, size_t* color);
     static void did_make_user_edit(DOM::Node* document);
-    static size_t text_content_of_html_fragment(DOM::Node* document, size_t html);
     static void scroll_selection_focus_into_view(DOM::Node* document);
     static void writing_suggestion_changed(DOM::Node* text);
     static bool can_draw_writing_suggestion_at(DOM::Node* text);

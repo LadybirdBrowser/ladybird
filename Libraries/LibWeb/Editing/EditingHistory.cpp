@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/ScopeGuard.h>
 #include <LibGfx/Color.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ColorResolutionStyle.h>
@@ -12,18 +11,12 @@
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/Parser/HTMLParser.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/Namespace.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Selection/Selection.h>
@@ -88,34 +81,9 @@ bool RustEditingHooks::parse_a_css_color(size_t value, DOM::Node* context, u32* 
     return true;
 }
 
-DOM::Node* RustEditingHooks::create_contextual_fragment(DOM::AbstractRange* range, size_t html, bool inert)
-{
-    auto& live_range = static_cast<DOM::Range&>(*range);
-
-    // Editing code mutates the DOM through the proxy functions while a command is being recorded. Parsing the fragment
-    // builds detached staging content, whose mutations are not unrecorded edits.
-    auto& document = live_range.start_container()->document();
-    auto in_proxy_scope = !inert && document.has_editing_history();
-    if (in_proxy_scope)
-        DOM::RustFFI::rust_editing_history_proxy_mutation_scope(&document, true);
-    ScopeGuard leave_proxy_scope = [&] {
-        if (in_proxy_scope)
-            DOM::RustFFI::rust_editing_history_proxy_mutation_scope(&document, false);
-    };
-    return live_range.create_contextual_fragment(Utf16String::from_raw(html), inert ? HTML::ParserScriptingMode::Inert : HTML::ParserScriptingMode::Fragment).ptr();
-}
-
 void RustEditingHooks::did_make_user_edit(DOM::Node* document)
 {
     as<DOM::Document>(*document).did_make_user_edit();
-}
-
-size_t RustEditingHooks::text_content_of_html_fragment(DOM::Node* document, size_t html)
-{
-    auto context = MUST(DOM::create_element(as<DOM::Document>(*document), HTML::TagNames::div, Namespace::HTML));
-    auto fragment = HTML::HTMLParser::parse_html_fragment(context, Utf16String::from_raw(html));
-    auto text = fragment.is_error() ? Utf16String {} : fragment.value()->text_content().value_or({});
-    return move(text).into_raw();
 }
 
 void RustEditingHooks::scroll_selection_focus_into_view(DOM::Node* document)

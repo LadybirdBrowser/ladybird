@@ -1178,12 +1178,12 @@ fn restore_selection(main_thread: &mut MainThread<'_>, document: NodeRef, snapsh
 
 /// Marks the mutations of the proxy functions, so that the DOM mutation notifications and selection changes they cause
 /// are known to come from a recorded editing command.
-struct ProxyMutationScope<'a> {
+pub(crate) struct ProxyMutationScope<'a> {
     history: Option<&'a EditingHistory>,
 }
 
 impl<'a> ProxyMutationScope<'a> {
-    fn new(document: &'a NodeRef) -> Self {
+    pub(crate) fn new(document: &'a NodeRef) -> Self {
         let history = history_of(document);
         if let Some(history) = history {
             history.state.borrow_mut().proxy_mutation_depth += 1;
@@ -1753,20 +1753,6 @@ pub(crate) fn begin_recording(
 pub(crate) fn end_recording(main_thread: &mut MainThread<'_>, document: NodeRef) {
     if let Some(history) = history_of(&document) {
         history.end_recording(main_thread);
-    }
-}
-
-/// Brackets mutations that C++ editing code makes itself as mutations of the proxy, see ProxyMutationScope.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_editing_history_proxy_mutation_scope(document: EntryNode<'_>, enter: bool) {
-    let (_, document) = document.enter();
-    if let Some(history) = history_of(&document) {
-        let mut state = history.state.borrow_mut();
-        if enter {
-            state.proxy_mutation_depth += 1;
-        } else {
-            state.proxy_mutation_depth -= 1;
-        }
     }
 }
 

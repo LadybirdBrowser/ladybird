@@ -25,7 +25,6 @@ use crate::dom::editability::editing_host;
 use crate::dom::element_core::Attribute;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::flat_tree::{BoundaryPlace, Document, FlatRange, FlatTree};
-use crate::dom::hooks;
 use crate::dom::html_serialization::html_fragment_serialization;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
@@ -47,6 +46,7 @@ use crate::editing::algorithms::{
 };
 use crate::editing::formatting::child_count;
 use crate::editing::history;
+use crate::editing::insertion::create_contextual_fragment;
 use crate::editing::replacement::{
     InterchangeWhitespaceToken, materialize_single_run_legacy_font_style_in_color,
     rebalance_whitespace_for_interchange, single_legacy_font_run,
@@ -55,6 +55,7 @@ use crate::editing::visible_position::VisiblePosition;
 use crate::html::focus::is_inert;
 use crate::html::input_state;
 use crate::html::offset_parent::flat_tree_parent_element;
+use crate::html::parser::ParserScriptingMode;
 use crate::html::presentational_hints::attribute;
 use crate::html::text_control::{active_text_control, selected_text_of_active_text_control};
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
@@ -1716,7 +1717,7 @@ pub(crate) fn sanitize_clipboard_html(
     // INTEROP: Blink and WebKit parse native clipboard markup in a staging document with scripting disabled before
     //          inserting it. Clipboard data is not TrustedHTML, even when it originated in another browser tab.
     // NB: Parse inert so that a script the checks below miss cannot run once the fragment is inserted.
-    let fragment = hooks::create_contextual_fragment(main_thread, range, html, true)?;
+    let fragment = create_contextual_fragment(main_thread, range, html, ParserScriptingMode::Inert)?;
     with_rooted_nodes(main_thread, |main_thread, active_elements| {
         active_elements.push(fragment);
         let mut node = next_in_pre_order(fragment, Some(fragment));

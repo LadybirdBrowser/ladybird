@@ -3609,6 +3609,12 @@ pub fn node_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     node_interface_node_name(&main_thread, node)
 }
 
+/// See [`parser::context_element_of_contextual_fragment`].
+pub fn context_element_of_contextual_fragment(cx: impl OnMainThread, node: &NodeCell) -> NodeRef {
+    let (mut main_thread, node) = main_thread_and_node(cx, node);
+    parser::context_element_of_contextual_fragment(&mut main_thread, node)
+}
+
 /// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
 pub fn parse_html_fragment(
     cx: impl OnMainThread,

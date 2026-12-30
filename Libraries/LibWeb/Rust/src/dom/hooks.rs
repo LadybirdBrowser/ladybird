@@ -180,11 +180,8 @@ pub struct EditingHooks {
     pub set_inline_style_property: unsafe extern "C" fn(element: RawNodeRef, property: u16, value: usize),
     pub parse_a_css_color:
         unsafe extern "C" fn(value: usize, context: RawNullableNodeRef, rgba: &mut u32, flags: &mut u8) -> bool,
-    pub create_contextual_fragment:
-        unsafe extern "C" fn(range: NonNull<RangeCell>, html: usize, inert: bool) -> RawNullableNodeRef,
     pub materialized_legacy_font_color: unsafe extern "C" fn(font: RawNodeRef, color: &mut usize) -> bool,
     pub did_make_user_edit: extern "C" fn(document: RawNodeRef),
-    pub text_content_of_html_fragment: unsafe extern "C" fn(document: RawNodeRef, html: usize) -> usize,
     /// See [`finish_editing_command`].
     pub scroll_selection_focus_into_view: extern "C" fn(document: RawNodeRef),
     pub writing_suggestion_changed: extern "C" fn(text: RawNodeRef),
@@ -1326,26 +1323,6 @@ pub(crate) fn did_make_user_edit(main_thread: &mut MainThread<'_>, document: Nod
     (hooks(main_thread).editing.did_make_user_edit)(document);
 }
 
-/// The text content of the fragment that parsing `html` as a fragment with a div element of `document` as the context
-/// element makes, or the empty string where parsing fails.
-///
-/// Allocates. Runs no script, and leaves the tree of `document` as it is.
-#[inline]
-pub(crate) fn text_content_of_html_fragment(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    html: &ak::Utf16String,
-) -> ak::Utf16String {
-    // SAFETY: The callback is called on the main thread with a live document, reads the string during the call, and
-    //         hands back a reference of its own to the text.
-    unsafe {
-        ak::Utf16String::from_raw_owned((hooks(main_thread).editing.text_content_of_html_fragment)(
-            document,
-            html.raw_identity(),
-        ))
-    }
-}
-
 /// Finishes an editing command that ran in `document`: queues the global tasks `tasks`, as [`queue_editing_tasks`]
 /// does, and then scrolls the focus of the selection of `document` into view.
 ///
@@ -1445,22 +1422,6 @@ pub(crate) fn parse_a_css_color(
         is_current_color: flags & CSS_COLOR_IS_CURRENT_COLOR != 0,
         depends_on_context: flags & CSS_COLOR_DEPENDS_ON_CONTEXT != 0,
     }
-}
-
-/// The result of calling createContextualFragment(`html`) on `range`, which C++ parses the HTML for, with scripting
-/// inert where `inert` says so, or none where it throws. The parsing is staging content, which the editing history does
-/// not record, unless it is inert.
-///
-/// Allocates, and can run script, as custom element reactions run once the fragment is made.
-#[inline]
-pub(crate) fn create_contextual_fragment(
-    main_thread: &mut MainThread<'_>,
-    range: NonNull<RangeCell>,
-    html: &ak::Utf16String,
-    inert: bool,
-) -> Option<NodeRef> {
-    // SAFETY: The callback is called on the main thread with a live range, and reads the string during the call.
-    unsafe { (hooks(main_thread).editing.create_contextual_fragment)(range, html.raw_identity(), inert) }.into()
 }
 
 /// The color with which the color attribute of the font element `font` is materialized as inline style when editing

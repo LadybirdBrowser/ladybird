@@ -10,7 +10,6 @@
 
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/Range.h>
@@ -27,7 +26,6 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/dom/range.rs.
 void* web_dom_range_create(Node* start_container, u32 start_offset, Node* end_container, u32 end_offset);
-DocumentFragment* web_rust_dom_range_create_contextual_fragment(Range const&, FlatPtr string, bool run_scripts);
 }
 
 GC::Ref<Range> Range::create(Document& document)
@@ -88,14 +86,6 @@ Gfx::DoubleRect Range::bounding_client_rect()
 {
     auto rect = RustFFI::rust_dom_range_bounding_client_rect(this);
     return { rect.x, rect.y, rect.width, rect.height };
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-range-createcontextualfragment
-GC::Ptr<DocumentFragment> Range::create_contextual_fragment(Utf16String const& string, HTML::ParserScriptingMode scripting_mode)
-{
-    // NB: Bindings/Rust/src/dom/range.rs runs the steps.
-    VERIFY(scripting_mode == HTML::ParserScriptingMode::Inert || scripting_mode == HTML::ParserScriptingMode::Fragment);
-    return web_rust_dom_range_create_contextual_fragment(*this, Utf16String { string }.into_raw(), scripting_mode == HTML::ParserScriptingMode::Fragment);
 }
 
 }

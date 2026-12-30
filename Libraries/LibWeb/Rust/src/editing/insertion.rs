@@ -16,7 +16,6 @@ use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::element_factory::create_element_in_html_namespace;
-use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
@@ -46,7 +45,9 @@ use crate::editing::formatting::{
     boundary_points_of, child_count, copy_attributes, element_changes_formatting, fix_disallowed_ancestors_of_node,
     for_each_contained_node, has_attribute, set_range_boundary, set_the_tag_name, wrap,
 };
-use crate::editing::history;
+use crate::editing::history::{self, ProxyMutationScope};
+use crate::html::parser::{ParserScriptingMode, context_element_of_contextual_fragment, parse_html_fragment};
+use crate::html::xml_parser::parse_xml_fragment;
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
@@ -1366,6 +1367,38 @@ fn plain_text_of_fragment(main_thread: &MainThread<'_>, fragment: NodeRef) -> Ve
     builder
 }
 
+/// The result of calling createContextualFragment(html) on `range`, without its Trusted Types step, and with scripts
+/// that `scripting_mode` says may run, or none where it throws.
+///
+/// Allocates, and can run script, as custom element reactions run once the fragment is made.
+pub(crate) fn create_contextual_fragment(
+    main_thread: &mut MainThread<'_>,
+    range: NonNull<RangeCell>,
+    html: &ak::Utf16String,
+    scripting_mode: ParserScriptingMode,
+) -> Option<NodeRef> {
+    // 1. Let node be this's start node.
+    let ((node, _), _) = boundary_points_of(main_thread, range);
+
+    let element = context_element_of_contextual_fragment(main_thread, node);
+
+    // 7. Return the result of invoking the fragment parsing algorithm steps given element, compliantString,
+    //    compliantOptions, and Legacy.
+    let markup = html.as_units().into();
+    match element.document_core().is_html_document() {
+        true => Some(parse_html_fragment(
+            main_thread,
+            element,
+            markup,
+            false,
+            scripting_mode,
+            true,
+            None,
+        )),
+        false => parse_xml_fragment(main_thread, element, markup).ok(),
+    }
+}
+
 /// https://w3c.github.io/editing/docs/execCommand/#the-inserthtml-command
 pub(crate) fn insert_html(main_thread: &mut MainThread<'_>, document: NodeRef, value: InsertedHtml<'_>) -> bool {
     // 1. Set value to the result of invoking get trusted types compliant string with TrustedHTML, this's relevant
@@ -1388,7 +1421,11 @@ pub(crate) fn insert_html(main_thread: &mut MainThread<'_>, document: NodeRef, v
     // 4. Let frag be the result of calling createContextualFragment(value) on the active range.
     // NB: A user paste passes the fragment its sanitizer inspected, which is inserted as is.
     let create_fragment = |main_thread: &mut MainThread<'_>, range| match &value {
-        InsertedHtml::Markup(html) => hooks::create_contextual_fragment(main_thread, range, html, false),
+        InsertedHtml::Markup(html) => {
+            // NB: Parsing the fragment builds detached staging content, whose mutations are not unrecorded edits.
+            let _proxy_scope = ProxyMutationScope::new(&document);
+            create_contextual_fragment(main_thread, range, html, ParserScriptingMode::Fragment)
+        }
         InsertedHtml::Fragment(fragment) => Some(*fragment),
     };
 
