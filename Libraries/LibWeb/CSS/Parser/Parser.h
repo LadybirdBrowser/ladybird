@@ -16,7 +16,6 @@
 #include <LibWeb/CSS/DescriptorID.h>
 #include <LibWeb/CSS/Enums.h>
 #include <LibWeb/CSS/Parser/RuleContext.h>
-#include <LibWeb/CSS/Parser/RustSyntaxHandle.h>
 #include <LibWeb/CSS/Parser/RustSyntaxParsing.h>
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/Selector.h>
@@ -74,18 +73,14 @@ public:
     RustRuleList parse_as_stylesheet_contents(Utf16View);
 
     RustStyleValueHandle parse_as_css_value(Utf16View, PropertyID);
-    RustStyleValueHandle parse_as_descriptor_value(Utf16View, AtRuleID, DescriptorID);
 
     [[nodiscard]] double source_size_in_pixels(Utf16View sizes, double const* auto_width);
-
-    RustStyleValueHandle parse_with_a_syntax(Utf16View input, RustSyntaxHandle const& syntax);
 
 private:
     RustStyleSheetParse parse_stylesheet(Utf16View);
     enum class ParseContextMode {
         Syntax,
         Value,
-        RegisteredSyntax,
     };
     // Self-referential: `context` points into this object's storage.
     struct ParseContextStorage {
@@ -131,7 +126,6 @@ NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingPar
 NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingParams const&, Utf16View, Optional<::URL::URL> location = {}, CSS::RustMediaList media_list = {});
 WEB_API CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const&, StringView, CSS::PropertyID);
 CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const&, Utf16View, CSS::PropertyID);
-CSS::RustStyleValueHandle parse_css_descriptor(CSS::Parser::ParsingParams const&, CSS::AtRuleID, CSS::DescriptorID, Utf16View);
 Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const&, Utf16View);
 WEB_API ErrorOr<Utf16String> css_decode_bytes(Optional<StringView> const& environment_encoding, Optional<StringView> mime_type_charset, ReadonlyBytes encoded_string);
 

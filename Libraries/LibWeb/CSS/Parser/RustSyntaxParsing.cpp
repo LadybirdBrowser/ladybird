@@ -229,15 +229,6 @@ Optional<RustRule> Parser::parse_as_css_rule(Utf16View source)
     return rules.at(0);
 }
 
-RustStyleValueHandle Parser::parse_as_descriptor_value(Utf16View source, AtRuleID at_rule_id, DescriptorID descriptor_id)
-{
-    auto context = make_parse_context(ParseContextMode::Syntax);
-    auto* value = rust_parse_css_descriptor(&context.context, to_underlying(at_rule_id), ffi_utf16_view(CSS::to_string(descriptor_id)), ffi_utf16_view(source));
-    if (!value)
-        return {};
-    return RustStyleValueHandle { static_cast<StyleValueFFI::StyleValueData const*>(value) };
-}
-
 }
 
 namespace Web {

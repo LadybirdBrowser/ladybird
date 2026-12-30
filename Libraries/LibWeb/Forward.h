@@ -265,7 +265,6 @@ struct MediaFeatureEnvironment;
 namespace Web::CSS::Parser {
 
 class Parser;
-class RustSyntaxHandle;
 
 struct ParsingParams;
 
