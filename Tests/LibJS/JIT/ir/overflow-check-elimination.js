@@ -199,3 +199,47 @@ for (const f of [checkedOffset, wrappingOffset]) {
 
 if (checkedOffset(-2147483648) !== -2147483650 || wrappingOffset(-2147483646) !== 2147483648)
     throw new Error("Wrong offset near overflow");
+
+// Even with a dynamic limit, a checked counter stays on one side of its start.
+function countUp(n) {
+    let last = 0;
+    for (let i = 0; i < n; ++i) last = i - 1;
+    return last;
+}
+function countDown(n) {
+    let last = 0;
+    for (let i = 0; i > n; --i) last = i + 1;
+    return last;
+}
+function countWrapped(n) {
+    let last = 0;
+    let x = 0;
+    for (let i = 0; i < n; ++i) {
+        last = x - 1;
+        x = (x + 1073741824) | 0;
+    }
+    return last;
+}
+for (const f of [countUp, countDown, countWrapped]) {
+    jit.prepare(f);
+    for (let i = 0; i < 10; ++i) f(f === countDown ? -2 : 2);
+    jit.compile(f);
+}
+
+// CHECK-FUNCTION: countUp
+// CHECK-PASS: bounds check elimination
+// CHECK: Int32WrappingSub
+// CHECK: Int32Add
+
+// CHECK-FUNCTION: countDown
+// CHECK-PASS: bounds check elimination
+// CHECK: Int32WrappingAdd
+// CHECK: Int32Sub
+
+// CHECK-FUNCTION: countWrapped
+// CHECK-PASS: bounds check elimination
+// CHECK: Int32Sub
+// CHECK: Int32WrappingAdd
+
+if (countUp(3) !== 1 || countDown(-3) !== -1 || countWrapped(3) !== -2147483649)
+    throw new Error("Wrong arithmetic on loop counters");
