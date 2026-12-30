@@ -58,7 +58,6 @@ enum class MediaReadyState : u8 {
 };
 MediaReadyState media_ready_state(HTMLMediaElement const&);
 bool is_media_blocked(HTMLMediaElement const&);
-bool is_media_stalled(HTMLMediaElement const&);
 
 bool is_media_seeking(HTMLMediaElement const&);
 

@@ -234,6 +234,14 @@ pub unsafe extern "C" fn rust_dom_shadow_including_root(node: EntryNode<'_>) -> 
     unsafe { &*core::ptr::from_ref(shadow_including_root(node).cell()) }
 }
 
+/// The element that the mouse hovers with `node`: a node that is no element hovers the element it is inside of.
+pub(crate) fn hovered_element_of(node: NodeRef) -> Option<NodeRef> {
+    if node.is_element() {
+        return Some(node);
+    }
+    node.parent().filter(|parent| parent.is_element())
+}
+
 /// The parent of `node` in the flat tree, as the flat tree is built from the steps below: the node that appends it to
 /// the pending nodes, if any.
 /// https://drafts.csswg.org/css-shadow-1/#flat-tree

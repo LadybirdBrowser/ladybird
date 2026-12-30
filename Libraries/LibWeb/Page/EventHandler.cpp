@@ -304,7 +304,7 @@ bool EventHandler::update_hover_where_the_pointer_rests(HTML::HoverUpdatePoint h
         return false;
     web_page_pointers_update_hover(*m_pointers, mouse_context(), {
                                                                      .cause = HoverUpdate::Cause::PointerRests,
-                                                                     .hovered_node = document->hovered_node(),
+                                                                     .hovered_node = document->hovered_node().ptr(),
                                                                      .has_visual_animation_sample_time = sample_time.has_value(),
                                                                      .visual_animation_sample_time_nanoseconds = sample_time.value_or(0),
                                                                  });

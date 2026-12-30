@@ -7,6 +7,7 @@
 //! The steps of the input of pointing devices that need the tree, style and layout of a document, for
 //! Bindings/Rust/src/ui_events and Bindings/Rust/src/page/pointers.
 
+use crate::dom::queries::hovered_element_of;
 use core::ptr::NonNull;
 
 use crate::css::css_pixels::CssPixelPoint;
@@ -40,11 +41,6 @@ use crate::render_state::DocumentHost;
 use crate::render_state::mouse_event_is_outdated as host_mouse_event_is_outdated;
 use crate::stage::MainThread;
 
-unsafe extern "C" {
-    /// Makes `node`, or none where it is null, the hovered node of the document.
-    fn web_dom_document_set_hovered_node(document: &NodeCell, node: Option<&NodeCell>);
-}
-
 /// Notes that the boundary events of a pointer target a node of `document`, so that the removal of one moves the target.
 pub fn note_pointer_boundary_target(cx: impl OnMainThread, document: &NodeCell) {
     let (main_thread, document) = main_thread_and_node(cx, document);
@@ -59,21 +55,14 @@ pub fn set_hovered_node(cx: impl OnMainThread, document: &NodeCell, node: Option
     // The style's hover follows the node the events hover. A hover beside the host may have moved it already, while the
     // hovered node of the events stayed.
     let (main_thread, document_node) = main_thread_and_node(cx, document);
+    let hovered_node = node.map(|node| NodeRef::from_cell(node, &main_thread));
     if let Some(host) = document_and_host(&main_thread, document_node) {
-        // A node that is no element hovers the element it is inside of.
-        let element = node.and_then(|node| {
-            let (_, node) = main_thread_and_node(cx, node);
-            if node.is_element() {
-                Some(node)
-            } else {
-                node.parent().filter(|parent| parent.is_element())
-            }
-        });
-        let target = element.and_then(|element| element.read(&main_thread).core().style_node_id());
+        let target = hovered_node
+            .and_then(hovered_element_of)
+            .and_then(|element| element.read(&main_thread).core().style_node_id());
         record_hover(host, document_node, target);
     }
-    // SAFETY: The nodes are live.
-    unsafe { web_dom_document_set_hovered_node(document, node) };
+    document_node.document_core().set_hovered_node(hovered_node);
     if node.is_some() {
         note_pointer_boundary_target(cx, document);
     }

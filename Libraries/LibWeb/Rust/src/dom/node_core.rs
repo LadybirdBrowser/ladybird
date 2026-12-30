@@ -8,6 +8,7 @@
 //! reads and writes in place.
 
 use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
+use crate::dom::queries::hovered_element_of;
 use ak::time::Duration;
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -1089,6 +1090,8 @@ pub struct DocumentCore {
     pub(crate) changed_by_content_blocker: Cell<bool>,
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#target-element
     target_element: NodeMember,
+    /// The node that the mouse hovers, as the boundary events of the mouse moved to it.
+    hovered_node: NodeMember,
     /// https://html.spec.whatwg.org/multipage/semantics.html#pragma-set-default-language
     pragma_set_default_language: OptionalStringField,
     /// The language the Content-Language header of the response the document was created from gave, which C++ sets as
@@ -1265,7 +1268,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 792);
+const _: () = assert!(size_of::<DocumentCore>() == 800);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1324,6 +1327,7 @@ impl DocumentCore {
             observes_removals: Cell::new(false),
             changed_by_content_blocker: Cell::new(false),
             target_element: NodeMember::null(),
+            hovered_node: NodeMember::null(),
             pragma_set_default_language: OptionalStringField::none(),
             http_content_language: OptionalStringField::none(),
             referrer: StringField::from_owned(ak::Utf16String::default()),
@@ -2342,6 +2346,20 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn set_target_element(&self, element: Option<NodeRef>) {
         self.target_element.set(element.map(NodeRef::pointer));
+    }
+
+    pub(crate) fn hovered_node(&self) -> Option<NodeRef> {
+        // SAFETY: The document keeps its hovered node alive.
+        unsafe { NodeRef::from_member(&self.hovered_node) }
+    }
+
+    /// The element that the mouse hovers.
+    pub(crate) fn hovered_element(&self) -> Option<NodeRef> {
+        self.hovered_node().and_then(hovered_element_of)
+    }
+
+    pub(crate) fn set_hovered_node(&self, node: Option<NodeRef>) {
+        self.hovered_node.set(node.map(NodeRef::pointer));
     }
 
     pub(crate) fn reset_cursor_blink_cycle(&self) {

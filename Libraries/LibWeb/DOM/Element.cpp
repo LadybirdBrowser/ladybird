@@ -468,11 +468,6 @@ bool Element::is_focused() const
     return document().focused_area().ptr() == this;
 }
 
-bool Element::is_target() const
-{
-    return document().target_element().ptr() == this;
-}
-
 // https://dom.spec.whatwg.org/#document-element
 bool Element::is_document_element() const
 {
@@ -859,70 +854,6 @@ Layout::NodeWithStyle* Element::pseudo_element_unsafe_layout_node(Layout::BegunR
     if (auto referenced_element = this->referenced_element(pseudo_element))
         return referenced_element->unsafe_layout_node(read);
     return nullptr;
-}
-
-// The href of the link that the element is, or none if it is no link.
-Optional<Utf16String> Element::link_href() const
-{
-    if (!is<HTML::HTMLAnchorElement>(*this) && !is<HTML::HTMLAreaElement>(*this) && !is<SVG::SVGAElement>(*this) && !is<MathML::MathMLAnchorElement>(*this))
-        return {};
-
-    auto href = get_attribute_ns({}, HTML::AttributeNames::href);
-    // https://svgwg.org/svg2-draft/linking.html#XLinkRefAttrs
-    // NB: SVG links use xlink:href when the unnamespaced href attribute is absent.
-    if (!href.has_value() && is<SVG::SVGAElement>(*this))
-        href = get_attribute_ns(Namespace::XLink, HTML::AttributeNames::href);
-    return href;
-}
-
-// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-link
-bool Element::matches_link_pseudo_class() const
-{
-    // All a elements that have an href attribute, and all area elements that have an href attribute, must match one of :link and :visited.
-    return link_href().has_value();
-}
-
-// https://drafts.csswg.org/selectors/#visited-pseudo
-bool Element::matches_visited_pseudo_class() const
-{
-    // The :visited pseudo-class comes with obvious privacy implications—​letting random websites know what other
-    // websites you’ve visited can be problematic for a number of reasons—​and so user agents must preserve user
-    // privacy in their implementation of :visited.
-
-    // NOTE: This specification intentionally does not specify exactly how to preserve user privacy in this regard, to
-    //       allow for user agents to innovate in this space. The following methods are suggested, however:
-    //       - Have :visited never match, so all links match :link instead.
-    //       - Carefully track what history entries could have been observed by a given origin on their own, and only
-    //         have links match :visited if that visit would have been observable from the site’s origin. A possible
-    //         specific approach for this is described in Appendix C: Example Privacy-Preserving :visited Restrictions.
-    //       - Allow links to match :visited on any origin, but carefully restrict what styles they can apply and what
-    //         information is returned by style-querying APIs like getComputedStyle(), to prevent sites from observing
-    //         whether a link is styled with :link or :visited. (This is documented at MDN, and was the historical
-    //         approach browsers took, but is not perfect; there are several ways for a hostile page to still extract
-    //         history information.)
-
-    // FIXME: For simplicity we currently take the first approach and have :visited never match. We may want to rethink
-    //        this in the future.
-    return false;
-}
-
-bool Element::matches_local_link_pseudo_class() const
-{
-    // The :local-link pseudo-class allows authors to style hyperlinks based on the users current location
-    // within a site. It represents an element that is the source anchor of a hyperlink whose target’s
-    // absolute URL matches the element’s own document URL. If the hyperlink’s target includes a fragment
-    // URL, then the fragment URL of the current URL must also match; if it does not, then the fragment
-    // URL portion of the current URL is not taken into account in the comparison.
-    auto document_url = document().url();
-    auto maybe_href = link_href();
-    if (!maybe_href.has_value())
-        return false;
-    auto target_url = document().encoding_parse_url(*maybe_href);
-    if (!target_url.has_value())
-        return false;
-    if (target_url->fragment().has_value())
-        return document_url.equals(*target_url, URL::ExcludeFragment::No);
-    return document_url.equals(*target_url, URL::ExcludeFragment::Yes);
 }
 
 bool Element::has_synthetic_pseudo_elements(Layout::BegunRead const& read) const

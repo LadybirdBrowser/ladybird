@@ -636,7 +636,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
         import->visit_edges(visitor);
     visitor.visit(m_page);
     visitor.visit(m_relevant_global_event_target);
-    visitor.visit(m_hovered_node);
     visitor.visit(m_inspected_node);
     visitor.visit(m_highlighted_node);
     for (auto const& flexbox_highlight : m_flexbox_highlights)
@@ -1756,11 +1755,6 @@ Layout::Node* Document::highlighted_layout_node(Layout::BegunRead const& read)
 
     auto const& element = static_cast<Element const&>(*m_highlighted_node);
     return element.pseudo_element_unsafe_layout_node(read, m_highlighted_pseudo_element.value());
-}
-
-void RustFFI::web_dom_document_set_hovered_node(Node const* document, Node const* node)
-{
-    const_cast<Document&>(as<Document>(*document)).set_hovered_node(const_cast<Node*>(node));
 }
 
 void Document::set_source(Utf16String source)

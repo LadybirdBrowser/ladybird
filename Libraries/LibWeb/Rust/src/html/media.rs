@@ -579,7 +579,7 @@ impl MediaCore {
 
     /// https://html.spec.whatwg.org/multipage/media.html#blocked-media-element
     #[inline(always)]
-    pub(super) fn blocked(&self) -> bool {
+    pub(crate) fn blocked(&self) -> bool {
         // A media element is a blocked media element if its readyState attribute is in the HAVE_NOTHING state, the
         // HAVE_METADATA state, or the HAVE_CURRENT_DATA state, or if the element has paused for user interaction or
         // paused for in-band content.

@@ -148,66 +148,6 @@ void StyleEngineFFI::web_css_request_frame_for_first_recorded_input(DOM::Node co
     request_frame_for_first_recorded_input(style_engine, style_computer);
 }
 
-// https://drafts.csswg.org/selectors-4/#useraction-pseudos
-static bool element_matches_hover(DOM::Element const& element)
-{
-    auto* hovered_node = element.document().hovered_node();
-    if (!hovered_node)
-        return false;
-    // NB: Match the top layer boundary used by the style engine's hover chain.
-    bool is_hovered = false;
-    for (auto const* node = hovered_node; node; node = node->flat_tree_parent()) {
-        if (!node->is_connected())
-            return false;
-        if (node == &element)
-            is_hovered = true;
-        if (node->is_document())
-            return is_hovered;
-        if (auto const* ancestor = as_if<DOM::Element>(*node); ancestor && ancestor->rendered_in_top_layer())
-            return is_hovered;
-    }
-    return false;
-}
-
-// NB: libweb_rust answers the other states, see Rust/src/css/element_states.rs.
-bool StyleEngineFFI::web_css_element_matches_state_fact(DOM::Node const* node, u8 fact)
-{
-    auto const& element = as<DOM::Element>(*node);
-    switch (static_cast<FfiStateFact>(fact)) {
-    case FfiStateFact::Hover:
-        return element_matches_hover(element);
-    case FfiStateFact::LocalLink:
-        return element.matches_local_link_pseudo_class();
-    case FfiStateFact::Target:
-        return element.is_target();
-    case FfiStateFact::PictureInPicture:
-        return element.is_picture_in_picture_element();
-    default:
-        break;
-    }
-    auto const* media = as_if<HTML::HTMLMediaElement>(element);
-    if (!media)
-        return false;
-    switch (static_cast<FfiStateFact>(fact)) {
-    case FfiStateFact::Buffering:
-        return HTML::is_media_blocked(*media);
-    case FfiStateFact::Muted:
-        return HTML::is_media_muted(*media);
-    case FfiStateFact::Paused:
-        return HTML::is_media_paused(*media);
-    // :playing tracks the paused attribute alone: it flips synchronously on play() and load(), and does not require a
-    // playable media resource.
-    case FfiStateFact::Playing:
-        return !HTML::is_media_paused(*media);
-    case FfiStateFact::Seeking:
-        return HTML::is_media_seeking(*media);
-    case FfiStateFact::Stalled:
-        return HTML::is_media_stalled(*media);
-    default:
-        VERIFY_NOT_REACHED();
-    }
-}
-
 void StyleEngine::record_element_attribute_change(DOM::Element const& element, bool is_published, Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& value)
 {
     auto namespace_identity = namespace_uri.has_value() && !namespace_uri->is_empty() ? namespace_uri->raw_identity() : 0;
