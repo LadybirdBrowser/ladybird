@@ -7,20 +7,16 @@
 #include <AK/StringBuilder.h>
 #include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
-#include <LibWeb/HTML/MediaError.h>
 #include <LibWeb/HTML/MediaStatistics.h>
 
 namespace Web::HTML {
 
 Vector<MediaStatisticsSection> describe_media_statistics(HTMLMediaElement const& media_element)
 {
-    Utf16String error_message;
-    if (auto error = media_error(media_element))
-        error_message = error->message();
     auto frame_counts = video_frame_counts_since_last_load(media_element);
     Vector<MediaStatisticsSection> sections;
     DOM::RustFFI::rust_html_media_describe_statistics(
-        &media_element, error_message.raw_identity(), frame_counts.presented, frame_counts.dropped, &sections,
+        &media_element, frame_counts.presented, frame_counts.dropped, &sections,
         [](void* context, DOM::RustFFI::MediaStatisticsEntry entry, ReadonlyBytes first, ReadonlyBytes second) {
             auto& sections = *static_cast<Vector<MediaStatisticsSection>*>(context);
             auto first_string = MUST(String::from_utf8(StringView { first }));

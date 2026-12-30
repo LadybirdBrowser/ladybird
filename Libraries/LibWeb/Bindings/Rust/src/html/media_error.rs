@@ -7,14 +7,12 @@
 
 //! https://html.spec.whatwg.org/multipage/media.html#mediaerror
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::bindings::InterfaceObjectRef;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{InterfaceCell, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16String;
+use crate::bindings::interface::{Wrappable, allocate, interface_cell, interface_object_ref};
 use crate::bindings::world::BrandedCallContext;
 
 #[derive(Trace)]
@@ -37,14 +35,15 @@ impl MediaError {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_error_create(code: u16, message: LentUtf16String<'_>) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let message = message.to_utf16_string();
-    cell_into_abi(allocate(vm, |_| MediaError { code, message }))
+pub(super) fn create_media_error(code: u8, message: &Utf16String) -> InterfaceObjectRef {
+    let code = code.into();
+    let message = message.clone();
+    interface_object_ref(allocate(Vm::of_this_thread(), |_| MediaError { code, message }))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_media_error_message(error: &InterfaceCell) -> usize {
-    error.implementation::<MediaError>().message.clone().into_raw()
+pub(super) fn media_error_message(media_error: InterfaceObjectRef) -> Utf16String {
+    interface_cell(&media_error)
+        .implementation::<MediaError>()
+        .message
+        .clone()
 }

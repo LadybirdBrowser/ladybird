@@ -1373,7 +1373,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .select_step = RustDOMHooks::select_step,
         .select_type_ahead = RustDOMHooks::select_type_ahead,
         .media_step = HTML::run_media_step,
-        .set_media_error = HTML::set_media_error,
         .image_step = HTML::run_image_step,
         .rendered_text_box = HTML::read_rendered_text_box,
         .offset_parent_step = HTML::run_offset_parent_step,

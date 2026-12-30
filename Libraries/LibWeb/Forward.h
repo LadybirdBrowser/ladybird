@@ -502,7 +502,6 @@ class ImageBitmap;
 class LocalNavigable;
 class LocalTraversableNavigable;
 class Location;
-class MediaError;
 class MessagePort;
 class Navigable;
 class NavigableContainer;

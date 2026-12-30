@@ -39,8 +39,6 @@ Task::Source media_element_event_task_source(HTMLMediaElement const&);
 
 bool is_media_fetching(HTMLMediaElement const&);
 
-GC::Ptr<MediaError> media_error(HTMLMediaElement const&);
-
 Utf16String const& media_current_src(HTMLMediaElement const&);
 Optional<URL::URL> media_fetched_url(HTMLMediaElement const&);
 
@@ -144,6 +142,5 @@ void release_presented_video_frame_held_for_callbacks(HTMLMediaElement&);
 
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.
 bool run_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);
-void set_media_error(DOM::Node*, u8 code, size_t message);
 
 }

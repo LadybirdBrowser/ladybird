@@ -228,6 +228,8 @@ pub struct MediaElementOps {
     /// flag.
     pub popped_off_parser_stack: fn(element: &NodeCell),
     pub fire_change_at_text_tracks: fn(element: &NodeCell),
+    pub create_media_error: fn(code: u8, message: &Utf16String) -> InterfaceObjectRef,
+    pub media_error_message: fn(media_error: InterfaceObjectRef) -> Utf16String,
     /// Unsets the text track cue active flag of the cues of the text tracks of the element.
     pub unset_active_flag_of_cues: fn(element: &NodeCell),
     /// Queues the task again that performs automatic text track selection, if the load algorithm removed it.
@@ -253,8 +255,13 @@ unsafe extern "C" {
     ) -> bool;
 }
 
-fn set_error(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: usize) {
-    hooks::set_media_error(main_thread, element, code, message);
+/// Sets the error attribute of `element` to the result of creating a MediaError with `code` and `message`.
+/// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
+fn set_error(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: &Utf16String) {
+    let core = media_core(&element);
+    core.error.set((ops().create_media_error)(code, message));
+    core.error_code.set(code);
+    step(main_thread, element, MediaStep::MarkMediaSessionDirty);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#attr-media-preload
@@ -1256,7 +1263,7 @@ fn maybe_complete_remote_fetch(main_thread: &mut MainThread<'_>, element: NodeRe
 /// established whether the current media resource is usable (i.e. once the media element's readyState attribute is no
 /// longer HAVE_NOTHING), with `code` and `message` for the MediaError.
 /// https://html.spec.whatwg.org/multipage/media.html#media-data-processing-steps-list
-fn fatal_error_after_metadata(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: usize) {
+fn fatal_error_after_metadata(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: &Utf16String) {
     // 1. The user agent should cancel the fetching process.
     cancel_the_fetching_process(element);
 
@@ -1342,7 +1349,7 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
             if media_core(&element).ready_state.get() > HAVE_NOTHING {
                 assert_eq!(media_core(&element).error_code.get(), MEDIA_ERROR_NONE);
                 let message = ak::Utf16String::from_ascii(b"Connection interrupted");
-                fatal_error_after_metadata(main_thread, element, MEDIA_ERR_NETWORK, message.raw_identity());
+                fatal_error_after_metadata(main_thread, element, MEDIA_ERR_NETWORK, &message);
             } else {
                 // NB: Before the metadata is known, only the end of the stream lets the demuxer finish or fail.
                 remote_fetch_data(&element)
@@ -1579,7 +1586,7 @@ fn set_decoder_error(main_thread: &mut MainThread<'_>, element: NodeRef, message
     // NB: The playback manager's error handler only takes this branch once the ready state says we have the metadata.
     assert_ne!(media_core(&element).ready_state.get(), HAVE_NOTHING);
 
-    fatal_error_after_metadata(main_thread, element, MEDIA_ERR_DECODE, message.raw_identity());
+    fatal_error_after_metadata(main_thread, element, MEDIA_ERR_DECODE, message);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dedicated-media-source-failure-steps
@@ -1591,12 +1598,7 @@ pub(crate) fn dedicated_media_source_failure_steps(
     let promises = take_pending_play_promises(element);
 
     // 1. Set the error attribute to the result of creating a MediaError with MEDIA_ERR_SRC_NOT_SUPPORTED.
-    set_error(
-        main_thread,
-        element,
-        MEDIA_ERR_SRC_NOT_SUPPORTED,
-        message.raw_identity(),
-    );
+    set_error(main_thread, element, MEDIA_ERR_SRC_NOT_SUPPORTED, message);
 
     // NB: Detach the attached MediaSource before the next step forgets the tracks, which drops the playback manager
     //     the MediaSource talks to. Otherwise the MediaSource stays attached and "open" with nothing behind it, and the

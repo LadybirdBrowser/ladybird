@@ -48,7 +48,7 @@ use crate::html::cors_setting_attribute::cors_setting_attribute_from_keyword;
 use crate::html::fetch_client::FetchClient;
 use crate::html::fetching::create_a_potential_cors_request;
 use crate::html::html_video_element::invoke_video_frame_request_callbacks;
-use crate::html::media_error::MediaError;
+use crate::html::media_error::{MediaError, create_media_error, media_error_message};
 use crate::html::media_stream_playback::{ActivityOf, MediaStreamPlayback};
 use crate::html::media_track::MediaTrackBase;
 use crate::html::text_track::{TextTrack, TextTrackKind};
@@ -125,6 +125,8 @@ pub(crate) const HOOKS: MediaElementOps = MediaElementOps {
         let event = Event::create("change", false, false, false);
         text_track_list(element).event_target().dispatch_event(event);
     },
+    create_media_error,
+    media_error_message,
     unset_active_flag_of_cues: |element| text_track_list(element).unset_active_flag_of_cues(),
     text_track_tasks_removed: |element| {
         TextTrackList::media_element_tasks_removed(Vm::of_this_thread(), text_track_list(element));
