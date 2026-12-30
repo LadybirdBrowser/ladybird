@@ -359,9 +359,12 @@ impl<O: Observer> AssemblyHost for PaintRecorder<'_, O> {
                 .changes_since(published.recorded_as_of)
         };
         let mut changes = changes_of(row);
-        // What a column paints depends on how the table places its cells.
+        // Table parts paint their backgrounds in cells. A column finds its cells through the table.
         if let Some(table) = table_backgrounds::table_of_column(self.source, row) {
-            changes.inputs |= changes_of(table).order;
+            let changes_of_table = changes_of(table);
+            changes.inputs |= changes_of_table.order || changes_of_table.cells;
+        } else if changes.cells && table_backgrounds::paints_background_in_cells(self.display(row)) {
+            changes.inputs = true;
         }
         changes
     }
