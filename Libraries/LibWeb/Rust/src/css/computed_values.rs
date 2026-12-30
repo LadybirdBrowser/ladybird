@@ -4163,9 +4163,11 @@ impl GroupValueFacts {
             && self.origin_facts == other.origin_facts
             && (same_recorded_values
                 || (mine.len() == theirs.len()
-                    && mine.iter().all(|held| {
-                        theirs
-                            .iter()
+                    && mine.iter().enumerate().all(|(index, held)| {
+                        // OPTIMIZATION: Both mostly hold their values in the same order, so the search starts there.
+                        let (before, from) = theirs.split_at(index);
+                        from.iter()
+                            .chain(before)
                             .find(|other| other.property == held.property)
                             .is_some_and(|other| retained_style_values_equal(&held.value, &other.value))
                     })))
