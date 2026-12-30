@@ -124,6 +124,7 @@
 #include <LibWebView/WebUI/SupportUI.h>
 #include <LibWebView/WebWorkerClient.h>
 #include <LibWebView/WorkerAgentManager.h>
+#include <RustFFI.h>
 
 #if !defined(AK_OS_WINDOWS)
 #    include <LibWebView/TerminalWebView.h>
@@ -3109,6 +3110,14 @@ ErrorOr<void> Application::launch_services()
     m_helper_output_relay = HelperOutputRelay::create();
 #endif
     m_process_manager = make<ProcessManager>();
+#if defined(AK_OS_LINUX)
+    if (!m_browser_options.headless_mode.has_value() && !m_browser_options.webdriver_browser_endpoint.has_value()) {
+        FFI::frame_threads_enable_raising();
+        FFI::frame_threads_raise_main_thread(Core::System::getpid());
+        if (auto process_id = ui_process_id(); process_id.has_value())
+            FFI::frame_threads_raise_main_thread(*process_id);
+    }
+#endif
     m_process_manager->on_process_exited = [this](Process&& process, Optional<int> exit_status) {
         process_did_exit(move(process), exit_status);
     };
@@ -4295,6 +4304,10 @@ NonnullOwnPtr<DefaultBrowser> Application::create_default_browser()
 
 ChildIdentity Application::add_child_process(WebView::Process&& process)
 {
+#if defined(AK_OS_LINUX)
+    if (process.type() == ProcessType::Compositor)
+        FFI::frame_threads_raise_main_thread(process.pid());
+#endif
     return m_process_manager->add_process(move(process));
 }
 

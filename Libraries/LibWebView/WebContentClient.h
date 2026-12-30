@@ -506,6 +506,8 @@ private:
     Vector<Function<void(bool exited)>> m_exit_waiters;
 
     bool all_tabs_are_hidden() const;
+    bool shows_a_tab() const;
+    void update_priority_of_frame_threads();
     void release_memory_of_hidden_tabs();
     RefPtr<Core::Timer> m_release_memory_of_hidden_tabs_timer;
 

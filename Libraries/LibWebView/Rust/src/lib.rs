@@ -27,6 +27,8 @@ pub mod display_capture;
 pub mod downloads;
 pub mod ffi_bytes;
 pub mod flow;
+#[cfg(target_os = "linux")]
+pub mod frame_threads;
 pub mod hybrid;
 pub mod json_file;
 pub mod passkey_vault;

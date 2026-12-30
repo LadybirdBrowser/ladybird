@@ -70,6 +70,7 @@
 #include <LibWebView/WebDriverBiDi.h>
 #include <LibWebView/WebUI.h>
 #include <LibWebView/WorkerAgentManager.h>
+#include <RustFFI.h>
 
 namespace WebView {
 
@@ -445,6 +446,27 @@ bool WebContentClient::all_tabs_are_hidden() const
     return has_open_page;
 }
 
+bool WebContentClient::shows_a_tab() const
+{
+    for (auto const& [page_id, page] : m_pages) {
+        if (page->is_open() && page->has_traversable() && page->traversable().system_visibility_state() != Web::HTML::VisibilityState::Hidden)
+            return true;
+    }
+    return false;
+}
+
+void WebContentClient::update_priority_of_frame_threads()
+{
+#if defined(AK_OS_LINUX)
+    if (!is_open())
+        return;
+    if (shows_a_tab())
+        FFI::frame_threads_raise_page_process(pid());
+    else
+        FFI::frame_threads_lower(pid());
+#endif
+}
+
 void WebContentClient::did_change_visibility_of_a_tab()
 {
     did_change_activity();
@@ -556,6 +578,8 @@ void WebContentClient::did_change_activity()
         else
             m_runs_in_background = false;
     }
+
+    update_priority_of_frame_threads();
 
     if (!all_tabs_are_hidden()) {
         if (m_run_in_background_timer)
