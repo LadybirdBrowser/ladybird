@@ -128,6 +128,62 @@ test("growing and truncating past elements with different attributes", () => {
     expect(Reflect.deleteProperty(array, "3")).toBeFalse();
 });
 
+test("enumerating own properties lists indices before names and skips holes", () => {
+    for (const object of [[], {}]) {
+        object.z = "first";
+        object[42] = "answer";
+        object[1] = undefined;
+        object[Symbol()] = "symbol";
+        object.a = "last";
+        expect(Object.keys(object)).toEqual(["1", "42", "z", "a"]);
+        expect(Object.values(object)).toEqual([undefined, "answer", "first", "last"]);
+
+        object[4294967294] = "far";
+        expect(Object.entries(object)).toEqual([
+            ["1", undefined],
+            ["42", "answer"],
+            ["4294967294", "far"],
+            ["z", "first"],
+            ["a", "last"],
+        ]);
+        Object.defineProperty(object, 42, { enumerable: false });
+        expect(Object.keys(object)).toEqual(["1", "4294967294", "z", "a"]);
+    }
+});
+
+test("array length follows indices and comes before other names", () => {
+    const symbol = Symbol();
+    const array = [1, , 3];
+    array[symbol] = true;
+    array.name = "array";
+    const proxy = new Proxy(array, {});
+
+    expect(Reflect.ownKeys(proxy)).toEqual(["0", "2", "length", "name", symbol]);
+    Object.defineProperty(array, 4000000000, { value: 42 });
+    const keys = ["0", "2", "4000000000", "length", "name", symbol];
+    expect(Reflect.ownKeys(array)).toEqual(keys);
+    expect(Reflect.ownKeys(proxy)).toEqual(keys);
+});
+
+test("indexed getters can change later properties during enumeration", () => {
+    const array = [1, 2, 3];
+    array.name = "before";
+    Object.defineProperty(array, 0, {
+        get() {
+            delete array[1];
+            array.name = "after";
+            return 42;
+        },
+    });
+    expect(Object.keys(array)).toEqual(["0", "1", "2", "name"]);
+    expect(array.name).toBe("before");
+    expect(Object.entries(array)).toEqual([
+        ["0", 42],
+        ["2", 3],
+        ["name", "after"],
+    ]);
+});
+
 test("array storage replaced by array operations", () => {
     const array = Array.from({ length: 2000 }, (_, i) => ({ i }));
     gc();

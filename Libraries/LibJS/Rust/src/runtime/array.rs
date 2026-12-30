@@ -23,7 +23,6 @@ use crate::runtime::object::{
     CacheableSetPropertyMetadata, IndexedStorageKind, MayInterfereWithIndexedPropertyAccess, NewElements,
     ORDINARY_OBJECT_METHODS, Object, ObjectMethods, PropertyLookupPhase, SetResult, allocate_object,
 };
-use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
 use crate::runtime::property_descriptor::PropertyDescriptor;
 use crate::runtime::property_key::PropertyKey;
@@ -60,7 +59,6 @@ pub static ARRAY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_set: Some(Array::internal_set),
     internal_define_own_property: Some(Array::internal_define_own_property),
     internal_delete: Some(Array::internal_delete),
-    internal_own_property_keys: Some(Array::internal_own_property_keys),
     ..ORDINARY_OBJECT_METHODS
 };
 
@@ -514,18 +512,6 @@ impl Array {
             return Ok(false);
         }
         array.ordinary_delete(vm, property_key)
-    }
-
-    // NON-STANDARD: Used to inject the ephemeral length property's key
-    fn internal_own_property_keys<'vm>(object: &Object, vm: &'vm Vm) -> ThrowCompletionOr<MarkedVec<'vm, Value>> {
-        let array = as_array(object);
-        let keys = array.ordinary_own_property_keys(vm)?;
-        // FIXME: This is pretty expensive, find a better way to do this
-        keys.insert(
-            array.indexed_real_size(),
-            Value::from_string(PrimitiveString::create_from_fly_string(vm, NAMES.length.as_string())),
-        );
-        Ok(keys)
     }
 }
 
