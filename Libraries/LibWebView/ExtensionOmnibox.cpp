@@ -71,6 +71,7 @@ struct Input {
     NonnullRefPtr<Extension> extension;
     u64 view_id;
     u64 query_id;
+    u64 session_id;
     u64 token;
     String text;
     Vector<Row> rows;
@@ -85,6 +86,20 @@ static Optional<Input>& active_input()
 static void dispatch(Extension const& extension, String const& event, String const& json = "[]"_string)
 {
     WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, event, json); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+}
+
+static void dispatch_after_background_load(Extension& extension, Function<void()> callback)
+{
+    auto* background_page = extension.background_page();
+    if (!background_page || background_page->has_finished_loading()) {
+        callback();
+        return;
+    }
+    background_page->when_loaded([extension = &extension, callback = move(callback)](Optional<String>) mutable {
+        if (!extension->is_unloading())
+            callback();
+    });
+    background_page->start();
 }
 
 static void cancel()
@@ -120,10 +135,15 @@ void change(ViewImplementation& tab, u64 load_serial, u64 query_id, StringView q
         cancel();
 
     bool starting = !input.has_value();
+    auto session_id = starting ? Extension::allocate_event_token() : input->session_id;
     auto text = query.substring_view(extension->omnibox_keyword().bytes().size() + 1);
-    input = Input { *extension, tab.view_id(), query_id, Extension::allocate_event_token(), MUST(String::from_utf8(text)), {} };
+    input = Input { *extension, tab.view_id(), query_id, session_id, Extension::allocate_event_token(), MUST(String::from_utf8(text)), {} };
     if (starting) {
-        dispatch(*extension, "omnibox.onInputStarted"_string);
+        dispatch_after_background_load(*extension, [extension = extension.ptr(), session_id] {
+            auto& current = active_input();
+            if (current.has_value() && current->session_id == session_id)
+                dispatch(*extension, "omnibox.onInputStarted"_string);
+        });
         if (text.is_empty())
             return;
     }
@@ -131,7 +151,12 @@ void change(ViewImplementation& tab, u64 load_serial, u64 query_id, StringView q
     JsonArray arguments;
     arguments.must_append(input->text);
     arguments.must_append(input->token);
-    dispatch(*extension, "omnibox.onInputChanged"_string, arguments.serialized());
+    auto token = input->token;
+    dispatch_after_background_load(*extension, [extension = extension.ptr(), session_id, token, json = arguments.serialized()] {
+        auto& current = active_input();
+        if (current.has_value() && current->session_id == session_id && current->token == token)
+            dispatch(*extension, "omnibox.onInputChanged"_string, json);
+    });
 }
 
 static void show_suggestions(Input const& input)
