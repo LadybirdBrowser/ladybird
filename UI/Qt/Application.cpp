@@ -1665,7 +1665,7 @@ SessionStore& Application::session_store(WebView::IsPrivate is_private)
     return *s_the->m_private_session_store;
 }
 
-void Application::did_clear_history_since(UnixDateTime since)
+bool Application::clear_history_since(UnixDateTime since)
 {
     // If we cannot enumerate the URLs or there are too many, ask extensions to refresh the entire list.
     auto removed = m_history_store->try_list_entries({}, 0, WebView::ExtensionPlaces::max_removed_history_urls + 1, { .visited_since = since, .with_favicons = false });
@@ -1682,10 +1682,13 @@ void Application::did_clear_history_since(UnixDateTime since)
     for (auto* store : { m_session_store.ptr(), m_private_session_store.ptr() }) {
         if (!store)
             continue;
-        if (auto result = store->remove_entries_accessed_since(since); result.is_error())
+        if (auto result = store->remove_entries_accessed_since(since); result.is_error()) {
             dbgln("Unable to remove closed session entries: {}", result.error());
+            success = false;
+        }
     }
     on_recently_closed_entries_changed();
+    return success;
 }
 
 void Application::quit_for_signal()
