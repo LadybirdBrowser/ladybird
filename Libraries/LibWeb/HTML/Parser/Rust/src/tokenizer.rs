@@ -97,6 +97,11 @@ pub enum State {
     CDATASection,
     CDATASectionBracket,
     CDATASectionEnd,
+    ProcessingInstructionOpen,
+    ProcessingInstructionTarget,
+    AfterProcessingInstructionTarget,
+    ProcessingInstructionData,
+    ProcessingInstructionQuestionable,
     CharacterReference,
     NamedCharacterReference,
     AmbiguousAmpersand,
@@ -1004,6 +1009,28 @@ impl HtmlTokenizer {
         self.current_token.set_comment_data(data);
     }
 
+    /// Commit `current_builder` into the data of `current_token`, a processing instruction, and emit the token.
+    fn emit_current_processing_instruction_token(&mut self, out: &mut Token) -> bool {
+        let data = self.consume_current_builder();
+        self.current_token.set_processing_instruction_data(data);
+        self.state = State::Data;
+        self.emit_current_token_direct(out)
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#convert-the-temporary-buffer-to-a-comment
+    fn convert_the_temporary_buffer_to_a_comment(&mut self) {
+        // To convert the temporary buffer to a comment, create a comment token whose data is the concatenation of "?"
+        // and the code points in the temporary buffer, in the order they were added to the buffer.
+        // NB: The comment starts where the processing instruction would have.
+        let start_offset = self.current_token.start_offset;
+        self.create_new_token(TokenType::Comment);
+        self.current_token.start_offset = start_offset;
+        self.current_builder.push_ascii(b'?');
+        for &code_point in &self.temporary_buffer {
+            self.current_builder.push_code_point(code_point);
+        }
+    }
+
     fn create_new_token(&mut self, token_type: TokenType) {
         let payload = match token_type {
             TokenType::StartTag | TokenType::EndTag => TokenPayload::Tag {
@@ -1014,6 +1041,10 @@ impl HtmlTokenizer {
                 attributes: crate::token::AttributeList::new(),
             },
             TokenType::Comment => TokenPayload::Comment(CodeUnits::new()),
+            TokenType::ProcessingInstruction => TokenPayload::ProcessingInstruction {
+                target: CodeUnits::new(),
+                data: CodeUnits::new(),
+            },
             TokenType::Doctype => TokenPayload::Doctype(Box::new(DoctypeData {
                 missing_name: true,
                 missing_public_identifier: true,
@@ -1401,12 +1432,12 @@ impl HtmlTokenizer {
                         continue;
                     }
                     Some(0x3F) => {
-                        // FIXME: Set the temporary buffer to the empty string. Switch to the processing instruction open state.
-                        // NB: Until processing instructions are supported, retain the bogus-comment fallback.
-                        self.create_new_token(TokenType::Comment);
-                        // NB: The comment starts at the "<" of the "<?" that was just consumed.
+                        self.temporary_buffer.clear();
+                        // NB: The token is created here to note where it starts, at the "<" of the "<?" that was just
+                        //     consumed.
+                        self.create_new_token(TokenType::ProcessingInstruction);
                         self.current_token.start_offset = SourceOffset::new(self.current_offset - 2);
-                        self.reconsume(State::BogusComment);
+                        self.state = State::ProcessingInstructionOpen;
                         continue;
                     }
                     None => {
@@ -2514,6 +2545,119 @@ impl HtmlTokenizer {
                         self.queued_tokens.push_back(self.make_character_token(0x5D));
                         self.queued_tokens.push_back(self.make_character_token(0x5D));
                         self.reconsume(State::CDATASection);
+                        continue;
+                    }
+                },
+
+                // 13.2.5.72 Processing instruction open state
+                State::ProcessingInstructionOpen => match current_input_character {
+                    Some(cp) if is_ascii_alpha(cp) || cp == 0x5F => {
+                        self.reconsume(State::ProcessingInstructionTarget);
+                        continue;
+                    }
+                    None => {
+                        // parse error
+                        return self.emit_eof(out);
+                    }
+                    Some(_) => {
+                        // parse error
+                        self.convert_the_temporary_buffer_to_a_comment();
+                        self.reconsume(State::BogusComment);
+                        continue;
+                    }
+                },
+
+                // 13.2.5.73 Processing instruction target state
+                State::ProcessingInstructionTarget => match current_input_character {
+                    Some(0x09 | 0x0A | 0x0C | 0x20 | 0x3F | 0x3E) => {
+                        // Let target be the concatenation of the code points in the temporary buffer, in the order they
+                        // were added to the buffer.
+                        // If target is an ASCII case-insensitive match for "xml" or "xml-stylesheet":
+                        let target_is = |name: &str| {
+                            let lowercase = self.temporary_buffer.iter().copied().map(to_ascii_lowercase);
+                            lowercase.eq(name.bytes().map(u32::from))
+                        };
+                        if target_is("xml") || target_is("xml-stylesheet") {
+                            // parse error
+                            self.convert_the_temporary_buffer_to_a_comment();
+                            self.reconsume(State::BogusComment);
+                            continue;
+                        }
+
+                        // Otherwise:
+                        let mut target = CodeUnits::new();
+                        for &code_point in &self.temporary_buffer {
+                            target.push_code_point(code_point);
+                        }
+                        self.current_token.set_processing_instruction_target(target);
+                        self.reconsume(State::AfterProcessingInstructionTarget);
+                        continue;
+                    }
+                    Some(cp) if is_ascii_alphanumeric(cp) || cp == 0x2D || cp == 0x5F => {
+                        self.temporary_buffer.push(cp);
+                        continue;
+                    }
+                    None => {
+                        // parse error
+                        return self.emit_eof(out);
+                    }
+                    Some(_) => {
+                        // parse error
+                        self.convert_the_temporary_buffer_to_a_comment();
+                        self.reconsume(State::BogusComment);
+                        continue;
+                    }
+                },
+
+                // 13.2.5.74 After processing instruction target state
+                State::AfterProcessingInstructionTarget => match current_input_character {
+                    Some(0x09 | 0x0A | 0x0C | 0x20) => {
+                        continue;
+                    }
+                    None => {
+                        // parse error
+                        // NB: This is what the processing instruction data state does at the end of the input.
+                        return self.emit_eof(out);
+                    }
+                    Some(_) => {
+                        self.reconsume(State::ProcessingInstructionData);
+                        continue;
+                    }
+                },
+
+                // 13.2.5.75 Processing instruction data state
+                State::ProcessingInstructionData => match current_input_character {
+                    Some(0x3F) => {
+                        self.state = State::ProcessingInstructionQuestionable;
+                        continue;
+                    }
+                    Some(0x3E) => {
+                        return self.emit_current_processing_instruction_token(out);
+                    }
+                    None => {
+                        // parse error
+                        self.current_builder.clear();
+                        return self.emit_eof(out);
+                    }
+                    Some(cp) => {
+                        self.current_builder.push_code_point(cp);
+                        continue;
+                    }
+                },
+
+                // 13.2.5.76 Processing instruction questionable state
+                State::ProcessingInstructionQuestionable => match current_input_character {
+                    Some(0x3E) => {
+                        return self.emit_current_processing_instruction_token(out);
+                    }
+                    None => {
+                        // parse error
+                        self.current_builder.clear();
+                        return self.emit_eof(out);
+                    }
+                    Some(_) => {
+                        self.current_builder.push_ascii(b'?');
+                        self.reconsume(State::ProcessingInstructionData);
                         continue;
                     }
                 },

@@ -74,6 +74,25 @@ pub(crate) fn sanitizer_config_allows_comments(configuration: &SanitizerConfigur
     configuration.comments == Some(true)
 }
 
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizer-config-allows-processing-instruction-target
+pub(crate) fn sanitizer_config_allows_processing_instruction_target(
+    pi_target: &Utf16String,
+    configuration: &SanitizerConfiguration,
+) -> bool {
+    // 1. Let pi be «[ "target" → piTarget ]».
+    // 2. If configuration["processingInstructions"] exists, then return whether configuration["processingInstructions"]
+    //    contains pi.
+    if let Some(list) = &configuration.processing_instructions {
+        return list.contains(pi_target);
+    }
+
+    // 3. If configuration["removeProcessingInstructions"] exists and configuration["removeProcessingInstructions"]
+    //    contains pi, then return false.
+    // 4. Return true.
+    let removed = configuration.remove_processing_instructions.as_ref();
+    !removed.is_some_and(|list| list.contains(pi_target))
+}
+
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#get-the-sanitizer-action-for-an-element-name
 pub(crate) fn sanitizer_action_for_element_name(
     local_name: &Utf16FlyString,

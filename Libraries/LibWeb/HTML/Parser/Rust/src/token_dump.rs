@@ -164,6 +164,16 @@ fn write_token(output: &mut String, token: &PositionedToken) {
             end.line,
             end.column
         ),
+        TokenPayload::ProcessingInstruction { target, data } => writeln!(
+            output,
+            "ProcessingInstruction \"{}\" \"{}\" @{}:{}-{}:{}",
+            text(target.as_slice()),
+            text(data.as_slice()),
+            start.line,
+            start.column,
+            end.line,
+            end.column
+        ),
         TokenPayload::None if token.token.token_type == TokenType::Character => {
             let code_point = token.token.code_point;
             if (0x20..0x7F).contains(&code_point) {
