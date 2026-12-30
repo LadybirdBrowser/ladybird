@@ -99,7 +99,7 @@ void SVGResourceDocument::fetch(NonnullRefPtr<Fetch::Infrastructure::Request> re
             resource_document->set_origin(document.origin());
             resource_document->set_svg_resource_document_owner(document);
 
-            if (XMLParser::parse_document(*resource_document, StringView { data.bytes() }, XMLScriptingSupport::Disabled, PreserveXMLComments::No).has_value()) {
+            if (XMLParser::parse_document(*resource_document, StringView { data.bytes() }).has_value()) {
                 dbgln("SVGResourceDocument: Failed to parse {}", url);
                 self->finish(nullptr);
                 return;

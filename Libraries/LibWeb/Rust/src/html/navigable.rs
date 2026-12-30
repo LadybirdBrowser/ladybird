@@ -22,7 +22,7 @@ use ak::Utf16String;
 use libgc_api::capi::GCVisitor;
 use libgc_api::{ForeignCellRoot, Trace, WeakImpl};
 use liburl_rust::{
-    BasicParseOptions, FfiOrigin, RustUrl, Url, basic_parse,
+    FfiOrigin, RustUrl, Url,
     origin::{OpaqueOriginKind, Origin},
     url::ExcludeFragment,
 };
@@ -38,7 +38,7 @@ use super::document_lifecycle::{
 use super::event_loop::task::{TaskSource, queue_a_global_task};
 use super::iframe::stop_lazy_loading;
 use super::lazy_loading_element::will_lazy_load_element;
-use super::navigable_container::{node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
+use super::navigable_container::{about_blank, node_navigable, url_matches_about_blank, url_matches_about_srcdoc};
 use super::navigation_hooks;
 use super::session_history_entry::{SessionHistoryEntry, SessionHistoryEntryField};
 use super::web_view_hints::WebViewHints;
@@ -1713,8 +1713,7 @@ pub(crate) fn navigate(
     let mut initiator_origin_snapshot = Origin::new_opaque(OpaqueOriginKind::Standard);
 
     // 4. Let initiatorBaseURLSnapshot be about:blank.
-    let mut initiator_base_url_snapshot =
-        basic_parse("about:blank", BasicParseOptions::new()).expect("about:blank is a valid URL");
+    let mut initiator_base_url_snapshot = about_blank();
 
     match source_document {
         // 5. If sourceDocument is null:

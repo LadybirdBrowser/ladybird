@@ -605,7 +605,6 @@ public:
     // destroyed, or its active document, or a document's navigable or unload counter.
     static void invalidate_full_activity();
 
-    [[nodiscard]] HTML::HTMLParser::AllowDeclarativeShadowRoots allow_declarative_shadow_roots() const;
     void set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots allow_declarative_shadow_roots);
 
     GC::Ref<HTML::History> history();
@@ -723,9 +722,6 @@ public:
 
     // https://html.spec.whatwg.org/multipage/dom.html#concept-document-about-base-url
     Optional<URL::URL> about_base_url() const;
-
-    // https://dom.spec.whatwg.org/#document-base-url-override
-    void set_base_url_override(URL::URL const&);
 
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
@@ -927,8 +923,6 @@ public:
 
     [[nodiscard]] bool is_pdf_viewer() const { return m_is_pdf_viewer; }
     void set_is_pdf_viewer() { m_is_pdf_viewer = true; }
-
-    void parse_html_from_a_string(Utf16String const&, void* configuration = nullptr);
 
     // The DevTools console of the document, a cell of the Rust bindings (see HTML/Scripting/DevToolsConsole.h), or
     // null until the document is first active.

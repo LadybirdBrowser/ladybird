@@ -63,7 +63,6 @@ set(SOURCES
     DOM/DocumentLoadEventDelayer.cpp
     DOM/DocumentLoading.cpp
     DOM/DocumentObserver.cpp
-    DOM/DOMImplementation.cpp
     DOM/DOMTokenList.cpp
     DOM/Element.cpp
     DOM/ElementBindingsExports.cpp
@@ -132,7 +131,6 @@ set(SOURCES
     HTML/DedicatedWorkerGlobalScope.cpp
     HTML/DirectiveState.cpp
     HTML/DocumentState.cpp
-    HTML/DOMParser.cpp
     HTML/DragDataStore.cpp
     HTML/DragEvent.cpp
     HTML/ErrorEvent.cpp
@@ -153,7 +151,6 @@ set(SOURCES
     HTML/HTMLIFrameElement.cpp
     HTML/HTMLImageElement.cpp
     HTML/HTMLInputElement.cpp
-    HTML/HTMLInsertion.cpp
     HTML/HTMLLinkElement.cpp
     HTML/HTMLMediaElement.cpp
     HTML/MediaControls.cpp

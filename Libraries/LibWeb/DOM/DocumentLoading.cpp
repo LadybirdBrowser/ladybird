@@ -35,7 +35,7 @@ extern "C" {
 
 // Defined in Rust/src/dom/document_loading.rs.
 void rust_dom_determine_xml_encoding(ReadonlyBytes data, ReadonlyBytes& out_encoding);
-bool rust_dom_build_xml_document(DOM::Document&, ReadonlyBytes data, ReadonlyBytes content_encoding, XMLScriptingSupport);
+bool rust_dom_build_xml_document(DOM::Document&, ReadonlyBytes data, ReadonlyBytes content_encoding);
 
 // Defined in Bindings/Rust/src/dom/document_loading.rs.
 void web_dom_load_html_document(DOM::Document&, HTML::NavigationParams const&);
@@ -66,9 +66,9 @@ StringView determine_xml_encoding(ReadonlyBytes data)
     return encoding;
 }
 
-bool build_xml_document(DOM::Document& document, ReadonlyBytes data, Optional<StringView> content_encoding, XMLScriptingSupport scripting_support)
+bool build_xml_document(DOM::Document& document, ReadonlyBytes data, Optional<StringView> content_encoding)
 {
-    return rust_dom_build_xml_document(document, data, content_encoding.value_or({}).bytes(), scripting_support);
+    return rust_dom_build_xml_document(document, data, content_encoding.value_or({}).bytes());
 }
 
 void web_dom_document_set_deferred_parser_start(DOM::Document& document, GC::Cell& cell, void (*steps)(GC::Cell*))

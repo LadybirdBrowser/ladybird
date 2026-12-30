@@ -34,7 +34,7 @@ use crate::encoding_sniffing::sniff_encoding_of_document;
 use crate::html::body::body_element;
 use crate::html::document_activation::completely_finish_loading;
 use crate::html::parser;
-use crate::html::xml_parser::XmlScriptingSupport;
+pub use crate::html::xml_parser::XmlScriptingSupport;
 use crate::html::xml_parser::parse_document;
 use crate::stage::MainThread;
 use crate::stage::OnMainThread;
@@ -144,7 +144,6 @@ pub extern "C" fn rust_dom_build_xml_document(
     document: EntryNode<'_>,
     data: ak::Span<'_, u8>,
     content_encoding: ak::Span<'_, u8>,
-    scripting_support: XmlScriptingSupport,
 ) -> bool {
     let (mut main_thread, document) = document.enter();
     let data = data.as_slice();
@@ -159,7 +158,14 @@ pub extern "C" fn rust_dom_build_xml_document(
         );
         return false;
     };
-    parse_document(&mut main_thread, document, source.as_bytes(), scripting_support, true).is_ok()
+    parse_document(
+        &mut main_thread,
+        document,
+        source.as_bytes(),
+        XmlScriptingSupport::Disabled,
+        true,
+    )
+    .is_ok()
 }
 
 /// Fills a document that has no response body to parse, as populating it with html/head/body does.
@@ -287,16 +293,15 @@ pub fn wrap_lines_of_text_document(cx: impl OnMainThread, document: &NodeCell) {
     }
 }
 
-/// Parses `source` into `document` with XML scripting support enabled.
-pub fn parse_xml_document(cx: impl OnMainThread, document: &NodeCell, source: &str) -> Result<(), String> {
+/// Parses `source` into `document`. On failure, returns a description of the error.
+pub fn parse_xml_document(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    source: &str,
+    scripting_support: XmlScriptingSupport,
+) -> Result<(), String> {
     let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
-    parse_document(
-        &mut main_thread,
-        document,
-        source.as_bytes(),
-        XmlScriptingSupport::Enabled,
-        true,
-    )
+    parse_document(&mut main_thread, document, source.as_bytes(), scripting_support, true)
 }
 
 /// Replaces the content of `document` with a simple error message.

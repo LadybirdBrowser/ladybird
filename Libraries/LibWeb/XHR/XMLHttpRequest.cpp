@@ -32,7 +32,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/XHR/XMLHttpRequest.h>
-#include <LibWeb/XML/XMLParser.h>
 
 namespace Web::XHR {
 
@@ -236,7 +235,7 @@ DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&
     // 6. Otherwise, let document be a document that represents the result of running the XML parser with XML scripting support disabled on xhr’s received bytes. If that fails (unsupported character encoding, namespace well-formedness error, etc.), then return null.
     else {
         document = DOM::Document::create<DOM::XMLDocument>(page, global_scope, response->url().value_or({}));
-        if (!Web::build_xml_document(*document, received_bytes, final_encoding_name, XMLScriptingSupport::Disabled))
+        if (!Web::build_xml_document(*document, received_bytes, final_encoding_name))
             return nullptr;
     }
 

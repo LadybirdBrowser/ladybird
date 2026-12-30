@@ -345,6 +345,7 @@ pub use crate::html::text_control::SelectionMode;
 use crate::html::the_end;
 use crate::html::title;
 use crate::html::web_view_hints::WebViewHints;
+use crate::html::xml_parser;
 use crate::stage::MainThread;
 pub use crate::stage::OnMainThread;
 use crate::svg::reflected_objects;
@@ -1189,6 +1190,33 @@ fn is_valid_doctype_name(name: ak::Utf16StringUnits<'_>) -> bool {
         }
         ak::Utf16StringUnits::Utf16(units) => !units.iter().any(|&unit| is_invalid(unit)),
     }
+}
+
+/// A new document of the class `class_id`, whose URL is `url`, with the page and the relevant global object of
+/// `associated_document`.
+pub fn create_document(
+    cx: impl OnMainThread,
+    associated_document: &NodeCell,
+    class_id: NodeClassId,
+    url: &Url,
+) -> NodeRef {
+    let (mut main_thread, associated_document) = main_thread_and_node(cx, associated_document);
+    document_steps::create_document(&mut main_thread, associated_document, class_id, url)
+}
+
+/// Makes the type of the document "html", https://dom.spec.whatwg.org/#concept-document-type
+pub fn make_html_document(cx: impl OnMainThread, document: &NodeCell) {
+    node(cx, document).document_core().add_flags(DOCUMENT_IS_HTML_DOCUMENT);
+}
+
+/// Removes the children of the node without queuing mutation records.
+pub fn remove_all_children(cx: impl OnMainThread, node: &NodeCell) {
+    let (mut main_thread, node) = main_thread_and_node(cx, node);
+    super::remove::remove_all_children(&mut main_thread, node, true);
+}
+
+pub fn set_document_ready_for_post_load_tasks(cx: impl OnMainThread, document: &NodeCell) {
+    document_steps::set_ready_for_post_load_tasks(node(cx, document), true);
 }
 
 /// https://dom.spec.whatwg.org/#dom-domimplementation-createdocumenttype
@@ -3590,6 +3618,29 @@ pub fn parse_html_fragment(
         allow_fast_path,
         configuration,
     )
+}
+
+/// https://html.spec.whatwg.org/multipage/xhtml.html#xml-fragment-parsing-algorithm
+/// On failure, returns the message of the "SyntaxError" DOMException to throw.
+pub fn parse_xml_fragment(
+    cx: impl OnMainThread,
+    target: &NodeCell,
+    input: &ak::Utf16String,
+) -> Result<NodeRef, String> {
+    let (mut main_thread, target) = main_thread_and_node(cx, target);
+    xml_parser::parse_xml_fragment(&mut main_thread, target, input.as_units().into())
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#parse-html-from-a-string
+/// NB: Only a new document, which has no browsing context, is parsed this way.
+pub fn parse_html_from_a_string(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    html: &ak::Utf16String,
+    configuration: Option<Box<SanitizerConfiguration>>,
+) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    parser::parse_html_from_a_string(&mut main_thread, document, html, configuration);
 }
 
 /// See fragment_fast_path::try_replace_all_with_parsed_html().

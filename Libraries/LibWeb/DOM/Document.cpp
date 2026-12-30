@@ -905,59 +905,25 @@ void RustFFI::web_dom_document_origin_changed(Node* node)
     CSS::record_non_author_stylesheets(document);
 }
 
-// https://dom.spec.whatwg.org/#clone-a-single-node
-Node* RustFFI::web_dom_document_clone_single_document(Node* document, Node* node)
+Node* RustFFI::web_dom_document_create(Node* node, NodeClassId class_id, URL::FFI::RustUrl const* rust_url)
 {
-    // 1. Let copy be null.
-    // 2. If node is an element: ...
+    auto& associated_document = as<Document>(*node);
+    auto& page = associated_document.page();
+    auto relevant_global_event_target = associated_document.relevant_global_event_target();
+    auto url = URL::RustIntegration::url_from_ffi(*rust_url);
+    switch (class_id) {
+    case NodeClassId::HTMLDocument:
+        return Document::create<HTML::HTMLDocument>(page, relevant_global_event_target, url).ptr();
+    case NodeClassId::XMLDocument:
+        return Document::create<XMLDocument>(page, relevant_global_event_target, url).ptr();
+    default:
+        return Document::create(page, relevant_global_event_target, url).ptr();
+    }
+}
 
-    // 3. Otherwise, if node is a document, set copy to the result of creating a document that implements the same
-    //    interfaces as node, given document’s relevant realm.
-    auto& target_document = as<Document>(*document);
-    auto& source = as<Document>(*node);
-    auto copy = [&] -> GC::Ref<Document> {
-        switch (source.document_type()) {
-        case Document::Type::XML:
-            return Document::create<XMLDocument>(target_document.page(), target_document.relevant_global_event_target(), source.url());
-        case Document::Type::HTML:
-            return Document::create<HTML::HTMLDocument>(target_document.page(), target_document.relevant_global_event_target(), source.url());
-        default:
-            return Document::create(target_document.page(), target_document.relevant_global_event_target(), source.url());
-        }
-    }();
-
-    // 4. Otherwise, set copy to the result of creating a node that implements the same interfaces as node, given
-    //    document.
-    // 5. Fulfill these additional requirements, switching on the interface node implements:
-    //    -> Document
-    //       1. Set copy’s encoding, content type, URL, origin, type, mode, and allow declarative shadow roots, to those
-    //          of node.
-    copy->set_encoding(source.encoding());
-    copy->set_content_type(source.content_type());
-    copy->set_url(source.url());
-    copy->set_origin(source.origin());
-    copy->set_document_type(source.document_type());
-    copy->set_quirks_mode(source.mode());
-    copy->set_allow_declarative_shadow_roots(source.allow_declarative_shadow_roots());
-
-    //       2. Set copy’s base URL override to the result of running node’s get the base URL.
-    copy->set_base_url_override(source.base_url());
-
-    //       3. If node’s custom element registry’s is scoped is true, then set copy’s custom element registry to
-    //          node’s custom element registry.
-    // NB: The caller does this, see clone_single_document() in Rust/src/dom/clone.rs.
-
-    //    -> Otherwise
-    //       Do nothing.
-
-    // 6. Assert: copy is a node.
-    // 7. If node is a document, then set document to copy.
-    // 8. Set copy’s node document to document.
-    // NB: The copy was created with it.
-    VERIFY(&copy->document() == copy.ptr());
-
-    // 9. Return copy.
-    return copy.ptr();
+void RustFFI::web_dom_document_copy_mode(Node* copy, Node* node)
+{
+    as<Document>(*copy).set_quirks_mode(as<Document>(*node).mode());
 }
 
 Element* Document::document_element()
@@ -1206,13 +1172,6 @@ Optional<URL::URL> Document::about_base_url() const
     if (!RustFFI::rust_dom_document_about_base_url(this, &url, URL::URL::set_from_rust_callback))
         return {};
     return url;
-}
-
-// https://dom.spec.whatwg.org/#document-base-url-override
-void Document::set_base_url_override(URL::URL const& url)
-{
-    auto rust_url = url.to_rust();
-    RustFFI::rust_dom_document_set_base_url_override(this, &rust_url);
 }
 
 // https://dom.spec.whatwg.org/#get-the-base-url
@@ -3682,12 +3641,6 @@ bool Document::update_style_for_element(AbstractElement const& abstract_element,
     return CSS::StyleEngineFFI::rust_css_update_style_for_element(&abstract_element.element(), pseudo_element.value_or(NumericLimits<u8>::max()), mode);
 }
 
-// https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
-HTML::HTMLParser::AllowDeclarativeShadowRoots Document::allow_declarative_shadow_roots() const
-{
-    return has_loading_flag(RustFFI::DocumentLoadingFlag::AllowDeclarativeShadowRoots) ? HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes : HTML::HTMLParser::AllowDeclarativeShadowRoots::No;
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#render-blocked
 bool Document::is_render_blocked() const
 {
@@ -3791,31 +3744,6 @@ void Document::exit_picture_in_picture(GC::Ref<WebIDL::Promise> promise)
 void Document::set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots allow)
 {
     set_loading_flag(RustFFI::DocumentLoadingFlag::AllowDeclarativeShadowRoots, allow == HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#parse-html-from-a-string
-// NB: configuration is an owned parser sanitizer configuration of Rust that this takes over, or null.
-void Document::parse_html_from_a_string(Utf16String const& html, void* configuration)
-{
-    // 1. Set document's type to "html".
-    set_document_type(DOM::Document::Type::HTML);
-
-    // OPTIMIZATION: Simple markup builds the document directly, without a parser.
-    // NB: This does not sanitize, so it is never used with a sanitizer configuration.
-    if (!configuration && HTML::HTMLParser::try_parse_document_fast(*this, html))
-        return;
-
-    // 2. Let parser be a new HTML parser whose allow declarative shadow roots is document's allow declarative shadow
-    //    roots and parser sanitizer configuration is configuration, associated with document.
-    // 3. Place html into the input stream for parser. The encoding confidence is irrelevant.
-    auto scripting_mode = is_scripting_enabled() ? HTML::ParserScriptingMode::Normal : HTML::ParserScriptingMode::Disabled;
-    auto parser = HTML::HTMLParser::create_for_decoded_string(*this, html, scripting_mode, "UTF-8"_utf16);
-    parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots());
-    if (configuration)
-        parser->set_sanitizer_configuration(configuration);
-
-    // 4. Start parser and let it run until it has consumed all the characters just inserted into the input stream.
-    parser->run_and_record_source();
 }
 
 GC::Ptr<DOM::Position> Document::cursor_position() const
@@ -4376,14 +4304,7 @@ namespace Web::DOM {
 extern "C" {
 
 // Called by the Rust bindings of Document, see Bindings/Rust/src/dom/document.rs.
-WEB_API Document* web_dom_document_create_for_constructor(HTML::Window*);
 WEB_API Document* web_dom_document_create_for_parse_html(HTML::EnvironmentSettingsObject*);
-WEB_API void web_dom_document_parse_html_from_a_string(Document*, FlatPtr html, void* configuration);
-
-Document* web_dom_document_create_for_constructor(HTML::Window* window)
-{
-    return Document::create(window->page(), *window).ptr();
-}
 
 // NB: settings is the relevant settings object of the interface object, see Document.parseHTML() and
 //     Document.parseHTMLUnsafe() in Bindings/Rust/src/dom/document.rs.
@@ -4395,12 +4316,6 @@ Document* web_dom_document_create_for_parse_html(HTML::EnvironmentSettingsObject
     document->set_content_type("text/html"_utf16_fly_string);
     document->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
     return document.ptr();
-}
-
-void web_dom_document_parse_html_from_a_string(Document* document, FlatPtr html, void* configuration)
-{
-    auto string = Utf16String::from_raw(html);
-    document->parse_html_from_a_string(string, configuration);
 }
 }
 

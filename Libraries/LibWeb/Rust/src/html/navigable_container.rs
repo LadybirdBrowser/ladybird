@@ -409,7 +409,7 @@ pub(super) fn shared_attribute_processing_steps(
     content_navigable(container)?;
 
     // 1. Let url be the URL record about:blank.
-    let mut url = basic_parse("about:blank", BasicParseOptions::new()).expect("about:blank is a valid URL");
+    let mut url = about_blank();
 
     // 2. If element has a src attribute specified, and its value is not the empty string:
     let src = attribute(as_element(main_thread, container), ak::fly_string_raw!("src")).filter(|src| !src.is_empty());
@@ -672,6 +672,11 @@ pub(super) fn can_load_document_with_type(type_: &MimeType) -> bool {
         ]
         .iter()
         .any(|type_| essence.is(type_))
+}
+
+/// The URL record about:blank.
+pub fn about_blank() -> Url {
+    basic_parse("about:blank", BasicParseOptions::new()).expect("about:blank is a valid URL")
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#matches-about:blank

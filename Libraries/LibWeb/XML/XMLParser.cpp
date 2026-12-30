@@ -20,40 +20,15 @@ namespace Web {
 
 extern "C" {
 // Defined in Rust/src/html/xml_parser.rs.
-bool rust_xml_parse_document(DOM::Document&, ReadonlyBytes source, XMLScriptingSupport, bool preserve_comments, size_t& error);
-DOM::DocumentFragment* rust_xml_parse_fragment(DOM::Node& target, DOM::Element& context, DOM::Document&, RustFfiHtmlUtf16View input, size_t& error);
+bool rust_xml_parse_document(DOM::Document&, ReadonlyBytes source, size_t& error);
 }
 
-Optional<Utf16String> XMLParser::parse_document(DOM::Document& document, StringView source, XMLScriptingSupport scripting_support, PreserveXMLComments preserve_comments)
+Optional<Utf16String> XMLParser::parse_document(DOM::Document& document, StringView source)
 {
     size_t error = 0;
-    if (rust_xml_parse_document(document, source.bytes(), scripting_support, preserve_comments == PreserveXMLComments::Yes, error))
+    if (rust_xml_parse_document(document, source.bytes(), error))
         return {};
     return Utf16String::adopt_raw(error);
-}
-
-// https://html.spec.whatwg.org/multipage/xhtml.html#parsing-xhtml-fragments
-// NB: Rust/src/html/xml_parser.rs runs steps 3 to 12.
-WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> XMLParser::parse_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View input)
-{
-    // 1. Let context be target if target is an Element; otherwise target's host.
-    auto* context = target.has<GC::Ref<DOM::Element>>()
-        ? target.get<GC::Ref<DOM::Element>>().ptr()
-        : host_of(*target.get<GC::Ref<DOM::DocumentFragment>>());
-
-    // 2. Assert: context is non-null.
-    VERIFY(context);
-
-    auto& context_document = context->document();
-    auto document = DOM::Document::create(context_document.page(), context_document.relevant_global_event_target());
-    document->set_document_type(DOM::Document::Type::XML);
-
-    size_t error = 0;
-    auto& target_node = target.visit([](auto& node) -> DOM::Node& { return *node; });
-    auto* fragment = rust_xml_parse_fragment(target_node, *context, document, HTML::utf16_view_to_ffi(input), error);
-    if (!fragment)
-        return WebIDL::SyntaxError::create(Utf16String::adopt_raw(error));
-    return GC::Ref { *fragment };
 }
 
 void web_xml_parser_did_create_media_element(HTML::HTMLMediaElement& element)

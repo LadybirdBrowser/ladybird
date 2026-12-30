@@ -18,8 +18,10 @@
 use crate::dom::entry_node::EntryNode;
 use crate::dom::entry_node::LentNode;
 use smallvec::SmallVec;
+use std::rc::Rc;
 
 use super::attributes::copy_attributes;
+use super::document::{create_document, set_document_origin};
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::element_factory::ElementRegistry;
 use super::element_factory::create_an_element;
@@ -28,7 +30,8 @@ use super::element_steps;
 use super::hooks;
 use super::hooks::HookException;
 use super::inline_style::clone_inline_style;
-use super::node_core::NodeType;
+use super::node_class::NodeClassId;
+use super::node_core::{DOCUMENT_IS_HTML_DOCUMENT, DocumentLoadingFlag, NodeType};
 use super::node_objects;
 use super::node_ref::NodeRef;
 use super::node_ref::NullableNodeRef;
@@ -62,8 +65,8 @@ use crate::namespace;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// A new document that implements the same interfaces as `node`, a document, and has what cloning it copies.
-    fn web_dom_document_clone_single_document(document: RawNodeRef, node: RawNodeRef) -> RawNullableNodeRef;
+    /// Sets the mode of the document `copy` to that of the document `node`.
+    fn web_dom_document_copy_mode(copy: RawNodeRef, node: RawNodeRef);
 }
 
 /// Whether the children of `node`, which is cloned with the fallback registry of the scope where
@@ -169,10 +172,38 @@ fn clone_single_element(
 
 /// The copy of a single node `node`, a document, given `document`.
 /// https://dom.spec.whatwg.org/#clone-a-single-node
-fn clone_single_document(_: &mut MainThread<'_>, document: NodeRef, node: NodeRef) -> NodeRef {
+fn clone_single_document(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) -> NodeRef {
+    // 3. Otherwise, if node is a document, set copy to the result of creating a document that implements the same
+    //    interfaces as node, given document’s relevant realm.
+    let source = node.document_core();
+    let is_html_document = source.flags() & DOCUMENT_IS_HTML_DOCUMENT != 0;
+    let class_id = match is_html_document {
+        true => NodeClassId::HTMLDocument,
+        false => NodeClassId::XMLDocument,
+    };
+    let copy = create_document(main_thread, document, class_id, &source.url.get());
+
+    // 5.1. Set copy’s encoding, content type, URL, origin, type, mode, and allow declarative shadow roots, to those of
+    //      node.
+    let core = copy.document_core();
+    if let Some(encoding) = source.encoding() {
+        core.set_encoding(encoding.to_utf16_string());
+    }
+    core.set_content_type(source.content_type().to_fly_string());
+    set_document_origin(main_thread, copy, source.origin.get());
+    if is_html_document {
+        core.add_flags(DOCUMENT_IS_HTML_DOCUMENT);
+    }
     // SAFETY: The documents are live.
-    let copy: Option<NodeRef> = unsafe { web_dom_document_clone_single_document(document, node) }.into();
-    let copy = copy.expect("a document was made");
+    unsafe { web_dom_document_copy_mode(copy, node) };
+    core.set_loading_flag(
+        DocumentLoadingFlag::AllowDeclarativeShadowRoots,
+        source.has_loading_flag(DocumentLoadingFlag::AllowDeclarativeShadowRoots),
+    );
+
+    // 5.2. Set copy’s base URL override to the result of running node’s get the base URL.
+    core.base_url_override
+        .set(Some(Rc::new(node.document_object().base_url())));
 
     // 5.3. If node's custom element registry's is scoped is true, then set copy's custom element registry to node's
     //      custom element registry.

@@ -62,8 +62,8 @@ use super::node_core::DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED;
 use super::node_core::DocumentLoadingFlag;
 use super::node_core::ParserStartHold;
 use super::node_objects::DocumentObject;
-use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
+use super::node_ref::{NodeRef, RawNullableNodeRef};
 use super::pre_insert::PreInsertValidity;
 use super::qualified_name::ValidationContext;
 use super::qualified_name::is_valid_element_local_name;
@@ -150,6 +150,11 @@ unsafe extern "C" {
     fn web_dom_document_url_changed(document: RawNodeRef, old_url: &RustUrl, new_url: &RustUrl);
     /// Has the style of `document` follow its origin, which changed.
     fn web_dom_document_origin_changed(document: RawNodeRef);
+    fn web_dom_document_create(
+        associated_document: RawNodeRef,
+        class_id: NodeClassId,
+        url: &RustUrl,
+    ) -> RawNullableNodeRef;
     fn web_dom_document_is_temporary_for_fragment_parsing(document: NonNull<NodeCell>) -> bool;
     fn web_dom_document_shared_element_data_cache(document: NonNull<NodeCell>) -> *mut core::ffi::c_void;
     fn web_dom_document_layout_state(document: RawNodeRef, state: &mut DocumentLayoutState);
@@ -569,6 +574,19 @@ pub extern "C" fn rust_dom_document_url(document: EntryNode<'_>) -> RustUrl {
     RustUrl::from_url(&document.document_core().url.get())
 }
 
+/// A new document of the class `class_id`, whose URL is `url`, with the page and the relevant global object of
+/// `associated_document`.
+pub(crate) fn create_document(
+    _: &mut MainThread<'_>,
+    associated_document: NodeRef,
+    class_id: NodeClassId,
+    url: &Url,
+) -> NodeRef {
+    // SAFETY: The associated document is live, and the URL is lent for the call.
+    let document = unsafe { web_dom_document_create(associated_document, class_id, &RustUrl::from_url(url)) };
+    Option::from(document).expect("a document was made")
+}
+
 /// https://dom.spec.whatwg.org/#concept-document-origin
 pub(crate) fn set_document_origin(_: &mut MainThread<'_>, document: NodeRef, origin: Rc<Origin>) {
     document.document_core().origin.set(origin);
@@ -820,15 +838,6 @@ pub unsafe extern "C" fn rust_dom_document_about_base_url(
     // SAFETY: Guaranteed by the caller.
     unsafe { on_url(result, &RustUrl::from_url(&url)) };
     true
-}
-
-/// Sets the base URL override of `document` to `url`, which lives for the call.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_set_base_url_override(document: EntryNode<'_>, url: &RustUrl) {
-    let (_, document) = document.enter();
-    // SAFETY: The caller lends the URL for the call.
-    let url = unsafe { url.to_url() };
-    document.document_core().base_url_override.set(Some(Rc::new(url)));
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#cookie-averse-document-object

@@ -36,6 +36,7 @@ use libweb_rust::dom::bindings::{
 use libweb_rust::dom::cssom_view;
 use libweb_rust::dom::document::OriginList;
 use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::dom::node_class::node_classes;
 use libweb_rust::dom::node_core::{
     DOCUMENT_OPEN_IFRAME_LOAD_IN_PROGRESS, DOCUMENT_OPEN_MUTE_IFRAME_LOAD, DocumentCell, DocumentLoadTimingInfo,
@@ -46,6 +47,7 @@ use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
 use libweb_rust::html::browsing_context::BrowsingContextRef;
 use libweb_rust::html::environments::CrossOriginIsolationMode;
 use libweb_rust::html::navigable::{SourceSnapshotParams, snapshot_source_snapshot_params};
+use libweb_rust::html::navigable_container::about_blank;
 use libweb_rust::web_animations::TimelineRecordRef;
 use libwebcommon_rust::high_resolution_time::clocks::{coarsen_time, unsafe_shared_current_time};
 use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
@@ -110,9 +112,7 @@ use crate::html::navigation_params::CppNavigationParams;
 use crate::html::navigator::maximum_touch_points;
 use crate::html::policy_container::CppPolicyContainer;
 use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsafeOptions};
-use crate::html::sanitizer_configuration::{
-    SanitizerConfiguration, SanitizerOptions, get_a_sanitizer_config_from_options,
-};
+use crate::html::sanitizer_configuration::{SanitizerOptions, get_a_sanitizer_config_from_options};
 use crate::html::storage::{Storage, StorageType};
 use crate::html::visibility_state::VisibilityState;
 use crate::html::window::{create_window, set_associated_document, window_open_steps};
@@ -145,14 +145,7 @@ use crate::page::fullscreen;
 use crate::page::page::CppPage;
 
 unsafe extern "C" {
-    fn web_dom_document_create_for_constructor(window: *mut c_void) -> *mut c_void;
     fn web_dom_document_create_for_parse_html(settings_object: *mut c_void) -> NonNull<NodeCell>;
-    #[expect(improper_ctypes, reason = "C++ holds the configuration opaque, by pointer")]
-    fn web_dom_document_parse_html_from_a_string(
-        document: &NodeCell,
-        html: usize,
-        configuration: Option<Box<SanitizerConfiguration>>,
-    );
     fn web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(
         host_suffix_string: usize,
         original_host: *const FfiUrlHost,
@@ -242,6 +235,20 @@ impl CppDocument {
     pub(crate) fn cell(&self) -> &NodeCell {
         // SAFETY: The cell is a live Document, which is a node.
         unsafe { &*self.0.as_ptr().cast::<NodeCell>() }
+    }
+
+    /// A new document of the class `class_id`, whose URL is `url`, with the page and the relevant global object of
+    /// `associated_document`.
+    pub(crate) fn create(associated_document: &CppDocument, class_id: NodeClassId, url: &Url) -> Self {
+        let associated_document = associated_document.node();
+        let document = dom_bindings::create_document(
+            associated_document.on_main_thread(),
+            associated_document.cell(),
+            class_id,
+            url,
+        );
+        // SAFETY: The node is a live Document.
+        unsafe { Self::from_raw(DomNode::from(document.cell()).as_ptr()) }
     }
 
     pub(crate) fn font_computer(&self) -> FontComputerRef {
@@ -2320,19 +2327,15 @@ pub(crate) fn get_selection(this: &DomNode, _: &BrandedCallContext<'_>) -> WebId
 
 /// https://dom.spec.whatwg.org/#dom-document-document
 pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
-    // NB: C++ creates the document, with the Window of the current realm as its relevant global object.
     let window = window_from_global_object(cx.realm().global_object())
         .expect("Document is exposed only to Window, so the current global object is a Window");
-    // SAFETY: The Window is live.
-    let document = unsafe { web_dom_document_create_for_constructor(window.as_ptr()) };
-    // SAFETY: LibWeb returns a live Document.
-    let document = unsafe { DomNode::from_ptr(document) }.expect("LibWeb creates the document");
+    let associated_document = window.associated_document();
+    let document = CppDocument::create(&associated_document, NodeClassId::Document, &about_blank());
 
     // The new Document() constructor steps are to set this’s origin to the origin of current global object’s
     // associated Document.
-    let origin = dom_bindings::document_origin(cx, window.associated_document().cell());
-    dom_bindings::set_document_origin(cx, document.cell(), origin);
-    Ok(document)
+    document.set_origin(associated_document.origin());
+    Ok(document.node())
 }
 
 /// (ParseHTMLUnsafeOptions or TrustedHTMLParserOptions), which the IDL of Document.parseHTMLUnsafe() names without a
@@ -2356,13 +2359,6 @@ pub(crate) fn set_origin_for_parse_html(cx: &BrandedCallContext<'_>, document: &
         window_from_global_object(cx.realm().global_object()).expect("this's relevant global object is a Window");
     let origin = dom_bindings::document_origin(cx, window.associated_document().cell());
     dom_bindings::set_document_origin(cx, document.cell(), origin);
-}
-
-// https://html.spec.whatwg.org/multipage/parsing.html#parse-html-from-a-string
-fn parse_html_from_a_string(document: &DomNode, html: &Utf16String, sanitizer_config: Option<SanitizerConfiguration>) {
-    let configuration = sanitizer_config.map(Box::new);
-    // SAFETY: The document is live, and the bindings run on the main thread.
-    unsafe { web_dom_document_parse_html_from_a_string(document.cell(), html.raw_identity(), configuration) }
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsehtmlunsafe
@@ -2420,7 +2416,7 @@ pub(crate) fn parse_html_unsafe(
     let sanitizer_config = get_a_sanitizer_config_from_options(&sanitizer_options, false)?;
 
     // 5. Parse HTML from a string given document, compliantHTML, and sanitizerConfig.
-    parse_html_from_a_string(&document, &compliant_html, sanitizer_config);
+    dom_bindings::parse_html_from_a_string(cx, document.cell(), &compliant_html, sanitizer_config.map(Box::new));
 
     set_origin_for_parse_html(cx, &document);
 
@@ -2456,7 +2452,7 @@ pub(crate) fn parse_html(
     );
 
     // 5. Parse HTML from a string given document, html, and sanitizerConfig.
-    parse_html_from_a_string(&document, &html, sanitizer_config);
+    dom_bindings::parse_html_from_a_string(cx, document.cell(), &html, sanitizer_config.map(Box::new));
 
     // 6. Return document.
     Ok(document)
