@@ -107,11 +107,11 @@ fn run_speaker(buffer: Arc<Mutex<VecDeque<i16>>>) -> Result<()> {
     let device = host.default_output_device().context("no default output device")?;
     let config = StreamConfig {
         channels: CHANNELS,
-        sample_rate: cpal::SampleRate(SAMPLE_RATE_HZ),
+        sample_rate: SAMPLE_RATE_HZ,
         buffer_size: cpal::BufferSize::Default,
     };
     let stream = device.build_output_stream::<f32, _, _>(
-        &config,
+        config,
         move |out: &mut [f32], _| {
             let mut buf = buffer.lock().unwrap();
             for slot in out.iter_mut() {
@@ -224,12 +224,12 @@ fn run_mic(pcm_tx: mpsc::UnboundedSender<Vec<i16>>) -> Result<()> {
     let device = host.default_input_device().context("no default input device")?;
     let config = StreamConfig {
         channels: CHANNELS,
-        sample_rate: cpal::SampleRate(SAMPLE_RATE_HZ),
+        sample_rate: SAMPLE_RATE_HZ,
         buffer_size: cpal::BufferSize::Default,
     };
     let mut accumulator: Vec<i16> = Vec::with_capacity(FRAME_INTERLEAVED_SAMPLES * 2);
     let stream = device.build_input_stream::<f32, _, _>(
-        &config,
+        config,
         move |data: &[f32], _| {
             accumulator.extend(data.iter().map(|&s| (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16));
             while accumulator.len() >= FRAME_INTERLEAVED_SAMPLES {
