@@ -6,6 +6,7 @@
 
 #include <AK/Optional.h>
 #include <LibTest/TestCase.h>
+#include <UI/Qt/PageOverlays.h>
 #include <UI/Qt/ScreenshotSelectionOverlay.h>
 
 #include <QApplication>
@@ -50,6 +51,28 @@ static void track(ScreenshotSelectionOverlay& overlay, Result& result)
     result = {};
     overlay.on_finished = [&result](QImage image) { result.image = image; };
     overlay.on_close = [&result] { result.closed = true; };
+}
+
+TEST_CASE(a_cover_that_waits_for_a_frame_takes_precedence_over_screenshot_selection)
+{
+    using Ladybird::PageWindowPresentation;
+    QWidget view;
+    ScreenshotSelectionOverlay selection { create_frame(), &view };
+    QWidget crash_screen(&view);
+    Ladybird::PageOverlays overlays { .until_first_frame = &crash_screen, .screenshot_selection = &selection };
+    crash_screen.hide();
+    view.show();
+    EXPECT_EQ(overlays.page_window_presentation(), PageWindowPresentation::Hidden);
+
+    crash_screen.show();
+    EXPECT_EQ(overlays.page_window_presentation(), PageWindowPresentation::BackingStores);
+    view.hide();
+    EXPECT_EQ(overlays.page_window_presentation(), PageWindowPresentation::BackingStores);
+    view.show();
+    selection.page_did_scroll();
+    EXPECT_EQ(overlays.page_window_presentation(), PageWindowPresentation::BackingStores);
+    crash_screen.hide();
+    EXPECT_EQ(overlays.page_window_presentation(), PageWindowPresentation::Shown);
 }
 
 TEST_CASE(a_selection_crops_the_frame_in_its_own_pixels)

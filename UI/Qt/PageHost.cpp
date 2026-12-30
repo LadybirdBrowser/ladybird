@@ -81,7 +81,7 @@ void PageHost::add_view(WebContentView& view)
     if (auto* page_host = view.page_host())
         page_host->remove_view(view);
     view.set_page_host({}, this);
-    tell_hub_whether_view_belongs_to_host(view);
+    update_view_in_hub(view);
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
     if (qt_paints_every_frame())
         view.set_presents_from_cpu_memory(true);
@@ -99,7 +99,7 @@ void PageHost::remove_view(WebContentView& view)
         m_view_shown_before = nullptr;
 #endif
     view.set_page_host({}, nullptr);
-    if (m_views_that_belong_to_host_in_hub.remove(&view))
+    if (m_view_membership_in_hub.take(&view).value_or(false))
         HubConnection::the().async_view_set_page_host(view.view_id(), {});
 #ifdef LADYBIRD_HAS_WAYLAND_GPU_QUERY
     forget_backing_stores_of_view_that_left();
@@ -141,8 +141,7 @@ void PageHost::create_in_hub()
     m_exists_in_hub = true;
     HubConnection::the().async_page_host_create(m_id);
     for (auto* view : m_views)
-        tell_hub_whether_view_belongs_to_host(*view);
-    tell_hub_which_view_to_show();
+        update_view_in_hub(*view);
 }
 
 void PageHost::destroy_in_hub()
@@ -150,7 +149,7 @@ void PageHost::destroy_in_hub()
     if (!m_exists_in_hub)
         return;
     m_exists_in_hub = false;
-    m_views_that_belong_to_host_in_hub.clear();
+    m_view_membership_in_hub.clear();
     m_view_shown_in_hub = nullptr;
     HubConnection::the().async_page_host_destroy(m_id);
 }
@@ -171,23 +170,19 @@ WebContentView* PageHost::view_shown_before_whose_frame_qt_paints() const
 }
 #endif
 
-void PageHost::view_was_opened_in_hub(WebContentView& view)
-{
-    tell_hub_whether_view_belongs_to_host(view);
-}
-
-void PageHost::tell_hub_whether_view_belongs_to_host(WebContentView& view)
+void PageHost::update_view_in_hub(WebContentView& view)
 {
     // The Hub knows nothing of a view that it could not open, until opening it again succeeds.
-    auto belongs_to_host = m_exists_in_hub && view.view_id() != 0;
-    if (belongs_to_host == m_views_that_belong_to_host_in_hub.contains(&view))
+    if (!m_exists_in_hub || view.view_id() == 0)
         return;
-    if (belongs_to_host) {
-        m_views_that_belong_to_host_in_hub.set(&view);
-        HubConnection::the().async_view_set_page_host(view.view_id(), m_id);
-    } else {
-        m_views_that_belong_to_host_in_hub.remove(&view);
-        HubConnection::the().async_view_set_page_host(view.view_id(), {});
+#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    auto belongs_to_host = view.page_window_presentation() != PageWindowPresentation::BackingStores;
+#else
+    constexpr bool belongs_to_host = true;
+#endif
+    if (m_view_membership_in_hub.get(&view) != belongs_to_host) {
+        m_view_membership_in_hub.set(&view, belongs_to_host);
+        HubConnection::the().async_view_set_page_host(view.view_id(), belongs_to_host ? Optional<u64> { m_id } : Optional<u64> {});
     }
     if (&view == m_shown_view)
         tell_hub_which_view_to_show();
@@ -197,7 +192,7 @@ void PageHost::tell_hub_which_view_to_show()
 {
     if (!m_exists_in_hub)
         return;
-    auto* view_to_show = m_shown_view && m_views_that_belong_to_host_in_hub.contains(m_shown_view) ? m_shown_view : nullptr;
+    auto* view_to_show = m_shown_view && m_view_membership_in_hub.get(m_shown_view).value_or(false) ? m_shown_view : nullptr;
 #ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     if (view_to_show && view_to_show->is_page_covered_by_overlay())
         view_to_show = nullptr;
