@@ -203,11 +203,13 @@ Each custom descriptor object has the following fields
 ## Keywords.json
 
 This is a single JSON array of strings, each of which is a CSS keyword, for example `auto`, `none`, `medium`, or `currentcolor`.
-This generates `Keyword.h`, and the Rust build scripts read it to give each keyword the same ID.
+The Rust build script reads it to generate `keywords_generated.rs`.
 All keyword values used by any property or media-feature need to be defined here.
 
-The generated code provides:
-- A `Keyword` enum
+The generated code provides a `keyword` module with:
+- A `u16` constant for each keyword, for example `keyword::AUTO` for "auto"
+- `NAMES`, the name of each keyword, indexed by its constant
+- `fn from_ascii_case_insensitive(&[u16]) -> Option<u16>` to convert a string into a keyword
 
 ## Enums.json
 

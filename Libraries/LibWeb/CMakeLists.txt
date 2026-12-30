@@ -321,7 +321,6 @@ set(GENERATED_SOURCES
     ../../Services/WebRTCClient/ReceivedAudioWriterEndpoint.h
     CSS/Enums.h
     CSS/GeneratedCSSNumericFactoryMethods.idl
-    CSS/Keyword.h
     CSS/PropertyID.cpp
     CSS/PseudoElement.cpp
     WebExtensions/ExtensionAPISurfaceScriptSource.cpp

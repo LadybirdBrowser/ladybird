@@ -1798,7 +1798,7 @@ pub(crate) const COUNTER_FUNCTION_COUNTERS: u8 = 1;
 // NB: Some payload fields are only read by C++, through the exposed layout.
 #[derive(Clone, PartialEq)]
 pub enum StyleValueData {
-    /// A CSS keyword. The value is the generated C++ `enum class Keyword : u16`, opaque to Rust.
+    /// A CSS keyword, as its code in the generated `keyword` module.
     Keyword { keyword: u16 },
     /// A CSS `<number>`.
     Number { value: f64 },

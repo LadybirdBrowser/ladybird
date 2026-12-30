@@ -2027,7 +2027,7 @@ fn generate_transform_functions(manifest_dir: &Path, out_dir: &Path) -> Result<(
 }
 
 // Generates keyword codes for the Rust style computation core from Keywords.json.
-// Invalid is 0 and the codes follow the array order, matching the C++ Keyword enum.
+// Invalid is 0 and the codes follow the array order.
 fn generate_keywords(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let keywords_path = manifest_dir.join("../../Keywords.json");
     println!("cargo:rerun-if-changed={}", keywords_path.display());
