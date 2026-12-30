@@ -1105,23 +1105,15 @@ impl Object {
     fn get_if_present_in_storage(&self, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<Option<Value>> {
         let mut object = self.as_gc();
         loop {
-            let methods = object.methods();
-            let property = if property_key.is_number() && object.is_array_exotic_object() {
-                // An array's [[HasProperty]] and [[GetOwnProperty]] both consult its indexed storage.
-                // Dictionary entries may be accessors and use OrdinaryGetOwnProperty.
-                if object.indexed_storage_kind() == IndexedStorageKind::Dictionary {
-                    object.storage_get(vm, property_key)
-                } else {
-                    object.indexed_get(property_key.as_number())
-                }
-            } else if methods.internal_has_property.is_none()
-                && methods.internal_get.is_none()
-                && object.has_ordinary_get_prototype_of()
-                && object.has_ordinary_get_own_property_for(property_key)
+            let property = if property_key.is_number()
+                && !object.may_interfere_with_indexed_property_access()
+                && !object.has_unimplemented_properties()
             {
+                object.indexed_get(property_key.as_number())
+            } else if !property_key.is_number() && object.has_ordinary_lookups_for(property_key) {
                 object.storage_get(vm, property_key)
             } else if property_key.is_number()
-                && let Some(get_own_index) = methods.get_own_index
+                && let Some(get_own_index) = object.methods().get_own_index
             {
                 let value = get_own_index(&object, property_key.as_number())?;
                 if !value.is_empty() {
@@ -1433,7 +1425,7 @@ impl Object {
         }
         let methods = self.methods();
         // NB: ECMAScript function objects only answer lazily created "length", "name" and "prototype" properties
-        //     themselves, and arrays (the objects with a magical length) only "length" and array indices.
+        //     themselves, and arrays (the objects with a magical length) only "length".
         (methods.internal_get_own_property.is_none()
             || self.is_ecmascript_function_object()
             || self.has_magical_length_property())
@@ -1536,6 +1528,10 @@ impl Object {
         if self.methods().internal_get_own_property.is_none() {
             return true;
         }
+        // NB: An array's only unstored own property is "length".
+        if self.has_magical_length_property() {
+            return *property_key != NAMES.length;
+        }
         // NB: ECMAScript function objects only answer lazily created "length", "name" and "prototype" properties
         //     themselves, until they created them.
         self.is_ecmascript_function_object()
@@ -1548,16 +1544,16 @@ impl Object {
         if property_key.is_string() && self.own_string_keyed_properties_are_in_shape() {
             return Ok(self.shape().lookup(property_key).is_some());
         }
-        // OPTIMIZATION: Whether the ordinary [[GetOwnProperty]] finds a property only depends on the object's storage,
-        //               so ask the storage without building the descriptor.
-        if self.methods().internal_get_own_property.is_none() && !self.has_unimplemented_properties() {
-            return Ok(self.storage_has(property_key));
-        }
-
         if property_key.is_number()
             && let Some(has_own_index) = self.methods().has_own_index
         {
             return Ok(has_own_index(self, property_key));
+        }
+
+        // OPTIMIZATION: Whether the ordinary [[GetOwnProperty]] finds a property only depends on the object's storage,
+        //               so ask the storage without building the descriptor.
+        if self.has_ordinary_get_own_property_for(property_key) {
+            return Ok(self.storage_has(property_key));
         }
 
         // 1. Let desc be ? O.[[GetOwnProperty]](P).
@@ -3177,22 +3173,8 @@ impl Object {
         let mut object = self.as_gc();
         loop {
             // 1. Let hasOwn be ? O.[[GetOwnProperty]](P).
-            // OPTIMIZATION: Only the presence of the property matters. Ordinary [[GetOwnProperty]]
-            //               needs neither the value nor a descriptor to answer that.
-            let has_own = if object.has_ordinary_get_own_property_for(property_key) {
-                object.storage_has(property_key)
-            } else if property_key.is_number()
-                && let Some(has_own_index) = object.methods().has_own_index
-            {
-                has_own_index(&object, property_key)
-            } else {
-                object
-                    .internal_get_own_property_with_parts(vm, property_key, WantedAccessorParts::Neither)?
-                    .is_some()
-            };
-
             // 2. If hasOwn is not undefined, return true.
-            if has_own {
+            if object.has_own_property(vm, property_key)? {
                 return Ok(true);
             }
 
@@ -3208,9 +3190,7 @@ impl Object {
             // a. Return ? parent.[[HasProperty]](P).
             // NB: A parent whose [[HasProperty]] is this one is checked in the same loop, so that a deep prototype
             //     chain doesn't overflow the native stack.
-            // NB: An array's [[HasProperty]] answers for its packed indices before running this one, which answers the
-            //     same for them, so arrays are walked here too.
-            if parent.methods().internal_has_property.is_none() || parent.has_magical_length_property() {
+            if parent.methods().internal_has_property.is_none() {
                 object = parent;
                 continue;
             }
@@ -3233,16 +3213,6 @@ impl Object {
         mut phase: PropertyLookupPhase,
     ) -> ThrowCompletionOr<Value> {
         assert!(!receiver.is_empty());
-
-        // OPTIMIZATION: An indexed data property has no offset to cache. For ordinary objects and
-        //               arrays we can return its value without making a property descriptor.
-        if property_key.is_number()
-            && (self.is_array_exotic_object() || self.has_ordinary_get_own_property_for(property_key))
-            && let Some(entry) = self.indexed_get(property_key.as_number())
-            && !entry.value.is_accessor()
-        {
-            return Ok(entry.value);
-        }
 
         let mut object = self.as_gc();
         let descriptor = loop {
@@ -5102,16 +5072,6 @@ impl Object {
         unsafe { value_storage::capacity(elements) }
     }
 
-    /// Whether the packed or holey indexed storage holds an element (not a hole) at `index`.
-    pub fn has_stored_indexed_element(&self, index: u32) -> bool {
-        matches!(
-            self.indexed_storage_kind(),
-            IndexedStorageKind::Packed | IndexedStorageKind::Holey
-        ) && index < self.indexed_array_like_size()
-            && index < self.indexed_elements_capacity()
-            && self.indexed_element(index) != Value::EMPTY
-    }
-
     fn indexed_element(&self, index: u32) -> Value {
         assert!(index < self.indexed_elements_capacity());
         // SAFETY: The index is within the elements buffer.
@@ -5295,6 +5255,9 @@ impl Object {
 
     /// Whether this is an ordinary object or array where an absent index cannot be inherited.
     fn has_no_inherited_indices(&self) -> bool {
+        if self.may_interfere_with_indexed_property_access() {
+            return false;
+        }
         if core::ptr::eq(self.methods(), &raw const ARRAY_OBJECT_METHODS) {
             let array = cast_ref::<_, Array>(self);
             return !array.is_proxy_target() && array.default_prototype_chain_intact();
@@ -5326,7 +5289,7 @@ impl Object {
     /// [[Set]] of an element on the receiver itself where storage decides the result.
     /// Leave accessors, inherited properties and rejected stores to the full algorithm.
     pub(crate) fn try_set_indexed_property(&self, index: u32, value: Value) -> bool {
-        if self.may_interfere_with_indexed_property_access() || !self.has_no_inherited_indices() {
+        if !self.has_no_inherited_indices() {
             return false;
         }
         let length = self.indexed_array_like_size();
@@ -5458,9 +5421,7 @@ impl Object {
             IndexedStorageKind::None => false,
             IndexedStorageKind::Packed => index < self.indexed_packed_element_count(),
             IndexedStorageKind::Holey => {
-                index < self.indexed_array_like_size()
-                    && index < self.indexed_elements_capacity()
-                    && !self.indexed_element(index).is_empty()
+                index < self.indexed_packed_element_count() && !self.indexed_element(index).is_empty()
             }
             IndexedStorageKind::Dictionary => self.indexed_dictionary().has_index(index),
         }
@@ -5469,20 +5430,12 @@ impl Object {
     pub fn indexed_delete(&self, index: u32) {
         match self.indexed_storage_kind() {
             IndexedStorageKind::None => {}
-            IndexedStorageKind::Packed => {
+            IndexedStorageKind::Packed | IndexedStorageKind::Holey => {
                 assert!(index < self.indexed_array_like_size());
-                if index >= self.indexed_elements_capacity() {
-                    return;
+                if index < self.indexed_elements_capacity() {
+                    self.set_indexed_element(index, Value::EMPTY);
+                    self.indexed_storage_kind.set(IndexedStorageKind::Holey);
                 }
-                self.set_indexed_element(index, Value::EMPTY);
-                self.indexed_storage_kind.set(IndexedStorageKind::Holey);
-            }
-            IndexedStorageKind::Holey => {
-                assert!(index < self.indexed_array_like_size());
-                if index >= self.indexed_elements_capacity() {
-                    return;
-                }
-                self.set_indexed_element(index, Value::EMPTY);
             }
             IndexedStorageKind::Dictionary => self.indexed_dictionary().remove(index),
         }

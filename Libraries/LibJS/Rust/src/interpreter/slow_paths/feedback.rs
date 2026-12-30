@@ -215,10 +215,10 @@ fn keyed_bits(vm: &Vm, keyed: KeyedSite<'_>, base: Value, property: Value) -> u3
             bits |= match object.indexed_storage_kind() {
                 IndexedStorageKind::Packed => keyed_feedback_bits::PACKED,
                 IndexedStorageKind::Holey => keyed_feedback_bits::HOLEY,
-                _ => keyed_feedback_bits::OTHER_ELEMENTS,
+                _ => return bits | keyed_feedback_bits::OTHER_ELEMENTS | keyed_feedback_bits::OUT_OF_BOUNDS,
             };
             // NB: Stores that fill holes or grow the storage, and loads of holes, are out of bounds.
-            if !object.has_stored_indexed_element(index) {
+            if !object.indexed_has(index) {
                 bits |= keyed_feedback_bits::OUT_OF_BOUNDS;
             }
         }

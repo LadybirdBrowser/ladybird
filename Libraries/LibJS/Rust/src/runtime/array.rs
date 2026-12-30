@@ -56,18 +56,9 @@ const ARRAY_CELL_SIZES: [u32; ARRAY_INLINE_NAMED_CAPACITIES.len()] = {
 
 pub static ARRAY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_get_own_property: Some(Array::internal_get_own_property),
-    has_own_index: Some(|object, key| {
-        // Like [[GetOwnProperty]], consult the shape only for dictionary storage.
-        if object.indexed_storage_kind() == IndexedStorageKind::Dictionary {
-            object.storage_has(key)
-        } else {
-            object.indexed_has(key.as_number())
-        }
-    }),
     is_cacheable_for_absence_of: |_, _, property_key| !property_key.is_number() && *property_key != NAMES.length,
     internal_set: Some(Array::internal_set),
     internal_define_own_property: Some(Array::internal_define_own_property),
-    internal_has_property: Some(Array::internal_has_property),
     internal_delete: Some(Array::internal_delete),
     internal_own_property_keys: Some(Array::internal_own_property_keys),
     ..ORDINARY_OBJECT_METHODS
@@ -514,19 +505,6 @@ impl Array {
 
         // 3. Return ? OrdinaryDefineOwnProperty(A, P, Desc).
         array.ordinary_define_own_property(vm, property_key, property_descriptor, precomputed_get_own_property)
-    }
-
-    // NON-STANDARD: Fast path to quickly check if an indexed property exists in array without holes
-    fn internal_has_property(object: &Object, vm: &Vm, property_key: &PropertyKey) -> ThrowCompletionOr<bool> {
-        let array = as_array(object);
-        if property_key.is_number()
-            && !array.is_proxy_target()
-            && array.indexed_storage_kind() == IndexedStorageKind::Packed
-            && property_key.as_number() < array.indexed_array_like_size()
-        {
-            return Ok(true);
-        }
-        array.ordinary_has_property(vm, property_key)
     }
 
     // NON-STANDARD: Used to reject deletes to ephemeral (non-configurable) length property

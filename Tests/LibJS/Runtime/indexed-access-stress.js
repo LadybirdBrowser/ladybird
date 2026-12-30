@@ -333,6 +333,25 @@ describe("index type coercion", () => {
         expect(Object.keys(array)).toEqual(["-0", "00", "1.5", "2e0", "4294967295", "Infinity"]);
     });
 
+    test("inherited indices and own holes stay distinct", () => {
+        const prototype = [];
+        prototype[1] = "one";
+        prototype[1000000] = "far";
+        const array = new Array(2);
+        Object.setPrototypeOf(array, prototype);
+        for (const index of [1, 1000000]) {
+            expect(index in array).toBeTrue();
+            expect(Object.hasOwn(array, index)).toBeFalse();
+            expect(array[index]).toBe(prototype[index]);
+        }
+        expect(Object.hasOwn(array, "length")).toBeTrue();
+        expect(array.length).toBe(2);
+
+        delete prototype[1];
+        expect(1 in array).toBeFalse();
+        expect(array[1]).toBeUndefined();
+    });
+
     test("indexed accessors and inherited indices keep their receiver", () => {
         const prototype = {
             get 4294967294() {
