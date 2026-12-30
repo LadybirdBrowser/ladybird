@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="include.js"></script>
+<input id="input" />
+<script>
+    promiseTest(async () => {
+        const input = document.getElementById("input");
+        for (const type of ["beforeinput", "input"])
+            input.addEventListener(type, e =>
+                println(`${e.type} ${e.inputType} isComposing=${e.isComposing} cancelable=${e.cancelable}`)
+            );
+        // Text controls fire their input event from a queued element task; let that run before going on.
+        const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+
+        input.focus();
+        println("Typing without a composition:");
+        internals.sendText(input, "a");
+        await settle();
+
+        internals.setMarkedTextFromInputMethod("b");
+        await settle();
+        println("Typing during a composition:");
+        internals.sendText(input, "c");
+        await settle();
+
+        internals.unmarkTextFromInputMethod();
+        println("Typing after the composition:");
+        internals.sendText(input, "d");
+        await settle();
+    });
+</script>

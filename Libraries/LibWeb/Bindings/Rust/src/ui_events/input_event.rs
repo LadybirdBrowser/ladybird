@@ -181,10 +181,9 @@ pub(crate) fn create_beforeinput_event(target: &NodeCell, platform_event: &Platf
         ui_event,
         data,
         // https://w3c.github.io/uievents/#dom-inputevent-iscomposing
-        // true while a composition session is in progress, which is what the matching input event will report too.
-        platform_event.is_composition
-            // SAFETY: libweb_rust dispatches events on the main thread.
-            && composition::is_composing_in_document_of(unsafe { OnMainThreadByContract::new() }, target),
+        // NB: This is true for every edit while a composition session is in progress, as it is for the input event.
+        // SAFETY: libweb_rust dispatches events on the main thread.
+        composition::is_composing_in_document_of(unsafe { OnMainThreadByContract::new() }, target),
         platform_event.input_type.name(),
         None,
         target_range.into_iter(),
