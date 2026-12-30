@@ -33,6 +33,7 @@ public:
         bool websites_prefer_dark { false };
         // The view of a tab can open others and ask the user about things, unlike that of a Picture-in-Picture window.
         bool is_tab { true };
+        bool wait_for_window_report { false };
         Optional<u64> restore_extension_values_from {};
         Optional<TabToDuplicate> duplicate {};
         bool scales_frames_to_fit { false };

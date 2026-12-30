@@ -102,6 +102,7 @@ struct WebContentViewInitialState {
     // The page host that the Hub makes the view in, which is the one that the view is added to afterwards.
     Optional<u64> id_of_page_host_in_hub;
     bool is_tab { true };
+    bool wait_for_window_report { false };
     Optional<u64> restore_extension_values_from {};
     Optional<Hub::TabToDuplicate> duplicate {};
 };

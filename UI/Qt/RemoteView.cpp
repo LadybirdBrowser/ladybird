@@ -87,6 +87,7 @@ bool RemoteView::open_view(Hub::View::InitialState initial_state)
         .page_host_id = initial_state.page_host_id,
         .websites_prefer_dark = initial_state.websites_prefer_dark,
         .is_tab = initial_state.is_tab,
+        .wait_for_window_report = initial_state.wait_for_window_report,
         .restore_extension_values_from = initial_state.restore_extension_values_from,
         .duplicate = initial_state.duplicate,
     });
