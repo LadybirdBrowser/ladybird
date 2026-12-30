@@ -1040,6 +1040,11 @@ static ChromeIconEngine::Colors chrome_icon_colors(ChromeIcon icon, QPalette con
 {
     auto const& chrome = Theme::chrome(palette);
 
+    if (chrome.field_icon.isValid() && first_is_one_of(icon, ChromeIcon::Star, ChromeIcon::StarFilled, ChromeIcon::SiteSettings)) {
+        auto normal = icon == ChromeIcon::StarFilled && activity == ChromeStyle::WindowActivity::Active ? chrome.field_icon : chrome.muted;
+        return { normal, chrome.field_icon, chrome.muted, chrome.field_icon };
+    }
+
     // An extension can give the strip a different background from the toolbar.
     if (chrome.tab_background_text.isValid()) {
         auto color = chrome.tab_background_text;
@@ -1047,6 +1052,8 @@ static ChromeIconEngine::Colors chrome_icon_colors(ChromeIcon icon, QPalette con
             return { color, color, chrome.disabled, color };
         if (first_is_one_of(icon, ChromeIcon::TabClose, ChromeIcon::Volume, ChromeIcon::VolumeMuted))
             return { color, color, chrome.disabled, chrome.tab_text };
+        // The muted color belongs to the field, which may be the opposite of the toolbar.
+        return { chrome.icon, chrome.icon, chrome.disabled, chrome.icon };
     }
 
     // Toolbar buttons take the icon color. The controls inside the address field and the tabs are quieter.
@@ -1279,6 +1286,8 @@ QIcon create_reload_to_stop_icon(QPalette const& palette, ChromeStyle::WindowAct
 // NB: Pages are only translated on macOS, where the system draws the icon; see TranslateIconMac.mm.
 QIcon create_translate_icon(QPalette const& palette, bool)
 {
+    if (auto const& chrome = Theme::chrome(palette); chrome.field_icon.isValid())
+        return create_chrome_icon(ChromeIcon::Globe, chrome.muted);
     return create_chrome_icon(ChromeIcon::Globe, palette);
 }
 #endif

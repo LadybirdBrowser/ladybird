@@ -36,6 +36,7 @@
 #include <UI/Qt/ExtensionSidePanel.h>
 #include <UI/Qt/ExtensionWindow.h>
 #include <UI/Qt/HubConnection.h>
+#include <UI/Qt/Icon.h>
 #include <UI/Qt/JavaScriptDialog.h>
 #include <UI/Qt/LadybirdButton.h>
 #include <UI/Qt/Menu.h>
@@ -710,6 +711,22 @@ TEST_CASE(horizontal_tab_toolbar_and_address_field_have_flat_fills)
     auto focused = render(*panel);
     EXPECT_EQ(focused.pixelColor(inside), Theme::chrome(field).field_focused);
     EXPECT_EQ(focused.pixelColor(top), focused.pixelColor(inside));
+
+    auto colors = R"({"toolbar":[255,255,255,255],"icons":[0,0,0,255],"toolbar_field":[0,0,0,255],"toolbar_field_text":[255,255,255,255]})"sv;
+    VERIFY(Theme::set_extension_colors(window, colors));
+    auto palette = Theme::chrome_palette(field);
+    auto icon = create_chrome_icon(ChromeIcon::StarFilled, palette);
+    auto white_star = create_chrome_icon(ChromeIcon::StarFilled, QColor(Qt::white)).pixmap(16, 16).toImage();
+    EXPECT_EQ(Theme::chrome(palette).icon, QColor(Qt::black));
+    EXPECT(icon.pixmap(16, 16).toImage() == white_star);
+    EXPECT(icon.pixmap(16, 16, QIcon::Active).toImage() == white_star);
+
+    // The icon would be readable on the idle field, but disappear once it gets focus.
+    colors = R"({"toolbar":[255,255,255,255],"icons":[50,50,50,255],"toolbar_field":[255,255,255,255],"toolbar_field_focus":[118,118,118,255],"toolbar_field_text":[0,0,0,255]})"sv;
+    VERIFY(Theme::set_extension_colors(window, colors));
+    auto const& chrome = Theme::chrome(field);
+    EXPECT_EQ(chrome.field_focused, QColor(118, 118, 118));
+    EXPECT_EQ(chrome.field_icon, QColor(Qt::black));
 }
 
 TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)

@@ -363,7 +363,8 @@ public:
 
     void update_icon(QPalette const& palette)
     {
-        setIcon(create_chrome_icon(m_icon, palette));
+        auto const& chrome = Theme::chrome(palette);
+        setIcon(chrome.field_icon.isValid() ? create_chrome_icon(m_icon, chrome.field_icon) : create_chrome_icon(m_icon, palette));
     }
 
     // Asks the field to make room for the chip as it shows, shrinks or hides.
