@@ -10,9 +10,7 @@
 #include <AK/Utf16View.h>
 #include <LibGC/Cell.h>
 #include <LibGC/Function.h>
-#include <LibGfx/Color.h>
 #include <LibURL/Forward.h>
-#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/FragmentSerializationMode.h>
 #include <LibWeb/Export.h>
@@ -73,7 +71,5 @@ public:
 
     void schedule_resume_check();
 };
-
-Optional<Color> parse_legacy_color_value(Utf16View);
 
 }

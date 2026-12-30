@@ -6,7 +6,6 @@
 
 #include <AK/Utf16FlyString.h>
 #include <LibGfx/Color.h>
-#include <LibWeb/CSS/ColorResolutionStyle.h>
 #include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
@@ -33,16 +32,6 @@ StyleValueFFI::StyleValueData const* RustStyleValueHandle::retain(StyleValueFFI:
 void RustStyleValueHandle::release(StyleValueFFI::StyleValueData const* value)
 {
     StyleValueFFI::rust_style_value_release(value);
-}
-
-Optional<Color> RustStyleValueHandle::to_color(ColorResolutionStyle const& style) const
-{
-    VERIFY(m_value);
-    auto ffi_style = style.to_ffi();
-    auto resolved = StyleValueFFI::rust_style_value_to_color(m_value, &ffi_style);
-    if (!resolved.resolved)
-        return {};
-    return Color(resolved.rgba[0], resolved.rgba[1], resolved.rgba[2], resolved.rgba[3]);
 }
 
 Utf16String RustStyleValueHandle::to_utf16_string(SerializationMode mode) const

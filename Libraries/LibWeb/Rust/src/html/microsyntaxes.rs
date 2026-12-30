@@ -966,31 +966,3 @@ mod tests {
         assert_eq!(parse_legacy_color_value(&units("\u{1D11E}1")), Some([0, 0, 1, 0xff]));
     }
 }
-
-/// Writes the color as 0xAARRGGBB.
-///
-/// # Safety
-/// `latin1` or `utf16` must point at `length` code units of a string that stays alive for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parse_legacy_color_value(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    argb: &mut u32,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let result = unsafe {
-        with_view(
-            latin1,
-            utf16,
-            length,
-            |units| parse_legacy_color_value(&units.iter().map(|&unit| u16::from(unit)).collect::<CodeUnits>()),
-            parse_legacy_color_value,
-        )
-    };
-    let Some([red, green, blue, alpha]) = result else {
-        return false;
-    };
-    *argb = u32::from_be_bytes([alpha, red, green, blue]);
-    true
-}

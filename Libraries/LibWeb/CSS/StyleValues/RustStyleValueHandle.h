@@ -8,9 +8,7 @@
 
 #include <AK/Assertions.h>
 #include <AK/Noncopyable.h>
-#include <AK/Optional.h>
 #include <AK/StdLibExtras.h>
-#include <LibGfx/Forward.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/StyleValueRustFFI.h>
@@ -72,9 +70,6 @@ public:
     StyleValueFFI::StyleValueData const* operator->() const { return m_value; }
     explicit operator bool() const { return m_value; }
     StyleValueFFI::StyleValueData const* data() const { return m_value; }
-
-    // The color that the value names in the style, if it is one.
-    Optional<Color> to_color(ColorResolutionStyle const&) const;
 
     Utf16String to_utf16_string(SerializationMode) const;
 

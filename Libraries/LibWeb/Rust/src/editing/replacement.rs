@@ -12,7 +12,10 @@ use core::ptr::NonNull;
 
 use ak::{Utf16String, Utf16StringUnits};
 
+use crate::css::color_resolution::{EMPTY_INPUT, Rgba, to_color};
+use crate::css::parser::value_parser::parse_attribute_as_css_value;
 use crate::css::property_metadata::property_id;
+use crate::css::serialize::TextSink;
 use crate::css::style::redundant_inline_style::{InlineStyleRedundancy, inline_style_without_redundant_declarations};
 use crate::dom::editability::{editing_host, is_editable, is_editing_host};
 use crate::dom::hooks;
@@ -32,11 +35,12 @@ use crate::editing::algorithms::{
     remove_extraneous_line_breaks_at_the_end_of_node, unwrap_node_preserving_ranges,
 };
 use crate::editing::formatting::{
-    boundary_points_of, child_count, fix_disallowed_ancestors_of_node, has_attribute, is_before_in_tree_order,
-    set_range_boundary,
+    attribute_value, boundary_points_of, child_count, fix_disallowed_ancestors_of_node, has_attribute,
+    is_before_in_tree_order, set_range_boundary,
 };
 use crate::editing::history;
 use crate::editing::visible_position::VisiblePosition;
+use crate::html::microsyntaxes::parse_legacy_color_value;
 use crate::selection::caret_navigation::{
     SelectionDirection, canonical_location_for_editing, canonical_location_for_extension_for_editing,
 };
@@ -841,11 +845,34 @@ fn materialize_legacy_font_run(
     history::remove_node(main_thread, font);
 }
 
+/// The color with which the color attribute of the font element `font` is materialized as inline style when editing
+/// moves its run, if it has one that does.
+fn materialized_legacy_font_color(main_thread: &mut MainThread<'_>, font: NodeRef) -> Option<Utf16String> {
+    let color = attribute_value(main_thread, font, &ak::fly_string!("color"))?;
+    if !font.document().document_core().in_quirks_mode() {
+        return Some(color);
+    }
+
+    // INTEROP: In quirks mode Blink and WebKit materialize the computed HTML presentation hint. Standards mode
+    //          instead feeds the authored attribute token through CSS, where values such as #ff00 have a different
+    //          meaning. Preserve that document-mode distinction when replacing legacy markup with inline style.
+    let units = color.to_utf16();
+    let [r, g, b, a] = parse_legacy_color_value(&units)?;
+    let legacy_color = Rgba { r, g, b, a };
+    let css_value = parse_attribute_as_css_value(true, false, property_id::COLOR, &units);
+    if css_value.and_then(|value| to_color(&value, &EMPTY_INPUT)) == Some(legacy_color) {
+        return Some(color);
+    }
+    let mut sink = TextSink::new();
+    legacy_color.serialize_a_srgb_value(&mut sink);
+    Some(sink.into_utf16_string())
+}
+
 fn materialize_single_run_legacy_font_style(main_thread: &mut MainThread<'_>, node: NodeRef) {
     let Some(font) = single_legacy_font_run(node) else {
         return;
     };
-    let Some(materialized_color) = hooks::materialized_legacy_font_color(main_thread, font) else {
+    let Some(materialized_color) = materialized_legacy_font_color(main_thread, font) else {
         return;
     };
     materialize_legacy_font_run(

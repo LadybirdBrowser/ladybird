@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::color_resolution::{ColorResolutionInput, EMPTY_INPUT, Rgba, to_color};
+use crate::css::color_resolution::{ColorResolutionInput, EMPTY_INPUT, Rgba};
 use crate::css::computed_value_types::{InheritedTextValues, InheritedUIValues};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::style_value::StyleValueData;
@@ -55,34 +55,4 @@ pub(crate) unsafe fn for_ffi_style<'a>(style: *const FfiColorResolutionStyle) ->
 pub struct FfiColorResolutionStyle {
     pub inherited_ui_values: *const core::ffi::c_void,
     pub inherited_text_values: *const core::ffi::c_void,
-}
-
-/// A resolved color handed back to C++; `resolved` is false when the value names no color.
-#[repr(C)]
-pub struct FfiResolvedColorValue {
-    pub resolved: bool,
-    pub rgba: [u8; 4],
-}
-
-/// Resolves an absolutized style value to an sRGB color against a style, or declines.
-///
-/// # Safety
-/// `style` must be null or point at a style whose group payloads outlive the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_value_to_color(
-    value: &crate::css::style_value::StyleValueData,
-    style: *const FfiColorResolutionStyle,
-) -> FfiResolvedColorValue {
-    // SAFETY: Guaranteed by the caller.
-    let resolution_input = unsafe { for_ffi_style(style) };
-    match to_color(value, &resolution_input) {
-        Some(color) => FfiResolvedColorValue {
-            resolved: true,
-            rgba: [color.r, color.g, color.b, color.a],
-        },
-        None => FfiResolvedColorValue {
-            resolved: false,
-            rgba: [0; 4],
-        },
-    }
 }

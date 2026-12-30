@@ -46,7 +46,7 @@ use crate::editing::algorithms::{
 };
 use crate::editing::command_values::{
     Command, effective_command_value, is_indentation_element, is_simple_indentation_element,
-    is_simple_modifiable_element, specified_command_value,
+    is_simple_modifiable_element, parse_a_css_color, specified_command_value,
 };
 use crate::editing::commands::{
     css_styling_flag, default_single_line_container_name, first_formattable_node_effectively_contained,
@@ -259,8 +259,8 @@ pub(crate) fn values_are_equivalent(
     if matches!(command, Command::BackColor | Command::ForeColor | Command::HiliteColor) {
         // Either both strings are valid CSS colors and have the same red, green, blue, and alpha components, or neither
         // string is a valid CSS color.
-        let a_color = hooks::parse_a_css_color(main_thread, a, context).rgba;
-        let b_color = hooks::parse_a_css_color(main_thread, b, context).rgba;
+        let a_color = parse_a_css_color(main_thread, a, context).rgba;
+        let b_color = parse_a_css_color(main_thread, b, context).rgba;
         return a_color == b_color;
     }
     if command == Command::Bold {
@@ -1030,9 +1030,9 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
         if command == Command::ForeColor {
             // AD-HOC: A color that depends on context, such as a system color or light-dark(), isn't a simple color,
             //         so it stays in a style, rather than becoming the color it has here.
-            let new_value_color = hooks::parse_a_css_color(main_thread, new_value_string, Some(node));
+            let new_value_color = parse_a_css_color(main_thread, new_value_string, Some(node));
             if let Some(color) = new_value_color.rgba
-                && color >> 24 == 0xff
+                && color.a == 0xff
                 && !new_value_color.depends_on_context
             {
                 // 1. Let new parent be the result of calling createElement("font") on the ownerDocument of node.
@@ -1041,7 +1041,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
 
                 // 2. Set the color attribute of new parent to the result of applying the rules for serializing simple color
                 //    values to new value (interpreted as a simple color).
-                let serialized = format!("#{:06x}", color & 0xff_ffff);
+                let serialized = format!("#{:02x}{:02x}{:02x}", color.r, color.g, color.b);
                 history::set_attribute_value(
                     main_thread,
                     font,
@@ -1358,7 +1358,7 @@ pub(crate) fn reorder_modifiable_descendants(
     //         moving the candidate out of its ancestors could change its color. Leave such a candidate where it is.
     if let Some(specified_value) = &specified_value
         && matches!(command, Command::BackColor | Command::ForeColor | Command::HiliteColor)
-        && hooks::parse_a_css_color(main_thread, specified_value, None).depends_on_context
+        && parse_a_css_color(main_thread, specified_value, None).depends_on_context
     {
         return;
     }

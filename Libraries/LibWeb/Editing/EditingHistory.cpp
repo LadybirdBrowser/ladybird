@@ -4,12 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGfx/Color.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
-#include <LibWeb/CSS/ColorResolutionStyle.h>
-#include <LibWeb/CSS/Keyword.h>
-#include <LibWeb/ComputedValuesRustFFI.h>
-#include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/Text.h>
@@ -37,32 +32,6 @@ void RustEditingHooks::set_inline_style_property(DOM::Node* element, u16 propert
         return;
     }
     target.style()->set_property(property_id, Utf16String::from_raw(value));
-}
-
-// https://drafts.csswg.org/css-color/#parse-a-css-color-value
-// NB: A system color or currentColor resolves to its value at context, if given.
-bool RustEditingHooks::parse_a_css_color(size_t value, DOM::Node* context, u32* rgba, u8* flags)
-{
-    auto color = parse_css_value(CSS::Parser::ParsingParams {}, Utf16String::from_raw(value), CSS::PropertyID::Color);
-    *flags = 0;
-    if (!color)
-        return false;
-    if (color->tag == CSS::StyleValueFFI::StyleValueData::Tag::Keyword && color->keyword.keyword == to_underlying(CSS::Keyword::Currentcolor))
-        *flags |= DOM::RustFFI::CSS_COLOR_IS_CURRENT_COLOR;
-    if (CSS::ComputedValuesFFI::rust_style_value_color_depends_on_context(color.data()))
-        *flags |= DOM::RustFFI::CSS_COLOR_DEPENDS_ON_CONTEXT;
-    CSS::ColorResolutionStyle resolution_style;
-    if (context) {
-        GC::Ptr<DOM::Element const> element = is<DOM::Element>(*context) ? static_cast<DOM::Element const*>(context) : context->parent_element().ptr();
-        if (element)
-            resolution_style = CSS::ColorResolutionStyle::for_element(DOM::AbstractElement { *element });
-    }
-    // NB: A parsed color property value that is no color is a CSS-wide keyword, or holds var().
-    auto resolved_color = color.to_color(resolution_style);
-    if (!resolved_color.has_value())
-        return false;
-    *rgba = resolved_color->value();
-    return true;
 }
 
 void RustEditingHooks::did_make_user_edit(DOM::Node* document)

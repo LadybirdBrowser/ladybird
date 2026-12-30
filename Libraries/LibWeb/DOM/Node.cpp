@@ -1377,8 +1377,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .editing = {
         .editing_history_state_changed = Editing::RustEditingHooks::editing_history_state_changed,
         .set_inline_style_property = Editing::RustEditingHooks::set_inline_style_property,
-        .parse_a_css_color = Editing::RustEditingHooks::parse_a_css_color,
-        .materialized_legacy_font_color = Editing::RustEditingHooks::materialized_legacy_font_color,
         .did_make_user_edit = Editing::RustEditingHooks::did_make_user_edit,
         .scroll_selection_focus_into_view = Editing::RustEditingHooks::scroll_selection_focus_into_view,
         .writing_suggestion_changed = Editing::RustEditingHooks::writing_suggestion_changed,
