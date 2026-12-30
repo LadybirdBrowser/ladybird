@@ -277,7 +277,7 @@ impl Violation {
             ),
             // "blocked-uri"
             //    The result of executing § 5.2 Obtain the blockedURI of a violation’s resource on violation’s resource.
-            ("blocked_uri", string(self.obtain_the_blocked_uri_of_resource())),
+            ("blocked-uri", string(self.obtain_the_blocked_uri_of_resource())),
             // "effective-directive"
             //    violation's effective directive
             ("effective-directive", effective_directive()),
