@@ -32,7 +32,6 @@
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/MediaControls.h>
-#include <LibWeb/HTML/MediaError.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/TimeRanges.h>
 #include <LibWeb/HTML/Window.h>
@@ -130,11 +129,6 @@ bool is_media_fetching(HTMLMediaElement const& element)
     return DOM::RustFFI::rust_html_media_is_fetching(&element);
 }
 
-GC::Ptr<MediaError> media_error(HTMLMediaElement const& element)
-{
-    return media_core(element).error;
-}
-
 Utf16String const& media_current_src(HTMLMediaElement const& element)
 {
     return media_core(element).current_src;
@@ -179,7 +173,7 @@ bool has_media_ended(HTMLMediaElement const& element)
 // https://html.spec.whatwg.org/multipage/media.html#potentially-playing
 bool is_media_potentially_playing(HTMLMediaElement const& element)
 {
-    return !is_media_paused(element) && !has_media_ended(element) && !media_error(element) && !is_media_blocked(element);
+    return !is_media_paused(element) && !has_media_ended(element) && media_core(element).error_code == DOM::RustFFI::MEDIA_ERROR_NONE && !is_media_blocked(element);
 }
 
 double media_volume(HTMLMediaElement const& element)
@@ -486,14 +480,6 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
         return false;
     }
     VERIFY_NOT_REACHED();
-}
-
-void set_media_error(DOM::Node* node, u8 code, size_t message)
-{
-    auto& self = as<HTMLMediaElement>(*node);
-    media_core(self).error = MediaError::create(static_cast<MediaError::Code>(code), Utf16String::from_raw(message));
-    media_core(self).error_code = code;
-    self.document().page().active_media_session_tracker().mark_dirty();
 }
 
 GC::Ref<TimeRanges> media_buffered(HTMLMediaElement const& element)

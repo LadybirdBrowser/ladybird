@@ -88,7 +88,6 @@ use crate::stage::OnMainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 // NB: C++ sees these as GC::Members of the object they hold, see build.rs.
-type MediaErrorMember = InterfaceObjectMember;
 type InterfaceCellMember = InterfaceObjectMember;
 type MediaSourceMember = InterfaceObjectMember;
 type DocumentObserverMember = WrappableMember;
@@ -149,7 +148,7 @@ pub struct MediaCore {
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
     pub error_code: Cell<u8>,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
-    pub(crate) error: MediaErrorMember,
+    pub(crate) error: InterfaceCellMember,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-audiotracks
     pub(crate) audio_tracks: InterfaceCellMember,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-videotracks

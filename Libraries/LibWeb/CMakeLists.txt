@@ -153,7 +153,6 @@ set(SOURCES
     HTML/LocalNavigable.cpp
     HTML/LocalTraversableNavigable.cpp
     HTML/Location.cpp
-    HTML/MediaError.cpp
     HTML/MessageEvent.cpp
     HTML/MessagePort.cpp
     HTML/Navigable.cpp

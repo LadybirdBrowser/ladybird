@@ -226,7 +226,6 @@ pub struct ElementStepHooks {
         context: *const c_void,
     ) -> i64,
     pub media_step: extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64) -> bool,
-    pub set_media_error: unsafe extern "C" fn(element: RawNodeRef, code: u8, message: usize),
     pub image_step:
         unsafe extern "C" fn(node: RawNodeRef, step: ImageStep, string: usize, auto_width: Option<&f64>) -> f64,
     pub rendered_text_box:
@@ -737,17 +736,6 @@ pub enum MediaStep {
 #[inline]
 pub(crate) fn media_step(main_thread: &mut MainThread<'_>, element: NodeRef, step: MediaStep, argument: f64) -> bool {
     (hooks(main_thread).element_steps.media_step)(element, step, argument)
-}
-
-/// Sets the error attribute of `element`, a media element, to the result of creating a MediaError with `code` and
-/// `message`, a borrowed string.
-/// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn set_media_error(main_thread: &mut MainThread<'_>, element: NodeRef, code: u8, message: usize) {
-    // SAFETY: The callback is called on the main thread with a live element, and the caller keeps the string alive.
-    unsafe { (hooks(main_thread).element_steps.set_media_error)(element, code, message) }
 }
 
 /// Tells the page that the editability of `document` may have changed for keyboard scrolling.
