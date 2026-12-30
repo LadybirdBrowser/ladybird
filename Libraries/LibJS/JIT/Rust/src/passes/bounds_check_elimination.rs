@@ -416,27 +416,15 @@ impl Ranges<'_, '_> {
         let [branch_block] = self.graph.block(source).predecessors[..] else {
             return None;
         };
-        let branch = self.graph.control(branch_block);
-        let Op::Branch {
-            condition: BranchCondition::Bool,
-            if_true,
-            if_false,
-        } = branch.op
-        else {
-            return None;
-        };
-        let compare = self.graph.node(self.graph.unrefined(branch.inputs[0]));
-        let Op::Int32Compare { comparison } = compare.op else {
-            return None;
-        };
-        if self.graph.unrefined(compare.inputs[0]) != next {
+        let branch = self.graph.int32_branch(branch_block)?;
+        if branch.lhs != next {
             return None;
         }
-        let bound = self.constant(compare.inputs[1])?;
-        let comparison = if if_true == source {
-            comparison
-        } else if if_false == source {
-            match comparison {
+        let bound = self.constant(branch.rhs)?;
+        let comparison = if branch.if_true == source {
+            branch.comparison
+        } else if branch.if_false == source {
+            match branch.comparison {
                 Comparison::GreaterThanEquals => Comparison::LessThan,
                 Comparison::GreaterThan => Comparison::LessThanEquals,
                 Comparison::StrictlyEquals => Comparison::StrictlyInequals,
