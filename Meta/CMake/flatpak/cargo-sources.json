@@ -2465,6 +2465,13 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/webpki-root-certs/webpki-root-certs-1.0.12.crate",
+        "sha256": "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585",
+        "dest": "cargo/vendor/webpki-root-certs-1.0.12"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/webrtc/webrtc-0.17.5.crate",
         "sha256": "98a6d6fdee4c5e360a9b84920c51680aafe20b24e04d966e8ab03e82504b7813",
         "dest": "cargo/vendor/webrtc-0.17.5"
@@ -3236,6 +3243,7 @@
             "echo '{\"files\": {}, \"package\": \"7ee02243e690d838d8614750216a99a50c90d06273916bfe0fc863c708b95fe1\"}' > cargo/vendor/wasm-bindgen-macro-support-0.2.131/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"dade1fafdb9d96e4fe7a4797eab844745770c213fed7782d44f9315167bc87b4\"}' > cargo/vendor/wasm-bindgen-shared-0.2.131/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"9c9d4be7b2cd23cc3846041f92aad9858065ac34a8c384770c82e5f6a5a2f937\"}' > cargo/vendor/web-sys-0.3.108/.cargo-checksum.json",
+            "echo '{\"files\": {}, \"package\": \"293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585\"}' > cargo/vendor/webpki-root-certs-1.0.12/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"98a6d6fdee4c5e360a9b84920c51680aafe20b24e04d966e8ab03e82504b7813\"}' > cargo/vendor/webrtc-0.17.5/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"5c9aa6eae0942863dce6875690e6964f314d31e36f7a5333272e127f0ee02c15\"}' > cargo/vendor/webrtc-data-0.17.5/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"b66760385508264525d708c0e695499aed7f7669af3e60bc36cb199b504ff0f0\"}' > cargo/vendor/webrtc-ice-0.17.5/.cargo-checksum.json",
