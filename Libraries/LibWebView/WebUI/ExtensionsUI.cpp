@@ -70,6 +70,12 @@ void ExtensionsUI::commands_changed(Extension const& extension)
     }
 }
 
+void ExtensionsUI::focus_shortcuts()
+{
+    if (has_client())
+        async_send_message("focusShortcuts"sv, JsonValue {});
+}
+
 void ExtensionsUI::register_interfaces()
 {
     s_open_pages->set(this);
