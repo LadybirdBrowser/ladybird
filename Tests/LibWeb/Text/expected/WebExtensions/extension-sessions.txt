@@ -19,6 +19,10 @@ source still open: Could not find the closed tab in this window
 unknown window: Invalid window ID: 99999999
 unknown session: Could not find closed tab using sessionId missing.
 extra argument: Incorrect argument types for sessions.forgetClosedTab.
+double callback slot for list: Incorrect argument types for sessions.getRecentlyClosed.
+double callback slot for restore: Incorrect argument types for sessions.restore.
+double callback slot for forget: Incorrect argument types for sessions.forgetClosedTab.
+list with callback: []
 forget: undefined
 forget again: Could not find the closed tab in this window
 remaining: 24, first true, second false

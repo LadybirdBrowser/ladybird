@@ -77,13 +77,18 @@
         println(`unknown window: ${(await forget(99999999, second)).error}`);
         println(`unknown session: ${(await forget(windowId, "missing")).error}`);
         println(`extra argument: ${(await forget(windowId, second, first)).error}`);
-        const forgotten = await forget(windowId, second);
+        const withCallback = (...args) => call("withCallback", ...args);
+        println(`double callback slot for list: ${(await withCallback("getRecentlyClosed", {}, null)).error}`);
+        println(`double callback slot for restore: ${(await withCallback("restore", first, undefined)).error}`);
+        println(`double callback slot for forget: ${(await withCallback("forgetClosedTab", windowId, second, null)).error}`);
+        println(`list with callback: ${JSON.stringify((await withCallback("getRecentlyClosed", { maxResults: 0 })).result)}`);
+        const forgotten = await withCallback("forgetClosedTab", windowId, second);
         if (!forgotten.error) await nextMessage(message => message.changed);
         println(`forget: ${forgotten.error ?? forgotten.result}`);
         println(`forget again: ${(await forget(windowId, second)).error}`);
         const remaining = (await call("getRecentlyClosed")).result.map(({ tab }) => tab.sessionId);
         println(`remaining: ${remaining.length}, first ${remaining[0] === first}, second ${remaining.includes(second)}`);
-        const current = await forget(-2, first);
+        const current = await forget(-2, first, null);
         if (!current.error) await nextMessage(message => message.changed);
         println(`current window: ${current.error ?? current.result}`);
 
