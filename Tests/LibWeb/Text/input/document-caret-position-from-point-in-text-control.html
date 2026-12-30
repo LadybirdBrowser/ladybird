@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+
+    input,
+    textarea {
+        display: block;
+        border: 0;
+        margin: 0;
+        padding: 0;
+        width: 300px;
+        height: 40px;
+        font: 20px/20px Ahem;
+    }
+</style>
+<input id="field" value="some text">
+<input id="placeholder" placeholder="placeholder">
+<textarea id="area">first
+second</textarea>
+<div id="host"></div>
+<script>
+    test(() => {
+        const shadowRoot = host.attachShadow({ mode: "open" });
+        shadowRoot.innerHTML = `<style>input { display: block; border: 0; padding: 0; width: 300px; height: 40px; font: 20px/20px Ahem; }</style><input id="inner" value="in a shadow tree">`;
+        const inner = shadowRoot.getElementById("inner");
+        const advance = 20;
+
+        function describe(node, offset) {
+            return `${node.id || node.nodeName} ${offset}`;
+        }
+
+        function check(description, control, column, y, options) {
+            const rect = control.getBoundingClientRect();
+            const x = rect.left + column * advance;
+            const position = document.caretPositionFromPoint(x, rect.top + y, options);
+            println(`${description}:`);
+            println(`    position: ${describe(position.offsetNode, position.offset)}`);
+            if (position.offsetNode === control) {
+                const caretX = position.getClientRect().x - rect.left;
+                println(`    client rect is at the caret: ${Math.abs(caretX - position.offset * advance) < 1}`);
+            }
+        }
+
+        check("Start of an input", field, 0, 20);
+        check("Inside an input", field, 5.1, 20);
+        check("Past the value of an input", field, 14, 20);
+        check("Over a placeholder", placeholder, 5.1, 20);
+        check("First line of a textarea", area, 3.1, 10);
+        check("Input in a shadow tree", inner, 5.1, 20);
+        check("Input in a shadow tree that is allowed", inner, 5.1, 20, { shadowRoots: [shadowRoot] });
+
+        const secondLine = document.caretPositionFromPoint(2.1 * advance, area.getBoundingClientRect().top + 30);
+        println(`Second line of a textarea: ${describe(secondLine.offsetNode, secondLine.offset)}`);
+    });
+</script>

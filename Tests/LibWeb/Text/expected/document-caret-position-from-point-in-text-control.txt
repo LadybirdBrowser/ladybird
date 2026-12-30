@@ -1,0 +1,21 @@
+Start of an input:
+    position: field 0
+    client rect is at the caret: true
+Inside an input:
+    position: field 5
+    client rect is at the caret: true
+Past the value of an input:
+    position: field 9
+    client rect is at the caret: true
+Over a placeholder:
+    position: placeholder 0
+    client rect is at the caret: true
+First line of a textarea:
+    position: area 3
+    client rect is at the caret: true
+Input in a shadow tree:
+    position: BODY 6
+Input in a shadow tree that is allowed:
+    position: inner 5
+    client rect is at the caret: true
+Second line of a textarea: area 8

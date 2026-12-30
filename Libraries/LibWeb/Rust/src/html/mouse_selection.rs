@@ -1926,12 +1926,24 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         //    applying the transforms that apply to the descendants of the viewport, return null.
         let caret = self.caret_position_from_point(position, None)?;
 
-        // FIXME: 4. If at the coordinates x,y in the viewport a text insertion point indicator would have been inserted
-        //           in a text entry widget which is also a replaced element, when applying the transforms that apply to
-        //           the descendants of the viewport, return a caret position for the text entry widget.
+        // 4. If at the coordinates x,y in the viewport a text insertion point indicator would have been inserted in a
+        //    text entry widget which is also a replaced element, when applying the transforms that apply to the
+        //    descendants of the viewport, return a caret position with its properties set as follows:
+        //      caret node: The node corresponding to the text entry widget.
+        //      caret offset: The amount of 16-bit units to the left of where the text insertion point indicator would
+        //      have inserted.
+        let (mut start_node, mut start_offset) = self.resolve_boundary(caret.boundary)?;
+        let mut boundary_in_text_control = None;
+        if let Some(text_control) = start_node.root().host().filter(is_text_control) {
+            boundary_in_text_control = Some((start_node, start_offset));
+            // NB: Only the text node of the value counts, and not that of a placeholder.
+            if text_node(&text_control) != Some(start_node) {
+                start_offset = 0;
+            }
+            start_node = text_control;
+        }
 
         // 5. Otherwise, retarget shadow tree positions whose roots are not allowed by options.shadowRoots.
-        let (mut start_node, mut start_offset) = self.resolve_boundary(caret.boundary)?;
         let is_allowed = |shadow_root: NodeRef| {
             shadow_roots.iter().any(|&allowed| {
                 let allowed = NodeRef::from_cell(allowed, self.main_thread);
@@ -1946,6 +1958,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             let host_parent = host.parent()?;
             start_offset = host.read(self.main_thread).index() as u32;
             start_node = host_parent;
+            boundary_in_text_control = None;
             shadow_root = Some(start_node.root()).filter(|root| root.is_shadow_root());
         }
 
@@ -1953,7 +1966,8 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         // NB: The client rect is that of a collapsed range at the caret position, which is worked out here as layout is
         //     up to date. It is only given where a caret would have been painted.
         let client_rect = caret.debug_rect.map(|_| {
-            let range = self.create_range((start_node, start_offset), (start_node, start_offset));
+            let boundary = boundary_in_text_control.unwrap_or((start_node, start_offset));
+            let range = self.create_range(boundary, boundary);
             // SAFETY: The range lives on the stack, where the conservative scan finds it, and the selector runs on the
             //         main thread.
             range_get_bounding_client_rect(unsafe { crate::dom::bindings::OnMainThreadByContract::new() }, unsafe {
