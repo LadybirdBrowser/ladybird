@@ -159,6 +159,14 @@ public:
         size_t current_used_step_index { 0 };
     };
 
+    // Register the prepared views in one transaction. A single tab goes into an existing
+    // window at the given index. A whole window requires an empty destination.
+    struct WindowRestore {
+        SessionWindowId window_id;
+        size_t tab_count;
+        Optional<size_t> insertion_index {};
+    };
+
     struct TabOpened {
         Optional<SessionWindowId> window_id;
         URL::URL initial_url;
@@ -248,7 +256,7 @@ public:
     ErrorOr<Optional<ClosedSessionUnit>> take_most_recently_closed();
     // The closed units, most recently closed first.
     Vector<RecentlyClosedSessionUnit> recently_closed_units(size_t limit) const;
-    ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId);
+    ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId, Optional<WindowRestore> = {});
     ErrorOr<bool> forget_closed_tab(Optional<SessionWindowId> source_window_id, SessionWindowId unit_id);
     ErrorOr<void> remove_entries_accessed_since(UnixDateTime);
 
@@ -507,7 +515,7 @@ private:
         ErrorOr<IdAllocators> create_id_allocators();
         ErrorOr<WebView::SessionHistorySnapshot> load_tab_snapshot(SessionTabId, size_t current_used_step_index);
         ErrorOr<Vector<ClosedUnit>> load_closed_units();
-        ErrorOr<Vector<ClosedSessionTab>> take_closed_unit(SessionWindowId);
+        ErrorOr<Vector<ClosedSessionTab>> take_closed_unit(SessionWindowId, Optional<WindowMetadataWrite> const& destination, Optional<size_t> insertion_index);
         ErrorOr<bool> compact_closed_unit(SessionWindowId);
 
         NonnullRefPtr<Database::Database> database;
