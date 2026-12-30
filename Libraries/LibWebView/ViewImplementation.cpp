@@ -5776,6 +5776,7 @@ void ViewImplementation::close_discarded_tab_for_webdriver(Function<void(Web::We
 void ViewImplementation::finish_closing_browsing_context()
 {
     ExtensionIdentity::view_will_close(*this);
+    ExtensionOmnibox::view_will_close(*this);
     discard_webdriver_input_commands();
 
     // A response can arrive before the UI releases the view. Stop the navigation now so it

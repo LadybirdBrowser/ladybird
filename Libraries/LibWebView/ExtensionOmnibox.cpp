@@ -71,7 +71,6 @@ struct Input {
     NonnullRefPtr<Extension> extension;
     u64 view_id;
     u64 query_id;
-    u64 session_id;
     u64 token;
     String text;
     Vector<Row> rows;
@@ -105,7 +104,10 @@ static void dispatch_after_background_load(Extension& extension, Function<void()
 static void cancel()
 {
     auto input = active_input().release_value();
-    dispatch(*input.extension, "omnibox.onInputCancelled"_string);
+    auto extension = input.extension;
+    dispatch_after_background_load(*extension, [extension] {
+        dispatch(*extension, "omnibox.onInputCancelled"_string);
+    });
 }
 
 void view_will_close(ViewImplementation const& view)
@@ -135,14 +137,11 @@ void change(ViewImplementation& tab, u64 load_serial, u64 query_id, StringView q
         cancel();
 
     bool starting = !input.has_value();
-    auto session_id = starting ? Extension::allocate_event_token() : input->session_id;
     auto text = query.substring_view(extension->omnibox_keyword().bytes().size() + 1);
-    input = Input { *extension, tab.view_id(), query_id, session_id, Extension::allocate_event_token(), MUST(String::from_utf8(text)), {} };
+    input = Input { *extension, tab.view_id(), query_id, Extension::allocate_event_token(), MUST(String::from_utf8(text)), {} };
     if (starting) {
-        dispatch_after_background_load(*extension, [extension = extension.ptr(), session_id] {
-            auto& current = active_input();
-            if (current.has_value() && current->session_id == session_id)
-                dispatch(*extension, "omnibox.onInputStarted"_string);
+        dispatch_after_background_load(*extension, [extension = extension.ptr()] {
+            dispatch(*extension, "omnibox.onInputStarted"_string);
         });
         if (text.is_empty())
             return;
@@ -151,11 +150,8 @@ void change(ViewImplementation& tab, u64 load_serial, u64 query_id, StringView q
     JsonArray arguments;
     arguments.must_append(input->text);
     arguments.must_append(input->token);
-    auto token = input->token;
-    dispatch_after_background_load(*extension, [extension = extension.ptr(), session_id, token, json = arguments.serialized()] {
-        auto& current = active_input();
-        if (current.has_value() && current->session_id == session_id && current->token == token)
-            dispatch(*extension, "omnibox.onInputChanged"_string, json);
+    dispatch_after_background_load(*extension, [extension = extension.ptr(), json = arguments.serialized()] {
+        dispatch(*extension, "omnibox.onInputChanged"_string, json);
     });
 }
 
