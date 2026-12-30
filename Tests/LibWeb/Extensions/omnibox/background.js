@@ -15,7 +15,11 @@ if (localStorage.getItem("hold-load") === "yes") {
 }
 
 const entered = [];
+const changed = [];
+browser.omnibox.onInputStarted.addListener(() => changed.push("start"));
+browser.omnibox.onInputChanged.addListener(text => changed.push(text));
 browser.omnibox.onInputEntered.addListener((text, disposition) => entered.push([text, disposition]));
 browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message === "entered") sendResponse(entered);
+    if (message === "changed") sendResponse(changed);
 });

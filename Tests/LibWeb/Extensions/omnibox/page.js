@@ -56,5 +56,7 @@ addEventListener("message", async event => {
     }
     if (event.data === "read background input")
         parent.postMessage({ backgroundInput: await browser.runtime.sendMessage("entered") }, "*");
+    if (event.data === "read background changes")
+        parent.postMessage({ backgroundChanges: await browser.runtime.sendMessage("changed") }, "*");
     if (event.data === "read page input") parent.postMessage({ pageInput: enteredOnPage }, "*");
 });

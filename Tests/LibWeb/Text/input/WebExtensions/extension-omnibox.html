@@ -88,6 +88,18 @@
             println(`background input: ${JSON.stringify(backgroundInput)}`);
             restartedFrame.remove();
 
+            println(`restart for changed input: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+            println(`changed before background start: ${(await input("input", "books queued")) === id}`);
+            println(`loaded changed input: "${await internals.extensionBackgroundPageLoaded(id)}"`);
+            const changedFrame = document.createElement("iframe");
+            changedFrame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(changedFrame);
+            await nextMessage(m => m.initialTitle);
+            changedFrame.contentWindow.postMessage("read background changes", "*");
+            const { backgroundChanges } = await nextMessage(m => m.backgroundChanges);
+            println(`background changes: ${JSON.stringify(backgroundChanges)}`);
+            changedFrame.remove();
+
             println(`restart for redirect: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
             const fallbackFrame = document.createElement("iframe");
             fallbackFrame.src = `moz-extension://${uuid}/page.html`;

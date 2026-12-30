@@ -36,6 +36,10 @@ second queued input: true
 start: ""
 loaded: ""
 background input: [["startup","currentTab"],["next","currentTab"]]
+restart for changed input: ""
+changed before background start: true
+loaded changed input: ""
+background changes: ["start","queued"]
 restart for redirect: ""
 queued before redirect: true
 redirected background: "The background page left the extension origin"
