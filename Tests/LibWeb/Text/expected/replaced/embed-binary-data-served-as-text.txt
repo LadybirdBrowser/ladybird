@@ -1,0 +1,2 @@
+embedded document: binary-data.bin
+content type: text/plain

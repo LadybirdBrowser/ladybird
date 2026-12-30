@@ -13,11 +13,12 @@
 namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
-Optional<MimeSniff::MimeType> computed_type_of_a_navigation_response(HTTP::HeaderList const& header_list, Optional<ReadonlyBytes> resource_header)
+Optional<MimeSniff::MimeType> computed_type_of_a_navigation_response(StringView response_url_scheme, HTTP::HeaderList const& header_list, Optional<ReadonlyBytes> resource_header)
 {
     // 1. Let type be the computed type of navigationParams's response.
     MimeSniff::SniffingConfiguration configuration {
         .sniffing_context = MimeSniff::SniffingContext::Browsing,
+        .scheme = response_url_scheme,
         .supplied_type = Fetch::Infrastructure::extract_mime_type(header_list),
         // AD-HOC: The spec does not set this flag from a header, see https://github.com/whatwg/mimesniff/issues/98
         .no_sniff = Fetch::Infrastructure::determine_nosniff(header_list),
