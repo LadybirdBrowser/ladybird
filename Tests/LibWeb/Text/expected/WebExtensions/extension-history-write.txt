@@ -39,7 +39,7 @@ rejected deleteUrl with a null slot before a callback
 rejected deleteAll with a null slot before a callback
 pages before deleteAll: 2
 deleteAll (populated): undefined
-cleared: true, URLs: 0, pages left: 0
+events: 1, allHistory: true, URLs: 0, pages left: 0
 deleteAll (empty): undefined
-cleared: true, URLs: 0, pages left: 0
+events: 1, allHistory: true, URLs: 0, pages left: 0
 pages including older visits: 0

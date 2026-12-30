@@ -139,9 +139,13 @@
         }
         println(`pages before deleteAll: ${(await search()).length}`);
         for (const label of ["populated", "empty"]) {
+            const start = messages.length;
             println(`deleteAll (${label}): ${await call("deleteAll")}`);
-            const { removed } = await nextMessage(message => message.removed?.allHistory);
-            println(`cleared: ${removed.allHistory}, URLs: ${removed.urls.length}, pages left: ${(await search()).length}`);
+            // A round trip through the same page lets us count all of this call's notifications.
+            const pages = await search();
+            const events = messages.slice(start).filter(message => message.removed);
+            const cleared = events[0]?.removed;
+            println(`events: ${events.length}, allHistory: ${cleared?.allHistory}, URLs: ${cleared?.urls.length}, pages left: ${pages.length}`);
         }
         const afterClear = await call("search", { text: host, startTime: new Date("1500-01-01T00:00:00Z") });
         println(`pages including older visits: ${afterClear.length}`);
