@@ -51,6 +51,7 @@ public:
     // belongs to the layer from then on, so that those stores are for the layer, which shows the page later.
     void view_prepared_page(Badge<ViewImplementation>, WebContentPage&);
     void display_page_of_view_changed(Badge<ViewImplementation>, ViewImplementation&);
+    static void display_page_of_view_without_host_changed(Badge<ViewImplementation>, WebContentPage&);
     void fit_of_view_changed(Badge<ViewImplementation>, ViewImplementation&);
     void view_reconnected_to_compositor(Badge<WebContentClient>, ViewImplementation&);
 

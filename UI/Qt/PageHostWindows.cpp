@@ -55,12 +55,6 @@ bool PageHost::page_window_shows_page_of(WebContentView const& view) const
     return m_view_shown_in_hub == &view && m_remote_layer_window && IsWindowVisible(static_cast<HWND>(m_remote_layer_window));
 }
 
-void PageHost::overlays_of_view_may_have_changed(WebContentView& view)
-{
-    if (&view == m_shown_view)
-        tell_hub_which_view_to_show();
-}
-
 void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_handle)
 {
     m_remote_layer_window = nullptr;

@@ -7,7 +7,6 @@
 
 #pragma once
 
-#include <AK/Array.h>
 #include <AK/ByteString.h>
 #include <AK/Function.h>
 #include <AK/Optional.h>
@@ -30,6 +29,7 @@
 #include <LibWebView/WebCompatReport.h>
 #include <UI/Qt/CompositorLayerPicker.h>
 #include <UI/Qt/PageHost.h>
+#include <UI/Qt/PageOverlays.h>
 #include <UI/Qt/RemoteView.h>
 #include <UI/Qt/ScreenshotSelectionOverlay.h>
 
@@ -157,6 +157,7 @@ public:
     PageHost* page_host() const { return m_page_host; }
     void set_page_host(Badge<PageHost>, PageHost* page_host) { m_page_host = page_host; }
     bool is_shown_by_page_host() const;
+    PageWindowPresentation page_window_presentation() const { return overlays().page_window_presentation(); }
     // Gives the view a page host that shows nothing but the view.
     void show_in_page_host_of_its_own();
 
@@ -297,8 +298,8 @@ private:
     QPointer<QWidget> show_transient_overlay(QWidget&);
     void close_transient_overlay(QWidget&, QPointer<QWidget> const& focus_to_restore);
 
-    Array<QWidget*, 4> overlays() const;
-    bool is_page_covered_by_overlay() const;
+    PageOverlays overlays() const;
+    bool is_page_covered_by_overlay() const { return page_window_presentation() != PageWindowPresentation::Shown; }
     bool has_floating_surface_over_page() const;
     bool presents_from_cpu_memory_while_covered() const;
 

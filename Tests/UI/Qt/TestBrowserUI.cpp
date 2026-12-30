@@ -1328,6 +1328,28 @@ TEST_CASE(return_clicks_reload_on_the_crash_screen)
     EXPECT(clicked);
 }
 
+TEST_CASE(a_crashed_tab_can_receive_a_frame_while_its_page_window_is_hidden)
+{
+    auto& window = new_window_with_blank_tabs(2);
+    auto cleanup = delete_after_test(window);
+    auto& view = window.view();
+    load_html(view, "<title>Original</title>Original page"sv);
+    VERIFY(QTest::qWaitFor([&] { return view.title() == "Original"_utf16 && !view.is_loading(); }));
+    auto pid = view.web_content_pid();
+    VERIFY(pid > 0);
+    TRY_OR_FAIL(Core::Process::terminate_process(pid, Core::Process::TerminationMode::Forceful));
+    VERIFY(QTest::qWaitFor([&] { return view.crash_overlay_active() && view.page_window_presentation() != PageWindowPresentation::Shown; }));
+    EXPECT_EQ(view.page_window_presentation(), PageWindowPresentation::BackingStores);
+
+    window.activate_tab(1);
+    EXPECT(!view.isVisible());
+    EXPECT_EQ(view.page_window_presentation(), PageWindowPresentation::BackingStores);
+    view.reload();
+    window.activate_tab(0);
+    VERIFY(QTest::qWaitFor([&] { return !view.crash_overlay_active() && view.page_window_presentation() == PageWindowPresentation::Shown; }));
+    EXPECT(QTest::qWaitFor([&] { return view.title() == "Original"_utf16 && !view.is_loading(); }));
+}
+
 TEST_CASE(extension_shortcuts_yield_to_browser_actions_and_shortcuts)
 {
     HubConnection::the().async_ui_did_start();
