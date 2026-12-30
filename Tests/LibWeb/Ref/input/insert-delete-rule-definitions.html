@@ -1,0 +1,42 @@
+<!doctype html>
+<html class="reftest-wait">
+    <link rel="match" href="../expected/insert-delete-rule-definitions-ref.html" />
+    <style>
+        @font-face {
+            font-family: FeatureFont;
+            src: url("wpt-import/css/css-fonts/support/fonts/FontWithFancyFeatures.otf");
+        }
+        p {
+            font: 32px FeatureFont;
+            font-variant-alternates: stylistic(fancy);
+        }
+        li {
+            list-style: edit inside;
+        }
+    </style>
+    <style id="definitions"></style>
+    <p>Xnophijklmqrstuvwxyz</p>
+    <ul>
+        <li>Marker</li>
+    </ul>
+    <script>
+        const sheet = document.getElementById("definitions").sheet;
+        const pair = (n, index) => {
+            sheet.insertRule("@counter-style edit { system: cyclic; symbols: '" + n + "' }", index);
+            sheet.insertRule("@font-feature-values FeatureFont { @stylistic { fancy: " + n + "; } }", index + 1);
+        };
+        pair(1, 0);
+        pair(2, 2);
+        for (let i = 0; i < 12; ++i) {
+            pair(1, 2);
+            pair(1, sheet.cssRules.length);
+            document.body.offsetHeight;
+            sheet.deleteRule(sheet.cssRules.length - 1);
+            sheet.deleteRule(sheet.cssRules.length - 1);
+            sheet.deleteRule(0);
+            sheet.deleteRule(0);
+            document.body.offsetHeight;
+        }
+        document.fonts.ready.then(() => document.documentElement.classList.remove("reftest-wait"));
+    </script>
+</html>

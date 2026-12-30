@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	insertRule() on an imported style sheet updates computed style
+Pass	insertRule() on a nested imported style sheet updates computed style

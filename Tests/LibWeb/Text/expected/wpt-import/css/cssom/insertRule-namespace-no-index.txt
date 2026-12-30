@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	insertRule with namespace and omitted index argument
+Pass	insertRule with namespace and undefined index argument
+Pass	insertRule with namespace and omitted index argument should insert import

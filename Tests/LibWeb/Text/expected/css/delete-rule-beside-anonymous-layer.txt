@@ -1,0 +1,3 @@
+Before: left 20, width 20
+With the rule after the layers deleted: left 20, width 20
+With a rule inserted there: left 20, width 20

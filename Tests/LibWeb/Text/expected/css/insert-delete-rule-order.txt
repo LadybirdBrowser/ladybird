@@ -1,0 +1,14 @@
+top level
+@media all
+@supports (display: block)
+@container (width > 1px)
+@layer theme
+@scope (.outer)
+@scope
+.outer
+disabled
+nonmatching sheet
+@media (min-width: 1px)
+@supports (display: grid)
+@container (width > 1px)
+@layer utilities

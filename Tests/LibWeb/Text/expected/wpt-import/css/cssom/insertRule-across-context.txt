@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	The constructor of inserted rule object must be from iframe
+Pass	The constructor of inserted rule object must be from iframe for new CSSStyleSheet()

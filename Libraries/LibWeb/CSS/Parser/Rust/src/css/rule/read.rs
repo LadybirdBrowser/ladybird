@@ -65,6 +65,17 @@ pub fn rule_list_has_counter_style_rules(list: &NativeRuleList) -> bool {
     .is_break()
 }
 
+pub fn rule_list_has_function(list: &NativeRuleList) -> bool {
+    list.visit_descendant_rules(&mut |rule| {
+        if rule.rule_type() == NativeRuleType::Function {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })
+    .is_break()
+}
+
 pub fn rule_list_has_anonymous_layer(list: &NativeRuleList) -> bool {
     list.visit_descendant_rules(&mut |rule| {
         let anonymous = match rule {
@@ -451,6 +462,24 @@ impl<'a> RuleRef<'a> {
 }
 
 impl NativeRuleList {
+    pub fn with_rule<T>(&self, position: usize, read: impl FnOnce(RuleRef<'_>) -> T) -> T {
+        if let Some(rules) = self.rules.borrow().as_ref() {
+            read(RuleRef::Materialized(&rules[position]))
+        } else if let Some(rule) = self.exposed_rules.borrow().get(&position) {
+            read(RuleRef::Materialized(rule))
+        } else {
+            let parsed = self.parsed_source.borrow();
+            read(RuleRef::Shared(parsed.as_ref().unwrap().rule_at(position), self))
+        }
+    }
+
+    pub fn position_of(&self, identity: u64) -> Option<usize> {
+        if let Some(rules) = self.rules.borrow().as_ref() {
+            return rules.iter().position(|rule| rule.identity == identity);
+        }
+        (0..self.len()).find(|&index| super::rule_list_identity_at(self, index) == identity)
+    }
+
     pub fn visit_descendant_rules(&self, visit: &mut impl FnMut(RuleRef<'_>) -> ControlFlow<()>) -> ControlFlow<()> {
         fn walk(rule: RuleRef<'_>, visit: &mut impl FnMut(RuleRef<'_>) -> ControlFlow<()>) -> ControlFlow<()> {
             visit(rule)?;

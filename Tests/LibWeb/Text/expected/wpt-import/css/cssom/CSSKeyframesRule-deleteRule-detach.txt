@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	deleteRule() nullifies parentRule and parentStyleSheet on the removed keyframe rule
+Pass	deleteRule() does not detach rules that were not removed

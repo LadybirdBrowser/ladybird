@@ -445,14 +445,17 @@ pub(super) fn note_possible_layers(scope: NodeRef, sheet: &NativeStyleSheet) {
 }
 
 pub(super) fn invalidate_rule_caches_of_owners(sheet: &NativeStyleSheet) {
-    if sheet.engine.owners.is_empty() {
-        return;
+    if !sheet.engine.owners.is_empty() {
+        invalidate_rule_caches_of_owners_after_edit(sheet, has_counter_style_rules(sheet));
     }
-    let has_counter_style_rules = has_counter_style_rules(sheet);
+}
+
+/// `edits_counter_styles` tells if the rules that arrived in or left `sheet` can hold a `@counter-style` rule.
+pub(super) fn invalidate_rule_caches_of_owners_after_edit(sheet: &NativeStyleSheet, edits_counter_styles: bool) {
     for index in 0..sheet.engine.owners.len() {
         let owner = sheet.engine.owners.get(index);
         note_possible_layers(owner, sheet);
-        scope_sheet_changed(owner, has_counter_style_rules);
+        scope_sheet_changed(owner, edits_counter_styles);
     }
 }
 

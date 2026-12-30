@@ -1,0 +1,54 @@
+<!doctype html>
+<style id="definitions">
+    @layer {
+        @position-try --option {
+            left: 10px;
+        }
+        @keyframes grow {
+            from,
+            to {
+                width: 10px;
+            }
+        }
+    }
+    @layer later {
+        @position-try --option {
+            left: 20px;
+        }
+        @keyframes grow {
+            from,
+            to {
+                width: 20px;
+            }
+        }
+    }
+    .unused {
+        color: red;
+    }
+</style>
+<body>
+    <div
+        id="target"
+        style="
+            position: absolute;
+            left: 999999px;
+            width: 1px;
+            height: 1px;
+            position-try-fallbacks: --option;
+            animation: grow 1s infinite;
+        "
+    ></div>
+    <script src="../include.js"></script>
+    <script>
+        test(() => {
+            const target = document.getElementById("target");
+            const report = when => println(`${when}: left ${target.offsetLeft}, width ${target.offsetWidth}`);
+            const sheet = document.getElementById("definitions").sheet;
+            report("Before");
+            sheet.deleteRule(2);
+            report("With the rule after the layers deleted");
+            sheet.insertRule(".unused {}", 2);
+            report("With a rule inserted there");
+        });
+    </script>
+</body>

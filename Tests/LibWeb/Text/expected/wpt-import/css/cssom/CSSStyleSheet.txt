@@ -1,0 +1,22 @@
+Harness status: OK
+
+Found 17 tests
+
+17 Pass
+Pass	preconditions
+Pass	insertRule with #bar selector
+Pass	insertRule with no argument throws
+Pass	insertRule with index greater than length throws
+Pass	deleteRule(1)
+Pass	deleteRule with no argument throws
+Pass	deleteRule on empty style sheet throws
+Pass	removeRule with no argument removes first rule
+Pass	removeRule on empty style sheet throws
+Pass	addRule with @media rule
+Pass	removeRule(1)
+Pass	addRule with #foo selectors
+Pass	addRule with no argument adds "undefined" selector
+Pass	addRule with index greater than length throws
+Pass	cssRules and rules are the same object
+Pass	cssRules returns the same object twice
+Pass	rules returns the same object twice

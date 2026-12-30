@@ -1,0 +1,36 @@
+<!doctype html>
+<style>
+    @font-face {
+        font-family: FeatureFont;
+        src: url("../input/wpt-import/css/css-fonts/support/fonts/FontWithFancyFeatures.otf");
+    }
+    p {
+        font: 32px FeatureFont;
+        font-variant-alternates: stylistic(fancy);
+    }
+    li {
+        list-style: edit inside;
+    }
+    @counter-style edit {
+        system: cyclic;
+        symbols: "1";
+    }
+    @font-feature-values FeatureFont {
+        @stylistic {
+            fancy: 1;
+        }
+    }
+    @counter-style edit {
+        system: cyclic;
+        symbols: "2";
+    }
+    @font-feature-values FeatureFont {
+        @stylistic {
+            fancy: 2;
+        }
+    }
+</style>
+<p>Xnophijklmqrstuvwxyz</p>
+<ul>
+    <li>Marker</li>
+</ul>

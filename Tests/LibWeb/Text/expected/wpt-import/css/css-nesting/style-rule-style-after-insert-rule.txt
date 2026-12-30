@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Top-level CSSStyleRule.style is still connected after insertRule()
+Pass	CSSStyleRule.style inside @media is still connected after insertRule()
+Pass	Nested CSSStyleRule.style is still connected after insertRule()

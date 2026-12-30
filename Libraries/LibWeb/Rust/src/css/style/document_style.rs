@@ -260,6 +260,10 @@ pub extern "C" fn style_engine_has_matching_dark_color_scheme_query(document: En
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_forget_matching_dark_color_scheme_query(document: EntryNode<'_>) -> bool {
     let (_, document) = document.enter();
+    forget_matching_dark_color_scheme_query(document)
+}
+
+pub(super) fn forget_matching_dark_color_scheme_query(document: NodeRef) -> bool {
     style_of(&document)
         .style_sheets_match_dark_color_scheme
         .take()

@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Fail
+Fail	insertRule @import produces a styleSheet whose parentStyleSheet is the containing sheet

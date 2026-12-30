@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	style.textContent modification
+Pass	style.innerHTML modification

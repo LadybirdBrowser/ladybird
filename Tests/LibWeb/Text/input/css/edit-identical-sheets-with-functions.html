@@ -1,0 +1,24 @@
+<!doctype html>
+<body>
+    <script src="../include.js"></script>
+    <script>
+        test(() => {
+            const text = `
+                @function --pick() { result: --tone(); }
+                p { color: --pick(); }
+                .unused { color: red; }
+            `;
+            const paragraphs = ["rgb(255, 0, 0)", "rgb(0, 0, 255)"].map(tone => {
+                const root = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+                root.innerHTML = `<style>${text}</style><style>@function --tone() { result: ${tone}; }</style><p></p>`;
+                return root.querySelector("p");
+            });
+            const report = when => println(`${when}: ${paragraphs.map(p => getComputedStyle(p).color).join(", ")}`);
+            document.body.offsetWidth;
+            for (const paragraph of paragraphs) paragraph.getRootNode().styleSheets[0].deleteRule(2);
+            report("With a rule deleted from both sheets");
+            for (const paragraph of paragraphs) paragraph.getRootNode().styleSheets[0].insertRule(".unused {}", 2);
+            report("With a rule inserted into both sheets");
+        });
+    </script>
+</body>

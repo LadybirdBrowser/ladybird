@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	insertRule with import and omitted index argument
+Pass	insertRule with import and undefined index argument
