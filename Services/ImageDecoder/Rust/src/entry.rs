@@ -16,9 +16,10 @@ thread_local! {
     static CONTROL_CONNECTION: RefCell<Option<Rc<ControlConnection>>> = const { RefCell::new(None) };
 }
 
-fn initialize(mach_server_name: &str) -> Result<(), String> {
+fn initialize(mach_server_name: &str, physical_memory_bytes: u64) -> Result<(), String> {
     let transport = take_over_startup_transport(mach_server_name)?;
-    let control_connection = ControlConnection::construct(Server::new(CoreEventLoop::current()), transport);
+    let server = Server::new(CoreEventLoop::current(), physical_memory_bytes);
+    let control_connection = ControlConnection::construct(server, transport);
     CONTROL_CONNECTION.set(Some(control_connection));
     Ok(())
 }
@@ -26,10 +27,10 @@ fn initialize(mach_server_name: &str) -> Result<(), String> {
 /// Serves the Browser's control connection, and the clients it connects, on the Core::EventLoop of the calling thread,
 /// which the caller runs once this returns 0.
 #[unsafe(no_mangle)]
-pub extern "C" fn image_decoder_initialize(mach_server_name: ak::Span<'_, u8>) -> i32 {
+pub extern "C" fn image_decoder_initialize(mach_server_name: ak::Span<'_, u8>, physical_memory_bytes: u64) -> i32 {
     abort_on_panic(|| {
         let mach_server_name = String::from_utf8_lossy(mach_server_name.as_slice());
-        match initialize(&mach_server_name) {
+        match initialize(&mach_server_name, physical_memory_bytes) {
             Ok(()) => 0,
             Err(error) => {
                 ak::warnln!("ImageDecoder: {error}");

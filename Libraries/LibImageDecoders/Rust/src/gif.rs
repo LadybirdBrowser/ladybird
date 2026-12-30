@@ -6,6 +6,7 @@
 
 use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat, Pixel};
 use crate::image_decoder::{DecodeError, EncodedImage, ImageDecoder, OpenImage};
+use crate::memory::{Buffer, WrittenRows};
 use ak::{Span, SpanMut};
 use libimagedecoderclient_rust::image::IntSize;
 use std::ffi::c_void;
@@ -47,8 +48,10 @@ unsafe extern "C" {
     fn ladybird_gif_close(decoder: *mut c_void);
     /// Moves on to the next frame, whether or not the pixels of the last one were decoded.
     fn ladybird_gif_next_frame(decoder: *mut c_void, frame: *mut GifFrame) -> GifStatus;
-    /// Draws the frame over the BGRA pixels of the canvas, which has the size of the image and no padding.
-    fn ladybird_gif_draw_frame(decoder: *mut c_void, canvas: SpanMut<'_, u8>) -> bool;
+    /// Draws the frame over the BGRA pixels of the canvas, which has the size of the image and no padding. Writes the
+    /// row after the last one that it drew on, which is 0 for a frame that has no pixels to draw, whether or not it
+    /// fails.
+    fn ladybird_gif_draw_frame(decoder: *mut c_void, canvas: SpanMut<'_, u8>, drawn_row_end: *mut u32) -> bool;
     /// How often the frames seen so far are to be played, or 0 for forever.
     fn ladybird_gif_loop_count(decoder: *mut c_void) -> u32;
 }
@@ -84,13 +87,17 @@ impl Decoder {
         }
     }
 
-    fn draw_frame(&mut self, canvas: &mut [Pixel]) -> Result<(), DecodeError> {
-        // SAFETY: The decoder is open.
-        if unsafe { ladybird_gif_draw_frame(self.raw.as_ptr(), SpanMut::new(canvas.as_flattened_mut())) } {
+    fn draw_frame(&mut self, canvas: &mut [Pixel]) -> (usize, Result<(), DecodeError>) {
+        let mut drawn_row_end = 0;
+        let canvas = SpanMut::new(canvas.as_flattened_mut());
+        // SAFETY: The decoder is open, and the pointer is valid.
+        let is_drawn = unsafe { ladybird_gif_draw_frame(self.raw.as_ptr(), canvas, &raw mut drawn_row_end) };
+        let result = if is_drawn {
             Ok(())
         } else {
             Err(DecodeError("Failed to decode a frame of a GIF"))
-        }
+        };
+        (drawn_row_end as usize, result)
     }
 
     fn loop_count(&self) -> u32 {
@@ -109,9 +116,11 @@ impl Drop for Decoder {
 /// The animation, drawn up to one of its frames.
 struct Playback {
     decoder: Decoder,
-    canvas: Vec<Pixel>,
+    canvas: Buffer<Pixel>,
     /// What a frame that restores the previous canvas is drawn over.
-    saved_canvas: Vec<Pixel>,
+    saved_canvas: Option<Buffer<Pixel>>,
+    /// The rows of the canvas that frames have drawn on.
+    drawn_rows: WrittenRows,
     width: usize,
     drawn_frame_count: usize,
     last_frame: GifFrame,
@@ -120,12 +129,12 @@ struct Playback {
 impl Playback {
     fn new(data: &EncodedImage) -> Result<Self, DecodeError> {
         let (decoder, size) = Decoder::open(data)?;
-        let (width, height) = (size.width as usize, size.height as usize);
         Ok(Self {
             decoder,
-            canvas: vec![[0; 4]; width * height],
-            saved_canvas: Vec::new(),
-            width,
+            canvas: Buffer::for_pixels_of(size)?,
+            saved_canvas: None,
+            drawn_rows: WrittenRows::default(),
+            width: size.width as usize,
             drawn_frame_count: 0,
             last_frame: GifFrame::default(),
         })
@@ -143,7 +152,12 @@ impl Playback {
                     row[start..end].fill([0; 4]);
                 }
             }
-            GifDisposal::RestorePrevious => self.canvas.copy_from_slice(&self.saved_canvas),
+            GifDisposal::RestorePrevious => {
+                if let Some(saved_canvas) = &self.saved_canvas {
+                    let drawn = self.drawn_rows.items(self.width);
+                    self.canvas[drawn.clone()].copy_from_slice(&saved_canvas[drawn]);
+                }
+            }
         }
     }
 
@@ -154,9 +168,15 @@ impl Playback {
             .next_frame()?
             .ok_or(DecodeError("The GIF ends before the frame"))?;
         if frame.disposal == GifDisposal::RestorePrevious && self.last_frame.disposal != GifDisposal::RestorePrevious {
-            self.saved_canvas.clone_from(&self.canvas);
+            let saved_canvas = match &mut self.saved_canvas {
+                Some(saved_canvas) => saved_canvas,
+                empty => empty.insert(Buffer::new(self.canvas.len())?),
+            };
+            let drawn = self.drawn_rows.items(self.width);
+            saved_canvas[drawn.clone()].copy_from_slice(&self.canvas[drawn]);
         }
-        let result = self.decoder.draw_frame(&mut self.canvas);
+        let (drawn_row_end, result) = self.decoder.draw_frame(&mut self.canvas);
+        self.drawn_rows.add(frame.y as usize..drawn_row_end);
         // A first frame that is damaged shows what could be decoded of it.
         if self.drawn_frame_count > 0 {
             result?;
@@ -170,7 +190,25 @@ impl Playback {
 struct Gif {
     data: EncodedImage,
     size: IntSize,
+    frame_count: usize,
     playback: Option<Playback>,
+}
+
+impl Gif {
+    /// Draws the only frame of an image onto the bitmap itself. Gives false for a bitmap whose rows have padding.
+    fn draw_only_frame(&self, bitmap: &mut BitmapBuffer) -> Result<bool, DecodeError> {
+        if bitmap.pitch() != self.size.width as usize * size_of::<Pixel>() {
+            return Ok(false);
+        }
+        let (mut decoder, _) = Decoder::open(&self.data)?;
+        let frame = decoder
+            .next_frame()?
+            .ok_or(DecodeError("The GIF ends before the frame"))?;
+        // A frame that is damaged shows what could be decoded of it.
+        let (drawn_row_end, _) = decoder.draw_frame(bitmap.pixels_mut().as_chunks_mut().0);
+        bitmap.set_written_rows(frame.y as usize..drawn_row_end.max(frame.y as usize));
+        Ok(true)
+    }
 }
 
 pub fn sniff(data: &[u8]) -> bool {
@@ -196,6 +234,7 @@ pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
     let gif = Gif {
         data: data.clone(),
         size,
+        frame_count: frame_durations.len(),
         playback: None,
     };
     Ok(OpenImage {
@@ -208,18 +247,25 @@ pub fn open(data: &EncodedImage) -> Result<OpenImage, DecodeError> {
 impl ImageDecoder for Gif {
     fn frame(&mut self, index: usize, _reduction_denominator: u8) -> Result<Bitmap, DecodeError> {
         let mut bitmap = BitmapBuffer::new(BitmapFormat::BGRA8888, AlphaType::Unpremultiplied, self.size)?;
+        if self.frame_count == 1 && self.draw_only_frame(&mut bitmap)? {
+            return Ok(bitmap.into_bitmap());
+        }
 
         // A frame that comes before the last one drawn takes starting over. So does any frame after a failure.
-        let mut playback = match self.playback.take() {
-            Some(playback) if index + 1 >= playback.drawn_frame_count => playback,
-            _ => Playback::new(&self.data)?,
+        let playback = self.playback.take();
+        let mut playback = match playback.filter(|playback| index + 1 >= playback.drawn_frame_count) {
+            Some(playback) => playback,
+            None => Playback::new(&self.data)?,
         };
         while playback.drawn_frame_count <= index {
             playback.draw_next_frame()?;
         }
-        for (row, source) in bitmap.rows_mut().zip(playback.canvas.chunks_exact(playback.width)) {
+        let drawn_rows = playback.drawn_rows.range();
+        let rows = bitmap.rows_mut().zip(playback.canvas.chunks_exact(playback.width));
+        for (row, source) in rows.skip(drawn_rows.start).take(drawn_rows.len()) {
             row.copy_from_slice(source);
         }
+        bitmap.set_written_rows(drawn_rows);
         self.playback = Some(playback);
         Ok(bitmap.into_bitmap())
     }

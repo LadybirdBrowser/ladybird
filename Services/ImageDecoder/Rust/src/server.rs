@@ -7,6 +7,7 @@
 use crate::connection::Connection;
 use libcore_rust::event_loop_handle::EventLoopHandle;
 use libcore_rust::process::terminate_immediately;
+use libimagedecoders_rust::memory::Budget;
 use libipc_rust::transport::Transport;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -17,20 +18,24 @@ pub struct Server {
     /// The clients that the Browser connected.
     connections: RefCell<Vec<Rc<Connection>>>,
     is_held_open_by_browser: Cell<bool>,
+    /// What the memory budget of each client follows from.
+    physical_memory_bytes: u64,
 }
 
 impl Server {
-    pub fn new(event_loop: EventLoopHandle) -> Rc<Self> {
+    pub fn new(event_loop: EventLoopHandle, physical_memory_bytes: u64) -> Rc<Self> {
         Rc::new(Self {
             event_loop,
             connections: RefCell::new(Vec::new()),
             is_held_open_by_browser: Cell::new(true),
+            physical_memory_bytes,
         })
     }
 
     /// Serves a client until it is gone.
     pub fn serve(self: &Rc<Self>, transport: Transport) {
-        let connection = Connection::construct(self.clone(), transport);
+        let memory_budget = Budget::for_client(self.physical_memory_bytes);
+        let connection = Connection::construct(self.clone(), transport, memory_budget);
         self.connections.borrow_mut().push(connection);
     }
 

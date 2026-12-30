@@ -485,6 +485,49 @@ TEST_CASE(test_gif_corrupt_second_frame)
     EXPECT(!decoder->frame(0).is_error());
 }
 
+TEST_CASE(test_gif_without_pixel_data)
+{
+    Array<u8, 30> gif_data {
+        'G', 'I', 'F', '8', '9', 'a',
+        // Logical screen descriptor: 1000x700, with a global color table of two colors.
+        0xe8, 0x03, 0xbc, 0x02, 0x80, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0xff, 0xff, 0xff,
+        // Image descriptor: at 0,0 and 1000x700.
+        0x2c, 0x00, 0x00, 0x00, 0x00, 0xe8, 0x03, 0xbc, 0x02, 0x00,
+        // LZW minimum code size.
+        0x02
+    };
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(gif_data));
+    EXPECT_EQ(decoder->size(), Gfx::IntSize(1000, 700));
+    EXPECT_EQ(decoder->frame_count(), 1u);
+    auto frame = TRY_OR_FAIL(decoder->frame(0));
+    EXPECT_EQ(frame.image->size(), Gfx::IntSize(1000, 700));
+    EXPECT_EQ(frame.image->get_pixel(0, 0), Gfx::Color::NamedColor::Transparent);
+    EXPECT_EQ(frame.image->get_pixel(999, 699), Gfx::Color::NamedColor::Transparent);
+}
+
+TEST_CASE(test_gif_frames_in_any_order)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("gif/download-animation.gif"sv)));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    auto in_order = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    VERIFY(decoder->frame_count() > 2);
+
+    Vector<NonnullRefPtr<Gfx::Bitmap const>> frames;
+    for (size_t index = 0; index < in_order->frame_count(); ++index)
+        frames.append(TRY_OR_FAIL(in_order->frame(index)).image);
+    for (size_t index : { 2, 2, 0, 1, 0 }) {
+        auto frame = TRY_OR_FAIL(decoder->frame(index));
+        EXPECT_EQ(frame.image->size(), frames[index]->size());
+        bool has_same_pixels = true;
+        for (int y = 0; y < frame.image->height(); ++y) {
+            for (int x = 0; x < frame.image->width(); ++x)
+                has_same_pixels &= frame.image->get_pixel(x, y) == frames[index]->get_pixel(x, y);
+        }
+        EXPECT(has_same_pixels);
+    }
+}
+
 TEST_CASE(test_corrupted_gif)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("gif/corrupted.gif"sv)));
@@ -1459,11 +1502,37 @@ TEST_CASE(test_jxl_modular_simple_tree_upsample2_10bits)
     auto frame = TRY_OR_FAIL(decoder->frame(0));
 }
 
+TEST_CASE(test_jxl_animated)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jxl/three-frames.jxl"sv)));
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(file->bytes()));
+    EXPECT_EQ(decoder->size(), Gfx::IntSize(8, 8));
+    EXPECT_EQ(decoder->frame_count(), 3u);
+    EXPECT(decoder->is_animated());
+
+    Array<Gfx::Color, 3> colors { Gfx::Color::NamedColor::Red, Gfx::Color(0, 255, 0), Gfx::Color::NamedColor::Blue };
+    for (size_t index : { 0, 1, 2, 2, 0, 2, 1 }) {
+        auto frame = TRY_OR_FAIL(decoder->frame(index));
+        EXPECT_EQ(frame.duration, 100);
+        EXPECT_EQ(frame.image->size(), Gfx::IntSize(8, 8));
+        EXPECT_EQ(frame.image->get_pixel(0, 0), colors[index]);
+        EXPECT_EQ(frame.image->get_pixel(7, 7), colors[index]);
+    }
+}
+
+TEST_CASE(test_jxl_animated_truncated)
+{
+    auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jxl/three-frames.jxl"sv)));
+    auto truncated_file = file->bytes().slice(0, file->bytes().size() - 1);
+    EXPECT(Gfx::ImageDecoder::create(truncated_file).is_error());
+}
+
 TEST_CASE(test_jxl_truncated)
 {
     auto file = TRY_OR_FAIL(Core::MappedFile::map(TEST_INPUT("jxl/modular_simple_tree_upsample2_10bits_rct.jxl"sv)));
     auto truncated_file = file->bytes().slice(0, file->bytes().size() - 1);
-    EXPECT(Gfx::ImageDecoder::create(truncated_file).is_error());
+    auto decoder = TRY_OR_FAIL(Gfx::ImageDecoder::create(truncated_file));
+    EXPECT(decoder->frame(0).is_error());
 }
 
 TEST_CASE(test_avif_simple_lossy)

@@ -8,6 +8,7 @@ use crate::bitmap::{AlphaType, Bitmap, BitmapBuffer, BitmapFormat, Pixel};
 use crate::exif::{Orientation, read_orientation};
 use crate::gain_map::find_gain_map;
 use crate::image_decoder::{DecodeError, EncodedImage, GainMap, ImageDecoder, OpenImage};
+use crate::memory::{Buffer, Reservation};
 use libimagedecoderclient_rust::image::{ColorSpace, IntSize};
 use zune_jpeg::errors::DecodeErrors;
 use zune_jpeg::zune_core::bytestream::ZCursor;
@@ -16,6 +17,9 @@ use zune_jpeg::zune_core::options::{DecoderOptions, JpegScale};
 use zune_jpeg::{JpegDecoder, PlaneInfo};
 
 const DCT_SIZE: usize = 8;
+
+/// How many scans a progressive image may have. Each takes time in proportion to the size of the image.
+const MAX_SCAN_COUNT: usize = 1000;
 
 /// What to do with a file that was cut off short or is damaged.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -34,6 +38,11 @@ struct Header {
     stored_size: IntSize,
     stored_layout: PixelLayout,
     can_decode_at_reduced_sizes: bool,
+    /// Whether the decoder keeps the coefficients of the whole image while it decodes, as for a progressive image.
+    buffers_all_coefficients: bool,
+    is_progressive: bool,
+    /// How many coefficients the image has, in the blocks of all of its components.
+    coefficient_count: u64,
     orientation: Orientation,
     icc_profile: Vec<u8>,
 }
@@ -43,7 +52,7 @@ fn decoder_for(data: &[u8], output_layout: PixelLayout, damage: Damage) -> JpegD
         .set_max_width(u16::MAX.into())
         .set_max_height(u16::MAX.into())
         .set_strict_mode(damage == Damage::Refuse)
-        .jpeg_set_max_scans(usize::MAX)
+        .jpeg_set_max_scans(MAX_SCAN_COUNT)
         .jpeg_set_out_colorspace(output_layout);
     JpegDecoder::new_with_options(ZCursor::new(data), options)
 }
@@ -68,6 +77,20 @@ fn read_header(data: &[u8]) -> Result<Header, DecodeError> {
             width.is_multiple_of(mcu_width) && height.is_multiple_of(mcu_height)
         });
 
+    let coefficient_count = match decoder.raw_output().layout() {
+        Some(planes) => {
+            let largest_factor = |factor: fn(&PlaneInfo) -> usize| planes.iter().map(factor).max().unwrap_or(1);
+            let mcu_columns = width.div_ceil(DCT_SIZE * largest_factor(|plane| plane.horizontal_sampling_factor));
+            let mcu_rows = height.div_ceil(DCT_SIZE * largest_factor(|plane| plane.vertical_sampling_factor));
+            let block_count = |plane: &PlaneInfo| {
+                (mcu_columns * plane.horizontal_sampling_factor) as u64
+                    * (mcu_rows * plane.vertical_sampling_factor) as u64
+            };
+            planes.iter().map(block_count).sum::<u64>() * (DCT_SIZE * DCT_SIZE) as u64
+        }
+        None => width as u64 * height as u64 * stored_layout.num_components() as u64,
+    };
+
     Ok(Header {
         stored_size: IntSize {
             width: width as i32,
@@ -75,6 +98,9 @@ fn read_header(data: &[u8]) -> Result<Header, DecodeError> {
         },
         stored_layout,
         can_decode_at_reduced_sizes,
+        buffers_all_coefficients: decoder.buffers_all_coefficients().unwrap_or(false),
+        is_progressive: decoder.decoded_scans().is_some(),
+        coefficient_count,
         // EXIF data that cannot be read leaves the image as it is.
         orientation: decoder
             .exif()
@@ -152,7 +178,25 @@ fn decode(
         }
     };
 
+    // An estimate of the memory that the decoder allocates itself.
     let size = header.stored_size.reduced(reduction_denominator);
+    let component_count = header.stored_layout.num_components() as u64;
+    let mut working_byte_count = 0;
+    if scale.is_some() {
+        working_byte_count += size.width as u64 * size.height as u64 * component_count * 2;
+    }
+    if header.buffers_all_coefficients {
+        let sample_count = header.coefficient_count;
+        // A progressive image has coefficients of two bytes and a mask of eight bytes for each block of 64. Another
+        // image has coefficients of four bytes.
+        working_byte_count += if header.is_progressive {
+            sample_count * 2 + sample_count / 8
+        } else {
+            sample_count * 4
+        };
+    }
+    let working_memory = Reservation::new(working_byte_count)?;
+
     let mut bitmap = BitmapBuffer::new(BitmapFormat::BGRx8888, AlphaType::Premultiplied, size)?;
     let row_size = size.width as usize * layout.num_components();
     let arrived = if matches!(layout, PixelLayout::BGRA | PixelLayout::RGBA) {
@@ -167,7 +211,7 @@ fn decode(
         }
         arrived
     } else {
-        let mut pixels = vec![0; row_size * size.height as usize];
+        let mut pixels = Buffer::<u8>::new(row_size * size.height as usize)?;
         let arrived = decode_into(&mut pixels);
         for (source, destination) in pixels.chunks_exact(row_size).zip(bitmap.rows_mut()) {
             convert_row(layout, source, destination);
@@ -176,7 +220,10 @@ fn decode(
     };
     match arrived {
         // A reduced decode gives no rows at all of a file that was cut off short.
-        Ok(Arrived::SomeRows) if scale.is_some() => decode(data, header, 1, damage)?.reduced(reduction_denominator),
+        Ok(Arrived::SomeRows) if scale.is_some() => {
+            drop((bitmap, decoder, working_memory));
+            decode(data, header, 1, damage)?.reduced(reduction_denominator)
+        }
         Ok(_) => Ok(bitmap),
         Err(_) => Err(DecodeError("Failed to decode a JPEG")),
     }

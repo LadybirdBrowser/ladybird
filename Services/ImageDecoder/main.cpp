@@ -19,7 +19,7 @@
 #include <LibMain/Main.h>
 
 // Serves the connections of the process on the event loop of this thread, which runs once this returns 0.
-extern "C" int image_decoder_initialize(ReadonlyBytes mach_server_name);
+extern "C" int image_decoder_initialize(ReadonlyBytes mach_server_name, u64 physical_memory_bytes);
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
@@ -68,10 +68,13 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
 
     auto& event_loop = Core::EventLoop::initialize_for_current_thread();
 
+    // The sandbox may not let the process ask for this.
+    auto physical_memory_bytes = Core::System::physical_memory_bytes();
+
     if (!disable_sandbox)
         TRY(ImageDecoder::apply_sandbox(mach_server_name));
 
-    if (auto result = image_decoder_initialize(mach_server_name.bytes()); result != 0)
+    if (auto result = image_decoder_initialize(mach_server_name.bytes(), physical_memory_bytes); result != 0)
         return result;
 
     if (stats_log)
