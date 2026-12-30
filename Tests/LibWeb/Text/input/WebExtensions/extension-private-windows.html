@@ -90,6 +90,8 @@
         }
         const privateWindow = JSON.parse(await call(allowedPage, "windowOf", privateTab));
         println(`window and tab titles: ${await call(allowedPage, "titles", privateWindow)}`);
+        println(`allowed private actions: ${await call(allowedPage, "actions", privateWindow)}`);
+        println(`denied private actions: ${await call(deniedPage, "actions", privateWindow)}`);
         for (const [windowId, cookieStoreId] of [
             [normalWindow, "firefox-default"],
             [privateWindow, "firefox-private"],
@@ -141,6 +143,7 @@
         println(`deny: "${await internals.setExtensionPrivateBrowsingAllowed(allowed.id, false)}"`);
         const reloadedPage = await frame(allowed.uuid);
         println(`revoked private language: ${await language(reloadedPage)}`);
+        println(`revoked private actions: ${await call(reloadedPage, "actions", privateWindow)}`);
         // An extension that lost private access can still download in the normal store.
         for (const [label, page] of [
             ["denied", deniedPage],

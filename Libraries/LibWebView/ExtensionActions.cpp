@@ -123,7 +123,8 @@ ErrorOr<Optional<String>, String> handle_sidebar_request(Extension& extension, O
                     return "Invalid arguments"_string;
                 auto const& details = array.at(0).as_object();
                 if (auto id = details.get_i64("windowId"sv); id.has_value() && *id != -2) {
-                    if (*id < 0 || !ExtensionTabs::active_tab_of(*id).has_value())
+                    auto active_tab = *id >= 0 ? ExtensionTabs::active_tab_of(*id) : Optional<ViewImplementation&> {};
+                    if (!active_tab.has_value() || !ExtensionTabs::is_tab_of(extension, *active_tab))
                         return MUST(String::formatted("Invalid window ID: {}", *id));
                     window = *id;
                 }
