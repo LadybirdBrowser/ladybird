@@ -9,35 +9,25 @@
 #include <AK/ByteBuffer.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Utf16FlyString.h>
-#include <LibCore/Promise.h>
 #include <LibCore/Resource.h>
-#include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/Heap.h>
-#include <LibURL/URL.h>
 #include <LibWeb/DOM/CustomEvent.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoading.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Response.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Window.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/WebIDL/CallbackType.h>
-#include <LibWebCommon/HTML/DocumentLoading.h>
-#include <LibWebCommon/HTML/PolicyContainers.h>
 
 namespace Web {
 
 extern "C" {
 
 // Defined in Bindings/Rust/src/dom/document_loading.rs.
-void web_dom_load_html_document(DOM::Document&, HTML::NavigationParams const&);
-void web_dom_load_xml_document(DOM::Document&, HTML::NavigationParams const&, FlatPtr type);
-void web_dom_load_text_document(DOM::Document&, HTML::NavigationParams const&, FlatPtr type);
-void web_dom_load_media_document(DOM::Document&, HTML::NavigationParams const&, FlatPtr type);
+void web_dom_load_document(DOM::Document&, HTML::NavigationParams const&, HTML::DocumentLoadingAlgorithm, FlatPtr type);
 
 // Called by Bindings/Rust/src/dom/document_loading.rs.
 void web_dom_document_set_deferred_parser_start(DOM::Document&, GC::Cell&, void (*steps)(GC::Cell*));
@@ -104,59 +94,13 @@ ErrorOr<GC::Ref<HTML::PendingDocument>> load_pdf_viewer(GC::Ref<HTML::Navigation
         pdf_response);
 }
 
-// https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
 // NB: Returns the pending document and the loading steps that run at activation.
 GC::Ref<HTML::PendingDocument> load_document(GC::Ref<HTML::NavigationParams> navigation_params, HTML::DocumentLoadingAlgorithm algorithm, MimeSniff::MimeType const& type)
 {
-    // To load a document given navigation params navigationParams, source snapshot params sourceSnapshotParams,
-    // and origin initiatorOrigin, perform the following steps. They return a Document or null.
-
-    // 1. Let type be the computed type of navigationParams's response.
-    // NB: The UI process computed it.
-
     VERIFY(navigation_params->response->body());
-
-    // 2. If the user agent has been configured to process resources of the given type using some mechanism other than
-    //    rendering the content in a navigable, then skip this step.
-    //    Otherwise, if the type is one of the following types:
-    // NB: The UI process chose the algorithm, and handles the other types itself.
-    switch (algorithm) {
-    // -> an HTML MIME type
-    case HTML::DocumentLoadingAlgorithm::HTML:
-        // Return the result of loading an HTML document, given navigationParams.
-        return HTML::PendingDocument::create(navigation_params, algorithm, "text/html"_utf16_fly_string, GC::create_function(GC::Heap::the(), [](GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
-            web_dom_load_html_document(document, navigation_params);
-        }));
-
-    // -> an XML MIME type that is not an explicitly supported XML MIME type
-    case HTML::DocumentLoadingAlgorithm::XML:
-        // Return the result of loading an XML document given navigationParams and type.
-        return HTML::PendingDocument::create(navigation_params, algorithm, Utf16FlyString::from_utf8(type.essence()), GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
-            web_dom_load_xml_document(document, navigation_params, Utf16String::from_utf8(type.serialized()).into_raw());
-        }));
-
-    // -> a JavaScript MIME type
-    // -> a JSON MIME type that is not an explicitly supported JSON MIME type
-    // -> "text/css"
-    // -> "text/plain"
-    // -> "text/vtt"
-    case HTML::DocumentLoadingAlgorithm::Text:
-        // Return the result of loading a text document given navigationParams and type.
-        return HTML::PendingDocument::create(navigation_params, algorithm, Utf16FlyString::from_utf8(type.essence()), GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
-            web_dom_load_text_document(document, navigation_params, Utf16String::from_utf8(type.serialized()).into_raw());
-        }));
-
-    // -> a supported image, video, or audio type
-    case HTML::DocumentLoadingAlgorithm::Media:
-        // Return the result of loading a media document given navigationParams and type.
-        return HTML::PendingDocument::create(navigation_params, algorithm, Utf16FlyString::from_utf8(type.essence()), GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
-            web_dom_load_media_document(document, navigation_params, Utf16String::from_utf8(type.serialized()).into_raw());
-        }));
-
-    case HTML::DocumentLoadingAlgorithm::PDF:
-        VERIFY_NOT_REACHED();
-    }
-    VERIFY_NOT_REACHED();
+    return HTML::PendingDocument::create(navigation_params, algorithm, Utf16FlyString::from_utf8(type.essence()), GC::create_function(GC::Heap::the(), GC::captures(algorithm, type), [](auto& algorithm, auto& type, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
+        web_dom_load_document(document, navigation_params, algorithm, Utf16String::from_utf8(type.serialized()).into_raw());
+    }));
 }
 
 }
