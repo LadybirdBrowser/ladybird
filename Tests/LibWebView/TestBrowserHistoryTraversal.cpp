@@ -10,6 +10,7 @@
 #include <AK/String.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
+#include <LibCore/Promise.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
@@ -1053,4 +1054,80 @@ TEST_CASE(pending_back_key_after_browser_forward)
 TEST_CASE(pending_back_mouse_button_after_browser_forward)
 {
     test_pending_same_document_back(true, InterveningAction::GoForward);
+}
+
+// Back waits for synchronous navigation steps that jump ahead of it, until the test resolves their promise.
+static void test_back_waiting_for_synchronous_navigation_steps(StringView name, Function<void(OwnPtr<WebView::HeadlessWebView>&, NonnullRefPtr<Core::Promise<Empty>>)> test)
+{
+    Test::HeadlessTestEnvironment environment { name };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    Test::PageServer server { [](StringView) {
+        return Test::PageResponse { .body = R"(<script>
+            history.pushState(null, "", "/1");
+            history.pushState(null, "", "/2");
+        </script>)"sv };
+    } };
+    OwnPtr<WebView::HeadlessWebView> view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    unsigned loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    VERIFY(Test::spin_until([&] { return loads == 1; }));
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/0"sv));
+    auto& traversable = view->traversable();
+    VERIFY(Test::spin_until([&] { return loads > 1 && traversable.session_history().current_used_step_index() == 2; }));
+
+    view->traverse_the_history_by_delta(-1);
+    RefPtr<Core::Promise<Empty>> steps_promise;
+    traversable.append_synchronous_navigation_steps_for_testing(traversable.id(), [&](NonnullRefPtr<Core::Promise<Empty>> promise) {
+        steps_promise = move(promise);
+    });
+    VERIFY(Test::spin_until([&] { return steps_promise; }));
+    EXPECT_EQ(traversable.effective_current_session_history_step_index(), 1u);
+    EXPECT_EQ(traversable.session_history().current_used_step_index(), 2u);
+
+    test(view, steps_promise.release_nonnull());
+}
+
+TEST_CASE(tab_closes_right_after_a_press_supersedes_back_waiting_for_navigation_steps)
+{
+    test_back_waiting_for_synchronous_navigation_steps("CloseAfterSupersededBack"sv, [](auto& view, auto steps_promise) {
+        view->traverse_the_history_by_delta(1);
+        EXPECT_EQ(view->traversable().effective_current_session_history_step_index(), 2u);
+        view = nullptr;
+
+        // The superseded Back's operation is destroyed in the next turn.
+        IGNORE_USE_IN_ESCAPING_LAMBDA bool next_turn_ran = false;
+        Core::deferred_invoke([&] { next_turn_ran = true; });
+        VERIFY(Test::spin_until([&] { return next_turn_ran; }));
+
+        steps_promise->resolve({});
+    });
+}
+
+TEST_CASE(press_that_supersedes_back_waiting_for_navigation_steps_waits_for_them)
+{
+    test_back_waiting_for_synchronous_navigation_steps("SupersededBackKeepsStepsWaiting"sv, [](auto& view, auto steps_promise) {
+        auto& traversable = view->traversable();
+        Vector<size_t> step_indices;
+        auto append_steps = [&] {
+            traversable.append_synchronous_navigation_steps_for_testing(traversable.id(), [&](NonnullRefPtr<Core::Promise<Empty>> promise) {
+                step_indices.append(traversable.session_history().current_used_step_index());
+                promise->resolve({});
+            });
+        };
+
+        append_steps();
+        view->traverse_the_history_by_delta(-1);
+        append_steps();
+        IGNORE_USE_IN_ESCAPING_LAMBDA bool next_turn_ran = false;
+        Core::deferred_invoke([&] { next_turn_ran = true; });
+        VERIFY(Test::spin_until([&] { return next_turn_ran; }));
+        EXPECT(step_indices.is_empty());
+
+        // The later steps jump ahead of the press.
+        steps_promise->resolve({});
+        VERIFY(Test::spin_until([&] { return traversable.session_history().current_used_step_index() == 0; }));
+        EXPECT_EQ(step_indices, (Vector<size_t> { 2, 2 }));
+    });
 }

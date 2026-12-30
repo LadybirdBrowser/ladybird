@@ -103,12 +103,6 @@ private:
     WeakPtr<CanonicalNavigable> m_navigable;
 };
 
-// The apply-history-step state a traversable navigable shares across runs.
-struct TraversableApplyHistoryStepState {
-    // https://html.spec.whatwg.org/multipage/document-sequences.html#tn-running-nested-apply-history-step
-    bool running_nested_apply_history_step { false };
-};
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step
 //
 // One run of the apply-the-history-step algorithm, coordinated from the UI process. The algorithm's traversal-wide
@@ -133,7 +127,6 @@ public:
         Optional<Web::HTML::NavigationSourceSnapshot> source_snapshot_params,
         Web::HTML::UserNavigationInvolvement user_involvement,
         Optional<Web::Bindings::NavigationType> navigation_type);
-    ~ApplyHistoryStep();
 
     void apply_the_history_step();
     // The run's operation finished. Its pending jobs end, and it calls none of its jobs from then on.
@@ -190,10 +183,8 @@ private:
     void return_result(Web::HTML::HistoryStepResult);
 
     CanonicalTraversable& m_traversable;
-    WeakPtr<CanonicalTraversable> m_weak_traversable;
     TraversableSessionHistory& m_session_history;
     SessionHistoryTraversalQueue& m_session_history_traversal_queue;
-    TraversableApplyHistoryStepState& m_traversable_state;
 
     HistoryOperation& m_operation;
     Web::HTML::CrossProcessId const m_operation_id;
@@ -227,8 +218,7 @@ private:
     // How far the run lets synchronous navigation steps jump.
     Optional<u64> m_synchronous_navigation_steps_to_jump_through;
 
-    // The synchronous navigation steps this run is paused on ("running nested apply history step" is true).
-    RefPtr<Core::Promise<Empty>> m_running_synchronous_navigation_steps;
+    bool m_is_waiting_for_synchronous_navigation_steps { false };
 
     Optional<i32> m_committed_step;
 };

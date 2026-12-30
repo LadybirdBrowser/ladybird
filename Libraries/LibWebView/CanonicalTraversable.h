@@ -83,6 +83,10 @@ public:
         size_t previous_step_index { 0 };
     };
     void pause_traversal_for_testing(PausedTraversal paused_traversal) { m_paused_traversals.set(paused_traversal.check_id, paused_traversal); }
+    void append_synchronous_navigation_steps_for_testing(Web::HTML::CrossProcessId target_navigable, SessionHistoryTraversalSteps steps)
+    {
+        m_history_traversal_queue.append_session_history_synchronous_navigation_steps(target_navigable, nullptr, move(steps));
+    }
 
     // Apply-the-history-step coordination. Operations serialize on the traversable's session history traversal
     // queue; the algorithm runs here and dispatches its per-navigable jobs to the processes hosting the documents.
@@ -304,7 +308,6 @@ private:
 
     // https://html.spec.whatwg.org/multipage/document-sequences.html#tn-session-history-traversal-queue
     SessionHistoryTraversalQueue m_history_traversal_queue { [this](auto wait_for) { return has_to_wait_for(wait_for); } };
-    TraversableApplyHistoryStepState m_apply_history_step_traversable_state;
     u64 m_next_sequence_number { 1 };
     // Traversals and reloads that script asked for before this don't run.
     u64 m_last_user_action { 0 };
