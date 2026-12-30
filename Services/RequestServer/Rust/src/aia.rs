@@ -631,7 +631,7 @@ pub unsafe fn apply_aia_verification(ssl_context: *mut SSL_CTX, collector: *cons
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     // NB: This is what links OpenSSL's libcrypto into the tests.
     use libcrypto_rust as _;
 
@@ -657,7 +657,7 @@ BAMCA0cAMEQCIFcoD2A6nwl2nz8sgjQUl1h/vEmP2ou36HfWDjHNrUDBAiBuf54F
 rlwV+CbAPcABgP5ktbYmt7Ho0zaKWSuDSI/EeA==
 -----END CERTIFICATE-----";
 
-    fn decode_base64(base64: &str) -> Vec<u8> {
+    pub(crate) fn decode_base64(base64: &str) -> Vec<u8> {
         const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut bytes = Vec::new();
         let mut bits = 0u32;

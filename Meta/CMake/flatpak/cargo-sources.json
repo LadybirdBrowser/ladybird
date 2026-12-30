@@ -2563,6 +2563,13 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/webpki-root-certs/webpki-root-certs-1.0.12.crate",
+        "sha256": "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585",
+        "dest": "cargo/vendor/webpki-root-certs-1.0.12"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/webrtc/webrtc-0.17.5.crate",
         "sha256": "98a6d6fdee4c5e360a9b84920c51680aafe20b24e04d966e8ab03e82504b7813",
         "dest": "cargo/vendor/webrtc-0.17.5"
@@ -3453,6 +3460,7 @@
             "echo '{\"files\": {}, \"package\": \"bb0e353e6a2fbdc176932bbaab493762eb1255a7900fe0fea1a2f96c296cc909\"}' > cargo/vendor/wasm-metadata-0.244.0/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"47b807c72e1bac69382b3a6fb3dbe8ea4c0ed87ff5629b8685ae6b9a611028fe\"}' > cargo/vendor/wasmparser-0.244.0/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"88261b9deccee56594c11a3460c462c41f58d148598fe70ad77070126a68aba4\"}' > cargo/vendor/web-sys-0.3.106/.cargo-checksum.json",
+            "echo '{\"files\": {}, \"package\": \"293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585\"}' > cargo/vendor/webpki-root-certs-1.0.12/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"98a6d6fdee4c5e360a9b84920c51680aafe20b24e04d966e8ab03e82504b7813\"}' > cargo/vendor/webrtc-0.17.5/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"5c9aa6eae0942863dce6875690e6964f314d31e36f7a5333272e127f0ee02c15\"}' > cargo/vendor/webrtc-data-0.17.5/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"b66760385508264525d708c0e695499aed7f7669af3e60bc36cb199b504ff0f0\"}' > cargo/vendor/webrtc-ice-0.17.5/.cargo-checksum.json",
