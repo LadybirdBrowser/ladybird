@@ -37,6 +37,7 @@ SuggestionProvider::SuggestionProvider(Tab& tab, WebView::IsPrivate is_private)
 
 SuggestionProvider::~SuggestionProvider()
 {
+    end_extension_input();
     providers().remove_first_matching([this](auto* provider) { return provider == this; });
 }
 
