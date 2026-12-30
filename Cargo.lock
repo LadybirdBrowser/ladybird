@@ -3460,6 +3460,7 @@ dependencies = [
  "serde_json",
  "socket2 0.6.7",
  "tokio",
+ "webpki-root-certs",
  "windows-sys 0.61.2",
 ]
 
@@ -4467,6 +4468,15 @@ checksum = "9c9d4be7b2cd23cc3846041f92aad9858065ac34a8c384770c82e5f6a5a2f937"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "webpki-root-certs"
+version = "1.0.12"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "293198dcebfb821155b5092ab94b5a82ff180eddd7241df3bd6e66a4ffd1a585"
+dependencies = [
+ "rustls-pki-types",
 ]
 
 [[package]]

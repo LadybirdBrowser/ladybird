@@ -250,13 +250,13 @@ unsafe extern "C" {
 }
 
 // Used only by the macOS system trust support, and by the tests of the Windows one.
-#[cfg(any(target_os = "macos", all(test, windows)))]
+#[cfg(any(target_os = "macos", test))]
 unsafe extern "C" {
     pub fn X509_STORE_get0_objects(store: *const X509_STORE) -> *mut OPENSSL_STACK;
 }
 
 // Used only by the macOS and Windows system trust support.
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, test))]
 unsafe extern "C" {
     pub fn X509_STORE_up_ref(store: *mut X509_STORE) -> c_int;
     pub fn X509_STORE_free(store: *mut X509_STORE);
@@ -265,7 +265,7 @@ unsafe extern "C" {
 }
 
 // Used only by the Windows system trust support.
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 unsafe extern "C" {
     pub fn X509_STORE_new() -> *mut X509_STORE;
     pub fn X509_STORE_get0_param(store: *const X509_STORE) -> *mut X509_VERIFY_PARAM;
