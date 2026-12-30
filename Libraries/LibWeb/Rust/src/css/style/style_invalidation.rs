@@ -5,7 +5,7 @@
  */
 
 use super::bridge::{ElementBoxKind, FfiAnimationInvalidation, FfiStyleInvalidationField, element_adjustment_fact};
-use super::computed::{StyleRecordView, ViewLonghands};
+use super::computed::{ENGINE_INHERITED_GROUP_COUNT, StyleRecordView, ViewLonghands};
 use super::{RetainedState, StyleNodeID};
 use crate::css::animated_overlay::{AnimatedOverlay, overlay_wins};
 use crate::css::computed_value_types::{ComputedFilter, SVG_PAINT_NONE};
@@ -26,7 +26,7 @@ const REBUILD_ROOT_PSEUDO_ELEMENTS: u8 = 0;
 const REBUILD_ROOT_SELF: u8 = 1;
 const REBUILD_ROOT_BOX_PRESENCE_CHANGE: u8 = 3;
 const REBUILD_ROOT_PARENT: u8 = 4;
-const ALL_INHERITED_STYLE_GROUPS: u8 = (1 << 7) - 1;
+const ALL_INHERITED_STYLE_GROUPS: u8 = (1 << ENGINE_INHERITED_GROUP_COUNT) - 1;
 
 /// What a sample may change beside the box of its element: the visual contexts the box takes part in, which the render
 /// owner builds again for the frames it records, and where no scroll container of the document snaps, which
@@ -66,24 +66,30 @@ pub(crate) struct ElementDamageFacts {
     verifies_reads: bool,
 }
 
-/// What a change of a style damages, as the host's `CSS::RequiredInvalidationAfterStyleChange` names it.
+/// What a change of a style damages.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct StyleInvalidation {
     level: u8,
     visual_context: u8,
     rebuild_root: u8,
     rebuild_stacking_context: bool,
+    /// A scroll snap property changed, so snap containers must re-evaluate their scroll position and re-snap.
     pub(crate) resnap_scroll_container: bool,
+    /// The change affects rule matching for descendants, without necessarily changing inherited style.
     recompute_descendants: bool,
     inherited_groups: u8,
-    repaint_text_decorations: bool,
+    /// A property controlling decorations originated by this box changed. Descendant boxes paint the propagated
+    /// decorations from these values, so their cached paint commands are stale.
+    pub(crate) repaint_text_decorations: bool,
+    /// A non-inherited property changed without any other invalidation, which happens when a running animation covers
+    /// the property. Descendants that explicitly inherit non-inherited properties still observe the change.
     non_inherited_inheritance_source: bool,
     any_computed_value_changed: bool,
     affects_hit_testing: bool,
     pub(crate) repaint_highlights: bool,
     pub(crate) white_space_collapse_changed: bool,
-    cursor_changed: bool,
-    background_visibility_changed: bool,
+    pub(crate) cursor_changed: bool,
+    pub(crate) background_visibility_changed: bool,
 }
 
 impl StyleInvalidation {

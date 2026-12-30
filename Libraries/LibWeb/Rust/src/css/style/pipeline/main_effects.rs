@@ -13,6 +13,7 @@ use super::super::bridge::{
 };
 use super::super::computed::StyleRecordView;
 use super::super::publication::pseudo_kind::MARKER;
+use super::super::style_invalidation::StyleInvalidation;
 use super::super::*;
 use super::compute::RootFontInputs;
 use crate::css::computed_value_types::AnimationValues;
@@ -438,21 +439,10 @@ impl RetainedState {
     }
 }
 
-/// Whether a style move with `damage`, an `FfiStyleInvalidationField` word, has its box hit-tested again, as the host's
-/// `invalidates_hit_test_display_list()` decides for a record it installs: where the move says so of the properties it
-/// changes, lays the box out again, or rebuilds the stacking contexts or visual contexts the box takes part in. A move
-/// of a paint-only property, as of `color`, repaints the box alone.
+/// Whether a style move with `damage`, an `FfiStyleInvalidationField` word, has its box hit-tested again. A move of a
+/// paint-only property, as of `color`, repaints the box alone.
 pub(crate) fn record_damage_hit_tests_again(damage: u32) -> bool {
-    use super::super::bridge::FfiStyleInvalidationField;
-    use super::super::bridge::RELAYOUT_LEVEL;
-    const VISUAL_CONTEXT_REBUILD: u32 = 2;
-    let level = damage & FfiStyleInvalidationField::LevelMask as u32;
-    let visual_contexts =
-        (damage >> FfiStyleInvalidationField::VisualContextShift as u32) & FfiStyleInvalidationField::LevelMask as u32;
-    damage & FfiStyleInvalidationField::AffectsHitTesting as u32 != 0
-        || level >= RELAYOUT_LEVEL
-        || damage & FfiStyleInvalidationField::RebuildStackingContext as u32 != 0
-        || visual_contexts == VISUAL_CONTEXT_REBUILD
+    StyleInvalidation::unpack(damage).invalidates_hit_test_display_list()
 }
 
 #[cfg(test)]

@@ -156,6 +156,36 @@ pub enum DisplayListInvalidation {
     PaintCommandsAndHitTestList,
 }
 
+/// What C++ does after a change of a style.
+#[repr(C)]
+pub struct FfiStyleChangeRepaint {
+    /// The display lists that go stale.
+    pub display_lists: DisplayListInvalidation,
+    /// Whether the background shows or no longer does, which may leave the display lists as they are.
+    pub background_visibility_changed: bool,
+    /// Whether descendant boxes, which paint the text decorations this box propagates, have stale paint commands.
+    pub propagated_text_decorations: bool,
+    pub rebuilds_stacking_contexts: bool,
+    pub cursor_changed: bool,
+}
+
+/// What C++ does after a change of a style with `damage`, an `FfiStyleInvalidationField` word.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_repaint_after_style_change(damage: u32) -> FfiStyleChangeRepaint {
+    let damage = StyleInvalidation::unpack(damage);
+    FfiStyleChangeRepaint {
+        display_lists: match damage.needs_repaint() {
+            false => DisplayListInvalidation::No,
+            true if damage.invalidates_hit_test_display_list() => DisplayListInvalidation::PaintCommandsAndHitTestList,
+            true => DisplayListInvalidation::PaintCommands,
+        },
+        background_visibility_changed: damage.background_visibility_changed,
+        propagated_text_decorations: damage.repaint_text_decorations,
+        rebuilds_stacking_contexts: damage.needs_stacking_context_tree_rebuild(),
+        cursor_changed: damage.cursor_changed,
+    }
+}
+
 pub(crate) fn request_document_repaint(_: &mut MainThread<'_>, document: NodeRef, invalidate: DisplayListInvalidation) {
     // SAFETY: The document is live.
     unsafe { web_css_request_document_repaint(document, invalidate) };

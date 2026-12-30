@@ -188,7 +188,6 @@ class StyleScope;
 class StyleSheetImport;
 class URL;
 
-enum class LayoutTreeRebuildRoot : u8;
 enum class PropertyID : u16;
 
 enum class AbsoluteSize : u8;
@@ -247,7 +246,6 @@ enum class WritingMode : u8;
 
 class RustStyleValueHandle;
 struct ColorResolutionStyle;
-struct RequiredInvalidationAfterStyleChange;
 struct StyleProperty;
 
 using PaintOrderList = Array<PaintOrder, 3>;

@@ -9,7 +9,6 @@
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/StyleInvalidation.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/AbstractElement.h>
@@ -192,7 +191,7 @@ void StyleEngineFFI::web_css_repaint_layout_node_after_animated_style_change(DOM
 {
     auto* layout_node = unsafe_layout_node_of(abstract_element_from_rust(element, pseudo_element), *read);
     if (layout_node && Painting::has_committed_box(*layout_node))
-        Painting::repaint_after_style_change(*layout_node, decode_style_invalidation(invalidation));
+        Painting::repaint_after_style_change(*layout_node, invalidation);
 }
 
 void StyleEngineFFI::web_css_schedule_accumulated_visual_context_update(DOM::Node* element, u8 pseudo_element, Layout::BegunRead const* read, bool structure)
@@ -246,16 +245,16 @@ void StyleEngineFFI::web_css_update_view_transition_pseudo_element_styles(DOM::N
 void StyleEngineFFI::web_css_apply_document_style_invalidation(DOM::Node const* document_node, u32 packed_invalidation)
 {
     auto& document = document_of(document_node);
-    auto const invalidation = decode_style_invalidation(packed_invalidation);
-    if (invalidation.cursor_changed)
+    auto const repaint = rust_repaint_after_style_change(packed_invalidation);
+    if (repaint.cursor_changed)
         document.set_cursor_may_be_stale();
-    if (invalidation.background_visibility_changed) {
+    if (repaint.background_visibility_changed) {
         if (auto navigable = document.navigable())
             navigable->invalidate_cached_background_darkness();
     }
-    if (!invalidation.needs_repaint())
+    if (repaint.display_lists == DisplayListInvalidation::No)
         return;
-    if (invalidation.invalidates_hit_test_display_list())
+    if (repaint.display_lists == DisplayListInvalidation::PaintCommandsAndHitTestList)
         document.set_needs_to_record_display_list();
     else
         document.set_needs_to_record_display_list_keeping_hit_test_items_on_screen();

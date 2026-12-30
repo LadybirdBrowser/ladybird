@@ -35,7 +35,6 @@
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/StyleInvalidation.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
@@ -388,17 +387,18 @@ bool Element::is_viewport_propagation_source() const
         && document_element->first_child_of_type<HTML::HTMLBodyElement>() == this;
 }
 
-// Repaints the box of `layout_node` as a style change with `invalidation` asks. The render side repainted a box it
+// Repaints the box of `layout_node` as a style change with `damage` asks. The render side repainted a box it
 // installed the record of itself, which leaves the document to record its display list again.
-static void repaint_layout_node_after_style_change(Layout::NodeWithStyle const& layout_node, CSS::RequiredInvalidationAfterStyleChange const& invalidation)
+static void repaint_layout_node_after_style_change(Layout::NodeWithStyle const& layout_node, u32 damage)
 {
     if (Layout::style_record_installed_by_render_state(layout_node, layout_node.style_record_identity())) {
-        if (invalidation.needs_repaint())
-            Painting::request_document_repaint(layout_node.document(), invalidation.invalidates_hit_test_display_list() ? InvalidateDisplayList::PaintCommandsAndHitTestList : InvalidateDisplayList::PaintCommands);
+        auto display_lists = CSS::StyleEngineFFI::rust_repaint_after_style_change(damage).display_lists;
+        if (display_lists != CSS::StyleEngineFFI::DisplayListInvalidation::No)
+            Painting::request_document_repaint(layout_node.document(), static_cast<InvalidateDisplayList>(display_lists));
         return;
     }
     if (Painting::has_committed_box(layout_node))
-        Painting::repaint_after_style_change(layout_node, invalidation);
+        Painting::repaint_after_style_change(layout_node, damage);
 }
 
 u64 Element::animation_style_generation() const
@@ -624,7 +624,7 @@ void RustFFI::web_dom_layout_node_apply_style(Node* node, u8 pseudo_element, Lay
     auto& element = as<Element>(*node);
     if (auto* layout_node = unsafe_layout_node_from_rust(element, pseudo_element, *read)) {
         layout_node->apply_style(element.installed_style(pseudo_element_from_rust(pseudo_element)));
-        repaint_layout_node_after_style_change(*layout_node, CSS::decode_style_invalidation(damage));
+        repaint_layout_node_after_style_change(*layout_node, damage);
     }
 }
 
