@@ -927,18 +927,22 @@ bool HistoryStore::engagement_matches_site(OmniboxEngagement const& engagement, 
     return history_entry_matches_site_key(normalize_omnibox_destination(engagement.destination, engagement.destination_kind), *site_key);
 }
 
-Vector<String> HistoryStore::remove_entries_for_same_site(URL::URL const& url)
+ErrorOr<Vector<String>> HistoryStore::remove_entries_for_same_site(URL::URL const& url)
 {
     if (m_is_disabled)
-        return {};
+        return Vector<String> {};
 
     auto site_key = site_key_for_history_entry(url);
     if (!site_key.has_value()) {
         auto normalized_url = normalize_url_for_history(url);
         if (!normalized_url.has_value() || !m_storage->entry_for_url(*normalized_url).has_value())
-            return {};
-        remove_entry_for_url(url, RemoveHistoryEntryEngagements::Yes);
-        return { normalized_url.release_value() };
+            return Vector<String> {};
+        auto removal = remove_entry_for_url(url, RemoveHistoryEntryEngagements::Yes);
+        if (removal == Removal::Failed)
+            return Error::from_string_literal("Could not remove history entry");
+        if (removal == Removal::Missing)
+            return Vector<String> {};
+        return Vector<String> { normalized_url.release_value() };
     }
 
     dbgln_if(WEBVIEW_HISTORY_DEBUG, "[History] Removing history entries for site '{}'", *site_key);
@@ -1224,7 +1228,7 @@ HistoryStore::Removal HistoryStore::TransientStorage::remove_entry_for_url(Strin
     return result;
 }
 
-Vector<String> HistoryStore::TransientStorage::remove_entries_for_same_site(StringView site_key)
+ErrorOr<Vector<String>> HistoryStore::TransientStorage::remove_entries_for_same_site(StringView site_key)
 {
     Vector<String> removed_urls;
     m_entries.remove_all_matching([&](auto const& url, auto const& entry) {
@@ -1614,39 +1618,41 @@ HistoryStore::Removal HistoryStore::PersistedStorage::remove_entry_for_url(Strin
     return result.is_error() ? Removal::Failed : removal;
 }
 
-Vector<String> HistoryStore::PersistedStorage::remove_entries_for_same_site(StringView site_key)
+ErrorOr<Vector<String>> HistoryStore::PersistedStorage::remove_entries_for_same_site(StringView site_key)
 {
     Vector<String> urls_to_remove;
 
-    m_database->execute_statement(
-        m_statements.all_urls,
-        [&](auto statement_id) -> ErrorOr<void> {
-            auto url = m_database->result_column<String>(statement_id, 0);
-            if (history_entry_matches_site_key(url.bytes_as_string_view(), site_key))
-                urls_to_remove.append(move(url));
-            return {};
-        });
-
-    // NB: The engagements are found on their own rather than through the History rows, so that removing the site again
-    //     also removes the engagements that a failed removal left after their History rows were gone. One removal of a
-    //     destination without its fragment also removes the engagements of its fragments.
-    HashTable<String> destinations_to_remove;
-    m_database->execute_statement(
-        m_statements.omnibox_url_destination_keys,
-        [&](auto statement_id) -> ErrorOr<void> {
-            auto destination = m_database->result_column<String>(statement_id, 0);
-            if (!history_entry_matches_site_key(destination.bytes_as_string_view(), site_key))
+    TRY(m_database->transaction([&]() -> ErrorOr<void> {
+        TRY(m_database->try_execute_statement(
+            m_statements.all_urls,
+            [&](auto statement_id) -> ErrorOr<void> {
+                auto url = m_database->result_column<String>(statement_id, 0);
+                if (history_entry_matches_site_key(url.bytes_as_string_view(), site_key))
+                    urls_to_remove.append(move(url));
                 return {};
-            if (auto fragment = destination.bytes_as_string_view().find('#'); fragment.has_value())
-                destination = MUST(String::from_utf8(destination.bytes_as_string_view().substring_view(0, *fragment)));
-            destinations_to_remove.set(move(destination));
-            return {};
-        });
+            }));
 
-    for (auto const& url : urls_to_remove)
-        remove_entry_for_url(url, RemoveHistoryEntryEngagements::No);
-    for (auto const& destination : destinations_to_remove)
-        warn_of_store_delete_failure("history"sv, m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, destination));
+        // A site may have omnibox choices for URLs with no history entry. Deleting the
+        // destination without its fragment also deletes the choices for its fragments.
+        HashTable<String> destinations_to_remove;
+        TRY(m_database->try_execute_statement(
+            m_statements.omnibox_url_destination_keys,
+            [&](auto statement_id) -> ErrorOr<void> {
+                auto destination = m_database->result_column<String>(statement_id, 0);
+                if (!history_entry_matches_site_key(destination.bytes_as_string_view(), site_key))
+                    return {};
+                if (auto fragment = destination.bytes_as_string_view().find('#'); fragment.has_value())
+                    destination = MUST(String::from_utf8(destination.bytes_as_string_view().substring_view(0, *fragment)));
+                destinations_to_remove.set(move(destination));
+                return {};
+            }));
+
+        for (auto const& url : urls_to_remove)
+            TRY(m_database->try_execute_statement(m_statements.delete_entry, {}, url));
+        for (auto const& destination : destinations_to_remove)
+            TRY(m_database->try_execute_statement(m_statements.delete_omnibox_engagements_for_url, {}, destination));
+        return {};
+    }));
     return urls_to_remove;
 }
 

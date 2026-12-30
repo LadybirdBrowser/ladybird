@@ -343,7 +343,7 @@ static void expect_clearing_history_clears_all_engagements(WebView::HistoryStore
     EXPECT(store.omnibox_engagements("example"sv).is_empty());
 }
 
-static void expect_history_entries_for_same_site_can_be_removed(WebView::HistoryStore& store)
+static void expect_history_entries_for_same_site_can_be_removed(WebView::HistoryStore& store, Database::Database* database = nullptr)
 {
     auto example_url = parse_url("https://www.example.com/"sv);
     auto subdomain_url = parse_url("https://docs.example.com/guide"sv);
@@ -372,7 +372,20 @@ static void expect_history_entries_for_same_site_can_be_removed(WebView::History
         .was_explicit = true,
     });
 
-    store.remove_entries_for_same_site(example_url);
+    if (database) {
+        // A failure after the visit deletions must roll those back too.
+        TRY_OR_FAIL(database->execute_raw("CREATE TRIGGER fail_forget BEFORE DELETE ON OmniboxEngagements BEGIN SELECT RAISE(ABORT, 'injected'); END;"sv));
+        EXPECT(store.remove_entries_for_same_site(example_url).is_error());
+        EXPECT(store.entry_for_url(example_url).has_value());
+        EXPECT(store.entry_for_url(subdomain_url).has_value());
+        EXPECT(!store.omnibox_engagements("docs"sv).is_empty());
+        TRY_OR_FAIL(database->execute_raw("DROP TRIGGER fail_forget;"sv));
+    }
+
+    auto removed = TRY_OR_FAIL(store.remove_entries_for_same_site(example_url));
+    EXPECT_EQ(removed.size(), 2u);
+    EXPECT(removed.contains_slow(example_url.serialize()));
+    EXPECT(removed.contains_slow(subdomain_url.serialize()));
 
     EXPECT(!store.entry_for_url(example_url).has_value());
     EXPECT(!store.entry_for_url(subdomain_url).has_value());
@@ -566,7 +579,7 @@ static void expect_root_favicon_fallback(WebView::HistoryStore& history)
     favicon = history.root_favicon_for_url(unvisited_page);
     VERIFY(favicon.has_value());
     EXPECT(favicon->bytes() == "older root icon"sv.bytes());
-    history.remove_entries_for_same_site(unvisited_page);
+    TRY_OR_FAIL(history.remove_entries_for_same_site(unvisited_page));
     EXPECT(!history.root_favicon_for_url(unvisited_page).has_value());
 }
 
@@ -1117,7 +1130,7 @@ TEST_CASE(persisted_history_entries_for_same_site_can_be_removed)
     auto database = TRY_OR_FAIL(Database::Database::create(database_directory, "HistoryStore"sv));
     auto store = create_persisted_store(*database);
 
-    expect_history_entries_for_same_site_can_be_removed(*store);
+    expect_history_entries_for_same_site_can_be_removed(*store, database.ptr());
 }
 
 TEST_CASE(persisted_history_requires_favicon_schema)

@@ -275,7 +275,7 @@ TEST_CASE(autocomplete)
         service.remove_history_entry(*history, url, WebView::RemoveHistoryEntryEngagements::Yes);
         EXPECT_EQ(suggestions(3), Vector<String> { "https://sub.old.example/"_string });
         record("https://old.example/other"_string, since);
-        service.forget_history_site(*history, url);
+        TRY_OR_FAIL(service.forget_history_site(*history, url));
         EXPECT(suggestions(4).is_empty());
 
         record("https://queued.example/"_string, since);

@@ -114,17 +114,17 @@ HistoryStore::Removal AutocompleteService::remove_history_entry(HistoryStore& hi
     return result;
 }
 
-Vector<String> AutocompleteService::forget_history_site(HistoryStore& history, URL::URL const& url)
+ErrorOr<Vector<String>> AutocompleteService::forget_history_site(HistoryStore& history, URL::URL const& url)
 {
     MutexLocker write_locker(m_engagement_write_mutex);
-    auto removed = history.remove_entries_for_same_site(url);
+    auto removed = TRY(history.remove_entries_for_same_site(url));
     // For a URL without a site, HistoryStore removes just that page if there was a visit.
     bool has_site = url.host().has_value() && !url.host()->is_empty_host();
     if (!has_site && removed.is_empty())
         return removed;
     if (m_transient_engagements) {
         if (has_site)
-            m_transient_engagements->remove_entries_for_same_site(url);
+            TRY(m_transient_engagements->remove_entries_for_same_site(url));
         else
             m_transient_engagements->remove_entry_for_url(url);
     }
