@@ -133,7 +133,6 @@ public:
         Optional<Web::HTML::NavigationSourceSnapshot> source_snapshot_params,
         Web::HTML::UserNavigationInvolvement user_involvement,
         Optional<Web::Bindings::NavigationType> navigation_type);
-    ~ApplyHistoryStep();
 
     void apply_the_history_step();
     // The run's operation finished. Its pending jobs end, and it calls none of its jobs from then on.
@@ -190,7 +189,6 @@ private:
     void return_result(Web::HTML::HistoryStepResult);
 
     CanonicalTraversable& m_traversable;
-    WeakPtr<CanonicalTraversable> m_weak_traversable;
     TraversableSessionHistory& m_session_history;
     SessionHistoryTraversalQueue& m_session_history_traversal_queue;
     TraversableApplyHistoryStepState& m_traversable_state;

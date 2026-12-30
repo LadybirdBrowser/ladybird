@@ -83,6 +83,10 @@ public:
         size_t previous_step_index { 0 };
     };
     void pause_traversal_for_testing(PausedTraversal paused_traversal) { m_paused_traversals.set(paused_traversal.check_id, paused_traversal); }
+    void append_synchronous_navigation_steps_for_testing(Web::HTML::CrossProcessId target_navigable, SessionHistoryTraversalSteps steps)
+    {
+        m_history_traversal_queue.append_session_history_synchronous_navigation_steps(target_navigable, nullptr, move(steps));
+    }
 
     // Apply-the-history-step coordination. Operations serialize on the traversable's session history traversal
     // queue; the algorithm runs here and dispatches its per-navigable jobs to the processes hosting the documents.
@@ -309,6 +313,8 @@ private:
     // Traversals and reloads that script asked for before this don't run.
     u64 m_last_user_action { 0 };
     HashMap<Web::HTML::CrossProcessId, NonnullOwnPtr<HistoryOperation>> m_history_operations;
+    // Finished operations, until a later turn destroys them. They point into the traversable, so they never outlive it.
+    Vector<NonnullOwnPtr<HistoryOperation>> m_finished_history_operations;
     // NB: Navigation IDs for BiDi reloads belong to their queued history operations.
     struct ReloadNavigation {
         Utf16String id;

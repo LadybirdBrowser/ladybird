@@ -1149,6 +1149,9 @@ CanonicalTraversable::~CanonicalTraversable()
         });
         return IterationDecision::Continue;
     });
+
+    // NB: The history operations destroyed with the members below can't reach the traversable through a weak pointer.
+    revoke_weak_ptrs();
 }
 
 // The step the user asked for last, if a traversal is to reach it, which the browser's controls show.
@@ -3171,7 +3174,15 @@ void CanonicalTraversable::finish_history_operation(Web::HTML::CrossProcessId op
 
     // NB: The run of apply the history step that finished the operation can be on the stack; destroy the operation
     //     only once the stack has unwound.
-    Core::deferred_invoke([operation = move(operation)] { });
+    m_finished_history_operations.append(move(operation));
+    if (m_finished_history_operations.size() == 1) {
+        Core::deferred_invoke([weak_this = make_weak_ptr<CanonicalTraversable>()] {
+            if (!weak_this)
+                return;
+            // NB: An operation that finishes while these are destroyed waits for a later turn.
+            auto finished_operations = move(weak_this->m_finished_history_operations);
+        });
+    }
 }
 
 // What the user does last has the last word, so a reload or a new address doesn't wait for an earlier traversal to load.

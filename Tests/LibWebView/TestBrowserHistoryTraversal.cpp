@@ -10,6 +10,8 @@
 #include <AK/String.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/File.h>
+#include <LibCore/Promise.h>
+#include <LibCore/System.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibHTTP/Cookie/ParsedCookie.h>
@@ -1053,4 +1055,101 @@ TEST_CASE(pending_back_key_after_browser_forward)
 TEST_CASE(pending_back_mouse_button_after_browser_forward)
 {
     test_pending_same_document_back(true, InterveningAction::GoForward);
+}
+
+// Synchronous navigation steps appended while Back is under way jump ahead of it, and Back waits until they end.
+static void test_back_waiting_for_synchronous_navigation_steps(StringView name, Function<void(OwnPtr<WebView::HeadlessWebView>&, NonnullRefPtr<Core::Promise<Empty>>)> test)
+{
+    Test::HeadlessTestEnvironment environment { name };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+    Test::PageServer server { [](StringView) {
+        return Test::PageResponse { .body = R"(<script>
+            history.pushState(null, "", "/1");
+            history.pushState(null, "", "/2");
+        </script>)"sv };
+    } };
+    OwnPtr<WebView::HeadlessWebView> view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    auto& loop = Core::EventLoop::current();
+    unsigned loads = 0;
+    view->on_load_finish = [&](auto const&) { ++loads; };
+    loop.spin_until([&] { return loads == 1; });
+    view->load_from_browser_ui(server.url("127.0.0.1"sv, "/0"sv));
+    auto& traversable = view->traversable();
+    loop.spin_until([&] { return loads > 1 && traversable.session_history().current_used_step_index() == 2; });
+
+    bool timed_out = false;
+    auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(5), [&] { timed_out = true; });
+    timer->start();
+    view->traverse_the_history_by_delta(-1);
+    RefPtr<Core::Promise<Empty>> steps_promise;
+    traversable.append_synchronous_navigation_steps_for_testing(traversable.id(), [&](NonnullRefPtr<Core::Promise<Empty>> promise) {
+        steps_promise = move(promise);
+    });
+    loop.spin_until([&] { return timed_out || steps_promise; });
+    VERIFY(!timed_out);
+    EXPECT(traversable.browser_history_traversal_for_testing().has_value());
+    EXPECT_EQ(traversable.session_history().current_used_step_index(), 2u);
+
+    auto web_content_pids = [] {
+        Vector<pid_t> pids;
+        WebView::WebContentClient::for_each_client([&](auto& client) {
+            pids.append(client.pid());
+            return IterationDecision::Continue;
+        });
+        return pids;
+    }();
+    test(view, steps_promise.release_nonnull());
+    view = nullptr;
+    for (auto pid : web_content_pids)
+        (void)Core::System::kill(pid, SIGKILL);
+}
+
+TEST_CASE(tab_closes_right_after_a_press_supersedes_back_waiting_for_navigation_steps)
+{
+    test_back_waiting_for_synchronous_navigation_steps("CloseAfterSupersededBack"sv, [](auto& view, auto steps_promise) {
+        view->traverse_the_history_by_delta(1);
+        view = nullptr;
+        IGNORE_USE_IN_ESCAPING_LAMBDA bool finished = false;
+        Core::deferred_invoke([&] { finished = true; });
+        Core::EventLoop::current().spin_until([&] { return finished; });
+        steps_promise->resolve({});
+    });
+}
+
+// The steps go on after a press supersedes Back, so the traversal that the press starts doesn't let other steps jump
+// ahead of it until they end.
+TEST_CASE(superseding_back_waiting_for_navigation_steps_keeps_others_from_jumping_ahead)
+{
+    test_back_waiting_for_synchronous_navigation_steps("SupersededBackKeepsStepsWaiting"sv, [](auto& view, auto steps_promise) {
+        auto& traversable = view->traversable();
+        auto& loop = Core::EventLoop::current();
+        view->traverse_the_history_by_delta(-1);
+        Optional<size_t> step_index_when_later_steps_ran;
+        traversable.append_synchronous_navigation_steps_for_testing(traversable.id(), [&](NonnullRefPtr<Core::Promise<Empty>> promise) {
+            step_index_when_later_steps_ran = traversable.session_history().current_used_step_index();
+            promise->resolve({});
+        });
+        bool timed_out = false;
+        auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(5), [&] { timed_out = true; });
+        timer->start();
+        loop.spin_until([&] { return timed_out || step_index_when_later_steps_ran.has_value(); });
+        EXPECT(!timed_out);
+        EXPECT_EQ(step_index_when_later_steps_ran, 0u);
+
+        // Once the steps end, other steps jump ahead of a traversal again.
+        steps_promise->resolve({});
+        view->traverse_the_history_by_delta(1);
+        step_index_when_later_steps_ran.clear();
+        traversable.append_synchronous_navigation_steps_for_testing(traversable.id(), [&](NonnullRefPtr<Core::Promise<Empty>> promise) {
+            step_index_when_later_steps_ran = traversable.session_history().current_used_step_index();
+            promise->resolve({});
+        });
+        loop.spin_until([&] { return timed_out || step_index_when_later_steps_ran.has_value(); });
+        EXPECT(!timed_out);
+        EXPECT_EQ(step_index_when_later_steps_ran, 0u);
+        loop.spin_until([&] { return timed_out || traversable.session_history().current_used_step_index() == 1; });
+        EXPECT(!timed_out);
+    });
 }

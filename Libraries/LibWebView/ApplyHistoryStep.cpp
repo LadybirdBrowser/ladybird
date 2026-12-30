@@ -25,7 +25,6 @@ ApplyHistoryStep::ApplyHistoryStep(
     Web::HTML::UserNavigationInvolvement user_involvement,
     Optional<Web::Bindings::NavigationType> navigation_type)
     : m_traversable(traversable)
-    , m_weak_traversable(traversable.make_weak_ptr<CanonicalTraversable>())
     , m_session_history(traversable.m_session_history)
     , m_session_history_traversal_queue(traversable.m_history_traversal_queue)
     , m_traversable_state(traversable.m_apply_history_step_traversable_state)
@@ -40,13 +39,6 @@ ApplyHistoryStep::ApplyHistoryStep(
     , m_user_involvement(user_involvement)
     , m_navigation_type(navigation_type)
 {
-}
-
-ApplyHistoryStep::~ApplyHistoryStep()
-{
-    // NB: A finished operation is destroyed in a later turn of the event loop, and its tab can close before that.
-    if (m_running_synchronous_navigation_steps && m_weak_traversable)
-        m_traversable_state.running_nested_apply_history_step = false;
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#apply-the-history-step
@@ -380,11 +372,15 @@ void ApplyHistoryStep::process_changing_navigable_continuations()
                     continue;
                 }
                 m_running_synchronous_navigation_steps = promise;
-                promise->when_resolved([&traversable = m_traversable, operation_id = m_operation_id](Empty&) {
-                    auto* run = traversable.find_history_step_run(operation_id);
+                // NB: The steps can go on after this run's operation finishes. Traversable's running nested apply
+                //     history step stays true until they end.
+                promise->when_resolved([traversable = m_traversable.make_weak_ptr<CanonicalTraversable>(), operation_id = m_operation_id](Empty&) {
+                    if (!traversable)
+                        return;
+                    traversable->m_apply_history_step_traversable_state.running_nested_apply_history_step = false;
+                    auto* run = traversable->find_history_step_run(operation_id);
                     if (!run)
                         return;
-                    run->m_traversable_state.running_nested_apply_history_step = false;
                     run->m_running_synchronous_navigation_steps = nullptr;
                     run->process_changing_navigable_continuations();
                 });
