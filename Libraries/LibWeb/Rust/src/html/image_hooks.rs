@@ -22,6 +22,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
 
+pub use crate::css::style_value::StyleValueData;
 pub use crate::painting::host::FfiNaturalSize;
 pub use crate::painting::vector_image_cache::FfiVectorImageKey;
 
@@ -147,6 +148,42 @@ pub struct SpeculativeFetch<'a> {
     pub entry: &'a libweb_html_tokenizer::preload_scanner::PreloadScannerEntry<'a>,
 }
 
+/// What a client set of the CSS image resources of a document tells its client.
+pub struct ImageUpdate<'a> {
+    /// The index of the entry whose image the update is of.
+    pub entry: usize,
+    /// The image data of the entry, or none where its image could not be decoded.
+    pub image_data: Option<DecodedImageDataRef>,
+    /// Whether the image loaded or changed.
+    pub did_update: bool,
+    /// The URL of the image, where it became available to report to paint timing.
+    pub url_for_paint_timing: Option<&'a str>,
+}
+
+/// What shows the images of a client set of CSS image resources.
+pub trait ImageClient {
+    fn image_did_update(&self, update: ImageUpdate<'_>);
+}
+
+/// Makes a client set of the CSS image resources `resources`, with one entry for each of `images`, which takes the
+/// resource of a url() image, or none. The set tells `client` when their image data changes, and tells it once the
+/// images of the first `paint_timing_count` entries are available to report to paint timing, but not of those that
+/// the set `previous` told of. Answers what names the set, and writes the image data each entry has so far to
+/// `image_data`. Can start fetches. Runs no script, and leaves the tree as it is.
+///
+/// # Safety
+///
+/// `resources` must be the live CSS image resources of a live document, and `client` must stay live until the set
+/// is dropped.
+pub type CreateImageClientSet = unsafe fn(
+    resources: NonNull<c_void>,
+    client: NonNull<dyn ImageClient>,
+    previous: Option<u64>,
+    images: &[Option<&StyleValueData>],
+    paint_timing_count: usize,
+    image_data: &mut [Option<DecodedImageDataRef>],
+) -> u64;
+
 pub struct ImageHooks {
     /// Queues a continuation of an algorithm of the img element. Answers, for one that adds removable callbacks for the
     /// fetch of the image, the id that removes them from the shared resource request, and 0 otherwise.
@@ -183,6 +220,13 @@ pub struct ImageHooks {
         fn(element: &NodeCell, url: Utf16String, image_data: Option<DecodedImageDataRef>),
     /// Issues the fetch for the document. Runs no script, and leaves the tree as it is.
     pub issue_speculative_fetch: fn(document: &NodeCell, &SpeculativeFetch<'_>),
+    pub create_image_client_set: CreateImageClientSet,
+    /// Drops the client set that `id` names, which unregisters its entries.
+    ///
+    /// # Safety
+    ///
+    /// `resources` must be live CSS image resources.
+    pub drop_image_client_set: unsafe fn(resources: NonNull<c_void>, id: u64),
 }
 
 static HOOKS: OnceLock<ImageHooks> = OnceLock::new();

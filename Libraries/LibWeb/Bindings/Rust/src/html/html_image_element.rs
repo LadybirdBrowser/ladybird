@@ -40,6 +40,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::css::image_resources;
 use crate::dom::element::long_layout_metric;
 use crate::dom::node::node_of;
 use crate::html::decoded_image_data;
@@ -105,6 +106,8 @@ pub(crate) fn register() {
         render_vector_image: decoded_image_data::render_vector_image,
         process_an_image_that_finished_loading: paint_timing::process_an_image_that_finished_loading,
         issue_speculative_fetch: speculative_html_parser::issue_speculative_fetch_for,
+        create_image_client_set: image_resources::create_client_set,
+        drop_image_client_set: image_resources::drop_client_set,
     });
 }
 
