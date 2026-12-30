@@ -56,6 +56,14 @@
         println(`overwritten: ${await call("getTabValue", id, "key")}`);
         await call("setTabValue", id, "key", { value: Infinity });
         println(`stored JSON: ${JSON.stringify(await call("getTabValue", id, "key"))}`);
+        for (const [name, invalidId] of [["setTabValue", NaN], ["setWindowValue", Infinity]]) {
+            try {
+                await call(name, invalidId, "key", "wrong target");
+                println(`${name} non-finite ID: accepted`);
+            } catch (error) {
+                println(`${name} non-finite ID: ${error.message}`);
+            }
+        }
         await call("setTabValue", id, "", 42);
         await call("removeTabValue", id, "key", undefined);
         println(`remove again: ${await call("removeTabValue", id, "key")}`);

@@ -9,6 +9,8 @@ window: window
 other extension: undefined
 overwritten: null
 stored JSON: {"value":null}
+setTabValue non-finite ID: A non-finite number cannot be sent
+setWindowValue non-finite ID: A non-finite number cannot be sent
 remove again: undefined
 removed: undefined
 empty key: 42
