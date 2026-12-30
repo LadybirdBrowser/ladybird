@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<style>
+    .moved { transform: translate(0, 50px); }
+    .lower { d: path("M 0 90 H 300"); }
+    .lower-child path { d: path("M 0 90 H 300"); }
+</style>
+<div id="root"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const lower = "M 0 90 H 300";
+        const lowerCopy = shape => {
+            const copy = shape.cloneNode();
+            copy.setAttribute("d", lower);
+            return copy;
+        };
+        const hold = (shape, keyframe) => {
+            const animation = shape.animate([keyframe, keyframe], 1000);
+            animation.pause();
+            animation.currentTime = 500;
+        };
+        const changes = {
+            "d attribute": shape => shape.setAttribute("d", lower),
+            "pathLength attribute": shape => shape.setAttribute("pathLength", 30),
+            "transform attribute": shape => shape.setAttribute("transform", "translate(0 50)"),
+            "transform of a class": shape => shape.setAttribute("class", "moved"),
+            "d of a class": shape => shape.setAttribute("class", "lower"),
+            "d of a class of the parent": shape => {
+                shape.removeAttribute("d");
+                shape.parentNode.setAttribute("class", "lower-child");
+            },
+            "animated d": shape => hold(shape, { d: `path("${lower}")` }),
+            "animated transform": shape => hold(shape, { transform: "translate(0, 50px)" }),
+            "id removed": shape => shape.removeAttribute("id"),
+            "removed": shape => shape.remove(),
+            "replaced": shape => shape.replaceWith(lowerCopy(shape)),
+            "another one before it": shape => shape.before(lowerCopy(shape)),
+            "href names another one, which changes": shape => {
+                const other = shape.cloneNode();
+                other.id = "other";
+                shape.before(other);
+                document.querySelector("textPath").setAttribute("href", "#other");
+                document.body.offsetWidth;
+                other.setAttribute("d", lower);
+            },
+        };
+        const position = () => {
+            try {
+                const { x, y } = document.querySelector("textPath").getStartPositionOfChar(1);
+                return `${x > 100 ? "far along" : "near the start"}, y ${Math.round(y)}`;
+            } catch (error) {
+                return "not rendered";
+            }
+        };
+        const shape = `<path id="shape" d="M 0 40 H 300"/>`;
+        const text = `<text font-size="20"><textPath href="#shape" startOffset="10">ABC</textPath></text>`;
+        const places = {
+            "in <defs>": `<svg><defs>${shape}</defs>${text}</svg>`,
+            "in another <svg>": `<svg><g>${shape}</g></svg><svg>${text}</svg>`,
+        };
+        for (const [place, markup] of Object.entries(places)) {
+            for (const [name, change] of Object.entries(changes)) {
+                root.innerHTML = markup;
+                const before = position();
+                change(document.getElementById("shape"));
+                println(`${place}, ${name}: ${before} -> ${position()}`);
+            }
+        }
+    });
+</script>

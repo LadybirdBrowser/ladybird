@@ -21,6 +21,7 @@ use crate::dom::svg_graphics_element::ctm;
 use crate::layout::StyleValues;
 use crate::layout::svg_formatting_context::{FfiSvgGeometryElementShape, SvgAttributeFacts};
 use crate::stage::{MainThread, OnMainThread};
+use crate::svg::referrers::followed_shape_changed;
 use crate::svg::stroke_style::{percentage_basis, svg_stroke_style_for_percentage_basis};
 
 unsafe extern "C" {
@@ -179,5 +180,6 @@ pub(crate) fn attribute_change_steps(
     .contains(&local_name)
     {
         set_needs_layout_update(main_thread, element, LayoutUpdateReason::StyleChange);
+        followed_shape_changed(main_thread, element);
     }
 }
