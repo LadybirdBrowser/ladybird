@@ -5352,48 +5352,20 @@ impl Object {
         }
     }
 
-    /// Whether a store at `index`, past the first `materialized_elements` of the dense elements, keeps them dense
-    /// instead of making them a dictionary: where their storage has room for it already, or where they stay dense
-    /// enough (see `are_dense_enough()`), so that a dictionary would be promoted back right away.
-    ///
-    /// NB: Only stores past the room of the storage count the holes of holey elements. Their storage grows by at
-    ///     least half, so repeated sparse stores scan the elements in linear time overall.
-    fn keeps_dense_storage_for(&self, index: u32, materialized_elements: u32) -> bool {
-        let kind = self.indexed_storage_kind();
-        if !matches!(kind, IndexedStorageKind::Packed | IndexedStorageKind::Holey) {
+    /// Only consider switching to a dictionary when the elements have to grow. Counting the values in
+    /// holey storage then takes linear time over a sequence of stores, since it grows by at least half.
+    fn should_grow_as_dictionary(&self, index: u32) -> bool {
+        let length = index as usize + 1;
+        if index.saturating_sub(self.indexed_packed_element_count()) > SPARSE_ARRAY_HOLE_THRESHOLD {
+            // NB: Avoid switching if the dictionary would immediately promote back to dense storage.
+            return !are_dense_enough(self.indexed_real_size() + 1, length);
+        }
+        if self.indexed_storage_kind() != IndexedStorageKind::Holey {
             return false;
         }
-        if index < self.indexed_elements_capacity() {
-            return true;
-        }
-        are_dense_enough(
-            self.filled_dense_elements(materialized_elements) + 1,
-            index as usize + 1,
-        )
-    }
-
-    /// Whether holey elements whose storage grows for a store at `index`, past their first `materialized_elements`,
-    /// stay holey instead of becoming a dictionary: where they have no more than SPARSE_ARRAY_HOLE_THRESHOLD holes, or
-    /// where at least one in SPARSE_ARRAY_DENSITY_RATIO of them is filled.
-    ///
-    /// NB: Stores that each leave fewer holes than SPARSE_ARRAY_HOLE_THRESHOLD would otherwise make the elements
-    ///     arbitrarily sparse, like {50, 100, 200, ..., 900} does. The storage grows by at least half, so counting
-    ///     the holes takes linear time overall.
-    fn keeps_holey_storage_growing_for(&self, index: u32, materialized_elements: u32) -> bool {
-        let filled = self.filled_dense_elements(materialized_elements) + 1;
-        let length = index as usize + 1;
-        length - filled <= SPARSE_ARRAY_HOLE_THRESHOLD as usize || filled >= length / SPARSE_ARRAY_DENSITY_RATIO
-    }
-
-    /// The number of the first `materialized_elements` of packed or holey elements that are not holes.
-    fn filled_dense_elements(&self, materialized_elements: u32) -> usize {
-        match self.indexed_storage_kind() {
-            IndexedStorageKind::Packed => materialized_elements as usize,
-            IndexedStorageKind::Holey => (0..materialized_elements)
-                .filter(|index| !self.indexed_element(*index).is_empty())
-                .count(),
-            IndexedStorageKind::None | IndexedStorageKind::Dictionary => unreachable!(),
-        }
+        // Repeated small gaps can also make the elements sparse.
+        let filled = self.indexed_real_size() + 1;
+        length - filled > SPARSE_ARRAY_HOLE_THRESHOLD as usize && filled < length / SPARSE_ARRAY_DENSITY_RATIO
     }
 
     fn indexed_put_dictionary_and_update_size(&self, index: u32, value: Value, attributes: PropertyAttributes) {
@@ -5403,90 +5375,46 @@ impl Object {
     }
 
     pub fn indexed_put(&self, index: u32, value: Value, attributes: PropertyAttributes) {
-        let storing_hole = value.is_empty();
         let kind = self.indexed_storage_kind();
-        let mut materialized_elements = 0;
-        if kind == IndexedStorageKind::Packed || kind == IndexedStorageKind::Holey {
-            materialized_elements = self.indexed_packed_element_count();
-        }
-
         if kind == IndexedStorageKind::Dictionary {
             self.indexed_put_into_dictionary(index, value, attributes);
             return;
         }
 
-        // Non-default attributes require Dictionary mode, and functions have nowhere else to keep their elements.
-        if attributes != DEFAULT_ATTRIBUTES || self.is_ecmascript_function_object() {
+        // Non-default attributes require a dictionary, and functions have nowhere else to keep their elements.
+        let needs_storage = index >= self.indexed_elements_capacity();
+        if attributes != DEFAULT_ATTRIBUTES
+            || self.is_ecmascript_function_object()
+            || (needs_storage && self.should_grow_as_dictionary(index))
+        {
             self.transition_to_dictionary();
             self.indexed_put_dictionary_and_update_size(index, value, attributes);
             return;
         }
 
-        // Check for sparse threshold
-        let makes_dictionary =
-            if u64::from(index) > u64::from(materialized_elements) + u64::from(SPARSE_ARRAY_HOLE_THRESHOLD) {
-                !self.keeps_dense_storage_for(index, materialized_elements)
-            } else {
-                kind == IndexedStorageKind::Holey
-                    && index >= self.indexed_elements_capacity()
-                    && !self.keeps_holey_storage_growing_for(index, materialized_elements)
-            };
-        if makes_dictionary {
-            self.transition_to_dictionary();
-            self.indexed_put_dictionary_and_update_size(index, value, attributes);
-            return;
+        let length = self.indexed_array_like_size();
+        let end = index.checked_add(1).expect("an array index is below u32::MAX");
+        if needs_storage {
+            // OPTIMIZATION: An array that got its length first, like Array(n), mostly gets all its elements next.
+            //               Make room for them at once, up to the largest size class.
+            self.ensure_indexed_elements(end.max(length.min(value_storage::MAX_CELL_CAPACITY)));
         }
 
-        if kind == IndexedStorageKind::None {
-            self.indexed_storage_kind.set(if storing_hole || index > 0 {
-                IndexedStorageKind::Holey
-            } else {
-                IndexedStorageKind::Packed
-            });
-            let needed = index + 1;
-            self.ensure_indexed_elements(needed);
-            self.set_indexed_element(index, value);
-            self.set_indexed_array_like_size_field(self.indexed_array_like_size().max(index + 1));
-            return;
-        }
-
-        // Packed or Holey
-        if index >= materialized_elements {
-            // OPTIMIZATION: An array that got its length first, like Array(n), mostly gets all of its elements next.
-            //               Make room for them at once, instead of moving them each time that the storage is full.
-            //               Storage beyond that of a size class can grow in place.
-            let expected_size = self.indexed_array_like_size().min(value_storage::MAX_CELL_CAPACITY);
-            self.ensure_indexed_elements(expected_size.max(index + 1));
-        }
-
-        if index >= self.indexed_array_like_size() {
-            // Growing
-            let new_size = index + 1;
-
-            if self.indexed_storage_kind() == IndexedStorageKind::Packed
-                && (index > self.indexed_array_like_size() || storing_hole)
-            {
-                // Gap created
-                self.indexed_storage_kind.set(IndexedStorageKind::Holey);
-            }
-
-            self.set_indexed_array_like_size_field(new_size);
-        }
-
-        if self.indexed_storage_kind() == IndexedStorageKind::Packed && storing_hole {
+        // Filling the last slot of Array(n) can make it packed. Appending cannot fill an existing
+        // hole, and counting the elements on every append would make growing a holey array quadratic.
+        if value.is_empty() || index > length {
             self.indexed_storage_kind.set(IndexedStorageKind::Holey);
+        } else if kind == IndexedStorageKind::None
+            || (kind == IndexedStorageKind::Holey
+                && end == length
+                && self.indexed_element(index).is_empty()
+                && self.indexed_real_size() + 1 == length as usize)
+        {
+            self.indexed_storage_kind.set(IndexedStorageKind::Packed);
         }
-
         self.set_indexed_element(index, value);
-
-        // Promote Holey -> Packed when filling the last hole.
-        // Only check when writing to the last index to avoid O(N^2) scanning.
-        if self.indexed_storage_kind() == IndexedStorageKind::Holey && index == self.indexed_array_like_size() - 1 {
-            let available_elements = self.indexed_packed_element_count();
-            let has_holes = (0..available_elements).any(|index| self.indexed_element(index).is_empty());
-            if !has_holes && self.indexed_elements_capacity() >= self.indexed_array_like_size() {
-                self.indexed_storage_kind.set(IndexedStorageKind::Packed);
-            }
+        if end > length {
+            self.set_indexed_array_like_size_field(end);
         }
     }
 
