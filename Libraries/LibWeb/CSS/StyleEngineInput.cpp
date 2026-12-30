@@ -13,30 +13,16 @@
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/FormAssociatedTextControlElement.h>
-#include <LibWeb/HTML/HTMLBRElement.h>
-#include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
-#include <LibWeb/HTML/HTMLFieldSetElement.h>
-#include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLMeterElement.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
-#include <LibWeb/HTML/HTMLProgressElement.h>
-#include <LibWeb/HTML/HTMLSelectElement.h>
-#include <LibWeb/HTML/HTMLSlotElement.h>
-#include <LibWeb/HTML/HTMLTableCellElement.h>
-#include <LibWeb/HTML/HTMLTableColElement.h>
-#include <LibWeb/HTML/HTMLTableElement.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
@@ -44,14 +30,9 @@
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/RenderDocument.h>
-#include <LibWeb/MathML/TagNames.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
-#include <LibWeb/SVG/SVGMaskElement.h>
-#include <LibWeb/SVG/SVGPatternElement.h>
-#include <LibWeb/SVG/SVGSwitchElement.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 
@@ -218,44 +199,6 @@ void StyleEngineFFI::web_css_publish_element_beside_row(DOM::Node const* element
         record_element_inline_style_properties(element);
     if (publishes & BESIDE_ROW_REPLACED_CONTENT)
         publish_element_replaced_content_input(element, element.document().style_computer().style_engine());
-}
-
-void StyleEngineFFI::web_css_finish_subtree_arrivals(GC::Ref<DOM::Node> const* roots, size_t root_count)
-{
-    // The insertion that connected a subtree marked it for the layout tree build under the identity it did not have
-    // yet, so the mark is made here, as the insertion would have made it.
-    for (size_t i = 0; i < root_count; ++i) {
-        auto const* parent = roots[i]->parent();
-        if (parent && (parent->is_html_style_element() || parent->is_svg_style_element()) && !parent->may_have_layout_box())
-            continue;
-        roots[i]->set_needs_layout_tree_update(DOM::RustFFI::LayoutTreeUpdateReason::NodeInsertBefore);
-    }
-}
-
-void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const* element_node)
-{
-    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
-    auto& style_engine = element.document().style_computer().style_engine();
-
-    // Whether an SVG element's position must become static, and whether it gets a box at all, depends on the
-    // elements above it. A preserved move changes that chain without giving the moved subtree another arrival
-    // notification.
-    element.for_each_shadow_including_inclusive_descendant([&](auto& node) {
-        if (auto* descendant = as_if<DOM::Element>(node); descendant && descendant->namespace_uri() == Namespace::SVG && descendant->style_node_id() != no_style_node) {
-            StyleEngineFFI::style_engine_record_element_facts(descendant, StyleEngineFFI::ELEMENT_FACTS_ADJUSTMENT | StyleEngineFFI::ELEMENT_FACTS_BOX_KIND);
-            style_engine.record_derived_element_style_input_change(descendant->style_node_id(), StyleEngine::RecomputeStyle);
-        }
-        // A table cell's hints come from the table it is now under.
-        if (auto* descendant = as_if<DOM::Element>(node); descendant && descendant->namespace_uri() == Namespace::HTML && descendant->style_node_id() != no_style_node
-            && first_is_one_of(descendant->local_name(), HTML::TagNames::td, HTML::TagNames::th))
-            StyleEngineFFI::style_engine_republish_presentational_hints(descendant);
-        return TraversalDecision::Continue;
-    });
-
-    // Moving to a different parent changes the inherited input even if the moved element
-    // matches exactly the same rules. Recomputing its style lets ordinary inherited-style
-    // propagation carry any change through its light and shadow subtrees.
-    style_engine.record_derived_element_style_input_change(element.style_node_id(), StyleEngine::RecomputeStyle);
 }
 
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element& element)

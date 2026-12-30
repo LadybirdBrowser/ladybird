@@ -14,28 +14,52 @@ use super::boundary::StyleChange;
 use super::bridge::{FfiFeatureKind, FfiFeatureValueKind, FfiLocalFeatureDelta};
 use super::dom_inputs::{self, OldPlace};
 use super::dom_tree_relations::PreviousSiblings;
+use super::element_facts::{ELEMENT_FACTS_ADJUSTMENT, ELEMENT_FACTS_BOX_KIND, record_element_facts};
 use super::element_parts;
 use super::engine_calls::EngineWrite;
+use super::presentational_hints::republish_presentational_hints;
 use super::tree::StyleNodeID;
+use crate::css::state_invalidation::record_style_to_recompute;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, NodeType};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots;
+use crate::dom::tree::shadow_including_inclusive_descendants;
 use crate::html::html_element;
 use crate::layout::layout_changes::{self, LayoutChange};
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
 use smallvec::SmallVec;
 
-unsafe extern "C" {
-    /// Republishes what the ancestors of `element`, which moved to another parent, decide for it and the shadow-including
-    /// descendants: the adjustment facts and box kinds of SVG elements, the hints of table cells, and its inherited
-    /// input.
-    fn web_css_republish_context_of_moved_subtree(element: &NodeCell);
+/// Republishes what the ancestors of `element`, which moved to another parent, decide for it and the shadow-including
+/// descendants.
+fn republish_context_of_moved_subtree(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // Whether an SVG element's position must become static, and whether it gets a box at all, depends on the
+    // elements above it. A preserved move changes that chain without giving the moved subtree another arrival
+    // notification.
+    for descendant in shadow_including_inclusive_descendants(element) {
+        let class = descendant.class_id();
+        if class.is_a(NodeClassId::SVGElement) {
+            record_element_facts(
+                main_thread,
+                descendant,
+                ELEMENT_FACTS_ADJUSTMENT | ELEMENT_FACTS_BOX_KIND,
+            );
+            record_style_to_recompute(descendant);
+        }
+        // A table cell's hints come from the table it is now under.
+        if class.is_a(NodeClassId::HTMLTableCellElement) && descendant.style_node_id().is_some() {
+            republish_presentational_hints(main_thread, descendant);
+        }
+    }
+
+    // Moving to a different parent changes the inherited input even if the moved element
+    // matches exactly the same rules. Recomputing its style lets ordinary inherited-style
+    // propagation carry any change through its light and shadow subtrees.
+    record_style_to_recompute(element);
 }
 
 fn is_text(node: NodeRef) -> bool {
@@ -452,8 +476,7 @@ pub(crate) fn record_element_moved(
         // Language and directionality resolve through the parent chain, but are published facts rather than computed
         // values. Republish them for the moved subtree from its new place.
         super::language_inputs::invalidate_style_after_parent_change(main_thread, element);
-        // SAFETY: The element is live.
-        unsafe { web_css_republish_context_of_moved_subtree(element.cell()) };
+        republish_context_of_moved_subtree(main_thread, element);
 
         // The tree the element's light descendants stand in moved with it, which they answer for themselves. Their own
         // shadow trees are scopes of their own.

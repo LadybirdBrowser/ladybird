@@ -23,14 +23,13 @@ use crate::css::style::input_types::STYLE_REACTION_RECOMPUTE_STYLE;
 use crate::css::style::input_types::StateFact;
 use crate::css::style::language_inputs::invalidate_style_after_directionality_change;
 use crate::css::style::presentational_hints::presentational_hint_attribute_changed;
-use crate::css::style::tree::StyleNodeID;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_STYLE_USES_ATTR_CSS_FUNCTION;
 use crate::dom::element_steps::attribute_is_presentational_hint;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::pseudo_element::associated_shadow_host_pseudo_element_plus_one;
+use crate::dom::pseudo_element::associated_shadow_host_pseudo_element;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots::is_slot;
@@ -497,9 +496,9 @@ pub(crate) fn invalidate_style_after_attribute_change(
     had_old_value: bool,
     has_value: bool,
 ) {
-    let Some(style_node) = element.style_node_id() else {
+    if element.style_node_id().is_none() {
         return;
-    };
+    }
 
     // An attribute that sources declarations changes what wins on this element. That is a
     // declaration input, not a selector one, and StyleEngine reaches the element from it directly.
@@ -513,12 +512,10 @@ pub(crate) fn invalidate_style_after_attribute_change(
             // other facts: the element's record is driven again there, like any derived recompute. A
             // shadow host's element-backed pseudo-elements read its attributes too, and are driven
             // again with it.
-            record_style_to_recompute(element, style_node);
+            record_style_to_recompute(element);
             for shadow_element in element.shadow_root().into_iter().flat_map(NodeRef::descendants) {
-                if associated_shadow_host_pseudo_element_plus_one(shadow_element) != 0
-                    && let Some(style_node) = shadow_element.style_node_id()
-                {
-                    record_style_to_recompute(shadow_element, style_node);
+                if associated_shadow_host_pseudo_element(shadow_element).is_some() {
+                    record_style_to_recompute(shadow_element);
                 }
             }
         }
@@ -532,8 +529,8 @@ pub(crate) fn invalidate_style_after_attribute_change(
     record_states_implied_by_attribute(main_thread, element, name, had_old_value);
 }
 
-fn record_style_to_recompute(element: NodeRef, style_node: StyleNodeID) {
-    if let Some(host) = element.document_core().style_engine_host() {
+pub(crate) fn record_style_to_recompute(element: NodeRef) {
+    if let Some((host, style_node)) = element.document_core().style_engine_host().zip(element.style_node_id()) {
         let change = StyleChange::RecordDerivedElementStyleInput {
             node: Some(style_node),
             reaction: STYLE_REACTION_RECOMPUTE_STYLE,
