@@ -20,7 +20,6 @@ use crate::painting::paint_order;
 use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_geometry;
 use crate::painting::record::PaintRecorder;
-use crate::painting::record::change_ticks::RowPaintChange;
 use crate::painting::record::paint::background::paint_resolved_background;
 use crate::painting::record::paint::background_resolution::{
     BackgroundPaintInputs, background_color_animation_effect, resolve_background_layers,
@@ -193,14 +192,11 @@ impl LayoutNodeArena {
         while let Some(node) = ancestor {
             let rows = self.paintable_rows();
             let display = style_queries::display(&rows, node);
-            ancestor = paint_order::paint_parent(&rows, node);
-            if display.is_table_inside() {
-                self.note_paint_change_keeping_own_ink_overflow(node, RowPaintChange::ORDER);
-            }
-            if !paints_background_in_cells(display) {
+            let is_part = paints_background_in_cells(display);
+            ancestor = paint_order::paint_parent(&rows, node).filter(|_| is_part);
+            if !(is_part || display.is_table_inside()) || !self.stamp_cells_changed(node) {
                 return;
             }
-            self.note_paint_change_keeping_own_ink_overflow(node, RowPaintChange::DRAWING);
         }
     }
 }

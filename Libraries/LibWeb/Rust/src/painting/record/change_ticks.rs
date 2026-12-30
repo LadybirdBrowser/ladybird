@@ -87,6 +87,8 @@ pub(crate) struct PaintChangeStamps {
     pub(crate) order_changed_at: PaintGeneration,
     /// Anything in its paint subtree.
     pub(crate) changed_below_at: PaintGeneration,
+    /// The cells of a table, row group or row: where they are and which of them show backgrounds.
+    pub(crate) cells_changed_at: PaintGeneration,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -95,6 +97,7 @@ pub(crate) struct RowChanges {
     pub(crate) scroll_metadata: bool,
     pub(crate) order: bool,
     pub(crate) below: bool,
+    pub(crate) cells: bool,
 }
 
 impl RowChanges {
@@ -103,6 +106,7 @@ impl RowChanges {
         scroll_metadata: false,
         order: false,
         below: false,
+        cells: false,
     };
 
     pub(crate) fn any(self) -> bool {
@@ -117,6 +121,7 @@ impl PaintChangeStamps {
             scroll_metadata_changed_at: generation_writes_stamp_with,
             order_changed_at: generation_writes_stamp_with,
             changed_below_at: 0,
+            cells_changed_at: 0,
         }
     }
 
@@ -126,6 +131,7 @@ impl PaintChangeStamps {
             scroll_metadata: self.scroll_metadata_changed_at > as_of,
             order: self.order_changed_at > as_of,
             below: self.changed_below_at > as_of,
+            cells: self.cells_changed_at > as_of,
         }
     }
 
@@ -316,6 +322,16 @@ impl LayoutNodeArena {
             }
             current_row = ancestor;
         }
+    }
+
+    pub(crate) fn stamp_cells_changed(&mut self, row: NodeSlotId) -> bool {
+        if !self.paintable_row_is_populated(row)
+            || !self.stamp(row, |stamps, current| stamps.cells_changed_at = current)
+        {
+            return false;
+        }
+        self.stamp_paint_ancestors_as_changed_below(row);
+        true
     }
 
     // Resource subtrees (masks, clips, patterns) are not painted where they sit in the layout tree but by the element
