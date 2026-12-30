@@ -187,16 +187,16 @@ impl SessionIds {
             .retain(|_, closed_tab_id| session_ids.contains_key(closed_tab_id));
     }
 
-    fn session_id_of(&mut self, closed_tab_id: u64) -> Result<String, String> {
+    fn session_id_of(&mut self, closed_tab_id: u64) -> String {
         if let Some(session_id) = self.session_ids.get(&closed_tab_id) {
-            return Ok(session_id.clone());
+            return session_id.clone();
         }
         let mut random = [0u8; 16];
-        getrandom::fill(&mut random).map_err(|_| "The closed tabs are not available".to_owned())?;
+        ak::fill_with_random(&mut random);
         let session_id: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
         self.session_ids.insert(closed_tab_id, session_id.clone());
         self.closed_tab_ids.insert(session_id.clone(), closed_tab_id);
-        Ok(session_id)
+        session_id
     }
 }
 
@@ -266,7 +266,7 @@ pub fn recently_closed_result(
     let mut sessions = Vec::new();
     for (closed_tab_id, closed_tab) in closed_tabs {
         let mut tab = Map::new();
-        tab.insert("sessionId".to_owned(), json!(ids.session_id_of(closed_tab_id)?));
+        tab.insert("sessionId".to_owned(), json!(ids.session_id_of(closed_tab_id)));
         if let Some(index) = closed_tab.get("index").and_then(Value::as_u64) {
             tab.insert("index".to_owned(), json!(index));
         }

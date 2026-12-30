@@ -45,7 +45,7 @@ impl CompositorCore {
     pub fn allocate_placeholder_canvas(&self, owner: WebContentClientId, size: IntSize) -> (CanvasId, u64) {
         let canvas_id = CanvasId(self.raster.canvas_surfaces().reserve_ids(1));
         let mut secret = [0; size_of::<u64>()];
-        getrandom::fill(&mut secret).expect("the platform CSPRNG fills buffers");
+        ak::fill_with_random(&mut secret);
         let secret = u64::from_ne_bytes(secret);
         let placeholder = PlaceholderCanvas {
             owner,

@@ -38,7 +38,7 @@ pub fn is_valid_uuid(text: &str) -> bool {
 /// Makes a random (version 4) UUID.
 pub fn generate_uuid() -> String {
     let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes).expect("the platform CSPRNG fills buffers");
+    ak::fill_with_random(&mut bytes);
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
     let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();

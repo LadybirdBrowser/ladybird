@@ -86,9 +86,9 @@ pub fn free_path_in(directory: &Path, name: &Path, is_free: impl Fn(&Path) -> bo
 }
 
 /// The path that a file is written to until it is complete. It has a random part, so no server can foresee it.
-pub fn temporary_path(directory: &Path, destination: &Path, download: DownloadId, format: Format) -> Result<PathBuf> {
+pub fn temporary_path(directory: &Path, destination: &Path, download: DownloadId, format: Format) -> PathBuf {
     let mut random = [0; 16];
-    getrandom::fill(&mut random).map_err(Error::other)?;
+    ak::fill_with_random(&mut random);
     // NB: This is a version 4 UUID.
     let random = u128::from_be_bytes(random) & !(0xf << 76) & !(0b11 << 62) | 4 << 76 | 0b10 << 62;
     let hex = format!("{random:032x}");
@@ -109,7 +109,7 @@ pub fn temporary_path(directory: &Path, destination: &Path, download: DownloadId
 
     let mut name = truncate_filename(name_of(destination), MAXIMUM_FILENAME_LENGTH - suffix.len()).to_vec();
     name.extend_from_slice(suffix.as_bytes());
-    Ok(path_in(directory, path_from_bytes(&name).as_os_str()))
+    path_in(directory, path_from_bytes(&name).as_os_str())
 }
 
 fn is_temporary_name(name: &[u8]) -> bool {
@@ -298,11 +298,11 @@ mod tests {
         let long_name = "é".repeat(200);
         for name in ["a.txt", "..odd..name", &long_name] {
             let destination = Path::new("/d").join(name);
-            let path = temporary_path(Path::new("/d"), &destination, DownloadId(7), Format::Original).unwrap();
+            let path = temporary_path(Path::new("/d"), &destination, DownloadId(7), Format::Original);
             assert_eq!(path.parent(), Some(Path::new("/d")));
             assert_ne!(
                 path,
-                temporary_path(Path::new("/d"), &destination, DownloadId(7), Format::Original).unwrap()
+                temporary_path(Path::new("/d"), &destination, DownloadId(7), Format::Original)
             );
             let name = name_of(&path);
             assert!(is_temporary_name(name));
@@ -319,8 +319,7 @@ mod tests {
             &path_from_bytes(b"/d/\xff.bin"),
             DownloadId(1),
             Format::Original,
-        )
-        .unwrap();
+        );
         assert!(name_of(&path).starts_with(b"\xff.bin.1."));
     }
 

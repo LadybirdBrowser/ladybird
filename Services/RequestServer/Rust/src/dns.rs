@@ -542,7 +542,7 @@ impl Resolver {
         options: LookupOptions,
     ) -> Option<Vec<IpAddr>> {
         let mut bytes = [0u8; 16];
-        getrandom::fill(&mut bytes).ok()?;
+        ak::fill_with_random(&mut bytes);
         let name: String = bytes.iter().map(|byte| char::from(b'a' + byte % 26)).collect();
         let resolver = Self::new(server, settings);
         let link_local = libdns_rust::resolver::is_link_local_name(host);
@@ -573,7 +573,8 @@ impl Resolver {
             Box::new(is_ipv6_globally_reachable),
             Box::new(|| {
                 let mut id = [0; 2];
-                getrandom::fill(&mut id).ok().map(|()| u16::from_ne_bytes(id))
+                ak::fill_with_random(&mut id);
+                Some(u16::from_ne_bytes(id))
             }),
         );
         resolver.set_server(settings.server(), Instant::now());

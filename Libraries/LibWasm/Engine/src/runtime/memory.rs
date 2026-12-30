@@ -212,7 +212,7 @@ impl SharedMemory {
         // NB: An id that a message carries must not be guessable, as a message can come from another process.
         let random_id = || {
             let mut bytes = [0u8; 8];
-            getrandom::fill(&mut bytes).expect("the platform CSPRNG fills buffers");
+            ak::fill_with_random(&mut bytes);
             u64::from_ne_bytes(bytes)
         };
         let mut id = random_id();

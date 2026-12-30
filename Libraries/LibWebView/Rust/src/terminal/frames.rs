@@ -8,7 +8,7 @@
 
 use std::collections::VecDeque;
 use std::fs::OpenOptions;
-use std::io::{Error, ErrorKind, Result, Write};
+use std::io::{ErrorKind, Result, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::PathBuf;
 
@@ -266,7 +266,7 @@ impl FrameTransmitter {
     fn write_file(&mut self, contents: &[u8]) -> Result<PathBuf> {
         loop {
             let mut random = [0; 8];
-            getrandom::fill(&mut random).map_err(Error::other)?;
+            ak::fill_with_random(&mut random);
             // The terminal only reads image files whose path names them as such, in a temporary directory.
             let path = PathBuf::from(format!(
                 "/tmp/tty-graphics-protocol-ladybird-{}-{:016x}.rgb",

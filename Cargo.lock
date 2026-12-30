@@ -90,6 +90,7 @@ name = "ak"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "getrandom 0.4.2",
  "ladybird_build_support",
  "libc",
 ]
@@ -671,7 +672,6 @@ version = "0.1.0"
 dependencies = [
  "ak",
  "cbindgen",
- "getrandom 0.4.2",
  "ladybird_allocator",
  "ladybird_build_support",
  "ladybird_objc",
@@ -2290,7 +2290,6 @@ dependencies = [
  "fARM64",
  "flapc",
  "foldhash 0.2.0",
- "getrandom 0.4.2",
  "hashbrown 0.17.1",
  "iced-x86",
  "indexmap",
@@ -2467,7 +2466,6 @@ dependencies = [
  "ak",
  "arrayvec",
  "encoding_rs",
- "getrandom 0.4.2",
  "icu_normalizer",
  "idna",
  "idna_adapter",
@@ -2489,7 +2487,6 @@ dependencies = [
  "ak",
  "cc",
  "flapc",
- "getrandom 0.4.2",
  "ladybird_allocator",
  "ladybird_build_support",
  "libc",
@@ -2602,7 +2599,6 @@ dependencies = [
  "chardetng",
  "encoding_rs",
  "foldhash 0.2.0",
- "getrandom 0.4.2",
  "hashbrown 0.17.1",
  "indexmap",
  "ladybird_build_support",
@@ -2696,7 +2692,6 @@ version = "0.1.0"
 dependencies = [
  "ak",
  "crc32fast",
- "getrandom 0.4.2",
  "ladybird_allocator",
  "ladybird_build_support",
  "ladybird_test_links",
@@ -3505,7 +3500,6 @@ name = "requestserver_service"
 version = "0.1.0"
 dependencies = [
  "ak",
- "getrandom 0.4.2",
  "ladybird_allocator",
  "ladybird_build_support",
  "ladybird_test_links",

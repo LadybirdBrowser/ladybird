@@ -20,7 +20,6 @@ thread-sanitizer = []
 ak = { path = "../../../AK/Rust" }
 bytemuck = "1"
 foldhash = "0.2"
-getrandom = "0.4"
 hashbrown = { version = "0.17.1", default-features = false }
 indexmap = "2"
 ladybird_allocator = { path = "../../RustAllocator", optional = true }
