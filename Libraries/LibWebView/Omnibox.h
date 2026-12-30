@@ -32,7 +32,7 @@ public:
     virtual void query(AutocompleteQueryID, String, size_t max_suggestions) = 0;
     virtual void cancel() = 0;
     // Extension keywords do not navigate or contribute to autocomplete rankings.
-    virtual bool accept_extension_input(String const&) { return false; }
+    virtual bool accept_extension_input(String const&, Optional<u64>) { return false; }
     virtual void record_engagement(OmniboxEngagement) { }
 };
 
@@ -202,7 +202,7 @@ private:
     Optional<size_t> suggestion_index_for_return() const;
     void commit_suggestion(AutocompleteSuggestion, bool record_engagement, bool was_explicit);
     void commit_suggestion_text(String, OmniboxDestinationKind);
-    bool accept_extension_input(String const&);
+    bool accept_extension_input(String const&, Optional<u64> = {});
     void commit_verbatim(String);
     void adopt_display_text_as_query();
     void apply_completion(String suggestion_text, String completion_text);

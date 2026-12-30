@@ -90,6 +90,11 @@ public:
         ++cancel_count;
     }
 
+    virtual bool accept_extension_input(String const& text, Optional<u64> load_serial) override
+    {
+        return on_accept_extension_input ? on_accept_extension_input(text, load_serial) : false;
+    }
+
     virtual void record_engagement(WebView::OmniboxEngagement engagement) override
     {
         engagements.append(move(engagement));
@@ -116,6 +121,7 @@ public:
     }
 
     Function<void()> after_delivery;
+    Function<bool(String const&, Optional<u64>)> on_accept_extension_input;
 
     Vector<String> queries;
     Vector<WebView::AutocompleteQueryID> query_ids;
@@ -2289,6 +2295,28 @@ TEST_CASE(escape_closes_a_popup_that_shows_older_rows)
     EXPECT_EQ(harness.omnibox.escape_pressed(), Omnibox::EscapeAction::ClosedPopup);
     EXPECT(!harness.shown_popup.is_visible);
     EXPECT_EQ(harness.omnibox.escape_pressed(), Omnibox::EscapeAction::EndEditing);
+}
+
+TEST_CASE(retained_extension_row_keeps_its_load_identity)
+{
+    Harness harness;
+    Optional<u64> accepted_load_serial;
+    harness.provider->on_accept_extension_input = [&](String const&, Optional<u64> load_serial) {
+        accepted_load_serial = load_serial;
+        return true;
+    };
+    harness.begin_editing("books"sv);
+    harness.press_key(' ');
+    auto suggestion = row(AutocompleteSuggestionSource::Extension, "books "sv);
+    suggestion.is_verbatim = true;
+    suggestion.extension_load_serial = 42;
+    harness.provider->deliver({ move(suggestion) });
+
+    EXPECT_EQ(harness.omnibox.escape_pressed(), Omnibox::EscapeAction::ClosedPopup);
+    EXPECT(harness.omnibox.select_next_suggestion());
+    harness.omnibox.suggestion_clicked(0);
+    EXPECT_EQ(accepted_load_serial, 42u);
+    EXPECT(harness.commits.is_empty());
 }
 
 TEST_CASE(completion_and_preview_show_the_decoded_address)

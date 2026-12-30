@@ -81,6 +81,7 @@ struct WEBVIEW_API AutocompleteSuggestion {
     bool is_visited_host { false };
     bool can_be_automatically_selected { true };
     bool can_be_inline_completed { false };
+    Optional<u64> extension_load_serial;
 };
 
 struct AutocompleteMatchRange {
