@@ -254,9 +254,10 @@ void NodeWithStyle::attach_style_resources(CSS::StyleRecordID style_record, Pain
     Painting::push_paint_facts_after_style_attach(*this, dom_node);
 }
 
-void NodeWithStyle::refresh_style_from_arena(CSS::StyleRecordID record, CSS::ComputedValuesFFI::StyleRecordGroups const* payloads, bool derived, bool should_attach_resources)
+void NodeWithStyle::refresh_style_from_arena(RustFFI::NodeKind kind, CSS::StyleRecordID record, CSS::ComputedValuesFFI::StyleRecordGroups const* payloads, bool derived, bool should_attach_resources)
 {
     release_pinned_style_record();
+    m_kind = kind;
     m_style_record_identity = record;
     m_style_record = payloads;
     m_has_layout_derived_style = derived;
