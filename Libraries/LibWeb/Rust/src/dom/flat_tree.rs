@@ -43,6 +43,11 @@ pub(crate) trait FlatTree: Copy {
         children
     }
 
+    /// Whether the child `a` of `node` comes before its child `b`.
+    fn has_child_before(self, node: Self::Node, a: Self::Node, b: Self::Node) -> bool {
+        self.children(node).find(|&child| child == a || child == b) == Some(a)
+    }
+
     /// `node` and its ancestors in the flat tree.
     fn inclusive_ancestors(self, node: Self::Node) -> impl Iterator<Item = Self::Node> {
         core::iter::successors(Some(node), move |&node| self.parent(node))
@@ -115,6 +120,20 @@ impl FlatTree for Document {
             children.find(|&child| child == after);
         }
         children
+    }
+
+    fn has_child_before(self, node: NodeRef, a: NodeRef, b: NodeRef) -> bool {
+        // OPTIMIZATION: A walk on from both children at once is short if they are near each other, or near the last
+        //               child.
+        let (mut after_a, mut after_b) = (self.children_after(node, Some(a)), self.children_after(node, Some(b)));
+        loop {
+            match (after_a.next(), after_b.next()) {
+                (Some(child), _) if child == b => return true,
+                (_, Some(child)) if child == a => return false,
+                (Some(_), Some(_)) => {}
+                (after_a, _) => return after_a.is_some(),
+            }
+        }
     }
 
     fn dom_parent(self, node: NodeRef) -> Option<NodeRef> {
@@ -346,9 +365,9 @@ impl<N: Copy + PartialEq> BoundaryPlace<N> {
             (a, b) if a == b => Ordering::Equal,
             (None, _) => Ordering::Greater,
             (_, None) => Ordering::Less,
-            (Some(a), Some(b)) => match tree.children(common_ancestor).find(|&child| child == a || child == b) {
-                Some(first) if first == a => Ordering::Less,
-                _ => Ordering::Greater,
+            (Some(a), Some(b)) => match tree.has_child_before(common_ancestor, a, b) {
+                true => Ordering::Less,
+                false => Ordering::Greater,
             },
         };
         // A boundary point right before a child comes before everything in that child.
