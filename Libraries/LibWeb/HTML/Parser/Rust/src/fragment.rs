@@ -167,17 +167,28 @@ impl Drop for ScannedFragment {
 /// since the host links children below a new element without running them.
 macro_rules! supported_tags {
     ($($name:tt),+ $(,)?) => {
+        // NB: Only ASCII letters match a lowercase ASCII letter when we ignore bit 5. This lets both tag name
+        //     comparisons fold case without testing each code unit for membership in the ASCII alphabet.
+        const _: () = {
+            let letters = concat!($($name),+).as_bytes();
+            let mut i = 0;
+            while i < letters.len() {
+                assert!(letters[i].is_ascii_lowercase());
+                i += 1;
+            }
+        };
+
         /// Recognize a supported name and its delimiter in one pass. Each tag name
         /// in this list has to be followed by whitespace, '/' or '>'.
-        fn supported_tag<T: CodeUnit>(input: &[T]) -> Option<(TagId, usize)> {
-            let first = (*input.first()?).into();
+        fn supported_tag<T: CodeUnit>(input: &[T]) -> Option<(TagId, usize, T)> {
+            let first = (*input.first()?).into() | 0x20;
             $(
                 if first == u16::from($name.as_bytes()[0])
                     && let Some(&next) = input.get($name.len())
                     && (matches!(next.into(), 0x2F | 0x3E) || is_tag_whitespace(next.into()))
-                    && equals_ascii(&input[..$name.len()], $name.as_bytes())
+                    && equals_tag_name(&input[..$name.len()], $name.as_bytes())
                 {
-                    return Some((tag_id!($name), $name.len()));
+                    return Some((tag_id!($name), $name.len(), next));
                 }
             )+
             None
@@ -213,6 +224,16 @@ fn is_tag_whitespace(code_unit: u16) -> bool {
     matches!(code_unit, 0x09 | 0x0A | 0x0C | 0x20)
 }
 
+/// Compares a candidate with a supported tag name of the same length.
+#[inline(always)]
+fn equals_tag_name<T: CodeUnit>(code_units: &[T], name: &[u8]) -> bool {
+    debug_assert_eq!(code_units.len(), name.len());
+    code_units
+        .iter()
+        .zip(name)
+        .all(|(&unit, &byte)| (unit.into() | 0x20) == u16::from(byte))
+}
+
 fn equals_ascii<T: CodeUnit>(code_units: &[T], ascii: &[u8]) -> bool {
     code_units.len() == ascii.len()
         && code_units
@@ -221,9 +242,15 @@ fn equals_ascii<T: CodeUnit>(code_units: &[T], ascii: &[u8]) -> bool {
             .all(|(&code_unit, &byte)| code_unit.into() == u16::from(byte))
 }
 
-/// Whether the `length` code units of `input` at `first` are the ones at `second`. Both runs must be in the input.
+enum NameKind {
+    Tag,
+    Attribute,
+}
+
+/// Compares a name we've already scanned with a candidate of the same length. Tag names can differ in ASCII case.
+/// Attribute names must match exactly since the scanner only takes lowercase ones.
 #[inline(always)]
-fn runs_are_equal<T: CodeUnit>(input: &[T], first: usize, second: usize, length: usize) -> bool {
+fn names_are_equal<T: CodeUnit>(input: &[T], first: usize, second: usize, length: usize, kind: NameKind) -> bool {
     // OPTIMIZATION: Tag names are short, so for input of one byte per code unit two names that fit in a word are
     //               compared as one word each, instead of with a call to compare memory.
     if let Utf16View::Latin1(bytes) = T::view(input)
@@ -233,9 +260,21 @@ fn runs_are_equal<T: CodeUnit>(input: &[T], first: usize, second: usize, length:
         let word_at = |offset: usize| u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap());
         // NB: The low `length` bytes of a little-endian word are the first `length` bytes of the input there.
         let mask = u64::MAX.checked_shr(64 - 8 * length as u32).unwrap_or(0);
+        let mask = match kind {
+            NameKind::Tag => mask & !u64::from_le_bytes([0x20; 8]),
+            NameKind::Attribute => mask,
+        };
         return (word_at(first) ^ word_at(second)) & mask == 0;
     }
-    input[first..first + length] == input[second..second + length]
+    let first = &input[first..first + length];
+    let second = &input[second..second + length];
+    match kind {
+        NameKind::Tag => first
+            .iter()
+            .zip(second)
+            .all(|(&a, &b)| (a.into() ^ b.into()) & !0x20 == 0),
+        NameKind::Attribute => first == second,
+    }
 }
 
 fn scan<T: CodeUnit>(input: &[T], tape: &mut RustHtmlFragmentTape) -> bool {
@@ -343,14 +382,18 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         let name_start = open_element.name_start as usize;
         let name_length = open_element.name_length as usize;
         let name_end = self.offset + name_length;
-        if name_end > input.len() || !runs_are_equal(input, name_start, self.offset, name_length) {
+        if name_end >= input.len() || !names_are_equal(input, name_start, self.offset, name_length, NameKind::Tag) {
             return false;
         }
         // NB: An end tag with a longer name is turned down below, as it has a name character where '>' has to be.
-        self.offset = name_end;
-        self.skip_whitespace();
-        if !self.consume(b'>') {
-            return false;
+        if input[name_end].into() == u16::from(b'>') {
+            self.offset = name_end + 1;
+        } else {
+            self.offset = name_end;
+            self.skip_whitespace();
+            if !self.consume(b'>') {
+                return false;
+            }
         }
         // There is always at least the operation that appended the element we just closed.
         self.tape
@@ -363,10 +406,10 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
 
     fn scan_start_tag(&mut self) -> bool {
         let name_start = self.offset;
-        let Some(tag) = self.scan_supported_tag() else {
+        let Some((tag, name_length, delimiter)) = supported_tag(&self.input[self.offset..]) else {
             return false;
         };
-        let name_length = self.offset - name_start;
+        self.offset += name_length;
         let open_elements = &self.tape.open_elements;
 
         // Leave implicit closing of anchors, buttons, and list items to the general parser.
@@ -392,7 +435,7 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
 
         let is_void = tag == tag_id!("br") || tag == tag_id!("input");
         let tag_slot = self.tag_slot(tag);
-        let Some((start, length)) = self.scan_attributes(tag_slot, is_void) else {
+        let Some((start, length)) = self.scan_attributes(tag_slot, is_void, delimiter) else {
             return false;
         };
         self.tape.operations.push(RustFfiHtmlFragmentOperation {
@@ -411,11 +454,13 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         true
     }
 
-    fn scan_attributes(&mut self, tag_slot: u8, is_void: bool) -> Option<(u32, u32)> {
-        self.skip_whitespace();
-        if self.consume(b'>') {
+    fn scan_attributes(&mut self, tag_slot: u8, is_void: bool, delimiter: T) -> Option<(u32, u32)> {
+        // OPTIMIZATION: The tag name lookup already read the delimiter.
+        if delimiter == T::from(b'>') {
+            self.offset += 1;
             return Some((0, 0));
         }
+        self.skip_whitespace();
         // OPTIMIZATION: The same start tag often appears in every item of a list.
         //               For the same tag name and identical input through the closing
         //               '>', we can refer to the attributes already on the tape. We
@@ -443,7 +488,13 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
                     break;
                 };
                 if next.into() != u16::from(b'=')
-                    || !runs_are_equal(self.input, previous.name_start as usize, start, length)
+                    || !names_are_equal(
+                        self.input,
+                        previous.name_start as usize,
+                        start,
+                        length,
+                        NameKind::Attribute,
+                    )
                 {
                     break;
                 }
@@ -562,12 +613,6 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             value_is_ascii: value.is_ascii,
         });
         true
-    }
-
-    fn scan_supported_tag(&mut self) -> Option<TagId> {
-        let (tag, length) = supported_tag(&self.input[self.offset..])?;
-        self.offset += length;
-        Some(tag)
     }
 
     /// Scans an attribute name of lowercase ASCII letters, digits and hyphens. Leave other names to the general parser.
@@ -882,7 +927,7 @@ mod tests {
             "a\0b",
             "<p>x</p>",
             "<my-element></my-element>",
-            "<DIV></DIV>",
+            "<DiV></DiB>",
             "<div>",
             "</div>",
             "<div></span>",
@@ -915,6 +960,25 @@ mod tests {
     }
 
     #[test]
+    fn tag_names_match_in_any_ascii_case() {
+        for (mixed, lowercase) in [
+            ("<DIV></div>", "<div></div>"),
+            ("<sPaN>x</SPAN>", "<span>x</span>"),
+            (
+                "<UL><lI><InPuT type='text'><BR></LI></Ul>",
+                "<ul><li><input type='text'><br></li></ul>",
+            ),
+            ("<SeCtIoN>水</sEcTiOn>", "<section>水</section>"),
+        ] {
+            assert_eq!(scan_str(mixed).unwrap(), scan_str(lowercase).unwrap());
+        }
+        assert!(!accepts("<A><a></a></A>"));
+        assert!(!accepts("<div class='x'></div><DIV CLASS='x'></DIV>"));
+        assert!(!accepts("<D\u{149}V></div>"));
+        assert!(!accepts("<div></D\u{149}V>"));
+    }
+
+    #[test]
     fn supported_tag_names_end_at_a_delimiter() {
         for name in ["s", "span", "strong", "strike", "i", "a", "article", "aside"] {
             for space in ["", " ", "\t", "\n", "\u{c}"] {
@@ -935,6 +999,9 @@ mod tests {
         //     code unit at a time, so each name is tried both with and without more input after it.
         for name in ["b", "li", "nav", "span", "small", "strike", "section"] {
             for padding in ["", "x", "xxxxxxxx"] {
+                let uppercase = name.to_ascii_uppercase();
+                assert!(accepts(&format!("<{name}></{uppercase}>{padding}")));
+                assert!(accepts(&format!("<{uppercase}></{name} >{padding}")));
                 assert!(accepts(&format!("<{name}></{name}>{padding}")), "{name:?} {padding:?}");
                 assert!(accepts(&format!("<{name}>x</{name}>{padding}")), "{name:?} {padding:?}");
                 for position in 0..name.len() {
