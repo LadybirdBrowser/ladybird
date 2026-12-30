@@ -128,24 +128,23 @@ impl CodeUnits {
         self.insert(self.len(), code_units);
     }
 
-    pub fn insert(&mut self, offset: usize, code_units: Utf16View<'_>) {
+    pub fn insert(&mut self, offset: usize, view: Utf16View<'_>) {
         // NB: Input given as UTF-16, such as a string that a script writes, mostly has only code units that fit in a
         //     byte, and then stays at a byte each.
-        let fits_in_bytes = |code_units: &[u16]| code_units.iter().all(|&code_unit| code_unit <= 0xFF);
         if self.is_empty() {
-            *self = match code_units {
-                Utf16View::Utf16(code_units) if fits_in_bytes(code_units) => {
+            *self = match view {
+                Utf16View::Utf16(code_units) if view.fits_in_latin1() => {
                     Self::Latin1(code_units.iter().map(|&code_unit| code_unit as u8).collect())
                 }
-                _ => Self::from(code_units),
+                _ => Self::from(view),
             };
             return;
         }
-        match (&mut *self, code_units) {
+        match (&mut *self, view) {
             (Self::Latin1(input), Utf16View::Latin1(code_units)) => {
                 input.insert_many(offset, code_units.iter().copied());
             }
-            (Self::Latin1(input), Utf16View::Utf16(code_units)) if fits_in_bytes(code_units) => {
+            (Self::Latin1(input), Utf16View::Utf16(code_units)) if view.fits_in_latin1() => {
                 input.insert_many(offset, code_units.iter().map(|&code_unit| code_unit as u8));
             }
             (Self::Utf16(input), Utf16View::Latin1(code_units)) => {
@@ -213,8 +212,8 @@ impl CodeUnits {
     }
 
     /// Appends code units as they are. Unlike `append()`, a string that is empty keeps its buffer.
-    pub fn push_slice(&mut self, code_units: Utf16View<'_>) {
-        match (&mut *self, code_units) {
+    pub fn push_slice(&mut self, view: Utf16View<'_>) {
+        match (&mut *self, view) {
             (Self::Latin1(string), Utf16View::Latin1(code_units)) => string.extend_from_slice(code_units),
             (Self::Utf16(string), Utf16View::Utf16(code_units)) => string.extend_from_slice(code_units),
             (Self::Utf16(string), Utf16View::Latin1(code_units)) => {
@@ -222,9 +221,7 @@ impl CodeUnits {
             }
             // NB: Input stored as UTF-16 is mostly code units that fit in a byte, which keeps this at a byte each
             //     and in the buffer it already has.
-            (Self::Latin1(string), Utf16View::Utf16(code_units))
-                if code_units.iter().all(|&code_unit| code_unit <= 0xFF) =>
-            {
+            (Self::Latin1(string), Utf16View::Utf16(code_units)) if view.fits_in_latin1() => {
                 string.extend(code_units.iter().map(|&code_unit| code_unit as u8));
             }
             (Self::Latin1(string), Utf16View::Utf16(code_units)) => {
@@ -309,6 +306,19 @@ mod tests {
         input.insert(2, Utf16View::Utf16(&[0x100]));
         assert!(matches!(input, CodeUnits::Utf16(_)));
         assert_eq!(input.to_utf16(), [0x41, 0xe9, 0x100, 0xff]);
+    }
+
+    #[test]
+    fn appending_utf16_widens_at_the_first_non_latin1_chunk() {
+        let mut input = CodeUnits::new();
+        let mut chunk = [0xff; 129];
+        input.push_slice(Utf16View::Utf16(&chunk));
+        assert!(matches!(input, CodeUnits::Latin1(_)));
+        chunk[128] = 0x100;
+        input.push_slice(Utf16View::Utf16(&chunk));
+        assert!(matches!(input, CodeUnits::Utf16(_)));
+        assert_eq!(input.slice(0..chunk.len()), Utf16View::Latin1(&[0xff; 129]));
+        assert_eq!(input.slice_from(chunk.len()), Utf16View::Utf16(&chunk));
     }
 
     #[test]
