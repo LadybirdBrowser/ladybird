@@ -30,7 +30,9 @@ use libgfx_rust::image_frame::ImageFrameHandle;
 use libimagedecoderclient_rust::client::DecodedImage;
 use libimagedecoderclient_rust::image::IntSize;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, ExternalMemorySize, Gc, Trace, Visitor, Vm};
-use libweb_rust::dom::bindings::{OnMainThreadByContract, svg_element_has_active_view_box, svg_element_view_box_size};
+use libweb_rust::dom::bindings::{
+    OnMainThreadByContract, svg_element_has_active_view_box, svg_element_view_box_size, svg_image_forget_renderings,
+};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::animated_image::AnimatedImage;
 use libweb_rust::html::bitmap_image::{self, BitmapImage};
@@ -42,6 +44,7 @@ use libweb_rust::html::image_hooks::{FfiNaturalSize, FfiVectorImageKey};
 
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::promise::deferred_invoke;
+use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 
 unsafe extern "C" {
@@ -87,8 +90,6 @@ unsafe extern "C" {
         width: i32,
         height: i32,
     ) -> *mut c_void;
-    /// Has the host of the document of the SVG image forget the renderings it keeps.
-    fn web_svg_image_forget_renderings(root: NonNull<c_void>);
     /// Continues the animations of the document of the SVG image, which pause while it has no clients.
     fn web_svg_image_continue_animations(root: NonNull<c_void>);
     /// Tears down the layout tree of the document of an SVG image that dies.
@@ -495,7 +496,7 @@ impl DecodedImageData {
         vector.natural_size.set(None);
         vector.rendered_frames.borrow_mut().clear();
         // SAFETY: The root element is live.
-        unsafe { web_svg_image_forget_renderings(vector.root()) };
+        unsafe { svg_image_forget_renderings(on_main_thread(vm), vector.root().cast::<NodeCell>().as_ref()) };
 
         // NB: Frame requests arrive synchronously from the SVG document, possibly while a client document is in the
         //     middle of layout or paint; for example, a natural size query during intrinsic size measurement flushes

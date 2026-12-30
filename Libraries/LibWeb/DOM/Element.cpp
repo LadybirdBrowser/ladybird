@@ -414,13 +414,6 @@ void Element::append_presentational_hints(Vector<CSS::PresentationalHint>& hints
     RustFFI::rust_dom_element_append_presentational_hints(this, &hints);
 }
 
-void RustFFI::web_layout_restamp_table_spans(Node* element)
-{
-    Layout::ForcedReadScope read { element->document() };
-    if (auto* layout_node = element->unsafe_layout_node(read))
-        Layout::RustFFI::render_state_restamp_table_spans(layout_node->document_host(), Layout::Node::slot_id(layout_node));
-}
-
 bool RustFFI::web_dom_content_blocker_has_cosmetic_rules()
 {
     return ContentBlocker::the().has_cosmetic_rules();

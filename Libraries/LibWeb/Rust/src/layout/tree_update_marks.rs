@@ -887,8 +887,7 @@ pub(crate) fn render_state_mark_node_box(host: &DocumentHost, style_node: u32, m
 }
 
 /// Marks the box bound to the pseudo-element of kind `generated_for` on the element with `generator`.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_mark_pseudo_element_box(
+pub(crate) fn render_state_mark_pseudo_element_box(
     host: &DocumentHost,
     generator: u32,
     generated_for: u8,
