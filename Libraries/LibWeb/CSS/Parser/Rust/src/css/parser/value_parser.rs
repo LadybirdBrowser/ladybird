@@ -63,7 +63,6 @@ use crate::css::style_value::{
 };
 use crate::css::style_value_arc::StyleValueArc;
 use crate::css::value_codes::*;
-use std::ffi::c_void;
 
 pub use crate::css::dimension_units::*;
 
@@ -101,7 +100,7 @@ const PORTED_NUMERIC_VALUE_TYPES: [u8; 11] = [
     VALUE_TYPE_TIME,
 ];
 
-/// The C++ value-parsing contexts which affect grammar decisions.
+/// The value-parsing contexts which affect grammar decisions.
 #[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FfiValueParsingContextKind {
@@ -121,7 +120,7 @@ pub enum SpecialContext {
     OnScreenCanvasContextFontValue,
 }
 
-/// One entry in the C++ Parser's value-context stack.
+/// One entry in the stack of value-parsing contexts.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiValueParsingContext<'a> {
@@ -6785,15 +6784,6 @@ pub fn parse_css_value(context: &ParseContext, property_id: u16, values: &[Compo
 
 pub use libweb_css_syntax::component_value::component_values_from_source;
 
-/// The result category returned through the value-parser FFI.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FfiParseStatus {
-    Parsed,
-    Invalid,
-    NotHandled,
-}
-
 #[derive(Clone, Copy)]
 pub(crate) enum FontDescriptorKind {
     FamilyName,
@@ -6858,7 +6848,7 @@ pub(super) fn declaration_value_with_source(source: TokenizerInput<'_>) -> Optio
     Some((consume_a_list_of_component_values(tokens).ok()?, text))
 }
 
-/// Parses an attribute value as a value of the property `property_id`, as C++'s parse_css_value() does with the parsing
+/// Parses an attribute value as a value of the property `property_id`, with the parsing
 /// params of a document, which is in quirks mode or not, for an SVG presentation attribute or not.
 pub fn parse_attribute_as_css_value(
     in_quirks_mode: bool,
@@ -6976,34 +6966,6 @@ pub fn parse_svg_presentation_attribute_as_css_type(value_types: &[u8], source: 
         // NB: This is the range of a single precision float.
         parse_entire_css_primitive_values(&context, value_type, &values, f64::from(f32::MIN), f64::from(f32::MAX))
     })
-}
-
-/// Tries the Rust value parser and returns a strong StyleValueData reference
-/// on success. A null return is disambiguated by `out_status`.
-///
-/// # Safety
-/// The pointers `context` holds must remain readable for their accompanying lengths during this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_parse_css_value(
-    context: Option<&ParseContext>,
-    property_id: u16,
-    source: FfiUtf16View,
-    out_status: Option<&mut FfiParseStatus>,
-) -> *const c_void {
-    let Some(out_status) = out_status else {
-        return std::ptr::null();
-    };
-    let (Some(context), Some(source)) = (context, source.units()) else {
-        *out_status = FfiParseStatus::NotHandled;
-        return std::ptr::null();
-    };
-    let (status, value) = match parse_css_value_from_source(context, property_id, source) {
-        ParseOutcome::Parsed(value) => (FfiParseStatus::Parsed, StyleValueArc::into_raw(value).cast()),
-        ParseOutcome::Invalid => (FfiParseStatus::Invalid, std::ptr::null()),
-        ParseOutcome::NotHandled => (FfiParseStatus::NotHandled, std::ptr::null()),
-    };
-    *out_status = status;
-    value
 }
 
 /// A pixel length or a percentage of a margin of an IntersectionObserver, as its [[rootMargin]] and [[scrollMargin]]

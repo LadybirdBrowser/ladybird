@@ -1174,7 +1174,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
     value_parser_config.export.exclude.push("NumericRange".to_string());
     value_parser_config.export.include = vec![
         "NativeCompilationPurpose".to_string(),
-        "FfiParseStatus".to_string(),
         "FontFeatureValuesRuleKind".to_string(),
         "FfiValueParsingContext".to_string(),
         "FfiValueParsingContextKind".to_string(),

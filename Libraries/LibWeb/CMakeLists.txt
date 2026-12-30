@@ -31,7 +31,6 @@ set(SOURCES
     CSS/Parser/ErrorReporter.cpp
     CSS/Parser/Helpers.cpp
     CSS/Parser/Parser.cpp
-    CSS/Parser/RustValueParsing.cpp
     CSS/Parser/RustSyntaxParsing.cpp
     CSS/Screen.cpp
     CSS/StyleComputer.cpp
