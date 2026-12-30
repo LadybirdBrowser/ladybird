@@ -29,16 +29,6 @@ NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingPar
     return CSS::Parser::Parser { context }.parse_as_css_stylesheet(css, location, move(media_list));
 }
 
-CSS::RustDeclarationBlock parse_css_property_declaration_block(CSS::Parser::ParsingParams const& context, Utf16View css, bool* parsed_cleanly)
-{
-    if (css.is_empty()) {
-        if (parsed_cleanly)
-            *parsed_cleanly = true;
-        return { {}, {} };
-    }
-    return CSS::Parser::Parser { context }.parse_as_property_declaration_block(css, parsed_cleanly);
-}
-
 CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const& context, StringView string, CSS::PropertyID property_id)
 {
     if (string.is_empty())

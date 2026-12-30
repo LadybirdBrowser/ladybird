@@ -14,17 +14,26 @@ use super::attributes::{
     add_to_subtree_name_filter, literal_name_filter_bit, set_an_attribute_value, synchronize_style_attribute,
 };
 use super::bindings::{main_thread_and_node, node};
-use super::element::{is_custom, with_inline_style_block};
-use super::element_core::{ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY, ElementCore};
+use super::element::{inline_style_declarations, is_custom, style, with_inline_style_block};
+use super::element_core::{
+    ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY,
+    ElementCore,
+};
 use super::entry_node::EntryNode;
 use super::mutation_observers::{
     MutationRecordFacts, MutationRecordType, attribute_mutation_reaches_an_observer, queue_a_mutation_record,
 };
 use super::node::NodeCell;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
+use super::node_object_hooks::hooks;
 use super::node_ref::{NodeRef, RawNodeRef};
 use super::strings::BorrowedString;
+use super::trace::InterfaceObjectRef;
 use super::tree_version::bump_dom_tree_version;
+use crate::css::css_tokenizer::TokenizerInput;
+use crate::css::declaration_block::{CssomDeclarationContext, DeclarationBlock, SharedDeclarationBlock};
+use crate::css::parser::syntax_parser::{Nested, ParsedStyleSheet, RuleContext, parse_shared_block};
+use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::style::bridge::{FfiElementDeclarationDelta, set_element_inline_style_properties};
 use crate::css::style::document_style::mark_style_attribute_dirty;
 use crate::css::style::dom_inputs::published_host;
@@ -37,6 +46,9 @@ use crate::stage::{MainThread, OnMainThread};
 unsafe extern "C" {
     /// Whether the page of `document` tells DevTools of each DOM mutation.
     fn web_dom_page_listens_for_dom_mutations(document: RawNodeRef) -> bool;
+    /// Reports the diagnostics and the rejected declarations of `parse`.
+    #[expect(improper_ctypes, reason = "C++ holds the parse opaque, by pointer")]
+    fn web_css_report_parse_errors(parse: &ParsedStyleSheet);
 }
 
 const STYLE: BorrowedString<'static> = BorrowedString::constant("style");
@@ -165,15 +177,108 @@ pub(crate) fn record_inline_style_changed(
     publish_inline_style(main_thread, element);
 }
 
-/// See [`record_inline_style_changed`], for C++.
+/// Gives `element` the declarations that `value`, the value of its style attribute, parses as, or an empty block where
+/// the element takes no declarations from the attribute.
+pub(super) fn set_inline_style_from_attribute(
+    _: &mut MainThread<'_>,
+    element: NodeRef,
+    value: Option<BorrowedString<'_>>,
+) {
+    let core = element.element_core().expect("only an element has an inline style");
+    if let Some(style) = core.inline_style().get() {
+        let text = value.map_or_else(Utf16String::default, |value| value.to_utf16_string());
+        set_declarations_from_text(element, style, &text);
+        return;
+    }
+    let (declarations, are_shareable) = match value.filter(|value| !value.units().is_empty()) {
+        Some(value) => parse_style_attribute(element.document(), value.units().into()),
+        None => (SharedDeclarationBlock::default(), value.is_some()),
+    };
+    let declarations = Box::into_raw(Box::new(DeclarationBlock::new(declarations)));
+    // SAFETY: The block is new, and nothing borrows the declarations the element had.
+    unsafe { core.data().set_inline_declarations(declarations, are_shareable) };
+}
+
+/// The declarations that `text` parses as, and whether every element of the document that writes the text gets the same
+/// block, which an edit through CSSOM replaces rather than changes.
+fn parse_style_attribute(document: NodeRef, text: TokenizerInput<'_>) -> (SharedDeclarationBlock, bool) {
+    let core = document.document_core();
+    let in_quirks_mode = core.in_quirks_mode();
+    let blocks = &core.style().ensure().inline_style_blocks;
+    if let Some(shared) = blocks.borrow().find(text, in_quirks_mode) {
+        return (shared, true);
+    }
+    let random_function_index = RandomFunctionIndex::default();
+    let context = ParseContext {
+        in_quirks_mode,
+        random_function_index: Some(&random_function_index),
+        ..ParseContext::default()
+    };
+    let parse = parse_shared_block(text, vec![RuleContext::Style], Nested::No, Some(&context), false);
+    let declarations = parse.block_declarations();
+    // NB: Only a block whose parse reported nothing is shared, so that a hit never hides a report.
+    if !parse.is_clean() {
+        // SAFETY: C++ only reads the parse during the call.
+        unsafe { web_css_report_parse_errors(&parse) };
+        return (declarations, false);
+    }
+    let is_shared = blocks.borrow_mut().insert(text, in_quirks_mode, &declarations);
+    (declarations, is_shared)
+}
+
+fn set_declarations_from_text(element: NodeRef, style: InterfaceObjectRef, text: &Utf16String) {
+    let in_quirks_mode = element.document().document_core().in_quirks_mode();
+    (hooks().with_css_style_properties_block)(style, &mut |block| {
+        block.cssom_set_text(text, CssomDeclarationContext::Style, in_quirks_mode);
+    });
+}
+
+/// Gives `element`, which has no inline style, the declarations that `text` parses as. It gets no style attribute, so
+/// no Content Security Policy blocks them.
+pub fn set_inline_style_without_an_attribute(cx: impl OnMainThread, element: &NodeCell, text: &Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    set_inline_style(&mut main_thread, element, text);
+}
+
+fn set_inline_style(main_thread: &mut MainThread<'_>, element: NodeRef, text: &Utf16String) {
+    set_declarations_from_text(element, style(element), text);
+    record_inline_style_changed(main_thread, element, false, true);
+}
+
+/// See [`set_inline_style_without_an_attribute`], for C++.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_element_inline_style_changed(
+pub extern "C" fn rust_dom_element_set_inline_style_without_an_attribute(
     element: EntryNode<'_>,
-    had_declarations: bool,
-    has_declarations: bool,
+    text: BorrowedString<'_>,
 ) {
     let (mut main_thread, element) = element.enter();
-    record_inline_style_changed(&mut main_thread, element, had_declarations, has_declarations);
+    set_inline_style(&mut main_thread, element, &text.to_utf16_string());
+}
+
+/// Has `copy`, whose attributes are those of `source`, take the inline style declarations of `source`.
+pub(super) fn clone_inline_style(main_thread: &mut MainThread<'_>, source: NodeRef, copy: NodeRef) {
+    let source_core = source.element_core().expect("only an element has an inline style");
+    let copy_core = copy.element_core().expect("the copy of an element is an element");
+    // NB: A source whose style attribute still awaits its check leaves the copy to make that check once connected. So
+    //     does a source in another document, whose declarations were checked against another policy.
+    const AWAITS_CHECK: u8 = ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK;
+    if !copy_core.has_inline_style() || source_core.has_state_flag(AWAITS_CHECK) || source.document() != copy.document()
+    {
+        return;
+    }
+    let Some(declarations) = inline_style_declarations(main_thread, source) else {
+        return;
+    };
+    let declarations = DeclarationBlock::new(declarations);
+    if let Some(style) = copy_core.inline_style().get() {
+        (hooks().with_css_style_properties_block)(style, &mut |block| {
+            block.cssom_replace(&declarations);
+        });
+    } else {
+        // SAFETY: Nothing borrows the declarations of the copy, and the source block is new.
+        unsafe { copy_core.data().replace_inline_declarations(&declarations) };
+    }
+    copy_core.set_state_flag(AWAITS_CHECK, false);
 }
 
 /// Publishes the declarations of the inline style of `element`, which it can arrive with.

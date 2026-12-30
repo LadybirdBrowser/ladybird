@@ -15,7 +15,6 @@
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/Heap.h>
 #include <LibURL/URL.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/DOM/CustomEvent.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoading.h>
@@ -57,7 +56,6 @@ void web_dom_load_text_document(DOM::Document&, HTML::NavigationParams const&, F
 // Called by Bindings/Rust/src/dom/document_loading.rs.
 void web_dom_document_set_deferred_parser_start(DOM::Document&, GC::Cell&, void (*steps)(GC::Cell*));
 void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document&, bool);
-void web_dom_element_set_inline_style_declarations(DOM::Element&, FlatPtr declarations);
 }
 
 static void add_pdf_viewer_ready_listener(DOM::Document& document, GC::Ref<Fetch::Infrastructure::ResponseView> response)
@@ -95,16 +93,10 @@ void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document& document,
     document.set_parser_cannot_change_the_mode(parser_cannot_change_the_mode);
 }
 
-static void set_inline_style_declarations(DOM::Element& element, Utf16View declarations)
+static void set_inline_style(DOM::Element& element, Utf16View declarations)
 {
-    auto style = CSS::CSSStyleProperties::create(element);
-    style->set_declarations_from_text(declarations);
-    element.set_inline_style(style);
-}
-
-void web_dom_element_set_inline_style_declarations(DOM::Element& element, FlatPtr declarations)
-{
-    set_inline_style_declarations(element, Utf16String::from_raw(declarations));
+    auto text = Utf16String::from_utf16(declarations);
+    DOM::RustFFI::rust_dom_element_set_inline_style_without_an_attribute(&element, text.raw_identity());
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#navigate-media
@@ -139,7 +131,7 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
 
     // NB: The Content-Security-Policy of the response applies to document, but must not block the user agent's own
     //     styles. So set these declarations directly, not through a style element or attribute.
-    set_inline_style_declarations(*document->document_element(), u"background-color: #222;"sv);
+    set_inline_style(*document->document_element(), u"background-color: #222;"sv);
 
     auto url_string = document->url().to_string();
     auto url_utf16 = utf16_string_from_url_ascii(url_string);
@@ -148,8 +140,8 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
         auto img_element = TRY(DOM::create_element(document, HTML::TagNames::img, Namespace::HTML));
         image_element = as<HTML::HTMLImageElement>(*img_element);
         // Auto margins center an image that fits and keep overflow reachable from the top-left corner.
-        set_inline_style_declarations(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
-        set_inline_style_declarations(img_element, u"flex: none; max-width: 100vw; max-height: 100vh; margin: auto; background-color: hsl(0, 0%, 90%);"sv);
+        set_inline_style(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
+        set_inline_style(img_element, u"flex: none; max-width: 100vw; max-height: 100vh; margin: auto; background-color: hsl(0, 0%, 90%);"sv);
         img_element->set_attribute_value(HTML::AttributeNames::src, url_utf16);
         TRY(document->body()->append_child(img_element));
         TRY(insert_title(document, url_string));
@@ -161,10 +153,10 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
         auto media_element = TRY(DOM::create_element(document, is_audio ? HTML::TagNames::audio : HTML::TagNames::video, Namespace::HTML));
         if (is_audio) {
             // NB: An audio element has no natural height, so insets would stretch it to the height of the viewport.
-            set_inline_style_declarations(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
-            set_inline_style_declarations(media_element, u"flex: none; max-width: 100vw; margin: auto;"sv);
+            set_inline_style(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
+            set_inline_style(media_element, u"flex: none; max-width: 100vw; margin: auto;"sv);
         } else {
-            set_inline_style_declarations(media_element, u"position: absolute; inset: 0; max-width: 100vw; max-height: 100vh; margin: auto;"sv);
+            set_inline_style(media_element, u"position: absolute; inset: 0; max-width: 100vw; max-height: 100vh; margin: auto;"sv);
         }
         media_element->set_attribute_value(HTML::AttributeNames::src, url_utf16);
         media_element->set_attribute_value(HTML::AttributeNames::autoplay, Utf16String {});

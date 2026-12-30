@@ -27,6 +27,7 @@ use super::element_factory::create_an_uncustomized_element;
 use super::element_steps;
 use super::hooks;
 use super::hooks::HookException;
+use super::inline_style::clone_inline_style;
 use super::node_core::NodeType;
 use super::node_objects;
 use super::node_ref::NodeRef;
@@ -63,8 +64,6 @@ use crate::stage::MainThread;
 unsafe extern "C" {
     /// A new document that implements the same interfaces as `node`, a document, and has what cloning it copies.
     fn web_dom_document_clone_single_document(document: RawNodeRef, node: RawNodeRef) -> RawNullableNodeRef;
-    /// Has `copy`, whose attributes are those of `node`, take the inline style declarations of `node`.
-    fn web_dom_element_clone_inline_style(node: RawNodeRef, copy: RawNodeRef);
 }
 
 /// Whether the children of `node`, which is cloned with the fallback registry of the scope where
@@ -321,8 +320,7 @@ fn clone_and_append(
         // INTEROP: The copy takes the inline style declarations of node instead of having Content Security Policy
         //          check the style attribute it was given again, so that styles set through CSSOM survive cloning.
         if may_have_inline_style_or_nonce {
-            // SAFETY: The elements are live.
-            unsafe { web_dom_element_clone_inline_style(node, copy) };
+            clone_inline_style(main_thread, node, copy);
         }
 
         // https://dom.spec.whatwg.org/#concept-node-clone

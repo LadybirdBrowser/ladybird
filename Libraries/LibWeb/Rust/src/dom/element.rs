@@ -44,6 +44,7 @@ use super::element_style::{
 use super::fullscreen;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
+use super::inline_style::set_inline_style_from_attribute;
 use super::language::parent_or_shadow_host_element;
 use super::layout_invalidation::LayoutTreeUpdateReason;
 use super::layout_invalidation::LayoutUpdateReason;
@@ -121,11 +122,6 @@ use crate::stage::MainThread;
 use crate::stage::OnMainThread;
 
 unsafe extern "C" {
-    /// Has the children of `element` whose style reads their place among their siblings restyled.
-
-    /// `value` is a raw word, or 0 where the element takes no declarations from the attribute.
-    fn web_dom_element_set_inline_style_from_attribute(element: RawNodeRef, value: usize);
-
     /// Whether the CSP list of the relevant settings object of the document of `element` has a policy.
     fn web_dom_element_is_subject_to_content_security_policies(element: RawNodeRef) -> bool;
 
@@ -384,11 +380,6 @@ fn style_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef, v
     // NB: This is the last point at which the style from before the change can be committed.
     flush_deferred_style_change_event(element.document());
 
-    let set_inline_style = |value: Option<BorrowedString<'_>>| {
-        // SAFETY: The element is live, and the caller holds a reference to the value.
-        unsafe { web_dom_element_set_inline_style_from_attribute(element, value.map_or(0, BorrowedString::raw)) };
-    };
-
     // However, if the Should element's inline behavior be blocked by Content Security Policy? algorithm returns
     // "Blocked" when executed upon the attribute's element, "style attribute", and the attribute's value, then
     // the style rules defined in the attribute's value must not be applied to the element.
@@ -404,11 +395,12 @@ fn style_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef, v
         if core.data().is_shared() && core.data().inline_declarations_are_shareable() {
             return;
         }
-        set_inline_style(value);
+        set_inline_style_from_attribute(main_thread, element, value);
         return;
     }
 
-    set_inline_style(value.filter(|value| !style_attribute_is_blocked(main_thread, element, *value)));
+    let value = value.filter(|value| !style_attribute_is_blocked(main_thread, element, *value));
+    set_inline_style_from_attribute(main_thread, element, value);
 }
 
 fn style_attribute_is_blocked(main_thread: &mut MainThread<'_>, element: NodeRef, value: BorrowedString<'_>) -> bool {
@@ -581,8 +573,7 @@ pub(super) fn check_awaiting_style_attribute(main_thread: &mut MainThread<'_>, e
         return;
     }
     if core.inline_style().get().is_some() {
-        // SAFETY: The element is live.
-        unsafe { web_dom_element_set_inline_style_from_attribute(element, 0) };
+        set_inline_style_from_attribute(main_thread, element, None);
         return;
     }
     // SAFETY: Nothing borrows the declarations the element had.

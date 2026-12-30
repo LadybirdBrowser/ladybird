@@ -34,9 +34,7 @@ TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
     document->update_style();
 
     auto replace_block = [&](Utf16View declarations, Utf16View expected_color) {
-        auto block = Web::CSS::CSSStyleProperties::create(*parent);
-        block->set_declarations_from_text(declarations);
-        parent->set_inline_style(block);
+        parent->set_attribute_value(Web::HTML::AttributeNames::style, declarations);
         document->update_style();
         auto color = child->computed_style()->computed_style_value(Web::CSS::PropertyID::Color);
         EXPECT_EQ(color.to_utf16_string(Web::CSS::SerializationMode::ResolvedValue), expected_color);

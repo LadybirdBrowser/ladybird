@@ -7,7 +7,6 @@
 //! CSSStyleProperties, https://drafts.csswg.org/cssom/#cssstyleproperties
 
 use core::cell::Cell;
-use core::ffi::c_void;
 use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String};
@@ -257,21 +256,6 @@ pub(crate) fn create_css_style_properties(element: &NodeCell, block: NativeDecla
     }))
 }
 
-/// create_css_style_properties(), for C++.
-///
-/// # Safety
-///
-/// `block` must be a block that the caller owns.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_css_style_properties_create(
-    element: &NodeCell,
-    block: *mut NativeDeclarationBlock,
-) -> *mut c_void {
-    // SAFETY: Guaranteed by the caller.
-    let block = unsafe { *Box::from_raw(block) };
-    create_css_style_properties(element, block).cell().as_ptr()
-}
-
 pub(crate) fn css_style_properties_declarations(properties: InterfaceObjectRef) -> SharedDeclarationBlock {
     let properties = interface_cell(&properties).implementation::<CSSStyleProperties>();
     properties.declared().block().data()
@@ -312,23 +296,4 @@ pub extern "C" fn web_css_style_properties_set_properties(properties: &Interface
     let properties = properties.object::<CSSStyleProperties>();
     let declared = properties.declared();
     declared.change_declarations(|declarations| declarations.cssom_set_all(block));
-}
-
-/// Takes the declarations of the block as they are, without updating the style attribute.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_properties_set_declarations(
-    properties: &InterfaceCell,
-    block: &NativeDeclarationBlock,
-) {
-    let properties = properties.object::<CSSStyleProperties>();
-    properties.declared().block().cssom_replace(block);
-}
-
-/// Takes the declarations that the text parses as, without updating the style attribute.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_properties_set_declarations_from_text(properties: &InterfaceCell, text: usize) {
-    // SAFETY: LibWeb hands over the string.
-    let text = unsafe { Utf16String::from_raw_owned(text) };
-    let properties = properties.object::<CSSStyleProperties>();
-    properties.declared().set_declarations_from_text(&text);
 }

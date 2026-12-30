@@ -35,7 +35,6 @@
 #include <LibURL/Origin.h>
 #include <LibURL/URL.h>
 #include <LibUnicode/Forward.h>
-#include <LibWeb/CSS/RustInlineStyleBlocks.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/ParentNode.h>
 #include <LibWeb/DOM/Range.h>
@@ -475,8 +474,6 @@ public:
 
     QuirksMode mode() const { return m_quirks_mode; }
     bool in_quirks_mode() const { return m_quirks_mode == QuirksMode::Yes; }
-
-    CSS::RustInlineStyleBlocks& inline_style_blocks() { return m_inline_style_blocks; }
 
     void* shared_element_data_cache();
 
@@ -1226,9 +1223,6 @@ private:
     HTML::ScriptRegistry m_script_registry;
 
     QuirksMode m_quirks_mode { QuirksMode::No };
-
-    // The declaration blocks of the document's style attributes, by their text.
-    CSS::RustInlineStyleBlocks m_inline_style_blocks;
 
     void drop_shared_element_data_cache();
     void* m_shared_element_data_cache { nullptr };

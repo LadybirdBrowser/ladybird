@@ -26,7 +26,7 @@ use libweb_rust::dom::document_loading::{
     decode_xml, determine_xml_encoding, parse_xml_document, populate, replace_with_xml_error_document,
     set_document_encoding, sniff_document_encoding,
 };
-use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::inline_style::set_inline_style_without_an_attribute;
 use libweb_rust::dom::node_core::{DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, DocumentLoadingFlag};
 use libweb_rust::incremental_document_parser::start_incremental_document_parser;
 use libwebcommon_rust::fetch::mime::extract_mime_type;
@@ -50,8 +50,6 @@ unsafe extern "C" {
     );
     fn web_dom_document_set_parser_cannot_change_the_mode(document: *mut c_void, parser_cannot_change_the_mode: bool);
     fn web_dom_document_set_no_quirks_mode(document: *mut c_void);
-    /// Gives `element` the inline style `declarations`, which no Content-Security-Policy blocks.
-    fn web_dom_element_set_inline_style_declarations(element: &NodeCell, declarations: usize);
 }
 
 fn navigation_parser_was_aborted(vm: &Vm, document: &CppDocument) -> bool {
@@ -419,8 +417,7 @@ impl ProcessBody for LoadTextDocumentSteps {
                 .and_then(|body| dom_bindings::first_element_child(on_main_thread(vm), body.cell()));
             if let Some(pre) = pre {
                 let declarations = Utf16String::from_utf8("word-wrap: break-word; white-space: pre-wrap;");
-                // SAFETY: The element and the string are live.
-                unsafe { web_dom_element_set_inline_style_declarations(pre.cell(), declarations.raw_identity()) };
+                set_inline_style_without_an_attribute(on_main_thread(vm), pre.cell(), &declarations);
             }
 
             parser.switch_the_tokenizer_to_the_plaintext_state();

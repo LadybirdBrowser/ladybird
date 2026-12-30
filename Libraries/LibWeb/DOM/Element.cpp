@@ -469,26 +469,6 @@ GC::Ref<CSS::CSSStyleProperties> Element::style()
     return *static_cast<CSS::CSSStyleProperties*>(RustFFI::rust_dom_element_style(this));
 }
 
-void Element::set_inline_style(GC::Ptr<CSS::CSSStyleProperties> style)
-{
-    if (m_element_core.inline_style == style)
-        return;
-    auto had_declarations = has_inline_style_declarations();
-    RustFFI::rust_dom_element_set_inline_declarations(this, nullptr, false);
-    m_element_core.inline_style = style;
-    if (auto* rare_data = element_rare_data())
-        rare_data->core.attribute_style_map = nullptr;
-
-    // The element's own declarations moved without an attribute moving: a user-agent shadow tree
-    // hands its inner elements a style object directly, and an `<input>`'s placeholder swaps
-    // between two of them as it becomes shown or hidden. That is the same input as writing a style
-    // attribute, and nothing else tells the engine about it.
-    RustFFI::rust_dom_element_inline_style_changed(
-        this,
-        had_declarations,
-        style && !CSS::Parser::ValueParserFFI::rust_declaration_block_is_empty(style->declarations()));
-}
-
 bool RustFFI::web_dom_page_listens_for_dom_mutations(Node* document)
 {
     return document->document().page().listen_for_dom_mutations();
@@ -585,25 +565,6 @@ double Element::current_css_zoom() const
 bool RustFFI::web_dom_element_is_subject_to_content_security_policies(Node* element)
 {
     return !element->document().relevant_settings_object().policy_container()->csp_list.policies().is_empty();
-}
-
-void Element::clone_inline_style_from(Element const& source)
-{
-    // NB: A source whose style attribute still awaits its check leaves the copy to make that check once connected. So
-    //     does a source in another document, whose declarations were checked against another policy.
-    auto const* source_declarations = source.inline_style_declarations();
-    if ((!m_element_core.inline_style && !m_element_core.data.inline_declarations()) || !source_declarations || source.has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK) || &source.document() != &document())
-        return;
-    if (m_element_core.inline_style)
-        m_element_core.inline_style->set_declarations(*source_declarations);
-    else
-        RustFFI::rust_dom_element_replace_inline_declarations(this, source_declarations);
-    set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_AWAITS_CONTENT_SECURITY_POLICY_CHECK, false);
-}
-
-void RustFFI::web_dom_element_clone_inline_style(Node* node, Node* copy)
-{
-    as<Element>(*copy).clone_inline_style_from(as<Element>(*node));
 }
 
 void RustFFI::web_dom_element_require_namespace_style_sheet(Node* node)
@@ -1000,40 +961,6 @@ bool Element::store_scroll_offset(Badge<HTML::LocalNavigable>, Optional<CSS::Pse
 Element::Directionality Element::directionality() const
 {
     return static_cast<Directionality>(RustFFI::rust_html_directionality(this));
-}
-
-void RustFFI::web_dom_element_set_inline_style_from_attribute(Node* element, size_t raw_value)
-{
-    // NB: The empty text stands in for a value the element takes no declarations from.
-    bool text_is_value = raw_value != 0;
-    auto value = text_is_value ? Utf16String::from_raw(raw_value) : Utf16String {};
-    as<Element>(*element).set_inline_style_declarations_from_text(value.utf16_view(), text_is_value);
-}
-
-void Element::set_inline_style_declarations_from_text(Utf16View text, bool text_is_value)
-{
-    if (m_element_core.inline_style) {
-        m_element_core.inline_style->set_declarations_from_text(text);
-        return;
-    }
-    // NB: Elements that write the same text share its block, which an edit through CSSOM replaces rather than changes.
-    auto& inline_style_blocks = document().inline_style_blocks();
-    bool quirks = document().in_quirks_mode();
-    if (!text.is_empty()) {
-        if (auto* shared = inline_style_blocks.find(text, quirks)) {
-            RustFFI::rust_dom_element_set_inline_declarations(this, shared, text_is_value);
-            return;
-        }
-    }
-    CSS::Parser::ParsingParams parsing_params { document() };
-    parsing_params.rule_context.append(CSS::Parser::RuleContext::Style);
-    // NB: Only a block whose parse reported nothing is shared, so that a hit never hides a report.
-    bool parsed_cleanly = false;
-    auto* declarations = parse_css_property_declaration_block(parsing_params, text, &parsed_cleanly).leak_handle();
-    bool is_shared = false;
-    if (parsed_cleanly)
-        is_shared = text.is_empty() || inline_style_blocks.insert(text, quirks, *declarations);
-    RustFFI::rust_dom_element_set_inline_declarations(this, declarations, text_is_value && is_shared);
 }
 
 Optional<Utf16FlyString> Element::name() const

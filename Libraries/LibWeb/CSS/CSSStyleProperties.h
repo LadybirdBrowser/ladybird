@@ -21,17 +21,11 @@ class WEB_API CSSStyleProperties final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(CSSStyleProperties, css_style_properties)
 
 public:
-    [[nodiscard]] static GC::Ref<CSSStyleProperties> create(DOM::Element&, RustDeclarationBlock = { {}, {} });
-
     Parser::ValueParserFFI::DeclarationBlock const* declarations() const;
 
     // NB: An empty value removes the property.
     void set_property(PropertyID, Utf16View value);
     void set_properties(RustDeclarationBlock const&);
-
-    // NB: These do not update the style attribute.
-    void set_declarations(Parser::ValueParserFFI::DeclarationBlock const&);
-    void set_declarations_from_text(Utf16View);
 };
 
 }

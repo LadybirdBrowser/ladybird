@@ -148,8 +148,6 @@ public:
     // Tells the hover of the render clock what link this element is, as its href or style node changed.
     void record_style_environment_change();
 
-    void set_inline_style_declarations_from_text(Utf16View text, bool text_is_value);
-
     [[nodiscard]] bool has_custom_highlight_styles() const;
 
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element() const;
@@ -210,8 +208,6 @@ public:
     // The element's own declarations, without making their CSSOM object; null if it has none.
     CSS::Parser::ValueParserFFI::DeclarationBlock const* inline_style_declarations() const;
     bool has_inline_style_declarations() const;
-    void set_inline_style(GC::Ptr<CSS::CSSStyleProperties>);
-    void clone_inline_style_from(Element const&);
 
     GC::Ref<CSS::CSSStyleProperties> style();
 
