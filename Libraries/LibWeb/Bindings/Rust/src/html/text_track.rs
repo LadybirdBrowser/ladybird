@@ -31,7 +31,7 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, interface_cell, interface_object_ref};
+use crate::bindings::interface::{Ref, Wrappable, allocate, interface_cell, interface_object_ref};
 use crate::bindings::promise::{TaskSource, deferred_invoke, queue_an_element_task};
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::dom::document::document_of;
@@ -660,7 +660,7 @@ impl TextTrack {
             self.set_media_element_text_tracks(vm, None);
             self.unset_active_flag_of_cues();
             list.text_track_cue_or_text_track_removed(vm);
-            list.queue_track_event_task(TrackListEvent::RemoveTrack, self.this());
+            list.queue_track_event_task(vm, "removetrack", self.this());
         }
 
         // When a track element's parent element changes and the new parent is a media element, then the user agent
@@ -672,7 +672,7 @@ impl TextTrack {
             list.add_track(vm, self.this());
             self.set_media_element_text_tracks(vm, Some(list));
             list.add_newly_introduced_cues(vm, &self.list_of_cues.borrow());
-            list.queue_track_event_task(TrackListEvent::AddTrack, self.this());
+            list.queue_track_event_task(vm, "addtrack", self.this());
             TextTrackList::text_track_corresponding_to_track_element_added(vm, list);
 
             // https://html.spec.whatwg.org/multipage/media.html#start-the-track-processing-model
@@ -900,23 +900,10 @@ struct LoadedCues {
     cues: std::rc::Rc<Vec<ParsedCue>>,
 }
 
-/// The events that a TextTrackList fires for a track that is added to or removed from it.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-pub(crate) enum TrackListEvent {
-    AddTrack,
-    RemoveTrack,
-}
-
 /// A new TextTrack of the track element.
 pub(crate) fn create_text_track_of_element(track_element: &NodeCell) -> InterfaceObjectRef {
     let vm = Vm::of_this_thread();
     interface_object_ref(TextTrack::create(vm, Some(CppCell::of_node(track_element))))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_event_target(track: &InterfaceCell) -> *mut c_void {
-    track.implementation::<TextTrack>().event_target.as_ptr()
 }
 
 /// The steps of a track element whose attribute was changed to the value, or removed.

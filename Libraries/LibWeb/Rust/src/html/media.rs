@@ -2187,18 +2187,13 @@ pub(crate) fn text_track_mode_changed(main_thread: &mut MainThread<'_>, element:
     core.set(MEDIA_PENDING_TEXT_TRACK_CHANGE_NOTIFICATION, true);
 
     // 3. Queue a media element task given the media element to run these steps:
-    queue_a_media_element_task(
-        main_thread,
-        element,
-        TaskRetention::KeptUntilRunnable,
-        |main_thread, element| {
-            // 1. Unset the media element's pending text track change notification flag.
-            media_core(&element).set(MEDIA_PENDING_TEXT_TRACK_CHANGE_NOTIFICATION, false);
+    queue_a_media_element_task(main_thread, element, TaskRetention::KeptUntilRunnable, |_, element| {
+        // 1. Unset the media element's pending text track change notification flag.
+        media_core(&element).set(MEDIA_PENDING_TEXT_TRACK_CHANGE_NOTIFICATION, false);
 
-            // 2. Fire an event named change at the media element's textTracks attribute's TextTrackList object.
-            step(main_thread, element, MediaStep::FireChangeAtTextTracks);
-        },
-    );
+        // 2. Fire an event named change at the media element's textTracks attribute's TextTrackList object.
+        (ops().fire_change_at_text_tracks)(element.cell());
+    });
 
     // 4. If the media element's show poster flag is not set, run the time marches on steps.
     if !media_core(&element).has(MEDIA_SHOW_POSTER) {

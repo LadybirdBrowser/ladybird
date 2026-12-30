@@ -705,8 +705,6 @@ pub enum MediaStep {
     CreatePlaybackManager,
     /// Lets go of the video sink that the element shows, if any.
     ReleaseActiveVideoSink,
-    /// Fires an event named change at the TextTrackList of the element. Runs script.
-    FireChangeAtTextTracks,
     /// Whether the node document of the element has completely loaded: its readiness is "complete".
     NodeDocumentIsCompletelyLoaded,
     /// Creates or removes the media controls of the element as it now needs.

@@ -219,6 +219,7 @@ pub struct MediaElementOps {
     /// Runs the steps for the element as an HTML or XML parser pops it off its stack of open elements, which unset the
     /// flag.
     pub popped_off_parser_stack: fn(element: &NodeCell),
+    pub fire_change_at_text_tracks: fn(element: &NodeCell),
     /// Unsets the text track cue active flag of the cues of the text tracks of the element.
     pub unset_active_flag_of_cues: fn(element: &NodeCell),
     /// Queues the task again that performs automatic text track selection, if the load algorithm removed it.

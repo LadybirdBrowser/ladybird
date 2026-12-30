@@ -108,7 +108,7 @@ impl VideoTrack {
             // user agent must queue a media element task given the media element to fire an event named change at the
             // VideoTrackList object. This task must be queued before the task that fires the resize event, if any.
             if previously_unselected_track_is_selected || selected_track_was_unselected_without_another_selection {
-                self.base.queue_change_event(list.event_target_ptr());
+                self.base.queue_change_event(vm, list.event_target());
             }
             in_list_of_media_element |= list.is_list_of(self.base.media_element());
         }
@@ -166,7 +166,7 @@ impl VideoTrack {
             if self.is_in_list(list) {
                 continue;
             }
-            self.base.queue_change_event(list.event_target_ptr());
+            self.base.queue_change_event(vm, list.event_target());
         }
 
         // The other track's SourceBuffer may have been active only because of that track. Making this track's own

@@ -35,10 +35,8 @@
 #include <LibWeb/HTML/MediaControls.h>
 #include <LibWeb/HTML/MediaError.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/TextTrack.h>
 #include <LibWeb/HTML/TextTrackList.h>
 #include <LibWeb/HTML/TimeRanges.h>
-#include <LibWeb/HTML/TrackEvent.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -60,24 +58,11 @@
 
 namespace Web::HTML {
 
-// The tasks that the element queues for its text tracks.
-enum class TextTrackEventTask : u8 {
-    Enter,
-    Exit,
-    CueChange,
-    AddTrack,
-    RemoveTrack,
-};
-
 extern "C" {
 // Defined in Bindings/Rust/src/html/html_media_element.rs.
 void* web_rust_html_media_element_buffered(DOM::Node const*);
 void* web_rust_html_media_element_seekable(DOM::Node const*);
 void web_rust_html_media_element_play(DOM::Node const*, WebIDL::Promise*);
-
-// Declared in Bindings/Rust/src/html/text_track_list.rs.
-void web_html_media_element_queue_text_track_event_task(HTMLMediaElement&, TextTrackEventTask, GC::Cell* target, void* other);
-void web_html_media_element_queue_task(HTMLMediaElement&, GC::Cell*, void (*steps)(void*));
 }
 
 // What a media element keeps to show and control its playback.
@@ -485,9 +470,6 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
     case Step::ReleaseActiveVideoSink:
         release_active_video_sink(self);
         return false;
-    case Step::FireChangeAtTextTracks:
-        media_text_tracks(self)->event_target()->dispatch_event(DOM::Event::create(HTML::EventNames::change));
-        return false;
     case Step::NodeDocumentIsCompletelyLoaded:
         return self.document().readiness() == DocumentReadyState::Complete;
     case Step::UpdateMediaControls:
@@ -868,36 +850,6 @@ static void upon_has_ended_playback_possibly_changed(HTMLMediaElement& element)
     }));
 }
 
-void web_html_media_element_queue_task(HTMLMediaElement& element, GC::Cell* cell, void (*steps)(void*))
-{
-    // NB: Losing the task with its document would leave the text tracks of the element unselected after it is adopted.
-    queue_a_media_element_task(element, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps, HTMLMediaElement&) {
-        steps(cell.ptr());
-    }),
-        Task::Retention::KeptUntilRunnable);
-}
-
-void web_html_media_element_queue_text_track_event_task(HTMLMediaElement& element, TextTrackEventTask task, GC::Cell* target, void* other)
-{
-    GC::Ref event_target = static_cast<DOM::EventTarget&>(*target);
-    if (task == TextTrackEventTask::AddTrack || task == TextTrackEventTask::RemoveTrack) {
-        GC::Ref track = *static_cast<TextTrack*>(other);
-        queue_a_media_element_task(element, GC::create_function(GC::Heap::the(), GC::captures(task, event_target, track), [](auto& task, auto& target, auto& track, HTMLMediaElement&) {
-            auto const& name = task == TextTrackEventTask::AddTrack ? HTML::EventNames::addtrack : HTML::EventNames::removetrack;
-            target->dispatch_event(create_track_event(name, track));
-        }));
-        return;
-    }
-    GC::Ptr track_element = static_cast<HTMLTrackElement*>(static_cast<GC::Cell*>(other));
-    queue_a_media_element_task(element, GC::create_function(GC::Heap::the(), GC::captures(task, event_target, track_element), [](auto& task, auto& target, auto& track_element, HTMLMediaElement&) {
-        auto const& name = task == TextTrackEventTask::Enter ? HTML::EventNames::enter : task == TextTrackEventTask::Exit ? HTML::EventNames::exit
-                                                                                                                          : HTML::EventNames::cuechange;
-        target->dispatch_event(DOM::Event::create(name));
-        if (track_element)
-            track_element->dispatch_event(DOM::Event::create(HTML::EventNames::cuechange));
-    }));
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#attr-media-controls
 bool should_expose_media_user_interface(HTMLMediaElement const& element)
 {
@@ -1019,9 +971,7 @@ namespace Web::HTML {
 extern "C" {
 void web_html_media_element_attach_selected_video_track_sink(HTMLMediaElement*, u64 track_identifier);
 bool web_html_media_element_release_active_video_sink(HTMLMediaElement*);
-
-// Declared in Bindings/Rust/src/html/media_track.rs.
-void web_html_media_element_queue_track_list_change_event(HTMLMediaElement&, DOM::EventTarget& list);
+void web_html_media_element_queue_task(HTMLMediaElement&, Task::Retention, GC::Cell*, void (*steps)(void*));
 }
 
 void web_html_media_element_attach_selected_video_track_sink(HTMLMediaElement* element, u64 track_identifier)
@@ -1037,11 +987,13 @@ bool web_html_media_element_release_active_video_sink(HTMLMediaElement* element)
     return true;
 }
 
-void web_html_media_element_queue_track_list_change_event(HTMLMediaElement& element, DOM::EventTarget& list)
+// https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
+void web_html_media_element_queue_task(HTMLMediaElement& element, Task::Retention retention, GC::Cell* cell, void (*steps)(void*))
 {
-    queue_a_media_element_task(element, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { list }), [](auto& list, HTMLMediaElement&) {
-        list->dispatch_event(DOM::Event::create(EventNames::change));
-    }));
+    queue_a_media_element_task(element, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps, HTMLMediaElement&) {
+        steps(cell.ptr());
+    }),
+        retention);
 }
 
 extern "C" {

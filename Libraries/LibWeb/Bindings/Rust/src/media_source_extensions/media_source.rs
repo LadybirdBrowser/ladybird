@@ -6,9 +6,6 @@
  */
 
 //! MediaSource, https://w3c.github.io/media-source/#mediasource
-//!
-//! The media element stays in C++, so a MediaSource reaches the element it is attached to through the
-//! web_media_source_* hooks.
 
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -42,44 +39,27 @@ use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, Wrappable, allocate, cell_if_abi, cell_into_abi, interface_cell};
-use crate::bindings::promise::{pending_steps, run_pending_steps};
+use crate::bindings::promise::{TaskSource, queue_a_task, queue_an_element_task};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::clipboard::clipboard::string_to_code_points;
 use crate::dom::event::Event;
-use crate::html::audio_track_list::AudioTrackList;
-use crate::html::html_media_element;
+use crate::html::html_media_element::{
+    self, queue_a_media_element_task_to_fire_a_track_event, queue_a_media_element_task_to_fire_an_event,
+};
 use crate::html::text_track::{TextTrack, TextTrackMode};
-use crate::html::text_track_list::TextTrackList;
 use crate::html::track_event::{VideoTrackOrAudioTrackOrTextTrack, create_track_event};
-use crate::html::video_track_list::VideoTrackList;
 use crate::media_source_extensions::managed_media_source::ManagedMediaSource;
 use crate::media_source_extensions::source_buffer::{AnySourceBuffer, SourceBuffer};
 use crate::media_source_extensions::source_buffer_list::SourceBufferList;
 use crate::webidl::quota_exceeded_error;
 
-/// The kinds of the lists of tracks of a media element, as MediaSourceExtensions/MediaSource.cpp numbers them.
-#[repr(u8)]
+/// The kinds of the lists of tracks of a media element.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TrackListKind {
     Audio,
     Video,
     Text,
-}
-
-unsafe extern "C" {
-    fn web_media_source_queue_a_media_source_task(
-        media_element: *mut c_void,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void),
-    );
-    pub(crate) fn web_media_source_queue_media_element_track_event(
-        media_element: *mut c_void,
-        kind: TrackListKind,
-        added: bool,
-        track: *mut c_void,
-    );
-    fn web_html_media_element_queue_track_list_change_event(media_element: *mut c_void, list: *mut c_void);
 }
 
 // https://w3c.github.io/media-source/#dom-readystate
@@ -421,10 +401,12 @@ impl MediaSource {
     ) {
         // FIXME: The MSE spec does not say what task source to use for its tasks. Should this use the media element's
         //        task source? We may not have access to it if we're in a worker.
-        let cell = pending_steps(vm, captures, steps);
-        // SAFETY: The media element, if any, and the cell are live.
-        unsafe {
-            web_media_source_queue_a_media_source_task(self.media_element_ptr(), cell, run_pending_steps);
+        // SAFETY: The media element, if any, is live.
+        match unsafe { DomNode::from_ptr(self.media_element_ptr()) } {
+            Some(media_element) => {
+                queue_an_element_task(vm, &media_element, TaskSource::Unspecified, captures, steps);
+            }
+            None => queue_a_task(vm, TaskSource::Unspecified, captures, steps),
         }
     }
 
@@ -703,25 +685,16 @@ impl MediaSource {
 
     /// Queues the events of removing the track from the list of the media element, as above, in media element tasks.
     fn queue_track_removal_events_at_media_element_list(
-        media_element: *mut c_void,
-        kind: TrackListKind,
-        track: *mut c_void,
+        vm: &Vm,
+        media_element: &DomNode,
+        list: &CppEventTarget,
+        track: VideoTrackOrAudioTrackOrTextTrack,
         track_was_active: bool,
     ) {
-        // SAFETY: The media element and the track are live.
-        unsafe { web_media_source_queue_media_element_track_event(media_element, kind, false, track) };
-        if !track_was_active {
-            return;
+        queue_a_media_element_task_to_fire_a_track_event(vm, media_element, "removetrack", track);
+        if track_was_active {
+            queue_a_media_element_task_to_fire_an_event(vm, media_element, list, "change");
         }
-        let list = media_element_track_list(media_element, kind);
-        let list = interface_cell(&list);
-        let list_event_target = match kind {
-            TrackListKind::Audio => list.implementation::<AudioTrackList>().event_target().as_ptr(),
-            TrackListKind::Video => list.implementation::<VideoTrackList>().event_target().as_ptr(),
-            TrackListKind::Text => list.implementation::<TextTrackList>().event_target().as_ptr(),
-        };
-        // SAFETY: The media element and the list are live.
-        unsafe { web_html_media_element_queue_track_list_change_event(media_element, list_event_target) };
     }
 
     // https://w3c.github.io/media-source/#dom-mediasource-removesourcebuffer
@@ -754,7 +727,7 @@ impl MediaSource {
         let source_buffer_audio_tracks = source_buffer.audio_tracks_list();
 
         //        2. Let media element be the media element that sourceBuffer's parent media source is attached to.
-        let media_element = self.media_element();
+        let media_element = &self.media_element_node();
 
         //        3. Let HTMLMediaElement audioTracks list equal the AudioTrackList object returned by the audioTracks
         //           attribute on media element.
@@ -792,9 +765,10 @@ impl MediaSource {
             //       step, then this should also trigger AudioTrackList [HTML] logic to queue a task to fire an event
             //       named change at the HTMLMediaElement audioTracks list.
             Self::queue_track_removal_events_at_media_element_list(
+                vm,
                 media_element,
-                TrackListKind::Audio,
-                cell_into_abi(audio_track),
+                html_media_element::audio_track_list(media_element).event_target(),
+                VideoTrackOrAudioTrackOrTextTrack::AudioTrack(audio_track),
                 audio_track_was_enabled,
             );
         }
@@ -845,9 +819,10 @@ impl MediaSource {
             //       step, then this should also trigger VideoTrackList [HTML] logic to queue a task to fire an event
             //       named change at the HTMLMediaElement videoTracks list.
             Self::queue_track_removal_events_at_media_element_list(
+                vm,
                 media_element,
-                TrackListKind::Video,
-                cell_into_abi(video_track),
+                html_media_element::video_track_list(media_element).event_target(),
+                VideoTrackOrAudioTrackOrTextTrack::VideoTrack(video_track),
                 video_track_was_selected,
             );
         }
@@ -863,8 +838,7 @@ impl MediaSource {
         // NB: The media element from step 3.2 is reused.
         //        3. Let HTMLMediaElement textTracks list equal the TextTrackList object returned by the textTracks
         //           attribute on media element.
-        let media_element_text_tracks =
-            interface_cell(&media_element_track_list(media_element, TrackListKind::Text)).object::<TextTrackList>();
+        let media_element_text_tracks = html_media_element::text_track_list(media_element.cell());
 
         //        4. For each text track in the SourceBuffer textTracks list, run the following steps:
         while let Some(text_track) = source_buffer_text_tracks.first_track() {
@@ -897,9 +871,10 @@ impl MediaSource {
             //       this removal step, then this should also trigger TextTrackList [HTML] logic to queue a task to fire
             //       an event named change at the HTMLMediaElement textTracks list.
             Self::queue_track_removal_events_at_media_element_list(
+                vm,
                 media_element,
-                TrackListKind::Text,
-                cell_into_abi(text_track),
+                media_element_text_tracks.event_target(),
+                VideoTrackOrAudioTrackOrTextTrack::TextTrack(text_track),
                 text_track_was_showing_or_hidden,
             );
         }

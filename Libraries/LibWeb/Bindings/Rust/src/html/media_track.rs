@@ -12,18 +12,16 @@ use core::cell::RefCell;
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{GcRefCell, Trace, Utf16View, parse_unicode_locale_id};
+use libjs_rust::api::{GcRefCell, Trace, Utf16View, Vm, parse_unicode_locale_id};
 use libmedia_rust::track::Track;
 
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
+use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::Ref;
+use crate::html::html_media_element::queue_a_media_element_task_to_fire_an_event;
 use crate::media_source_extensions::media_source::attached_media_source;
 use crate::media_source_extensions::source_buffer::SourceBuffer;
-
-unsafe extern "C" {
-    fn web_html_media_element_queue_track_list_change_event(element: *mut c_void, list: *mut c_void);
-}
 
 #[derive(Trace)]
 pub(crate) struct MediaTrackBase {
@@ -142,11 +140,10 @@ impl MediaTrackBase {
         self.language.clone()
     }
 
-    /// Queues a media element task given the media element to fire an event named change at the list, the C++ event
-    /// target of an AudioTrackList or a VideoTrackList.
-    pub(crate) fn queue_change_event(&self, list: *mut c_void) {
-        // SAFETY: The media element and the list are live.
-        unsafe { web_html_media_element_queue_track_list_change_event(self.media_element_ptr(), list) };
+    /// Queues a media element task given the media element to fire an event named change at the list, the event target
+    /// of an AudioTrackList or a VideoTrackList.
+    pub(crate) fn queue_change_event(&self, vm: &Vm, list: &CppEventTarget) {
+        queue_a_media_element_task_to_fire_an_event(vm, &self.media_element_node(), list, "change");
     }
 }
 

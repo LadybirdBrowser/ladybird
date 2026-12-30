@@ -263,6 +263,7 @@ use crate::html::declarative_refresh;
 use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
 use crate::html::document_activation;
+pub use crate::html::event_loop::task::TaskRetention;
 use crate::html::file_input;
 pub use crate::html::file_input::FileListOps;
 use crate::html::focus as html_focus;

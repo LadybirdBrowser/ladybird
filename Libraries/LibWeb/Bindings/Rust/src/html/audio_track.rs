@@ -77,7 +77,7 @@ impl AudioTrack {
             // Whenever an audio track in an AudioTrackList that was disabled is enabled, and whenever one that was
             // enabled is disabled, the user agent must queue a media element task given the media element to fire an
             // event named change at the AudioTrackList object.
-            self.base.queue_change_event(list.event_target_ptr());
+            self.base.queue_change_event(vm, list.event_target());
             in_list_of_media_element |= list.is_list_of(self.base.media_element());
         }
 

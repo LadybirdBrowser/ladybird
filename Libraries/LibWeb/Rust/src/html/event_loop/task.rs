@@ -42,7 +42,7 @@ unsafe extern "C" {
 /// NB: The values are those of Task::Retention in HTML/EventLoop/Task.h.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TaskRetention {
+pub enum TaskRetention {
     DroppedWithDocument,
     KeptUntilRunnable,
     KeptUntilNodeDocumentIsFullyActive,

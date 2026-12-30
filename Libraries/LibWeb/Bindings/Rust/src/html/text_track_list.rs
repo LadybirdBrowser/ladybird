@@ -14,11 +14,11 @@ use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings::{
-    MediaFlag, MediaNumber, MediaSteps, TimeMarchesOnReason, compare_document_position, media_flag, media_number,
-    media_steps, queue_media_time_update_event_if_due,
+    MediaFlag, MediaNumber, MediaSteps, TaskRetention, TimeMarchesOnReason, compare_document_position, fire_an_event,
+    media_flag, media_number, media_steps, queue_media_time_update_event_if_due,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::queries::DOCUMENT_POSITION_FOLLOWING;
@@ -27,44 +27,17 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::on_main_thread;
-use crate::html::text_track::{ReadinessState, TextTrack, TextTrackKind, TextTrackMode, TrackListEvent};
+use crate::dom::event::Event;
+use crate::html::html_media_element::{
+    queue_a_media_element_task, queue_a_media_element_task_to_fire_a_track_event,
+    queue_a_media_element_task_to_fire_an_event,
+};
+use crate::html::text_track::{ReadinessState, TextTrack, TextTrackKind, TextTrackMode};
 use crate::html::text_track_cue::AnyTextTrackCue;
-
-unsafe extern "C" {
-    fn web_html_media_element_queue_text_track_event_task(
-        element: *mut c_void,
-        task: TextTrackEventTask,
-        target: *mut c_void,
-        other: *mut c_void,
-    );
-    fn web_html_media_element_queue_task(
-        element: *mut c_void,
-        cell: *mut c_void,
-        steps: unsafe extern "C" fn(*mut c_void),
-    );
-}
-
-/// The tasks that the media element queues for its text tracks, which
-/// web_html_media_element_queue_text_track_event_task() queues.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-enum TextTrackEventTask {
-    /// Fires an event named enter at the target, a TextTrackCue.
-    Enter,
-    /// Fires an event named exit at the target, a TextTrackCue.
-    Exit,
-    /// Fires an event named cuechange at the target, a TextTrack, and then at the other, its track element, if any.
-    CueChange,
-    /// Fires an event named addtrack at the target, a TextTrackList, using TrackEvent, with the track attribute
-    /// initialized to the other, a TextTrack.
-    AddTrack,
-    /// Fires an event named removetrack at the target, a TextTrackList, using TrackEvent, with the track attribute
-    /// initialized to the other, a TextTrack.
-    RemoveTrack,
-}
+use crate::html::track_event::VideoTrackOrAudioTrackOrTextTrack;
 
 // https://html.spec.whatwg.org/multipage/media.html#texttracklist
 #[derive(Trace)]
@@ -98,8 +71,7 @@ impl Wrappable for TextTrackList {
 /// An event that the time marches on steps prepare, https://html.spec.whatwg.org/multipage/media.html#time-marches-on
 #[derive(Clone, Trace)]
 struct CueEvent {
-    #[gc(untraced = "an enum holds no cells")]
-    task: TextTrackEventTask,
+    name: &'static str,
     target: AnyTextTrackCue,
     #[gc(untraced = "a time holds no cells")]
     time: f64,
@@ -200,11 +172,6 @@ impl TextTrackList {
         );
     }
 
-    fn queue_task(&self, task: TextTrackEventTask, target: *mut c_void, other: *mut c_void) {
-        // SAFETY: The media element, the target and the other cell, if any, are live.
-        unsafe { web_html_media_element_queue_text_track_event_task(self.media_element_ptr(), task, target, other) };
-    }
-
     // https://html.spec.whatwg.org/multipage/media.html#sourcing-out-of-band-text-tracks
     pub(crate) fn text_track_corresponding_to_track_element_added(vm: &Vm, list: Ref<TextTrackList>) {
         // When a text track corresponding to a track element is added to a media element's list of text tracks, the
@@ -215,7 +182,10 @@ impl TextTrackList {
 
     fn queue_automatic_track_selection_task(vm: &Vm, list: Ref<TextTrackList>) {
         list.automatic_track_selection_task_queued.set(true);
-        let cell = crate::bindings::promise::pending_steps(vm, list, |vm, list: Ref<TextTrackList>| {
+        // NB: Losing the task with its document would leave the text tracks of the element unselected after it is
+        //     adopted.
+        let retention = TaskRetention::KeptUntilRunnable;
+        queue_a_media_element_task(vm, &list.media_element(), retention, list, |vm, list| {
             list.automatic_track_selection_task_queued.set(false);
 
             // 1. If the element's blocked-on-parser flag is true, then return.
@@ -231,14 +201,6 @@ impl TextTrackList {
             // 3. Honor user preferences for automatic text track selection for this element.
             list.honor_user_preferences_for_automatic_text_track_selection(vm);
         });
-        // SAFETY: The media element and the cell are live.
-        unsafe {
-            web_html_media_element_queue_task(
-                list.media_element_ptr(),
-                cell,
-                crate::bindings::promise::run_pending_steps,
-            );
-        }
     }
 
     /// Queues the task that performs automatic text track selection again, if the load algorithm removed it.
@@ -344,12 +306,9 @@ impl TextTrackList {
         }
     }
 
-    pub(crate) fn queue_track_event_task(&self, event: TrackListEvent, track: Ref<TextTrack>) {
-        let task = match event {
-            TrackListEvent::AddTrack => TextTrackEventTask::AddTrack,
-            TrackListEvent::RemoveTrack => TextTrackEventTask::RemoveTrack,
-        };
-        self.queue_task(task, self.event_target.as_ptr(), cell_into_abi(track));
+    pub(crate) fn queue_track_event_task(&self, vm: &Vm, event_name: &'static str, track: Ref<TextTrack>) {
+        let track = VideoTrackOrAudioTrackOrTextTrack::TextTrack(track);
+        queue_a_media_element_task_to_fire_a_track_event(vm, &self.media_element(), event_name, track);
     }
 
     // https://html.spec.whatwg.org/multipage/media.html#list-of-newly-introduced-cues
@@ -489,7 +448,7 @@ impl TextTrackList {
 
         //    When the steps below say to prepare an event named event for target (a text track cue) given time (a time),
         //    the user agent must run these steps:
-        let prepare_an_event = |task: TextTrackEventTask, target: AnyTextTrackCue, time: f64| {
+        let prepare_an_event = |name: &'static str, target: AnyTextTrackCue, time: f64| {
             // 1. Let track be the text track with which the text track cue target is associated.
             let track = target
                 .track_object()
@@ -498,7 +457,7 @@ impl TextTrackList {
             // 2. Create a task to fire an event named event at target.
             // 3. Add the newly created task to events, associated with the time time, the text track track, and the
             //    text track cue target.
-            events.push(CueEvent { task, target, time });
+            events.push(CueEvent { name, target, time });
 
             // 4. Add track to affected tracks.
             if !affected_tracks
@@ -513,7 +472,7 @@ impl TextTrackList {
         // 10. For each text track cue in missed cues, prepare an event named enter for the TextTrackCue object with the
         //     text track cue start time.
         for cue in missed_cues.iter() {
-            prepare_an_event(TextTrackEventTask::Enter, *cue, cue.start_time_value());
+            prepare_an_event("enter", *cue, cue.start_time_value());
         }
 
         // 11. For each text track cue in other cues that either has its text track cue active flag set or is in missed
@@ -522,7 +481,7 @@ impl TextTrackList {
         for cue in other_cues.iter() {
             if cue.is_active() || is_missed(cue) {
                 let time = cue.end_time_value().max(cue.start_time_value());
-                prepare_an_event(TextTrackEventTask::Exit, *cue, time);
+                prepare_an_event("exit", *cue, time);
             }
         }
 
@@ -530,7 +489,7 @@ impl TextTrackList {
         //     event named enter for the TextTrackCue object with the text track cue start time.
         for cue in current_cues.iter() {
             if !cue.is_active() {
-                prepare_an_event(TextTrackEventTask::Enter, *cue, cue.start_time_value());
+                prepare_an_event("enter", *cue, cue.start_time_value());
             }
         }
 
@@ -560,7 +519,7 @@ impl TextTrackList {
             if a_cue_index != b_cue_index {
                 return a_cue_index < b_cue_index;
             }
-            matches!(a.task, TextTrackEventTask::Enter) && matches!(b.task, TextTrackEventTask::Exit)
+            a.name == "enter" && b.name == "exit"
         };
         events
             .values_mut()
@@ -568,7 +527,8 @@ impl TextTrackList {
 
         // 14. Queue a media element task given the media element for each task in events, in list order.
         for event in events.values().iter() {
-            self.queue_task(event.task, event.target.event_target().as_ptr(), core::ptr::null_mut());
+            let target = event.target.event_target();
+            queue_a_media_element_task_to_fire_an_event(vm, &media_element, target, event.name);
         }
 
         // 15. Sort affected tracks in the same order as the text tracks appear in the media element's list of text
@@ -581,12 +541,19 @@ impl TextTrackList {
         //     element to fire an event named cuechange at the TextTrack object, and, if the text track has a
         //     corresponding track element, to then fire an event named cuechange at the track element as well.
         for track in affected_tracks.values().iter() {
-            let track_element = track.track_element().map_or(core::ptr::null_mut(), CppCell::as_ptr);
-            self.queue_task(
-                TextTrackEventTask::CueChange,
-                track.event_target().as_ptr(),
-                track_element,
-            );
+            let retention = TaskRetention::DroppedWithDocument;
+            queue_a_media_element_task(vm, &media_element, retention, *track, |vm, track| {
+                let event = Event::create("cuechange", false, false, false);
+                track.event_target().dispatch_event(event);
+                if let Some(track_element) = track.track_element() {
+                    fire_an_event(
+                        on_main_thread(vm),
+                        node_cell(track_element),
+                        &Utf16FlyString::from_utf8("cuechange"),
+                        0,
+                    );
+                }
+            });
         }
 
         // 17. Set the text track cue active flag of all the cues in the current cues, and unset the text track cue
@@ -652,11 +619,6 @@ pub extern "C" fn web_rust_text_track_list_create(media_element: Option<&LentCpp
     cell_into_abi(TextTrackList::create(vm, media_element.map(CppCell::from_lent)))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_event_target(list: &InterfaceCell) -> *mut c_void {
-    list.implementation::<TextTrackList>().event_target.as_ptr()
-}
-
 /// The node that a cell that is a node is.
 fn node_cell(cell: &CppCell) -> &NodeCell {
     // SAFETY: The cell is a live node, which the CppCell keeps alive for as long as it is borrowed.
@@ -694,7 +656,7 @@ pub(crate) fn add_text_track(
     // 5. Queue a media element task given the media element to fire an event named addtrack at the media element's
     //    textTracks attribute's TextTrackList object, using TrackEvent, with the track attribute initialized to the new
     //    text track's TextTrack object.
-    list.queue_track_event_task(TrackListEvent::AddTrack, text_track);
+    list.queue_track_event_task(vm, "addtrack", text_track);
 
     // 6. Return the new TextTrack object.
     text_track

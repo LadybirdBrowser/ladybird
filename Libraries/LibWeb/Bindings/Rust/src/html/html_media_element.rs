@@ -22,6 +22,7 @@ use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, HAVE_NOTHING, InterfaceObjectRef, MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps,
     MediaException, MediaFlag, MediaNumber, MediaObject, MediaProviderKind, MediaStep, MediaSteps, RemoteFetchData,
+    TaskRetention,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -33,9 +34,10 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, cell_into_abi, interface_cell, interface_object_ref, realm_of_node_document};
-use crate::bindings::promise::promise_from_abi;
+use crate::bindings::promise::{pending_steps, promise_from_abi, run_pending_steps};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::event::Event;
 use crate::fetch::body::{ProcessBodyIncrementally, incrementally_read};
 use crate::fetch::infrastructure::http::requests::{Destination, InitiatorType, materialize};
 use crate::fetch::infrastructure::http::response_view::{CppResponseView, InfrastructureResponse};
@@ -90,6 +92,13 @@ unsafe extern "C" {
 
     /// Lets go of the video sink that the element shows, and answers whether there was one.
     fn web_html_media_element_release_active_video_sink(element: *mut c_void) -> bool;
+
+    fn web_html_media_element_queue_task(
+        element: *mut c_void,
+        retention: TaskRetention,
+        cell: *mut c_void,
+        steps: unsafe extern "C" fn(*mut c_void),
+    );
 }
 
 /// What libweb_rust has the bindings do for media elements.
@@ -111,6 +120,10 @@ pub(crate) const HOOKS: MediaElementOps = MediaElementOps {
     time_marches_on: |element, reason| text_track_list(element).time_marches_on(Vm::of_this_thread(), reason),
     set_blocked_on_parser: |element| text_track_list(element).set_blocked_on_parser(),
     popped_off_parser_stack: |element| text_track_list(element).popped_off_parser_stack(Vm::of_this_thread()),
+    fire_change_at_text_tracks: |element| {
+        let event = Event::create("change", false, false, false);
+        text_track_list(element).event_target().dispatch_event(event);
+    },
     unset_active_flag_of_cues: |element| text_track_list(element).unset_active_flag_of_cues(),
     text_track_tasks_removed: |element| {
         TextTrackList::media_element_tasks_removed(Vm::of_this_thread(), text_track_list(element));
@@ -449,11 +462,11 @@ fn playback_manager(this: &DomNode) -> Option<Rc<RemotePlaybackManager>> {
     media_element_playback_manager(this.on_main_thread(), this.cell())
 }
 
-fn audio_track_list(this: &DomNode) -> Ref<AudioTrackList> {
+pub(crate) fn audio_track_list(this: &DomNode) -> Ref<AudioTrackList> {
     interface_cell(&media_element_track_list(this.as_ptr(), TrackListKind::Audio)).object()
 }
 
-fn video_track_list(this: &DomNode) -> Ref<VideoTrackList> {
+pub(crate) fn video_track_list(this: &DomNode) -> Ref<VideoTrackList> {
     interface_cell(&media_element_track_list(this.as_ptr(), TrackListKind::Video)).object()
 }
 
@@ -601,12 +614,70 @@ fn remove_all_audio_and_video_tracks(element: &NodeCell) {
     video_track_list(&this).remove_all_tracks(vm);
 }
 
-fn text_track_list(element: &NodeCell) -> Ref<TextTrackList> {
+pub(crate) fn text_track_list(element: &NodeCell) -> Ref<TextTrackList> {
     interface_cell(&media_element_track_list(
         DomNode::from(element).as_ptr(),
         TrackListKind::Text,
     ))
     .object()
+}
+
+/// Queues a media element task given the element that performs the steps with the captures.
+/// https://html.spec.whatwg.org/multipage/media.html#queue-a-media-element-task
+pub(crate) fn queue_a_media_element_task<C: Trace + Clone + 'static>(
+    vm: &Vm,
+    element: &DomNode,
+    retention: TaskRetention,
+    captures: C,
+    steps: fn(&Vm, C),
+) {
+    let cell = pending_steps(vm, captures, steps);
+    // SAFETY: The media element and the cell are live.
+    unsafe { web_html_media_element_queue_task(element.as_ptr(), retention, cell, run_pending_steps) };
+}
+
+/// Queues a media element task given the element to fire an event with the name at the target.
+pub(crate) fn queue_a_media_element_task_to_fire_an_event(
+    vm: &Vm,
+    element: &DomNode,
+    target: &CppEventTarget,
+    name: &'static str,
+) {
+    let captures = (target.clone(), name);
+    queue_a_media_element_task(
+        vm,
+        element,
+        TaskRetention::DroppedWithDocument,
+        captures,
+        |_, (target, name)| {
+            target.dispatch_event(Event::create(name, false, false, false));
+        },
+    );
+}
+
+/// Queues a media element task given the element to fire an event with the name at the list of the element for tracks
+/// like the track, using TrackEvent, with the track attribute initialized to the track.
+pub(crate) fn queue_a_media_element_task_to_fire_a_track_event(
+    vm: &Vm,
+    element: &DomNode,
+    name: &'static str,
+    track: VideoTrackOrAudioTrackOrTextTrack,
+) {
+    let list = match track {
+        VideoTrackOrAudioTrackOrTextTrack::VideoTrack(_) => video_track_list(element).event_target().clone(),
+        VideoTrackOrAudioTrackOrTextTrack::AudioTrack(_) => audio_track_list(element).event_target().clone(),
+        VideoTrackOrAudioTrackOrTextTrack::TextTrack(_) => text_track_list(element.cell()).event_target().clone(),
+    };
+    let captures = (list, name, track);
+    queue_a_media_element_task(
+        vm,
+        element,
+        TaskRetention::DroppedWithDocument,
+        captures,
+        |vm, (list, name, track)| {
+            dispatch_track_event(vm, &list, name, track);
+        },
+    );
 }
 
 fn dispatch_track_event(vm: &Vm, list: &CppEventTarget, name: &'static str, track: VideoTrackOrAudioTrackOrTextTrack) {
