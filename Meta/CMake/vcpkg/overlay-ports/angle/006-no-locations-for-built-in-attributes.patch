@@ -1,0 +1,148 @@
+Backport of upstream ANGLE commit de8a3d3522417bc6b66f447b2bfe7d0b9b34af4f
+"Built-in attributes should not have location assigned", without its tests.
+
+diff --git a/src/libANGLE/Program.cpp b/src/libANGLE/Program.cpp
+index 0eb9432ef72..19204eba4f0 100644
+--- a/src/libANGLE/Program.cpp
++++ b/src/libANGLE/Program.cpp
+@@ -2102,8 +2102,9 @@ bool Program::linkAttributes(const Caps &caps,
+     // Assign locations to attributes that don't have a binding location.
+     for (ProgramInput &attribute : mState.mExecutable->mProgramInputs)
+     {
+-        // Not set by glBindAttribLocation or by location layout qualifier
+-        if (attribute.getLocation() == -1)
++        // Not set by glBindAttribLocation or by location layout qualifier and not built-in
++        // attribute
++        if (!attribute.isBuiltIn() && attribute.getLocation() == -1)
+         {
+             int regs           = VariableRegisterCount(attribute.getType());
+             int availableIndex = AllocateFirstFreeBits(&usedLocations, regs, maxAttribs);
+@@ -2141,16 +2142,18 @@ bool Program::linkAttributes(const Caps &caps,
+ 
+     for (const ProgramInput &attribute : mState.mExecutable->getProgramInputs())
+     {
+-        ASSERT(attribute.isActive());
+-        ASSERT(attribute.getLocation() != -1);
+-        unsigned int regs = static_cast<unsigned int>(VariableRegisterCount(attribute.getType()));
+-
+-        unsigned int location = static_cast<unsigned int>(attribute.getLocation());
+-        for (unsigned int r = 0; r < regs; r++)
++        // Built-in active program inputs don't have a bound attribute.
++        if (!attribute.isBuiltIn())
+         {
+-            // Built-in active program inputs don't have a bound attribute.
+-            if (!attribute.isBuiltIn())
++            ASSERT(attribute.isActive());
++            ASSERT(attribute.getLocation() != -1);
++            unsigned int regs =
++                static_cast<unsigned int>(VariableRegisterCount(attribute.getType()));
++
++            unsigned int location = static_cast<unsigned int>(attribute.getLocation());
++            for (unsigned int r = 0; r < regs; r++)
+             {
++
+                 mState.mExecutable->mPod.activeAttribLocationsMask.set(location);
+                 mState.mExecutable->mPod.maxActiveAttribLocation =
+                     std::max(mState.mExecutable->mPod.maxActiveAttribLocation, location + 1);
+diff --git a/src/libANGLE/renderer/d3d/DynamicHLSL.cpp b/src/libANGLE/renderer/d3d/DynamicHLSL.cpp
+index ca522deea15..689a3bfcee7 100644
+--- a/src/libANGLE/renderer/d3d/DynamicHLSL.cpp
++++ b/src/libANGLE/renderer/d3d/DynamicHLSL.cpp
+@@ -162,7 +162,12 @@ std::string DynamicHLSL::GenerateVertexShaderForInputLayout(
+         const gl::ProgramInput &shaderAttribute = shaderAttributes[attributeIndex];
+         if (!shaderAttribute.name.empty())
+         {
+-            ASSERT(inputIndex < MAX_VERTEX_ATTRIBS);
++            // Built-in attributes do not count
++            if (!shaderAttribute.isBuiltIn())
++            {
++                ASSERT(inputIndex < MAX_VERTEX_ATTRIBS);
++            }
++
+             angle::FormatID vertexFormatID =
+                 inputIndex < inputLayout.size() ? inputLayout[inputIndex] : angle::FormatID::NONE;
+ 
+@@ -235,7 +240,10 @@ std::string DynamicHLSL::GenerateVertexShaderForInputLayout(
+ 
+             initStream << ";\n";
+ 
+-            inputIndex += VariableRowCount(TransposeMatrixType(shaderAttribute.getType()));
++            if (!shaderAttribute.isBuiltIn())
++            {
++                inputIndex += VariableRowCount(TransposeMatrixType(shaderAttribute.getType()));
++            }
+         }
+     }
+ 
+diff --git a/src/libANGLE/renderer/d3d/ProgramExecutableD3D.cpp b/src/libANGLE/renderer/d3d/ProgramExecutableD3D.cpp
+index 9214098368e..5d545a61bfc 100644
+--- a/src/libANGLE/renderer/d3d/ProgramExecutableD3D.cpp
++++ b/src/libANGLE/renderer/d3d/ProgramExecutableD3D.cpp
+@@ -1375,6 +1375,11 @@ void ProgramExecutableD3D::initAttribLocationsToD3DSemantic(
+     int semanticIndex = 0;
+     for (const sh::ShaderVariable &attribute : vertexShader->activeAttributes)
+     {
++        if (attribute.isBuiltIn())
++        {
++            continue;
++        }
++
+         int regCount    = gl::VariableRegisterCount(attribute.type);
+         GLuint location = mExecutable->getAttributeLocation(attribute.name);
+         ASSERT(location != std::numeric_limits<GLuint>::max());
+diff --git a/src/libANGLE/renderer/metal/VertexArrayMtl.mm b/src/libANGLE/renderer/metal/VertexArrayMtl.mm
+index b887f5c2dfc..6cd57d3e34c 100644
+--- a/src/libANGLE/renderer/metal/VertexArrayMtl.mm
++++ b/src/libANGLE/renderer/metal/VertexArrayMtl.mm
+@@ -380,6 +380,11 @@ inline MTLVertexFormat GetCurrentAttribFormat(GLenum type)
+         std::array<uint8_t, mtl::kMaxVertexAttribs> currentAttribFormats{};
+         for (auto &input : executable->getProgramInputs())
+         {
++            if (input.isBuiltIn())
++            {
++                continue;
++            }
++
+             ASSERT(input.getLocation() != -1);
+             ASSERT(input.getLocation() < static_cast<int>(mtl::kMaxVertexAttribs));
+             currentAttribFormats[input.getLocation()] = GetCurrentAttribFormat(input.getType());
+diff --git a/src/libANGLE/renderer/metal/mtl_msl_utils.mm b/src/libANGLE/renderer/metal/mtl_msl_utils.mm
+index 0e55fbfd740..be06ab1c206 100644
+--- a/src/libANGLE/renderer/metal/mtl_msl_utils.mm
++++ b/src/libANGLE/renderer/metal/mtl_msl_utils.mm
+@@ -260,6 +260,11 @@ void GetAssignedSamplerBindings(const sh::TranslatorMetalReflection *reflection,
+     std::array<uint8_t, gl::MAX_VERTEX_ATTRIBS> maxComponents{};
+     for (auto &attribute : executable.getProgramInputs())
+     {
++        if (attribute.isBuiltIn())
++        {
++            continue;
++        }
++
+         const int location       = attribute.getLocation();
+         const int registers      = gl::VariableRegisterCount(attribute.getType());
+         const uint8_t components = gl::VariableColumnCount(attribute.getType());
+@@ -274,6 +279,11 @@ void GetAssignedSamplerBindings(const sh::TranslatorMetalReflection *reflection,
+     std::ostringstream stream;
+     for (auto &attribute : executable.getProgramInputs())
+     {
++        if (attribute.isBuiltIn())
++        {
++            continue;
++        }
++
+         const int location       = attribute.getLocation();
+         const int registers      = gl::VariableRegisterCount(attribute.getType());
+         const uint8_t components = gl::VariableColumnCount(attribute.getType());
+@@ -329,6 +339,11 @@ void GetAssignedSamplerBindings(const sh::TranslatorMetalReflection *reflection,
+     std::unordered_map<std::string, uint32_t> attributeBindings;
+     for (auto &attribute : programAttributes)
+     {
++        if (attribute.isBuiltIn())
++        {
++            continue;
++        }
++
+         const int registers = gl::VariableRegisterCount(attribute.getType());
+         for (int i = 0; i < registers; i++)
+         {

@@ -121,6 +121,11 @@
           "dest": "angle"
         },
         {
+          "type": "patch",
+          "path": "../vcpkg/overlay-ports/angle/006-no-locations-for-built-in-attributes.patch",
+          "dest": "angle"
+        },
+        {
           "type": "file",
           "path": "angle/angle-configure.sh"
         },

@@ -55,6 +55,7 @@ vcpkg_from_github(
         003-metal-depth-upload-size.patch
         004-ignore-image-height-in-2d-uploads.patch
         005-metal-compressed-upload-pitch.patch
+        006-no-locations-for-built-in-attributes.patch
 )
 
 # Generate angle_commit.h

@@ -1,2 +1,8 @@
-Explicit locations: linked false
-Automatic locations: linked false
+Explicit locations: linked true
+Every location used once: true
+Built-in locations: -1 -1
+Pixels: 0,255,0,255,0,255,0,255, error 0
+Automatic locations: linked true
+Every location used once: true
+Built-in locations: -1 -1
+Pixels: 0,255,0,255,0,255,0,255, error 0
