@@ -413,29 +413,14 @@ fn should_elements_inline_type_behavior_be_blocked_by_content_security_policy(
     blocked
 }
 
-/// Whether the inline behavior of the type of the element is blocked, given the source, whose raw word is lent for the
-/// call. DomHooks::inline_behavior_is_blocked of libweb_rust points here.
-///
-/// # Safety
-///
-/// `element` must be a live element, and `source` the raw word of a live string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_content_security_policy_inline_behavior_is_blocked(
-    element: &NodeCell,
-    r#type: InlineType,
-    source: usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (element, source) = unsafe {
-        (
-            CppElement::from_raw(core::ptr::from_ref(element).cast_mut().cast()),
-            Utf16String::from_raw_borrowed(source),
-        )
-    };
+/// See SecurityHooks::inline_behavior_is_blocked.
+pub(crate) fn inline_behavior_is_blocked(element: &NodeCell, r#type: InlineType, source: &Utf16String) -> bool {
+    // SAFETY: The element is live.
+    let element = unsafe { CppElement::from_raw(core::ptr::from_ref(element).cast_mut().cast()) };
     should_elements_inline_type_behavior_be_blocked_by_content_security_policy(
         &element,
         r#type,
-        Utf16View::of_string(&source),
+        Utf16View::of_string(source),
     )
 }
 

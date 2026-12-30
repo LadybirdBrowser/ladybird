@@ -1539,12 +1539,6 @@ public:
     }
 };
 
-// Defined in Bindings/Rust/src/content_security_policy/blocking_algorithms.rs.
-extern "C" bool web_rust_content_security_policy_inline_behavior_is_blocked(Node* element, RustFFI::InlineType, size_t source);
-
-// Defined in Bindings/Rust/src/trusted_types/trusted_type_policy.rs.
-extern "C" bool web_rust_trusted_types_get_trusted_type_compliant_script_text(Node* element, size_t script_text, bool sink_is_html, size_t* compliant_string);
-
 extern "C" {
 // Defined in Bindings/Rust/src/clipboard/clipboard_actions.rs.
 bool web_clipboard_script_may_access_clipboard(Node* document);
@@ -1634,7 +1628,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
         .close_watcher_manager = RustDOMHooks::close_watcher_manager,
         .window_step = RustDOMHooks::window_step,
-        .fire_a_synthetic_pointer_event = UIEvents::web_ui_events_fire_a_synthetic_pointer_event,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
@@ -1650,8 +1643,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .set_media_error = HTML::set_media_error,
         .image_step = HTML::run_image_step,
         .image_request_step = HTML::run_image_request_step,
-        .inline_behavior_is_blocked = web_rust_content_security_policy_inline_behavior_is_blocked,
-        .trusted_type_compliant_script_text = web_rust_trusted_types_get_trusted_type_compliant_script_text,
         .rendered_text_box = HTML::read_rendered_text_box,
         .offset_parent_step = HTML::run_offset_parent_step,
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,

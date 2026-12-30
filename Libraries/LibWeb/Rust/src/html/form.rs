@@ -26,6 +26,7 @@ use crate::dom::collection;
 use crate::dom::collection::CollectionCell;
 use crate::dom::collection::CollectionFilter;
 use crate::dom::collection::cached_collection;
+use crate::dom::dispatch;
 use crate::dom::dispatch::fire_submit_event;
 use crate::dom::document::serialized_document_url;
 use crate::dom::element::as_element;
@@ -334,7 +335,7 @@ pub(crate) fn implicitly_submit_form(main_thread: &mut MainThread<'_>, form: Nod
         if element_steps::activation_behavior_of(main_thread, default_button).is_some()
             && !is_disabled_form_control(main_thread, default_button)
         {
-            hooks::fire_a_synthetic_pointer_event(
+            dispatch::fire_a_synthetic_pointer_event(
                 main_thread,
                 default_button,
                 ak::fly_string_raw!("click"),

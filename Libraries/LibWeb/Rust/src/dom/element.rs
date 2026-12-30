@@ -74,6 +74,7 @@ use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::StringField;
 use super::trace::InterfaceObjectRef;
+use crate::bindings_hooks::security_hooks;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::selector::PseudoElementType;
@@ -95,6 +96,7 @@ use crate::css::style::scope_sheets::note_counter_style_scope_to_settle;
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::hooks::InlineType;
 use crate::editing::document_editing::WeakNode;
 use crate::editing::spelling;
 use crate::html::form_owner::reposition_associated_elements_after_move;
@@ -120,9 +122,8 @@ unsafe extern "C" {
     /// `value` is a raw word, or 0 where the element takes no declarations from the attribute.
     fn web_dom_element_set_inline_style_from_attribute(element: RawNodeRef, value: usize);
 
-    /// https://w3c.github.io/webappsec-csp/#should-block-inline
-    fn web_dom_element_style_attribute_is_blocked_by_content_security_policy(element: RawNodeRef, value: usize)
-    -> bool;
+    /// Whether the CSP list of the relevant settings object of the document of `element` has a policy.
+    fn web_dom_element_is_subject_to_content_security_policies(element: RawNodeRef) -> bool;
 
     /// `old_value` and `value` are raw words, or 0 for none.
     fn web_dom_element_tell_style_engine_of_attribute_change(
@@ -360,7 +361,7 @@ fn attribute_change_steps(
             record_waiting_element_classes_changed(main_thread, element);
         }
     } else if local_name == ak::fly_string_raw!("style") {
-        style_attribute_changed(element, value);
+        style_attribute_changed(main_thread, element, value);
     } else if local_name == ak::fly_string_raw!("dir") {
         record_element_input_changed(main_thread, element, ElementInputChange::DirAttribute);
     } else if local_name == ak::fly_string_raw!("lang") {
@@ -373,7 +374,7 @@ fn attribute_change_steps(
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#the-style-attribute
-fn style_attribute_changed(element: NodeRef, value: Option<BorrowedString<'_>>) {
+fn style_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef, value: Option<BorrowedString<'_>>) {
     let core = element.element_core().expect("only an element has a style attribute");
     let inline_style = core.inline_style().get();
 
@@ -409,12 +410,17 @@ fn style_attribute_changed(element: NodeRef, value: Option<BorrowedString<'_>>) 
         return;
     }
 
-    set_inline_style(value.filter(|value| !style_attribute_is_blocked_by_content_security_policy(element, *value)));
+    set_inline_style(value.filter(|value| !style_attribute_is_blocked(main_thread, element, *value)));
 }
 
-fn style_attribute_is_blocked_by_content_security_policy(element: NodeRef, value: BorrowedString<'_>) -> bool {
-    // SAFETY: The element is live, and the caller holds a reference to the value.
-    unsafe { web_dom_element_style_attribute_is_blocked_by_content_security_policy(element, value.raw()) }
+fn style_attribute_is_blocked(main_thread: &mut MainThread<'_>, element: NodeRef, value: BorrowedString<'_>) -> bool {
+    // OPTIMIZATION: Without a policy, nothing blocks the attribute.
+    // SAFETY: The element is live.
+    if !unsafe { web_dom_element_is_subject_to_content_security_policies(element) } {
+        return false;
+    }
+    let is_blocked = security_hooks(main_thread).inline_behavior_is_blocked;
+    is_blocked(element.cell(), InlineType::StyleAttribute, &value.to_utf16_string())
 }
 
 pub(super) fn tell_style_engine_of_attribute_change(
@@ -572,9 +578,7 @@ pub(super) fn check_awaiting_style_attribute(main_thread: &mut MainThread<'_>, e
     let is_blocked = core.has_inline_style()
         && attribute_in_no_namespace(as_element(main_thread, element), ak::fly_string_raw!("style"))
             .map(StringField::to_utf16_string)
-            .is_some_and(|value| {
-                style_attribute_is_blocked_by_content_security_policy(element, BorrowedString::of(&value))
-            });
+            .is_some_and(|value| style_attribute_is_blocked(main_thread, element, BorrowedString::of(&value)));
     if !is_blocked {
         return;
     }

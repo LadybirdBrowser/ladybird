@@ -31,6 +31,7 @@ use libwebcommon_rust::mime_sniff::mime_type::is_javascript_mime_type_essence_ma
 
 use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_an_element_task;
+use crate::bindings_hooks::security_hooks;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::clone::CloneError;
@@ -810,7 +811,7 @@ fn prepare_script_text(main_thread: &mut MainThread<'_>, element: NodeRef, core:
         // INTEROP: Step 2 currently names TrustedScriptURL, but script bodies use the createScript policy callback
         //          in other engines, consistently with the script text setters.
         let Some(compliant_string) =
-            hooks::trusted_type_compliant_script_text(main_thread, element, &text, sink_is_html)
+            (security_hooks(main_thread).trusted_type_compliant_script_text)(element.cell(), &text, sink_is_html)
         else {
             return false;
         };
@@ -1481,7 +1482,7 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
     //     Security Policy? algorithm returns "Blocked" when given el, cspType, and source text, then return [CSP]
     if !has_source_attribute(main_thread, element) {
         let source_text = core.script_text.borrow().clone();
-        if hooks::inline_behavior_is_blocked(main_thread, element, InlineType::Script, source_text.raw_identity()) {
+        if (security_hooks(main_thread).inline_behavior_is_blocked)(element.cell(), InlineType::Script, &source_text) {
             return;
         }
     }

@@ -9,7 +9,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
-#include <LibWebCommon/HighResolutionTime/Clocks.h>
 
 namespace Web::UIEvents {
 
@@ -20,6 +19,7 @@ DOM::Event* web_ui_events_create_click_for_labeled_control(DOM::Node* control, D
 bool web_ui_events_mouse_event_attributes(DOM::Event const*, MouseEventData*);
 i32 web_ui_events_mouse_event_detail(DOM::Event const*);
 void web_ui_events_mouse_event_move_to_target(DOM::Event*, DOM::Node const* target);
+void web_ui_events_fire_a_click_event(DOM::Node* target);
 }
 
 GC::Ref<DOM::Event> create_click_for_labeled_control(DOM::Node& control, DOM::Event const& original)
@@ -45,9 +45,9 @@ void move_mouse_event_to_target(DOM::Event& event, DOM::Node const& target)
     web_ui_events_mouse_event_move_to_target(&event, &target);
 }
 
-bool fire_a_synthetic_pointer_event(DOM::Element& target, Utf16FlyString const& type, bool not_trusted)
+void fire_a_click_event(DOM::Element& target)
 {
-    return web_ui_events_fire_a_synthetic_pointer_event(&target, type.raw_identity(), not_trusted, 0, HighResolutionTime::unsafe_shared_current_time());
+    web_ui_events_fire_a_click_event(&target);
 }
 
 }

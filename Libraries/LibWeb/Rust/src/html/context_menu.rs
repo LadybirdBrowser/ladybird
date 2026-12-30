@@ -15,9 +15,9 @@ use crate::dom::box_description::dom_node_of_row;
 use crate::dom::cssom_view::{
     bounding_client_rect_of, document_element, forced_read, range_client_rects_contain_point,
 };
+use crate::dom::dispatch::fire_a_synthetic_pointer_event;
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::event_listeners::has_event_listener_of_type_in;
-use crate::dom::hooks::fire_a_synthetic_pointer_event;
 use crate::dom::language::parent_or_shadow_host_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;

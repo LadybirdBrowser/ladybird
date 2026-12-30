@@ -65,6 +65,7 @@ use crate::html::press_targets::is_disabled_form_control;
 use crate::html::radio_button_group::forget_legacy_pre_activation_state;
 use crate::html::window::WindowCore;
 use crate::stage::MainThread;
+use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -168,6 +169,17 @@ pub struct EventHooks {
     pub create_page_transition_event: fn(event_name: ak::Utf16FlyString, persisted: bool) -> EventRef,
     /// Creates a trusted ContentVisibilityAutoStateChangeEvent whose skipped attribute is `skipped`.
     pub create_content_visibility_auto_state_change_event: fn(skipped: bool) -> EventRef,
+    /// Fires a synthetic pointer event at `target`, whose type is the interned string `event_type`, with the not
+    /// trusted flag set as `not_trusted` says, while the UIEvents::KeyModifier keys `modifiers` are held. Answers
+    /// whether it was not canceled. Can run script, allocate and change the tree.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
+    pub fire_a_synthetic_pointer_event: fn(
+        target: &NodeCell,
+        event_type: ak::Utf16FlyString,
+        not_trusted: bool,
+        modifiers: u32,
+        unsafe_creation_time: f64,
+    ) -> bool,
     pub add_event_handler_listener: AddEventHandlerListener,
     pub connect_storage_for_storage_event_listener: fn(window: &EventTargetCell),
     pub notify_page_that_window_listens_for_gamepad_events: fn(window: &EventTargetCell),
@@ -404,6 +416,50 @@ pub(crate) fn fire_an_event_at(main_thread: &mut MainThread<'_>, target: EventTa
     // NB: The event stays on the stack while listeners run, which keeps it alive.
     let event = create_event(main_thread, event_type, init);
     dispatch_event_at(main_thread, event, target);
+}
+
+/// Fires a synthetic pointer event at `element`, whose type is the interned string with the raw word `event_type`, a
+/// constant, with the not trusted flag set as `not_trusted` says, while the UIEvents::KeyModifier keys `modifiers` are
+/// held. Answers whether it was not canceled.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_a_synthetic_pointer_event(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    event_type: usize,
+    not_trusted: bool,
+    modifiers: u32,
+) -> bool {
+    let unsafe_creation_time = unsafe_shared_current_time();
+    fire_a_synthetic_pointer_event_at(
+        main_thread,
+        element,
+        event_type,
+        not_trusted,
+        modifiers,
+        unsafe_creation_time,
+    )
+}
+
+/// Like [`fire_a_synthetic_pointer_event`], with the creation time of the triggering input.
+pub(crate) fn fire_a_synthetic_pointer_event_at(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    event_type: usize,
+    not_trusted: bool,
+    modifiers: u32,
+    unsafe_creation_time: f64,
+) -> bool {
+    // SAFETY: The interned string is a constant.
+    let event_type = unsafe { ak::Utf16FlyString::from_raw_borrowed(event_type) };
+    (hooks(main_thread).fire_a_synthetic_pointer_event)(
+        element.cell(),
+        event_type,
+        not_trusted,
+        modifiers,
+        unsafe_creation_time,
+    )
 }
 
 /// Fires a focus event of the type `event_type` at `node` or at its relevant global object, as `at` says, with

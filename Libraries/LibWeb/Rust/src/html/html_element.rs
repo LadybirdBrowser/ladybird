@@ -22,6 +22,7 @@ use ak::Utf16StringUnits;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::cssom_view::document_element;
+use crate::dom::dispatch;
 use crate::dom::editability;
 use crate::dom::element::as_element;
 use crate::dom::element::is_render_blocking;
@@ -33,7 +34,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_AUTOCAPITALIZE_AND_AUTOCORRECT_INHERITING;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::event_handlers::global_event_handler_attribute_change_steps;
-use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
@@ -815,7 +815,7 @@ pub(crate) fn click(main_thread: &mut MainThread<'_>, this: NodeRef) {
     prefix.set_click_in_progress(true);
 
     // 4. Fire a synthetic pointer event named click at this element, with the not trusted flag set.
-    hooks::fire_a_synthetic_pointer_event(main_thread, this, ak::fly_string_raw!("click"), true, 0);
+    dispatch::fire_a_synthetic_pointer_event(main_thread, this, ak::fly_string_raw!("click"), true, 0);
 
     // 5. Unset this element's click in progress flag.
     this.html_element_prefix()
