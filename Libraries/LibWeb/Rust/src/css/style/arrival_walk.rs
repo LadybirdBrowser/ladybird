@@ -41,7 +41,9 @@ use crate::dom::element_core::{
 };
 use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::language;
-use crate::dom::layout_invalidation::{dom_paint_facts, record_dom_paint_facts};
+use crate::dom::layout_invalidation::{
+    LayoutTreeUpdateReason, dom_paint_facts, may_have_layout_box, record_dom_paint_facts, set_needs_layout_tree_update,
+};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{
@@ -56,6 +58,7 @@ use crate::dom::tree::shadow_including_inclusive_descendants;
 use crate::dom::{slots, top_layer};
 use crate::html::custom_states::with_custom_states;
 use crate::html::focus::publish_is_in_focused_text_control;
+use crate::html::style_element::is_style_element_class;
 use crate::html::text_control::is_text_control;
 use crate::html::{
     directionality, frameset, html_element, html_image_element, input_shadow_tree, select, select_rendering, table,
@@ -67,8 +70,6 @@ unsafe extern "C" {
     /// Publishes what is published of `element` beside its row: its inline style, and the hints and replaced content
     /// input `publishes` names.
     fn web_css_publish_element_beside_row(element: &NodeCell, publishes: u8);
-    /// Marks each of `roots` for the layout tree build.
-    fn web_css_finish_subtree_arrivals(roots: *const NodeRef, root_count: usize);
 }
 
 pub const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 0;
@@ -376,6 +377,20 @@ fn publish_painting_facts_of_arrivals(
         if focused_text_control.is_some_and(|control| node.root().host() == Some(control)) {
             publish_is_in_focused_text_control(main_thread, node, true);
         }
+    }
+}
+
+/// Marks `roots`, which arrived, for the layout tree build. The insertion that connected them had no identity to mark
+/// them under yet.
+fn mark_arrived_roots_for_layout(main_thread: &mut MainThread<'_>, roots: &[NodeRef]) {
+    for &root in roots {
+        if root
+            .parent()
+            .is_some_and(|parent| is_style_element_class(parent.class_id()) && !may_have_layout_box(parent))
+        {
+            continue;
+        }
+        set_needs_layout_tree_update(main_thread, root, LayoutTreeUpdateReason::NodeInsertBefore);
     }
 }
 
@@ -887,9 +902,7 @@ pub(super) fn record_subtree_arrivals(
                     publication.as_mut(),
                 );
                 if took_in_roots {
-                    let roots = roots.as_slice();
-                    // SAFETY: The list roots the nodes.
-                    unsafe { web_css_finish_subtree_arrivals(roots.as_ptr(), roots.len()) };
+                    mark_arrived_roots_for_layout(main_thread, roots.as_slice());
                 }
                 // NB: An element shows a highlight only once it has an identity to be named by, which a hidden child can
                 //     take without the tree changing.

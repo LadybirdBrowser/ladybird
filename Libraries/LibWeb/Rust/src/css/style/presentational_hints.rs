@@ -15,7 +15,6 @@ use super::sheet_input::flush_deferred_style_change_event;
 use crate::css::declaration_block::{DeclarationBlockBuilder, DeclaredProperty};
 use crate::dom::element::as_element;
 use crate::dom::element_steps::presentational_hints;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::body::has_link_color_hints;
@@ -75,13 +74,6 @@ fn record_presentational_hints_changed(element: NodeRef) {
 pub(crate) fn republish_presentational_hints(main_thread: &mut MainThread<'_>, element: NodeRef) {
     record_presentational_hints_changed(element);
     publish_presentational_hints(main_thread, element);
-}
-
-/// See [`republish_presentational_hints`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_republish_presentational_hints(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    republish_presentational_hints(&mut main_thread, element);
 }
 
 /// Notes that an attribute of `element` that maps to a hint changed.
