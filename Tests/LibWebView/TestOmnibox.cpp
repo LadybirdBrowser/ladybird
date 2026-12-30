@@ -2324,8 +2324,12 @@ TEST_CASE(retained_extension_row_keeps_its_load_identity)
 TEST_CASE(escape_then_return_keeps_the_extension_that_claimed_the_text)
 {
     Harness harness;
+    size_t accepted_count = 0;
+    String accepted_text;
     Optional<u64> accepted_load_serial;
-    harness.provider->on_accept_extension_input = [&](String const&, Optional<u64> load_serial) {
+    harness.provider->on_accept_extension_input = [&](String const& text, Optional<u64> load_serial) {
+        ++accepted_count;
+        accepted_text = text;
         accepted_load_serial = load_serial;
         return true;
     };
@@ -2338,13 +2342,17 @@ TEST_CASE(escape_then_return_keeps_the_extension_that_claimed_the_text)
 
     EXPECT_EQ(harness.omnibox.escape_pressed(), Omnibox::EscapeAction::ClosedPopup);
     harness.omnibox.return_pressed();
+    EXPECT_EQ(accepted_count, 1u);
+    EXPECT_EQ(accepted_text, "books "sv);
     EXPECT_EQ(accepted_load_serial, 42u);
     EXPECT(harness.commits.is_empty());
 
-    accepted_load_serial = {};
     harness.press_key('x');
     harness.omnibox.return_pressed();
+    EXPECT_EQ(accepted_count, 2u);
+    EXPECT_EQ(accepted_text, "books x"sv);
     EXPECT(!accepted_load_serial.has_value());
+    EXPECT(harness.commits.is_empty());
 }
 
 TEST_CASE(completion_and_preview_show_the_decoded_address)
