@@ -69,6 +69,9 @@
         const forget = (...args) => call("forgetClosedTab", ...args);
         const first = result[0].tab.sessionId;
         const second = result[1].tab.sessionId;
+        println(`filter with toJSON: ${(await call("filterWithToJSON")).result}`);
+        println(`restore with toJSON: ${(await call("restoreWithToJSON")).error}`);
+        println(`forget with toJSON: ${(await call("forgetWithToJSON", windowId, second)).error}`);
         println(`wrong window: ${(await forget(otherWindow, second)).error}`);
         println(`source still open: ${(await forget(-1, second)).error}`);
         println(`unknown window: ${(await forget(99999999, second)).error}`);

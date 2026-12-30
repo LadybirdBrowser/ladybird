@@ -11,6 +11,9 @@ extra restore id: Incorrect argument types for sessions.restore.
 unknown id: Could not restore object using sessionId 1.
 empty id: Invalid sessionId.
 restore: The closed tabs are not available
+filter with toJSON: 0
+restore with toJSON: The sessionId is not a string
+forget with toJSON: Incorrect argument types for sessions.forgetClosedTab.
 wrong window: Could not find the closed tab in this window
 source still open: Could not find the closed tab in this window
 unknown window: Invalid window ID: 99999999
