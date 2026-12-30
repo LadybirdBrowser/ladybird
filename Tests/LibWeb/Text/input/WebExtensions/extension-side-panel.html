@@ -33,6 +33,11 @@
             await click();
             await take("opened");
             await take("event");
+            // The window panel must ignore the active tab's own panel, including when its path changes.
+            if ((await take("panel")) !== "?window") throw new Error("Expected the window panel");
+            iframe.contentWindow.postMessage("change window", "*");
+            await take("panel");
+            iframe.contentWindow.postMessage("reset window", "*");
             await take("panel");
             iframe.contentWindow.postMessage("close", "*");
             await take("global");

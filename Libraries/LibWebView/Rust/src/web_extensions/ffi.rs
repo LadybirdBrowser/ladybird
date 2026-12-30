@@ -5173,6 +5173,7 @@ pub extern "C" fn web_extensions_extension_opens_sidebar_on_click(extension: &Ff
 pub unsafe extern "C" fn web_extensions_extension_sidebar_state(
     extension: &FfiExtension,
     model: &WindowModel,
+    window_id: u64,
     has_tab: bool,
     tab_id: u64,
     ctx: *mut c_void,
@@ -5192,7 +5193,15 @@ pub unsafe extern "C" fn web_extensions_extension_sidebar_state(
         if !sidebar.enabled(tab) {
             return;
         }
-        let target = action::Target::for_tab(tab, model);
+        // sidePanel.open({windowId}) uses that window's values without the active tab's overrides.
+        let target = if window_id == 0 {
+            action::Target::for_tab(tab, model)
+        } else {
+            action::Target {
+                tab,
+                window: Some(window_id),
+            }
+        };
         let Some(path) = sidebar.path(target) else { return };
         let title = sidebar.shown_title(target);
         let icon = sidebar.icon(target);

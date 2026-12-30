@@ -462,11 +462,11 @@ bool Extension::opens_sidebar_on_click() const
     return m_extension && FFI::web_extensions_extension_opens_sidebar_on_click(m_extension);
 }
 
-Optional<ExtensionSidebarState> Extension::sidebar_state(Optional<u64> tab_id) const
+Optional<ExtensionSidebarState> Extension::sidebar_state(Optional<u64> tab_id, Optional<u64> window_id) const
 {
     Optional<ExtensionSidebarState> result;
     if (m_extension) {
-        FFI::web_extensions_extension_sidebar_state(m_extension, &ExtensionTabs::window_model(), tab_id.has_value(), tab_id.value_or(0), &result, [](void* context, FFI::FfiBytes title, FFI::FfiBytes path, u64 serial, u32 width, u32 height, FFI::FfiBytes pixels) {
+        FFI::web_extensions_extension_sidebar_state(m_extension, &ExtensionTabs::window_model(), window_id.value_or(0), tab_id.has_value(), tab_id.value_or(0), &result, [](void* context, FFI::FfiBytes title, FFI::FfiBytes path, u64 serial, u32 width, u32 height, FFI::FfiBytes pixels) {
             ExtensionSidebarState state;
             state.path = string_of(path);
             state.action.title = string_of(title);

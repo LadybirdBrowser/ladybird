@@ -489,7 +489,7 @@ public:
     // What the extension's toolbar button shows for the tab, or for any tab without values of its own.
     Optional<ExtensionActionState> toolbar_state(Optional<u64> tab_id, bool sidebar) const;
     bool has_side_panel(Optional<u64> tab_id) const;
-    Optional<ExtensionSidebarState> sidebar_state(Optional<u64> tab_id) const;
+    Optional<ExtensionSidebarState> sidebar_state(Optional<u64> tab_id, Optional<u64> window_id = {}) const;
     Optional<ExtensionActionState> action_state(Optional<u64> tab_id) const;
     Vector<u64> action_tabs() const;
     // Forgets what the extension set its toolbar button to show for the tab. Returns whether it set anything.
