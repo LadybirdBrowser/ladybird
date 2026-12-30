@@ -37,6 +37,7 @@ pub(crate) const HOOKS: EventHooks = EventHooks {
     run_listener,
     listener_is_of_world_of_event,
     is_mouse_pointer_event,
+    key_code: crate::ui_events::keyboard_event::key_code,
     retarget_touch_lists,
     set_target_of_coalesced_events,
     initialize_event_timing: initialize_event_timing_of_dispatch,

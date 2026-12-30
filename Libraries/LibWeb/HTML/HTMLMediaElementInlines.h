@@ -32,8 +32,6 @@ struct FfiPresentedVideoFrame;
 
 namespace Web::HTML {
 
-class MediaControls;
-
 void queue_a_media_element_task(HTMLMediaElement&, GC::Ref<GC::Function<void(HTMLMediaElement&)>>, Task::Retention = Task::Retention::DroppedWithDocument);
 Task::Source media_element_event_task_source(HTMLMediaElement const&);
 
@@ -43,9 +41,6 @@ Utf16String const& media_current_src(HTMLMediaElement const&);
 Optional<URL::URL> media_fetched_url(HTMLMediaElement const&);
 
 bool has_media_stream_provider(HTMLMediaElement const&);
-
-GC::Ref<TimeRanges> media_buffered(HTMLMediaElement const&);
-GC::Ref<TimeRanges> media_seekable(HTMLMediaElement const&);
 
 enum class MediaReadyState : u8 {
     HaveNothing = DOM::RustFFI::HAVE_NOTHING,
@@ -57,12 +52,9 @@ enum class MediaReadyState : u8 {
 MediaReadyState media_ready_state(HTMLMediaElement const&);
 bool is_media_blocked(HTMLMediaElement const&);
 
-bool is_media_seeking(HTMLMediaElement const&);
-
 double media_current_time(HTMLMediaElement const&);
 void set_media_current_time(HTMLMediaElement&, double);
 void fast_seek_media(HTMLMediaElement&, double);
-void seek_from_media_controls(HTMLMediaElement&, double);
 
 // FIXME: Handle unbounded media resources.
 double media_duration(HTMLMediaElement const&);
@@ -73,9 +65,6 @@ void play_media(HTMLMediaElement&, GC::Ref<WebIDL::Promise>);
 void play_media_from_user_interaction(HTMLMediaElement&);
 void pause_media(HTMLMediaElement&);
 
-double media_volume(HTMLMediaElement const&);
-void set_media_volume(HTMLMediaElement&, double);
-
 double media_playback_rate(HTMLMediaElement const&);
 bool can_change_media_playback_rate(HTMLMediaElement const&);
 void set_media_playback_rate_from_user(HTMLMediaElement&, double);
@@ -83,17 +72,13 @@ void set_media_playback_rate_from_user(HTMLMediaElement&, double);
 bool is_media_muted(HTMLMediaElement const&);
 void set_media_muted(HTMLMediaElement&, bool);
 
-void toggle_media_fullscreen(HTMLMediaElement&);
-
 bool is_media_playing_audio(HTMLMediaElement const&);
 
 // Defined in Bindings/Rust/src/html/html_media_element.rs.
 extern "C" {
-bool web_rust_html_media_element_has_audio_track(DOM::Node const&);
 bool web_rust_html_media_element_has_enabled_audio_track(DOM::Node const&);
 bool web_rust_html_media_element_has_video_track(DOM::Node const&);
 bool web_rust_html_media_element_has_selected_video_track(DOM::Node const&);
-DOM::EventTarget* web_rust_html_media_element_audio_tracks_event_target(DOM::Node const&);
 }
 
 void add_current_video_sink(HTMLMediaElement&);
@@ -105,21 +90,9 @@ void sync_video_sink_ticking(HTMLMediaElement const&, DocumentWasLaidOut = Docum
 void detach_video_sink_edge(HTMLMediaElement&);
 bool video_sink_is_ticking_for_testing(HTMLMediaElement const&);
 
-bool should_expose_media_user_interface(HTMLMediaElement const&);
-void update_media_controls(HTMLMediaElement&);
-// The controls that the element shows, if it shows any.
-MediaControls* media_controls(HTMLMediaElement&);
 void update_screen_wake_lock(HTMLMediaElement&);
-void set_picture_in_picture_window_controls_in_use(HTMLMediaElement&, bool);
 
-// The statistics overlay describes how the media is decoded and played, for people diagnosing playback.
 bool is_media_showing_statistics(HTMLMediaElement const&);
-void set_media_showing_statistics(HTMLMediaElement&, bool);
-// The playback describes itself at an interval to the controls that listen, for their statistics. These may be a
-// Picture-in-Picture player's controls rather than the element's own.
-void add_playback_debug_info_listener(HTMLMediaElement&, MediaControls&);
-void remove_playback_debug_info_listener(HTMLMediaElement&, MediaControls&);
-void clear_playback_debug_info(HTMLMediaElement&);
 
 Optional<Compositing::VideoSinkHandle> video_sink_handle(HTMLMediaElement const&);
 Compositor::RustFFI::ActiveVideoSink const* video_sink_to_capture(HTMLMediaElement const&);

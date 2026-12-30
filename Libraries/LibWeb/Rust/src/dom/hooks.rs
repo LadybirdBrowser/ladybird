@@ -634,11 +634,6 @@ pub enum MediaStep {
     UpdatePendingActivity,
     // The argument is the interval in milliseconds, or zero to stop the timer.
     SetPlaybackPositionUpdateTimer,
-    // Tells the media controls of the element, if any, that its seekable ranges changed.
-    SeekableRangesChanged,
-    // Tells the media controls that show the statistics of the element that its playback manager reported how it
-    // decodes and plays the media.
-    PlaybackDebugInfoReported,
     /// Invalidates the style of the element after its paused attribute changed to the argument.
     InvalidateStyleAfterPausedChange,
     /// Invalidates the style of the element after its seeking attribute changed to the argument.
@@ -663,12 +658,9 @@ pub enum MediaStep {
     ReleaseActiveVideoSink,
     /// Whether the node document of the element has completely loaded: its readiness is "complete".
     NodeDocumentIsCompletelyLoaded,
-    /// Creates or removes the media controls of the element as it now needs.
-    UpdateMediaControls,
-    /// Tells the media controls of the element, if any, that its muted attribute changed.
-    MutedAttributeChanged,
-    /// Tells the media controls of the element that what they show or control changed.
-    MediaElementForControlsChanged,
+    /// Tells the page of the element, the player of a Picture-in-Picture window, whether its controls show, which the
+    /// argument says.
+    PictureInPicturePlayerControlsVisibilityChanged,
     /// Publishes what the box of the video element paints.
     PushVideoPaintFacts,
     /// Decides whether the video sink of the element ticks, in the next rendering update of a visible document.

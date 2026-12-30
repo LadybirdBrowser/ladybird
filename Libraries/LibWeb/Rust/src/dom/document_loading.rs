@@ -11,6 +11,7 @@
 //! https://html.spec.whatwg.org/multipage/document-lifecycle.html#loading-documents
 
 use crate::dom::entry_node::EntryNode;
+use crate::dom::pre_insert::append;
 use encoding_rs::Encoding;
 
 use super::attributes::set_an_attribute_value;
@@ -22,8 +23,6 @@ use super::node::NodeCell;
 use super::node_core::DocumentLifecycleFlag;
 use super::node_objects::create_text;
 use super::node_ref::NodeRef;
-use super::pre_insert::PreInsertValidity;
-use super::pre_insert::pre_insert;
 use super::remove::remove_all_children;
 use super::strings::BorrowedString;
 use crate::encoding_detection::get_an_xml_encoding;
@@ -41,11 +40,6 @@ use crate::stage::OnMainThread;
 
 fn create_element(main_thread: &mut MainThread<'_>, document: NodeRef, local_name: &str) -> NodeRef {
     create_element_in_html_namespace(main_thread, document, &ak::Utf16FlyString::from_utf8(local_name))
-}
-
-fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, child: NodeRef) {
-    let validity = pre_insert(main_thread, child, parent, None, &[child]);
-    assert!(validity == PreInsertValidity::Valid, "the parent takes the child");
 }
 
 /// https://html.spec.whatwg.org/multipage/document-lifecycle.html#populate-with-html/head/body

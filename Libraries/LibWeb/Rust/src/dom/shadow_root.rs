@@ -10,7 +10,6 @@
 //! A shadow root's delegates focus, available to element internals, declarative, clonable and serializable live in the
 //! SHADOW_ROOT_* flags of its ShadowRootCore, and its mode in the NODE_IS_CLOSED_SHADOW_ROOT flag of its node core.
 
-use crate::dom::entry_node::EntryNode;
 use ak::Utf16StringUnits;
 
 use super::attributes::HTML_NAMESPACE;
@@ -25,7 +24,6 @@ use super::links::change_associated_animation_count;
 use super::node::NodeCell;
 use super::node_objects;
 use super::node_ref::NodeRef;
-use super::node_ref::RawNodeRef;
 use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
 use super::prefix::CUSTOM_ELEMENT_STATE_PRECUSTOMIZED;
 use super::prefix::ElementPrefix;
@@ -403,23 +401,9 @@ pub(super) fn create_view_transition_tree_root(main_thread: &mut MainThread<'_>,
     shadow_root
 }
 
-/// See [`create_user_agent_shadow_root`], for HTML::MediaControls.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_create_user_agent_shadow_root(host: EntryNode<'_>) -> RawNodeRef {
-    let (mut main_thread, host) = host.enter();
-    create_user_agent_shadow_root(&mut main_thread, host, false)
-}
-
 /// Removes the shadow root of `host`, an element, if it has one, which is internal to the user agent.
 pub(crate) fn remove_shadow_root(main_thread: &mut MainThread<'_>, host: NodeRef) {
     set_shadow_root(main_thread, host, None);
-}
-
-/// See [`remove_shadow_root`], for HTML::MediaControls.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_remove_shadow_root(host: EntryNode<'_>) {
-    let (mut main_thread, host) = host.enter();
-    remove_shadow_root(&mut main_thread, host);
 }
 
 pub(super) fn register(document: NodeRef, shadow_root: NodeRef) {

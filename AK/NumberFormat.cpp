@@ -150,22 +150,4 @@ String human_readable_short_time(Duration duration)
     return MUST(builder.to_string());
 }
 
-String human_readable_digital_time(i64 time_in_seconds)
-{
-    auto hours = time_in_seconds / 3600;
-    time_in_seconds = time_in_seconds % 3600;
-
-    auto minutes = time_in_seconds / 60;
-    time_in_seconds = time_in_seconds % 60;
-
-    StringBuilder builder;
-
-    if (hours > 0)
-        builder.appendff("{:02}:", hours);
-    builder.appendff("{:02}:", minutes);
-    builder.appendff("{:02}", time_in_seconds);
-
-    return MUST(builder.to_string());
-}
-
 }

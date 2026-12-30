@@ -1894,7 +1894,7 @@ void Page::toggle_media_statistics_state()
     if (!media_element || !is<HTML::HTMLVideoElement>(*media_element))
         return;
 
-    HTML::set_media_showing_statistics(*media_element, !HTML::is_media_showing_statistics(*media_element));
+    DOM::RustFFI::rust_html_media_set_showing_statistics(media_element.ptr(), !HTML::is_media_showing_statistics(*media_element));
 }
 
 void Page::set_media_playback_rate(double playback_rate)
@@ -1913,7 +1913,7 @@ void Page::toggle_media_fullscreen_state()
         return;
 
     HTML::TemporaryExecutionContext execution_context { media_element->document().relevant_settings_object() };
-    HTML::toggle_media_fullscreen(*media_element);
+    DOM::RustFFI::rust_dom_toggle_fullscreen(media_element.ptr());
 }
 
 void Page::toggle_media_picture_in_picture_state()
@@ -1962,7 +1962,7 @@ void Page::set_picture_in_picture_window_controls_in_use(bool in_use)
         return;
 
     document->for_each_in_inclusive_subtree_of_type<HTML::HTMLMediaElement>([&](auto& media_element) {
-        HTML::set_picture_in_picture_window_controls_in_use(media_element, in_use);
+        DOM::RustFFI::rust_html_media_set_picture_in_picture_window_controls_in_use(&media_element, in_use);
         return TraversalDecision::Continue;
     });
 }

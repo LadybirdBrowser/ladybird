@@ -62,6 +62,8 @@ pub struct PageHooks {
     pub request_select_dropdown: fn(element: &NodeCell, Vec<SelectPickerItem>) -> bool,
     /// Closes the drop-down box of a select or an input element, where one shows, without a choice.
     pub close_select_dropdown: fn(element: &NodeCell),
+    /// Makes the element fullscreen without a promise.
+    pub request_fullscreen: fn(element: &NodeCell),
     /// Runs the steps of exiting fullscreen that run in parallel, without a promise.
     pub run_remaining_exit_fullscreen_steps: fn(document: &NodeCell, resize: bool),
     /// See [`queue_editing_tasks`].

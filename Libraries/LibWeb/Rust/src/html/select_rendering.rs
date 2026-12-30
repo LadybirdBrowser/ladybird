@@ -16,6 +16,7 @@
 use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
+use crate::dom::pre_insert::append;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
 use ak::Utf16StringUnits;
@@ -43,8 +44,6 @@ use crate::dom::node_interface::replace_all_data;
 use crate::dom::node_interface::string_replace_all;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::pre_insert::PreInsertValidity;
-use crate::dom::pre_insert::pre_insert;
 use crate::dom::remove::remove;
 use crate::dom::remove::remove_all_children;
 use crate::dom::rooted_nodes::with_rooted_nodes;
@@ -97,12 +96,6 @@ fn is_mutable(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-select-element:concept-fe-mutable
     // A select element that is not disabled is mutable.
     !is_disabled_form_control(main_thread, select)
-}
-
-/// Appends `child`, a node no tree holds, to `parent`, a node of an internal shadow tree.
-pub(crate) fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, child: NodeRef) {
-    let validity = pre_insert(main_thread, child, parent, None, &[child]);
-    debug_assert!(validity == PreInsertValidity::Valid, "the shadow tree takes the node");
 }
 
 /// A new element of the node document of `select`, which creating names `name`.

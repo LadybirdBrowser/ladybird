@@ -30,6 +30,7 @@ pub(crate) const HOOKS: PageHooks = PageHooks {
     close_input_picker: pickers::close_input_picker,
     request_select_dropdown: pickers::request_select_dropdown,
     close_select_dropdown: pickers::close_select_dropdown,
+    request_fullscreen: fullscreen::request_fullscreen_without_promise,
     run_remaining_exit_fullscreen_steps: fullscreen::run_remaining_exit_fullscreen_steps,
     queue_editing_tasks: |document, tasks| {
         let vm = Vm::of_this_thread();

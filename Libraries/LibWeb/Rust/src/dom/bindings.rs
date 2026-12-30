@@ -292,6 +292,7 @@ use crate::html::html_text_area_element;
 use crate::html::html_track_element;
 pub use crate::html::html_track_element::TrackElementAttribute;
 pub use crate::html::html_video_element::VideoFrameCallbackMetadata;
+use crate::html::html_video_element::{self, VideoPlaybackQualityValues};
 use crate::html::hyperlink;
 use crate::html::iframe;
 use crate::html::image_button;
@@ -6411,6 +6412,19 @@ pub enum MediaNumber {
     Volume,
     /// https://html.spec.whatwg.org/multipage/media.html#timeline-offset
     TimelineOffset,
+}
+
+/// What getVideoPlaybackQuality() of `video` answers.
+/// https://w3c.github.io/media-playback-quality/#dom-htmlvideoelement-getvideoplaybackquality
+pub fn video_playback_quality_values(cx: impl OnMainThread, video: &NodeCell) -> VideoPlaybackQualityValues {
+    let (mut main_thread, video) = main_thread_and_node(cx, video);
+    html_video_element::playback_quality_values(&mut main_thread, video)
+}
+
+/// Has the controls that play the media of `element` follow a change of its audio tracks.
+pub fn media_audio_tracks_changed(cx: impl OnMainThread, element: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    crate::html::media_controls::volume_state_changed(&mut main_thread, element);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-buffered

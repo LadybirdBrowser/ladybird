@@ -20,9 +20,9 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::node_classes;
 
 use crate::bindings::dom_node::DomNode;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, interface_cell, interface_object_ref};
+use crate::bindings::interface::{Ref, Wrappable, allocate, interface_cell, interface_object_ref};
 use crate::bindings::world::BrandedCallContext;
-use crate::bindings::{Exception, MustNotThrow, WebIdlResult};
+use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::CppElement;
 
 #[derive(Trace)]
@@ -509,22 +509,4 @@ pub(crate) fn dom_token_list_attribute_changed(list: InterfaceObjectRef) {
     interface_cell(&list)
         .implementation::<DOMTokenList>()
         .associated_attribute_changed();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_token_list_add(list: &InterfaceCell, token: Utf16String) {
-    let list = list.object::<DOMTokenList>();
-    list.add_tokens(&[token]).must();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_token_list_remove(list: &InterfaceCell, token: Utf16String) {
-    let list = list.object::<DOMTokenList>();
-    list.remove_tokens(&[token]).must();
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_token_list_toggle(list: &InterfaceCell, token: Utf16String, force: bool) {
-    let list = list.object::<DOMTokenList>();
-    list.toggle_token(token, Some(force)).must();
 }

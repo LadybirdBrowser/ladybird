@@ -38,7 +38,6 @@
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/AbstractElement.h>
-#include <LibWeb/DOM/DOMTokenList.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Element.h>
@@ -410,11 +409,6 @@ bool Element::has_custom_highlight_styles() const
     return rare_data() && RustFFI::rust_dom_element_has_custom_highlight_styles(this);
 }
 
-GC::Ref<DOMTokenList> Element::class_list()
-{
-    return *static_cast<DOMTokenList*>(RustFFI::rust_dom_element_class_list(this));
-}
-
 extern "C" {
 // Defined in Bindings/Rust/src/dom/element.rs.
 bool web_rust_dom_element_set_outer_html(Node*, FlatPtr html);
@@ -778,9 +772,9 @@ bool Element::set_outer_html(Utf16String const& html)
 
 // NB: The bindings run the steps, see Bindings/Rust/src/page/fullscreen.rs.
 // https://fullscreen.spec.whatwg.org/#dom-element-requestfullscreen
-void Element::request_fullscreen(GC::Ptr<WebIDL::Promise> promise, FullscreenRequester fullscreen_requester)
+void Element::request_fullscreen_for_webdriver(GC::Ref<WebIDL::Promise> promise)
 {
-    web_page_request_fullscreen(*this, promise.ptr(), fullscreen_requester);
+    web_page_request_fullscreen_for_webdriver(*this, *promise);
 }
 
 // Whether the computed display is contents: the element then has no layout node of its own while its children are laid

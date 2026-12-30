@@ -20,12 +20,6 @@ struct TranslationLanguageSampleABI {
     FlatPtr text;
 };
 
-namespace DOM {
-
-enum class FullscreenRequester : u8;
-
-}
-
 extern "C" {
 // Defined in Bindings/Rust/src/page/state.rs.
 GC::ForeignCell* web_page_state_create(Page&, PageClient&);
@@ -40,8 +34,8 @@ void web_page_did_complete_spelling_menu_action_for_testing(GC::ForeignCell&, Fl
 DOM::RustFFI::EventResult web_page_insert_replacement_text(DOM::Document&, FlatPtr text);
 
 // Defined in Bindings/Rust/src/page/fullscreen.rs.
-void web_page_request_fullscreen(DOM::Node& element, WebIDL::Promise*, DOM::FullscreenRequester);
-void web_page_exit_fullscreen(DOM::Document&, HTML::CrossProcessId const* requesting_navigable_id);
+void web_page_request_fullscreen_for_webdriver(DOM::Node& element, WebIDL::Promise&);
+void web_page_exit_fullscreen(DOM::Document&, HTML::CrossProcessId const& requesting_navigable_id);
 bool web_page_fullscreen_container(DOM::Node& container, Fullscreen::RequestType, HTML::CrossProcessId* hosted_root_id);
 void web_page_set_viewport_is_fullscreen(GC::ForeignCell&, bool is_fullscreen);
 void web_page_did_deny_fullscreen_window(GC::ForeignCell&);

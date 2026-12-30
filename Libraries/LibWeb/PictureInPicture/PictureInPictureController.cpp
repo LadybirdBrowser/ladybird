@@ -14,7 +14,6 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
-#include <LibWeb/PictureInPicture/PictureInPicturePlayerDOM.h>
 #include <LibWeb/PictureInPicture/PictureInPictureWindow.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/Promise.h>
@@ -143,14 +142,6 @@ void PictureInPictureController::process_pending_operations()
     }
 }
 
-// The window's page is a player whose video shows the frames of the video in Picture-in-Picture, and plays it
-// through its controls.
-static void create_player(DOM::Document& document, HTML::HTMLVideoElement& source)
-{
-    PictureInPicturePlayerDOM player { document, *document.body() };
-    HTML::set_video_visual_source(as<HTML::HTMLVideoElement>(*player.video), source);
-}
-
 // https://w3c.github.io/picture-in-picture/#request-picture-in-picture
 void PictureInPictureController::run_request_steps(Request const& request)
 {
@@ -200,7 +191,7 @@ void PictureInPictureController::run_request_steps(Request const& request)
     }
 
     auto traversable = HTML::LocalTraversableNavigable::create_for_new_web_view(move(new_web_view), nullptr, {});
-    create_player(*traversable->active_document(), video);
+    DOM::RustFFI::rust_html_create_picture_in_picture_player(traversable->active_document()->body(), &video);
     m_window_awaiting_open = WindowAwaitingOpen { request, traversable };
 }
 

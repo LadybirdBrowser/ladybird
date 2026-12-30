@@ -33,6 +33,7 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pre_insert::append;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::slots;
 use crate::dom::strings::BorrowedString;
@@ -40,7 +41,6 @@ use crate::dom::strings::units_equal;
 use crate::html::html_element::set_attribute_value;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::has_attribute;
-use crate::html::select_rendering::append;
 use crate::html::toggle_task_tracker::{ToggleTaskTracker, queue_a_toggle_event_task};
 use crate::stage::MainThread;
 

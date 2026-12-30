@@ -65,11 +65,6 @@ enum class CustomElementState : u8 {
     Custom,
 };
 
-enum class FullscreenRequester : u8 {
-    Bindings,
-    WebDriver,
-};
-
 // NB: libweb_rust defines, allocates and destroys every element whose class is Element, see
 //     Rust/src/dom/element_objects.rs.
 class WEB_API AK_COMPACT_EMPTY_BASES Element
@@ -123,8 +118,6 @@ public:
 
     GC::Ptr<NamedNodeMap const> attributes() const;
     GC::Ptr<NamedNodeMap> attributes();
-
-    GC::Ref<DOMTokenList> class_list();
 
     int client_top() const;
     int client_left() const;
@@ -210,7 +203,7 @@ public:
     Optional<Utf16String> inner_html() const;
     // NB: False if the steps threw.
 
-    void request_fullscreen(GC::Ptr<WebIDL::Promise>, FullscreenRequester = FullscreenRequester::Bindings);
+    void request_fullscreen_for_webdriver(GC::Ref<WebIDL::Promise>);
 
     // https://fullscreen.spec.whatwg.org/#fullscreen-flag
     bool is_fullscreen_element() const { return m_element_core.extra_flags & RustFFI::ELEMENT_EXTRA_FULLSCREEN; }

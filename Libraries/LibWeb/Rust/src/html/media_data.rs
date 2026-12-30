@@ -17,6 +17,8 @@
 
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::entry_node::EntryNode;
+use crate::html::media::fire_media_event;
+use crate::html::media_controls;
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -36,7 +38,6 @@ use libmediaclient_rust::remote_media_stream::RemoteMediaStream;
 use liburl_rust::RustUrl;
 use liburl_rust::Url;
 
-use crate::dom::dispatch::fire_an_event;
 use crate::dom::document::is_fully_active;
 use crate::dom::hooks;
 use crate::dom::hooks::MediaStep;
@@ -218,6 +219,7 @@ pub struct MediaElementOps {
     pub set_video_dimensions_from_selected_video_track: fn(element: &NodeCell),
     pub enable_an_audio_track_if_none_is_enabled: fn(element: &NodeCell),
     pub select_a_video_track_if_none_is_selected: fn(element: &NodeCell),
+    pub has_audio_track: fn(element: &NodeCell) -> bool,
     pub has_video_track: fn(element: &NodeCell) -> bool,
     pub remove_all_audio_and_video_tracks: fn(element: &NodeCell),
     pub time_marches_on: fn(element: &NodeCell, reason: TimeMarchesOnReason),
@@ -410,7 +412,7 @@ pub(crate) fn update_download_suspension(main_thread: &mut MainThread<'_>, eleme
             set_network_state(main_thread, element, NETWORK_IDLE);
             // NB: A suspended download lets the readyState reach HAVE_ENOUGH_DATA.
             update_ready_state(main_thread, element);
-            fire_an_event(main_thread, element, ak::fly_string_raw!("suspend"), 0);
+            fire_media_event(main_thread, element, ak::fly_string_raw!("suspend"));
         },
     );
 
@@ -475,7 +477,7 @@ fn wait_for_an_implementation_defined_event_before_fetching_the_resource(
         TaskRetention::DroppedWithDocument,
         move |main_thread, element| {
             if still_waits_for_an_implementation_defined_event(&element, fetch_generation) {
-                fire_an_event(main_thread, element, ak::fly_string_raw!("suspend"), 0);
+                fire_media_event(main_thread, element, ak::fly_string_raw!("suspend"));
             }
         },
     );
@@ -874,6 +876,7 @@ pub(crate) fn load_local_resource(
             // NB: The stream's tracks play through the playback manager like any other media, so that it keeps them in
             //     sync and the element's controls apply to them.
             hooks::media_step(main_thread, element, MediaStep::CreatePlaybackManager, 1.0);
+            media_controls::update_debug_info_reports(main_thread, element);
             let core = media_core(&element);
             core.set(MEDIA_HAS_ENABLED_PREFERRED_AUDIO_TRACK, false);
             core.set(MEDIA_HAS_SELECTED_PREFERRED_VIDEO_TRACK, false);
@@ -1028,6 +1031,7 @@ pub(crate) fn update_media_stream_ready_state(main_thread: &mut MainThread<'_>, 
 /// Gives `element` a new playback manager for media that a fetch or a MediaSource provides.
 fn create_playback_manager(main_thread: &mut MainThread<'_>, element: NodeRef) {
     step(main_thread, element, MediaStep::CreatePlaybackManager);
+    media_controls::update_debug_info_reports(main_thread, element);
     let playback_manager = playback_manager(main_thread, element).expect("the element has a playback manager");
     let core = media_core(&element);
     #[allow(clippy::cast_possible_truncation)]
@@ -1277,7 +1281,7 @@ fn fatal_error_after_metadata(main_thread: &mut MainThread<'_>, element: NodeRef
     set_delaying_the_load_event(main_thread, element, false);
 
     // 5. Fire an event named error at the media element.
-    fire_an_event(main_thread, element, ak::fly_string_raw!("error"), 0);
+    fire_media_event(main_thread, element, ak::fly_string_raw!("error"));
 
     // 6. Abort the overall resource selection algorithm.
     // NB: Cancelling the fetching process stops the resource selection algorithm when the error is set.
@@ -1289,7 +1293,7 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
         // -> Once the entire media resource has been fetched (but potentially before any of it has been decoded)
         MediaFetchingStatus::Complete => {
             // Fire an event named progress at the media element.
-            fire_an_event(main_thread, element, ak::fly_string_raw!("progress"), 0);
+            fire_media_event(main_thread, element, ak::fly_string_raw!("progress"));
 
             // AD-HOC: Don't reset network state to idle if a new load started. The remote fetch data is installed in
             //         a task after the load starts, so a check that there is one suffices.
@@ -1299,7 +1303,7 @@ fn process_media_data(main_thread: &mut MainThread<'_>, element: NodeRef, fetchi
 
             // Set the networkState to NETWORK_IDLE and fire an event named suspend at the media element.
             set_network_state(main_thread, element, NETWORK_IDLE);
-            fire_an_event(main_thread, element, ak::fly_string_raw!("suspend"), 0);
+            fire_media_event(main_thread, element, ak::fly_string_raw!("suspend"));
 
             update_ready_state(main_thread, element);
         }
@@ -1623,7 +1627,7 @@ pub(crate) fn dedicated_media_source_failure_steps(
     set_show_poster(main_thread, element, true);
 
     // 5. Fire an event named error at the media element.
-    fire_an_event(main_thread, element, ak::fly_string_raw!("error"), 0);
+    fire_media_event(main_thread, element, ak::fly_string_raw!("error"));
 
     // NB: If the error has been reset, that means we've entered the media element load algorithm within the error
     //     event handler. If that's the case, as part of the resource selection algorithm, these steps must abort.

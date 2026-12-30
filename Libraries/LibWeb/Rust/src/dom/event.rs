@@ -715,6 +715,17 @@ impl EventRef {
         unsafe { self.core().target() }.and_then(|target| target.as_node())
     }
 
+    /// https://dom.spec.whatwg.org/#set-the-canceled-flag
+    pub(crate) fn set_the_canceled_flag(self) {
+        self.core().set_the_canceled_flag();
+    }
+
+    /// The event's currentTarget, where it is a node.
+    pub(crate) fn current_target_node(self) -> Option<NodeRef> {
+        // SAFETY: The event is alive, which keeps its current target alive.
+        unsafe { self.core().current_target() }.and_then(|target| target.as_node())
+    }
+
     /// The raw word of the interned string of the event's type attribute value, which the event holds a reference to
     /// until its type changes.
     #[inline(always)]

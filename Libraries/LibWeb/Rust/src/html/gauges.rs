@@ -28,13 +28,13 @@ use crate::dom::element_objects::payload_class;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pre_insert::append;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::html::input_shadow_tree::set_style;
 use crate::html::microsyntaxes::code_units;
 use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::presentational_hints::attribute;
-use crate::html::select_rendering::append;
 use crate::stage::MainThread;
 
 /// The result of parsing the attribute `name` of `element` with the rules for parsing floating-point number values,

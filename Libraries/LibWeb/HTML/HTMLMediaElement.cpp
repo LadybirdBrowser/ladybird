@@ -6,10 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/AllOf.h>
-#include <AK/AnyOf.h>
-#include <AK/NeverDestroyed.h>
-#include <AK/QuickSort.h>
 #include <LibCore/Timer.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
@@ -26,14 +22,11 @@
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/HTML/AutoplaySettings.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLTrackElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/MediaControls.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/TimeRanges.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/Infra/SerializedURL.h>
@@ -56,8 +49,6 @@ namespace Web::HTML {
 
 extern "C" {
 // Defined in Bindings/Rust/src/html/html_media_element.rs.
-void* web_rust_html_media_element_buffered(DOM::Node const*);
-void* web_rust_html_media_element_seekable(DOM::Node const*);
 void web_rust_html_media_element_play(DOM::Node const*, WebIDL::Promise*);
 }
 
@@ -75,16 +66,12 @@ struct MediaPresentation {
     Optional<bool> video_sink_is_ticking;
     bool video_frame_was_recently_captured { false };
 
-    bool is_showing_statistics { false };
-
     RefPtr<Core::Timer> playback_position_update_timer;
     Compositor::RustFFI::ActiveVideoSink* active_video_sink { nullptr };
     VideoFrameCounts frame_counts_of_released_video_sinks;
     VideoFrameCounts video_frame_counts_at_last_load;
     RefPtr<Core::Timer> video_frame_capture_keepalive_timer;
     Optional<ScreenWakeLockHandle> screen_wake_lock;
-
-    OwnPtr<MediaControls> controls;
 };
 
 // NB: libweb_rust runs the algorithms of media elements over this, see Rust/src/html/media.rs.
@@ -104,13 +91,10 @@ static bool has_media_flag(HTMLMediaElement const& element, u32 flag)
 }
 
 static void release_active_video_sink(HTMLMediaElement&);
-static void install_playback_debug_info_reporter(HTMLMediaElement&);
-static void playback_debug_info_reported(HTMLMediaElement&);
 static void update_audio_play_state(HTMLMediaElement&);
 static void update_media_pending_activity(HTMLMediaElement&);
 static bool is_media_allowed_to_play(HTMLMediaElement const&);
 static void upon_has_ended_playback_possibly_changed(HTMLMediaElement&);
-static void media_element_for_controls_changed(HTMLMediaElement&);
 static void video_sink_ticking_inputs_changed(HTMLMediaElement&);
 
 static bool has_playback_manager(HTMLMediaElement const& element)
@@ -150,11 +134,6 @@ bool is_media_blocked(HTMLMediaElement const& element)
     return media_ready_state(element) <= MediaReadyState::HaveCurrentData;
 }
 
-bool is_media_seeking(HTMLMediaElement const& element)
-{
-    return has_media_flag(element, DOM::RustFFI::MEDIA_SEEKING);
-}
-
 double media_duration(HTMLMediaElement const& element)
 {
     return media_core(element).duration;
@@ -174,11 +153,6 @@ bool has_media_ended(HTMLMediaElement const& element)
 bool is_media_potentially_playing(HTMLMediaElement const& element)
 {
     return !is_media_paused(element) && !has_media_ended(element) && media_core(element).error_code == DOM::RustFFI::MEDIA_ERROR_NONE && !is_media_blocked(element);
-}
-
-double media_volume(HTMLMediaElement const& element)
-{
-    return media_core(element).volume;
 }
 
 // NB: A MediaStream is not seekable, so the playback rate is 1.0 while one plays.
@@ -215,18 +189,13 @@ bool video_sink_is_ticking_for_testing(HTMLMediaElement const& element)
 
 bool is_media_showing_statistics(HTMLMediaElement const& element)
 {
-    return presentation(element).is_showing_statistics;
+    return has_media_flag(element, DOM::RustFFI::MEDIA_SHOWS_STATISTICS);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#attr-media-crossorigin
 CORSSettingAttribute media_cors_setting(HTMLMediaElement const& element)
 {
     return cors_setting_attribute_from_keyword(element.get_attribute_ns({}, AttributeNames::crossorigin).map([](auto const& value) { return value.utf16_view(); }));
-}
-
-void clear_playback_debug_info(HTMLMediaElement& element)
-{
-    DOM::RustFFI::rust_html_media_clear_playback_debug_info(&media_core(element));
 }
 
 static void run_creation_steps(HTMLMediaElement& element)
@@ -285,12 +254,6 @@ static void finalize(HTMLMediaElement& element)
         presentation(element).video_frame_capture_keepalive_timer->stop();
         presentation(element).video_frame_capture_keepalive_timer = nullptr;
     }
-
-    // Tear down the controls eagerly so the Core::Timer they own (and the
-    // closures it captures) cannot fire during the window between this GC
-    // and our sweep, when our GC::Weak references to shadow tree nodes are
-    // already cleared.
-    presentation(element).controls.clear();
 
     element.document().page().unregister_media_element(element.unique_id());
 }
@@ -394,13 +357,6 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
         if (!presentation(self).playback_position_update_timer->is_active())
             presentation(self).playback_position_update_timer->start();
         return false;
-    case Step::SeekableRangesChanged:
-        if (presentation(self).controls)
-            presentation(self).controls->seekable_ranges_changed();
-        return false;
-    case Step::PlaybackDebugInfoReported:
-        playback_debug_info_reported(self);
-        return false;
     case Step::InvalidateStyleAfterPausedChange:
         CSS::Invalidation::invalidate_style_after_media_paused_state_change(self, argument != 0);
         return false;
@@ -437,7 +393,6 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
     case Step::CreatePlaybackManager: {
         auto mode = argument != 0 ? MediaClient::PlaybackMode::Live : MediaClient::PlaybackMode::Default;
         DOM::RustFFI::rust_html_media_adopt_playback_manager(&media_core(self), self.document().page().client().create_media_playback_manager(mode).leak());
-        install_playback_debug_info_reporter(self);
         return false;
     }
     case Step::ReleaseActiveVideoSink:
@@ -445,15 +400,8 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
         return false;
     case Step::NodeDocumentIsCompletelyLoaded:
         return self.document().readiness() == DocumentReadyState::Complete;
-    case Step::UpdateMediaControls:
-        update_media_controls(self);
-        return false;
-    case Step::MutedAttributeChanged:
-        if (presentation(self).controls)
-            presentation(self).controls->muted_attribute_changed();
-        return false;
-    case Step::MediaElementForControlsChanged:
-        media_element_for_controls_changed(self);
+    case Step::PictureInPicturePlayerControlsVisibilityChanged:
+        self.document().page().client().page_did_change_picture_in_picture_player_controls_visibility(argument != 0);
         return false;
     case Step::PushVideoPaintFacts:
         Painting::push_video_paint_facts(as<HTMLVideoElement>(self));
@@ -482,16 +430,6 @@ bool run_media_step(DOM::Node* node, DOM::RustFFI::MediaStep step, double argume
     VERIFY_NOT_REACHED();
 }
 
-GC::Ref<TimeRanges> media_buffered(HTMLMediaElement const& element)
-{
-    return GC::Ref { *static_cast<TimeRanges*>(web_rust_html_media_element_buffered(&element)) };
-}
-
-GC::Ref<TimeRanges> media_seekable(HTMLMediaElement const& element)
-{
-    return GC::Ref { *static_cast<TimeRanges*>(web_rust_html_media_element_seekable(&element)) };
-}
-
 double media_current_time(HTMLMediaElement const& element)
 {
     return DOM::RustFFI::rust_html_media_current_time(&element);
@@ -505,11 +443,6 @@ void set_media_current_time(HTMLMediaElement& element, double current_time)
 void fast_seek_media(HTMLMediaElement& element, double time)
 {
     DOM::RustFFI::rust_html_media_fast_seek(&element, time);
-}
-
-void seek_from_media_controls(HTMLMediaElement& element, double time)
-{
-    DOM::RustFFI::rust_html_media_seek_from_media_controls(&element, time);
 }
 
 void play_media(HTMLMediaElement& element, GC::Ref<WebIDL::Promise> promise)
@@ -528,27 +461,10 @@ void pause_media(HTMLMediaElement& element)
     DOM::RustFFI::rust_html_media_pause(&element);
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
-void set_media_volume(HTMLMediaElement& element, double volume)
-{
-    auto exception = DOM::RustFFI::rust_html_media_set_volume(&element, volume);
-    VERIFY(exception == DOM::RustFFI::MediaException::None);
-}
-
 // https://html.spec.whatwg.org/multipage/media.html#dom-media-muted
 void set_media_muted(HTMLMediaElement& element, bool muted)
 {
     DOM::RustFFI::rust_html_media_set_muted(&element, muted);
-}
-
-void toggle_media_fullscreen(HTMLMediaElement& element)
-{
-    auto& document = element.document();
-
-    if (document.fullscreen_element().ptr() == &element)
-        document.exit_fullscreen();
-    else
-        element.request_fullscreen(nullptr);
 }
 
 // https://html.spec.whatwg.org/multipage/media.html#effective-media-volume
@@ -815,118 +731,6 @@ static void upon_has_ended_playback_possibly_changed(HTMLMediaElement& element)
     }));
 }
 
-// https://html.spec.whatwg.org/multipage/media.html#attr-media-controls
-bool should_expose_media_user_interface(HTMLMediaElement const& element)
-{
-    // If the attribute is present, or if scripting is disabled for the media element, then the user agent should
-    // expose a user interface to the user.
-    return element.has_attribute(AttributeNames::controls) || element.is_scripting_disabled();
-}
-
-// The controls of an element that shows another element's frames play that element's media.
-static HTMLMediaElement& media_element_for_controls(HTMLMediaElement& element)
-{
-    if (auto* video_element = as_if<HTMLVideoElement>(element)) {
-        if (auto visual_source = video_visual_source(*video_element))
-            return *visual_source;
-    }
-    return element;
-}
-
-void update_media_controls(HTMLMediaElement& element)
-{
-    // The controls also show the Picture-in-Picture placeholder and the statistics overlay, so they exist while any of
-    // them is shown.
-    if (!should_expose_media_user_interface(element) && !element.is_picture_in_picture_element() && !presentation(element).is_showing_statistics) {
-        presentation(element).controls.clear();
-        return;
-    }
-
-    if (presentation(element).controls)
-        presentation(element).controls->update_visibility();
-    else
-        presentation(element).controls = make<MediaControls>(element, media_element_for_controls(element));
-}
-
-MediaControls* media_controls(HTMLMediaElement& element)
-{
-    return presentation(element).controls.ptr();
-}
-
-static void media_element_for_controls_changed(HTMLMediaElement& element)
-{
-    if (!presentation(element).controls)
-        return;
-    presentation(element).controls.clear();
-    update_media_controls(element);
-}
-
-void set_media_showing_statistics(HTMLMediaElement& element, bool showing)
-{
-    if (presentation(element).is_showing_statistics == showing)
-        return;
-    presentation(element).is_showing_statistics = showing;
-    update_media_controls(element);
-}
-
-// Only the few controls that show statistics listen, so they are kept here rather than on every media element.
-struct PlaybackDebugInfoListener {
-    GC::Weak<HTMLMediaElement> element;
-    WeakPtr<MediaControls> controls;
-};
-
-static Vector<PlaybackDebugInfoListener>& playback_debug_info_listeners()
-{
-    static NeverDestroyed<Vector<PlaybackDebugInfoListener>> listeners;
-    return *listeners;
-}
-
-static bool has_playback_debug_info_listener(HTMLMediaElement const& element)
-{
-    return any_of(playback_debug_info_listeners(), [&](auto const& listener) { return listener.element.ptr().ptr() == &element && listener.controls; });
-}
-
-void add_playback_debug_info_listener(HTMLMediaElement& element, MediaControls& controls)
-{
-    auto& listeners = playback_debug_info_listeners();
-    listeners.remove_all_matching([](auto const& listener) { return !listener.element || !listener.controls; });
-    if (any_of(listeners, [&](auto const& listener) { return listener.controls.ptr() == &controls; }))
-        return;
-    auto was_reporting = has_playback_debug_info_listener(element);
-    listeners.append({ element, controls.make_weak_ptr() });
-    if (!was_reporting)
-        install_playback_debug_info_reporter(element);
-}
-
-void remove_playback_debug_info_listener(HTMLMediaElement& element, MediaControls& controls)
-{
-    if (!playback_debug_info_listeners().remove_first_matching([&](auto const& listener) { return listener.controls.ptr() == &controls; }))
-        return;
-    if (!has_playback_debug_info_listener(element))
-        install_playback_debug_info_reporter(element);
-}
-
-static void install_playback_debug_info_reporter(HTMLMediaElement& element)
-{
-    DOM::RustFFI::rust_html_media_report_playback_debug_info(&element, has_playback_debug_info_listener(element));
-}
-
-static void playback_debug_info_reported(HTMLMediaElement& element)
-{
-    // A listener may stop listening in response.
-    auto listeners = playback_debug_info_listeners();
-    for (auto const& listener : listeners) {
-        if (listener.element.ptr().ptr() == &element && listener.controls)
-            listener.controls->playback_debug_info_reported();
-    }
-}
-
-void set_picture_in_picture_window_controls_in_use(HTMLMediaElement& element, bool in_use)
-{
-    if (presentation(element).controls)
-        presentation(element).controls->set_picture_in_picture_window_controls_in_use(in_use);
-}
-
 }
 
 // NB: The exports for the Rust bindings of HTMLMediaElement, declared on the Rust side in
@@ -1060,6 +864,13 @@ bool web_html_media_element_obtain_media_provider_object(Node* element, void con
     if (auto blob_entry = FileAPI::local_blob_url_entry(url_record); blob_entry.has_value())
         *media_source = blob_entry->object.get<GC::Ref<MediaSourceExtensions::MediaSource>>().ptr();
     return true;
+}
+
+void web_html_media_element_copy_statistics(Node* element, ReadonlyBytes text)
+{
+    Vector<Clipboard::SystemClipboardRepresentation> representations;
+    representations.empend("text/plain"_string, ByteString { text });
+    element->document().page().client().page_did_insert_clipboard_item({ move(representations) }, "unspecified"sv, {});
 }
 
 }
