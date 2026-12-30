@@ -146,6 +146,18 @@ pub(super) struct Visuals {
     shown_color: Option<Color>,
 }
 
+/// What the frame's visual shows a store by.
+enum ShownStore {
+    /// The window server reads the store as it is, so a commit that shows another one changes the sublayers above it at
+    /// the same time.
+    AsItIs {
+        composition_texture: Rc<CompositionTexture>,
+        _store: PresentableSurfaceLease,
+    },
+    /// The store is copied into a swap chain, which presents in no order with the commits that change the sublayers.
+    CopiedInto(CompositionSwapChain),
+}
+
 /// The visuals of the frame, and what the sublayers of the frame are shown with.
 pub(super) struct Natives {
     shared: Rc<Shared>,
@@ -159,7 +171,7 @@ pub(super) struct LayerState {
     target: Option<IDCompositionTarget>,
     // The visual that the target shows, which holds the frame's visual.
     _root_visual: IDCompositionVisual2,
-    frame_swap_chain: Option<CompositionSwapChain>,
+    shown_store: Option<ShownStore>,
     sublayers: ShownSublayers<Visuals>,
     painted_size: IntSize,
     window_size: IntSize,
@@ -207,7 +219,7 @@ impl DirectCompositionRemoteLayer {
                 window,
                 target: Some(target),
                 _root_visual: root_visual,
-                frame_swap_chain: None,
+                shown_store: None,
                 sublayers: ShownSublayers::default(),
                 painted_size: IntSize::default(),
                 window_size: IntSize::default(),
@@ -226,12 +238,12 @@ impl Drop for DirectCompositionRemoteLayer {
     fn drop(&mut self) {
         let mut state = self.state.borrow_mut();
         let state = &mut *state;
+        state.stop_showing_store();
         state.sublayers.stop_showing_all(&mut state.natives);
         if let Some(target) = state.target.take() {
             // SAFETY: The target is live.
             let _ = unsafe { target.SetRoot(None) };
         }
-        state.frame_swap_chain = None;
         state.natives.shared.commit();
         destroy_child_window(state.window);
     }
@@ -262,9 +274,8 @@ impl RemoteLayer for DirectCompositionRemoteLayer {
     fn show_frame(&self, frame: Frame) -> bool {
         let mut state = self.state.borrow_mut();
         let state = &mut *state;
-        if let Some(store) = &frame.store {
-            let store = store.surface();
-            let store_size = store.size();
+        if let Some(store) = frame.store {
+            let store_size = store.surface().size();
             let painted_size = IntSize {
                 width: frame.painted_size.width.min(store_size.width),
                 height: frame.painted_size.height.min(store_size.height),
@@ -272,25 +283,7 @@ impl RemoteLayer for DirectCompositionRemoteLayer {
             if painted_size.is_empty() {
                 return true;
             }
-            if state.frame_swap_chain.is_none() {
-                match CompositionSwapChain::create(&state.natives.shared, painted_size, DXGI_ALPHA_MODE_IGNORE) {
-                    Ok(swap_chain) => {
-                        // SAFETY: The visual and the swap chain are live.
-                        let _ = unsafe { state.natives.frame_visual.SetContent(&swap_chain.content()) };
-                        state.frame_swap_chain = Some(swap_chain);
-                    }
-                    Err(error) => {
-                        ak::warnln!("Compositor: Unable to create the swap chain of a remote layer: {error}");
-                        state.stop_showing_frame();
-                        return false;
-                    }
-                }
-            }
-            let swap_chain = state
-                .frame_swap_chain
-                .as_mut()
-                .expect("a swap chain the frame is shown in");
-            if let Err(error) = swap_chain.draw(store.painting_surface(), painted_size) {
+            if let Err(error) = state.show_store(store, painted_size) {
                 ak::warnln!("Compositor: Unable to show a frame in a remote layer: {error}");
                 state.stop_showing_frame();
                 return false;
@@ -300,7 +293,7 @@ impl RemoteLayer for DirectCompositionRemoteLayer {
             if frame.painted_size.is_empty() {
                 return true;
             }
-            if state.frame_swap_chain.is_some() {
+            if state.shown_store.is_some() {
                 state.stop_showing_store();
             }
             state.painted_size = frame.painted_size;
@@ -329,10 +322,46 @@ impl RemoteLayer for DirectCompositionRemoteLayer {
 }
 
 impl LayerState {
+    fn show_store(&mut self, store: PresentableSurfaceLease, painted_size: IntSize) -> windows::core::Result<()> {
+        // A store can be larger than the frame painted into it, which the clip of the frame's visual cuts off.
+        let rect_of_store = rect_of_size(store.surface().size());
+        if let Some(composition_texture) =
+            self.natives
+                .composition_texture_of(store.surface(), DXGI_ALPHA_MODE_IGNORE, rect_of_store)
+        {
+            if let Some(ShownStore::AsItIs {
+                composition_texture: shown,
+                ..
+            }) = &self.shown_store
+                && Rc::ptr_eq(shown, &composition_texture)
+            {
+                return Ok(());
+            }
+            store.surface().did_hand_to_window_server();
+            // SAFETY: The visual and the texture are live.
+            unsafe { self.natives.frame_visual.SetContent(composition_texture.texture()) }?;
+            self.shown_store = Some(ShownStore::AsItIs {
+                composition_texture,
+                _store: store,
+            });
+            return Ok(());
+        }
+        if !matches!(self.shown_store, Some(ShownStore::CopiedInto(_))) {
+            let swap_chain = CompositionSwapChain::create(&self.natives.shared, painted_size, DXGI_ALPHA_MODE_IGNORE)?;
+            // SAFETY: The visual and the swap chain are live.
+            unsafe { self.natives.frame_visual.SetContent(&swap_chain.content()) }?;
+            self.shown_store = Some(ShownStore::CopiedInto(swap_chain));
+        }
+        let Some(ShownStore::CopiedInto(swap_chain)) = &mut self.shown_store else {
+            unreachable!("the store is copied into a swap chain");
+        };
+        swap_chain.draw(store.surface().painting_surface(), painted_size)
+    }
+
     fn stop_showing_store(&mut self) {
         // SAFETY: The visual is live.
         let _ = unsafe { self.natives.frame_visual.SetContent(None) };
-        self.frame_swap_chain = None;
+        self.shown_store = None;
     }
 
     fn stop_showing_frame(&mut self) {
@@ -442,7 +471,7 @@ impl LayerState {
             }
             self.window_is_shown = window_is_to_show;
         }
-        if let Some(swap_chain) = &mut self.frame_swap_chain {
+        if let Some(ShownStore::CopiedInto(swap_chain)) = &mut self.shown_store {
             swap_chain.show_drawing(&self.natives.shared);
         }
         self.sublayers.for_each_native_mut(|visuals| {
