@@ -133,12 +133,12 @@ def run_test(webdriver_binary):
             open_settings()
             assert not note_shown(), "The warning stayed after the first-run setup saved the settings"
 
-            def clear_data(*categories):
+            def clear_data(*categories, reopen=False):
                 return command(
                     "execute/async",
                     {
                         "script": """
-                        const [categories, done] = arguments;
+                        const [categories, reopen, done] = arguments;
                         const dialog = document.querySelector('#browsing-data-settings-dialog');
                         const remove = document.querySelector('#clear-browsing-data-remove-data');
                         if (!dialog.open) dialog.showModal();
@@ -157,13 +157,27 @@ def run_test(webdriver_binary):
                             done([name, warned, dialog.open, remove.disabled]);
                         });
                         remove.click();
+                        if (reopen) {
+                            dialog.close();
+                            dialog.showModal();
+                        }
                     """,
-                        "args": [categories],
+                        "args": [categories, reopen],
                     },
                 )
 
             failure = ["browsingDataRemovalFailed", True, True, False]
             success = ["clearedBrowsingData", False, False, False]
+
+            # Finish a removal while the user is making a new selection.
+            reopened = clear_data("history", reopen=True)
+            assert reopened == ["clearedBrowsingData", False, True, False], reopened
+
+            script("""
+                const range = document.querySelector('#clear-browsing-data-time-range');
+                range.value = 'lastHour';
+                range.dispatchEvent(new Event('change', {bubbles: true}));
+            """)
 
             # A file in place of the site cache directory makes the cache impossible to enumerate.
             sites = Path(directory) / "cache" / "RequestServer" / "Sites"
@@ -171,9 +185,26 @@ def run_test(webdriver_binary):
             sites.touch()
             failed = clear_data("cached-files")
             assert failed == failure, failed
+            retry_hidden = "return document.querySelector('#clear-browsing-data-retry').hidden"
+            assert not script(retry_hidden)
             sites.unlink()
+
+            # Two hours later the retry must still cover the original time range.
+            site = sites / ("a" * 64)
+            cache = site / "Cache"
+            cache.mkdir(parents=True)
+            recent = cache / "recent"
+            recent.touch()
+            script("""
+                const later = Temporal.Now.zonedDateTimeISO().add({hours: 2});
+                window.realTime = Temporal.Now.zonedDateTimeISO;
+                Temporal.Now.zonedDateTimeISO = () => later;
+            """)
             retried = clear_data("cached-files")
             assert retried == success, retried
+            assert not recent.exists()
+            assert script(retry_hidden)
+            script("Temporal.Now.zonedDateTimeISO = window.realTime; delete window.realTime;")
 
             print("PASS: the settings page warns while settings can't be saved")
         finally:
