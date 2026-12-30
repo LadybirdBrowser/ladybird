@@ -8,6 +8,7 @@
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
 #include <AK/Math.h>
+#include <LibGfx/Color.h>
 #include <LibWebView/Settings.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/Icon.h>
@@ -319,19 +320,16 @@ static ChromeColors derive_chrome(ChromeColors const& neutral, Optional<QColor> 
     return colors;
 }
 
-// https://www.w3.org/TR/WCAG21/#dfn-relative-luminance
-static float relative_luminance(QColor const& color)
+// Check the 8-bit colors we paint. The extra precision of an HSL adjustment
+// can otherwise make a color pass that loses contrast when rounded to RGB.
+static Gfx::Color to_gfx_color(QColor const& color)
 {
-    auto linear = [](float channel) { return channel <= 0.04045f ? channel / 12.92f : AK::pow((channel + 0.055f) / 1.055f, 2.4f); };
-    return (0.2126f * linear(color.redF())) + (0.7152f * linear(color.greenF())) + (0.0722f * linear(color.blueF()));
+    return Gfx::Color::from_bgra(color.rgba());
 }
 
-// https://www.w3.org/TR/WCAG21/#dfn-contrast-ratio
-static float contrast_ratio(QColor const& a, QColor const& b)
+static double contrast_ratio(QColor const& a, QColor const& b)
 {
-    auto lighter = max(relative_luminance(a), relative_luminance(b));
-    auto darker = min(relative_luminance(a), relative_luminance(b));
-    return (lighter + 0.05f) / (darker + 0.05f);
+    return to_gfx_color(a).contrast_ratio(to_gfx_color(b));
 }
 
 enum class Adjustment {
@@ -460,7 +458,7 @@ static QColor readable(QColor ink, QColor const& background, float ratio = 4.5f)
 // On an image even a title that contrasts well with the strip can disappear.
 // Let as much of the image through as we can while keeping the title readable,
 // even on a white pixel behind light text or a black pixel behind dark text.
-static QColor tab_background_over_image(QColor strip, QColor const& text, QColor const& hover)
+static void set_tab_colors_over_image(ChromeColors& colors)
 {
     // QPainter rounds the two contributions separately. A difference of one in a channel can
     // put the title below the contrast threshold, especially after a second fill for hover.
@@ -468,7 +466,21 @@ static QColor tab_background_over_image(QColor strip, QColor const& text, QColor
         background.setAlpha(255 - fill.alpha());
         return QColor::fromRgb(qPremultiply(fill.rgba()) + qPremultiply(background.rgba()));
     };
-    auto worst_case = relative_luminance(text) > relative_luminance(strip) ? Qt::white : Qt::black;
+    // The hover fill can make even an opaque tab unreadable. Start with a
+    // foreground that works on hover before letting the image show through.
+    auto strip = colors.strip;
+    auto& text = colors.tab_background_text;
+    auto const& hover = colors.strip_hover;
+    auto hovered = painted_over(hover, strip);
+    if (contrast_ratio(text, hovered) < 4.5f) {
+        text = readable(text, hovered);
+        // On a midtone, hover can switch which of light and dark text is legible.
+        // In that case start the fill at the hovered shade, on the same side of the threshold.
+        if (contrast_ratio(text, strip) < 4.5f)
+            strip = hovered;
+    }
+
+    auto worst_case = to_gfx_color(text).relative_luminance() > to_gfx_color(strip).relative_luminance() ? Qt::white : Qt::black;
     for (int alpha = 240; alpha > 0; alpha -= 15) {
         auto candidate = strip;
         candidate.setAlpha(alpha);
@@ -477,7 +489,7 @@ static QColor tab_background_over_image(QColor strip, QColor const& text, QColor
             break;
         strip = candidate;
     }
-    return strip;
+    colors.tab_background = strip;
 }
 
 // An additional background can specify a width and an optional height. An auto dimension
@@ -586,7 +598,7 @@ static void update_palette(QWidget const& window, ExtensionTheme& theme, JsonObj
         colors.active_tab_edge = ChromeStyle::mix(colors.sidebar_active_tab, colors.tab_text, 0.5);
     colors.tab_background_text = readable(color("tab_background_text"sv, colors.toolbar_text), colors.strip);
     if (!theme.layers.is_empty())
-        colors.tab_background = tab_background_over_image(colors.strip, colors.tab_background_text, colors.strip_hover);
+        set_tab_colors_over_image(colors);
     else if (contrast_ratio(colors.tab_background_text, colors.sidebar) < 4.5f)
         colors.tab_background = colors.strip;
 

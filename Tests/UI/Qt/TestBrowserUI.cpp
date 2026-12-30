@@ -651,6 +651,28 @@ TEST_CASE(vertical_tabs_share_the_toolbar_background)
     auto painted = background(*column);
     EXPECT_EQ(painted.pixelColor(column->width() / 4, column->height() / 2), QColor(Qt::red));
     EXPECT_EQ(painted.pixelColor(3 * column->width() / 4, column->height() / 2), QColor(Qt::black));
+
+    // Check the actual fills on both extremes of an image, at rest and under each strip's hover fill.
+    for (auto theme : {
+             R"({"color_scheme":"light","frame":[255,255,255,255],"sidebar":[0,0,0,255],"tab_background_text":[118,118,118,255]})"sv,
+             R"({"color_scheme":"light","frame":[122,122,122,255],"tab_background_text":[0,0,0,255]})"sv,
+             R"({"color_scheme":"dark","frame":[1,1,1,255],"tab_background_text":[118,118,118,255]})"sv,
+         }) {
+        VERIFY(Theme::set_extension_theme(window, theme, {}, { bitmap->to_shareable_bitmap() }));
+        auto const& chrome = Theme::chrome(tabs);
+        auto text = Gfx::Color::from_bgra(chrome.tab_background_text.rgba());
+        for (auto image_color : { Qt::black, Qt::white }) {
+            QImage samples(3, 1, QImage::Format_ARGB32_Premultiplied);
+            samples.fill(image_color);
+            QPainter fills(&samples);
+            fills.fillRect(samples.rect(), chrome.tab_background);
+            fills.fillRect(1, 0, 1, 1, chrome.strip_hover);
+            fills.fillRect(2, 0, 1, 1, chrome.hover);
+            fills.end();
+            for (int i = 0; i < samples.width(); ++i)
+                EXPECT(text.contrast_ratio(Gfx::Color::from_bgra(samples.pixel(i, 0))) >= 4.5);
+        }
+    }
 }
 
 TEST_CASE(ladybird_button_keeps_its_place_as_the_sidebar_toggles)
