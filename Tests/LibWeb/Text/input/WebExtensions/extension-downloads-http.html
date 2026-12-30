@@ -3,7 +3,9 @@
 <script src="message-queue.js"></script>
 <script src="downloads-helpers.js"></script>
 <script>
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-download-history", runTest));
+
+    async function runTest() {
         const server = httpTestServer();
         const { call, ended, token } = await loadDownloadsExtension();
         const download = async (label, status, options) => {
@@ -46,5 +48,5 @@
         await download("save-empty", 204, { allowHttpErrors: true });
         await download("save-error", 404, { allowHttpErrors: true });
         await download("save-unavailable", 503, { allowHttpErrors: true });
-    });
+    }
 </script>

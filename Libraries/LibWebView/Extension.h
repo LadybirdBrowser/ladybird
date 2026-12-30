@@ -82,6 +82,7 @@ struct ExtensionAPIAnswer {
         // The browser looks up the hostname in the value, and the call resolves with dns_record().
         ResolveHost,
         DetectLanguage,
+        RemoveBrowsingData,
         Notification,
         Omnibox,
         LaunchWebAuthFlow,

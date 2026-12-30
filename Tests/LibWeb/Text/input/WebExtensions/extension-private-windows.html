@@ -4,7 +4,9 @@
     // An extension sees and acts in private windows only if the user lets it. Two copies of one extension differ only in
     // that: one is allowed, and sees the private tab, its requests and its cookie store, and runs its content script
     // there, which knows it is in a private window. The other sees none of it, and may not open a private window.
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-download-history", runTest));
+
+    async function runTest() {
         const allowed = JSON.parse(await internals.loadTestExtension("private-windows"));
         const denied = JSON.parse(await internals.loadTestExtension("private-windows"));
         println(`allow: "${await internals.setExtensionPrivateBrowsingAllowed(allowed.id, true)}"`);
@@ -184,5 +186,5 @@
         await internals.reportWindowForTesting(
             JSON.stringify({ window: normal.window, closing: true, tabs: [], close: [normalTab] })
         );
-    });
+    }
 </script>

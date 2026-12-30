@@ -70,6 +70,8 @@ namespace WebView::ExtensionPlaces {
 
 void handle_request(Extension const&, CanonicalNavigable const& sender, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json);
 
+void clear_history(Extension const&, ExtensionAPIReply, Function<void(ExtensionAPIReply)> on_success = {});
+
 struct UI {
     Function<void(ExtensionHistorySearch const&, Function<void(IPC::ReplyOr<Optional<Vector<ExtensionHistoryPage>>>)>)> search_history;
     Function<void(ExtensionHistoryVisit const&, Function<void(IPC::ReplyOr<bool>)>)> add_history_visit;

@@ -47,6 +47,7 @@
 #include <LibWebView/DisplayCaptureManager.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/ExtensionBrowsingData.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionDownloads.h>
@@ -2052,6 +2053,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
             ExtensionOmnibox::suggest(*extension, answer.value);
         reply({}, "null"_string);
         break;
+    case ExtensionAPIAnswer::Kind::RemoveBrowsingData:
+        ExtensionBrowsingData::remove(*extension, answer.value, move(reply));
+        break;
     case ExtensionAPIAnswer::Kind::Notification:
         NotificationManager::the().handle_extension_request(*extension, id(), function_name, answer.value, move(reply));
         break;
@@ -2186,6 +2190,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
     case ExtensionAPIAnswer::Kind::DisconnectPort:
         ExtensionPorts::disconnect(*extension, { this, document_id, extension_uuid }, reply, answer.port_id);
         break;
+    case ExtensionAPIAnswer::Kind::RemoveBrowsingData:
     case ExtensionAPIAnswer::Kind::Notification:
     case ExtensionAPIAnswer::Kind::Omnibox:
     case ExtensionAPIAnswer::Kind::Reload:

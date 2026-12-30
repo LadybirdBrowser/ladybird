@@ -1,0 +1,57 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
+<script src="downloads-helpers.js"></script>
+<script>
+    // The browsingData extension can clear download history without seeing it. Serialize with
+    // tests that expect their downloads to remain in the history while they examine them.
+    promiseTest(() => httpTestServer().withLock("extension-download-history", runTest));
+
+    async function runTest() {
+        const server = httpTestServer();
+        const { id: reader, call, ended, nextMessage, token } = await loadDownloadsExtension();
+        const eraser = await loadBrowsingDataExtension(nextMessage);
+        const holdToken = uniqueID();
+        try {
+            const remove = async (label, call, ...args) => {
+                const result = await eraser.remove(call, ...args);
+                println(`${label}: ${result}`);
+            };
+            const state = async id => {
+                const downloads = await call("search", { id });
+                if (!Array.isArray(downloads))
+                    throw new Error(`downloads.search failed: ${downloads}`);
+                return downloads.length === 0 ? "gone" : downloads[0].state;
+            };
+            const heldURL = await server.createEcho("GET", `/held-${token}`, {
+                status: 200,
+                body: "still in progress",
+                wait_for_unblock: holdToken,
+            });
+            const held = await call("download", { url: heldURL, filename: `${token}-held.txt` });
+            await nextMessage(message => message.event === "onCreated" && message.argument.id === held);
+            const done = await call("download", { url: "data:,finished", filename: `${token}-done.txt` });
+            await ended(done);
+            await remove("future", "removeDownloads", { since: Date.now() + 60000 });
+            await remove("by host", "removeDownloads", { hostnames: ["example.org"] });
+            await remove("by store", "remove", { cookieStoreId: "firefox-default" }, { downloads: true });
+            println(`before: ${await state(done)}, ${await state(held)}`);
+            await remove("past", "removeDownloads", { since: 1 });
+            const after = await state(done);
+            println(`after: ${after}, ${await state(held)}`);
+            if (after === "gone") {
+                await nextMessage(message => message.event === "onErased" && message.argument === done);
+                println("reported erased");
+            }
+            await call("cancel", held);
+            await ended(held);
+            await remove("clear", "remove", { since: 0 }, { downloads: true });
+            println(`canceled: ${await state(held)}`);
+        } finally {
+            await fetch(`${server.baseURL}/unblock/${holdToken}`);
+            await internals.unloadExtension(eraser.id);
+            await internals.unloadExtension(reader);
+        }
+    }
+</script>

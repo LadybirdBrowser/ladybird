@@ -125,10 +125,20 @@ static BookmarkStore& bookmarks_for_testing(Extension const& extension)
     return s_test_bookmarks->ensure(extension.load_serial(), [] { return make<TestBookmarks>(JsonArray {}); })->store;
 }
 
+// A test can act as the UI and delay a history reply past a change to the requesting extension.
+// The observing extension owns the reply so it survives unloading the requester.
+struct TestHistoryClear {
+    u64 requester;
+    Function<void(IPC::ReplyOr<bool>)> reply;
+};
+static NeverDestroyed<HashMap<u64, TestHistoryClear>> s_test_history_clears;
+
 void extension_did_unload(Extension const& extension)
 {
     s_test_bookmarks->remove(extension.load_serial());
     s_test_histories->remove(extension.load_serial());
+    if (auto clear = s_test_history_clears->take(extension.load_serial()); clear.has_value() && clear->reply)
+        clear->reply(false);
 }
 
 // The closed tabs of the tests, most recently closed first, as the UI tells of them, for each extension, so that copies
@@ -299,11 +309,56 @@ static JsonObject top_site_json(ExtensionHistoryPage const& page)
     return object;
 }
 
+static auto history_change_callback(Request request, Function<void(ExtensionAPIReply)> on_success = {})
+{
+    return [request = move(request), on_success = move(on_success)](IPC::ReplyOr<bool> success) mutable {
+        request.did_receive_reply();
+        if (success.is_error() || !success.value())
+            return request.reply("Could not change history"_string, {});
+        if (on_success)
+            return on_success(move(request.reply));
+        request.reply({}, "null"_string);
+    };
+}
+
+void clear_history(Extension const& extension, ExtensionAPIReply reply, Function<void(ExtensionAPIReply)> on_success)
+{
+    if (s_pending_counts->get(extension.id()).value_or(0) >= max_pending_requests_per_extension)
+        return reply("Too many pending history requests"_string, {});
+    ++s_pending_counts->ensure(extension.id());
+    auto done = history_change_callback({ move(reply), extension.id() }, move(on_success));
+    if (s_ui->clear_history) {
+        s_ui->clear_history(move(done));
+    } else if (is_test_mode()) {
+        auto success = history_store_for_testing().remove_entries_accessed_since(UnixDateTime::earliest());
+        if (success) {
+            history_pages_removed(true, {});
+            for (auto& entry : *s_test_history_clears) {
+                if (entry.value.requester == extension.load_serial() && !entry.value.reply) {
+                    entry.value.reply = move(done);
+                    return;
+                }
+            }
+        }
+        done(success);
+    } else {
+        done(IPC::ReplyError::PeerDisconnected);
+    }
+}
+
 void handle_request(Extension const& extension, CanonicalNavigable const& sender, ExtensionAPIReply reply, StringView namespace_name, StringView function_name, StringView arguments_json)
 {
     auto reject = [&](String const& error) {
         reply(error, {});
     };
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history/deleteAll
+    if (namespace_name == "history"sv && function_name == "deleteAll"sv) {
+        if (!extension.has_api_permission("history"sv))
+            return reject("The extension does not have the history permission"_string);
+        if (arguments_json != "[]"sv)
+            return reject("Expected no arguments"_string);
+        return clear_history(extension, move(reply));
+    }
     if (s_pending_counts->get(extension.id()).value_or(0) >= max_pending_requests_per_extension) {
         reject(MUST(String::formatted("Too many calls of the {} API wait for their answer", namespace_name)));
         return;
@@ -413,38 +468,11 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
             done(IPC::ReplyError::PeerDisconnected);
         return;
     }
-    auto begin_history_change = [&] {
-        return [request = begin()](IPC::ReplyOr<bool> success) {
-            request.did_receive_reply();
-            if (success.is_error() || !success.value())
-                return request.reply("Could not change history"_string, {});
-            request.reply({}, "null"_string);
-        };
-    };
-    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/history/deleteAll
-    if (namespace_name == "history"sv && function_name == "deleteAll"sv) {
-        if (!extension.has_api_permission("history"sv))
-            return reject("The extension does not have the history permission"_string);
-        if (arguments_json != "[]"sv)
-            return reject("Expected no arguments"_string);
-        auto done = begin_history_change();
-        if (s_ui->clear_history) {
-            s_ui->clear_history(move(done));
-        } else if (is_test_mode()) {
-            auto success = history_store_for_testing().remove_entries_accessed_since(UnixDateTime::earliest());
-            if (success)
-                history_pages_removed(true, {});
-            done(success);
-        } else {
-            done(IPC::ReplyError::PeerDisconnected);
-        }
-        return;
-    }
     if (namespace_name == "history"sv && function_name == "deleteUrl"sv) {
         auto url = history_url_to_remove(extension, arguments_json);
         if (url.is_error())
             return reject(url.release_error());
-        auto done = begin_history_change();
+        auto done = history_change_callback(begin());
         if (s_ui->remove_history_entry)
             s_ui->remove_history_entry(url.value(), move(done));
         else if (is_test_mode())
@@ -457,7 +485,7 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
         auto visit = extension.history_visit(arguments_json);
         if (visit.is_error())
             return reject(visit.release_error());
-        auto done = begin_history_change();
+        auto done = history_change_callback(begin());
         if (s_ui->add_history_visit)
             s_ui->add_history_visit(visit.value(), move(done));
         else if (is_test_mode())
@@ -585,6 +613,23 @@ String play_ui_for_testing(StringView action, StringView json)
     if (parsed.is_error() || !parsed.value().is_object())
         return "Invalid JSON"_string;
     auto const& object = parsed.value().as_object();
+    if (action.is_one_of("history-hold-clear"sv, "history-finish-clear"sv)) {
+        auto observer = Application::extension_registry().find_by_id(object.get_string("observer"sv).value_or({}));
+        if (!observer)
+            return "Unknown observer"_string;
+        if (action == "history-hold-clear"sv) {
+            auto requester = Application::extension_registry().find_by_id(object.get_string("extension"sv).value_or({}));
+            if (!requester || s_test_history_clears->contains(observer->load_serial()))
+                return "Expected a requester and a free observer"_string;
+            s_test_history_clears->set(observer->load_serial(), { requester->load_serial(), {} });
+            return {};
+        }
+        auto clear = s_test_history_clears->take(observer->load_serial());
+        if (!clear.has_value() || !clear->reply)
+            return "No pending history clear"_string;
+        clear->reply(true);
+        return {};
+    }
     if (action == "bookmarks-set"sv) {
         auto extension = Application::extension_registry().find_by_id(object.get_string("extension"sv).value_or({}));
         auto items = object.get_array("items"sv);

@@ -6,7 +6,9 @@
     // An extension with the downloads permission saves data: and blob: URLs of its own to a file in the downloads
     // directory, hears of their progress, and finds and erases those that ended. Names that could leave the directory or mean
     // something else are refused. Without the permission, the API is absent.
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-download-history", runTest));
+
+    async function runTest() {
         const server = httpTestServer();
         const { id: extensionId, call, ended, nextMessage, token, relative, search } = await loadDownloadsExtension();
         const save = async (name, args, text) => {
@@ -130,5 +132,5 @@
 
         const other = await loadDownloadsExtension("downloads-none");
         println(`without the permission: ${await other.call("namespace")}`);
-    });
+    }
 </script>
