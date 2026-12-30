@@ -23,6 +23,20 @@ Actor::~Actor()
         devtools().unregister_actor(actor);
 }
 
+void Actor::did_unregister()
+{
+    revoke_weak_ptrs();
+    if (auto& connection = devtools().connection()) {
+        for (auto const& pending : m_pending_responses) {
+            if (pending.response.has_value())
+                connection->send_message(*pending.response);
+            else
+                connection->send_message(unknown_actor_error(name()));
+        }
+    }
+    m_pending_responses.clear();
+}
+
 void Actor::add_child_actor(Actor const& actor)
 {
     m_child_actors.set(actor.name());
@@ -45,6 +59,12 @@ void Actor::message_received(StringView type, JsonObject message)
     m_pending_responses.empend(message_id, OptionalNone {});
 
     handle_message({ type, move(message), message_id });
+}
+
+void Actor::mark_message_as_oneway(Message const& message)
+{
+    VERIFY(m_pending_responses.last().id == message.id);
+    m_pending_responses.take_last();
 }
 
 void Actor::send_response(Message const& message, JsonObject response)
@@ -118,16 +138,26 @@ void Actor::send_unrecognized_packet_type_error(Message const& message)
 
 // https://github.com/mozilla/gecko-dev/blob/master/devtools/server/actors/object.js
 // This error is not documented, but is used by Firefox nonetheless.
-void Actor::send_unknown_actor_error(Optional<Message const&> message, StringView actor)
+JsonObject Actor::unknown_actor_error(StringView actor)
 {
     JsonObject error;
+    error.set("from"sv, actor);
     error.set("error"sv, "unknownActor"sv);
     error.set("message"sv, MUST(String::formatted("Unknown actor: '{}'", actor)));
+    return error;
+}
 
-    if (message.has_value())
-        send_response(*message, move(error));
-    else
-        send_message(move(error));
+void Actor::send_unknown_actor_error(Message const& message, StringView actor)
+{
+    send_response(message, unknown_actor_error(actor));
+}
+
+void Actor::send_wrong_state_error(Message const& message, StringView error_message)
+{
+    JsonObject response;
+    response.set("error"sv, "wrongState"sv);
+    response.set("message"sv, error_message);
+    send_response(message, move(response));
 }
 
 }

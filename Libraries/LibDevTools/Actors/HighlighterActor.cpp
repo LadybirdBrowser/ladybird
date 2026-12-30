@@ -100,6 +100,7 @@ void HighlighterActor::handle_message(Message const& message)
     }
 
     if (message.type == "finalize"sv) {
+        mark_message_as_oneway(message);
         clear_current_highlight();
         devtools().unregister_actor(name());
         return;
