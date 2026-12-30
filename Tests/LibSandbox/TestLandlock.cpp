@@ -17,6 +17,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <sys/prctl.h>
+#include <sys/ptrace.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -104,11 +105,49 @@ TEST_CASE(a_process_with_a_second_thread_refuses_the_sandbox)
         if (pthread_create(&thread, nullptr, wait_for_pipe, &pipe_fds[0]) != 0)
             _exit(2);
 
+        MUST(Sandbox::install_no_new_privileges());
         auto result = Sandbox::restrict_filesystem();
-        _exit(result.is_error() ? 0 : 1);
+        _exit(result.is_error() && result.error().string_literal() == "The file system must be restricted before the process starts a second thread"sv ? 0 : 1);
     }
 
     int status = 0;
+    VERIFY(waitpid(child, &status, 0) == child);
+    VERIFY(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+TEST_CASE(a_joined_thread_can_still_be_listed_when_the_sandbox_is_applied)
+{
+    int pipe_fds[2];
+    VERIFY(pipe(pipe_fds) == 0);
+    auto child = fork();
+    VERIFY(child >= 0);
+    if (child == 0) {
+        close(pipe_fds[0]);
+        pid_t traced_tid = 0;
+        pthread_t thread;
+        auto worker = [](void* argument) -> void* {
+            // Tracing keeps the task in /proc until the parent reaps it, even after pthread_join() returns.
+            if (ptrace(PTRACE_TRACEME, 0, nullptr, nullptr) == 0)
+                *static_cast<pid_t*>(argument) = gettid();
+            return nullptr;
+        };
+        VERIFY(pthread_create(&thread, nullptr, worker, &traced_tid) == 0);
+        VERIFY(pthread_join(thread, nullptr) == 0);
+        MUST(Sandbox::install_no_new_privileges());
+        auto result = Sandbox::restrict_filesystem();
+        VERIFY(write(pipe_fds[1], &traced_tid, sizeof(traced_tid)) == sizeof(traced_tid));
+        _exit(result.is_error() ? 1 : 0);
+    }
+
+    close(pipe_fds[1]);
+    pid_t traced_tid;
+    VERIFY(read(pipe_fds[0], &traced_tid, sizeof(traced_tid)) == sizeof(traced_tid));
+    close(pipe_fds[0]);
+    int status = 0;
+    VERIFY(traced_tid != 0);
+    VERIFY(waitpid(traced_tid, &status, __WALL) == traced_tid);
+    VERIFY(WIFEXITED(status));
     VERIFY(waitpid(child, &status, 0) == child);
     VERIFY(WIFEXITED(status));
     EXPECT_EQ(WEXITSTATUS(status), 0);
