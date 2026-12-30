@@ -42,6 +42,8 @@ struct WindowModel;
 
 namespace WebView {
 
+class ExtensionToolbarIcons;
+
 // Which files of an extension a request may load.
 enum class ExtensionResourceAccess : u8 {
     // Every file: for the extension's own pages, and for what the user asks for.
@@ -471,6 +473,7 @@ public:
     bool did_change_placement(FFI::FfiPlacementEvent const&);
     bool has_side_panel_registration(u64 window_id, Optional<u64> tab_id) const;
     bool has_sidebar() const { return has_sidebar_action() || has_side_panel_permission(); }
+    ExtensionToolbarIcons& menu_icons() const;
     Optional<String> const& action_icon_url_path(Web::CSS::PreferredColorScheme) const;
     Optional<String> const& sidebar_icon_url_path() const { return m_sidebar_icon_url_path; }
     // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
@@ -740,6 +743,7 @@ private:
     Optional<String> m_sidebar_icon_url_path;
     Optional<String> m_options_url_path;
     OwnPtr<ExtensionBackgroundPage> m_background_page;
+    mutable OwnPtr<ExtensionToolbarIcons> m_menu_icons;
     String m_api_bootstrap_json;
     String m_private_api_bootstrap_json;
     RefPtr<Core::Timer> m_alarm_timer;

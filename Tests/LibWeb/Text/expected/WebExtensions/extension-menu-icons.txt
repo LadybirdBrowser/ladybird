@@ -1,0 +1,15 @@
+created: Packaged, update: undefined, remove: undefined
+initial commands: Renamed, Inline, Missing, Not an image, PNG
+update icons: undefined
+same commands: true
+Renamed: 32x32, rgba 2277aaff
+Inline: 32x32, rgba 00ff00ff
+Missing: no icon
+Not an image: no icon
+PNG: 1x1, rgba c83c3cff
+refresh: undefined
+Renamed: no icon
+Inline: no icon
+Missing: 32x32, rgba 2277aaff
+Not an image: no icon
+PNG: 1x1, rgba c83c3cff

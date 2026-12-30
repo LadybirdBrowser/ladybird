@@ -384,6 +384,9 @@ struct WebView::ExtensionMenuItem {
     String title;
     bool enabled;
     bool checked;
+    Gfx::IntSize icon_size;
+    ByteBuffer icon_rgba;
+    bool icon_is_premultiplied;
 }
 
 [ExistingCpp]
@@ -391,6 +394,7 @@ struct WebView::ExtensionMenu {
     String extension_id;
     String extension_name;
     Vector<WebView::ExtensionMenuItem> items;
+    bool icons_only;
 }
 
 [ExistingCpp]

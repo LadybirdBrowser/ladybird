@@ -1,0 +1,50 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("menus-button"));
+        const { nextMessage } = messageQueue();
+        try {
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/war/page.html`;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready);
+            const send = async command => {
+                frame.contentWindow.postMessage({ command }, "*");
+                for (const line of (await nextMessage(message => message.command === command)).lines) println(line);
+            };
+            const menu = async (context = "") => JSON.parse(await internals.extensionMenuItemsForTesting(context));
+            const printItems = items => {
+                for (const { title, icon } of items) {
+                    if (!icon) {
+                        println(`${title}: no icon`);
+                        continue;
+                    }
+                    // SVGs are centered on a square, transparent canvas.
+                    const offset = (Math.floor(icon.height / 2) * icon.width + Math.floor(icon.width / 2)) * 8;
+                    println(`${title}: ${icon.width}x${icon.height}, rgba ${icon.data.slice(offset, offset + 8)}`);
+                }
+            };
+            await send("icons");
+            const initial = await menu(JSON.stringify({ buttonOf: id }));
+            println(`initial commands: ${initial.map(item => item.title).join(", ")}`);
+
+            // The extension changes the icons while the menu is open. Until menus.refresh(),
+            // decoding must fill in the original icons and leave the commands in place.
+            await send("updateIcons");
+            let shown = await menu();
+            const deadline = performance.now() + 5000;
+            while (shown.filter(item => item.icon).length < 3 && performance.now() < deadline) {
+                await new Promise(resolve => setTimeout(resolve, 20));
+                shown = await menu();
+            }
+            println(`same commands: ${shown.every((item, index) => item.id === initial[index].id)}`);
+            printItems(shown);
+            await send("refresh");
+            printItems(await menu());
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
