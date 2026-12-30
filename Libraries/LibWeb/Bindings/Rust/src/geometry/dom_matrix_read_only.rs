@@ -16,6 +16,7 @@ use libjs_rust::api::{
     create_typed_array_on_buffer, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
     number_to_string, typed_array_byte_length,
 };
+use libweb_rust::typed_om;
 
 #[cfg_attr(
     not(web_idl_bindings),
@@ -32,15 +33,6 @@ use crate::bindings::interface::{Ref, Wrappable, allocate, realm_is_window};
 use crate::bindings::structured_data::{Serializable, SerializationReader, SerializationWriter};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
-
-unsafe extern "C" {
-    // Defined in Libraries/LibWeb/Geometry/DOMMatrixReadOnly.cpp, which parses the string with LibWeb's CSS parser.
-    fn web_dom_matrix_parse_transform_list(
-        transform_list: usize,
-        out_elements: &mut [f64; 16],
-        out_is_2d: &mut bool,
-    ) -> bool;
-}
 
 /// The union (DOMString or sequence<unrestricted double>) of the constructors of DOMMatrixReadOnly and DOMMatrix.
 pub(crate) enum DOMStringOrUnrestrictedDoubleSequence {
@@ -1000,16 +992,10 @@ fn create_typed_array(
 /// https://drafts.fxtf.org/geometry/#parse-a-string-into-an-abstract-matrix, which throws a "SyntaxError"
 /// DOMException for failure.
 pub(crate) fn parse_transform_list(transform_list: &Utf16String) -> WebIdlResult<(Matrix4, bool)> {
-    let mut elements = [0.0; 16];
-    let mut is_2d_transform = true;
-    // SAFETY: The string is lent for the call.
-    let parsed = unsafe {
-        web_dom_matrix_parse_transform_list(transform_list.raw_identity(), &mut elements, &mut is_2d_transform)
-    };
-    if !parsed {
+    let Some((matrix, is_2d_transform)) = typed_om::parse_a_string_into_an_abstract_matrix(transform_list) else {
         return Err(Exception::dom("SyntaxError", "Failed to parse CSS transform string."));
-    }
-    Ok((Matrix4::from_column_major(elements), is_2d_transform))
+    };
+    Ok((matrix.into(), is_2d_transform))
 }
 
 impl Serializable for DOMMatrixReadOnly {

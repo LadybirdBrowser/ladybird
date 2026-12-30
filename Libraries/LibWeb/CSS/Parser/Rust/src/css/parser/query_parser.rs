@@ -19,7 +19,7 @@ use crate::css::parser::fonts_parser::{font_format_is_supported, font_tech_name_
 use crate::css::parser::syntax_parser::{at_rule_is_supported, supports_declaration_matches};
 use crate::css::parser::token_stream::TokenStream;
 use crate::css::parser::value_parser::{
-    FfiValueParsingContext, FfiValueParsingContextKind, NumericRange, ParseContext, equals_ascii_case_insensitive,
+    FfiValueParsingContext, NumericRange, ParseContext, SpecialContext, equals_ascii_case_insensitive,
     is_valid_custom_ident, parse_integer_from_stream, parse_length_from_stream, parse_number_from_stream,
     parse_numeric_from_stream, parse_ratio_value_with_context,
 };
@@ -2418,12 +2418,7 @@ fn parse_feature_value_as(
     query: FeatureValueQuery,
 ) -> Option<StyleValueData> {
     let components = trim_whitespace(components);
-    let value_context = FfiValueParsingContext {
-        kind: FfiValueParsingContextKind::Special,
-        value: 2, // SpecialContext::MediaCondition
-        secondary_value: 0,
-        name: FfiUtf16View::default(),
-    };
+    let value_context = FfiValueParsingContext::special(SpecialContext::MediaCondition);
     let mut context = media_value_parse_context(&value_context);
     if query == FeatureValueQuery::ContainerSize {
         context.value_contexts = ak::Span::default();
@@ -3261,6 +3256,7 @@ pub(crate) fn supports_query_matches(handle: &FfiQueryHandle) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::css::parser::value_parser::FfiValueParsingContextKind;
 
     fn parse_single_container_query(source: &[u8]) -> Option<Expression> {
         let mut conditions = parse_container_condition_list(source, &resolve_query_feature)?;

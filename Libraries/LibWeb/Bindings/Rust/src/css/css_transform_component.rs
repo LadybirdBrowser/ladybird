@@ -253,13 +253,7 @@ pub(crate) fn reify_a_transform_function(vm: &Vm, value: &RetainedStyleValue) ->
         //       the same information as func, and whose is2D internal slot is true if func is matrix(), and false
         //       otherwise.
         TransformFunction::Matrix | TransformFunction::Matrix3d => {
-            let transform_as_matrix = transform_matrix(value)?;
-
-            // NB: The matrix is row by row, as Matrix4 stores it.
-            let mut matrix = Matrix4::identity();
-            for (index, element) in transform_as_matrix.into_iter().enumerate() {
-                matrix.elements[index / 4][index % 4] = f64::from(element);
-            }
+            let matrix = Matrix4::from(transform_matrix(value)?);
 
             let is_2d = if transform_function == TransformFunction::Matrix {
                 Is2D::Yes

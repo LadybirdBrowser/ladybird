@@ -529,6 +529,14 @@ impl Default for FloatMatrix4x4 {
     }
 }
 
+impl From<FloatMatrix4x4> for DoubleMatrix4x4 {
+    fn from(matrix: FloatMatrix4x4) -> Self {
+        Self {
+            elements: matrix.elements.map(|row| row.map(f64::from)),
+        }
+    }
+}
+
 impl From<Matrix4x4<f32>> for FloatMatrix4x4 {
     fn from(matrix: Matrix4x4<f32>) -> Self {
         Self {

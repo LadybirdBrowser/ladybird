@@ -109,7 +109,7 @@ pub use layout::text_chunker::for_each_font_run;
 pub use libweb_css_parser::ua_stylesheets;
 
 pub mod typed_om {
-    pub use crate::css::table_group_builder::transform_matrix;
+    pub use crate::css::table_group_builder::{parse_a_string_into_an_abstract_matrix, transform_matrix};
     pub use crate::css::typed_om::*;
 }
 

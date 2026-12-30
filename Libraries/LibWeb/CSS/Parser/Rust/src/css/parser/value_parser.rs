@@ -111,6 +111,16 @@ pub enum FfiValueParsingContextKind {
     Special,
 }
 
+/// The places outside a style sheet whose values follow rules of their own.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u16)]
+pub enum SpecialContext {
+    CanvasContextGenericValue,
+    DOMMatrixInitString,
+    MediaCondition,
+    OnScreenCanvasContextFontValue,
+}
+
 /// One entry in the C++ Parser's value-context stack.
 #[derive(Clone, Copy)]
 #[repr(C)]
@@ -125,6 +135,19 @@ pub struct FfiValueParsingContext<'a> {
 }
 
 impl FfiValueParsingContext<'_> {
+    pub fn special(context: SpecialContext) -> Self {
+        Self {
+            kind: FfiValueParsingContextKind::Special,
+            value: context as u16,
+            secondary_value: 0,
+            name: FfiUtf16View::default(),
+        }
+    }
+
+    fn is_special(&self, context: SpecialContext) -> bool {
+        self.kind == FfiValueParsingContextKind::Special && self.value == context as u16
+    }
+
     pub(super) fn name_equals_ignore_ascii_case(&self, expected: &[u8]) -> bool {
         match self.name.units() {
             Some(TokenizerInput::Latin1(name)) => name.eq_ignore_ascii_case(expected),
@@ -1075,7 +1098,9 @@ pub(crate) fn context_allows_tree_counting_functions(context: &ParseContext) -> 
     let contexts = context.value_contexts.as_slice();
     !contexts.iter().any(|value_context| {
         value_context.kind == FfiValueParsingContextKind::Descriptor
-            || (value_context.kind == FfiValueParsingContextKind::Special && matches!(value_context.value, 0..=2))
+            || value_context.is_special(SpecialContext::CanvasContextGenericValue)
+            || value_context.is_special(SpecialContext::DOMMatrixInitString)
+            || value_context.is_special(SpecialContext::MediaCondition)
     })
 }
 
@@ -3984,7 +4009,8 @@ pub(crate) fn context_allows_random_functions(context: &ParseContext) -> bool {
     let value_contexts = context.value_contexts.as_slice();
 
     if value_contexts.first().is_some_and(|value_context| {
-        value_context.kind == FfiValueParsingContextKind::Special && matches!(value_context.value, 0 | 3)
+        value_context.is_special(SpecialContext::CanvasContextGenericValue)
+            || value_context.is_special(SpecialContext::OnScreenCanvasContextFontValue)
     }) {
         return false;
     }
@@ -6881,6 +6907,36 @@ pub fn parse_standalone_property_value(
     }
 }
 
+/// Parses the text as a value of the property, by the rules of the special context.
+pub fn parse_property_value_in_special_context(
+    special_context: SpecialContext,
+    property_id: u16,
+    source: TokenizerInput<'_>,
+) -> Option<StyleValueArc> {
+    if source.is_empty() {
+        return None;
+    }
+    let special = FfiValueParsingContext::special(special_context);
+    let value_contexts = [
+        special,
+        FfiValueParsingContext {
+            kind: FfiValueParsingContextKind::Property,
+            value: property_id,
+            ..special
+        },
+    ];
+    let random_function_index = RandomFunctionIndex::new(0);
+    let context = ParseContext {
+        value_contexts: ak::Span::new(&value_contexts),
+        random_function_index: Some(&random_function_index),
+        ..ParseContext::default()
+    };
+    match parse_css_value_from_source(&context, property_id, source) {
+        ParseOutcome::Parsed(value) => Some(value),
+        ParseOutcome::Invalid | ParseOutcome::NotHandled => None,
+    }
+}
+
 /// Parses an attribute value as one value of the primitive CSS value type `value_type`, in a document that is in quirks
 /// mode or not.
 pub fn parse_attribute_as_css_type(in_quirks_mode: bool, value_type: u8, source: &[u16]) -> Option<StyleValueArc> {
@@ -8334,12 +8390,7 @@ mod tests {
     fn rejects_random_in_canvas_colors() {
         let random_function_index = RandomFunctionIndex::default();
         let value_contexts = [
-            FfiValueParsingContext {
-                kind: FfiValueParsingContextKind::Special,
-                value: 0,
-                secondary_value: 0,
-                name: FfiUtf16View::default(),
-            },
+            FfiValueParsingContext::special(SpecialContext::CanvasContextGenericValue),
             FfiValueParsingContext {
                 kind: FfiValueParsingContextKind::Property,
                 value: property_id::COLOR,

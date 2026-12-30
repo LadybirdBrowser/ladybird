@@ -31,8 +31,8 @@ use crate::css::css_enums::{font_style_keyword, keyword};
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::parser::value_parser::{
-    FfiValueParsingContext, FfiValueParsingContextKind, ParseContext, ParseOutcome, RandomFunctionIndex,
-    parse_css_value_from_source, parse_entire_css_primitive_from_source,
+    FfiValueParsingContext, ParseContext, RandomFunctionIndex, SpecialContext, parse_entire_css_primitive_from_source,
+    parse_property_value_in_special_context,
 };
 use crate::css::property_metadata::property_id;
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
@@ -64,10 +64,6 @@ use crate::stage::OnMainThread;
 /// A parsed CSS value of a canvas context, which it keeps to resolve again on every use.
 pub type CanvasStyleValue = RetainedStyleValueData;
 
-// The `CSS::Parser::SpecialContext`s that the values of a canvas context are parsed in.
-const SPECIAL_CONTEXT_CANVAS_CONTEXT_GENERIC_VALUE: u16 = 0;
-const SPECIAL_CONTEXT_ON_SCREEN_CANVAS_CONTEXT_FONT_VALUE: u16 = 3;
-
 // The kinds of a `StyleValueData::Filter`.
 const FILTER_KIND_BLUR: u8 = 0;
 const FILTER_KIND_DROP_SHADOW: u8 = 1;
@@ -82,49 +78,26 @@ const PREDEFINED_COLOR_SPACE_COLOR_TYPES: [u8; 4] = [
     color_conversion::DISPLAY_P3_LINEAR,
 ];
 
-/// Parses the text with the parser state of the values of a canvas context, as a value of the property if there is
-/// one.
-fn with_canvas_parse_context<R>(
-    special_context: u16,
-    property: Option<u16>,
-    parse: impl FnOnce(&ParseContext) -> R,
-) -> R {
-    let special = FfiValueParsingContext {
-        kind: FfiValueParsingContextKind::Special,
-        value: special_context,
-        secondary_value: 0,
-        name: Default::default(),
-    };
-    let value_contexts = match property {
-        Some(property) => [
-            special,
-            FfiValueParsingContext {
-                kind: FfiValueParsingContextKind::Property,
-                value: property,
-                ..special
-            },
-        ],
-        None => [special, special],
-    };
-    let random_function_index = RandomFunctionIndex::new(0);
-    let context = ParseContext {
-        value_contexts: ak::Span::new(&value_contexts[..if property.is_some() { 2 } else { 1 }]),
-        random_function_index: Some(&random_function_index),
-        ..Default::default()
-    };
-    parse(&context)
-}
-
 /// The text parsed as one value of the primitive CSS value type, as a canvas context parses it.
 fn parse_primitive(text: &ak::Utf16String, value_type: u8) -> Option<CanvasStyleValue> {
     if text.is_empty() {
         return None;
     }
-    let source: TokenizerInput = text.as_units().into();
-    with_canvas_parse_context(SPECIAL_CONTEXT_CANVAS_CONTEXT_GENERIC_VALUE, None, |context| {
-        // NB: This is CSS::infinite_range, the range of a single precision float.
-        parse_entire_css_primitive_from_source(context, value_type, source, f64::from(f32::MIN), f64::from(f32::MAX))
-    })
+    let special = FfiValueParsingContext::special(SpecialContext::CanvasContextGenericValue);
+    let random_function_index = RandomFunctionIndex::new(0);
+    let context = ParseContext {
+        value_contexts: ak::Span::new(core::slice::from_ref(&special)),
+        random_function_index: Some(&random_function_index),
+        ..Default::default()
+    };
+    // NB: This is CSS::infinite_range, the range of a single precision float.
+    parse_entire_css_primitive_from_source(
+        &context,
+        value_type,
+        text.as_units().into(),
+        f64::from(f32::MIN),
+        f64::from(f32::MAX),
+    )
     .map(RetainedStyleValueData::from_arc)
 }
 
@@ -318,17 +291,11 @@ pub fn parse_filter(text: &ak::Utf16String, environment: &CanvasEnvironment) -> 
     // 2. Let parsedValue be the result of parsing the given values as a <filter-value-list>.
     //    If any property-independent style sheet syntax like 'inherit' or 'initial' is present,
     //    then this parsing must return failure.
-    if text.is_empty() {
-        return None;
-    }
-    let source: TokenizerInput = text.as_units().into();
-    let ParseOutcome::Parsed(value) = with_canvas_parse_context(
-        SPECIAL_CONTEXT_CANVAS_CONTEXT_GENERIC_VALUE,
-        Some(property_id::FILTER),
-        |context| parse_css_value_from_source(context, property_id::FILTER, source),
-    ) else {
-        return None;
-    };
+    let value = parse_property_value_in_special_context(
+        SpecialContext::CanvasContextGenericValue,
+        property_id::FILTER,
+        text.as_units().into(),
+    )?;
     let value = RetainedStyleValueData::from_arc(value);
     if !matches!(value.data(), StyleValueData::ValueList { .. }) {
         return None;
@@ -514,21 +481,15 @@ pub fn parse_font(text: &ak::Utf16String, is_on_screen: bool) -> Option<CanvasPa
     // The font IDL attribute, on setting, must be parsed as a CSS <'font'> value (but without supporting
     // property-independent style sheet syntax like 'inherit'),
     let special_context = if is_on_screen {
-        SPECIAL_CONTEXT_ON_SCREEN_CANVAS_CONTEXT_FONT_VALUE
+        SpecialContext::OnScreenCanvasContextFontValue
     } else {
-        SPECIAL_CONTEXT_CANVAS_CONTEXT_GENERIC_VALUE
+        SpecialContext::CanvasContextGenericValue
     };
-    let source: TokenizerInput = text.as_units().into();
-    let parsed = with_canvas_parse_context(special_context, Some(property_id::FONT), |context| {
-        parse_css_value_from_source(context, property_id::FONT, source)
-    });
+    let parsed = parse_property_value_in_special_context(special_context, property_id::FONT, text.as_units().into());
 
     // If the new value is syntactically incorrect (including using property-independent style sheet syntax like
     // 'inherit' or 'initial'), then it must be ignored, without assigning a new font value.
-    let ParseOutcome::Parsed(font) = parsed else {
-        return None;
-    };
-    let value = RetainedStyleValueData::from_arc(font);
+    let value = RetainedStyleValueData::from_arc(parsed?);
     if !matches!(value.data(), StyleValueData::Shorthand(_)) {
         return None;
     }
