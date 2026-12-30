@@ -4,12 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibCore/EventLoop.h>
-#include <LibGC/Root.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/Parser/RustSyntaxParsing.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/Platform/ThreadPoolWork.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
 
@@ -45,30 +42,6 @@ RustStyleSheetParse Parser::parse_stylesheet(Utf16View source)
 {
     ParseContextStorage context { *this };
     return RustStyleSheetParse { rust_parse_css_stylesheet_syntax(ffi_utf16_view(source), &context.context) };
-}
-
-void Parser::parse_stylesheet_off_thread(ParsingParams const& params, Utf16String source, Function<void(RustStyleSheetParse)> on_complete)
-{
-    auto parser = adopt_own(*new Parser(params));
-    auto context = make<ParseContextStorage>(*parser);
-    // NB: A short string keeps its code units inside the string object, so the worker reads them from a string that
-    //     stays where it is rather than from this frame's copy, which is moved away below.
-    auto source_storage = make<Utf16String>(move(source));
-    auto input = ffi_utf16_view(*source_storage);
-    // NB: The document URL can change while the worker parses.
-    ByteString document_url { context->document_url };
-    context->context.document_url = document_url.bytes();
-    auto const* parse_context = &context->context;
-
-    // NB: Retain all borrowed input storage and GC roots on the main thread. The worker only
-    //     accesses the immutable source and context snapshots, plus this private parser's counter.
-    auto parse = [input, parse_context] {
-        return RustStyleSheetParse { rust_parse_css_stylesheet_syntax(input, parse_context) };
-    };
-    Platform::run_on_thread_pool<RustStyleSheetParse>(move(parse),
-        [source = move(source_storage), parser = move(parser), context = move(context), document_url = move(document_url), document = GC::Root<DOM::Document const>::create(params.document.ptr()), on_complete = move(on_complete)](RustStyleSheetParse result) mutable {
-            on_complete(move(result));
-        });
 }
 
 RustRuleList RustStyleSheetParse::native_rules() const

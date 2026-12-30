@@ -32,7 +32,7 @@ use libwebcommon_rust::html::url_length::is_url_too_long_to_navigate_to;
 
 use super::browsing_context::{BrowsingContextRef, RawNullableBrowsingContextRef};
 use super::document_lifecycle::{
-    DocumentLifecycleQuery, abort_a_document_and_its_descendants, query, root_document, rooted_document,
+    DocumentLifecycleQuery, abort_a_document_and_its_descendants, query, root_node, rooted_node,
     steps_to_fire_beforeunload,
 };
 use super::event_loop::task::{TaskSource, queue_a_global_task};
@@ -1451,11 +1451,11 @@ impl LocalNavigableRef {
             {
                 return false;
             }
-            documents_to_fire_beforeunload.push(root_document(document));
+            documents_to_fire_beforeunload.push(root_node(document));
         }
 
         for document in &documents_to_fire_beforeunload {
-            let document = rooted_document(document);
+            let document = rooted_node(document);
             // NB: An earlier document's beforeunload handler may have removed this one.
             if document
                 .document_core()

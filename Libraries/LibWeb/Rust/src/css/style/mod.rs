@@ -126,7 +126,7 @@ pub(crate) mod shared_sheets;
 pub mod sheet_fonts;
 pub mod sheet_input;
 pub(crate) mod sheet_owners;
-mod sheet_parsing;
+pub mod sheet_parsing;
 pub(crate) mod style_computer;
 pub(crate) mod style_invalidation;
 pub(crate) mod style_nodes;

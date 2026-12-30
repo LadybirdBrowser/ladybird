@@ -14,17 +14,14 @@
 #include <LibGC/Heap.h>
 #include <LibGC/Root.h>
 #include <LibWeb/CSS/Fetch.h>
-#include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 #include <LibWeb/CSS/Supports.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentLoadEventDelayer.h>
-#include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
+#include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/StyleEngineRustFFI.h>
-#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 
 namespace Web::CSS {
 
@@ -33,26 +30,46 @@ using Parser::ValueParserFFI::NativeRule;
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/exports.rs.
 extern "C" void* web_css_import_rule_create(NativeRule const* rule, void* import, void* sheet);
 
-// NB: What the implementation of CSSImportRule in Rust asks of the C++ code of LibWeb.
-extern "C" void* web_css_import_style_sheet(void* import);
+// NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/style_sheet_import.rs.
+extern "C" GC::Cell* web_css_import_process_response_steps_create(StyleSheetImportCell&, DOM::Document&);
+
+// NB: What the implementation of CSSImportRule and of the fetch of an import in Rust ask of the C++ code of LibWeb.
+extern "C" {
+void* web_css_import_style_sheet(void* import);
+void web_css_import_did_parse_style_sheet(StyleSheetImportCell&, Parser::ValueParserFFI::NativeRuleList const* rules, ::URL::FFI::RustUrl const& url, u8 referrer_policy, bool is_cors_same_origin);
+void web_css_import_finish_loading(StyleSheetImportCell&);
+}
 
 GC_DEFINE_ALLOCATOR(StyleSheetImportCell);
 
-GC::Ref<StyleSheetImportCell> StyleSheetImportCell::create(NonnullRefPtr<StyleSheetImport> import)
+GC::Ref<StyleSheetImportCell> StyleSheetImportCell::create(NonnullRefPtr<StyleSheetImport> import, RefPtr<StyleSheetState> loading_parent_style_sheet)
 {
-    return GC::Heap::the().allocate<StyleSheetImportCell>(move(import));
+    return GC::Heap::the().allocate<StyleSheetImportCell>(move(import), move(loading_parent_style_sheet));
 }
 
 void StyleSheetImportCell::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     m_import->visit_edges(visitor);
+    visitor.visit(m_loading_parent_style_sheet);
 }
 
 void* web_css_import_style_sheet(void* import)
 {
     auto* sheet = static_cast<StyleSheetImportCell*>(static_cast<GC::Cell*>(import))->import().loaded_style_sheet();
     return sheet ? &sheet->cssom_sheet() : nullptr;
+}
+
+void web_css_import_did_parse_style_sheet(StyleSheetImportCell& cell, Parser::ValueParserFFI::NativeRuleList const* rules, ::URL::FFI::RustUrl const& rust_url, u8 referrer_policy, bool is_cors_same_origin)
+{
+    ::URL::URL url;
+    url.set_from_rust(rust_url);
+    cell.import().did_parse_style_sheet(*cell.loading_parent_style_sheet(), RustRuleList { rules }, move(url), static_cast<ReferrerPolicy::ReferrerPolicy>(referrer_policy), is_cors_same_origin);
+}
+
+void web_css_import_finish_loading(StyleSheetImportCell& cell)
+{
+    cell.import().finish_loading();
 }
 
 NonnullRefPtr<StyleSheetImport> StyleSheetImport::create(RustRuleView const& rule, GC::Ptr<DOM::Document> document)
@@ -194,90 +211,41 @@ void StyleSheetImport::fetch()
 
     // 3. Fetch a style resource from rule’s URL, with ruleOrDeclaration rule, destination "style", CORS mode "no-cors", and
     //    processResponse being the following steps given response response and byte stream, null or failure byteStream:
-    (void)fetch_a_style_resource(URL { href() }, rule_or_declaration, Fetch::Infrastructure::Request::Destination::Style, CorsMode::NoCors,
-        GC::create_function(GC::Heap::the(), GC::captures(NonnullRefPtr { *this }, NonnullRefPtr { parent_style_sheet }, m_document, DOM::DocumentLoadEventDelayer(*m_document, DOM::DocumentLoadEventDelayerReason::StyleSheetRequest)), [](auto& strong_this, auto& parent_style_sheet, auto& document, auto& load_event_delayer, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes maybe_byte_stream) {
-            // AD-HOC: Stop delaying the load event.
-            auto finish_loading = [strong_this, document, load_event_delayer = move(load_event_delayer)] {
-                auto imported_sheet = strong_this->m_style_sheet;
-                document->remove_pending_css_import_rule({}, strong_this);
-                if (!imported_sheet) {
-                    strong_this->set_loading_state(StyleSheetState::LoadingState::Error);
-                    return;
-                }
-                if (strong_this->loading_state() != StyleSheetState::LoadingState::Error) {
-                    // If we have no critical subresources, or they're loaded already, we can report that immediately.
-                    auto sheet_loading_state = imported_sheet->loading_state();
-                    if (sheet_loading_state == StyleSheetState::LoadingState::Loaded || sheet_loading_state == StyleSheetState::LoadingState::Error) {
-                        strong_this->set_loading_state(sheet_loading_state);
-                    }
-                }
-            };
-            ArmedScopeGuard guard = [&] { finish_loading(); };
+    // NB: The steps are ProcessImportResponse in Libraries/LibWeb/Bindings/Rust/src/css/style_sheet_import.rs.
+    auto& steps = *web_css_import_process_response_steps_create(StyleSheetImportCell::create(*this, parent_style_sheet), *m_document);
+    (void)fetch_a_style_resource(URL { href() }, rule_or_declaration, Fetch::Infrastructure::Request::Destination::Style, CorsMode::NoCors, Fetch::Fetching::create_process_response_consume_body(steps));
+}
 
-            // 1. If byteStream is not a byte stream, return.
-            auto byte_stream = maybe_byte_stream.template get_pointer<Core::ImmutableBytes>();
-            if (!byte_stream) {
-                // AD-HOC: This means the fetch failed, so we should report this as a load failure.
-                strong_this->set_loading_state(StyleSheetState::LoadingState::Error);
-                return;
-            }
+void StyleSheetImport::did_parse_style_sheet(StyleSheetState const& parent_style_sheet, RustRuleList rules, ::URL::URL url, ReferrerPolicy::ReferrerPolicy referrer_policy, bool is_cors_same_origin)
+{
+    // NB: The sheet records its referrer policy, its parent and its requested URL as it is created, before its
+    //     own imports start to load, which read them.
+    auto imported_style_sheet = StyleSheetState::create(move(rules), m_document, m_media_list.retain(), move(url), referrer_policy, this);
 
-            // 2. If parentStylesheet is in quirks mode and response is CORS-same-origin, let content type be "text/css".
-            //    Otherwise, let content type be the Content Type metadata of response.
-            // NB: The Content Type metadata is read from the internal response, as an opaque response has no headers.
-            auto extracted_mime_type = Fetch::Infrastructure::extract_mime_type(response->unsafe_response()->header_list());
-            Optional<String> content_type;
-            if (document->in_quirks_mode() && response->is_cors_same_origin())
-                content_type = "text/css"_string;
-            else if (extracted_mime_type.has_value())
-                content_type = extracted_mime_type->essence();
+    // 5. Set importedStylesheet’s origin-clean flag to parentStylesheet’s origin-clean flag.
+    imported_style_sheet->set_origin_clean(parent_style_sheet.is_origin_clean());
 
-            // 3. If content type is not "text/css", return.
-            // AD-HOC: A response without a valid Content-Type is used as CSS, as for a <link> style sheet.
-            if (content_type.has_value() && content_type != "text/css"sv) {
-                dbgln_if(CSS_LOADER_DEBUG, "StyleSheetImport: Rejecting loaded style sheet; content type isn't text/css; is: '{}'", content_type);
-                return;
-            }
+    // 6. If response is not CORS-same-origin, unset importedStylesheet’s origin-clean flag.
+    if (!is_cors_same_origin)
+        imported_style_sheet->set_origin_clean(false);
 
-            // 4. Let importedStylesheet be the result of parsing byteStream given parsedUrl.
-            // FIXME: Tidy up our parsing API. For now, do the decoding here.
-            // FIXME: Spec issue: parsedURL is not defined - we instead need to get that from the response.
-            //        https://github.com/w3c/csswg-drafts/issues/12288
-            auto url = response->unsafe_response()->url().value();
+    // 7. Set rule’s styleSheet to importedStylesheet.
+    set_style_sheet(imported_style_sheet);
+}
 
-            Optional<StringView> mime_type_charset;
-            if (extracted_mime_type.has_value()) {
-                if (auto charset = extracted_mime_type->parameters().get("charset"sv); charset.has_value())
-                    mime_type_charset = charset->bytes_as_string_view();
-            }
-            // The environment encoding of an imported style sheet is the encoding of the style sheet that imported it. [css-syntax-3]
-            // FIXME: Save encoding on Stylesheet to get it here
-            Optional<StringView> environment_encoding;
-            auto decoded_or_error = css_decode_bytes(environment_encoding, mime_type_charset, byte_stream->bytes());
-            if (decoded_or_error.is_error()) {
-                dbgln_if(CSS_LOADER_DEBUG, "StyleSheetImport: Failed to decode CSS file: {}", url);
-                return;
-            }
-            Parser::Parser::parse_stylesheet_off_thread(
-                Parser::ParsingParams { *document }, decoded_or_error.release_value(),
-                [strong_this, parent_style_sheet, document = GC::make_root(document), url = move(url), is_cors_same_origin = response->is_cors_same_origin(), referrer_policy = ReferrerPolicy::parse_a_referrer_policy_from_a_referrer_policy_header(*response->unsafe_response()->record()), finish_loading = move(finish_loading)](Parser::RustStyleSheetParse parsed) mutable {
-                    ScopeGuard guard = move(finish_loading);
-                    // NB: The sheet records its referrer policy, its parent and its requested URL as it is created, before its
-                    //     own imports start to load, which read them.
-                    auto imported_style_sheet = StyleSheetState::create(parsed.native_rules(), document.ptr(), strong_this->m_media_list.retain(), move(url), referrer_policy, strong_this.ptr());
-
-                    // 5. Set importedStylesheet’s origin-clean flag to parentStylesheet’s origin-clean flag.
-                    imported_style_sheet->set_origin_clean(parent_style_sheet->is_origin_clean());
-
-                    // 6. If response is not CORS-same-origin, unset importedStylesheet’s origin-clean flag.
-                    if (!is_cors_same_origin)
-                        imported_style_sheet->set_origin_clean(false);
-
-                    // 7. Set rule’s styleSheet to importedStylesheet.
-                    strong_this->set_style_sheet(imported_style_sheet);
-                });
-            guard.disarm();
-        }));
+void StyleSheetImport::finish_loading()
+{
+    m_document->remove_pending_css_import_rule({}, *this);
+    if (!m_style_sheet) {
+        set_loading_state(StyleSheetState::LoadingState::Error);
+        return;
+    }
+    if (loading_state() == StyleSheetState::LoadingState::Error)
+        return;
+    // If we have no critical subresources, or they're loaded already, we can report that immediately.
+    auto sheet_loading_state = m_style_sheet->loading_state();
+    if (sheet_loading_state == StyleSheetState::LoadingState::Loaded || sheet_loading_state == StyleSheetState::LoadingState::Error)
+        set_loading_state(sheet_loading_state);
 }
 
 void StyleSheetImport::set_style_sheet(NonnullRefPtr<StyleSheetState> style_sheet)

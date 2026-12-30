@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use ak::Utf16StringUnits;
+use ak::{Utf16String, Utf16StringUnits};
 use chardetng::EncodingDetector;
 use chardetng::Iso2022JpDetection;
 use chardetng::Utf8Detection;
@@ -74,6 +74,54 @@ fn find_byte(haystack: &[u8], needle: u8) -> Option<usize> {
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|window| window == needle)
+}
+
+/// https://drafts.csswg.org/css-syntax/#css-decode-bytes
+///
+/// `environment_encoding` is the name of an encoding, and `mime_type_charset` a label.
+pub(crate) fn css_decode_bytes(
+    environment_encoding: Option<&'static str>,
+    mime_type_charset: Option<&[u8]>,
+    stylesheet: &[u8],
+) -> Utf16String {
+    // 1. Determine the fallback encoding of stylesheet, and let fallback be the result.
+    let fallback = determine_the_fallback_encoding(environment_encoding, mime_type_charset, stylesheet);
+
+    // 2. Decode stylesheet’s stream of bytes with fallback encoding fallback, and return the result.
+    let fallback = Encoding::for_label(fallback.as_bytes()).expect("the name of an encoding is a label of it");
+    let (decoded, _, _) = fallback.decode(stylesheet);
+    Utf16String::from_utf8(&decoded)
+}
+
+/// https://drafts.csswg.org/css-syntax/#determine-the-fallback-encoding
+fn determine_the_fallback_encoding(
+    environment_encoding: Option<&'static str>,
+    mime_type_charset: Option<&[u8]>,
+    stylesheet: &[u8],
+) -> &'static str {
+    // 1. If HTTP or equivalent protocol provides an encoding label (e.g. via the charset parameter of the Content-Type
+    //    header) for the stylesheet, get an encoding from encoding label. If that does not return failure, return it.
+    if let Some(encoding) = mime_type_charset.and_then(standardized_encoding) {
+        return encoding;
+    }
+
+    // 2. Otherwise, check stylesheet’s byte stream. If the first 1024 bytes of the stream begin with the hex sequence
+    // 40 63 68 61 72 73 65 74 20 22 XX* 22 3B
+    // where each XX byte is a value between 0x16 and 0x21 inclusive or a value between 0x23 and 0x7F inclusive,
+    // then get an encoding from a string formed out of the sequence of XX bytes, interpreted as ASCII.
+    let byte_stream_encoding = stylesheet[..stylesheet.len().min(1024)]
+        .strip_prefix(b"@charset \"")
+        .and_then(|rest| Some(&rest[..find_bytes(rest, b"\";")?]))
+        .filter(|label| label.iter().all(|byte| matches!(byte, 0x01..=0x21 | 0x23..=0x7F)))
+        .and_then(standardized_encoding);
+    // If the return value was utf-16be or utf-16le, return utf-8; if it was anything else except failure, return it.
+    match byte_stream_encoding {
+        Some("UTF-16BE" | "UTF-16LE") => "UTF-8",
+        Some(encoding) => encoding,
+        // 3. Otherwise, if an environment encoding is provided by the referring document, return it.
+        // 4. Otherwise, return utf-8.
+        None => environment_encoding.unwrap_or("UTF-8"),
+    }
 }
 
 // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#algorithm-for-extracting-a-character-encoding-from-a-meta-element
@@ -272,4 +320,37 @@ pub fn run_bom_sniff(input: &[u8]) -> Option<&'static str> {
         return Some("UTF-16LE");
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::css_decode_bytes;
+    use ak::Utf16String;
+
+    #[test]
+    fn decodes_the_bytes_of_a_style_sheet() {
+        for (charset, stylesheet, expected) in [
+            (Some("windows-1252"), b"\xC3\xA9 {}".as_slice(), "Ã© {}"),
+            (Some("windows-1252"), b"\xED\xA0\x80body {}", "í\u{A0}€body {}"),
+            (Some("utf-16le"), b"a\0 \0{\0}\0", "a {}"),
+            (None, b"\xC3\xA9 {}", "é {}"),
+            (Some("nonsense"), b"\xC3\xA9 {}", "é {}"),
+            // A byte order mark goes, and takes precedence.
+            (Some("utf8"), b"\xEF\xBB\xBFbody {}", "body {}"),
+            (Some("windows-1252"), b"\xEF\xBB\xBFbody {}", "body {}"),
+            (
+                None,
+                b"@charset \"windows-1252\";\xC3\xA9 {}",
+                "@charset \"windows-1252\";Ã© {}",
+            ),
+            (None, b"@charset \"utf-16le\";a {}", "@charset \"utf-16le\";a {}"),
+            // Bytes that are not UTF-8 become replacement characters.
+            (None, b"\xED\xA0\x80body {}", "\u{FFFD}\u{FFFD}\u{FFFD}body {}"),
+            (None, b"\xE0\x80body {}", "\u{FFFD}\u{FFFD}body {}"),
+            (None, b"\xF0\x9F\x98", "\u{FFFD}"),
+        ] {
+            let decoded = css_decode_bytes(None, charset.map(str::as_bytes), stylesheet);
+            assert_eq!(decoded, Utf16String::from_utf8(expected));
+        }
+    }
 }

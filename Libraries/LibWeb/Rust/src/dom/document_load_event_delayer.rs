@@ -8,9 +8,9 @@
 //! What delays the load event of a document,
 //! https://html.spec.whatwg.org/multipage/parsing.html#delay-the-load-event
 
-use crate::dom::entry_node::EntryNode;
 use core::ptr::NonNull;
 
+use super::bindings::{OnMainThread, node};
 use super::node::NodeCell;
 use super::node_core::DocumentLifecycleFlag;
 use super::node_ref::{NodeRef, RawNodeRef};
@@ -60,6 +60,10 @@ impl DocumentLoadEventDelayer {
     pub unsafe fn for_document_cell(document: NonNull<NodeCell>) -> Self {
         // SAFETY: Guaranteed by the caller.
         Self::new(unsafe { NodeRef::from_cell_unchecked(document) })
+    }
+
+    pub fn for_style_sheet_import(cx: impl OnMainThread, document: &NodeCell) -> Self {
+        Self::for_style_sheet_request(node(cx, document))
     }
 }
 
@@ -148,30 +152,6 @@ pub(crate) fn anything_is_delaying_the_load_event(document: NodeRef) -> bool {
     // FIXME: Track down anything else that is supposed to delay the load event.
 
     false
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_start_delaying_the_load_event(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    start_delaying_the_load_event(document);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_stop_delaying_the_load_event(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    stop_delaying_the_load_event(document);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_increment_number_of_pending_style_sheet_requests(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    increment_number_of_pending_style_sheet_requests(document);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_document_decrement_number_of_pending_style_sheet_requests(document: EntryNode<'_>) {
-    let (_, document) = document.enter();
-    decrement_number_of_pending_style_sheet_requests(document);
 }
 
 #[cfg(test)]

@@ -28,8 +28,10 @@ use std::sync::Arc;
 use ak::Utf16StringUnits;
 
 use crate::css::parser::syntax_parser::ParsedStyleSheet;
+use crate::css::rule::NativeRuleList;
 use crate::css::style::scope_sheets::{self, RawSheet, ScopeSheet};
 use crate::css::style::sheet_input::{self, RecordInEngine};
+use crate::css::style::sheet_parsing::FetchedStyleSheet;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::bindings;
@@ -68,6 +70,7 @@ use crate::dom::strings::units_slice;
 use crate::dom::trace::WrappableMember;
 use crate::editing::document_editing::WeakNode;
 use crate::encoding_detection::get_an_encoding;
+use crate::html::document_lifecycle::{root_node, rooted_node};
 use crate::html::event_loop::task::TaskSource;
 use crate::html::event_loop::task::queue_an_element_task;
 use crate::html::presentational_hints::attribute;
@@ -79,6 +82,7 @@ use crate::html::style_element::LOADING_STATE_ERROR;
 use crate::html::style_element::LOADING_STATE_LOADED;
 use crate::html::style_element::LOADING_STATE_LOADING;
 use crate::stage::MainThread;
+use crate::thread_pool::run_on_thread_pool;
 use liburl_rust::RustUrl;
 use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
@@ -101,21 +105,11 @@ unsafe extern "C" {
         mime_type: ak::Span<'_, u8>,
         fetch_generation: u64,
     );
-    /// Decodes `bytes`, where an empty encoding stands for none, and parses them as a style sheet of the node document
-    /// of `link` off the main thread. Calls rust_html_link_element_style_sheet_parsed() with the result and `steps`,
-    /// which this takes ownership of. Returns false if the bytes could not be decoded.
-    fn web_html_link_element_parse_style_sheet(
-        link: RawNodeRef,
-        bytes: ak::Span<'_, u8>,
-        environment_encoding: ak::Span<'_, u8>,
-        mime_type_charset: ak::Span<'_, u8>,
-        steps: *mut c_void,
-    ) -> bool;
-    /// The NativeStyleSheet of a new CSS style sheet of `document` with the rules of `parse`, a ParsedStyleSheet that
-    /// this takes ownership of. A reference to the state of the sheet passes to the caller.
+    /// The NativeStyleSheet of a new CSS style sheet of `document` with `rules`, a NativeRuleList which this takes a
+    /// reference to. A reference to the state of the sheet passes to the caller.
     fn web_html_link_element_create_style_sheet(
         document: RawNodeRef,
-        parse: *const c_void,
+        rules: *const c_void,
         location: &RustUrl,
         base_url: &RustUrl,
         referrer_policy: u8,
@@ -1486,41 +1480,45 @@ fn process_the_linked_stylesheet_resource(
         //     2. Otherwise, return the document's character encoding. [DOM]
         let environment_encoding = attribute(as_element(main_thread, link), ak::fly_string_raw!("charset"))
             .and_then(|charset| get_an_encoding(charset.units()))
-            .or_else(|| document.document_object().encoding())
-            .unwrap_or_default();
-        let mime_type_charset = resource
-            .mime_type
-            .as_ref()
-            .and_then(|mime_type| mime_type.parameters().find(|(name, _)| *name == "charset"))
-            .map_or("", |(_, charset)| charset);
-
+            .or_else(|| document.document_object().encoding());
         // The sheet's relative URLs resolve against the URL the sheet was fetched from, after any redirect; its
         // location stays the URL it was linked at.
         let (Some(location), Some(base_url)) = (resource.url_list.first(), resource.url_list.last()) else {
             unreachable!("a response with a body has a URL");
         };
-        let steps = Box::new(ParsedStyleSheetSteps {
+        let steps = ParsedStyleSheetSteps {
             fetch_generation,
             location: location.clone(),
             base_url: base_url.clone(),
             origin_clean: resource.is_cors_same_origin,
             referrer_policy: resource.referrer_policy,
-        });
+        };
         core.set(LINK_STYLE_SHEET_PROCESSING_PENDING, true);
-        // SAFETY: The link is live, the bytes are lent for the call, and C++ takes the steps.
-        if unsafe {
-            web_html_link_element_parse_style_sheet(
-                link,
-                ak::Span::new(body_bytes),
-                ak::Span::new(environment_encoding.as_bytes()),
-                ak::Span::new(mime_type_charset.as_bytes()),
-                Box::into_raw(steps).cast(),
-            )
-        } {
-            return;
-        }
-        ak::dbgln!("Failed to decode CSS file: {}", base_url.as_str());
-        core.set(LINK_STYLE_SHEET_PROCESSING_PENDING, false);
+        // SAFETY: The steps run on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        let sheet = FetchedStyleSheet::new(
+            cx,
+            document.cell(),
+            environment_encoding,
+            resource.mime_type.as_ref(),
+            body_bytes,
+        );
+        let (link, document) = (root_node(link), root_node(document));
+        run_on_thread_pool(
+            || sheet.parse(),
+            move |parse| {
+                // SAFETY: The event loop runs this on the main thread, where no code holds a borrow of a node.
+                let cx = unsafe { OnMainThreadByContract::new() };
+                style_sheet_parsed(
+                    &mut bindings::main_thread(cx),
+                    rooted_node(&link),
+                    rooted_node(&document),
+                    parse,
+                    steps,
+                );
+            },
+        );
+        return;
     }
 
     // 5. Otherwise, fire an event named error at element.
@@ -1600,12 +1598,14 @@ fn style_sheet_parsed(
         // 1. Create a CSS style sheet with the following properties:
         // NB: process_the_linked_stylesheet_resource() has the properties. The sheet records its referrer policy as it
         //     is created, before its imports start to load.
-        // SAFETY: The document is live, C++ takes the parse, the URLs are lent for the call, and C++ returns a live
-        //         sheet with a reference to its state, which the link takes over.
+        parse.report_errors();
+        let rules = NativeRuleList::from_parsed(parse);
+        // SAFETY: The document is live, C++ takes the reference to the rules, the URLs are lent for the call, and C++
+        //         returns a live sheet with a reference to its state, which the link takes over.
         let sheet = unsafe {
             let sheet = web_html_link_element_create_style_sheet(
                 document,
-                Arc::into_raw(parse).cast(),
+                Rc::into_raw(rules).cast(),
                 &RustUrl::from_url(&steps.location),
                 &RustUrl::from_url(&steps.base_url),
                 steps.referrer_policy,
@@ -1738,40 +1738,6 @@ pub fn did_stop_fetch(cx: impl OnMainThread, link: &NodeCell) {
 pub extern "C" fn rust_html_link_element_finished_loading_critical_subresources(link: EntryNode<'_>, any_failed: bool) {
     let (mut main_thread, link) = link.enter();
     finished_loading_critical_subresources(&mut main_thread, link, any_failed);
-}
-
-/// Runs `steps` with `parse`, the ParsedStyleSheet that `link` loaded for `loaded_document`, and takes both.
-///
-/// # Safety
-///
-/// As for [`rust_html_link_element_finished_loading_critical_subresources`], and `loaded_document` must be a live
-/// document, `parse` a parse that the caller gives up, and `steps` those that web_html_link_element_parse_style_sheet()
-/// was given.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_element_style_sheet_parsed(
-    link: EntryNode<'_>,
-    loaded_document: RawNodeRef,
-    parse: *const c_void,
-    steps: *mut c_void,
-) {
-    let (mut main_thread, link) = link.enter();
-    // SAFETY: Guaranteed by the caller.
-    let (parse, steps) = unsafe {
-        (
-            Arc::from_raw(parse.cast::<ParsedStyleSheet>()),
-            Box::from_raw(steps.cast::<ParsedStyleSheetSteps>()),
-        )
-    };
-    style_sheet_parsed(&mut main_thread, link, loaded_document, parse, *steps);
-}
-
-/// # Safety
-///
-/// `steps` must be steps that web_html_link_element_parse_style_sheet() was given, which this takes ownership of.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_element_drop_parsed_style_sheet_steps(steps: *mut c_void) {
-    // SAFETY: Guaranteed by the caller.
-    drop(unsafe { Box::from_raw(steps.cast::<ParsedStyleSheetSteps>()) });
 }
 
 /// Sets the icon of `link` to `favicon`, the HTML::Favicon decoded for the fetch of `fetch_generation`, or to none
