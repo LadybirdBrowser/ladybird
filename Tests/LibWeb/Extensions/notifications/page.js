@@ -15,6 +15,14 @@ addEventListener("message", async ({ data: { method, args } }) => {
             const creating = browser.notifications.create("pending", args[0]);
             const clearing = chrome.notifications.clear("pending");
             result = [await creating, await clearing];
+        } else if (method === "createInvalidAndClear") {
+            const creating = browser.notifications.create("pending", args[0]);
+            const invalid = browser.notifications.create("invalid", { ...args[0], impossible: NaN }).then(
+                () => false,
+                () => true
+            );
+            const clearing = chrome.notifications.clear("pending");
+            result = [await creating, await invalid, await clearing];
         } else if (method === "chromeCreate")
             result = await new Promise(resolve => chrome.notifications.create(...args, resolve));
         else result = await browser.notifications[method](...args);

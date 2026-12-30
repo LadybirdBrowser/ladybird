@@ -86,6 +86,9 @@
             println(`cleared while loading: ${await call("createAndClear", withIcon)}`);
             await event("onShown");
             await event("onClosed");
+            println(`rejected create stays ordered: ${await call("createInvalidAndClear", withIcon)}`);
+            await event("onShown");
+            await event("onClosed");
 
             await call("hold");
             await call("create", "unavailable", options);
