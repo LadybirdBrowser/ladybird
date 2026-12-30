@@ -1250,6 +1250,21 @@ pub(crate) fn bounding_client_rect_of(main_thread: &mut MainThread<'_>, element:
     })
 }
 
+/// The rect that getBoundingClientRect() answers for `element`, but as of the last layout, which this does not bring up
+/// to date. It is empty for an element without a box.
+pub(crate) fn bounding_client_rect_as_last_laid_out(main_thread: &MainThread<'_>, element: NodeRef) -> CssPixelRect {
+    let Some(host) = host_of(main_thread, element) else {
+        return CssPixelRect::default();
+    };
+    let Some(slot) = layout_node(main_thread, host, element) else {
+        return CssPixelRect::default();
+    };
+    let viewport_mapping = viewport_mapping_of(main_thread, host, element.document());
+    host.read_rows(forced_read(), false, |rows| {
+        client_rects::bounding_client_rect(rows, principal_box(rows, slot), &viewport_mapping.mapping())
+    })
+}
+
 /// The rects that getClientRects() answers for `element`.
 /// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
 pub fn element_client_rects(cx: impl OnMainThread, element: &NodeCell) -> Vec<CssPixelRect> {

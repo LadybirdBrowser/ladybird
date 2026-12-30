@@ -18,8 +18,8 @@ use libweb_rust::dom::hooks::{IMAGE_REQUEST_STATE_BROKEN, IMAGE_REQUEST_STATE_CO
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::decoded_image::DecodedImageDataRef;
 use libweb_rust::html::image::{
-    ImageDecodeFacts, continue_image, image_decode_facts, image_document_observer, set_lazy_load_resumption_steps,
-    wait_for_lazy_load,
+    ImageDecodeFacts, continue_image, image_decode_facts, image_document_observer,
+    replacement_to_decode_before_it_is_shown, set_lazy_load_resumption_steps, wait_for_lazy_load,
 };
 use libweb_rust::html::image_hooks::{
     IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, ImageContinuation, ImageContinuationState, ImageHooks,
@@ -491,6 +491,29 @@ fn queue_image_task(vm: &Vm, captures: ImageContinuationCaptures) {
     unsafe { web_html_image_element_queue_task(document.as_ptr(), cell, run_pending_steps) };
 }
 
+/// Queues an element task on the DOM manipulation task source given the img element that continues with the captures.
+fn queue_image_element_task(vm: &Vm, captures: ImageContinuationCaptures) {
+    let image = captures.image;
+    queue_an_element_task(vm, &image, TaskSource::DOMManipulation, captures, |_, captures| {
+        captures.run();
+    });
+}
+
+/// Queues the element task that replaces what the img element shows as its environment changed, once the image that
+/// takes its place is decoded, or cannot be.
+fn queue_environment_image_task(vm: &Vm, captures: ImageContinuationCaptures) {
+    let image = captures.image;
+    let replacement = replacement_to_decode_before_it_is_shown(on_main_thread(vm), image.cell(), &captures.state);
+    if let Some(bitmap_image) = replacement.as_ref().and_then(DecodedImageDataRef::bitmap_image) {
+        let steps = pending_steps(vm, captures.clone(), queue_image_element_task);
+        // SAFETY: The img element and the cell are live, and the decode keeps the cell alive until it runs the steps.
+        if unsafe { bitmap_image.decode_for_element(image.as_ptr(), steps, steps, run_pending_steps) } {
+            return;
+        }
+    }
+    queue_image_element_task(vm, captures);
+}
+
 /// Queues `continuation` of an algorithm of `img`, with `state`, for libweb_rust. Answers, for a continuation that adds
 /// removable callbacks for the fetch of the image, the id that removes them from the shared resource request, and 0
 /// otherwise.
@@ -531,11 +554,12 @@ fn queue_continuation(img: &NodeCell, continuation: ImageContinuation, state: Im
         ImageContinuation::AvailableImageTask
         | ImageContinuation::NoSelectedSourceTask
         | ImageContinuation::InvalidSelectedSourceTask
-        | ImageContinuation::RestartTheAnimationTask
-        | ImageContinuation::EnvironmentImageTask => {
-            queue_an_element_task(vm, &image, TaskSource::DOMManipulation, captures, |_, captures| {
-                captures.run();
-            });
+        | ImageContinuation::RestartTheAnimationTask => {
+            queue_image_element_task(vm, captures);
+            0
+        }
+        ImageContinuation::EnvironmentImageTask => {
+            queue_environment_image_task(vm, captures);
             0
         }
         ImageContinuation::FetchSucceeded
