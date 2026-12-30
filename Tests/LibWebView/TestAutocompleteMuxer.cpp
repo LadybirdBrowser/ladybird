@@ -28,6 +28,7 @@ WebView::AutocompleteSuggestion suggestion(
         .relevance = relevance,
         .is_verbatim = is_verbatim,
         .can_be_automatically_selected = can_be_automatically_selected,
+        .extension_load_serial = {},
     };
 }
 

@@ -84,6 +84,7 @@ WebView::AutocompleteSuggestion suggestion(WebView::AutocompleteSuggestionSource
         .highlight_input = {},
         .can_be_automatically_selected = true,
         .can_be_inline_completed = source == WebView::AutocompleteSuggestionSource::History,
+        .extension_load_serial = {},
     };
 }
 

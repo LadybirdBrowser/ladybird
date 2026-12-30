@@ -30,6 +30,7 @@ AutocompleteSuggestion row(AutocompleteSuggestionSource source, StringView text)
         .highlight_input = {},
         .can_be_automatically_selected = true,
         .can_be_inline_completed = source == AutocompleteSuggestionSource::History || source == AutocompleteSuggestionSource::WebUI,
+        .extension_load_serial = {},
     };
 }
 
@@ -50,6 +51,7 @@ AutocompleteSuggestion non_automatic_history_row(StringView url, StringView titl
         .favicon_png = {},
         .highlight_input = {},
         .can_be_automatically_selected = false,
+        .extension_load_serial = {},
     };
 }
 

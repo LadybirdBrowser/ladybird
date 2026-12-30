@@ -164,6 +164,7 @@ Vector<AutocompleteSuggestion> web_ui_autocomplete_suggestions(StringView input)
             .is_verbatim = false,
             .can_be_automatically_selected = true,
             .can_be_inline_completed = true,
+            .extension_load_serial = {},
         });
     }
 
@@ -208,6 +209,7 @@ static Optional<AutocompleteSuggestion> search_for_query_suggestion(Optional<Sea
             .is_verbatim = true,
             .can_be_automatically_selected = true,
             .can_be_inline_completed = false,
+            .extension_load_serial = {},
         };
     }
 
@@ -222,6 +224,7 @@ static Optional<AutocompleteSuggestion> search_for_query_suggestion(Optional<Sea
         .is_verbatim = true,
         .can_be_automatically_selected = true,
         .can_be_inline_completed = false,
+        .extension_load_serial = {},
     };
 }
 
@@ -238,6 +241,7 @@ static AutocompleteSuggestion make_literal_url_suggestion(StringView query)
         .is_verbatim = true,
         .can_be_automatically_selected = true,
         .can_be_inline_completed = false,
+        .extension_load_serial = {},
     };
 }
 
@@ -375,6 +379,7 @@ static Vector<AutocompleteSuggestion> make_remote_autocomplete_suggestions(Reado
             .is_verbatim = false,
             .can_be_automatically_selected = false,
             .can_be_inline_completed = false,
+            .extension_load_serial = {},
         });
     }
 
