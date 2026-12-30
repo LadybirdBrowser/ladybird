@@ -1,0 +1,12 @@
+<!doctype html>
+<script src="../include.js"></script>
+<embed src="../wpt-import/mimesniff/sniffing/resources/binary-data.bin">
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+
+        const embeddedDocument = frames[0].document;
+        println(`embedded document: ${embeddedDocument.URL.split("/").pop()}`);
+        println(`content type: ${embeddedDocument.contentType}`);
+    });
+</script>

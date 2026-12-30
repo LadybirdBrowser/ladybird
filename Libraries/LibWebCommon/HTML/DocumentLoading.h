@@ -22,7 +22,7 @@ enum class DocumentLoadingAlgorithm : u8 {
     PDF,
 };
 
-WEBCOMMON_API Optional<MimeSniff::MimeType> computed_type_of_a_navigation_response(HTTP::HeaderList const&, Optional<ReadonlyBytes> resource_header);
+WEBCOMMON_API Optional<MimeSniff::MimeType> computed_type_of_a_navigation_response(StringView response_url_scheme, HTTP::HeaderList const&, Optional<ReadonlyBytes> resource_header);
 WEBCOMMON_API Optional<DocumentLoadingAlgorithm> document_loading_algorithm_for_type(MimeSniff::MimeType const&);
 
 }

@@ -141,7 +141,15 @@ Variant<Web::HTML::NavigationResponseHandling, NavigationLoader::ResponseBodyByt
 
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
     // 1. Let type be the computed type of navigationParams's response.
-    auto type = Web::HTML::computed_type_of_a_navigation_response(*header_list, resource_header);
+    // AD-HOC: An embed element displays binary data that is served as text, since other browsers do not download it.
+    auto container_local_name = [&]() -> Optional<Utf16FlyString> {
+        if (!m_navigable)
+            return {};
+        auto container = m_navigable->container();
+        return container.has_value() ? container->element.local_name : Optional<Utf16FlyString> {};
+    }();
+    auto scheme = container_local_name == "embed"_utf16_fly_string ? ""sv : response.url()->scheme();
+    auto type = Web::HTML::computed_type_of_a_navigation_response(scheme, *header_list, resource_header);
     if (!type.has_value())
         return ResponseBodyBytesToRead { Web::MimeSniff::MAXIMUM_RESOURCE_HEADER_SIZE };
 

@@ -354,6 +354,10 @@ fn load_text_document(vm: &Vm, document: &CppDocument, navigation_params: &CppNa
     //    load event to be fired.
     // FIXME: Parse as we receive the document data, instead of waiting for the whole document to be fetched first.
     let response = navigation_params.response().describe();
+    let transport_layer_charset = extract_mime_type(&*response.header_list.borrow())
+        .as_ref()
+        .and_then(charset)
+        .map(String::from);
     let steps = LoadTextDocumentSteps {
         document: document.clone(),
         container_document: navigation_params
@@ -361,7 +365,7 @@ fn load_text_document(vm: &Vm, document: &CppDocument, navigation_params: &CppNa
             .and_then(|navigable| navigable.container_document()),
         link_headers: ResponseLinkHeaders::of(&response),
         is_json: r#type.essence().is_json(),
-        transport_layer_charset: charset(r#type).map(String::from),
+        transport_layer_charset,
     };
     let body = response.body.expect("the response of a navigation has a body");
     let realm = document.relevant_settings_object().realm();
