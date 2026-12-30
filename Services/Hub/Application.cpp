@@ -364,6 +364,22 @@ void Application::send_extension_actions_to_ui()
     ui->send<Messages::HubClient::ExtensionActionsChanged>(move(actions), has_loaded_extensions);
 }
 
+Optional<WebView::ProcessExtensionSnapshot> Application::extension_snapshot_for_url(URL::URL const& url)
+{
+    auto extension = extension_registry().extension_for_url(url);
+    if (!extension || !extension->is_loaded())
+        return {};
+    // NB: The task manager asks every second, which is too often to start another process for an icon that failed.
+    auto icon_of = [&](Web::CSS::PreferredColorScheme color_scheme) {
+        return m_extension_toolbar_icons.icon_of(*extension, color_scheme, false, WebView::ExtensionToolbarIcons::RetryFailedIcon::No);
+    };
+    return WebView::ProcessExtensionSnapshot {
+        .name = extension->name(),
+        .icon = icon_of(Web::CSS::PreferredColorScheme::Light),
+        .dark_icon = icon_of(Web::CSS::PreferredColorScheme::Dark),
+    };
+}
+
 void Application::set_extension_pinned(StringView extension_id, bool pinned)
 {
     if (auto result = extension_registry().set_pinned_to_toolbar(extension_id, pinned); result.is_error())

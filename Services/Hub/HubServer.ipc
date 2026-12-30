@@ -87,6 +87,13 @@ struct WebView::ProcessFrameSnapshot {
 }
 
 [ExistingCpp]
+struct WebView::ProcessExtensionSnapshot {
+    String name;
+    Optional<Gfx::ShareableBitmap> icon;
+    Optional<Gfx::ShareableBitmap> dark_icon;
+}
+
+[ExistingCpp]
 struct WebView::ProcessSnapshot {
     u64 child_id;
     i32 pid;
@@ -100,6 +107,7 @@ struct WebView::ProcessSnapshot {
     Optional<WebView::ProcessPageSnapshot> page;
     Vector<WebView::ProcessTabSnapshot> tabs;
     Vector<WebView::ProcessFrameSnapshot> frames;
+    Optional<WebView::ProcessExtensionSnapshot> extension;
 }
 
 struct Hub::TabToDuplicate {

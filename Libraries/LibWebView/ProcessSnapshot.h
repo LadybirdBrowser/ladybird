@@ -11,6 +11,7 @@
 #include <AK/String.h>
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
+#include <LibGfx/ShareableBitmap.h>
 #include <LibURL/URL.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/DiscardBlockers.h>
@@ -50,6 +51,14 @@ struct ProcessFrameSnapshot {
     bool is_sandboxed { false };
 };
 
+// The extension whose pages a process hosts, or that it works for.
+struct ProcessExtensionSnapshot {
+    String name;
+    // The icons are missing until they are decoded, and if the extension has none.
+    Optional<Gfx::ShareableBitmap> icon;
+    Optional<Gfx::ShareableBitmap> dark_icon;
+};
+
 struct ProcessSnapshot {
     u64 child_id { 0 };
     pid_t pid { 0 };
@@ -64,6 +73,7 @@ struct ProcessSnapshot {
     // The tabs whose pages the process hosts, and the frames of other tabs' pages it hosts.
     Vector<ProcessTabSnapshot> tabs;
     Vector<ProcessFrameSnapshot> frames;
+    Optional<ProcessExtensionSnapshot> extension;
 };
 
 // Updates the process statistics, and describes every process with the page that best represents it.
