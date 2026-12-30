@@ -302,6 +302,54 @@ describe("index type coercion", () => {
         expect(arr[0.0]).toBe(1);
     });
 
+    test("converting a key to an array index preserves the full range", () => {
+        const array = [];
+        let conversions = 0;
+        const key = {
+            [Symbol.toPrimitive](hint) {
+                expect(hint).toBe("string");
+                ++conversions;
+                return 4294967294;
+            },
+        };
+
+        array[-0] = "zero";
+        array[2147483648] = "high";
+        array[key] = "last";
+        expect(array.length).toBe(4294967295);
+        expect(array["0"]).toBe("zero");
+        expect(array["2147483648"]).toBe("high");
+        expect(array["4294967294"]).toBe("last");
+        expect(array[key]).toBe("last");
+        expect(conversions).toBe(2);
+
+        for (const name of ["-0", "00", "1.5", "2e0", "4294967295", "Infinity"]) {
+            array[name] = name;
+        }
+        array.length = 0;
+        expect(array[-0]).toBeUndefined();
+        expect(array[2147483648]).toBeUndefined();
+        expect(array[4294967294]).toBeUndefined();
+        expect(Object.keys(array)).toEqual(["-0", "00", "1.5", "2e0", "4294967295", "Infinity"]);
+    });
+
+    test("indexed accessors and inherited indices keep their receiver", () => {
+        const prototype = {
+            get 4294967294() {
+                return this.answer;
+            },
+        };
+        const object = Object.create(prototype);
+        object.answer = 42;
+        Object.defineProperty(object, 12, { get: () => object.answer * 2 });
+
+        for (let i = 0; i < 500; ++i) {
+            const index = i & 1 ? 12 : "12";
+            expect(object[index]).toBe(84);
+            expect(object[4294967294]).toBe(42);
+        }
+    });
+
     test("string numeric index", () => {
         const arr = [1, 2, 3];
         expect(arr["0"]).toBe(1);

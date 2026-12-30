@@ -938,6 +938,7 @@ impl Shape {
         property_key: &PropertyKey,
         attributes: PropertyAttributes,
     ) -> Gc<Shape> {
+        debug_assert!(!property_key.is_number());
         self.mark_unstable(vm);
         if let Some(existing_shape) = self.cached_forward_transition(property_key, attributes) {
             return existing_shape;
@@ -1112,6 +1113,7 @@ impl Shape {
     }
 
     pub fn add_property_without_transition(&self, vm: &Vm, property_key: &PropertyKey, attributes: PropertyAttributes) {
+        debug_assert!(!property_key.is_number());
         self.invalidate_prototype_if_needed_for_change_without_transition(vm);
         if !attributes.is_configurable() {
             self.set_has_non_configurable_properties();

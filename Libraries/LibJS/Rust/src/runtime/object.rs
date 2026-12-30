@@ -3791,14 +3791,8 @@ impl Object {
     // Implementation-specific storage abstractions
 
     pub fn storage_get(&self, vm: &Vm, property_key: &PropertyKey) -> Option<ValueAndAttributes> {
-        if property_key.is_number()
-            && let Some(value_and_attributes) = self.indexed_get(property_key.as_number())
-        {
-            return Some(ValueAndAttributes {
-                value: value_and_attributes.value,
-                attributes: value_and_attributes.attributes,
-                property_offset: None,
-            });
+        if property_key.is_number() {
+            return self.indexed_get(property_key.as_number());
         }
 
         let metadata = self.shape().lookup(property_key)?;
@@ -3840,8 +3834,8 @@ impl Object {
 
     #[inline]
     pub fn storage_has(&self, property_key: &PropertyKey) -> bool {
-        if property_key.is_number() && self.indexed_has(property_key.as_number()) {
-            return true;
+        if property_key.is_number() {
+            return self.indexed_has(property_key.as_number());
         }
         self.shape().lookup(property_key).is_some()
     }
@@ -3855,7 +3849,7 @@ impl Object {
         let ValueAndAttributes { value, attributes, .. } = value_and_attributes;
         let attributes = attributes_for(value, attributes);
 
-        if property_key.is_number() && self.indexed_has(property_key.as_number()) {
+        if property_key.is_number() {
             self.indexed_put(property_key.as_number(), value, attributes);
             return None;
         }
@@ -3927,13 +3921,13 @@ impl Object {
     }
 
     pub fn storage_delete(&self, vm: &Vm, property_key: &PropertyKey) {
-        // NB: Functions with lazy properties have shapes of their own, which no deletion leads to.
-        self.reify_lazy_function_properties(vm);
-
-        if property_key.is_number() && self.indexed_has(property_key.as_number()) {
+        if property_key.is_number() {
             self.indexed_delete(property_key.as_number());
             return;
         }
+
+        // NB: Functions with lazy properties have shapes of their own, which no deletion leads to.
+        self.reify_lazy_function_properties(vm);
 
         if self.has_intrinsic_accessors() && property_key.is_string() {
             remove_intrinsic_accessor(vm, self, property_key);

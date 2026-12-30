@@ -54,6 +54,9 @@ impl PropertyKey {
 
     pub fn from_value(vm: &Vm, value: Value) -> ThrowCompletionOr<PropertyKey> {
         assert!(!value.is_empty());
+        if value.is_string() {
+            return Ok(value.as_string().property_key(vm));
+        }
         if value.is_symbol() {
             return Ok(PropertyKey::from_symbol(value.as_symbol()));
         }
