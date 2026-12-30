@@ -300,9 +300,13 @@ pub extern "C" fn fetch_http_cache_evict_until_within_limits() {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn fetch_http_cache_clear() {
+pub extern "C" fn fetch_http_cache_clear(websites_only: bool) {
     abort_on_panic(|| {
-        with_http_cache(HttpCache::clear_cache);
+        if websites_only {
+            with_http_cache(HttpCache::clear_website_caches);
+        } else {
+            with_http_cache(HttpCache::clear_cache);
+        }
     })
 }
 

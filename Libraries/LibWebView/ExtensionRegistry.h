@@ -188,6 +188,8 @@ public:
 
     // The origins of the extension UUIDs that were forgotten since the last call, whose site data is to be deleted.
     Vector<String> take_forgotten_origins();
+
+    ErrorOr<Vector<String>> origins_for_cache_clear() const;
     // The storage keys of the origins of extensions are those from the first up to the end, but not the end.
     struct StorageKeyRange {
         String first;
