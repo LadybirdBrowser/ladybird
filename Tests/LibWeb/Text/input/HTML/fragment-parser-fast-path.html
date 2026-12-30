@@ -11,9 +11,19 @@ test(() => {
         '<input type="checkbox" checked=""><br/><div title="a>b<c">text</div>',
         '<b><div>bold<i>italic</i></div></b><button><span>button</span></button>',
         '<DIV CLASS="upper">UPPER</DIV>',
+        '<Ul><LI class=item><SpAn>one</SPAN></li><li class="two">水</LI></ul>',
+        '<A href=one><a href=two>nested</a></A><BuTtOn><button>nested</button></BuTtOn>',
         '<div title="first" title="second">duplicates</div>',
         '<div title=unquoted>value</div>',
+        '<a href=/path/?q=1/ title=日本語>link</a><input type=checkbox checked value=x/>',
+        '<input type=text/><input type=checkbox /><input type=te&#120;t value=&#65;>',
+        '<div class=item></div><div class=item></div><div class=x\tdata-id=7></div>',
         '<div title="a&amp;b">&lt; &gt; &#x1f600; café</div>',
+        '&#32;before &amp;&amp; &#65; &#x1f600; &NotEqualTilde; after &',
+        '<div title="&notit;" data-id=&notit;>&notit; &bogus; &#x80; &#0; &#xD800;</div>',
+        '<div title="&quot;" data-x=one&#32;two>水 &lt;div&gt; &#13;</div>',
+        '<div class="a&amp;b"></div><div class="a&amp;b"></div><div class="a&#38;b"></div>',
+        '<span>plain text &amp; more\ud800</span><span title="&amp;\r\n">next</span>',
         '<div>line\r\nbreak\rhere\u0000</div>',
         '<div\vtitle="vertical tab">text</div>',
         '<div/>text', '<div>unclosed', '<div><span>mismatch</div></span>',
@@ -57,7 +67,9 @@ test(() => {
             const root = context === 'template' ? reference.content : reference;
             if (forceGeneral && root.firstChild?.nodeType === Node.COMMENT_NODE)
                 root.firstChild.remove();
-            if (actual.innerHTML !== reference.innerHTML)
+            // Serialization alone cannot distinguish adjacent text nodes from a single text node.
+            const actualRoot = context === 'template' ? actual.content : actual;
+            if (!actualRoot.isEqualNode(root) || actual.innerHTML !== reference.innerHTML)
                 throw new Error(`${context}: ${JSON.stringify(markup)}: ${actual.innerHTML} != ${reference.innerHTML}`);
             const actualInputs = actual.querySelectorAll('input');
             const referenceInputs = reference.querySelectorAll('input');
