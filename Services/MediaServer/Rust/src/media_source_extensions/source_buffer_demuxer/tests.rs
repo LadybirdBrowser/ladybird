@@ -889,6 +889,138 @@ fn evicting_the_latest_frames_continues_into_the_previous_run() {
     );
 }
 
+fn read_through(demuxer: &Arc<SourceBufferDemuxer>, track: &Track, seconds: std::ops::RangeInclusive<i64>) {
+    demuxer
+        .seek_to_most_recent_keyframe(
+            track,
+            Duration::from_seconds(*seconds.start()),
+            DemuxerSeekOptions::None,
+        )
+        .unwrap();
+    for second in seconds {
+        assert_eq!(
+            demuxer
+                .get_next_sample_for_track(track)
+                .unwrap()
+                .presentation_timestamp(),
+            Duration::from_seconds(second)
+        );
+    }
+}
+
+#[test]
+fn a_run_read_to_its_end_is_evictable_while_a_seek_awaits_data() {
+    let track = track_of_type(TrackType::Audio, 1);
+    let demuxer = SourceBufferDemuxer::new(std::slice::from_ref(&track));
+    for seconds in 10..20 {
+        demuxer.add_coded_frame(&track, frame_at(seconds));
+    }
+    read_through(&demuxer, &track, 10..=19);
+
+    let frames = demuxer.latest_evictable_frames(&track, Duration::zero(), 2 * (FRAME_STORAGE + 1));
+    assert_eq!(frames.len(), 2);
+    demuxer.take_latest_frames(&track, frames.len());
+    demuxer.add_coded_frame(&track, frame_at(0));
+    assert_eq!(
+        demuxer.track_buffer_ranges(&track),
+        TimeRanges::from_ranges(&[seconds_range(0, 1), seconds_range(10, 18)])
+    );
+    read_through(&demuxer, &track, 0..=0);
+}
+
+#[test]
+fn the_last_appended_run_is_evictable_after_a_seek_to_another_range() {
+    let track = track_of_type(TrackType::Audio, 1);
+    let demuxer = SourceBufferDemuxer::new(std::slice::from_ref(&track));
+    for seconds in (0..3).chain(10..20) {
+        demuxer.add_coded_frame(&track, frame_at(seconds));
+    }
+    read_through(&demuxer, &track, 10..=19);
+    seek_to_start(&demuxer, &track);
+
+    let frames = demuxer.latest_evictable_frames(&track, Duration::zero(), 10 * (FRAME_STORAGE + 1));
+    assert_eq!(frames.len(), 10);
+    assert_eq!(
+        frames.last().unwrap().presentation_timestamp,
+        Duration::from_seconds(10)
+    );
+}
+
+#[test]
+fn the_last_appended_run_is_unevictable_after_a_seek_within_it() {
+    let track = track_of_type(TrackType::Audio, 1);
+    let demuxer = SourceBufferDemuxer::new(std::slice::from_ref(&track));
+    for seconds in 0..10 {
+        demuxer.add_coded_frame(&track, frame_at(seconds));
+    }
+    read_through(&demuxer, &track, 0..=9);
+
+    let position = Duration::from_seconds(2);
+    assert!(demuxer.latest_evictable_frames(&track, position, usize::MAX).is_empty());
+    read_through(&demuxer, &track, 2..=2);
+    assert!(demuxer.latest_evictable_frames(&track, position, usize::MAX).is_empty());
+}
+
+#[test]
+fn a_run_appended_ahead_of_a_seek_is_unevictable() {
+    let track = track_of_type(TrackType::Audio, 1);
+    let demuxer = SourceBufferDemuxer::new(std::slice::from_ref(&track));
+    for seconds in 0..3 {
+        demuxer.add_coded_frame(&track, frame_at(seconds));
+    }
+    read_through(&demuxer, &track, 0..=1);
+    for seconds in 10..20 {
+        demuxer.add_coded_frame(&track, frame_at(seconds));
+    }
+
+    assert!(
+        demuxer
+            .latest_evictable_frames(&track, Duration::from_seconds(1), usize::MAX)
+            .is_empty()
+    );
+}
+
+#[test]
+fn the_last_appended_run_is_unevictable_while_playback_is_stalled_before_a_gap() {
+    let track = track_of_type(TrackType::Audio, 1);
+    let demuxer = SourceBufferDemuxer::new(std::slice::from_ref(&track));
+    for seconds in 0..3 {
+        demuxer.add_coded_frame(&track, frame_at(seconds));
+    }
+    read_through(&demuxer, &track, 0..=2);
+    for seconds in 10..20 {
+        demuxer.add_coded_frame(&track, frame_at(seconds));
+    }
+
+    assert!(
+        demuxer
+            .latest_evictable_frames(&track, Duration::from_seconds(3), usize::MAX)
+            .is_empty()
+    );
+}
+
+#[test]
+fn the_frame_at_the_cursor_is_unevictable_in_a_run_of_several_ranges() {
+    let track = track_of_type(TrackType::Video, 1);
+    let demuxer = SourceBufferDemuxer::new(std::slice::from_ref(&track));
+    for (presentation_seconds, decode_seconds, flags) in [
+        (10, 10, FrameFlags::Keyframe),
+        (30, 11, FrameFlags::None),
+        (20, 12, FrameFlags::Keyframe),
+        (21, 13, FrameFlags::Keyframe),
+        (0, 0, FrameFlags::Keyframe),
+    ] {
+        demuxer.add_coded_frame(&track, one_second_frame_at(presentation_seconds, decode_seconds, flags));
+    }
+    read_through(&demuxer, &track, 20..=21);
+
+    assert!(
+        demuxer
+            .latest_evictable_frames(&track, Duration::from_milliseconds(20_500), usize::MAX)
+            .is_empty()
+    );
+}
+
 fn tenth_of_a_second_frame_at(milliseconds: u64, codec_id: CodecID) -> CodedFrame {
     let data: Box<[u8]> = Box::new([0]);
     let timestamp = Duration::from_milliseconds(milliseconds as i64);
