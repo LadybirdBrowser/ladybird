@@ -17,10 +17,10 @@ use super::password_credential_operations::{
 };
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::{CppInterface, UsvString};
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::environment_settings_object::relevant_settings_object;
 use crate::bindings::interface::{Ref, Wrappable, inherits};
 use crate::bindings::world::BrandedCallContext;
-use crate::html::html_form_element::CppHTMLFormElement;
 
 /// https://w3c.github.io/webappsec-credential-management/#dictdef-passwordcredentialdata
 pub(crate) struct PasswordCredentialData {
@@ -71,14 +71,12 @@ impl PasswordCredential {
     }
 
     // https://w3c.github.io/webappsec-credential-management/#dom-passwordcredential-passwordcredential
-    pub(crate) fn construct_from_form(cx: &BrandedCallContext<'_>, form: CppInterface) -> WebIdlResult<Ref<Self>> {
+    pub(crate) fn construct_from_form(cx: &BrandedCallContext<'_>, form: DomNode) -> WebIdlResult<Ref<Self>> {
         // 1. Let origin be the current settings object’s origin.
         let origin = current_settings_object_origin(cx);
 
         // 2. Let r be the result of executing Create a PasswordCredential from an HTMLFormElement given form and origin.
         // 3. If r is an exception, throw r. Otherwise, return r.
-        // SAFETY: The bindings pass the wrapper of an HTMLFormElement.
-        let form = unsafe { CppHTMLFormElement::from_interface(form) };
         create_password_credential_from_form(cx, form, origin)
     }
 

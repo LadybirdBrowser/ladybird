@@ -248,17 +248,18 @@ fn is_submittable(element: NodeRef) -> bool {
         || is_form_associated_custom_element(element)
 }
 
+/// The submittable elements whose form owner is `form`, in tree order. The caller changes no form owner while it reads
+/// them.
+pub(crate) fn submittable_elements(form: NodeRef) -> impl Iterator<Item = NodeRef> {
+    associated_elements(form)
+        .into_iter()
+        .flat_map(|elements| (0..elements.len()).map(|index| elements.get(index)))
+        .filter(|&element| is_submittable(element))
+}
+
 /// Pushes the submittable elements whose form owner is `form`, in tree order, to `list`.
 pub(super) fn collect_submittable_elements(form: NodeRef, list: &mut RootedNodes<'_>) {
-    let Some(elements) = associated_elements(form) else {
-        return;
-    };
-    for index in 0..elements.len() {
-        let element = elements.get(index);
-        if is_submittable(element) {
-            list.push(element);
-        }
-    }
+    submittable_elements(form).for_each(|element| list.push(element));
 }
 
 /// Whether `element` is one of the form controls that the elements collection of `form` has: a listed element whose

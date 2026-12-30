@@ -20,7 +20,6 @@
 //!     vector of the listed elements on the form.
 
 use crate::dom::attributes::literal_name_filter_bit;
-use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::ptr::NonNull;
 
@@ -640,30 +639,6 @@ fn reset_form_owners_of_elements_with_form_attribute(
         index += 1;
         if filter(element) {
             reset_form_owner(main_thread, element);
-        }
-    }
-}
-
-/// The associated elements of `form`, as `count` GC::Member<Node>s, for C++, which reads them while it changes no
-/// form owner.
-///
-/// # Safety
-///
-/// The form must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_form_associated_elements(
-    form: EntryNode<'_>,
-    count: &mut usize,
-) -> *const NodeMember {
-    let (_, form) = form.enter();
-    match form_lists(form) {
-        Some(lists) => {
-            *count = lists.associated_elements.len();
-            lists.associated_elements.as_ptr()
-        }
-        None => {
-            *count = 0;
-            core::ptr::null()
         }
     }
 }

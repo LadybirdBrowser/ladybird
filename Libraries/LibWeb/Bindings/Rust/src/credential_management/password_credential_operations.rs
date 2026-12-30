@@ -5,22 +5,25 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use libjs_rust::api::Vm;
+use libjs_rust::api::{MarkedVec, Vm};
 use liburl_rust::origin::Origin;
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::node_class::node_classes;
 
 use super::credential::CredentialData;
 use super::password_credential::{PasswordCredential, PasswordCredentialData};
 use crate::bindings::conversions::UsvString;
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
-use crate::html::html_form_element::CppHTMLFormElement;
+use crate::dom::element::CppElement;
 use crate::xhr::form_data::{FormData, FormDataEntryValue};
 
 /// https://w3c.github.io/webappsec-credential-management/#abstract-opdef-create-a-passwordcredential-from-an-htmlformelement
 pub(crate) fn create_password_credential_from_form(
     cx: &BrandedCallContext<'_>,
-    form: CppHTMLFormElement,
+    form: DomNode,
     origin: Origin,
 ) -> WebIdlResult<Ref<PasswordCredential>> {
     // 1. Let data be a new PasswordCredentialData dictionary.
@@ -36,10 +39,14 @@ pub(crate) fn create_password_credential_from_form(
     // 2. Set data’s origin member’s value to origin’s value.
 
     // 3. Let formData be the result of executing the FormData constructor on form.
-    let form_data = FormData::construct(cx, Some(form.interface()), None)?;
+    let form_data = FormData::construct(cx, Some(form), None)?;
 
     // 4. Let elements be a list of all the submittable elements whose form owner is form, in tree order.
-    let elements = form.submittable_elements(cx.vm());
+    let elements = MarkedVec::<CppElement>::new(cx.vm());
+    dom_bindings::for_each_submittable_element(cx, form.cell(), |element| {
+        let element = DomNode::from(element).downcast::<node_classes::Element>();
+        elements.push(element.expect("a submittable element is an element").into());
+    });
 
     // 5. Let newPasswordObserved be false.
     let mut new_password_observed = false;

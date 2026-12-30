@@ -12,9 +12,8 @@ use core::cell;
 use ak::Utf16String;
 use libjs_rust::api::{DeferGc, GcRefCell, MarkedVec, Trace, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, FormDataError};
-use libweb_rust::dom::node_class::NodeClassId;
 
-use crate::bindings::conversions::{CppInterface, UsvString};
+use crate::bindings::conversions::UsvString;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, Wrappable, allocate, interface_cell};
 use crate::bindings::world::BrandedCallContext;
@@ -113,19 +112,13 @@ impl FormData {
     // https://xhr.spec.whatwg.org/#dom-formdata
     pub(crate) fn construct(
         cx: &BrandedCallContext<'_>,
-        form: Option<CppInterface>,
-        submitter: Option<CppInterface>,
+        form: Option<DomNode>,
+        submitter: Option<DomNode>,
     ) -> WebIdlResult<Ref<Self>> {
         // 1. If form is given, then:
         let Some(form) = form else {
             return Ok(allocate(cx.vm(), |defer_gc| Self::new(defer_gc, Vec::new())));
         };
-        let form = DomNode::of_wrapper(&form.wrapper(), NodeClassId::HTMLFormElement)
-            .expect("the bindings pass the wrapper of an HTMLFormElement");
-        let submitter = submitter.map(|submitter| {
-            DomNode::of_wrapper(&submitter.wrapper(), NodeClassId::HTMLElement)
-                .expect("the bindings pass the wrapper of an HTMLElement")
-        });
         // NB: libweb_rust runs the substeps, see Rust/src/html/form_submission.rs, and constructs the entry list, whose
         //     clone is the FormData object that no one else references, which becomes this.
         match dom_bindings::form_data_entry_list(cx, form.cell(), submitter.as_ref().map(DomNode::cell)) {

@@ -45,11 +45,6 @@ inline bool is_form_associated_element(HTMLElement const& element)
     return has_category(element, DOM::RustFFI::HTML_ELEMENT_IS_FORM_ASSOCIATED) || is_form_associated_custom_element(element);
 }
 
-inline bool is_submittable(HTMLElement const& element)
-{
-    return has_category(element, DOM::RustFFI::HTML_ELEMENT_IS_SUBMITTABLE) || is_form_associated_custom_element(element);
-}
-
 WEB_API void click_element(HTMLElement&);
 WEB_API bool is_mutable(HTMLElement const&);
 WEB_API Utf16String form_value(HTMLElement const&);
