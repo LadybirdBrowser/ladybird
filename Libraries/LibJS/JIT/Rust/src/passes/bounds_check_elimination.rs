@@ -16,7 +16,9 @@
 //! where the back edge is only taken while the grown value compares below a
 //! constant bound, like the counters of loops that test at their bottom
 //! (`do { ... } while (++i != 1024)`). Its values then lie between its
-//! start and the bound. Arithmetic on values of known ranges has a known
+//! start and the bound. Even without a known bound, a checked increment
+//! preserves the lower bound of the start, and a checked decrement the
+//! upper bound. Arithmetic on values of known ranges has a known
 //! range where it cannot overflow. The results of checked arithmetic
 //! also exclude overflowing values, since they exit.
 //!
@@ -138,6 +140,13 @@ fn fixed_range(op: &Op) -> Option<Range> {
 /// How many values deep a range is computed. Operands further away have no
 /// known range, so that long chains of arithmetic don't overflow the stack.
 const MAX_RANGE_DEPTH: usize = 128;
+
+struct Counter {
+    step: i64,
+    exits_on_overflow: bool,
+    /// The comparison with a constant on the back edge of an increasing counter.
+    bound: Option<(Comparison, i64)>,
+}
 
 struct Ranges<'a, 'd> {
     graph: &'a Graph<'a>,
@@ -337,9 +346,8 @@ impl Ranges<'_, '_> {
         })
     }
 
-    /// The step, the comparison and the bound of the loop header phi `phi`,
-    /// if it is shaped like an induction variable, whatever its start.
-    fn induction_step(&self, phi: NodeId) -> Option<(i64, Comparison, i64)> {
+    /// How the loop header phi `phi` changes from one iteration to the next.
+    fn counter(&self, phi: NodeId) -> Option<Counter> {
         let block = *self.phi_blocks.get(&phi)?;
         let inputs = &self.graph.node(phi).inputs;
         let predecessors = &self.graph.block(block).predecessors;
@@ -347,26 +355,35 @@ impl Ranges<'_, '_> {
         {
             return None;
         }
-        let next = self.graph.unrefined(inputs[1]);
-        let next_node = self.graph.node(next);
-        let step = match next_node.op {
-            Op::Int32Binary { op: BinaryOp::Add } | Op::Int32WrappingBinary { op: BinaryOp::Add }
-                if self.graph.unrefined(next_node.inputs[0]) == phi =>
-            {
-                self.constant(next_node.inputs[1]).filter(|step| *step > 0)?
-            }
-            _ => return None,
+        let (step, exits_on_overflow) = self.graph.int32_step(phi, inputs[1])?;
+        let bound = if step > 0 {
+            self.back_edge_condition(predecessors[1], self.graph.unrefined(inputs[1]))
+        } else {
+            None
         };
-        let (comparison, bound) = self.back_edge_condition(predecessors[1], next)?;
-        Some((step, comparison, bound))
+        Some(Counter {
+            step,
+            exits_on_overflow,
+            bound,
+        })
     }
 
-    /// The range of the loop header phi `phi`, if it is an induction
-    /// variable that grows by a constant step while the grown value stays
-    /// below a constant bound.
+    /// The range of the loop header phi `phi`, if it is an induction variable.
     fn induction_variable(&mut self, phi: NodeId) -> Option<Range> {
-        let (step, comparison, bound) = self.induction_step(phi)?;
+        let counter = self.counter(phi)?;
+        let step = counter.step;
         let start = self.of(self.graph.node(phi).inputs[0])?;
+        // A checked update cannot wrap past the start of the counter.
+        let Some((comparison, bound)) = counter.bound else {
+            if !counter.exits_on_overflow {
+                return None;
+            }
+            return if step > 0 {
+                Range::new(start.min, Range::INT32.max)
+            } else {
+                Range::new(Range::INT32.min, start.max)
+            };
+        };
         // NB: The phi's values are its start, and grown values for which the
         //     back edge was taken.
         let last = match comparison {
@@ -382,8 +399,10 @@ impl Ranges<'_, '_> {
             _ => return None,
         };
         let max = start.max.max(last);
-        // NB: Growing the last value must not overflow either.
-        Range::new(max, max + step)?;
+        // A wrapping increment must not overflow even on the last iteration.
+        if !counter.exits_on_overflow {
+            Range::new(max, max + step)?;
+        }
         Range::new(start.min, max)
     }
 
@@ -624,7 +643,7 @@ fn entering_counters<'w>(
     let mut pending = ZoneVec::new_in(work);
     let mut seen = ZoneBitSet::new_in(graph.nodes.len(), work);
     for phi in phi_blocks.keys() {
-        let Some((_, comparison, bound)) = ranges.induction_step(*phi) else {
+        let Some((comparison, bound)) = ranges.counter(*phi).and_then(|counter| counter.bound) else {
             continue;
         };
         if bound <= 0

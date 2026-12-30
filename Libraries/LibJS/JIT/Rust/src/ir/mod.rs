@@ -2689,6 +2689,27 @@ impl<'z> Graph<'z> {
         }
     }
 
+    /// By how much `next` changes the phi `phi`, if that is a constant, and
+    /// whether the change exits on overflow.
+    pub fn int32_step(&self, phi: NodeId, next: NodeId) -> Option<(i64, bool)> {
+        let node = self.node(self.unrefined(next));
+        let (op, exits_on_overflow) = match node.op {
+            Op::Int32Binary { op } => (op, true),
+            Op::Int32WrappingBinary { op } => (op, false),
+            _ => return None,
+        };
+        if self.unrefined(node.inputs[0]) != phi {
+            return None;
+        }
+        let constant = i64::from(self.int32_constant(node.inputs[1])?);
+        let step = match op {
+            BinaryOp::Add => constant,
+            BinaryOp::Sub => -constant,
+            _ => return None,
+        };
+        (step != 0).then_some((step, exits_on_overflow))
+    }
+
     /// The value `id` refines, through any number of refinements (see
     /// `Op::refined_input()`), or `id` itself.
     #[inline]

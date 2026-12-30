@@ -29,7 +29,6 @@ use ak::Zone;
 use ak::ZoneVec;
 
 use super::dominators::{Dominators, Loop};
-use crate::ir::BinaryOp;
 use crate::ir::BlockId;
 use crate::ir::BranchCondition;
 use crate::ir::Comparison;
@@ -45,27 +44,6 @@ const MAX_LOOP_SIZE: usize = 64;
 /// How many iterations a loop may have to lose its check without a loop around
 /// it, the bound V8 uses for this.
 const MAX_ITERATIONS_WITHOUT_CHECK: i64 = 5000;
-
-/// By how much `next` changes the phi `phi`, if that is a constant, and
-/// whether the change exits on overflow.
-fn step_of(graph: &Graph, phi: NodeId, next: NodeId) -> Option<(i64, bool)> {
-    let node = graph.node(graph.unrefined(next));
-    let (op, exits_on_overflow) = match node.op {
-        Op::Int32Binary { op } => (op, true),
-        Op::Int32WrappingBinary { op } => (op, false),
-        _ => return None,
-    };
-    if graph.unrefined(node.inputs[0]) != phi {
-        return None;
-    }
-    let constant = i64::from(graph.int32_constant(graph.unrefined(node.inputs[1]))?);
-    let step = match op {
-        BinaryOp::Add => constant,
-        BinaryOp::Sub => -constant,
-        _ => return None,
-    };
-    (step != 0).then_some((step, exits_on_overflow))
-}
 
 /// The bound of a branch that every iteration of the loop passes, and that
 /// leaves it once `phi` or `next`, which changes it by `step`, gets there. An
@@ -165,7 +143,7 @@ fn trip_of(graph: &Graph, dominators: &Dominators, loop_: &Loop, phi: NodeId) ->
         .zip(inputs)
         .filter(|(predecessor, _)| loop_.back_edge_sources.contains(predecessor))
     {
-        let (step, exits_on_overflow) = step_of(graph, phi, *next)?;
+        let (step, exits_on_overflow) = graph.int32_step(phi, *next)?;
         // NB: Back edges that step in opposite directions could go on forever.
         if direction != 0 && direction != step.signum() {
             return None;
