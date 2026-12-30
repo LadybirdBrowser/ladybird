@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 8 tests
+
+7 Pass
+1 Fail
+Pass	document.caretRangeFromPoint() (no supplied coordinates) returns Range with 0 0 values
+Pass	document.caretRangeFromPoint() should return null for a document with no viewport
+Pass	document.caretRangeFromPoint() should return null if given coordinates outside of the viewport
+Pass	document.caretRangeFromPoint() should return a Range at the specified location
+Pass	document.caretRangeFromPoint() should return a client rect close to the given coords
+Pass	document.caretRangeFromPoint() on a shadow should return a Range pointing at the same node as caretPositionFromPoint
+Fail	document.caretRangeFromPoint() on a canvas should return a Range pointing at canvas
+Pass	document.caretRangeFromPoint() on an input should return a Range pointing at input with offset 0
