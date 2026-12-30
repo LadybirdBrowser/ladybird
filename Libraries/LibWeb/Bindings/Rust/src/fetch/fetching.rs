@@ -39,6 +39,8 @@ use crate::streams::transform_stream::TransformStream;
 use crate::streams::underlying_source::ReadableStreamController;
 
 unsafe extern "C" {
+    fn web_resource_loader_is_initialized() -> bool;
+
     /// Cancels the reading of a Fetch::Fetching::BodyStreamPullSource, and returns the fetch controller that its
     /// cancelAlgorithm aborts, or null.
     fn web_fetch_body_stream_pull_source_cancel(pull_source: *mut c_void) -> *mut c_void;
@@ -300,6 +302,12 @@ impl FetchAlgorithms {
 pub(crate) enum UseParallelQueue {
     Yes,
     No,
+}
+
+/// Whether the process has a resource loader. A utility that only parses documents has none, and cannot fetch.
+pub(crate) fn has_resource_loader() -> bool {
+    // SAFETY: This only reads whether there is one.
+    unsafe { web_resource_loader_is_initialized() }
 }
 
 /// https://fetch.spec.whatwg.org/#concept-fetch

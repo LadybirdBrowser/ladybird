@@ -824,10 +824,6 @@ public:
 
     void update_for_history_step_application(HTML::SessionHistoryEntry&, bool do_not_reactivate, size_t script_history_length, size_t script_history_index, Optional<HTML::NavigationType> navigation_type, Optional<Vector<NonnullRefPtr<HTML::SessionHistoryEntry>>> const& entries_for_navigation_api = {}, RefPtr<HTML::SessionHistoryEntry> previous_entry_for_activation = {}, bool previous_entry_for_activation_document_is_initial_about_blank = false, Optional<URL::Origin> const& initiator_origin = {}, Optional<HTML::UserNavigationInvolvement> user_involvement = {});
 
-    HashMap<URL::URL, GC::Ref<SVG::SVGResourceDocument>>& svg_resource_documents() { return m_svg_resource_documents; }
-    GC::Ptr<Document> svg_resource_document_owner() const { return m_svg_resource_document_owner; }
-    void set_svg_resource_document_owner(GC::Ref<Document> owner) { m_svg_resource_document_owner = owner; }
-
     // https://www.w3.org/TR/web-animations-1/#dom-document-timeline
     Animations::TimelineView timeline();
 
@@ -1281,12 +1277,6 @@ private:
     bool m_force_visual_context_tree_rebuild_on_next_compositor_animation_update_for_testing { false };
 
     bool m_temporary_document_for_fragment_parsing { false };
-
-    // The documents that use elements of this document refer to, by URL.
-    HashMap<URL::URL, GC::Ref<SVG::SVGResourceDocument>> m_svg_resource_documents;
-
-    // For a document that a use element's reference loaded, the document whose resource documents it shares.
-    GC::Ptr<Document> m_svg_resource_document_owner;
 
     // The animations associated with the document's elements, and those associated with it during the current style
     // stabilization epoch, none of which the document keeps alive.

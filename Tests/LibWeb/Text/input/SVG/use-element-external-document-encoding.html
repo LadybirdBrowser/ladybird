@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="../include.js"></script>
+<svg width="100" height="100">
+    <use id="instance" href="../../data/svg-symbol-iso-8859-1.svg#é"/>
+</svg>
+<script>
+    asyncTest(done => {
+        window.addEventListener("load", () => {
+            const { width, height } = document.getElementById("instance").getBBox();
+            println(`${width}x${height}`);
+            done();
+        });
+    });
+</script>

@@ -144,6 +144,7 @@ pub fn build_xml_document(
     document: &NodeCell,
     data: &[u8],
     content_encoding: Option<&str>,
+    preserve_comments: bool,
 ) -> bool {
     let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
     let encoding = determine_xml_encoding(data, content_encoding.map(str::as_bytes));
@@ -161,7 +162,7 @@ pub fn build_xml_document(
         document,
         source.as_bytes(),
         XmlScriptingSupport::Disabled,
-        true,
+        preserve_comments,
     )
     .is_ok()
 }
