@@ -25,19 +25,6 @@
 
 namespace Web::DOM {
 
-extern "C" {
-// Defined in Libraries/LibWeb/Bindings/Rust/src/bindings/realm_data.rs.
-bool web_bindings_running_script_is_of_other_world();
-// Defined in Libraries/LibWeb/Bindings/Rust/src/html/import_map.rs.
-void* web_html_create_an_import_map_parse_result(HTML::EnvironmentSettingsObject&, FlatPtr input, URL::FFI::RustUrl const& base_url);
-void web_html_register_an_import_map(HTML::EnvironmentSettingsObject&, void* result);
-}
-
-bool RustFFI::web_html_script_element_running_script_is_of_other_world()
-{
-    return web_bindings_running_script_is_of_other_world();
-}
-
 static HTML::ScriptFetchOptions script_fetch_options_from_ffi(RustFFI::FfiScriptFetchOptions const& options)
 {
     using Fetch::Infrastructure::Request;
@@ -106,11 +93,6 @@ void* RustFFI::web_html_script_element_create_a_classic_script(Node* element, si
     return static_cast<HTML::Script*>(script.ptr());
 }
 
-void* RustFFI::web_html_script_element_create_an_import_map_parse_result(Node* element, size_t source_text)
-{
-    return web_html_create_an_import_map_parse_result(HTML::relevant_settings_object(*element), source_text, element->document().base_url().to_rust());
-}
-
 void RustFFI::web_html_script_element_run_the_classic_script(void* script)
 {
     (void)as<HTML::ClassicScript>(*static_cast<HTML::Script*>(script)).run();
@@ -119,11 +101,6 @@ void RustFFI::web_html_script_element_run_the_classic_script(void* script)
 void RustFFI::web_html_script_element_run_the_module_script(void* script)
 {
     as<HTML::ModuleScript>(*static_cast<HTML::Script*>(script)).run();
-}
-
-void RustFFI::web_html_script_element_register_an_import_map(Node* element, void* result)
-{
-    web_html_register_an_import_map(HTML::relevant_settings_object(*element), result);
 }
 
 }

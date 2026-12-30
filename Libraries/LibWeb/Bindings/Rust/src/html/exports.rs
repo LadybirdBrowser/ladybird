@@ -55,7 +55,8 @@ use crate::html::structured_serialize::transfer_data_holder::{TransferDataHolder
 use crate::html::structured_serialize::transfer_record::TransferRecord;
 use crate::html::window;
 use crate::html::{
-    close_watcher, custom_element_registry, file_input, form_submission, html_image_element, html_media_element,
+    close_watcher, custom_element_registry, file_input, form_submission, html_image_element, html_link_element,
+    html_media_element, import_map,
 };
 use crate::page;
 use crate::page::pointers;
@@ -251,6 +252,8 @@ pub extern "C" fn web_rust_create_agent_vm() {
         page: page::HOOKS,
         pointers: pointers::key_input::HOOKS,
         promises: webidl::promise::HOOKS,
+        run_linked_resource_steps: html_link_element::run_linked_resource_steps,
+        scripts: import_map::HOOKS,
         scrolling: navigable_scrolling::HOOKS,
         security: SecurityHooks {
             inline_behavior_is_blocked,

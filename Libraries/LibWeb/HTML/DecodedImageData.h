@@ -86,9 +86,4 @@ CSS::PreferredColorScheme up_to_date_vector_image_color_scheme_of(DOM::Element c
 // Only the image data, whose natural size can take a style update of the document of an SVG image to find.
 WEB_API GC::Ptr<DecodedImageData> shown_image_data_of(DOM::Element const&);
 
-// Registers an element as a client of the image data it shows, which it remembers in `registered`, and unregisters it
-// from what it remembers there. Defined in Bindings/Rust/src/html/decoded_image_data.rs.
-extern "C" void web_rust_image_client_register(DOM::Element const*, size_t* registered, DecodedImageData*);
-extern "C" void web_rust_image_client_unregister(DOM::Element const*, size_t* registered);
-
 }

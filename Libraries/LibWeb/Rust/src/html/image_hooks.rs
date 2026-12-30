@@ -7,6 +7,7 @@
 //! What the Rust bindings do for the algorithms of img elements: they keep what an algorithm continues with until it
 //! does, and issue speculative fetches.
 
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -220,6 +221,20 @@ pub struct ImageHooks {
         fn(element: &NodeCell, url: Utf16String, image_data: Option<DecodedImageDataRef>),
     /// Issues the fetch for the document. Runs no script, and leaves the tree as it is.
     pub issue_speculative_fetch: fn(document: &NodeCell, &SpeculativeFetch<'_>),
+    /// Registers the element as a client of the image data, and remembers in `registered`, which holds the raw
+    /// GC::WeakImpl of the image data the element registered with or 0, what it registered with. Runs no script.
+    ///
+    /// # Safety
+    ///
+    /// The element must unregister with `registered` before it dies.
+    pub register_client: unsafe fn(client: &NodeCell, registered: &Cell<usize>, DecodedImageDataRef),
+    /// Unregisters the element from the image data it registered with as `registered` remembers, if that is still
+    /// alive, and forgets it. An element unregisters from its finalizer, when its image data may have been collected.
+    ///
+    /// # Safety
+    ///
+    /// The element must be the one that registered as `registered` remembers.
+    pub unregister_client: unsafe fn(client: &NodeCell, registered: &Cell<usize>),
     pub create_image_client_set: CreateImageClientSet,
     /// Drops the client set that `id` names, which unregisters its entries.
     ///

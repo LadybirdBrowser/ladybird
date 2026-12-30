@@ -26,6 +26,7 @@ use liburl_rust::origin::Origin;
 use liburl_rust::url::ExcludeFragment;
 use liburl_rust::{RustUrl, Url};
 use libweb_rust::dom::bindings::TokenListAttribute;
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::domurl;
 use libweb_rust::html::image::referrer_policy_attribute_state;
 use libweb_rust::html::link::{
@@ -353,14 +354,11 @@ struct DefaultFetch {
     request_url: Url,
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_link_element_run_linked_resource_steps(
-    el: &LentCppCell<cpp_class::Element>,
-    steps: &LinkedResourceSteps,
-) {
-    let vm = el.vm();
-    let el = &CppElement::from_lent(el);
-    match *steps {
+pub(crate) fn run_linked_resource_steps(link: &NodeCell, steps: LinkedResourceSteps) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: The link element is live.
+    let el = &unsafe { CppElement::from_raw(core::ptr::from_ref(link).cast_mut().cast()) };
+    match steps {
         LinkedResourceSteps::Default => default_fetch_and_process_the_linked_resource(vm, el),
         LinkedResourceSteps::DnsPrefetch => fetch_and_process_the_linked_dns_prefetch_resource(el),
         LinkedResourceSteps::Preconnect => fetch_and_process_the_linked_preconnect_resource(el),

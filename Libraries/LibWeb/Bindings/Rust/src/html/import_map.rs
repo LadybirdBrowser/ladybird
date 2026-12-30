@@ -19,14 +19,15 @@ use libjs_rust::api::{
     Array, ConsoleLogLevel, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, JSONObject, Object, PropertyKey,
     Throw, Trace, Utf16View, Value, Vm, utf16_formatted,
 };
-use liburl_rust::{RustUrl, Url};
+use liburl_rust::Url;
+use libweb_rust::bindings_hooks::ScriptHooks;
+use libweb_rust::dom::node::NodeCell;
 use libweb_rust::domurl;
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::settings_object_argument;
-use crate::bindings::interface::{report_an_exception_to_global_object, with_temporary_execution_context};
-use crate::bindings::lent_string::LentUtf16String;
-use crate::bindings::realm_data::{RealmData, realm_data};
+use crate::bindings::interface::{
+    realm_of_node_document, report_an_exception_to_global_object, with_temporary_execution_context,
+};
+use crate::bindings::realm_data::{RealmData, realm_data, running_script_is_of_other_world};
 use crate::html::debug_output::output_debug_message;
 use crate::html::fetching::resolve_a_url_like_module_specifier;
 
@@ -571,28 +572,23 @@ impl EmbedderValue for ImportMapParseResult {
     const CLASS: &'static EmbedderClass<Self> = &IMPORT_MAP_PARSE_RESULT_CLASS;
 }
 
-/// Creates an import map parse result given the input and the base URL, in the realm of the settings object, as an
+pub(crate) const HOOKS: ScriptHooks = ScriptHooks {
+    running_script_is_of_other_world: || running_script_is_of_other_world(Vm::of_this_thread()),
+    create_an_import_map_parse_result,
+    register_an_import_map,
+};
+
+/// Creates an import map parse result given the input and the base URL, in the relevant realm of the element, as an
 /// unrooted cell.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#create-an-import-map-parse-result
-///
-/// # Safety
-///
-/// `base_url` must be a valid URL.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_an_import_map_parse_result(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    input: LentUtf16String<'_>,
-    base_url: &RustUrl,
-) -> NonNull<c_void> {
-    let (vm, realm) = settings_object_argument(settings_object);
-    // SAFETY: The caller lends a valid URL.
-    let base_url = unsafe { base_url.to_url() };
-    let input = input.to_utf16_string();
+fn create_an_import_map_parse_result(element: &NodeCell, input: &Utf16String, base_url: &Url) -> NonNull<c_void> {
+    let vm = Vm::of_this_thread();
+    let realm = realm_of_node_document(element);
 
     // 1. Let result be an import map parse result whose import map is null and whose error to rethrow is null.
     // 2. Parse an import map string given input and baseURL, catching any exceptions.
     let result = match with_temporary_execution_context(realm, || {
-        parse_an_import_map_string(vm, Utf16View::of_string(&input), &base_url)
+        parse_an_import_map_string(vm, Utf16View::of_string(input), base_url)
     }) {
         // 1. If this threw an exception, then set result's error to rethrow to that exception.
         Err(exception) => ImportMapParseResult::ErrorToRethrow(exception),
@@ -607,18 +603,15 @@ pub unsafe extern "C" fn web_html_create_an_import_map_parse_result(
         .cast()
 }
 
-/// Registers an import map given the global object of the settings object and the import map parse result.
+/// Registers an import map given the relevant global object of the element and the import map parse result.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#register-an-import-map
 ///
 /// # Safety
 ///
 /// `result` must be a live import map parse result.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_register_an_import_map(
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    result: NonNull<c_void>,
-) {
-    let (vm, realm) = settings_object_argument(settings_object);
+unsafe fn register_an_import_map(element: &NodeCell, result: NonNull<c_void>) {
+    let vm = Vm::of_this_thread();
+    let realm = realm_of_node_document(element);
     // SAFETY: The caller passes a live import map parse result.
     let result = unsafe { Gc::from_non_null(result.cast::<EmbedderCell<ImportMapParseResult>>()) };
 

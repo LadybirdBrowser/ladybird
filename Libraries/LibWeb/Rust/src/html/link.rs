@@ -14,6 +14,7 @@
 //!
 //! The requests of the fetches are made in Bindings/Rust/src/html/html_link_element.rs.
 
+use crate::bindings_hooks::bindings_hooks;
 use crate::dom::entry_node::EntryNode;
 use core::cell::Cell;
 use core::cell::RefCell;
@@ -87,8 +88,6 @@ use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 unsafe extern "C" {
-    /// Has the bindings run `steps` for `link`.
-    fn web_html_link_element_run_linked_resource_steps(link: RawNodeRef, steps: &LinkedResourceSteps);
     /// Stops the fetch of `controller`, a Fetch::Infrastructure::FetchController.
     fn web_html_link_element_stop_fetch(controller: NonNull<c_void>);
     /// Whether the event loop has updated the rendering of `document`.
@@ -1149,9 +1148,9 @@ fn fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_>, link:
     } else if relationship & LINK_TYPE_PREFETCH != 0 {
         fetch_and_process_the_linked_prefetch_resource(main_thread, link);
     } else if relationship & LINK_TYPE_PRECONNECT != 0 {
-        run_linked_resource_steps(link, LinkedResourceSteps::Preconnect);
+        run_linked_resource_steps(main_thread, link, LinkedResourceSteps::Preconnect);
     } else if relationship & LINK_TYPE_DNS_PREFETCH != 0 {
-        run_linked_resource_steps(link, LinkedResourceSteps::DnsPrefetch);
+        run_linked_resource_steps(main_thread, link, LinkedResourceSteps::DnsPrefetch);
     }
 
     // NB: Processing the internal resource link of an expect link that is no style sheet link blocks and unblocks
@@ -1199,7 +1198,7 @@ fn default_fetch_and_process_the_linked_resource(main_thread: &mut MainThread<'_
         return;
     }
 
-    run_linked_resource_steps(link, LinkedResourceSteps::Default);
+    run_linked_resource_steps(main_thread, link, LinkedResourceSteps::Default);
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-preload:fetch-and-process-the-linked-resource-2
@@ -1214,7 +1213,7 @@ fn fetch_and_process_the_linked_preload_resource(main_thread: &mut MainThread<'_
         return;
     }
 
-    run_linked_resource_steps(link, LinkedResourceSteps::Preload);
+    run_linked_resource_steps(main_thread, link, LinkedResourceSteps::Preload);
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload:fetch-and-process-the-linked-resource
@@ -1254,7 +1253,7 @@ fn fetch_and_process_the_linked_modulepreload_resource(main_thread: &mut MainThr
         return;
     };
 
-    run_linked_resource_steps(link, LinkedResourceSteps::ModulePreload(destination));
+    run_linked_resource_steps(main_thread, link, LinkedResourceSteps::ModulePreload(destination));
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-prefetch:fetch-and-process-the-linked-resource-2
@@ -1264,11 +1263,10 @@ fn fetch_and_process_the_linked_prefetch_resource(main_thread: &mut MainThread<'
         return;
     }
 
-    run_linked_resource_steps(link, LinkedResourceSteps::Prefetch);
+    run_linked_resource_steps(main_thread, link, LinkedResourceSteps::Prefetch);
 }
 
 /// The steps that fetch and process the linked resource of a link element, which the bindings have.
-#[repr(u8)]
 pub enum LinkedResourceSteps {
     Default,
     DnsPrefetch,
@@ -1278,9 +1276,9 @@ pub enum LinkedResourceSteps {
     Prefetch,
 }
 
-fn run_linked_resource_steps(link: NodeRef, steps: LinkedResourceSteps) {
-    // SAFETY: The link is live, and the steps are lent for the call.
-    unsafe { web_html_link_element_run_linked_resource_steps(link, &steps) };
+/// Can start fetches, and run script.
+fn run_linked_resource_steps(_main_thread: &mut MainThread<'_>, link: NodeRef, steps: LinkedResourceSteps) {
+    (bindings_hooks().run_linked_resource_steps)(link.cell(), steps);
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#contributes-a-script-blocking-style-sheet
