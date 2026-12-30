@@ -4,7 +4,9 @@
 <script src="downloads-helpers.js"></script>
 <script>
     // Hold network downloads before and after the headers to test cancellation and resumption.
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-download-history", runTest));
+
+    async function runTest() {
         const server = httpTestServer();
         const { call, ended, nextMessage, token, search } = await loadDownloadsExtension();
         // NB: A download in progress stays until it ends, so that it can still be canceled.
@@ -92,5 +94,5 @@
             const cannotResume = await call("resume", resumable);
             println(`resume completed: ${cannotResume?.replace(String(resumable), "<id>")}`);
         }
-    });
+    }
 </script>

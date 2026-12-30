@@ -11,6 +11,7 @@ pub mod alarms;
 pub mod api;
 pub mod bookmarks;
 pub mod browser_settings;
+mod browsing_data;
 pub mod commands;
 pub mod content_scripts;
 pub mod cookies;

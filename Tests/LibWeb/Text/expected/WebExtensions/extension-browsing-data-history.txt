@@ -1,0 +1,12 @@
+filters: resolved
+no origins: resolved
+mixed types: rejected
+by host: rejected
+by store: rejected
+partial visits: rejected
+before: 2
+all: resolved
+events: 1, allHistory: true, URLs: 0, pages left: 0
+selected: resolved
+events: 1, allHistory: true, URLs: 0, pages left: 0
+download after reload: complete

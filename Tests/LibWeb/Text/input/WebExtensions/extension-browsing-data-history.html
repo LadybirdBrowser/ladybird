@@ -1,0 +1,86 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
+<script src="downloads-helpers.js"></script>
+<script>
+    promiseTest(() => httpTestServer().withLock("extension-history", runTest));
+
+    async function runTest() {
+        const { nextMessage, messages } = messageQueue();
+        const reader = JSON.parse(await internals.loadTestExtension("history"));
+        const eraser = await loadBrowsingDataExtension(nextMessage);
+        try {
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${reader.uuid}/history-page.html`;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready);
+            const history = async (method, query) => {
+                const id = uniqueID();
+                frame.contentWindow.postMessage({ id, method, query }, "*");
+                const reply = await nextMessage(message => message.id === id);
+                if (reply.error) throw new Error(reply.error);
+                return reply.result;
+            };
+            const remove = async (label, call, ...args) => {
+                const start = messages.length;
+                const result = await eraser.remove(call, ...args);
+                println(`${label}: ${result}`);
+                if (result === "resolved") {
+                    const remaining = await count();
+                    const events = messages.slice(start).filter(message => message.removed);
+                    const cleared = events[0]?.removed;
+                    println(`events: ${events.length}, allHistory: ${cleared?.allHistory}, URLs: ${cleared?.urls.length}, pages left: ${remaining}`);
+                }
+            };
+            const host = `h${uniqueID()}.history.test`;
+            const url = `https://${host}/one`;
+            const count = async () => (await history("search", { text: host, startTime: 0 })).length;
+            await history("addUrl", { url, visitTime: 1000 });
+            await history("addUrl", { url, visitTime: 3000 });
+            await history("addUrl", { url: `https://${host}/two` });
+            println(`filters: ${await eraser.remove("checkFilters")}`);
+            println(`no origins: ${await eraser.remove("removeHistory", { originTypes: { unprotectedWeb: false } })}`);
+            await remove("mixed types", "remove", {}, { history: true, passwords: true });
+            await remove("by host", "removeHistory", { hostnames: [host] });
+            await remove("by store", "removeHistory", { cookieStoreId: "firefox-default" });
+            await remove("partial visits", "remove", { since: 2000 }, { history: true });
+            println(`before: ${await count()}`);
+            await remove("all", "removeHistory", {});
+            await history("addUrl", { url });
+            await remove("selected", "remove", { since: 0 }, { history: true, cache: false });
+
+            // Clearing history asks the UI first. Revoking private browsing access reloads
+            // the extension. A reply for the previous load mustn't continue clearing data.
+            await httpTestServer().withLock("extension-download-history", async () => {
+                const downloads = await loadDownloadsExtension();
+                const requester = await loadBrowsingDataExtension(messageQueue().nextMessage, { allowPrivate: true });
+                try {
+                    const id = await downloads.call("download", { url: "data:,saved", filename: `${downloads.token}.txt` });
+                    await downloads.ended(id);
+                    const reply = async action => {
+                        const args = { observer: reader.id, extension: requester.id };
+                        const error = await internals.changeHistoryForTesting(action, JSON.stringify(args));
+                        if (error) throw new Error(error);
+                    };
+                    // The next notification must come from the requester whose reply we hold.
+                    messages.length = 0;
+                    await reply("history-hold-clear");
+                    requester.remove("remove", {}, { history: true, downloads: true });
+                    await nextMessage(message => message.removed);
+                    await internals.setExtensionPrivateBrowsingAllowed(requester.id, false);
+                    await reply("history-finish-clear");
+                    const [saved] = await downloads.call("search", { id });
+                    println(`download after reload: ${saved?.state}`);
+                    await downloads.call("erase", { id });
+                } finally {
+                    await internals.unloadExtension(requester.id);
+                    await internals.unloadExtension(downloads.id);
+                }
+            });
+        } finally {
+            await internals.unloadExtension(eraser.id);
+            await internals.unloadExtension(reader.id);
+        }
+    }
+</script>

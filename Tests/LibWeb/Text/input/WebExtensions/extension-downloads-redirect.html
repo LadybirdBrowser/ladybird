@@ -3,7 +3,9 @@
 <script src="message-queue.js"></script>
 <script src="downloads-helpers.js"></script>
 <script>
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-download-history", runTest));
+
+    async function runTest() {
         const { call, ended, nextMessage, token, search } = await loadDownloadsExtension();
         const server = httpTestServer();
         const hold = uniqueID();
@@ -48,5 +50,5 @@
         println(`case-sensitive: ${await search({ finalUrlRegex: "destination$" }) || "none"}`);
         println(`erased: ${(await call("erase", { finalUrlRegex: "Destination$" }))[0] === id}`);
         println(`remaining: ${await search({})}`);
-    });
+    }
 </script>

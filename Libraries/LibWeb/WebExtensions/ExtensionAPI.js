@@ -61,6 +61,7 @@
     const ObjectCreate = Object.create;
     const ObjectDefineProperty = Object.defineProperty;
     const ObjectEntries = Object.entries;
+    const ObjectGetOwnPropertyNames = Object.getOwnPropertyNames;
     const ObjectGetOwnPropertySymbols = Object.getOwnPropertySymbols;
     const ObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
     const ObjectGetPrototypeOf = Object.getPrototypeOf;
@@ -2452,6 +2453,91 @@
         return validated;
     }
 
+    // A malformed or inherited filter must not become an unfiltered removal during serialization.
+    // Check non-enumerable properties too, including filters we don't support.
+    function browsingDataKeys(input, allowed, method) {
+        if (!isPlainObject(input)) throw new TypeErrorConstructor(`Incorrect argument types for ${method}.`);
+        const keys = ObjectGetOwnPropertyNames(input);
+        for (let i = 0; i < keys.length; ++i) {
+            if (!call(ArrayPrototypeIncludes, allowed, keys[i]))
+                throw new TypeErrorConstructor(`Unexpected property "${keys[i]}" for ${method}.`);
+        }
+        for (let i = 0; i < allowed.length; ++i) {
+            const key = allowed[i];
+            if (key in input && !ObjectHasOwn(input, key))
+                throw new TypeErrorConstructor(`Inherited property "${key}" for ${method}.`);
+        }
+        return keys;
+    }
+
+    // A serializer on Array.prototype could drop an empty list of hostnames, turning a no-op into a full clear.
+    // Only shadow it on our copies, including the outer argument list.
+    function browsingDataArray(values) {
+        ObjectDefineProperty(values, "toJSON", { __proto__: null, value: undefined });
+        return values;
+    }
+
+    function browsingDataOptions(input, method) {
+        const invalid = "Invalid browsingData removal options";
+        const keys = browsingDataKeys(input, ["since", "hostnames", "originTypes", "cookieStoreId"], method);
+        if ("origins" in input || "excludeOrigins" in input) throw new TypeErrorConstructor(invalid);
+        const options = ObjectCreate(null);
+        for (let i = 0; i < keys.length; ++i) options[keys[i]] = input[keys[i]];
+        const { since, hostnames, originTypes, cookieStoreId } = options;
+        if (since != null && (!NumberIsSafeInteger(since) || since < 0)) throw new TypeErrorConstructor(invalid);
+        if (cookieStoreId != null && typeof cookieStoreId !== "string") throw new TypeErrorConstructor(invalid);
+        if (hostnames != null) {
+            if (!ArrayIsArray(hostnames)) throw new TypeErrorConstructor(invalid);
+            options.hostnames = browsingDataArray(checkedStrings(hostnames, invalid));
+        }
+        if (originTypes != null) {
+            const types = ObjectCreate(null);
+            const keys = browsingDataKeys(originTypes, ["unprotectedWeb", "protectedWeb", "extension"], method);
+            for (let i = 0; i < keys.length; ++i) {
+                const value = originTypes[keys[i]];
+                if (typeof value !== "boolean" && value != null) throw new TypeErrorConstructor(invalid);
+                types[keys[i]] = value;
+            }
+            options.originTypes = types;
+        }
+        return options;
+    }
+
+    function removeBrowsingDataArguments(args, method, type) {
+        const options = browsingDataOptions(args[0], method);
+        if (type !== null) return browsingDataArray([options, { __proto__: null, [type]: true }]);
+        const types = ObjectCreate(null);
+        const data = args[1];
+        const keys = browsingDataKeys(
+            data,
+            [
+                "appcache",
+                "cache",
+                "cacheStorage",
+                "cookies",
+                "downloads",
+                "fileSystems",
+                "formData",
+                "history",
+                "indexedDB",
+                "localStorage",
+                "passwords",
+                "pluginData",
+                "serverBoundCertificates",
+                "serviceWorkers",
+                "webSQL",
+            ],
+            method
+        );
+        for (let i = 0; i < keys.length; ++i) {
+            const value = data[keys[i]];
+            if (value != null && typeof value !== "boolean")
+                throw new TypeErrorConstructor("Invalid browsingData type selection");
+            if (value) types[keys[i]] = true;
+        }
+        return browsingDataArray([options, types]);
+    }
+
     function dnsArguments(args) {
         const hostname = args[0];
         const flags = args[1] ?? [];
@@ -4400,6 +4486,25 @@
                 onErased: onDownloadErased.event,
             };
         }
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData
+        if (hasPermission("browsingData")) {
+            const browsingData = hubFunctions("browsingData");
+            const checkedCall = checkedCalls("browsingData");
+            const removal = (name, type = null) => {
+                const count = type === null ? 2 : 1;
+                const method = `browsingData.${name}`;
+                const normalize = atMostArguments(method, count, args =>
+                    removeBrowsingDataArguments(args, method, type)
+                );
+                return checkedCall(name, count, true, browsingData("remove", normalize, nothing));
+            };
+            api.browsingData = {
+                remove: removal("remove"),
+                removeDownloads: removal("removeDownloads", "downloads"),
+                removeHistory: removal("removeHistory", "history"),
+            };
+        }
+
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/topSites/get
         if (hasPermission("topSites")) {
             api.topSites = {

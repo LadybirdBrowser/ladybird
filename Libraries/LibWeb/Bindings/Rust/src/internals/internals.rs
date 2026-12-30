@@ -2078,6 +2078,8 @@ impl Internals {
             "history-visit",
             "history-title",
             "history-remove",
+            "history-hold-clear",
+            "history-finish-clear",
             "bookmarks-set",
             "bookmarks-change",
             "bookmarks-edit-folder",

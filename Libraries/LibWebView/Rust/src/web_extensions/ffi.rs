@@ -1598,6 +1598,7 @@ pub enum FfiAnswerKind {
     Reload,
     ResolveHost,
     DetectLanguage,
+    RemoveBrowsingData,
     Notification,
     Omnibox,
     LaunchWebAuthFlow,
@@ -2423,6 +2424,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             api::Answer::DisconnectPort(port_id) => (FfiAnswerKind::DisconnectPort, port_id, String::new()),
             api::Answer::Reload => (FfiAnswerKind::Reload, 0, String::new()),
             api::Answer::DetectLanguage(text) => (FfiAnswerKind::DetectLanguage, 0, text),
+            api::Answer::RemoveBrowsingData(json) => (FfiAnswerKind::RemoveBrowsingData, 0, json),
             api::Answer::Notification(json) => (FfiAnswerKind::Notification, 0, json),
             api::Answer::Omnibox(text) => (FfiAnswerKind::Omnibox, 0, text),
             // NB: Each lookup that starts ends with a call of web_extensions_extension_dns_record().

@@ -193,6 +193,8 @@ pub enum Answer {
     ResolveHost(String),
     /// i18n.detectLanguage(): the browser asks the platform for the language of the text.
     DetectLanguage(String),
+    /// Clear the requested browsing data, after validating every filter.
+    RemoveBrowsingData(String),
     /// notifications: the browser manages notifications with the platform backend.
     Notification(String),
     /// The default description or a batch of suggestions for an address bar keyword.
@@ -556,6 +558,12 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             }
         }
         ("omnibox", "suggest") if !context.is_content_script => omnibox_suggestions(&arguments),
+        ("browsingData", "remove") => {
+            if context.is_content_script || !context.permissions.has("browsingData") {
+                return Answer::Error("The extension does not have the browsingData permission".to_owned());
+            }
+            super::browsing_data::request(&arguments)
+        }
         ("notifications", _) => {
             if context.is_content_script || !context.permissions.has("notifications") {
                 return Answer::Error("The extension does not have the notifications permission".to_owned());
@@ -648,6 +656,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: JSON writes a character of the text in at most six bytes.
         ("history", "search") => Some(SMALL_ARGUMENTS_LENGTH + 6 * history::MAX_TEXT_LENGTH),
         ("history", "addUrl" | "deleteUrl") => Some(MAX_HISTORY_ARGUMENTS_LENGTH),
+        ("browsingData", "remove") => Some(SMALL_ARGUMENTS_LENGTH),
         ("history", "deleteAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("topSites", "get") => Some(SMALL_ARGUMENTS_LENGTH),
         ("bookmarks", "create" | "update" | "move") => Some(MAX_BOOKMARK_EDIT_ARGUMENTS_LENGTH),

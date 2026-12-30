@@ -3,7 +3,9 @@
 <script src="message-queue.js"></script>
 <script src="downloads-helpers.js"></script>
 <script>
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-download-history", runTest));
+
+    async function runTest() {
         const { call, ended, token } = await loadDownloadsExtension();
         const save = async (path, options) => {
             const method = options.url ? "download" : "downloadBlob";
@@ -49,5 +51,5 @@
             const result = await call("download", { url: "data:,x", filename: `${token}/${path}` });
             println(`${path}: ${result}`);
         }
-    });
+    }
 </script>
