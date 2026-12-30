@@ -83,15 +83,19 @@ const RELEASES: &str = r#"{
   ]
 }"#;
 
-fn system(install_method: InstallMethod, architecture: Architecture, id: &str, version_id: &str) -> SystemDescription {
+fn os_release(id: &str, version_id: &str) -> OsRelease {
     let optional = |text: &str| (!text.is_empty()).then(|| text.to_owned());
+    OsRelease {
+        id: optional(id),
+        version_id: optional(version_id),
+    }
+}
+
+fn system(install_method: InstallMethod, architecture: Architecture, id: &str, version_id: &str) -> SystemDescription {
     SystemDescription {
         install_method,
         architecture,
-        os_release: OsRelease {
-            id: optional(id),
-            version_id: optional(version_id),
-        },
+        os_release: os_release(id, version_id),
         package_target: None,
         macos_version: None,
     }
@@ -155,6 +159,33 @@ fn packages_match_the_distribution_and_its_version() {
     assert_eq!(newest_for(Rpm, X86_64, "fedora", "44"), version("2026.46.10"));
     assert_eq!(newest_for(Rpm, AArch64, "fedora", "44"), version("2026.46.9"));
     assert_eq!(newest_for(Rpm, X86_64, "fedora", "45"), None);
+}
+
+#[test]
+fn packages_match_the_release_that_built_them_on_any_distribution() {
+    let newest_for = |install_method, (id, version_id): (&str, &str), (target_id, target_version_id): (&str, &str)| {
+        let mut system = system(install_method, Architecture::X86_64, id, version_id);
+        system.package_target = Some(os_release(target_id, target_version_id));
+        newest_update(&system).map(|update| update.version)
+    };
+    use InstallMethod::{Deb, Pacman, Rpm};
+    assert_eq!(
+        newest_for(Deb, ("linuxmint", "22.3"), ("ubuntu", "26.04")),
+        version("2026.46.10")
+    );
+    assert_eq!(
+        newest_for(Deb, ("ubuntu", "26.10"), ("ubuntu", "26.04")),
+        version("2026.46.10")
+    );
+    assert_eq!(newest_for(Deb, ("ubuntu", "26.04"), ("ubuntu", "24.04")), None);
+    assert_eq!(
+        newest_for(Rpm, ("nobara", "44"), ("fedora", "44")),
+        version("2026.46.10")
+    );
+    assert_eq!(
+        newest_for(Pacman, ("endeavouros", ""), ("arch", "")),
+        version("2026.46.10")
+    );
 }
 
 #[test]
