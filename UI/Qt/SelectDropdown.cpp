@@ -309,7 +309,6 @@ void SelectDropdown::populate(int minimum_width, QSize maximum_size, float item_
         for (auto* action : menu_actions) {
             auto label = unescape_ampersands(action->text());
             auto* item = new QListWidgetItem(label, list);
-            item->setToolTip(label);
             item->setData(Qt::UserRole, action->data());
             auto size = builder.actionGeometry(action).size();
             item->setSizeHint(size);

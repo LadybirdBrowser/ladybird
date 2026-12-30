@@ -143,7 +143,7 @@ TEST_CASE(dropdown_stays_clear_of_the_select_when_only_part_of_a_row_fits)
     }
 }
 
-TEST_CASE(narrow_dropdown_exposes_the_full_option_labels_as_tooltips)
+TEST_CASE(narrow_dropdown_shows_no_tooltips_for_labels_that_are_cut_off)
 {
     QWidget window;
     window.setGeometry(100, 100, 260, 400);
@@ -152,8 +152,6 @@ TEST_CASE(narrow_dropdown_exposes_the_full_option_labels_as_tooltips)
     Vector<Web::HTML::SelectItem> items;
     items.append(Web::HTML::SelectItemOption { .id = 1, .selected = true, .label = "Passenger service across the mountain pass & valley, platform A"_utf16 });
     items.append(Web::HTML::SelectItemOption { .id = 2, .label = "Passenger service across the mountain pass & valley, platform B"_utf16 });
-    items.append(Web::HTML::SelectItemOption { .id = 3, .label = "<b>Platform A</b>"_utf16 });
-    items.append(Web::HTML::SelectItemOption { .id = 4, .label = "<i>Bus &amp; rail</i>  & ferry"_utf16 });
 
     open_and_interact(dropdown, items, QRect(window.geometry().topLeft() + QPoint(10, 10), QSize(100, 20)), [&] {
         EXPECT(window.geometry().contains(dropdown.geometry()));
@@ -163,10 +161,9 @@ TEST_CASE(narrow_dropdown_exposes_the_full_option_labels_as_tooltips)
             dropdown.close();
             return;
         }
-        EXPECT_EQ(list->item(0)->toolTip(), "Passenger service across the mountain pass & valley, platform A");
-        EXPECT_EQ(list->item(1)->toolTip(), "Passenger service across the mountain pass & valley, platform B");
-        EXPECT_EQ(list->item(2)->toolTip(), "<b>Platform A</b>");
-        EXPECT_EQ(list->item(3)->toolTip(), "<i>Bus &amp; rail</i>  & ferry");
+        EXPECT_EQ(list->count(), 2);
+        for (int row = 0; row < list->count(); ++row)
+            EXPECT(list->item(row)->toolTip().isEmpty());
         dropdown.close();
     });
 }
