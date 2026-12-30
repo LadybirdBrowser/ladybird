@@ -31,7 +31,6 @@
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/CallbackType.h>
-#include <LibWeb/XHR/XMLHttpRequest.h>
 #include <LibWebCommon/WebExtensions/DocumentId.h>
 #include <LibWebCommon/WebExtensions/MatchPatternSet.h>
 #include <LibWebCommon/WebView/HostDisplay.h>
@@ -47,6 +46,8 @@ void web_extensions_call_handler(WebIDL::CallbackType&, FlatPtr kind, double id,
 void web_extensions_call_handler_with_bytes(WebIDL::CallbackType&, FlatPtr kind, double id, ReadonlyBytes bytes);
 // Defined in Bindings/Rust/src/web_extensions/user_scripts.rs.
 void web_extensions_call_handler_before_user_script(WebIDL::CallbackType&, GC::Cell& user_script_realm, FlatPtr metadata_json);
+// Defined in Bindings/Rust/src/xhr/xml_http_request.rs.
+bool web_xhr_waits_for_a_synchronous_request(void const* context, bool (*matches)(void const* context, Fetch::Infrastructure::Request const&));
 }
 
 // What happens to the requests of a context that wait for their response as it is torn down.
@@ -790,7 +791,16 @@ static bool is_synchronous_request_of_this_process(String const& arguments_json)
     if (!url.has_value() || !method.has_value())
         return false;
     auto parsed_url = URL::Parser::basic_parse(*url);
-    return parsed_url.has_value() && XHR::is_synchronous_request_in_progress(*parsed_url, *method);
+    if (!parsed_url.has_value())
+        return false;
+    struct {
+        URL::URL const& url;
+        StringView method;
+    } wanted { *parsed_url, *method };
+    return web_xhr_waits_for_a_synchronous_request(&wanted, [](void const* context, Fetch::Infrastructure::Request const& request) {
+        auto const& wanted_request = *static_cast<decltype(wanted) const*>(context);
+        return request.current_url() == wanted_request.url && request.method() == wanted_request.method;
+    });
 }
 
 bool deliver_event(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 token, String event_name, String arguments_json, RequestOfThisProcess request_of_this_process)

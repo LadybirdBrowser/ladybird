@@ -564,11 +564,7 @@ impl Violation {
             fetch(
                 settings_object,
                 &materialize(&request),
-                &FetchAlgorithms {
-                    body_intent: BodyIntent::DrainAndDiscard,
-                    process_response: None,
-                    process_response_consume_body: None,
-                },
+                &FetchAlgorithms::new(BodyIntent::DrainAndDiscard),
                 UseParallelQueue::No,
             );
         }

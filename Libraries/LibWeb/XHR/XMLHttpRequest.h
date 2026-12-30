@@ -19,7 +19,4 @@ class XMLHttpRequest final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(XMLHttpRequest, xml_http_request)
 };
 
-// Whether a synchronous send() of this thread waits for a request with this URL and method, which pauses its event loop.
-WEB_API bool is_synchronous_request_in_progress(URL::URL const&, StringView method);
-
 }

@@ -66,12 +66,11 @@ fn fetch_embedded_content(element: &NodeCell, url: &Url, fetch_id: u64) -> NonNu
     request.use_url_credentials = true;
 
     let algorithms = FetchAlgorithms {
-        body_intent: BodyIntent::DeliverStreamToConsumerAgent,
         process_response: Some(ProcessResponseSteps::new(
             vm,
             ProcessContentResponse { element, fetch_id },
         )),
-        process_response_consume_body: None,
+        ..FetchAlgorithms::new(BodyIntent::DeliverStreamToConsumerAgent)
     };
     let controller = fetch(
         &settings_object,

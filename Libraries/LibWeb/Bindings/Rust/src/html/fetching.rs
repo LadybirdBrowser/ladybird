@@ -91,9 +91,13 @@ unsafe extern "C" {
         process_response_consume_body: *mut c_void,
     );
 
-    /// Spins the event loop of the settings object, or else pauses it, until
-    /// web_html_classic_worker_imported_script_has_response() is true for the cell.
-    fn web_html_wait_for_classic_worker_imported_script(settings_object: *mut c_void, spin: bool, fetch: *mut c_void);
+    /// Spins the event loop of the settings object, or else pauses it, until `condition` is true for the cell.
+    fn web_html_wait_until(
+        settings_object: *mut c_void,
+        spin: bool,
+        cell: *mut c_void,
+        condition: unsafe extern "C" fn(*mut c_void) -> bool,
+    );
 
     /// A copy of the policy container of the settings object without the Content Security Policy and the integrity
     /// policies, which the caller gets a reference to.
@@ -268,9 +272,8 @@ fn perform_fetch_or_fetch(
         return None;
     }
     let algorithms = FetchAlgorithms {
-        body_intent,
-        process_response: None,
         process_response_consume_body: Some(process_response_consume_body),
+        ..FetchAlgorithms::new(body_intent)
     };
     Some(fetch(settings_object, request, &algorithms, use_parallel_queue))
 }
@@ -962,9 +965,8 @@ fn fetch_a_classic_script(
         },
     );
     let algorithms = FetchAlgorithms {
-        body_intent: BodyIntent::ConsumeForCallback,
-        process_response: None,
         process_response_consume_body: Some(process_response_consume_body),
+        ..FetchAlgorithms::new(BodyIntent::ConsumeForCallback)
     };
     let controller = fetch(settings_object, &request, &algorithms, UseParallelQueue::No);
     process_response_consume_body.process_stop_if_stopped_first(vm, &controller);
@@ -1293,14 +1295,11 @@ pub(crate) fn fetch_a_classic_worker_imported_script(
     // 5. Pause until response is not null.
     // AD-HOC: The event loop is spun rather than paused if performFetch was given, since a perform the fetch hook may
     //         queue tasks on it.
-    // SAFETY: The settings object and the cell are live.
-    unsafe {
-        web_html_wait_for_classic_worker_imported_script(
-            settings_object.as_ptr(),
-            perform_fetch.is_some(),
-            fetch.as_ptr().cast(),
-        );
-    }
+    let wait = match perform_fetch {
+        Some(_) => Wait::Spin,
+        None => Wait::Pause,
+    };
+    wait_until_over(settings_object, wait, fetch);
     let body_bytes = fetch.body_bytes.take();
 
     // NB: The event loop gives up on an aborted script before the response comes.
@@ -1362,12 +1361,45 @@ impl ProcessResponseConsumeBody for Gc<EmbedderCell<ClassicWorkerImportedScriptF
     }
 }
 
-/// Whether the response of the classic worker-imported script that the cell is for is not null.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_classic_worker_imported_script_has_response(fetch: NonNull<c_void>) -> bool {
-    // SAFETY: LibWeb passes the cell that fetch_a_classic_worker_imported_script() gave it, which is live.
-    let fetch = unsafe { Gc::from_non_null(fetch.cast::<EmbedderCell<ClassicWorkerImportedScriptFetch>>()) };
-    fetch.response.borrow().is_some()
+impl Awaited for ClassicWorkerImportedScriptFetch {
+    fn is_over(&self) -> bool {
+        self.response.borrow().is_some()
+    }
+}
+
+/// How an algorithm waits on an event loop.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Wait {
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#spin-the-event-loop
+    Spin,
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#pause
+    Pause,
+}
+
+/// What an algorithm waits for.
+pub(crate) trait Awaited: EmbedderValue {
+    fn is_over(&self) -> bool;
+}
+
+/// Waits on the responsible event loop of the settings object until what the cell holds is over.
+pub(crate) fn wait_until_over<T: Awaited>(
+    settings_object: &CppEnvironmentSettingsObject,
+    wait: Wait,
+    cell: Gc<EmbedderCell<T>>,
+) {
+    unsafe extern "C" fn is_over<T: Awaited>(cell: *mut c_void) -> bool {
+        // SAFETY: The event loop lends the condition the cell of wait_until_over(), which it keeps alive for the wait.
+        unsafe { Gc::from_non_null(NonNull::new_unchecked(cell.cast::<EmbedderCell<T>>())) }.is_over()
+    }
+    // SAFETY: The settings object and the cell are live.
+    unsafe {
+        web_html_wait_until(
+            settings_object.as_ptr(),
+            wait == Wait::Spin,
+            cell.as_ptr().cast(),
+            is_over::<T>,
+        );
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-worklet/module-worker-script-graph

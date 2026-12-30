@@ -532,9 +532,8 @@ impl SharedResourceRequest {
         };
         this.will_fetch();
         let algorithms = FetchAlgorithms {
-            body_intent: BodyIntent::DeliverStreamToConsumerAgent,
             process_response: Some(ProcessResponseSteps::new(vm, process_response)),
-            process_response_consume_body: None,
+            ..FetchAlgorithms::new(BodyIntent::DeliverStreamToConsumerAgent)
         };
         let controller = fetch(&settings, fetch_request, &algorithms, UseParallelQueue::No);
         controller.set_stop_steps(vm, weak_this, |vm, request| {

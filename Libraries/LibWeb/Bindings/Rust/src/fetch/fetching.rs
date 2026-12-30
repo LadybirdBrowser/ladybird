@@ -43,16 +43,85 @@ unsafe extern "C" {
     /// cancelAlgorithm aborts, or null.
     fn web_fetch_body_stream_pull_source_cancel(pull_source: *mut c_void) -> *mut c_void;
 
-    /// Returns the fetch controller. The cells are those of a ProcessResponseSteps and of a
-    /// ProcessResponseConsumeBodySteps, or null.
+    /// Returns the fetch controller. The cells are those of a ProcessRequestBodySteps, of a ProcessResponseSteps and of
+    /// a ProcessResponseConsumeBodySteps, or null.
     fn web_fetch_fetch(
         settings_object: *mut c_void,
         request: *mut c_void,
         body_intent: BodyIntent,
+        process_request_body: *mut c_void,
         process_response: *mut c_void,
         process_response_consume_body: *mut c_void,
         use_parallel_queue: bool,
     ) -> *mut c_void;
+}
+
+/// What follows the transmission of the body of a request.
+pub(crate) trait ProcessRequestBody: Trace + 'static {
+    /// https://fetch.spec.whatwg.org/#process-request-body
+    fn process_request_body_chunk_length(&self, vm: &Vm, bytes_length: u64);
+
+    /// https://fetch.spec.whatwg.org/#process-request-end-of-body
+    fn process_request_end_of_body(&self, vm: &Vm);
+}
+
+struct ProcessRequestBodyCell(Box<dyn ProcessRequestBody>);
+
+// SAFETY: The algorithms are all this holds.
+unsafe impl Trace for ProcessRequestBodyCell {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.0.trace(visitor);
+    }
+}
+
+static PROCESS_REQUEST_BODY_CLASS: EmbedderClass<ProcessRequestBodyCell> =
+    EmbedderClass::new("FetchProcessRequestBody");
+
+impl EmbedderValue for ProcessRequestBodyCell {
+    const CLASS: &'static EmbedderClass<Self> = &PROCESS_REQUEST_BODY_CLASS;
+}
+
+#[derive(Clone, Copy, Trace)]
+pub(crate) struct ProcessRequestBodySteps(Gc<EmbedderCell<ProcessRequestBodyCell>>);
+
+impl ProcessRequestBodySteps {
+    pub(crate) fn new(vm: &Vm, steps: impl ProcessRequestBody) -> Self {
+        Self(PROCESS_REQUEST_BODY_CLASS.allocate(vm, |_| ProcessRequestBodyCell(Box::new(steps))))
+    }
+
+    /// # Safety
+    ///
+    /// `cell` must be the live cell of a ProcessRequestBodySteps.
+    unsafe fn from_raw(cell: NonNull<c_void>) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        Self(unsafe { Gc::from_non_null(cell.cast()) })
+    }
+}
+
+/// # Safety
+///
+/// `process_request_body` must be the live cell of a ProcessRequestBodySteps.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_fetch_process_request_body_chunk_length(
+    process_request_body: NonNull<c_void>,
+    bytes_length: u64,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let steps = unsafe { ProcessRequestBodySteps::from_raw(process_request_body) };
+    steps
+        .0
+        .0
+        .process_request_body_chunk_length(Vm::of_this_thread(), bytes_length);
+}
+
+/// # Safety
+///
+/// `process_request_body` must be the live cell of a ProcessRequestBodySteps.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_fetch_process_request_end_of_body(process_request_body: NonNull<c_void>) {
+    // SAFETY: Guaranteed by the caller.
+    let steps = unsafe { ProcessRequestBodySteps::from_raw(process_request_body) };
+    steps.0.0.process_request_end_of_body(Vm::of_this_thread());
 }
 
 /// https://fetch.spec.whatwg.org/#process-response
@@ -210,8 +279,21 @@ pub(crate) enum BodyIntent {
 /// The algorithms that a fetch is given.
 pub(crate) struct FetchAlgorithms {
     pub(crate) body_intent: BodyIntent,
+    pub(crate) process_request_body: Option<ProcessRequestBodySteps>,
     pub(crate) process_response: Option<ProcessResponseSteps>,
     pub(crate) process_response_consume_body: Option<ProcessResponseConsumeBodySteps>,
+}
+
+impl FetchAlgorithms {
+    /// Algorithms that are all null.
+    pub(crate) fn new(body_intent: BodyIntent) -> Self {
+        Self {
+            body_intent,
+            process_request_body: None,
+            process_response: None,
+            process_response_consume_body: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -233,6 +315,9 @@ pub(crate) fn fetch(
             settings_object.as_ptr(),
             request.as_ptr(),
             algorithms.body_intent,
+            algorithms
+                .process_request_body
+                .map_or(core::ptr::null_mut(), |steps| steps.0.as_ptr().cast()),
             algorithms
                 .process_response
                 .map_or(core::ptr::null_mut(), ProcessResponseSteps::as_ptr),
