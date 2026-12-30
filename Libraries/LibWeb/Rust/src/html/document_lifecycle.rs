@@ -44,6 +44,7 @@ use crate::dom::dispatch::relevant_window;
 use crate::dom::dispatch::{fire_an_event_at_the_window, fire_beforeunload_event};
 use crate::dom::document::descendant_navigables;
 use crate::dom::document::did_change_whether_it_delays_its_container;
+use crate::dom::document::document_tree_child_navigables;
 use crate::dom::document::invalidate_full_activity;
 use crate::dom::document::is_fully_active;
 use crate::dom::document::release_held_parser_start;
@@ -201,6 +202,52 @@ pub(super) fn root_document(document: NodeRef) -> ForeignCellRoot {
 pub(super) fn rooted_document(root: &ForeignCellRoot) -> NodeRef {
     // SAFETY: The root was made from a document, and keeps it alive.
     unsafe { NodeRef::from_cell_unchecked(root.cell().cast::<NodeCell>()) }
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#printing-steps
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn run_the_printing_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // 1. The user agent may display a message to the user or return (or both).
+
+    // 2. If the active sandboxing flag set of document has the sandboxed modals flag set, then return.
+    if document
+        .document_core()
+        .active_sandboxing_flag_set()
+        .contains(SandboxingFlagSet::SANDBOXED_MODALS)
+    {
+        return;
+    }
+
+    // 3. The user agent must fire an event named beforeprint at the relevant global object of document, as well as
+    //    any child navigable in it.
+    fire_a_print_event(main_thread, document, ak::fly_string_raw!("beforeprint"));
+
+    // FIXME: 4. The user agent should offer the user the opportunity to obtain a physical form (or the representation
+    //           of a physical form) of document. The user agent may wait for the user to either accept or decline
+    //           before returning; if so, the user agent must pause while the method is waiting. Even if the user agent
+    //           doesn't wait at this point, the user agent must use the state of the relevant documents as they are at
+    //           this point in the algorithm if and when it eventually creates the alternate form.
+
+    // 5. The user agent must fire an event named afterprint at the relevant global object of document, as well as any
+    //    child navigables in it.
+    fire_a_print_event(main_thread, document, ak::fly_string_raw!("afterprint"));
+}
+
+fn fire_a_print_event(main_thread: &mut MainThread<'_>, document: NodeRef, event_type: usize) {
+    if let Some(window) = relevant_window(main_thread, document.into()) {
+        fire_an_event(main_thread, window, event_type, 0);
+    }
+
+    // NB: The events go to the active windows of the child navigables that are in this process.
+    for child_navigable in document_tree_child_navigables(document) {
+        let child_navigable = rooted_navigable(&child_navigable).as_local();
+        if let Some(child_document) = child_navigable.and_then(LocalNavigableRef::active_document)
+            && let Some(window) = relevant_window(main_thread, child_document.into())
+        {
+            fire_an_event(main_thread, window, event_type, 0);
+        }
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#make-document-unsalvageable

@@ -423,7 +423,12 @@ pub(crate) fn create_page_transition_event(
 /// https://dom.spec.whatwg.org/#concept-event-fire
 ///
 /// Can run script, allocate and change the tree.
-pub(crate) fn fire_an_event(main_thread: &mut MainThread<'_>, target: NodeRef, event_type: usize, init: u8) -> bool {
+pub(crate) fn fire_an_event(
+    main_thread: &mut MainThread<'_>,
+    target: impl Into<EventTargetRef>,
+    event_type: usize,
+    init: u8,
+) -> bool {
     // FIXME: 1. Let recordingTimingAsTask be the result of calling start recording task time if needed given target's
     //           relevant settings object.
 
@@ -435,7 +440,7 @@ pub(crate) fn fire_an_event(main_thread: &mut MainThread<'_>, target: NodeRef, e
     let event = create_event(main_thread, event_type, init);
 
     // 6. Let result be the result of dispatching event at target, with legacy target override flag set if set.
-    dispatch_event_at(main_thread, event, EventTargetRef::from(target)).not_canceled
+    dispatch_event_at(main_thread, event, target.into()).not_canceled
 
     // FIXME: 7. If recordingTimingAsTask is true: ...
     // 8. Return result.

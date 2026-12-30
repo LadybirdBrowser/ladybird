@@ -263,6 +263,7 @@ use crate::html::declarative_refresh;
 use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
 use crate::html::document_activation;
+use crate::html::document_lifecycle::run_the_printing_steps;
 pub use crate::html::event_loop::task::TaskRetention;
 use crate::html::file_input;
 pub use crate::html::file_input::FileListOps;
@@ -5098,6 +5099,12 @@ pub fn document_ancestor_navigables(cx: impl OnMainThread, document: &NodeCell) 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#descendant-navigables
 pub fn document_descendant_navigables(cx: impl OnMainThread, document: &NodeCell) -> Vec<ForeignCellRoot> {
     super::document::descendant_navigables(node(cx, document))
+}
+
+/// https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#printing-steps
+pub fn document_run_the_printing_steps(cx: impl OnMainThread, document: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, document);
+    run_the_printing_steps(&mut main_thread, document);
 }
 
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#document-tree-child-navigables
