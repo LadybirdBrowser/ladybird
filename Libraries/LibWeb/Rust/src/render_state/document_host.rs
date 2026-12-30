@@ -670,6 +670,7 @@ impl DocumentHost {
     /// to take its own with.
     pub(crate) fn keep_style_inputs(&self, root: StyleNodeID, inputs: Arc<SealedStyleInputs>) {
         *self.style_inputs.borrow_mut() = Some((root, inputs));
+        self.engine_memo.needs_pass_for_read.set(false);
     }
 
     /// The root and the sealed inputs of the last style update the host took or let fly.

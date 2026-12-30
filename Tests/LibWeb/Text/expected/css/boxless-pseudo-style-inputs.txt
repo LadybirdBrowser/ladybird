@@ -1,0 +1,13 @@
+Ancestor: 1px -> 11px
+Origin: 11px -> 12px
+Registration: 2px -> 13px
+Root font: 10px -> 20px
+Attribute: 3px -> 17px
+Class: 6px -> 16px
+Color scheme: rgb(0, 0, 0) -> rgb(255, 255, 255)
+Media query: 15px -> 5px
+Author sheet: 12px -> 21px
+Declaration: 21px -> 22px
+User sheet: 22px -> 23px
+Remove user sheet: 23px -> 22px
+Viewport: 25px -> 30px

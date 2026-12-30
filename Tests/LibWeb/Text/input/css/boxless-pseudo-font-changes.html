@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #before::before, #after::after, dialog::backdrop, #first::before, #generated::before,
+    #hidden::first-letter, #item::marker, #pending::after {
+        font: 25px/1 TestFace, monospace;
+        background-size: 1ch 1ch;
+    }
+    #pending::after { font-family: PendingFace, monospace; }
+    #first::before { font-family: FirstFace, monospace; }
+    #generated::before { content: ""; font-family: GeneratedFace, monospace; }
+</style>
+<div id="before"></div>
+<div id="after"></div>
+<dialog></dialog>
+<div hidden>
+    <div id="hidden">Letter</div>
+    <div id="item" style="display: list-item"></div>
+</div>
+<div id="pending"></div>
+<div id="first"></div>
+<div id="generated"></div>
+<script>
+    promiseTest(async () => {
+        const faces = ["FirstFace", "TestFace", "GeneratedFace"].map(name =>
+            new FontFace(name, "url(../wpt-import/fonts/Ahem.ttf)").load());
+        const [first, face, generated] = await Promise.all(faces);
+        const results = [];
+        const size = (selector, pseudo) => getComputedStyle(document.querySelector(selector), pseudo).backgroundSize;
+        const cases = [
+            ["#before", "::before"],
+            ["#after", "::after"],
+            ["dialog", "::backdrop"],
+            ["#hidden", "::first-letter"],
+            ["#item", "::marker"],
+        ];
+        const fallback = cases.map(([selector, pseudo]) => size(selector, pseudo));
+        results.push(`All start with fallback metrics: ${fallback.every(value => parseFloat(value) < 24)}`);
+        const setups = () => internals.styleEngineCounters().styleEngineTransactionSetups;
+        const before = setups();
+        document.fonts.add(first);
+        results.push(`First read after adding the face: ${size("#first", "::before")}`);
+
+        const afterFirstRead = setups();
+        for (let i = 0; i < 10; ++i)
+            size("#first", "::before");
+        results.push(`Transactions for first and repeated reads: ${afterFirstRead - before}, ${setups() - afterFirstRead}`);
+
+        document.fonts.add(face);
+        for (const [selector, pseudo] of cases)
+            results.push(`${selector}${pseudo}: ${size(selector, pseudo)}`);
+        document.fonts.delete(face);
+        for (const [i, [selector, pseudo]] of cases.entries())
+            results.push(`${selector}${pseudo} back to fallback: ${size(selector, pseudo) === fallback[i]}`);
+
+        const style = getComputedStyle(document.querySelector("#generated"), "::before");
+        const initial = style.backgroundSize;
+        document.fonts.add(generated);
+        results.push(`Generated: ${parseFloat(initial) < 24} -> ${style.backgroundSize}`);
+        document.fonts.delete(generated);
+        results.push(`Generated back to fallback: ${style.backgroundSize === initial}`);
+        const pending = new FontFace("PendingFace", "url(../wpt-import/fonts/Ahem.ttf?pending)");
+        document.fonts.add(pending);
+        const after = getComputedStyle(document.querySelector("#pending"), "::after");
+        const beforeLoad = after.backgroundSize;
+        await pending.load();
+        results.push(`Pending: ${parseFloat(beforeLoad) < 24} -> ${after.backgroundSize}`);
+        results.forEach(println);
+    });
+</script>

@@ -113,7 +113,12 @@ impl FontComputerState {
 
     // Every change to what a font resolution would answer passes through here. Nothing else may touch
     // environment_generation.
-    fn bump_environment_generation(&self) -> u64 {
+    fn bump_environment_generation(&self, document: Option<NodeRef>) -> u64 {
+        if let Some(document) = document
+            && let Some(host) = document.document_core().style_engine_host()
+        {
+            host.engine_memo().needs_pass_for_read.set(true);
+        }
         let generation = next_environment_generation();
         self.environment_generation.set(generation);
         self.has_published_font_faces.set(false);
@@ -205,7 +210,7 @@ impl FontComputerState {
 
     /// Forgets the cascades of the requests that name a family, and has the elements that use them resolve again.
     fn clear_computed_font_cache(&self, document: NodeRef, family: &Utf16FlyString) {
-        let generation = self.bump_environment_generation();
+        let generation = self.bump_environment_generation(Some(document));
         // The forgotten cascades of the requests that only name the family through a generic one.
         let mut font_lists = Vec::new();
         self.memo().forget_matching(generation, |request, font_list| {
@@ -281,7 +286,7 @@ impl FontComputerState {
         add_faces: AddFontFaces<'_>,
     ) {
         let document = document.map(|document| crate::dom::bindings::node(cx, document));
-        let generation = self.bump_environment_generation();
+        let generation = self.bump_environment_generation(document);
         let memo = self.memo();
         if !memo.begin_change(generation, families) {
             return;

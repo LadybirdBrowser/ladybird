@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    html { font-size: 10px; }
+    #target::before {
+        margin-top: var(--inherited, 1px);
+        margin-right: var(--registered, 2px);
+        margin-bottom: 1rem;
+        padding-top: attr(data-size px, 3px);
+        padding-bottom: 5px;
+        padding-left: 6px;
+    }
+    #scheme::after { color-scheme: light dark; color: light-dark(black, white); }
+    @media (prefers-color-scheme: dark) { #target::before { padding-bottom: 15px; } }
+    #target.active::before { padding-left: 16px; }
+</style>
+<div id="ancestor"><div id="target"></div></div>
+<div id="scheme"></div>
+<iframe width="200" height="100"></iframe>
+<script>
+    test(() => {
+        const results = [];
+        const ancestor = document.querySelector("#ancestor");
+        const target = document.querySelector("#target");
+        const style = getComputedStyle(target, "::before");
+        function check(label, property, change) {
+            const before = style[property];
+            change();
+            results.push(`${label}: ${before} -> ${style[property]}`);
+        }
+
+        check("Ancestor", "marginTop", () => ancestor.style.setProperty("--inherited", "11px"));
+        check("Origin", "marginTop", () => target.style.setProperty("--inherited", "12px"));
+        check("Registration", "marginRight", () => CSS.registerProperty({
+            name: "--registered", syntax: "<length>", inherits: false, initialValue: "13px"
+        }));
+        check("Root font", "marginBottom", () => document.documentElement.style.fontSize = "20px");
+        check("Attribute", "paddingTop", () => target.dataset.size = "17");
+        check("Class", "paddingLeft", () => target.classList.add("active"));
+
+        internals.setPreferredColorScheme("light");
+        const scheme = getComputedStyle(document.querySelector("#scheme"), "::after");
+        const color = scheme.color;
+        internals.setPreferredColorScheme("dark");
+        results.push(`Color scheme: ${color} -> ${scheme.color}`);
+        check("Media query", "paddingBottom", () => internals.setPreferredColorScheme("light"));
+        internals.setPreferredColorScheme("auto");
+
+        const sheet = document.createElement("style");
+        sheet.textContent = "#target::before { margin-top: 21px; }";
+        check("Author sheet", "marginTop", () => document.head.append(sheet));
+        check("Declaration", "marginTop", () => sheet.sheet.cssRules[0].style.marginTop = "22px");
+        check("User sheet", "marginTop", () => internals.setUserStyle("#target::before { margin-top: 23px !important; }"));
+        check("Remove user sheet", "marginTop", () => internals.setUserStyle(""));
+
+        const frame = document.querySelector("iframe");
+        const doc = frame.contentDocument;
+        const rule = doc.createElement("style");
+        rule.textContent = "body::after { margin-top: 10vw; }";
+        doc.head.append(rule);
+        const after = frame.contentWindow.getComputedStyle(doc.body, "::after");
+        frame.contentWindow.getComputedStyle(doc.body).fontSize;
+        frame.width = 250;
+        const width = after.marginTop;
+        frame.width = 300;
+        results.push(`Viewport: ${width} -> ${after.marginTop}`);
+        results.forEach(println);
+    });
+</script>

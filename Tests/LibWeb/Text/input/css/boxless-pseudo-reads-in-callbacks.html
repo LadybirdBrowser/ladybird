@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe width="200" height="100"></iframe>
+<script>
+    promiseTest(async () => {
+        const frame = document.querySelector("iframe");
+        const view = frame.contentWindow;
+        const doc = frame.contentDocument;
+        const style = doc.createElement("style");
+        style.textContent = `
+            #probe::before { font: 25px/1 TestFace, monospace; background-size: 1ch 1ch; margin-left: 10vw; }
+            #box { width: 50px; height: 10px; transition: opacity 10ms; }
+            #box.changed { opacity: 0.5; }
+        `;
+        doc.head.append(style);
+        doc.body.innerHTML = '<div id="probe"></div><div id="box"></div>';
+        const probe = doc.querySelector("#probe");
+        const box = doc.querySelector("#box");
+        const url = new URL("../wpt-import/fonts/Ahem.ttf", document.baseURI);
+        const face = await new view.FontFace("TestFace", `url("${url}")`).load();
+
+        function read() {
+            const { backgroundSize, marginLeft } = view.getComputedStyle(probe, "::before");
+            return `${parseFloat(backgroundSize) < 24 ? "fallback" : backgroundSize}, ${marginLeft}`;
+        }
+        function readAroundFontChange() {
+            doc.fonts.add(face);
+            const added = read();
+            doc.fonts.delete(face);
+            return `${added} -> ${read()}`;
+        }
+        const results = [];
+        async function check(label, start) {
+            const result = await new Promise(resolve => start(() => resolve(readAroundFontChange())));
+            results.push(`${label}: ${result}`);
+        }
+
+        await check("ResizeObserver", callback => {
+            const observer = new view.ResizeObserver(() => {
+                observer.disconnect();
+                callback();
+            });
+            observer.observe(box);
+        });
+        await check("Media query listener", callback => {
+            view.matchMedia("(min-width: 250px)").addEventListener("change", callback, { once: true });
+            frame.width = 300;
+        });
+        await check("Transition event", callback => {
+            box.offsetWidth;
+            box.addEventListener("transitionrun", callback, { once: true });
+            box.className = "changed";
+        });
+        await check("Pending style in the parent", callback => {
+            const sheet = document.createElement("style");
+            sheet.textContent = "iframe { width: 400px; }";
+            document.head.append(sheet);
+            callback();
+        });
+        results.forEach(println);
+    });
+</script>

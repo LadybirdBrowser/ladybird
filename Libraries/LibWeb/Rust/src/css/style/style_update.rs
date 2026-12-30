@@ -160,10 +160,13 @@ fn current_viewport_rect(document: NodeRef) -> FfiCssPixelRect {
 }
 
 fn update_viewport_rect(document: NodeRef) {
-    host_of(document)
-        .engine_memo()
-        .style_computer
-        .update_viewport_rect(current_viewport_rect(document));
+    let memo = host_of(document).engine_memo();
+    let previous = memo.style_computer.viewport_rect();
+    let viewport = current_viewport_rect(document);
+    if previous.width != viewport.width || previous.height != viewport.height {
+        memo.needs_pass_for_read.set(true);
+    }
+    memo.style_computer.update_viewport_rect(viewport);
     document.document_core().invalidated_viewport_axes().set(0);
 }
 
@@ -426,22 +429,17 @@ fn take_transactions(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum DocumentWithoutBrowsingContext {
-    Skip,
-    Update,
+enum StyleUpdateKind {
+    Document,
+    ElementRead,
 }
 
 /// Runs one style update, which may stop at its limit of passes with what they fed back still pending.
-fn update_style_once(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    read: &BegunRead,
-    without_browsing_context: DocumentWithoutBrowsingContext,
-) {
+fn update_style_once(main_thread: &mut MainThread<'_>, document: NodeRef, read: &BegunRead, kind: StyleUpdateKind) {
     measure_update(main_thread, document, |main_thread| {
         lay_out_container(main_thread, document);
         let core = document.document_core();
-        if !core.has_browsing_context() && without_browsing_context == DocumentWithoutBrowsingContext::Skip {
+        if !core.has_browsing_context() && kind == StyleUpdateKind::Document {
             return;
         }
 
@@ -457,7 +455,8 @@ fn update_style_once(
         // goes on, and the update must find that it has nothing to do: a source of style work that left no trace for the
         // check is a missing flag.
         let host = host_of(document);
-        let has_no_style_work = !has_style_work(main_thread, document, read);
+        let refresh_inputs = kind == StyleUpdateKind::ElementRead && host.engine_memo().needs_pass_for_read.get();
+        let has_no_style_work = !refresh_inputs && !has_style_work(main_thread, document, read);
         if has_no_style_work && !host.engine_memo().style_self_check.is_enabled() {
             return;
         }
@@ -468,7 +467,7 @@ fn update_style_once(
         update_styles_of_moved_highlights(main_thread, document);
         in_style_update(main_thread, document, |main_thread| {
             in_stabilization_epoch(main_thread, document, |main_thread| {
-                if !begin_inputs(main_thread, document, read) {
+                if !begin_inputs(main_thread, document, read) && !refresh_inputs {
                     self_check_flown_update(document, read);
                     return;
                 }
@@ -502,7 +501,7 @@ pub(crate) fn update_style(main_thread: &mut MainThread<'_>, document: NodeRef) 
     );
     let stopped_passes = || statistics(document).pass_guard_hits;
     let mut stopped_before = stopped_passes();
-    update_style_once(main_thread, document, read, DocumentWithoutBrowsingContext::Skip);
+    update_style_once(main_thread, document, read, StyleUpdateKind::Document);
     if stopped_passes() == stopped_before {
         return;
     }
@@ -513,7 +512,7 @@ pub(crate) fn update_style(main_thread: &mut MainThread<'_>, document: NodeRef) 
     in_stabilization_epoch(main_thread, document, |main_thread| {
         stopped_before = stopped_passes();
         while transaction::has_pending(document, read) && !is_at_style_stabilization_bound(document, read) {
-            update_style_once(main_thread, document, read, DocumentWithoutBrowsingContext::Skip);
+            update_style_once(main_thread, document, read, StyleUpdateKind::Document);
             if stopped_passes() == std::mem::replace(&mut stopped_before, stopped_passes()) {
                 break;
             }
@@ -805,7 +804,10 @@ fn update_style_for_read(
         layout_step(main_thread, document, DocumentLayoutStep::EnsureStyleEngineTracksTree);
     }
 
-    if mode != FfiStyleUpdateMode::Normal && (target.pseudo_element.is_none() || target.is_synthetic_pseudo_element()) {
+    if mode != FfiStyleUpdateMode::Normal
+        && (target.pseudo_element.is_none() || target.is_synthetic_pseudo_element())
+        && (!host_of(document).engine_memo().needs_pass_for_read.get() || is_running_update_layout(document))
+    {
         // OPTIMIZATION: When nothing style-related is pending anywhere that could affect this document, nothing below
         //               runs a style update, and the scan of the inheritance chain answers the read directly where the
         //               chain has style throughout, or a display:none element stops the read above every element without.
@@ -935,10 +937,12 @@ fn run_style_updates_of_read(main_thread: &mut MainThread<'_>, document: NodeRef
     //     property animations does that moves one level per pass. The read wants them all.
     let stopped_passes = || statistics(document).pass_guard_hits;
     let mut stopped_before = stopped_passes();
-    let mut update = can_run_style_update || (!is_running_update_layout && transaction::has_pending(document, read));
+    let mut update = can_run_style_update
+        || (!is_running_update_layout
+            && (transaction::has_pending(document, read) || host_of(document).engine_memo().needs_pass_for_read.get()));
     let ran_style_update = update;
     while update {
-        update_style_once(main_thread, document, read, DocumentWithoutBrowsingContext::Update);
+        update_style_once(main_thread, document, read, StyleUpdateKind::ElementRead);
         update = stopped_passes() != std::mem::replace(&mut stopped_before, stopped_passes())
             && transaction::has_pending(document, read)
             && !is_at_style_stabilization_bound(document, read);
@@ -1025,7 +1029,7 @@ fn read_style(
             answer = TargetedStyleAnswer::HeldStyle;
             break;
         }
-        update_style_once(main_thread, document, read, DocumentWithoutBrowsingContext::Update);
+        update_style_once(main_thread, document, read, StyleUpdateKind::ElementRead);
         answer = read_inheritance_chain(main_thread);
         round += 1;
     }
