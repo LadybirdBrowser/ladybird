@@ -106,6 +106,20 @@ void clear_themes_of(Extension const& extension)
         changed({}, nullptr);
 }
 
+// windows.WINDOW_ID_CURRENT
+static constexpr i64 window_id_current = -2;
+
+// A tab can call the API before the UI tells us its window. Only requests relative to
+// that tab have to wait. Without a window ID, update and reset affect the global theme.
+bool needs_current_window(StringView function, StringView arguments_json)
+{
+    auto parsed = JsonValue::from_string(arguments_json);
+    if (parsed.is_error() || !parsed.value().is_array() || parsed.value().as_array().is_empty())
+        return false;
+    auto const& id = parsed.value().as_array().at(0);
+    return id.get_i64() == window_id_current || (id.is_null() && function == "getCurrent"sv);
+}
+
 ErrorOr<Optional<String>, String> handle_request(Extension const& extension, Optional<u64> current_window, StringView function, StringView arguments_json)
 {
     auto read = function == "getCurrent"sv;
@@ -122,8 +136,7 @@ ErrorOr<Optional<String>, String> handle_request(Extension const& extension, Opt
     auto requested_id = args.at(0).get_i64();
     Optional<u64> window_id;
     if (requested_id.has_value()) {
-        // windows.WINDOW_ID_CURRENT
-        if (*requested_id == -2)
+        if (*requested_id == window_id_current)
             window_id = current_window;
         else if (*requested_id > 0)
             window_id = *requested_id;

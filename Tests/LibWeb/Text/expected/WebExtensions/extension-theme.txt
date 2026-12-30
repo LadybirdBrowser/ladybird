@@ -15,6 +15,8 @@ fallback: red red red, event: one reset
 reset: - - -, event: two #fbee10, global reset
 invalid calls: - - -, event: -
 current window: red blue red, event: global blue, one red
+before placement: pending, pending
+after placement: red, red
 another extension tried to reset: red blue
 global reset keeps another extension's override: green -
 reader saw: window #fbee10, window rgb(12, 14, 16), global red, window #fbee10, window reset, window #fbee10, global reset, global blue, window red, window green, global reset, window reset
