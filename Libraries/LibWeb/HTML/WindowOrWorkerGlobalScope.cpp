@@ -24,13 +24,11 @@
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/EventTiming/PerformanceEventTiming.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
-#include <LibWeb/HTML/VisibilityStateEntry.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/HTML/WindowProxy.h>
@@ -55,9 +53,6 @@ extern "C" {
 void web_rust_event_source_forcibly_close_all(EnvironmentSettingsObject&);
 // Defined in Bindings/Rust/src/indexed_db/exports.rs.
 void web_rust_indexed_db_close_all_connections(EnvironmentSettingsObject&);
-// Defined in Bindings/Rust/src/performance_timeline/exports.rs.
-void web_rust_performance_timeline_queue_performance_entry(EnvironmentSettingsObject&, PerformanceTimeline::PerformanceEntry*);
-void web_rust_performance_timeline_add_performance_entry(EnvironmentSettingsObject&, PerformanceTimeline::PerformanceEntry*, bool check_if_performance_buffer_is_full);
 }
 
 static Compositor::CompositorHost* compositor_host_for(EnvironmentSettingsObject& settings_object)
@@ -126,16 +121,6 @@ void web_html_begin_image_decode_for_image_bitmap(EnvironmentSettingsObject& set
 void web_html_end_image_decode_for_image_bitmap(GC::Cell* token)
 {
     end_rendering_pending_operation(token);
-}
-
-void queue_performance_entry(EnvironmentSettingsObject& global_settings_object, GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry)
-{
-    web_rust_performance_timeline_queue_performance_entry(global_settings_object, new_entry.ptr());
-}
-
-void add_performance_entry(EnvironmentSettingsObject& global_settings_object, GC::Ref<PerformanceTimeline::PerformanceEntry> new_entry, CheckIfPerformanceBufferIsFull check_if_performance_buffer_is_full)
-{
-    web_rust_performance_timeline_add_performance_entry(global_settings_object, new_entry.ptr(), check_if_performance_buffer_is_full == CheckIfPerformanceBufferIsFull::Yes);
 }
 
 void forcibly_close_all_event_sources(EnvironmentSettingsObject& global_settings_object)

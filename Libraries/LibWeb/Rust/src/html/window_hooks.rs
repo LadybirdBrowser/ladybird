@@ -14,6 +14,7 @@ use super::window::WindowCore;
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::dispatch::relevant_window;
 use crate::dom::event_target::{EventTargetCell, EventTargetRef};
+use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
 
@@ -32,6 +33,12 @@ pub struct WindowHooks {
     pub close_watcher_manager: fn(&EventTargetCell) -> NonNull<CloseWatcherManager>,
     /// https://drafts.csswg.org/cssom-view/#dom-window-innerheight
     pub inner_height: fn(&EventTargetCell) -> i32,
+    /// Queues a new VisibilityStateEntry whose visibility state is that of the document and whose timestamp is the
+    /// given one, or the current high resolution time given the document's relevant global object.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#visibilitystateentry
+    pub queue_visibility_state_entry: fn(document: &NodeCell, timestamp: Option<f64>),
+    /// https://w3c.github.io/navigation-timing/#queue-the-navigation-timing-entry
+    pub queue_navigation_timing_entry: fn(document: &NodeCell),
 }
 
 pub(crate) fn hooks(_main_thread: &mut MainThread<'_>) -> &'static WindowHooks {

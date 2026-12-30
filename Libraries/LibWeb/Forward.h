@@ -325,12 +325,6 @@ enum class HistoryAction : u8;
 
 }
 
-namespace Web::EventTiming {
-
-class PerformanceEventTiming;
-
-}
-
 namespace Web::Fetch {
 
 class Headers;
@@ -517,7 +511,6 @@ class SessionHistoryEntry;
 class SharedWorkerGlobalScope;
 class Storage;
 class TimeRanges;
-class VisibilityStateEntry;
 class Window;
 class WindowEnvironmentSettingsObject;
 class WindowProxy;

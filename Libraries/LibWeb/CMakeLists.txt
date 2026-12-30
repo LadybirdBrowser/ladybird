@@ -200,7 +200,6 @@ set(SOURCES
     HTML/StructuredSerialize.cpp
     HTML/StructuredSerializeRustIntegration.cpp
     HTML/TimeRanges.cpp
-    HTML/VisibilityStateEntry.cpp
     HTML/Window.cpp
     HTML/WindowOrWorkerGlobalScope.cpp
     HTML/WindowProxy.cpp

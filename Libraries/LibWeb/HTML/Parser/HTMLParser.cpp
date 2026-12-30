@@ -110,7 +110,6 @@ enum class TheEndOperation : u8 {
     InvokeWebDriverBiDiLoadComplete,
     SetLoadEventEndTime,
     SetPageShowing,
-    QueueNavigationTimingEntry,
 };
 
 enum class TheEndTask : u8 {
@@ -264,9 +263,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::SetPageShowing:
         document.set_page_showing(true);
-        return;
-    case TheEndOperation::QueueNavigationTimingEntry:
-        document.queue_navigation_timing_entry();
         return;
     }
     VERIFY_NOT_REACHED();

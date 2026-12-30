@@ -46,6 +46,7 @@ use crate::html::fragment_scrolling::{
 use crate::html::parser::HtmlParser;
 use crate::html::script;
 use crate::html::window::fire_a_page_transition_event;
+use crate::html::window_hooks;
 use crate::stage::MainThread;
 
 /// The phases of the steps that spin the event loop.
@@ -96,7 +97,6 @@ enum Operation {
     InvokeWebDriverBiDiLoadComplete,
     SetLoadEventEndTime,
     SetPageShowing,
-    QueueNavigationTimingEntry,
 }
 
 /// The tasks the steps queue, see web_html_the_end_queue_task().
@@ -784,7 +784,7 @@ impl EndState {
         completely_finish_loading(&mut main_thread, document_ref);
 
         // 13. Queue the navigation timing entry for the Document.
-        run(document, Operation::QueueNavigationTimingEntry);
+        (window_hooks::hooks(&mut main_thread).queue_navigation_timing_entry)(document);
 
         // 10. If the Document's print when loaded flag is set, then run the printing steps.
         // NB: This runs inside the task queued above, like step 11; see there.

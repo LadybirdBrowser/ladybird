@@ -36,6 +36,7 @@ use super::parser::active_parser;
 use super::script;
 use super::the_end;
 use super::window::fire_a_page_transition_event;
+use super::window_hooks;
 use super::xml_parser;
 use crate::animations::animated_style_updates::flush_throttled_animation_style_update;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
@@ -104,8 +105,6 @@ pub enum DocumentLifecycleOperation {
     // Updating the visibility state.
     RenderingPendingDocumentChanged,
     RunPageVisibilityChangeStepsForTimers,
-    QueueInitialVisibilityStateEntry,
-    QueueVisibilityStateEntry,
     RunViewTransitionPageVisibilityChangeSteps,
     RunPageVisibilityChangeSteps,
     ResumeRendering,
@@ -276,7 +275,7 @@ fn set_the_initial_visibility_state(main_thread: &mut MainThread<'_>, document: 
 
     // 2. Queue a new VisibilityStateEntry whose visibility state is document's visibility state and whose timestamp
     //    is 0.
-    run(main_thread, document, Operation::QueueInitialVisibilityStateEntry);
+    (window_hooks::hooks(main_thread).queue_visibility_state_entry)(document.cell(), Some(0.0));
 
     // AD-HOC: Record the initial viewport and visual viewport state so that if the viewport changes before the
     //         first rendering update (e.g. in our fullscreen tests), change events are still fired.
@@ -305,7 +304,7 @@ fn update_the_visibility_state(main_thread: &mut MainThread<'_>, document: NodeR
 
     // 3. Queue a new VisibilityStateEntry whose visibility state is visibilityState and whose timestamp is the current
     //    high resolution time given document's relevant global object.
-    run(main_thread, document, Operation::QueueVisibilityStateEntry);
+    (window_hooks::hooks(main_thread).queue_visibility_state_entry)(document.cell(), None);
 
     // FIXME: 4. Run the screen orientation change steps with document.
 

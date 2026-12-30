@@ -7,7 +7,6 @@
 //! Performance Timeline, https://w3c.github.io/performance-timeline/
 
 pub(crate) mod entry_types;
-pub(crate) mod exports;
 pub(crate) mod performance_entry;
 pub(crate) mod performance_entry_tuple;
 pub(crate) mod performance_observer;
