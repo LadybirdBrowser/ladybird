@@ -138,6 +138,20 @@
             message => message.source === allowedPage && message.data.content?.options === false
         );
         println(`options page opened in a new tab: ${options.data.tabId !== privateTab}`);
+
+        // Put the normal tab back in the state it has before its first navigation commits.
+        // Opening the same page in private must not overwrite that pending normal tab.
+        await call(allowedPage, "blank", options.data.tabId);
+        await call(allowedPage, "update", { tabId: privateTab, url: optionsUrl + "?open" });
+        const privateOptions = await nextMessage(
+            message => message.source === allowedPage && message.data.content?.options === true
+        );
+        await call(allowedPage, "openOptionsPage");
+        const reopened = await nextMessage(
+            message => message.source === allowedPage && message.data.content?.options === false
+        );
+        println(`reused blank normal options tab after private open: ${reopened.data.tabId === options.data.tabId}`);
+        await call(allowedPage, "remove", privateOptions.data.tabId);
         await call(allowedPage, "remove", options.data.tabId);
 
         println(`deny: "${await internals.setExtensionPrivateBrowsingAllowed(allowed.id, false)}"`);

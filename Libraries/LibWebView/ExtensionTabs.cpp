@@ -1412,8 +1412,6 @@ static ErrorOr<void, String> open_settings_page(URL::URL const& url, Optional<Vi
         if (view.on_activate_tab_and_window)
             view.on_activate_tab_and_window();
     };
-    // The last tab opened for each URL, which may still be loading it.
-    static NeverDestroyed<HashMap<String, WeakPtr<ViewImplementation>>> opened_tabs;
     // INTEROP: Show a tab that already has the settings page open.
     // NB: That is any tab, also one that the UI did not report in a window yet, as one opened by the call before.
     // NB: Only a tab as private as the opener counts, so that the settings page never brings another kind of window
@@ -1436,8 +1434,13 @@ static ErrorOr<void, String> open_settings_page(URL::URL const& url, Optional<Vi
     }
     // NB: The tab that was opened for the settings page shows about:blank until it loads the page, and also once
     //     something navigates it there. It loads the settings page again, so that it never stays blank.
+    // A private tab can be loading the same URL while a normal tab is still blank.
+    using Tabs = HashMap<String, WeakPtr<ViewImplementation>>;
+    static NeverDestroyed<Tabs> normal_tabs;
+    static NeverDestroyed<Tabs> private_tabs;
+    auto& opened_tabs = is_private == IsPrivate::Yes ? *private_tabs : *normal_tabs;
     auto key = url.serialize(URL::ExcludeFragment::Yes);
-    if (auto opened = opened_tabs->get(key).value_or(nullptr); opened && opened->url() == URL::about_blank() && is_tab(*opened) && opened->is_private() == is_private) {
+    if (auto opened = opened_tabs.get(key).value_or(nullptr); opened && opened->url() == URL::about_blank() && is_tab(*opened) && opened->is_private() == is_private) {
         opened->load_for_extension(url);
         show(*opened);
         return {};
@@ -1445,7 +1448,7 @@ static ErrorOr<void, String> open_settings_page(URL::URL const& url, Optional<Vi
     auto view = opener.has_value() ? opener->open_blank_new_tab_for_extension(Web::HTML::ActivateTab::Yes, is_private) : Optional<ViewImplementation&> {};
     if (!view.has_value())
         return "The tab could not be opened"_string;
-    opened_tabs->set(move(key), view->make_weak_ptr());
+    opened_tabs.set(move(key), view->make_weak_ptr());
     view->load_from_browser_ui(url);
     show(*view);
     return {};
