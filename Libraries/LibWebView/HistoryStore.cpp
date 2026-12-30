@@ -479,7 +479,7 @@ ErrorOr<NonnullOwnPtr<HistoryStore>> HistoryStore::create(Database::Database& da
     )#"sv));
     constexpr auto most_visited_pages = R"#(
         SELECT url FROM History
-        WHERE visit_count > 0 AND (url LIKE 'http://%' OR url LIKE 'https://%')
+        WHERE visit_count > 0 AND direct_visit_count >= 0 AND (url LIKE 'http://%' OR url LIKE 'https://%')
         ORDER BY visit_count DESC, last_visited_time DESC, url ASC
     )#"sv;
     statements.most_visited_candidates = TRY(database.prepare_statement(TRY(String::formatted("{} LIMIT ?;", most_visited_pages))));
