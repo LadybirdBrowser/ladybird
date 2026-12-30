@@ -57,6 +57,19 @@ const calls = {
         await browser.downloads.erase({ id });
         return [item.incognito, item.cookieStoreId];
     },
+    blank: async tabId => {
+        const blank = new Promise(resolve => {
+            const listener = (id, change, tab) => {
+                if (id !== tabId || tab.url !== "about:blank" || tab.status !== "complete") return;
+                browser.tabs.onUpdated.removeListener(listener);
+                resolve();
+            };
+            browser.tabs.onUpdated.addListener(listener);
+        });
+        await browser.tabs.update(tabId, { url: "about:blank" });
+        await blank;
+        return true;
+    },
     openOptionsPage: async () => (await browser.runtime.openOptionsPage()) === undefined,
     remove: async tabId => (await browser.tabs.remove(tabId)) === undefined,
 };
