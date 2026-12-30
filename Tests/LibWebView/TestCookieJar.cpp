@@ -45,12 +45,42 @@ TEST_CASE(cookies_round_trip_on_fresh_database)
         // The jar flushes dirty cookies to the database on destruction.
     }
 
-    auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+    TRY_OR_FAIL(database->execute_raw("UPDATE Cookies SET creation_time = 1;"));
+    {
+        auto jar = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+        auto cookies = jar->get_all_cookies();
+        EXPECT_EQ(cookies.size(), 1uz);
+        EXPECT_EQ(cookies[0].name, "foo"_string);
+        EXPECT_EQ(cookies[0].value, "bar"_string);
 
-    auto cookies = jar->get_all_cookies();
-    EXPECT_EQ(cookies.size(), 1uz);
-    EXPECT_EQ(cookies[0].name, "foo"_string);
-    EXPECT_EQ(cookies[0].value, "bar"_string);
+        // Only the pending replacement is new enough to match. The old row must not reappear.
+        auto url = parse_url("https://example.com/"sv);
+        auto replacement = HTTP::Cookie::parse_cookie(url, "foo=new; Max-Age=3600"sv).release_value();
+        jar->set_cookie(url, replacement, HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
+        size_t removals = 0;
+        jar->set_on_cookie_change([&](auto const&, WebView::CookieChange change) {
+            if (change.removed)
+                ++removals;
+        });
+
+        auto since = UnixDateTime::from_milliseconds_since_epoch(2);
+        Optional<HashTable<String>> domains;
+        domains.emplace();
+        domains->set("example.com"_string);
+        TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
+        EXPECT(jar->remove_cookies_created_since(since, domains).is_error());
+        EXPECT_EQ(removals, 0u);
+        EXPECT_EQ(jar->get_all_cookies().size(), 1uz);
+
+        TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
+        TRY_OR_FAIL(jar->remove_cookies_created_since(since, domains));
+        EXPECT_EQ(removals, 1u);
+        EXPECT(jar->get_all_cookies().is_empty());
+        auto other = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+        EXPECT(other->get_all_cookies().is_empty());
+    }
+    auto reopened = TRY_OR_FAIL(WebView::CookieJar::create(*database));
+    EXPECT(reopened->get_all_cookies().is_empty());
 }
 
 TEST_CASE(only_persistent_cookies_survive_a_new_session)

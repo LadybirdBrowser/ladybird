@@ -9,6 +9,7 @@
 
 #include <AK/Array.h>
 #include <AK/IPv4Address.h>
+#include <AK/JsonArray.h>
 #include <AK/StringBuilder.h>
 #include <AK/Time.h>
 #include <AK/Vector.h>
@@ -147,6 +148,10 @@ ErrorOr<NonnullOwnPtr<CookieJar>> CookieJar::create(Database::Database& database
     Statements statements {};
 
     statements.insert_cookie = TRY(database.prepare_statement("INSERT OR REPLACE INTO Cookies (name, value, same_site, creation_time, last_access_time, expiry_time, domain, path, secure, http_only, host_only, persistent, partition_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);"sv));
+    statements.delete_cookies_created_since = TRY(database.prepare_statement(R"#(
+        DELETE FROM Cookies WHERE creation_time >= ?1 AND (?2 OR domain IN (SELECT value FROM json_each(?3)));
+    )#"sv));
+    statements.delete_cookie = TRY(database.prepare_statement("DELETE FROM Cookies WHERE name = ? AND domain = ? AND host_only = ? AND path = ? AND partition_key = ?;"sv));
     statements.expire_cookie = TRY(database.prepare_statement("DELETE FROM Cookies WHERE (expiry_time < ?);"sv));
     statements.select_cookies = TRY(database.prepare_statement("SELECT name, value, same_site, creation_time, last_access_time, expiry_time, domain, path, secure, http_only, host_only, persistent, partition_key FROM Cookies WHERE persistent OR ?;"sv));
 
@@ -675,6 +680,12 @@ void CookieJar::delete_all_cookies(URL::URL const& url)
     }
 }
 
+ErrorOr<void> CookieJar::remove_cookies_created_since(UnixDateTime since, Optional<HashTable<String>> const& domains)
+{
+    m_transient_storage.purge_expired_cookies();
+    return m_transient_storage.remove_cookies_created_since(since, domains, m_persisted_storage.has_value() ? &*m_persisted_storage : nullptr);
+}
+
 void CookieJar::expire_cookies_accessed_since(UnixDateTime since)
 {
     m_transient_storage.expire_and_purge_cookies_accessed_since(since);
@@ -837,6 +848,47 @@ UnixDateTime CookieJar::TransientStorage::purge_expired_cookies(Optional<AK::Dur
     }
 
     return now;
+}
+
+ErrorOr<void> CookieJar::TransientStorage::remove_cookies_created_since(UnixDateTime since, Optional<HashTable<String>> const& domains, PersistedStorage* storage)
+{
+    auto matches = [&](CookieStorageKey const& key, HTTP::Cookie::Cookie const& cookie) {
+        return cookie.creation_time >= since && (!domains.has_value() || domains->contains(key.domain));
+    };
+    if (storage) {
+        JsonArray domain_list;
+        if (domains.has_value()) {
+            for (auto const& domain : *domains)
+                TRY(domain_list.append(domain));
+        }
+
+        // Include cookies already gone from memory whose deletion is still pending. Commit before
+        // dropping pending writes or telling observers, so a failed removal can be retried.
+        TRY(storage->database->transaction([&]() -> ErrorOr<void> {
+            TRY(storage->database->try_execute_statement(storage->statements.delete_cookies_created_since, {}, since, !domains.has_value(), domain_list.serialized()));
+            if (since != UnixDateTime::earliest()) {
+                // A new value changes the creation time. The previous value on disk can predate
+                // the cutoff and must not reappear after we discard its pending replacement.
+                for (auto const& [key, cookie] : m_dirty_cookies) {
+                    if (matches(key, cookie))
+                        TRY(storage->database->try_execute_statement(storage->statements.delete_cookie, {}, key.name, key.domain, key.host_only, key.path, key.partition_key));
+                }
+            }
+            return {};
+        }));
+    }
+
+    m_dirty_cookies.remove_all_matching(matches);
+    auto removed = m_cookies.take_all_matching(matches);
+    if (removed.is_empty())
+        return {};
+    for (auto& entry : removed) {
+        if (m_on_cookie_change)
+            m_on_cookie_change(entry.value, { .removed = true, .cause = CookieChange::Cause::Explicit });
+        entry.value.expiry_time = UnixDateTime::earliest();
+    }
+    send_cookie_changed_notifications(removed);
+    return {};
 }
 
 void CookieJar::TransientStorage::expire_and_purge_cookies_accessed_since(UnixDateTime since)
