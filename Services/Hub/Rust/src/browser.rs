@@ -71,6 +71,12 @@ impl Browser {
         self.find(id).filter(View::is_tab)
     }
 
+    // The page can finish closing before the UI asks to keep the tab's icon for reopening.
+    // The UI still owns the view, even though we no longer route commands to it.
+    pub(crate) fn tab_for_closed_session(&self, id: u64) -> Option<View> {
+        self.owned_view(id).filter(|view| view.is_tab() && !view.is_private())
+    }
+
     pub(crate) fn accepting_input(&self, id: u64) -> Option<View> {
         // An extension popup being prepared must not receive input meant for what is still on the screen. A reply
         // to a dialog or picker opened by the page itself must still reach it.
@@ -269,6 +275,24 @@ mod tests {
 
         browser.remove(41);
         assert!(destroyed.get());
+    }
+
+    #[test]
+    fn a_closed_session_can_still_read_a_normal_tab_until_the_ui_releases_it() {
+        let browser = Browser::default();
+        assert!(browser.register(1, View::for_testing(|| {}), |_| true));
+        assert!(browser.register(2, View::private_tab_for_testing(), |_| true));
+        assert!(browser.tab_for_closed_session(1).is_some());
+        assert!(browser.tab_for_closed_session(2).is_none());
+
+        crate::view::hub_did_close_browsing_context(&browser, 1);
+        crate::view::hub_did_close_browsing_context(&browser, 2);
+        assert!(browser.tab(1).is_none());
+        assert!(browser.tab_for_closed_session(1).is_some());
+        assert!(browser.tab_for_closed_session(2).is_none());
+
+        browser.remove(1);
+        assert!(browser.tab_for_closed_session(1).is_none());
     }
 
     #[test]
