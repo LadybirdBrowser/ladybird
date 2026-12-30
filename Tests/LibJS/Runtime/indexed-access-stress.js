@@ -407,6 +407,66 @@ describe("index type coercion", () => {
     });
 });
 
+describe("indexed stores", () => {
+    function put(object, key, value) {
+        "use strict";
+        object[key] = value;
+    }
+
+    test("overwriting a sparse property preserves its attributes", () => {
+        for (const object of [[], {}, Object.create(null)]) {
+            Object.defineProperty(object, 100000, { value: 1, writable: true });
+            Object.preventExtensions(object);
+            for (let i = 0; i < 500; ++i) put(object, i & 1 ? 100000 : "100000", i);
+            expect(Object.getOwnPropertyDescriptor(object, 100000)).toEqual({
+                value: 499,
+                writable: true,
+                enumerable: false,
+                configurable: false,
+            });
+            expect(() => put(object, 1, 0)).toThrow(TypeError);
+            Object.freeze(object);
+            expect(() => put(object, 100000, 0)).toThrow(TypeError);
+        }
+    });
+
+    test("a non-writable length allows filling holes but prevents growth", () => {
+        const array = new Array(5);
+        Object.defineProperty(array, "length", { writable: false });
+        put(array, 3, 42);
+        expect(array[3]).toBe(42);
+        expect(() => put(array, "5", 1)).toThrow(TypeError);
+        expect(() => put(array, 4294967294, 1)).toThrow(TypeError);
+        expect(array.length).toBe(5);
+    });
+
+    test("a newly inherited setter intercepts writes to a missing index", () => {
+        const object = {};
+        const array = [];
+        for (let i = 0; i < 500; ++i) {
+            put(object, i, i);
+            put(array, i, i);
+        }
+
+        try {
+            Object.defineProperty(Object.prototype, 500, {
+                configurable: true,
+                set(value) {
+                    this.received = value;
+                },
+            });
+            put(array, "500", 12);
+            put(object, 500, 34);
+        } finally {
+            delete Object.prototype[500];
+        }
+        expect(array.received).toBe(12);
+        expect(array.length).toBe(500);
+        expect(object.received).toBe(34);
+        expect(Object.hasOwn(object, 500)).toBeFalse();
+    });
+});
+
 describe("object with numeric properties", () => {
     test("object with numeric string keys", () => {
         const obj = { 0: "a", 1: "b", 2: "c" };

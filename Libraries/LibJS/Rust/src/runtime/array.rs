@@ -426,45 +426,20 @@ impl Array {
     ) -> ThrowCompletionOr<SetResult> {
         let array = as_array(object);
 
-        // Fast path for arrays with intact prototype chain
-        if receiver.is_object()
+        if *property_key == NAMES.length
+            && receiver.is_object()
             && receiver.as_object() == array.as_gc()
             && !array.is_proxy_target()
             && array.default_prototype_chain_intact()
         {
-            if property_key.is_number() && array.indexed_storage_kind() != IndexedStorageKind::Dictionary {
-                let index = property_key.as_number();
-                let property_descriptor = array.internal_get_own_property(vm, property_key)?;
-                match property_descriptor {
-                    None => {
-                        if !array.is_extensible(vm)? {
-                            return Ok(SetResult::RefusedForNonExtensibleObject);
-                        }
-                        if index >= array.indexed_array_like_size() && !array.length_is_writable() {
-                            return Ok(SetResult::Refused);
-                        }
-                        array.indexed_put(index, value, DEFAULT_ATTRIBUTES);
-                        return Ok(SetResult::Succeeded);
-                    }
-                    Some(property_descriptor) if property_descriptor.is_data_descriptor() => {
-                        if property_descriptor.writable == Some(false) {
-                            return Ok(SetResult::RefusedForReadOnlyProperty);
-                        }
-                        array.indexed_put(index, value, DEFAULT_ATTRIBUTES);
-                        return Ok(SetResult::Succeeded);
-                    }
-                    Some(_) => {}
-                }
-            } else if *property_key == NAMES.length {
-                let mut property_descriptor = array
-                    .internal_get_own_property(vm, property_key)?
-                    .expect("an array has a length");
-                if property_descriptor.writable == Some(false) {
-                    return Ok(SetResult::RefusedForReadOnlyProperty);
-                }
-                property_descriptor.value = Some(value);
-                return array.set_length(vm, &property_descriptor).map(SetResult::from);
+            let mut property_descriptor = array
+                .internal_get_own_property(vm, property_key)?
+                .expect("an array has a length");
+            if property_descriptor.writable == Some(false) {
+                return Ok(SetResult::RefusedForReadOnlyProperty);
             }
+            property_descriptor.value = Some(value);
+            return array.set_length(vm, &property_descriptor).map(SetResult::from);
         }
 
         array.ordinary_set(vm, property_key, value, receiver, cacheable_metadata, phase)

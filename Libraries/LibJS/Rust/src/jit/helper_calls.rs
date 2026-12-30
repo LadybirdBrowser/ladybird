@@ -20,7 +20,6 @@ use libjs_runtime_macros::{jit_abi, jit_function_address, jit_function_signature
 
 use crate::bytecode::property_access::keyed_cache_property_value;
 use crate::gc::class::{Extends, GcCell};
-use crate::interpreter::slow_paths::property_access::try_get_indexed_element_without_lookup;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::function_object::NativeFunction;
@@ -898,7 +897,8 @@ fn reflect_get_of_object(vm: &Vm, target: Gc<Object>, key: Value) -> u64 {
         if key.as_i32() < 0 {
             return Value::EMPTY.0;
         }
-        return try_get_indexed_element_without_lookup(target, key.as_i32() as u32)
+        return target
+            .try_get_indexed_property(key.as_i32() as u32)
             .unwrap_or(Value::EMPTY)
             .0;
     }
@@ -906,7 +906,8 @@ fn reflect_get_of_object(vm: &Vm, target: Gc<Object>, key: Value) -> u64 {
     let key = key.to_property_key(vm).must();
     // NB: A string that is an array index names an element, like the int32 of the index.
     if key.is_number() {
-        return try_get_indexed_element_without_lookup(target, key.as_number())
+        return target
+            .try_get_indexed_property(key.as_number())
             .unwrap_or(Value::EMPTY)
             .0;
     }

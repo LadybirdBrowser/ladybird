@@ -591,6 +591,22 @@ pub(crate) fn prepare_cached_property_addition(
     true
 }
 
+pub(crate) fn throw_rejected_property_set<T>(
+    vm: &Vm,
+    name: &PropertyKey,
+    this_value: Value,
+    result: SetResult,
+) -> ThrowCompletionOr<T> {
+    let error_type = match result {
+        SetResult::RefusedByProxyTrap => ErrorType::ReferenceSetRefusedByProxyTrap,
+        SetResult::RefusedForGetterOnlyProperty => ErrorType::ReferenceSetGetterOnlyProperty,
+        SetResult::RefusedForNonExtensibleObject => ErrorType::ReferenceSetNonExtensibleObject,
+        SetResult::RefusedForReadOnlyProperty => ErrorType::ReferenceSetReadOnlyProperty,
+        SetResult::Refused | SetResult::Succeeded => ErrorType::ReferenceNullishSetProperty,
+    };
+    vm.throw_completion(ErrorKind::TypeError, error_type, &[name, &this_value])
+}
+
 /// Puts `value` into `object` if an entry of `cache` says how. `property_key` is as in
 /// `property_addition_is_cacheable()`.
 #[inline(always)]
@@ -676,14 +692,7 @@ pub(crate) fn put_on_cache_miss(
             return Ok(None);
         }
         if base.is_object() {
-            let error_type = match result {
-                SetResult::RefusedByProxyTrap => ErrorType::ReferenceSetRefusedByProxyTrap,
-                SetResult::RefusedForGetterOnlyProperty => ErrorType::ReferenceSetGetterOnlyProperty,
-                SetResult::RefusedForNonExtensibleObject => ErrorType::ReferenceSetNonExtensibleObject,
-                SetResult::RefusedForReadOnlyProperty => ErrorType::ReferenceSetReadOnlyProperty,
-                SetResult::Refused | SetResult::Succeeded => ErrorType::ReferenceNullishSetProperty,
-            };
-            return vm.throw_completion(ErrorKind::TypeError, error_type, &[name, &this_value]);
+            return throw_rejected_property_set(vm, name, this_value, result);
         }
         return vm.throw_completion(
             ErrorKind::TypeError,
