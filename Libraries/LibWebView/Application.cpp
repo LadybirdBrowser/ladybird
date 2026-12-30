@@ -4537,8 +4537,8 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
                 failed = true;
             }
             session.authentication_store.remove_entries_created_since(options.since);
-            if (auto& store = session.file_system_store)
-                store->remove_storage_keys_modified_since(options.since);
+            if (auto& store = session.file_system_store; store && !store->remove_storage_keys_modified_since(options.since))
+                failed = true;
             if (!IndexedDBRegistry::the().clear_site_data_since(session, options.since))
                 failed = true;
             if (!session.service_worker_registry->clear_site_data_since(options.since))

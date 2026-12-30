@@ -20,6 +20,7 @@ namespace WebView {
 class PendingFileRemovals {
 public:
     enum class Store : u8 {
+        FileSystem = 1,
         CacheStorage = 2,
         ServiceWorkerScripts = 3,
     };
