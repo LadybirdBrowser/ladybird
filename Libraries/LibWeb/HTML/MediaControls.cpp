@@ -16,7 +16,6 @@
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/ShadowRoot.h>
-#include <LibWeb/HTML/AudioTrackList.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
@@ -213,11 +212,11 @@ void MediaControls::set_up_event_listeners()
         self.update_volume_and_mute_indicator();
         return true;
     });
-    add_event_listener(media_settings_object, *media_audio_tracks(media_element)->event_target(), HTML::EventNames::addtrack, [](MediaControls& self) {
+    add_event_listener(media_settings_object, *web_rust_html_media_element_audio_tracks_event_target(media_element), HTML::EventNames::addtrack, [](MediaControls& self) {
         self.update_volume_and_mute_indicator();
         return true;
     });
-    add_event_listener(media_settings_object, *media_audio_tracks(media_element)->event_target(), HTML::EventNames::removetrack, [](MediaControls& self) {
+    add_event_listener(media_settings_object, *web_rust_html_media_element_audio_tracks_event_target(media_element), HTML::EventNames::removetrack, [](MediaControls& self) {
         self.update_volume_and_mute_indicator();
         return true;
     });
@@ -773,7 +772,7 @@ void MediaControls::update_volume_and_mute_indicator()
     VERIFY(m_dom->mute_button);
 
     auto volume = media_volume(*m_media_element);
-    auto has_audio = media_audio_tracks(*m_media_element)->length() > 0;
+    auto has_audio = web_rust_html_media_element_has_audio_track(*m_media_element);
     auto muted = !has_audio || is_media_muted(*m_media_element);
 
     if (muted) {

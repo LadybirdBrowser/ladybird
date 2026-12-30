@@ -24,7 +24,6 @@
 #include <LibWeb/Fetch/Infrastructure/FetchController.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/FileAPI/BlobURLStore.h>
-#include <LibWeb/HTML/AudioTrackList.h>
 #include <LibWeb/HTML/AutoplaySettings.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
@@ -35,9 +34,7 @@
 #include <LibWeb/HTML/MediaControls.h>
 #include <LibWeb/HTML/MediaError.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/TextTrackList.h>
 #include <LibWeb/HTML/TimeRanges.h>
-#include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
 #include <LibWeb/Infra/SerializedURL.h>
@@ -212,21 +209,6 @@ bool is_media_playing_audio(HTMLMediaElement const& element)
     return has_media_flag(element, DOM::RustFFI::MEDIA_IS_PLAYING_AUDIO);
 }
 
-GC::Ref<AudioTrackList> media_audio_tracks(HTMLMediaElement const& element)
-{
-    return media_core(element).audio_tracks.as_nonnull();
-}
-
-GC::Ref<VideoTrackList> media_video_tracks(HTMLMediaElement const& element)
-{
-    return media_core(element).video_tracks.as_nonnull();
-}
-
-GC::Ref<TextTrackList> media_text_tracks(HTMLMediaElement const& element)
-{
-    return media_core(element).text_tracks.as_nonnull();
-}
-
 Task::Source media_element_event_task_source(HTMLMediaElement const& element)
 {
     return presentation(element).media_element_event_task_source.source;
@@ -257,9 +239,6 @@ static void run_creation_steps(HTMLMediaElement& element)
 {
     auto& core = media_core(element);
     core.presentation = make<MediaPresentation>().leak_ptr();
-    core.audio_tracks = AudioTrackList::create(&element);
-    core.video_tracks = VideoTrackList::create(&element);
-    core.text_tracks = TextTrackList::create(&element);
     core.document_observer = DOM::DocumentObserver::create(element.document());
 
     // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-82
@@ -607,9 +586,9 @@ static bool should_hold_screen_wake_lock(HTMLMediaElement const& element)
 {
     if (!is<HTMLVideoElement>(element))
         return false;
-    if (media_video_tracks(element)->selected_index() < 0)
+    if (!web_rust_html_media_element_has_selected_video_track(element))
         return false;
-    if (!media_audio_tracks(element)->has_enabled_track())
+    if (!web_rust_html_media_element_has_enabled_audio_track(element))
         return false;
     if (element.document().hidden() && !element.is_picture_in_picture_element())
         return false;
@@ -814,7 +793,7 @@ static void update_audio_play_state(HTMLMediaElement& element)
     // AD-HOC: The element counts as playing audio for its document's timer exemption only while it can produce audible
     //         output.
     auto const is_playing_audio = has_media_flag(element, DOM::RustFFI::MEDIA_HAS_STARTED_PLAYBACK)
-        && media_audio_tracks(element)->has_enabled_track()
+        && web_rust_html_media_element_has_enabled_audio_track(element)
         && effective_media_volume(element) > 0;
     if (is_media_playing_audio(element) == is_playing_audio)
         return;

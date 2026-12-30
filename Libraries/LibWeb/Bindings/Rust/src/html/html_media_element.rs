@@ -21,8 +21,8 @@ use libmedia_rust::track_type::TrackType;
 use libmediaclient_rust::remote_playback_manager::RemotePlaybackManager;
 use libweb_rust::dom::bindings::{
     self as dom_bindings, HAVE_NOTHING, InterfaceObjectRef, MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps,
-    MediaException, MediaFlag, MediaNumber, MediaObject, MediaProviderKind, MediaStep, MediaSteps, RemoteFetchData,
-    TaskRetention,
+    MediaException, MediaFlag, MediaNumber, MediaObject, MediaProviderKind, MediaStep, MediaSteps, MediaTrackLists,
+    RemoteFetchData, TaskRetention,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -103,6 +103,7 @@ unsafe extern "C" {
 
 /// What libweb_rust has the bindings do for media elements.
 pub(crate) const HOOKS: MediaElementOps = MediaElementOps {
+    create_track_lists,
     fetch_media_resource,
     media_source_ready_state_is_closed,
     media_source_set_has_ever_been_attached,
@@ -470,8 +471,43 @@ pub(crate) fn video_track_list(this: &DomNode) -> Ref<VideoTrackList> {
     interface_cell(&media_element_track_list(this.as_ptr(), TrackListKind::Video)).object()
 }
 
+fn create_track_lists(element: &NodeCell) -> MediaTrackLists {
+    let vm = Vm::of_this_thread();
+    let element = || Some(CppCell::of_node(element));
+    MediaTrackLists {
+        audio_tracks: interface_object_ref(AudioTrackList::create(vm, element())),
+        video_tracks: interface_object_ref(VideoTrackList::create(vm, element())),
+        text_tracks: interface_object_ref(TextTrackList::create(vm, element())),
+    }
+}
+
 pub(super) fn has_video_track(element: &NodeCell) -> bool {
     !video_track_list(&DomNode::from(element)).is_empty()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_html_media_element_has_audio_track(element: &NodeCell) -> bool {
+    !audio_track_list(&DomNode::from(element)).is_empty()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_html_media_element_has_enabled_audio_track(element: &NodeCell) -> bool {
+    audio_track_list(&DomNode::from(element)).has_enabled_track()
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_html_media_element_has_video_track(element: &NodeCell) -> bool {
+    has_video_track(element)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_html_media_element_has_selected_video_track(element: &NodeCell) -> bool {
+    video_track_list(&DomNode::from(element)).selected_index_value() >= 0
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_html_media_element_audio_tracks_event_target(element: &NodeCell) -> *mut c_void {
+    audio_track_list(&DomNode::from(element)).event_target().as_ptr()
 }
 
 pub(crate) fn add_audio_track(vm: &Vm, this: &DomNode, audio_track: Ref<AudioTrack>) {

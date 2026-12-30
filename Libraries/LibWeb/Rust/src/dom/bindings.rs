@@ -310,7 +310,8 @@ use crate::html::legend;
 use crate::html::marquee;
 pub use crate::html::media::{HAVE_ENOUGH_DATA, HAVE_NOTHING, MediaException, MediaProviderKind, MediaStreamPlayback};
 pub use crate::html::media_data::{
-    MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaSourceFailureSteps, RemoteFetchData, TimeMarchesOnReason,
+    MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaSourceFailureSteps, MediaTrackLists, RemoteFetchData,
+    TimeMarchesOnReason,
 };
 use crate::html::named_properties;
 use crate::html::navigable::{

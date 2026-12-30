@@ -13,7 +13,6 @@
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
@@ -70,7 +69,7 @@ bool can_enter_picture_in_picture(HTMLVideoElement const& video)
 {
     return video.document().picture_in_picture_enabled()
         && media_ready_state(video) != MediaReadyState::HaveNothing
-        && media_video_tracks(video)->length() != 0
+        && web_rust_html_media_element_has_video_track(video)
         && !video.has_attribute(AttributeNames::disablepictureinpicture);
 }
 
