@@ -1,13 +1,13 @@
 history API: undefined
 topSites API: object
-at most twelve by default: true
 /first: Frequent, url, null
 /third: Most recent, url, null
 /fourth: Earlier, url, null
 next site after repeated hosts: /first, /third
 new tab groups by host: true
 all pages: /first, /second, /alias, /extra, /third, /fourth
-no stored icons: true
+first icon: data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=
+others have no icon: true
 limit: 1
 limit must be an integer from 1 to 100
 limit must be an integer from 1 to 100

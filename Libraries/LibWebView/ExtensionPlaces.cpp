@@ -68,15 +68,17 @@ static HistoryStore& history_store_for_testing()
 {
     VERIFY(is_test_mode());
     static NeverDestroyed<OwnPtr<HistoryStore>> store;
-    if (!*store) {
-        // Exercise the same history queries as the UI without touching a profile.
-        auto database = MUST(Database::Database::create_memory_backed());
-        VERIFY(MUST(FaviconStore::migrate_schema(*database)) == Database::MigrationOutcome::Success);
-        VERIFY(MUST(HistoryStore::migrate_schema(*database)) == Database::MigrationOutcome::Success);
-        *store = MUST(HistoryStore::create(*database));
-    }
+    if (!*store)
+        *store = HistoryStore::create();
     return **store;
 }
+
+// A ranking test needs its own visits. Use the same SQLite queries as the UI, without touching a profile.
+struct TestHistory {
+    NonnullOwnPtr<HistoryStore> store;
+    NonnullOwnPtr<FaviconStore> favicons;
+};
+static NeverDestroyed<HashMap<u64, TestHistory>> s_test_histories;
 
 // Each test extension has its own bookmark tree so parallel tests can edit it independently.
 struct TestBookmarks {
@@ -110,6 +112,7 @@ static BookmarkStore& bookmarks_for_testing(Extension const& extension)
 void extension_did_unload(Extension const& extension)
 {
     s_test_bookmarks->remove(extension.load_serial());
+    s_test_histories->remove(extension.load_serial());
 }
 
 // The closed tabs of the tests, most recently closed first, as the UI tells of them, for each extension, so that copies
@@ -174,9 +177,10 @@ static bool remove_history_entry_for_testing(URL::URL const& url)
     return result != HistoryStore::Removal::Failed;
 }
 
-static Vector<ExtensionHistoryPage> search_history_for_testing(ExtensionHistorySearch const& search)
+static Vector<ExtensionHistoryPage> search_history_for_testing(Extension const& extension, ExtensionHistorySearch const& search)
 {
-    auto entries = search.find_in(history_store_for_testing());
+    auto history = s_test_histories->find(extension.load_serial());
+    auto entries = search.find_in(history == s_test_histories->end() ? history_store_for_testing() : *history->value.store);
     Vector<ExtensionHistoryPage> pages;
     for (auto const& entry : entries)
         pages.append(history_page(entry, search.with_favicons));
@@ -405,7 +409,7 @@ void handle_request(Extension const& extension, ExtensionAPIReply reply, StringV
     if (s_ui->search_history)
         s_ui->search_history(search.value(), move(done));
     else if (is_test_mode())
-        done(search_history_for_testing(search.value()));
+        done(search_history_for_testing(extension, search.value()));
     else
         done(IPC::ReplyError::PeerDisconnected);
 }
@@ -540,17 +544,38 @@ String play_ui_for_testing(StringView action, StringView json)
         fire_sessions_changed(*extension);
         return {};
     }
-    auto& store = history_store_for_testing();
     if (action == "history-visit"sv) {
         auto time = object.get_i64("time"sv).value_or(0);
-        auto title = object.get_string("title"sv);
+        auto title = object.get_string("title"sv).copy();
         auto transition = object.get_bool("typed"sv).value_or(false) ? HistoryVisitTransition::Omnibox : HistoryVisitTransition::Link;
-        add_visit_for_testing({ *url, title.has_value() ? Optional<String> { *title } : OptionalNone {}, time, transition });
+        if (auto id = object.get_string("extension"sv); id.has_value()) {
+            auto extension = Application::extension_registry().find_by_id(*id);
+            if (!extension)
+                return "Unknown extension"_string;
+            auto& history = s_test_histories->ensure(extension->load_serial(), [] {
+                auto database = MUST(Database::Database::create_memory_backed());
+                VERIFY(MUST(FaviconStore::migrate_schema(*database)) == Database::MigrationOutcome::Success);
+                VERIFY(MUST(HistoryStore::migrate_schema(*database)) == Database::MigrationOutcome::Success);
+                return TestHistory { MUST(HistoryStore::create(*database)), MUST(FaviconStore::create(*database)) };
+            });
+            history.store->record_visit(*url, move(title), UnixDateTime::from_milliseconds_since_epoch(time), transition);
+            if (auto icon = object.get_string("favicon"sv); icon.has_value()) {
+                auto png = decode_base64(*icon);
+                if (png.is_error())
+                    return "Invalid favicon"_string;
+                auto hash = history.favicons->add_favicon(png.release_value());
+                if (!hash.has_value())
+                    return "Could not store favicon"_string;
+                history.store->update_favicon(*url, *hash);
+            }
+            return {};
+        }
+        add_visit_for_testing({ *url, move(title), time, transition });
         return {};
     }
     if (action == "history-title"sv) {
         auto title = object.get_string("title"sv).value_or({});
-        if (auto changed_url = store.update_title(*url, title); changed_url.has_value())
+        if (auto changed_url = history_store_for_testing().update_title(*url, title); changed_url.has_value())
             history_title_changed(*changed_url, title);
         return {};
     }

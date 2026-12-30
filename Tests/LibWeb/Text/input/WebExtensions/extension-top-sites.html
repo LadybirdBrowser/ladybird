@@ -3,9 +3,9 @@
 <script>
     promiseTest(async () => {
         const { id, uuid } = JSON.parse(await internals.loadTestExtension("top-sites"));
-        // Other tests can add pages too. Recognize this test's visits by their URL.
-        const token = uniqueID();
-        const host = `sites-${token}.example`;
+        // Seed an isolated history so that visits from other tests cannot affect the ranking.
+        const host = "sites.example";
+        const icon = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
         const pages = [
             [`https://${host}/first`, "Frequent", 8],
             [`http://${host}/second`, "Another page", 7],
@@ -13,13 +13,14 @@
             [`https://${host}:8443/extra`, "Another port", 5],
             [`https://other.${host}/third`, "Most recent", 3],
             [`https://elsewhere.${host}/fourth`, "Earlier", 3],
-            [`file:///tmp/${token}/local`, "Local", 6],
+            ["file:///tmp/local", "Local", 6],
         ];
         try {
             for (const [url, title, count] of pages) {
                 const time = url.endsWith("/third") ? 8000 : 5000;
                 for (let i = 0; i < count; ++i) {
-                    const visit = JSON.stringify({ url, title, time: time + i });
+                    const favicon = i === count - 1 && url.endsWith("/first") ? icon : undefined;
+                    const visit = JSON.stringify({ extension: id, url, title, time: time + i, favicon });
                     const error = await internals.changeHistoryForTesting("history-visit", visit);
                     if (error) throw new Error(error);
                 }
@@ -28,12 +29,10 @@
                 addEventListener("message", event => resolve(event.data), { once: true })
             );
             const iframe = document.createElement("iframe");
-            iframe.src = `moz-extension://${uuid}/page.html?${token}`;
+            iframe.src = `moz-extension://${uuid}/page.html`;
             document.body.appendChild(iframe);
             for (const line of await result) println(line);
         } finally {
-            for (const [url] of pages)
-                await internals.changeHistoryForTesting("history-remove", JSON.stringify({ url }));
             await internals.unloadExtension(id);
         }
     });
