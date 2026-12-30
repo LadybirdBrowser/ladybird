@@ -33,15 +33,7 @@ ParsingParams::ParsingParams(DOM::Document const& document, ParsingMode mode)
 Parser::Parser(ParsingParams context)
     : m_document(context.document)
     , m_parsing_mode(context.mode)
-    , m_rule_context(move(context.rule_context))
-    , m_declared_namespaces(move(context.declared_namespaces))
 {
-}
-
-RustRuleList Parser::parse_as_stylesheet_contents(Utf16View source)
-{
-    auto parse = parse_stylesheet(source);
-    return parse.native_rules();
 }
 
 // https://drafts.csswg.org/css-syntax/#parse-a-css-stylesheet

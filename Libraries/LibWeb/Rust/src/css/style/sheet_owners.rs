@@ -30,8 +30,8 @@ pub const SHEET_ENGINE_HAS_IMPORTS: u8 = 1 << 2;
 const OWNERS_FOUND_BY_WALKING: usize = 8;
 
 /// What a native sheet keeps of how its documents hold it, laid out as C++ reads it in place through the state of the
-/// sheet. Rust writes the owners, the engine sheet and most flags. C++ writes the owner node, the constructor document
-/// and the title, which it reads beside the rest.
+/// sheet. Rust writes the owners, the engine sheet and most flags. C++ writes the documents, the owner node and the
+/// title, which it reads beside the rest.
 #[repr(C)]
 pub struct SheetEngineState {
     /// The documents and shadow roots the sheet is a style sheet of, which C++ traces as it traces the sheet.
@@ -40,6 +40,8 @@ pub struct SheetEngineState {
     pub(super) owner_node: NodeMember,
     /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-constructor-document
     pub(super) constructor_document: NodeMember,
+    /// The document that the sheet was parsed for.
+    pub(super) parsing_document: NodeMember,
     /// The identity the sheet's occurrences in tree scopes are named by, which a style element's new sheet takes over
     /// from the one it replaces.
     pub(super) occurrence_id: Cell<u64>,
@@ -61,6 +63,7 @@ impl SheetEngineState {
             owners: NodeListField::new(),
             owner_node: NodeMember::null(),
             constructor_document: NodeMember::null(),
+            parsing_document: NodeMember::null(),
             occurrence_id: Cell::new(occurrence_id),
             engine_sheet_id: Cell::new(0),
             title: StringField::from_owned(ak::Utf16String::from_ascii(b"")),
@@ -88,6 +91,11 @@ impl SheetEngineState {
         unsafe { NodeRef::from_member(&self.constructor_document) }
     }
 
+    pub(super) fn parsing_document(&self) -> Option<NodeRef> {
+        // SAFETY: The state of the sheet traces the document it was parsed for.
+        unsafe { NodeRef::from_member(&self.parsing_document) }
+    }
+
     /// Drops what the rules of the sheet define, for C++ to collect anew.
     pub(super) fn drop_rule_cache(&self) {
         let cache = self.rule_cache.replace(std::ptr::null_mut());
@@ -102,6 +110,7 @@ impl SheetEngineState {
         self.owners.free();
         self.owner_node.set(None);
         self.constructor_document.set(None);
+        self.parsing_document.set(None);
         self.drop_rule_cache();
         // SAFETY: The field holds a string, whose code units nothing borrows.
         drop(unsafe { self.title.replace(ak::Utf16String::from_ascii(b"")) });

@@ -1388,19 +1388,6 @@ pub fn rule_inserted(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &Nati
     sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
 }
 
-/// # Safety
-///
-/// As for [`rust_sheet_record_rule_inserted`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_rule_inserted(sheet: &NativeStyleSheet, rule: &NativeRule) {
-    // SAFETY: Guaranteed by the caller.
-    rule_inserted(
-        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
-        sheet,
-        rule,
-    );
-}
-
 /// `inserted` arrived in, or `removed` left, the child rules of `parent`, a rule of `sheet`.
 pub fn nested_rules_changed(
     _: impl OnMainThread,

@@ -1343,6 +1343,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "NativeStyleSheet",
         "NativeStyleSheetMediaEvaluation",
         "FfiMediaEnvironment",
+        "FfiUtf16View",
     ] {
         style_engine_config
             .export
@@ -1353,8 +1354,9 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
-            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeStyleSheet; struct NativeStyleSheetMediaEvaluation; struct FfiMediaEnvironment; }",
+            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeStyleSheet; struct NativeStyleSheetMediaEvaluation; struct FfiMediaEnvironment; struct FfiUtf16View; }",
         );
+    style_engine_config.export.exclude.push("FfiUtf16View".to_string());
 
     // An element's style record and the sizer of a memory report are opaque to C++, which holds each by pointer, and so
     // is an element's animation overlay, which crosses as the computed values header declares it.
@@ -1418,6 +1420,7 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             manifest_dir.join("src/css/style/non_author_sheets.rs"),
             manifest_dir.join("src/css/style/scope_sheets.rs"),
             manifest_dir.join("src/css/style/sheet_input.rs"),
+            manifest_dir.join("src/css/style/sheet_parsing.rs"),
             manifest_dir.join("src/css/style/computed_style_read.rs"),
             manifest_dir.join("src/css/style/style_computer.rs"),
             manifest_dir.join("src/css/style/style_job.rs"),

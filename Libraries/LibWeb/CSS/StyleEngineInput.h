@@ -24,7 +24,6 @@ struct KeyframeSet;
 
 namespace Web::CSS {
 
-class RustRule;
 class StyleEngine;
 
 // Settle a style-change boundary deferred by a geometry read before mutating a rule's declaration

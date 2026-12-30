@@ -35,10 +35,7 @@ void web_css_style_sheet_set_owners(void* sheet, void* parent_style_sheet, void*
 extern "C" {
 void* web_css_create_constructed_style_sheet(void* document, Parser::ValueParserFFI::MediaList const* media, FlatPtr const* base_url);
 size_t web_css_sheet_state_external_memory_size(void const* companion);
-bool web_css_sheet_state_in_quirks_mode(void const* companion);
 bool web_css_sheet_state_location(void const* companion, size_t* location);
-Parser::ValueParserFFI::NativeRule const* web_css_sheet_state_parse_rule(void const* companion, FlatPtr rule);
-Parser::ValueParserFFI::NativeRuleList const* web_css_sheet_state_parse_rules(void const* companion, FlatPtr text);
 void* web_css_sheet_state_import_rule(void const* companion, u64 identity);
 void* web_css_sheet_state_cssom_sheet(void const* companion);
 }
@@ -79,12 +76,6 @@ size_t web_css_sheet_state_external_memory_size(void const* companion)
     return state_from_companion(companion).external_memory_size();
 }
 
-bool web_css_sheet_state_in_quirks_mode(void const* companion)
-{
-    auto document = state_from_companion(companion).document_for_parsing();
-    return document && document->in_quirks_mode();
-}
-
 bool web_css_sheet_state_location(void const* companion, size_t* location)
 {
     auto href = state_from_companion(companion).href_for_bindings();
@@ -92,21 +83,6 @@ bool web_css_sheet_state_location(void const* companion, size_t* location)
         return false;
     *location = href.release_value().into_raw();
     return true;
-}
-
-Parser::ValueParserFFI::NativeRule const* web_css_sheet_state_parse_rule(void const* companion, FlatPtr rule)
-{
-    auto text = Utf16String::adopt_raw(rule);
-    auto parsed_rule = state_from_companion(companion).parse_rule(text.utf16_view());
-    if (!parsed_rule.has_value())
-        return nullptr;
-    return Parser::ValueParserFFI::rust_rule_retain(parsed_rule->handle());
-}
-
-Parser::ValueParserFFI::NativeRuleList const* web_css_sheet_state_parse_rules(void const* companion, FlatPtr text)
-{
-    auto source = Utf16String::adopt_raw(text);
-    return Parser::ValueParserFFI::rust_rule_list_retain(state_from_companion(companion).parse_rules(source.utf16_view()).handle());
 }
 
 void* web_css_sheet_state_import_rule(void const* companion, u64 identity)
@@ -128,8 +104,8 @@ StyleSheetState::StyleSheetState(RustRuleList rules, GC::Ptr<DOM::Document> docu
     : m_native_sheet(move(rules), move(media), this)
     , m_parent_style_sheet(import ? import->parent_style_sheet() : nullptr)
     , m_fetched_referrer_policy(fetched_referrer_policy)
-    , m_parsing_document(document)
 {
+    m_native_sheet.engine().parsing_document = document.ptr();
     // The sheet takes its import's requested URL, but not the import itself: It would report its loading state to the
     // import while its own imports are still being attached.
     if (import)
@@ -181,8 +157,8 @@ void StyleSheetState::visit_edges(GC::Cell::Visitor& visitor)
     visitor.visit(m_cssom_sheet.ptr());
     auto& engine = m_native_sheet.engine();
     visitor.visit(engine.owner_node);
-    visitor.visit(m_parsing_document);
     visitor.visit(engine.constructor_document);
+    visitor.visit(engine.parsing_document);
     for (auto const& import : m_imports)
         import.value->visit_edges(visitor);
     for (auto const& owner : owning_documents_or_shadow_roots())
@@ -207,26 +183,9 @@ size_t StyleSheetState::external_memory_size() const
     return size;
 }
 
-bool StyleSheetState::insert_rule(Utf16View rule, unsigned index)
+bool StyleSheetState::insert_rule(Utf16View rule, size_t index)
 {
-    auto parsed_rule = parse_rule(rule);
-    if (!parsed_rule.has_value())
-        return false;
-    auto result = Parser::ValueParserFFI::rust_rule_list_insert_css_rule(m_native_sheet.rules().handle(), index, parsed_rule->handle(), false);
-    if (result != Parser::ValueParserFFI::RuleInsertionResult::Success)
-        return false;
-    StyleEngineFFI::rust_sheet_rule_inserted(m_native_sheet.handle(), parsed_rule->handle());
-    return true;
-}
-
-Optional<RustRule> StyleSheetState::parse_rule(Utf16View rule) const
-{
-    return parse_css_rule(make_parsing_params(), rule);
-}
-
-RustRuleList StyleSheetState::parse_rules(Utf16View text) const
-{
-    return Parser::Parser { make_parsing_params() }.parse_as_stylesheet_contents(text);
+    return StyleEngineFFI::rust_sheet_insert_rule(m_native_sheet.handle(), Parser::ffi_utf16_view(rule), index);
 }
 
 void StyleSheetState::set_disabled(bool disabled)
@@ -296,11 +255,6 @@ bool StyleSheetState::evaluate_media_queries(DOM::Document const& document, Pars
     return result.any_changed;
 }
 
-RustNamespaceContext StyleSheetState::declared_namespaces() const
-{
-    return RustNamespaceContext { Parser::ValueParserFFI::rust_rule_list_namespace_context(native_rules().handle()) };
-}
-
 void StyleSheetState::recalculate_rule_caches()
 {
     if (auto* cache = exchange(m_native_sheet.engine().rule_cache, nullptr))
@@ -309,7 +263,9 @@ void StyleSheetState::recalculate_rule_caches()
     m_import_rules.clear();
     auto previous_imports = move(m_imports);
 
-    auto document = document_for_parsing();
+    auto document = owning_document();
+    if (!document)
+        document = static_cast<DOM::Document*>(m_native_sheet.engine().parsing_document.ptr());
 
     auto const& rules = m_native_sheet.rules();
     Vector<u64> import_identities;
@@ -420,23 +376,6 @@ void StyleSheetState::check_if_loading_completed()
             import_rule->set_loading_state(state);
         }
     }
-}
-
-GC::Ptr<DOM::Document> StyleSheetState::document_for_parsing() const
-{
-    if (auto document = owning_document())
-        return document;
-    return m_parsing_document;
-}
-
-Parser::ParsingParams StyleSheetState::make_parsing_params() const
-{
-    Parser::ParsingParams parsing_params;
-    if (auto document = document_for_parsing())
-        parsing_params = Parser::ParsingParams { *document };
-
-    parsing_params.declared_namespaces = declared_namespaces();
-    return parsing_params;
 }
 
 Bindings::RustInterfaceCell& StyleSheetState::cssom_sheet() const
