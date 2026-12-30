@@ -1,0 +1,85 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    function pageScript() {
+        window.pageObject = { mine: [1] };
+        window.pageProxy = new Proxy({}, {});
+        window.pageFunction = function (x) {
+            // The arguments must be of the page's realm, or the page could reach the content script's through them.
+            if (typeof x === "object" && !(x instanceof Object)) return "argument of another realm";
+            return typeof x === "object" ? x.n + 1 : x + 1;
+        };
+        window.pageObjectWithFunction = { f: pageFunction };
+        const lines = [];
+        const say = (name, f) => {
+            try {
+                lines.push(`${name}: ${f()}`);
+            } catch (e) {
+                lines.push(`${name}: threw ${e.name}: ${e.message}`);
+            }
+        };
+        const describe = value => {
+            const parts = [typeof value];
+            if (typeof value === "function") {
+                parts.push(value(4), value({ n: 4 }), value instanceof Function);
+            } else {
+                parts.push(JSON.stringify(value));
+                if (typeof value === "object" && value !== null)
+                    parts.push(value.constructor === window[value.constructor.name] && value.constructor.name);
+            }
+            if (value === pageObject || value === pageFunction || value === document.body) parts.push("the same object");
+            if (typeof value?.f === "function") parts.push(value.f(4), value.f({ n: 4 }), value.f === pageFunction);
+            if (value?.node) parts.push(value.node === document.body);
+            return parts.join(" ");
+        };
+        const valueOf = event => event.detail ?? event.data ?? event.error;
+        let changed;
+        addEventListener("probe", event => {
+            const name = document.documentElement.dataset.case;
+            const value = valueOf(event);
+            say(name, () => describe(value));
+            if (valueOf(event) !== value) lines.push("another value on the second read");
+            if (name === "object that the page changes") {
+                changed = value;
+                value.changed = "by the page";
+            }
+            if (name === "the same object again") lines.push(`one object: ${value === changed}`);
+        });
+        document.addEventListener("send-event", () =>
+            dispatchEvent(new CustomEvent("from-page", { detail: { q: [1] } }))
+        );
+        document.addEventListener("read-history", () => say("history.state", () => describe(history.state)));
+        document.addEventListener("call-exported", () => {
+            for (const name of ["clone", "node", "page"])
+                say(`exported function returns ${name}`, () => describe(exported(name)));
+        });
+        document.addEventListener("finish", () =>
+            parent.postMessage(
+                ["In the page:", ...lines, "In the content script:", document.documentElement.dataset.lines].join("\n"),
+                "*"
+            )
+        );
+    }
+
+    promiseTest(async () => {
+        const { uuid, id } = JSON.parse(await internals.loadTestExtension("content-script-values-for-page"));
+        const url = new URL(
+            await httpTestServer().createEcho("GET", `/content-script-values-for-page-${uuid}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                body: `<!doctype html><body><script>(${pageScript})()</` + "script>",
+            })
+        );
+        url.hostname = "content-script-values-for-page.localhost";
+        url.search = uuid;
+        const frame = document.createElement("iframe");
+        const report = new Promise(resolve =>
+            addEventListener("message", event => event.source === frame.contentWindow && resolve(event.data))
+        );
+        frame.src = url.href;
+        document.body.append(frame);
+        println(await report);
+        frame.remove();
+        await internals.unloadExtension(id);
+    });
+</script>

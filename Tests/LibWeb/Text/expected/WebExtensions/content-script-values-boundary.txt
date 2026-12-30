@@ -1,0 +1,43 @@
+In the page:
+clone: object {"p":[1]}
+page object: object {"mine":[1]} the same object
+page function: function  the same object
+own Proxy: object null
+getter: true, 0 arguments, undefined, true
+getter: true, 0 arguments, undefined, true
+getter: true, 0 arguments, undefined, true
+getter: true, 0 arguments, undefined, true
+clone for a frame of the same origin: object {"made":[1]}
+page object after a navigation: object {"child":[1]}
+In the content script:
+frame of another origin, clone: "{\"p\":[1]} true"
+frame of another origin, page object: "{\"mine\":[1]} true"
+frame of another origin, object with a clone: "{\"r\":[1]} true"
+extension page, clone: "{\"p\":[1]} true"
+extension page, page object: "{\"mine\":[1]} true"
+extension page, object with a clone: "{\"r\":[1]} true"
+background page, clone: "{\"p\":[1]}"
+clone, other extension: object {"p":[1]} true
+page object, other extension: object {"mine":[1]} true
+page function, other extension: object null
+own Proxy, postMessage(): threw DataCloneError: Cannot serialize an object with internal slots, of this realm: true
+own Proxy around a clone: threw DataCloneError: Cannot serialize an object with internal slots, of this realm: true
+object with an own Proxy: threw DataCloneError: Cannot serialize an object with internal slots, of this realm: true
+page Proxy: threw DataCloneError: Cannot serialize an object with internal slots, of this realm: true
+page object with a page Proxy: threw DataCloneError: Cannot serialize an object with internal slots, of this realm: true
+own Proxy, other extension: object null
+getter: {"g":{"v":1}}
+getter in an own object: {"x":{"g":{"v":1}}}
+getter, runtime.sendMessage(): "{\"g\":{\"v\":1}}"
+getter that throws: threw TypeError: from the page, of this realm: true
+getter that the page added to a clone: {"n":1,"late":1}
+clone, in a frame's own page: "true [\"a\"]"
+page object, in a frame's own page: "false {\"mine\":[1]}"
+frame's object through both frames: true
+clone into a frame's own page: "true [\"b\"]"
+clone in a view of a frame's object: ["c"]
+clone for a frame of the same origin, other extension: object {"made":[1]} true
+page object after a navigation: {"child":[1]}
+clone after a navigation: {"made":[1]}
+page object after a navigation, other extension: object {"child":[1]} true
+page object of a removed frame: {"child":[1]}

@@ -18,6 +18,7 @@ if (location.search === "?" + new URL(browser.runtime.getURL("/")).host) {
                 () => window.wrappedJSObject.value,
                 () => typeof document.body.wrappedJSObject,
                 () => XPCNativeWrapper(object).value,
+                () => structuredClone(object).value,
                 () => cloneInto({}, window) && "cloned",
             ]) {
                 try {

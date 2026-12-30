@@ -11,6 +11,10 @@
             return "getter value";
         }
         window.data = { d: 2, f() {}, nested: { v: "nested" } };
+        window.collections = { map: new Map([["key", data]]), set: new Set([data]) };
+        window.errors = { error: new TypeError("page error", { cause: data }), namedError: new TypeError("named") };
+        Object.defineProperty(errors.namedError, "name", { get: getter });
+        window.buffer = new ArrayBuffer(8);
         for (const object of [data, data.nested])
             Object.defineProperty(object, "g", { enumerable: true, get: getter });
         window.setters = 0;
