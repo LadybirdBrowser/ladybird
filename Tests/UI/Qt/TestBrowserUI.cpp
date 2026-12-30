@@ -5375,7 +5375,19 @@ TEST_CASE(a_hidden_tab_awaiting_a_close_decision_cannot_be_unloaded)
     EXPECT(!window.other_tabs_to_unload_with(*tab).has_value());
     dialog->dismiss();
     EXPECT(window.other_tabs_to_unload_with(*tab).has_value());
-    EXPECT(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
+    VERIFY(QTest::qWaitFor([&] { return window.tab_count() == 2; }));
+
+    // Unloading the tab should drop the process ID from its label without losing the page title.
+    VERIFY(window.tab_at(1) == tab);
+    auto& settings = Application::settings();
+    auto option = WebView::ConfigVariableID::ShowWebContentProcessIDInTabTitle;
+    auto previous = settings.config_variable_as_bool(option);
+    ScopeGuard restore_setting = [&] { settings.set_config_variable(option, previous); };
+    settings.set_config_variable(option, true);
+    EXPECT(tab->title().startsWith("Drafta ["));
+    window.unload_tab(*tab);
+    VERIFY(QTest::qWaitFor([&] { return !window.tab_at(1)->is_loaded(); }));
+    EXPECT_EQ(window.tab_at(1)->title(), QStringLiteral("Drafta"));
 }
 
 TEST_CASE(close_other_tabs_continues_after_a_crash_and_the_tab_can_prompt_again)
