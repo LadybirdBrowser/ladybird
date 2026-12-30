@@ -9,10 +9,11 @@
 use super::bridge::{
     FfiCustomFunctionEntry, FfiDocumentStyleComputationInputs, FfiHostHandle, FfiStyleSheetResourceContextEntry,
 };
+use super::non_author_sheets::{NonAuthorOrigin, non_author_sheets};
 use super::rule_cache::add_custom_functions_of_scope;
 use super::scope_sheets::{
-    FfiNonAuthorSheets, FfiScopeSheets, for_each_sheet, non_author_sheets, parent_style_scope,
-    publish_rule_caches_of_document, style_engine_tree_scope, with_rule_cache,
+    FfiScopeSheets, for_each_sheet, parent_style_scope, publish_rule_caches_of_document, style_engine_tree_scope,
+    with_rule_cache,
 };
 use super::sheet_input::{host_of, style_resource_base_url};
 use super::style_computer::media_features_for_style_update;
@@ -91,8 +92,8 @@ impl StyleSheetResourceContexts {
         };
         let mut collected = FastSet::default();
         let mut collect = |sheet: &NativeStyleSheet| contexts.collect_sheet(document, sheet, &mut collected);
-        non_author_sheets(document, FfiNonAuthorSheets::UserAgent, &mut collect);
-        non_author_sheets(document, FfiNonAuthorSheets::User, &mut collect);
+        non_author_sheets(document, NonAuthorOrigin::UserAgent, &mut collect);
+        non_author_sheets(document, NonAuthorOrigin::User, &mut collect);
         for_each_sheet(document, FfiScopeSheets::Active, &mut collect);
         for shadow_root in shadow_roots(document) {
             for_each_sheet(shadow_root, FfiScopeSheets::Active, &mut collect);

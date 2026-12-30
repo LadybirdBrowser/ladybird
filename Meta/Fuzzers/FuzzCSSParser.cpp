@@ -6,8 +6,9 @@
 
 #include <AK/Utf16String.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/CSS/StyleSheetState.h>
+#include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 
 namespace {
 
@@ -28,6 +29,6 @@ extern "C" int LLVMFuzzerTestOneInput(uint8_t const* data, size_t size)
     AK::set_debug_enabled(false);
 
     auto text = Utf16String::from_utf8({ data, size });
-    (void)Web::CSS::StyleSheetState::parse(nullptr, text.utf16_view());
+    Web::CSS::StyleEngineFFI::rust_css_parse_style_sheet_for_fuzzing(Web::CSS::Parser::ffi_utf16_view(text.utf16_view()));
     return 0;
 }

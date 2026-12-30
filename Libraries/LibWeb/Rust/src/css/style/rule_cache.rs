@@ -17,7 +17,6 @@ use super::tree::TreeScopeID;
 use super::{HashMap, host_atoms};
 use crate::animations::keyframes::{KeyframeSet, ResourceContext};
 use crate::css::declaration_block::SharedDeclarationBlock;
-use crate::css::ffi_support::OwnedBox;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::rule::read::{NativeRuleView, RuleRef};
 use crate::css::rule::{CompiledFunction, FfiRuleTraversalOrder, NativeRuleType};
@@ -204,11 +203,6 @@ fn contains_size_query(rule: RuleRef<'_>) -> bool {
         }
     })
     .is_break()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_rule_cache_release(cache: OwnedBox<StyleRuleCache>) {
-    drop(cache);
 }
 
 fn queue_animation_keyframes(host: &DocumentHost, tree_scope: u32, row: KeyframesRow) {

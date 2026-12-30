@@ -15,6 +15,8 @@
 //! call into C++ is made, and the functions here take `&self`.
 
 use crate::bindings_hooks::microtask_hooks;
+use crate::css::style::non_author_sheets::record_non_author_sheets;
+use crate::css::style::sheet_input::host_of;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::shadow_root::AttachShadowRootOptions;
 use crate::dom::shadow_root::attach_a_shadow_root;
@@ -25,6 +27,7 @@ use crate::dom::slots::SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL;
 use crate::dom::slots::SLOT_ASSIGNMENT_MANUAL;
 use crate::dom::slots::SLOT_ASSIGNMENT_NAMED;
 use crate::html::custom_element_registry::CustomElementRegistry;
+use crate::html::navigable_container::node_navigable;
 use core::cell::Cell;
 use core::cell::OnceCell;
 use core::cell::UnsafeCell;
@@ -181,7 +184,6 @@ unsafe extern "C" {
     /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
     #[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
     fn web_html_parser_defer_resume_check(parser: &HtmlParser);
-    fn web_html_parser_prepare_non_author_stylesheets(document: &NodeCell);
     fn web_dom_document_set_mode(document: &NodeCell, mode: RustFfiHtmlQuirksMode);
     /// Records `source`, the raw word of a live string, as the source of `document`.
     fn web_html_parser_set_document_source(document: &NodeCell, source: usize);
@@ -966,8 +968,15 @@ fn set_document_quirks_mode(host: &mut HostParser<'_>, mode: RustFfiHtmlQuirksMo
     {
         set_document_mode(main_thread, document, mode);
     }
-    // SAFETY: The document is live.
-    unsafe { web_html_parser_prepare_non_author_stylesheets(document.cell()) };
+    // OPTIMIZATION: A document records its user-agent and user sheets once it knows its mode, which decides which
+    //               user-agent sheets it takes and how their selectors compile, rather than in its first style update.
+    //               The render owner takes their rules in beside the parser, compiling the selectors of the user agent
+    //               rules the process has not compiled yet, so the first style update does not wait on it.
+    // NB: A document nothing renders, as DOMParser makes, never styles anything.
+    if node_navigable(document).is_some() {
+        record_non_author_sheets(document);
+        host_of(document).stream_writes_now();
+    }
 }
 
 fn document_is_iframe_srcdoc_document(host: &HostParser<'_>) -> bool {

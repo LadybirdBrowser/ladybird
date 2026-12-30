@@ -1171,13 +1171,7 @@ mod tests {
         let _ = source.rules().visit_rules(&mut |rule| {
             assert!(rule.rule_type() == NativeRuleType::Import);
             import_identity = rule.identity();
-            // SAFETY: The export returns an owned reference.
-            let import = unsafe {
-                Rc::from_raw(crate::css::rule::read::rust_rule_view_import(&NativeRuleView {
-                    rule,
-                    containers: &[],
-                }))
-            };
+            let import = rule.import_rule();
             let child = NativeStyleSheet::new(parsed_child.native_rules(), import.media_list());
             source.set_import(rule.identity(), Some(child.clone()));
             loaded_child = Some(child);
@@ -1189,7 +1183,10 @@ mod tests {
         let child = loaded_child.unwrap();
         let host = crate::render_state::TestHost::new();
         let add_sheet = |host: &crate::render_state::TestHost| {
-            crate::css::style::rule_writes::add_sheet(host.host(), crate::css::style::bridge::FfiCascadeOrigin::Author)
+            crate::css::style::rule_writes::add_sheet(
+                host.host(),
+                crate::css::cascaded_properties::CascadeOrigin::Author,
+            )
         };
         let compiled_sheet = add_sheet(&host);
         let compiled = std::cell::Cell::new(0_usize);
@@ -1284,7 +1281,7 @@ mod tests {
         assert_eq!(compiled.get(), 1);
         use crate::css::rule::FfiRuleTraversalOrder;
         use crate::css::rule::function::CompiledFunction;
-        use crate::css::rule::read::{NativeRuleView, rust_rule_view_type};
+        use crate::css::rule::read::NativeRuleView;
         use std::sync::Arc;
         #[derive(Default)]
         struct Definitions {
@@ -1294,7 +1291,7 @@ mod tests {
             descriptors: std::cell::Cell<usize>,
             font_features: std::cell::Cell<usize>,
         }
-        let definition = |definitions: &Definitions, rule: &NativeRuleView<'_>| match rust_rule_view_type(rule) {
+        let definition = |definitions: &Definitions, rule: &NativeRuleView<'_>| match rule.rule.rule_type() {
             NativeRuleType::Function => definitions
                 .functions
                 .borrow_mut()

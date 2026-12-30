@@ -94,6 +94,7 @@ use crate::css::style::dom_inputs::record_element_attribute_changed;
 use crate::css::style::engine_calls::park_element_random_base_values;
 use crate::css::style::engine_calls::unpark_element_random_base_values;
 use crate::css::style::index::StyleAtomID;
+use crate::css::style::non_author_sheets::require_namespace_sheet;
 use crate::css::style::pipeline::Record;
 use crate::css::style::random_bases::ParkedBaseValues;
 use crate::css::style::scope_sheets::layout_node_arena_host;
@@ -128,8 +129,6 @@ unsafe extern "C" {
 
     fn web_dom_element_invalidate_content_blocker_style_if_needed(element: RawNodeRef);
     fn web_dom_document_queue_content_blocker_removals(document: RawNodeRef);
-
-    fn web_dom_element_require_namespace_style_sheet(element: RawNodeRef);
 }
 
 /// An element of the DOM, borrowed on the main thread for `'a`, during which the DOM does not change. Made from a node
@@ -529,8 +528,7 @@ pub(super) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
         }
         // NB: An HTMLElement is always in the HTML namespace.
         if !inserted_node.class_id().is_a(NodeClassId::HTMLElement) {
-            // SAFETY: The element is live.
-            unsafe { web_dom_element_require_namespace_style_sheet(inserted_node) };
+            require_namespace_sheet(main_thread, inserted_node);
         }
         if core.id().is_some() {
             document::element_with_id_was_added_or_removed(main_thread, inserted_node.document(), inserted_node);

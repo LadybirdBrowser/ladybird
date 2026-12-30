@@ -42,7 +42,6 @@ use super::compiler::ImplicitScopeRoot;
 use super::index::FeatureValue;
 use super::index::LocalFeatureKey;
 use super::index::StyleAtomID;
-use super::pipeline::rule_store::CascadeOrigin;
 use super::pipeline::rule_store::CustomDeclaration;
 use super::pipeline::rule_store::DeclarationBlockID;
 
@@ -265,7 +264,7 @@ pub struct FfiDocumentStyleComputationInputs {
     pub has_starting_style_rules: bool,
 }
 
-/// One `@function` rule of a scope (a `StyleScope`'s identity), or, with no function, a scope that
+/// One `@function` rule of a scope (a style scope's identity), or, with no function, a scope that
 /// holds none: the scope a name the scope does not define is looked up in next, none for the
 /// document's, the scope's tree scope, and of the rule, the interned name of its cascade layer and
 /// the precedence of its cascade origin (user agent, user, then author).
@@ -964,27 +963,6 @@ pub struct FfiElementStyleInput {
     pub style_node: u32,
     pub reaction: u8,
     pub inherited_style_groups: u8,
-}
-
-/// Cascade origin of a sheet, as the boundary names it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum FfiCascadeOrigin {
-    Author = 0,
-    AuthorPresentationalHint = 1,
-    User = 2,
-    UserAgent = 3,
-}
-
-impl FfiCascadeOrigin {
-    pub(super) fn decode(self) -> CascadeOrigin {
-        match self {
-            Self::Author => CascadeOrigin::Author,
-            Self::AuthorPresentationalHint => CascadeOrigin::AuthorPresentationalHint,
-            Self::User => CascadeOrigin::User,
-            Self::UserAgent => CascadeOrigin::UserAgent,
-        }
-    }
 }
 
 fn decode_feature_key(delta: &FfiLocalFeatureDelta) -> LocalFeatureKey {

@@ -67,10 +67,13 @@ impl MediaList {
         };
         // NB: The list of an @import rule is that of the sheet it loaded, once it has.
         if let AnyCSSRule::CSSImportRule(import) = rule
-            && let Some(sheet) = import.loaded_style_sheet()
+            && import
+                .with_loaded_style_sheet(|sheet| libweb_rust::sheet_input::media_changed(cx, sheet, false))
+                .is_some()
         {
-            libweb_rust::sheet_input::media_changed(cx, sheet.native(), false);
-        } else if let Some(sheet) = rule.parent_sheet() {
+            return;
+        }
+        if let Some(sheet) = rule.parent_sheet() {
             libweb_rust::sheet_input::media_changed(cx, sheet.native(), true);
         }
     }

@@ -31,6 +31,7 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing::{self, FrameHold, StyleRecordsDumpFacts};
 use libweb_rust::html::decoded_image::AnimatedImageFactsForTesting;
 use libweb_rust::html::pointer_input;
+use libweb_rust::scope_sheets::{self, FfiInjectedOrigin};
 
 use crate::animations::animation::{Animation, existing_animation_object};
 use crate::animations::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
@@ -124,11 +125,19 @@ pub(crate) enum InternalsNavigatorCompatibilityMode {
     Webkit,
 }
 
-#[repr(u8)]
 #[derive(Clone, Copy)]
 pub(crate) enum InternalsCSSOrigin {
     Author,
     User,
+}
+
+impl From<InternalsCSSOrigin> for FfiInjectedOrigin {
+    fn from(origin: InternalsCSSOrigin) -> Self {
+        match origin {
+            InternalsCSSOrigin::Author => Self::Author,
+            InternalsCSSOrigin::User => Self::User,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -369,7 +378,6 @@ unsafe extern "C" {
     fn web_internals_clear_storage_for_testing(window: *mut c_void, kind: usize);
     fn web_internals_delete_all_cookies(window: *mut c_void) -> *mut c_void;
     safe fn web_internals_set_http_memory_cache_enabled(enabled: bool) -> bool;
-    fn web_internals_remove_css_by_handle(window: *mut c_void, handle: u64) -> bool;
     fn web_internals_compiled_script_cache_contains(window: *mut c_void, url: usize) -> bool;
     fn web_internals_set_disk_cache_enabled_for_navigations(window: *mut c_void, enabled: bool) -> bool;
     fn web_internals_simulate_request_server_connection_loss(window: *mut c_void);
@@ -554,8 +562,6 @@ unsafe extern "C" {
         dispatch_result: &mut bool,
     ) -> bool;
     fn web_internals_active_favicon(window: *mut c_void) -> *mut c_void;
-    fn web_internals_insert_css(window: *mut c_void, css: usize, origin: InternalsCSSOrigin) -> u64;
-    fn web_internals_remove_css(window: *mut c_void, css: usize, origin: InternalsCSSOrigin) -> bool;
     fn web_internals_dump_display_list(
         window: *mut c_void,
         owners: bool,
@@ -3116,9 +3122,8 @@ impl Internals {
         Ok(web_internals_set_http_memory_cache_enabled(enabled))
     }
 
-    pub(crate) fn remove_css_by_handle(&self, _: &BrandedCallContext<'_>, handle: u64) -> WebIdlResult<bool> {
-        // SAFETY: The window is live.
-        Ok(unsafe { web_internals_remove_css_by_handle(self.window.as_ptr(), handle) })
+    pub(crate) fn remove_css_by_handle(&self, cx: &BrandedCallContext<'_>, handle: u64) -> WebIdlResult<bool> {
+        Ok(scope_sheets::remove_injected_sheet(cx, associated_document(cx), handle))
     }
 
     pub(crate) fn compiled_script_cache_contains(
@@ -4743,22 +4748,26 @@ impl Internals {
 
     pub(crate) fn insert_css(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         css: Utf16String,
         origin: InternalsCSSOrigin,
     ) -> WebIdlResult<u64> {
-        // SAFETY: The window is live, and the CSS is lent for the call.
-        Ok(unsafe { web_internals_insert_css(self.window.as_ptr(), css.raw_identity(), origin) })
+        Ok(scope_sheets::add_injected_sheet(
+            cx,
+            associated_document(cx),
+            css,
+            origin.into(),
+        ))
     }
 
     pub(crate) fn remove_css(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         css: Utf16String,
         origin: InternalsCSSOrigin,
     ) -> WebIdlResult<bool> {
-        // SAFETY: The window is live, and the CSS is lent for the call.
-        Ok(unsafe { web_internals_remove_css(self.window.as_ptr(), css.raw_identity(), origin) })
+        let document = associated_document(cx);
+        Ok(scope_sheets::remove_injected_sheets(cx, document, &css, origin.into()))
     }
 
     pub(crate) fn begin_layout_trace(

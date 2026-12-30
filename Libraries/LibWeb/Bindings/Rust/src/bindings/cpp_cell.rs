@@ -86,10 +86,6 @@ pub(crate) mod cpp_class {
     pub(crate) enum ResponseView {}
     /// A GC::Function<void()> that streams run.
     pub(crate) enum Steps {}
-    /// A CSS::StyleSheetImportCell.
-    pub(crate) enum StyleSheetImportCell {}
-    /// A CSS::StyleSheetStateCell.
-    pub(crate) enum StyleSheetStateCell {}
     /// An HTML::TextTrack.
     pub(crate) enum TextTrack {}
     /// An HTML::Window.

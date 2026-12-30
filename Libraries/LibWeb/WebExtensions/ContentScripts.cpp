@@ -15,12 +15,12 @@
 #include <LibURL/Parser.h>
 #include <LibURL/RustIntegration.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
@@ -55,6 +55,8 @@ struct DocumentContentScripts {
     Ran ran { Ran::Nothing };
 };
 
+using InjectedOrigin = CSS::StyleEngineFFI::FfiInjectedOrigin;
+
 struct PendingInjection {
     u64 id { 0 };
     ContentInjection injection;
@@ -69,7 +71,7 @@ struct DocumentInjections {
 struct InsertedStyleSheet {
     String extension_uuid;
     Utf16String text;
-    CSS::CascadeOrigin origin;
+    InjectedOrigin origin;
     u64 handle { 0 };
 };
 
@@ -288,9 +290,9 @@ static void run_scripts(DOM::Document& document, ContentScriptsOfExtension const
     }
 }
 
-static CSS::CascadeOrigin cascade_origin_of(ContentInjection const& injection)
+static InjectedOrigin injected_origin_of(ContentInjection const& injection)
 {
-    return injection.is_user_style_sheet ? CSS::CascadeOrigin::User : CSS::CascadeOrigin::Author;
+    return injection.is_user_style_sheet ? InjectedOrigin::User : InjectedOrigin::Author;
 }
 
 // Runs the script of the document, and calls the callback once with the message of what it threw, or else with what its
@@ -337,27 +339,27 @@ static void inject_now(DOM::Document& document, ContentInjection const& injectio
         return;
     }
     case ContentInjectionKind::InsertStyleSheet: {
-        auto origin = cascade_origin_of(injection);
+        auto origin = injected_origin_of(injection);
         auto& sheets = inserted_style_sheets();
         sheets.remove_all_matching([](auto const&, auto const& entry) { return !entry.document; });
         auto& entry = sheets.ensure(document.id(), [&] { return DocumentStyleSheets { document, {} }; });
         for (auto const& file : injection.files) {
             auto text = Utf16String::from_utf8(file.source);
-            auto handle = document.style_scope().add_injected_style_sheet(text, origin);
+            auto handle = CSS::StyleEngineFFI::rust_css_add_injected_style_sheet(&document, Utf16String { text }.into_raw(), origin);
             entry.sheets.append({ injection.extension_uuid, move(text), origin, handle });
         }
         callback(ContentInjectionOutcome::Done, {});
         return;
     }
     case ContentInjectionKind::RemoveStyleSheet: {
-        auto origin = cascade_origin_of(injection);
+        auto origin = injected_origin_of(injection);
         if (auto entry = inserted_style_sheets().find(document.id()); entry != inserted_style_sheets().end() && entry->value.document == &document) {
             for (auto const& file : injection.files) {
                 auto text = Utf16String::from_utf8(file.source);
                 entry->value.sheets.remove_all_matching([&](auto const& sheet) {
                     if (sheet.extension_uuid != injection.extension_uuid || sheet.origin != origin || sheet.text != text)
                         return false;
-                    (void)document.style_scope().remove_injected_style_sheet(sheet.handle);
+                    (void)CSS::StyleEngineFFI::rust_css_remove_injected_style_sheet(&document, sheet.handle);
                     return true;
                 });
             }
@@ -549,9 +551,9 @@ static void run_declared_content_scripts_whose_time_came(DOM::Document& document
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/content_scripts
             // INTEROP: The style sheets of content scripts are author style sheets, as in other browsers.
             for (auto const& style_sheet : files.style_sheets)
-                document.style_scope().add_injected_style_sheet(Utf16String::from_utf8(style_sheet.source), CSS::CascadeOrigin::Author);
+                CSS::StyleEngineFFI::rust_css_add_injected_style_sheet(&document, Utf16String::from_utf8(style_sheet.source).into_raw(), InjectedOrigin::Author);
             for (auto const& style_sheet : files.user_style_sheets)
-                document.style_scope().add_injected_style_sheet(Utf16String::from_utf8(style_sheet.source), CSS::CascadeOrigin::User);
+                CSS::StyleEngineFFI::rust_css_add_injected_style_sheet(&document, Utf16String::from_utf8(style_sheet.source).into_raw(), InjectedOrigin::User);
             run_scripts(document, files, files.document_start_scripts);
             run_scripts(document, files, files.document_end_scripts);
             run_scripts(document, files, files.document_idle_scripts);

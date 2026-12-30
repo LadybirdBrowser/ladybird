@@ -26,10 +26,7 @@
 #include <LibIPC/ChannelEnd.h>
 #include <LibIPC/ReplyScope.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
-#include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
-#include <LibWeb/CSS/StyleSheetImport.h>
-#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
 #include <LibWeb/DOM/CharacterData.h>
@@ -3143,9 +3140,17 @@ Vector<Web::CSS::StyleSheetIdentifier> PageClient::list_style_sheets() const
         });
     }
 
-    Web::CSS::StyleScope::for_each_user_agent_stylesheet(document && document->in_quirks_mode(), Web::CSS::NamespaceStyleSheets::All, [&](auto&, auto const& identifier) {
-        results.append(identifier);
-    });
+    auto append_user_agent_style_sheet = [&](Utf16String url) {
+        results.append({
+            .type = Web::CSS::StyleSheetIdentifier::Type::UserAgent,
+            .url = move(url),
+        });
+    };
+    append_user_agent_style_sheet("CSS/Default.css"_utf16);
+    if (document && document->in_quirks_mode())
+        append_user_agent_style_sheet("CSS/QuirksMode.css"_utf16);
+    append_user_agent_style_sheet("MathML/Default.css"_utf16);
+    append_user_agent_style_sheet("SVG/Default.css"_utf16);
 
     return results;
 }

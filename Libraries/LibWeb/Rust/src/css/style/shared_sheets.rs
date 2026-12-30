@@ -9,6 +9,7 @@
 use super::boundary::StyleChange;
 use super::pointer_key::{PointerKey, PointerLookup};
 use super::tree::TreeScopeID;
+use crate::css::cascaded_properties::CascadeOrigin;
 use crate::css::media_list::MediaList;
 use crate::css::parser::query_parser::FfiMediaEnvironment;
 use crate::css::parser::syntax_parser::{ParsedStyleSheet, SharedSheet};
@@ -145,7 +146,7 @@ pub(crate) fn share_compiled(
             NativeRuleList::from_parsed(SharedSheet::Owned(contents)),
             MediaList::default(),
         );
-        let sheet_id = super::rule_writes::add_sheet(host, super::bridge::FfiCascadeOrigin::Author);
+        let sheet_id = super::rule_writes::add_sheet(host, CascadeOrigin::Author);
         let shared = Rc::new(SharedCompiledSheet {
             contents_lookup,
             base_url: base_url.into(),

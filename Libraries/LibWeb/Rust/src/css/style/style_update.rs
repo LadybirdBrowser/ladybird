@@ -22,6 +22,7 @@ use super::engine_calls::{
     has_deferred_element_style_inputs, knows_engine_facts, record_deferred_validity_states,
     style_engine_has_recorded_input, unpublished_writes_may_affect_chain,
 };
+use super::non_author_sheets::{non_author_sheets_are_recorded, record_non_author_sheets};
 use super::reaction_application::{self, FfiStyleUpdateMode, TargetedStyleAnswer, first_element_of_inheritance_chain};
 use super::scope_sheets::{layout_node_arena_host, settle_counter_style_scopes};
 use super::sheet_input::host_of;
@@ -236,7 +237,7 @@ fn has_style_work_a_read_waits_for(main_thread: &mut MainThread<'_>, document: N
         || needs_animated_style_update(document)
         || core.counter_style_scopes_need_update()
         || !styles_resolve_against_current_viewport(document)
-        || !non_author_style_sheets_are_recorded(main_thread, document)
+        || !non_author_sheets_are_recorded(document)
         || transaction::has_pending(document, read)
         || has_deferred_element_style_inputs(host, read)
 }
@@ -257,14 +258,6 @@ pub(super) fn has_style_work(main_thread: &mut MainThread<'_>, document: NodeRef
 pub extern "C" fn rust_css_document_has_style_work(document: EntryNode<'_>, read: &BegunRead) -> bool {
     let (mut main_thread, document) = document.enter();
     has_style_work(&mut main_thread, document, read)
-}
-
-fn non_author_style_sheets_are_recorded(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    layout_step(
-        main_thread,
-        document,
-        DocumentLayoutStep::NonAuthorStyleSheetsAreRecorded,
-    )
 }
 
 /// Brings up to date and records what a style update of `document` runs against, once its container is laid out, and
@@ -295,7 +288,7 @@ fn begin_inputs(main_thread: &mut MainThread<'_>, document: NodeRef, read: &Begu
     // whether there is a transaction to take. Rendering opportunities update style even for quiescent documents, and
     // animation ticks do not themselves change selector or cascade inputs. Apply an animation-only update first, then
     // take a transaction only if the resulting inherited-style feedback requires one.
-    layout_step(main_thread, document, DocumentLayoutStep::RecordNonAuthorStyleSheets);
+    record_non_author_sheets(document);
     let host = host_of(document);
     if document.cpp_flags().has(CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING)
         && host.non_author_sheets().has_text_selectors.get()
@@ -750,7 +743,7 @@ fn read_style_beside_pending_work(
         || needs_animated_style_update(document)
         || core.counter_style_scopes_need_update()
         || !styles_resolve_against_current_viewport(document)
-        || !non_author_style_sheets_are_recorded(main_thread, document)
+        || !non_author_sheets_are_recorded(document)
         || core.has_flown_style_update()
         || !embedding_chain_is_settled(main_thread, document)
     {

@@ -6,7 +6,6 @@
 
 //! CSSStyleSheet, https://drafts.csswg.org/cssom/#the-cssstylesheet-interface
 
-use core::ffi::c_void;
 use std::rc::Rc;
 
 use ak::Utf16String;
@@ -18,6 +17,7 @@ use libweb_rust::{
 };
 
 use super::css_grouping_rule::{insertion_error, validate_rule_removal};
+use super::css_import_rule::CSSImportRule;
 use super::css_rule::{AnyCSSRule, RuleText, on_main_thread};
 use super::css_rule_list::CSSRuleList;
 use super::font_computer::disconnect_font_faces_in_sheet;
@@ -26,7 +26,7 @@ use super::style_sheet::StyleSheet;
 use crate::bindings::conversions::UsvString;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{
-    Ref, Wrappable, allocate, cell_from_abi, inherits, realm_of_node_document,
+    Ref, Wrappable, allocate, inherits, interface_cell, interface_object_ref, realm_of_node_document,
     with_temporary_execution_context_and_callbacks,
 };
 use crate::bindings::promise::deferred_invoke;
@@ -34,11 +34,6 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::CppDocument;
-
-unsafe extern "C" {
-    fn web_css_sheet_state_cssom_sheet(companion: *const c_void) -> *mut c_void;
-    fn web_css_sheet_state_external_memory_size(companion: *const c_void) -> usize;
-}
 
 /// The union (MediaList or DOMString) of CSSStyleSheetInit.
 pub(crate) enum MediaListOrDOMString {
@@ -67,14 +62,7 @@ impl Wrappable for CSSStyleSheet {
     const OWNS_EXTERNAL_MEMORY: bool = true;
 
     fn external_memory_size(&self) -> usize {
-        let companion = self.companion();
-        // NB: The contents that the sheets of a document share have no state.
-        let size = if companion.is_null() {
-            0
-        } else {
-            // SAFETY: The state is live.
-            unsafe { web_css_sheet_state_external_memory_size(companion) }
-        };
+        let size = self.native().external_memory_size();
         // NB: The list of the rules reports them, once there is one.
         if self.rules.borrow().is_some() {
             return size;
@@ -86,31 +74,22 @@ impl Wrappable for CSSStyleSheet {
 inherits!(CSSStyleSheet, StyleSheet, style_sheet);
 
 impl CSSStyleSheet {
-    pub(crate) fn create(vm: &Vm, sheet: &NativeStyleSheet) -> Ref<Self> {
+    /// The object of `sheet`, which the first call creates.
+    pub(crate) fn of_native(vm: &Vm, sheet: &NativeStyleSheet) -> Ref<Self> {
+        let object = sheet.cssom_sheet(|| interface_object_ref(Self::create(vm, sheet)));
+        interface_cell(&object).object()
+    }
+
+    fn create(vm: &Vm, sheet: &NativeStyleSheet) -> Ref<Self> {
+        let parent_style_sheet = sheet.with_parent(|parent| Self::of_native(vm, parent));
+        let owner_rule = sheet.with_owner_import(|import| CSSImportRule::of_import(vm, import));
         let object = allocate(vm, |_| Self {
-            style_sheet: StyleSheet::new(ScopeSheet::new(sheet)),
+            style_sheet: StyleSheet::new(ScopeSheet::new(sheet), parent_style_sheet, owner_rule),
             object: GcRefCell::new(None),
             rules: GcRefCell::new(None),
         });
         *object.object.borrow_mut(vm) = Some(object);
         object
-    }
-
-    /// The object of `sheet`, or a new one where the sheet is no sheet of a document, but the contents that some share.
-    pub(crate) fn of_native(vm: &Vm, sheet: &NativeStyleSheet) -> Ref<Self> {
-        if sheet.companion().is_null() {
-            return Self::create(vm, sheet);
-        }
-        // SAFETY: The state is live, and LibWeb returns the live cell of its CSSStyleSheet.
-        unsafe { cell_from_abi(web_css_sheet_state_cssom_sheet(sheet.companion())) }
-    }
-
-    pub(crate) fn style_sheet(&self) -> &StyleSheet {
-        &self.style_sheet
-    }
-
-    fn companion(&self) -> *const c_void {
-        self.native().companion()
     }
 
     /// The list of the rules, which the first call creates.
@@ -176,12 +155,10 @@ impl CSSStyleSheet {
         };
 
         // 11. Set sheet’s Constructor document to the associated Document for the current global object.
-        // SAFETY: The state is live, and LibWeb returns the live cell of its CSSStyleSheet.
-        let sheet: Ref<Self> = unsafe {
-            cell_from_abi(web_css_sheet_state_cssom_sheet(
-                ScopeSheet::create_constructed(cx, document.cell(), media, source).state(),
-            ))
-        };
+        let sheet = Self::of_native(
+            Vm::of_this_thread(),
+            &ScopeSheet::create_constructed(cx, document.cell(), media, source),
+        );
 
         // 4. Set sheet’s parent CSS style sheet to null.
         // 5. Set sheet’s owner node to null.

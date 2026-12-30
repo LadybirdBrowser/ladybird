@@ -28,6 +28,7 @@
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGForeignObjectElement.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 
 namespace Web::SVG {
 
@@ -346,7 +347,7 @@ Layout::RustFFI::DocumentHost const* web_svg_image_render(SVGSVGElement& root, i
 
     if (color_scheme_changed) {
         document.set_svg_image_color_scheme(key.color_scheme);
-        document.style_scope().invalidate_style_cache();
+        CSS::StyleEngineFFI::rust_css_invalidate_style_caches(&document);
         document.record_style_environment_change(DOM::StyleEnvironmentChange::ColorScheme | DOM::StyleEnvironmentChange::MediaFeatures);
     }
 

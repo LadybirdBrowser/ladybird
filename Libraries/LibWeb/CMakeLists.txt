@@ -20,6 +20,7 @@ set(SOURCES
     Crypto/CryptoKey.cpp
     CSS/ColorResolutionStyle.cpp
     CSS/ComputedValues.cpp
+    CSS/ProcessStyleData.cpp
     CSS/RustDeclarationBlock.cpp
     CSS/CSSStyleProperties.cpp
     CSS/CustomPropertyData.cpp
@@ -30,10 +31,7 @@ set(SOURCES
     CSS/StyleEngineBridge.cpp
     CSS/StyleEngineInput.cpp
     CSS/Zoom.cpp
-    CSS/StyleScope.cpp
     CSS/StyleSheetIdentifier.cpp
-    CSS/StyleSheetImport.cpp
-    CSS/StyleSheetState.cpp
     CSS/StyleValues/CursorStyleValue.cpp
     CSS/StyleValues/RustStyleValueHandle.cpp
     DOM/AbortController.cpp

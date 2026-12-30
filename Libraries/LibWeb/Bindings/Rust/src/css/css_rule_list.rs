@@ -6,24 +6,19 @@
 
 //! CSSRuleList, https://drafts.csswg.org/cssom/#the-cssrulelist-interface
 
-use core::ffi::c_void;
 use std::collections::HashMap;
 use std::rc::Rc;
 
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Visitor, Vm};
 use libweb_rust::{NativeRuleList, NativeRuleType};
 
+use super::css_import_rule::CSSImportRule;
 use super::css_rule::AnyCSSRule;
 use super::css_style_sheet::CSSStyleSheet;
 use super::font_computer::disconnect_font_faces_in_rule;
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_from_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
-
-unsafe extern "C" {
-    /// The CSSImportRule of the @import rule with the identity in the CSS::StyleSheetState.
-    fn web_css_sheet_state_import_rule(companion: *const c_void, identity: u64) -> *mut c_void;
-}
 
 /// The objects of the rules of a list that have one, by the identity of the rule.
 #[derive(Default)]
@@ -104,10 +99,11 @@ impl CSSRuleList {
         let rule = self.rules.cssom_rule_at(index);
         let object = if rule.cssom_type() == NativeRuleType::Import {
             let sheet = sheet.expect("only the list of a sheet holds @import rules");
-            // SAFETY: The state is live, and LibWeb returns the live cell of the CSSImportRule of the rule.
-            AnyCSSRule::CSSImportRule(unsafe {
-                cell_from_abi(web_css_sheet_state_import_rule(sheet.native().companion(), identity))
-            })
+            let object = sheet
+                .native()
+                .with_import_of_rule(&rule, |import| CSSImportRule::of_import(vm, import))
+                .expect("a sheet collects its imports as its rules change");
+            AnyCSSRule::CSSImportRule(object)
         } else {
             AnyCSSRule::create(vm, rule)
         };

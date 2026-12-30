@@ -7,9 +7,8 @@
 use ak::Utf16StringUnits;
 
 use crate::css::css_tokenizer::TokenizerInput;
-use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
 use crate::css::parser::query_parser::{
-    FfiMediaEnvironment, FfiQueryHandle, MediaEnvironment, MediaQuery, invalid_media_query, media_query_handle_owned,
+    FfiQueryHandle, MediaEnvironment, MediaQuery, invalid_media_query, media_query_handle_owned,
     parse_media_query_list, resolve_query_feature,
 };
 use crate::css::serialize::TextSink;
@@ -271,24 +270,4 @@ fn parse_medium(source: TokenizerInput<'_>) -> Option<StaticArc<FfiQueryHandle>>
         1 => Some(data.queries.remove(0)),
         _ => None,
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_media_list_create() -> *mut MediaList {
-    Box::into_raw(Box::default())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_media_list_free(list: OwnedBox<MediaList>) {
-    drop(list);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_media_list_set_text(list: &MediaList, source: FfiUtf16View) {
-    list.set_text(source.units().unwrap());
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_media_list_evaluate(list: &MediaList, environment: FfiMediaEnvironment<'_>) -> bool {
-    list.evaluate(environment.borrow())
 }

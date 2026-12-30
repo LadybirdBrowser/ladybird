@@ -26,9 +26,6 @@ namespace Web::CSS {
 
 class StyleEngine;
 
-// Settle a style-change boundary deferred by a geometry read before mutating a rule's declaration
-// block. Constructed sheets can have copies in multiple document engines.
-
 // Translates DOM and CSSOM mutations into StyleEngine's typed semantic inputs.
 //
 // These are recording calls, not evaluation: each one appends to the batch that crosses into the
@@ -43,10 +40,5 @@ WEB_API void record_document_tree_tracked(DOM::Document&);
 // The host of the style engine an element's facts are recorded into, once the element has taken its style node
 // identity, or null.
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element&);
-
-// Called before each style flush. The user-agent and user origins have no sheet list to announce
-// themselves from, so the engine is told about them from here.
-WEB_API void record_non_author_stylesheets(DOM::Document&);
-WEB_API bool non_author_stylesheets_are_recorded(DOM::Document const&);
 
 }

@@ -3,3 +3,4 @@
 ladybird_init_rust_panic_libweb_rust  # libweb_rust only ships in libweb_bindings_rust's archive, whose initializer runs instead
 ladybird_init_rust_demangle_libweb_rust  # libweb_rust only ships in libweb_bindings_rust's archive, whose initializer runs instead
 ladybird_init_rust_panic_libweb_webaudio  # libweb_bindings_rust installs the panic hook for the whole archive
+rust_css_parse_style_sheet_for_fuzzing  # only Meta/Fuzzers/FuzzCSSParser.cpp calls it, which only a fuzzer build compiles

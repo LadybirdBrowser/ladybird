@@ -15,8 +15,9 @@ use crate::css::serialize::TextSink;
 use crate::css::style::engine_calls::{self, with_engine};
 use crate::css::style::fast_hash::FastMap;
 use crate::css::style::memory_report::{MemoryOwner, MemoryReport};
+use crate::css::style::non_author_sheets::{NonAuthorOrigin, non_author_sheets};
 use crate::css::style::records_dump::StyleRecordsDump;
-use crate::css::style::scope_sheets::{FfiNonAuthorSheets, FfiScopeSheets, for_each_sheet, non_author_sheets};
+use crate::css::style::scope_sheets::{FfiScopeSheets, for_each_sheet};
 use crate::css::style::style_nodes::node_for_style_node;
 use crate::css::style::style_update::{self, StyleUpdateStatistics};
 use crate::css::style::tree::StyleNodeID;
@@ -615,7 +616,7 @@ pub fn style_engine_matched_rules(cx: impl OnMainThread, document: &NodeCell) ->
     };
 
     let mut rule_names = Vec::new();
-    non_author_sheets(document, FfiNonAuthorSheets::User, &mut |sheet| {
+    non_author_sheets(document, NonAuthorOrigin::User, &mut |sheet| {
         name_style_rules(&sheet.rule_sheet(), &mut rule_names);
     });
     let mut name_sheets = |scope: NodeRef, which: FfiScopeSheets| {

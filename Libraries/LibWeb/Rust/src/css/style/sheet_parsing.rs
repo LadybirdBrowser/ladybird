@@ -9,13 +9,11 @@
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::media_features::FfiViewportSize;
-use crate::css::media_list::MediaList;
 use crate::css::parser::syntax_parser::{ParsedStyleSheet, only_rule, parse_shared_rule, parse_shared_stylesheet};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
-use crate::css::rule::{NativeRule, NativeRuleList, RuleInsertionResult};
-use crate::css::style::sheet_input::rule_inserted;
+use crate::css::rule::{NativeRule, NativeRuleList};
 use crate::css::style_sheet::NativeStyleSheet;
-use crate::dom::bindings::{OnMainThread, OnMainThreadByContract, node};
+use crate::dom::bindings::{OnMainThread, node};
 use crate::dom::cssom_view::viewport_rect;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
@@ -93,7 +91,7 @@ impl FetchedStyleSheet {
 
 impl NativeStyleSheet {
     /// The document whose sheet this is, or that it was parsed for while it is in none.
-    fn document_for_parsing(&self) -> Option<NodeRef> {
+    pub(super) fn document_for_parsing(&self) -> Option<NodeRef> {
         self.owning_document().or_else(|| self.engine.parsing_document())
     }
 
@@ -150,42 +148,10 @@ pub(crate) fn parse_the_rules_of_a_style_sheet(
     NativeRuleList::from_parsed(parse)
 }
 
-/// The native sheet of `text`, the text of a style sheet for `document`, or for no document.
-///
-/// # Safety
-///
-/// This runs on the document thread, on which no code holds a borrow of a node.
+/// Parses `text`, the text of a style sheet for no document, for a fuzzer.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_parse_style_sheet(
-    document: Option<&NodeCell>,
-    text: FfiUtf16View,
-    is_content_blocker: bool,
-) -> *const NativeStyleSheet {
-    // SAFETY: Guaranteed by the caller.
-    let document = document.map(|document| node(unsafe { OnMainThreadByContract::new() }, document));
-    let text = text.units().unwrap_or(TokenizerInput::Latin1(&[]));
-    Rc::into_raw(NativeStyleSheet::new(
-        parse_the_rules_of_a_style_sheet(document, text, is_content_blocker),
-        MediaList::default(),
-    ))
-}
-
-/// Inserts the rule that `text` parses to, for a C++ test of what the edit does to a sheet that shares its rules.
-/// Returns whether the rule was inserted.
-///
-/// # Safety
-///
-/// This runs on the document thread, on which no code holds a borrow of a node.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_insert_rule(sheet: &NativeStyleSheet, text: FfiUtf16View, index: usize) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let cx = unsafe { OnMainThreadByContract::new() };
-    let Some(rule) = text.units().and_then(|text| sheet.parse_rule(cx, text)) else {
-        return false;
-    };
-    if sheet.rules().cssom_insert_rule(index, rule.clone(), false) != RuleInsertionResult::Success {
-        return false;
+pub extern "C" fn rust_css_parse_style_sheet_for_fuzzing(text: FfiUtf16View) {
+    if let Some(text) = text.units() {
+        parse_the_rules_of_a_style_sheet(None, text, false);
     }
-    rule_inserted(cx, sheet, &rule);
-    true
 }

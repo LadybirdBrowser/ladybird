@@ -31,6 +31,7 @@ use crate::css::media_list::MediaList;
 use crate::css::parser::syntax_parser::ParsedStyleSheet;
 use crate::css::rule::NativeRuleList;
 use crate::css::style::scope_sheets::{self, RawSheet, ScopeSheet};
+use crate::css::style::sheet_imports;
 use crate::css::style::sheet_input::{self, RecordInEngine};
 use crate::css::style::sheet_parsing::FetchedStyleSheet;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag, StyleSheetSource};
@@ -79,9 +80,6 @@ use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::script;
 use crate::html::source_set;
 use crate::html::style_element;
-use crate::html::style_element::LOADING_STATE_ERROR;
-use crate::html::style_element::LOADING_STATE_LOADED;
-use crate::html::style_element::LOADING_STATE_LOADING;
 use crate::stage::MainThread;
 use crate::thread_pool::run_on_thread_pool;
 use liburl_rust::RustUrl;
@@ -174,7 +172,7 @@ impl RustPayload for LinkCore {
 /// The class of the link elements, whose state is a LinkCore.
 pub(crate) static PAYLOAD: PayloadClass = payload_class::<LinkCore>();
 
-/// A sheet an element holds, as an `Rc` or as a [`ScopeSheet`], which also keeps the state of the sheet alive.
+/// A sheet an element holds, as an `Rc` or as a [`ScopeSheet`].
 #[repr(transparent)]
 pub(crate) struct HeldSheet<T: RawSheet>(Cell<*const NativeStyleSheet>, PhantomData<T>);
 
@@ -209,12 +207,12 @@ impl<T: RawSheet> HeldSheet<T> {
     }
 }
 
-// SAFETY: Visits the state of the sheet, which traces the sheet.
+// SAFETY: Visits the sheet.
 unsafe impl<T: RawSheet> Trace for HeldSheet<T> {
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
         // SAFETY: A held sheet is a live sheet.
-        if let (Some(raw_visitor), Some(sheet)) = (visitor.as_raw(), unsafe { self.0.get().as_ref() }) {
-            scope_sheets::visit(sheet, raw_visitor);
+        if let Some(sheet) = unsafe { self.0.get().as_ref() } {
+            sheet.trace(visitor);
         }
     }
 }
@@ -777,12 +775,14 @@ fn remove_loaded_style_sheet(link: NodeRef) {
     }
 }
 
-/// The state of the style sheet associated with `link`, a link element, or null.
-pub fn associated_css_style_sheet(cx: impl OnMainThread, link: &NodeCell) -> *const c_void {
-    link_core(&node(cx, link))
-        .loaded_style_sheet
-        .get()
-        .map_or(core::ptr::null(), |sheet| sheet.companion())
+/// Calls `callback` with the style sheet associated with `link`, a link element.
+pub fn with_associated_css_style_sheet<R>(
+    cx: impl OnMainThread,
+    link: &NodeCell,
+    callback: impl FnOnce(&NativeStyleSheet) -> R,
+) -> Option<R> {
+    let sheet = link_core(&node(cx, link)).loaded_style_sheet.get();
+    sheet.map(|sheet| callback(&sheet))
 }
 
 /// The removing steps of a link element.
@@ -1593,8 +1593,8 @@ fn style_sheet_parsed(
 
         // NB: The sheet has to be associated before its critical subresources (@import rules)
         //     get fetched. Wait for them before firing load and unblocking scripts.
-        let loading_state = style_element::loading_state(&sheet_ref);
-        if loading_state == LOADING_STATE_LOADING {
+        let loading_state = sheet_imports::loading_state(&sheet_ref);
+        if loading_state == sheet_imports::LoadingState::Loading {
             core.fetch_generation_waiting_for_critical_subresources
                 .set(Some(steps.fetch_generation));
             return;
@@ -1603,7 +1603,7 @@ fn style_sheet_parsed(
         // 2. Fire an event named load at element.
         // INTEROP: Other browsers fire error instead when an import failed, including before the
         //          sheet was associated with the link.
-        let event_type = if loading_state == LOADING_STATE_ERROR {
+        let event_type = if loading_state == sheet_imports::LoadingState::Error {
             ERROR
         } else {
             LOAD
@@ -1640,16 +1640,24 @@ fn finish_processing_the_linked_stylesheet_resource(
     core.set(LINK_STYLE_SHEET_PROCESSING_PENDING, false);
 
     if let Some(sheet) = core.loaded_style_sheet.get() {
-        let loading_state = style_element::loading_state(&sheet);
-        if loading_state == LOADING_STATE_LOADED || loading_state == LOADING_STATE_ERROR {
-            finished_loading_critical_subresources(main_thread, link, loading_state == LOADING_STATE_ERROR);
+        let loading_state = sheet_imports::loading_state(&sheet);
+        if loading_state.is_over() {
+            finished_loading_critical_subresources(
+                main_thread,
+                link,
+                loading_state == sheet_imports::LoadingState::Error,
+            );
         }
     } else {
         core.stop_delaying_document_load_event();
     }
 }
 
-fn finished_loading_critical_subresources(main_thread: &mut MainThread<'_>, link: NodeRef, any_failed: bool) {
+pub(crate) fn finished_loading_critical_subresources(
+    main_thread: &mut MainThread<'_>,
+    link: NodeRef,
+    any_failed: bool,
+) {
     let core = link_core(&link);
     // NB: The style sheet of an older fetch stays associated until a newer fetch's response is processed. That newer
     //     fetch owns the document load event delayer, so the old sheet's imports must not release it.
@@ -1710,12 +1718,6 @@ pub fn did_stop_fetch(cx: impl OnMainThread, link: &NodeCell) {
     stop_blocking_on_style_sheet(&mut main_thread, link, UnblockRendering::Yes);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_link_element_finished_loading_critical_subresources(link: EntryNode<'_>, any_failed: bool) {
-    let (mut main_thread, link) = link.enter();
-    finished_loading_critical_subresources(&mut main_thread, link, any_failed);
-}
-
 /// Sets the icon of `link` to `favicon`, the HTML::Favicon decoded for the fetch of `fetch_generation`, or to none
 /// where decoding failed. Returns false where the fetch no longer matters.
 ///
@@ -1749,6 +1751,13 @@ pub extern "C" fn rust_html_link_element_favicon(link: EntryNode<'_>) -> *mut c_
         .get()
         .filter(|_| core.has_link_type(LINK_TYPE_ICON))
         .map_or(core::ptr::null_mut(), NonNull::as_ptr)
+}
+
+/// Whether the media attribute of `link` matches the environment.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_link_element_media_matches(link: EntryNode<'_>) -> bool {
+    let (mut main_thread, link) = link.enter();
+    media_attribute_matches_environment(&mut main_thread, link)
 }
 
 #[unsafe(no_mangle)]

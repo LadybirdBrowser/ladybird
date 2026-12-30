@@ -9,13 +9,13 @@
 
 use super::arrivals::{self, HiddenChildArrivals};
 use super::boundary::StyleChange;
-use super::bridge::FfiCascadeOrigin;
 use super::document_style::note_matching_dark_color_scheme_query;
 use super::index::StyleAtomID;
-use super::non_author_sheets::{FfiNonAuthorSheetsKey, FfiPrepareNonAuthorSheets};
 use super::pipeline::rule_store::SheetID;
+use super::sheet_imports;
 use super::sheet_owners::SHEET_ENGINE_COMPILED_STYLE_SHEET_IS_UNSHAREABLE;
 use super::tree::TreeScopeID;
+use crate::css::cascaded_properties::CascadeOrigin;
 use crate::css::media_features::MediaFeatureEnvironment;
 use crate::css::media_list::MediaQueries;
 use crate::css::parser::query_parser::FfiMediaEnvironment;
@@ -65,11 +65,9 @@ unsafe extern "C" {
         context: *mut c_void,
         call: unsafe extern "C" fn(*mut c_void, FfiMediaEnvironment<'_>),
     );
-    /// Notes that script asked for a dark color scheme with a media query that matches `document`.
     /// Whether the render owner takes the rules of a sheet in beside the host as `document` parses: until its first
     /// style update, while it has a navigable.
     fn web_css_streams_rule_writes(document: &NodeCell) -> bool;
-    fn web_css_sheet_recalculate_rule_caches(companion: *const c_void);
 }
 
 /// What the host keeps of the sheets of its document beside their own state.
@@ -81,9 +79,9 @@ pub(crate) struct SheetInputs {
     sources_to_prune_at: Cell<usize>,
     /// The sheet number of each constructed sheet the document ever adopted, by its native identity. A constructed
     /// sheet compiles once in each document that adopts it, so the number is the document's. A page that still holds a
-    /// sheet can adopt it again, so its rules stay compiled until its state dies.
+    /// sheet can adopt it again, so its rules stay compiled while something holds it.
     constructed: RefCell<FastMap<u64, (Weak<NativeStyleSheet>, u32)>>,
-    /// How many constructed sheets there may be before the rules of those whose state died are let go of.
+    /// How many constructed sheets there may be before the rules of those that nothing holds any more are let go of.
     constructed_to_prune_at: Cell<usize>,
     /// Whether the engine last heard that the document was an HTML document.
     is_html_document: Cell<bool>,
@@ -283,8 +281,8 @@ pub(super) fn release_sheet_rules(host: &DocumentHost, sheet_id: u32) {
     }
 }
 
-/// Lets go of the rules of the constructed sheets whose state died, once there are twice as many sheets as were alive
-/// when it last did.
+/// Lets go of the rules of the constructed sheets that nothing holds any more, once there are twice as many sheets as
+/// were alive when it last did.
 fn release_rules_of_dead_constructed_sheets(host: &DocumentHost) {
     let inputs = host.sheet_inputs();
     let mut constructed = inputs.constructed.borrow_mut();
@@ -293,7 +291,7 @@ fn release_rules_of_dead_constructed_sheets(host: &DocumentHost) {
     }
     let mut dead = Vec::new();
     constructed.retain(|_, (sheet, sheet_id)| {
-        let is_alive = sheet.upgrade().is_some_and(|sheet| !sheet.companion().is_null());
+        let is_alive = sheet.upgrade().is_some_and(|sheet| sheet.is_held());
         if !is_alive {
             dead.push(*sheet_id);
         }
@@ -320,7 +318,7 @@ fn register_sheet_source(host: &DocumentHost, sheet: &NativeStyleSheet) {
 // A handful of attribute names compare their values ASCII case-insensitively, but only on an HTML element in an HTML
 // document. The element half is the namespace each element already publishes; this is the document half, and a selector
 // is compiled against it, so it has to be said before any rule is.
-fn publish_document_kind(host: &DocumentHost, document: NodeRef) {
+pub(super) fn publish_document_kind(host: &DocumentHost, document: NodeRef) {
     let is_html = document.document_core().is_html_document();
     if host.sheet_inputs().is_html_document.replace(is_html) == is_html {
         return;
@@ -634,7 +632,7 @@ pub(super) fn record_stylesheet_attached(
         if sheet_id != 0 {
             sheet.set_shares_compiled_style_sheet(true);
         } else {
-            sheet_id = super::rule_writes::add_sheet(host, FfiCascadeOrigin::Author);
+            sheet_id = super::rule_writes::add_sheet(host, CascadeOrigin::Author);
         }
         set_sheet_id_for(host, sheet, sheet_id);
     }
@@ -717,7 +715,7 @@ pub(super) fn record_stylesheet_attached(
     //               waiting while it takes in every sheet the document parsed.
     // SAFETY: The document is live.
     if unsafe { web_css_streams_rule_writes(document.cell()) } {
-        super::rule_writes::style_engine_stream_rule_writes(host);
+        host.stream_writes_now();
     }
 }
 
@@ -729,7 +727,7 @@ pub(super) fn record_view_transition_sheet_attached(sheet: &NativeStyleSheet, do
     document.document_core().note_style_sheet_set_change();
     let host = host_of(document);
     publish_document_kind(host, document);
-    let sheet_id = super::rule_writes::add_sheet(host, FfiCascadeOrigin::UserAgent);
+    let sheet_id = super::rule_writes::add_sheet(host, CascadeOrigin::UserAgent);
     set_sheet_id_for(host, sheet, sheet_id);
     attach_sheet(host, sheet_id, TreeScopeID::DOCUMENT, 0);
     compile_rules_into(
@@ -837,30 +835,6 @@ pub(super) fn remove_owner(sheet: &NativeStyleSheet, owner: NodeRef) {
     sheet.remove_owner(owner);
     document.document_core().note_style_sheet_set_change();
     sheet.for_each_loaded_import(|imported| remove_owner(imported, owner));
-}
-
-/// # Safety
-///
-/// `owner` must be a live node, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_sheet_add_owner(sheet: &NativeStyleSheet, owner: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    add_owner(sheet, unsafe { node(owner) });
-}
-
-/// # Safety
-///
-/// As for [`rust_style_sheet_add_owner`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_sheet_remove_owner(sheet: &NativeStyleSheet, owner: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    remove_owner(sheet, unsafe { node(owner) });
-}
-
-/// The bytes the owners of `sheet` take on the heap.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_owners_external_memory_size(sheet: &NativeStyleSheet) -> usize {
-    sheet.owners_heap_bytes()
 }
 
 /// Called once `sheet` has left the sheet list of `node`, a document or a shadow root.
@@ -1017,30 +991,9 @@ pub fn set_disabled(_: impl OnMainThread, sheet: &NativeStyleSheet, disabled: bo
     invalidate_owners(sheet);
 }
 
-/// # Safety
-///
-/// As for [`rust_sheet_evaluate_media_queries`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_invalidate_owners(sheet: &NativeStyleSheet) {
-    invalidate_owners(sheet);
-}
-
-/// # Safety
-///
-/// As for [`rust_sheet_evaluate_media_queries`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_set_disabled(sheet: &NativeStyleSheet, disabled: bool) {
-    // SAFETY: Guaranteed by the caller.
-    set_disabled(
-        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
-        sheet,
-        disabled,
-    );
-}
-
 // A rule arrived in `sheet`: `rule`, or the rules of the sheet the import rule `identity` names loaded. Compile it, and
 // everything it brings with it, into the position it holds.
-fn record_rule_inserted(sheet: &NativeStyleSheet, rule: Option<&NativeRule>, identity: u64) {
+pub(super) fn record_rule_inserted(sheet: &NativeStyleSheet, rule: Option<&NativeRule>, identity: u64) {
     let Some(sheet) = sheet.compiled_sheet() else {
         return;
     };
@@ -1170,18 +1123,6 @@ fn record_rule_declarations_changed(sheet: &NativeStyleSheet, rule: &NativeRule)
     });
 }
 
-/// # Safety
-///
-/// As for [`rust_sheet_evaluate_media_queries`], and the rule and the import must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_rule_inserted(
-    sheet: &NativeStyleSheet,
-    rule: Option<&NativeRule>,
-    identity: u64,
-) {
-    record_rule_inserted(sheet, rule, identity);
-}
-
 /// `rule` left the rules of `sheet`, which detached `detached_import` as it did.
 pub fn rule_removed(
     _: impl OnMainThread,
@@ -1249,45 +1190,15 @@ pub fn media_changed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule_media:
     }
 }
 
-/// # Safety
-///
-/// As for [`rust_sheet_record_rule_inserted`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_media_changed(sheet: &NativeStyleSheet) {
-    // SAFETY: Guaranteed by the caller.
-    media_changed(
-        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
-        sheet,
-        false,
-    );
-}
-
-/// Drops what the sheet collected of its rules, and has C++ collect its imports anew where it collected some before,
-/// or the rules of the sheet, or `inserted`, hold an import rule.
-fn recalculate_rule_caches(sheet: &NativeStyleSheet, inserted: Option<&NativeRule>) {
+/// Drops what the sheet collected of its rules, and collects its imports anew.
+fn recalculate_rule_caches(cx: impl OnMainThread, sheet: &NativeStyleSheet) {
     sheet.engine.drop_rule_cache();
-    let is_import = |rule_type| rule_type == NativeRuleType::Import;
-    if sheet.engine.flag(super::sheet_owners::SHEET_ENGINE_HAS_IMPORTS)
-        || inserted.is_some_and(|rule| is_import(RuleRef::Materialized(rule).rule_type()))
-        || sheet
-            .rules()
-            .visit_rules(&mut |rule| {
-                if is_import(rule.rule_type()) {
-                    std::ops::ControlFlow::Break(())
-                } else {
-                    std::ops::ControlFlow::Continue(())
-                }
-            })
-            .is_break()
-    {
-        // SAFETY: The state of a sheet that changes is live.
-        unsafe { web_css_sheet_recalculate_rule_caches(sheet.companion()) };
-    }
+    sheet_imports::collect_imports(&mut MainThread::of(cx), sheet);
 }
 
 /// The rules of `sheet` changed through its rule list.
-pub fn rules_changed(_: impl OnMainThread, sheet: &NativeStyleSheet) {
-    recalculate_rule_caches(sheet, None);
+pub fn rules_changed(cx: impl OnMainThread, sheet: &NativeStyleSheet) {
+    recalculate_rule_caches(cx, sheet);
 }
 
 /// Whether `rule` is a `@media` rule, or holds one at any depth.
@@ -1305,9 +1216,9 @@ fn holds_media_rule(rule: RuleRef<'_>) -> bool {
 }
 
 /// `rule` arrived in the rules of `sheet`.
-pub fn rule_inserted(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+pub fn rule_inserted(cx: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
     let sheet = &*sheet.retained();
-    recalculate_rule_caches(sheet, Some(rule));
+    recalculate_rule_caches(cx, sheet);
     record_rule_inserted(sheet, Some(rule), 0);
     // OPTIMIZATION: A style rule or a keyframes rule arriving in a style element's own sheet changes only which rules
     //               the scope holds, so dropping the rule cache is enough. Anything else can change what the sheet as
@@ -1414,6 +1325,8 @@ pub fn flush_deferred_style_change_events(_: impl OnMainThread, sheet: &NativeSt
     }
 }
 
+/// Attaches `sheet`, a user-agent or user sheet of `document` with the cascade origin `origin`, before the sheet number
+/// `successor`, and answers the sheet number it took.
 // The user-agent and user origins have no style sheet list to attach from, so nothing announces them the way an author
 // sheet announces itself. They still carry the rules a great deal of state invalidation depends on: `:focus-visible`
 // outlines come from the user-agent sheet, and a content blocker's `span:hover` comes from the user one. An engine that
@@ -1422,87 +1335,39 @@ pub fn flush_deferred_style_change_events(_: impl OnMainThread, sheet: &NativeSt
 // The user-agent sheets are shared between documents, so their StyleEngine identities cannot live on the sheet the way
 // an author sheet's does; the engine holds them, per document, alongside the sheets they name. The user sheet is rebuilt
 // rather than edited when content blockers change, so the set is compared by identity.
-/// Records `sheets`, the user-agent and user sheets of `document` with their cascade origins `origins`, collected under
-/// `key` in cascade order. `prepare` flushes what the document defers and answers the sheet number of its first author
-/// sheet, or 0.
-///
-/// # Safety
-///
-/// The document and the sheets must be live, `prepare` safe to call with `context`, on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_non_author_sheets(
-    document: &NodeCell,
-    key: &FfiNonAuthorSheetsKey,
-    sheets: ak::Span<'_, *const NativeStyleSheet>,
-    origins: ak::Span<'_, FfiCascadeOrigin>,
-    context: *mut c_void,
-    prepare: FfiPrepareNonAuthorSheets,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { node(document) };
-    let host = host_of(document);
-    publish_document_kind(host, document);
-    // SAFETY: Guaranteed by the caller.
-    let sheets: Vec<&NativeStyleSheet> = sheets.as_slice().iter().map(|&sheet| unsafe { &*sheet }).collect();
-    let origins = origins.as_slice();
-    let identities: Vec<u64> = sheets.iter().map(|sheet| sheet.identity()).collect();
-    let recorded = host.non_author_sheets();
-    if recorded.content_blocker_sheet() != key.content_blocker_sheet {
-        let mut lists = Vec::new();
-        if let Some(sheet) = sheets
-            .iter()
-            .find(|sheet| sheet.identity() == key.content_blocker_sheet)
-        {
-            let _ = sheet.rules().visit_rules(&mut |rule| {
-                if let Some(list) = rule.selectors()
-                    && list.selectors.iter().any(|selector| {
-                        selector.arena_has_text_selectors() && super::text_selectors::uses_text(selector)
-                    })
-                {
-                    lists.push(list.selectors);
-                }
-                std::ops::ControlFlow::Continue(())
-            });
-        }
-        if recorded.has_text_selectors.replace(!lists.is_empty()) || !lists.is_empty() {
-            host.write_rules(super::rule_writes::RuleWrite::TextSelectors(lists));
-        }
+//
+// These origins cascade before every author sheet, so each is inserted ahead of the first one rather than appended.
+// Inserting each new sheet before that same successor keeps them in the order they were collected.
+pub(super) fn attach_non_author_sheet(
+    host: &DocumentHost,
+    document: NodeRef,
+    sheet: &NativeStyleSheet,
+    origin: CascadeOrigin,
+    successor: u32,
+) -> u32 {
+    // A user agent sheet's rules are the process's: the first document needing the sheet has them compiled, and
+    // each document only notes what its media leave out of them.
+    if origin == CascadeOrigin::UserAgent {
+        publish_user_agent_sheet(sheet, document);
+        let mut sheet_id = 0;
+        with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
+            sheet_id = crate::css::style_sheet::user_agent_style_sheet_attach(sheet, host, successor, environment);
+        });
+        register_sheet_source(host, sheet);
+        return sheet_id;
     }
-    // These origins cascade before every author sheet, so each is inserted ahead of the first one rather than appended.
-    // Inserting each new sheet before that same successor keeps them in the order they were collected.
-    let mut attach = |index: usize, successor: u32| -> u32 {
-        let sheet = sheets[index];
-        // A user agent sheet's rules are the process's: the first document needing the sheet has them compiled, and
-        // each document only notes what its media leave out of them.
-        if origins[index] == FfiCascadeOrigin::UserAgent {
-            publish_user_agent_sheet(sheet, document);
-            let mut sheet_id = 0;
-            with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
-                sheet_id = crate::css::style_sheet::user_agent_style_sheet_attach(sheet, host, successor, environment);
-            });
-            register_sheet_source(host, sheet);
-            return sheet_id;
-        }
-        let sheet_id = super::rule_writes::add_sheet(host, origins[index]);
-        attach_sheet(host, sheet_id, TreeScopeID::DOCUMENT, successor);
-        compile_rules_into(
-            host,
-            document,
-            sheet_id,
-            sheet,
-            0,
-            NativeCompilationPurpose::Rules,
-            MayNameLayers::Yes,
-        );
-        sheet_id
-    };
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        super::non_author_sheets::record_non_author_sheets(host, key, &identities, context, prepare, &mut attach);
-    };
-    if origins.contains(&FfiCascadeOrigin::User) {
-        super::scope_sheets::publish_cascade_layer_order(document, None);
-    }
+    let sheet_id = super::rule_writes::add_sheet(host, origin);
+    attach_sheet(host, sheet_id, TreeScopeID::DOCUMENT, successor);
+    compile_rules_into(
+        host,
+        document,
+        sheet_id,
+        sheet,
+        0,
+        NativeCompilationPurpose::Rules,
+        MayNameLayers::Yes,
+    );
+    sheet_id
 }
 
 /// The sheet the engine of `host` names `identity` as the source of rules of.
@@ -1537,21 +1402,10 @@ mod ffi_test_stubs {
         false
     }
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_sheet_state_create(_: *const NativeStyleSheet, _: Option<&NodeCell>) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_sheet_recalculate_rule_caches(_: *const c_void) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_sheet_state_ref(_: *const c_void) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_sheet_state_unref(_: *const c_void) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_sheet_state_visit_edges(_: *const c_void, _: *mut c_void) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_document_non_author_sheets(
+    extern "C" fn web_css_for_each_user_style_source(
         _: &NodeCell,
-        _: super::super::scope_sheets::FfiNonAuthorSheets,
         _: *mut c_void,
-        _: unsafe extern "C" fn(*mut c_void, &NativeStyleSheet),
+        _: unsafe extern "C" fn(*mut c_void, super::super::non_author_sheets::FfiUserStyleSource, usize),
     ) {
     }
     #[unsafe(no_mangle)]

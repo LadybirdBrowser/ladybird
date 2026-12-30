@@ -14,6 +14,8 @@ use std::sync::OnceLock;
 use ak::Utf16String;
 use liburl_rust::Url;
 
+use crate::css::style::sheet_imports::StyleSheetImport;
+use crate::css::style_sheet::NativeStyleSheet;
 use crate::dom::dispatch::EventHooks;
 use crate::dom::document_highlights::HighlightRegistryOps;
 use crate::dom::hooks::InlineType;
@@ -144,6 +146,10 @@ pub struct BindingsHooks {
     pub custom_elements: CustomElementHooks,
     pub embedded_content: EmbeddedContentHooks,
     pub events: EventHooks,
+    /// Fetches the style sheet that the import, which holds the document, imports into the style sheet, and answers
+    /// whether there is one to import.
+    pub fetch_a_style_sheet_import:
+        fn(import: &StyleSheetImport, document: &NodeCell, parent_style_sheet: &NativeStyleSheet) -> bool,
     pub file_lists: FileListOps,
     pub form_submission: EntryListOps,
     pub highlight_registries: HighlightRegistryOps,

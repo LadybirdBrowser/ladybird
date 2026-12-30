@@ -1,0 +1,45 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="../work-test.js"></script>
+<script>
+    // How many compiled sheets a document keeps after no tree scope holds them.
+    const maxDetachedSheets = 8;
+
+    function addStyle(text) {
+        const style = document.createElement("style");
+        style.textContent = text;
+        document.head.append(style);
+        return style;
+    }
+    function compiles(steps) {
+        getComputedStyle(document.documentElement).color;
+        internals.beginStyleTrace();
+        steps();
+        getComputedStyle(document.documentElement).color;
+        return parseStyleTrace(internals.takeStyleTrace()).some(event => event.name === "style rules compiled");
+    }
+    function pushOutDetachedSheets(name) {
+        for (let index = 0; index < maxDetachedSheets; ++index) addStyle(`.${name}-${index} { color: red; }`).remove();
+    }
+
+    test(() => {
+        const text = ".target { color: green; }";
+        let style;
+        println(`first arrival compiles: ${compiles(() => (style = addStyle(text)))}`);
+        style.remove();
+        println(`arrival after a detachment compiles: ${compiles(() => (style = addStyle(text)))}`);
+        style.remove();
+        pushOutDetachedSheets("first");
+        println(`arrival after many other detachments compiles: ${compiles(() => (style = addStyle(text)))}`);
+
+        style.sheet.insertRule(".other { color: red; }", 0);
+        println(`arrival after an edit of the first sheet compiles: ${compiles(() => addStyle(text).remove())}`);
+        style.remove();
+        pushOutDetachedSheets("second");
+        println(`arrival once all are gone compiles: ${compiles(() => addStyle(text).remove())}`);
+
+        const anonymousLayer = "@layer { .target { color: green; } }";
+        addStyle(anonymousLayer);
+        println(`second anonymous layer compiles: ${compiles(() => addStyle(anonymousLayer))}`);
+    });
+</script>

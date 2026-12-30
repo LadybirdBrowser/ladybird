@@ -168,7 +168,7 @@ fn gather_style_sheets(
 ) {
     results.extend(style_sheet_identifier(main_thread, sheet));
 
-    for (index, identity) in sheet.active_import_rules() {
+    for (index, identity) in sheet.import_rules() {
         if let Some(imported) = sheet.imported_sheet(identity) {
             gather_style_sheets(main_thread, &imported, results);
         } else {

@@ -8,7 +8,6 @@
 
 #include <AK/StringBuilder.h>
 #include <LibWeb/CSS/PropertyID.h>
-#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ShadowRoot.h>
@@ -28,7 +27,7 @@
 namespace Web {
 
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/exports.rs.
-extern "C" FlatPtr web_css_style_sheet_dump(void* sheet);
+extern "C" void web_css_dump_style_sheets(DOM::Document const&);
 
 static void dump_session_history_entry(StringBuilder& builder, HTML::SessionHistoryEntry const& session_history_entry)
 {
@@ -130,9 +129,9 @@ void dump_tree(StringBuilder& builder, Layout::Node const& layout_node, bool int
     Painting::dump_layout_tree(builder, layout_node, interactive);
 }
 
-void dump_sheet(CSS::StyleSheetState const& sheet)
+void dump_style_sheets(DOM::Document const& document)
 {
-    dbgln("{}", Utf16String::adopt_raw(web_css_style_sheet_dump(&sheet.cssom_sheet())));
+    web_css_dump_style_sheets(document);
 }
 
 void dump_css_errors()

@@ -75,7 +75,7 @@ impl DocumentMediaSnapshot {
 }
 
 /// The `@function` definitions each scope sees, as the host published them with a transaction's
-/// inputs: what a custom function call resolves against. A scope is a host `StyleScope`, named by
+/// inputs: what a custom function call resolves against. A scope is a host style scope, named by
 /// its identity, as the resolver names the scope of a call and of a definition.
 #[derive(Clone, Default)]
 pub(super) struct DocumentFunctionSnapshot {

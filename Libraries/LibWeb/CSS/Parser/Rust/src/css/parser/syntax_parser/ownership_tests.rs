@@ -1054,10 +1054,7 @@ fn media_mutation_preserves_live_owners_and_shared_snapshots() {
     assert_eq!(text(&media), utf16("all, print"));
     let retained = media.clone();
     let shared = media.share();
-    assert!(rust_media_list_evaluate(
-        &media,
-        crate::css::parser::query_parser::FfiMediaEnvironment::new(None)
-    ));
+    assert!(media.evaluate(crate::css::parser::query_parser::FfiMediaEnvironment::new(None).borrow()));
     assert!(retained.matches());
     assert!(!shared.matches());
     assert!(matches!(
@@ -1077,7 +1074,7 @@ fn media_mutation_preserves_live_owners_and_shared_snapshots() {
         media.delete_medium(ak::Utf16StringUnits::Utf16(&utf16("screen"))),
         MediaListDeleteResult::NotFound
     ));
-    rust_media_list_set_text(&media, view(&utf16("écran, écran")));
+    media.set_media_text(ak::Utf16StringUnits::Utf16(&utf16("écran, écran")));
     assert!(matches!(
         media.delete_medium(ak::Utf16StringUnits::Utf16(&utf16("écran"))),
         MediaListDeleteResult::Removed

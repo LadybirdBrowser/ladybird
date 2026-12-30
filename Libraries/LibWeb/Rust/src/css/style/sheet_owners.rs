@@ -4,9 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! What a native sheet keeps of the documents and shadow roots that hold it, which C++ reads in place.
+//! What a native sheet keeps of the documents and shadow roots that hold it, and of its program in the style engine.
 
-use crate::css::rule::NativeRuleType;
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::bindings::OnMainThread;
 use crate::dom::node::NodeCell;
@@ -14,8 +13,8 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::StringField;
+use libgc_api::{Trace, Visitor};
 use std::cell::Cell;
-use std::ops::ControlFlow;
 use std::rc::Rc;
 
 /// SheetEngineState::flags: whether the sheet's rules are compiled in a program the document's sheets with the same
@@ -23,18 +22,13 @@ use std::rc::Rc;
 pub const SHEET_ENGINE_SHARES_COMPILED_STYLE_SHEET: u8 = 1 << 0;
 /// SheetEngineState::flags: whether the sheet stopped sharing a program for good, as its rules changed.
 pub const SHEET_ENGINE_COMPILED_STYLE_SHEET_IS_UNSHAREABLE: u8 = 1 << 1;
-/// SheetEngineState::flags: whether C++ collected an import of the sheet when it last collected them, which C++ writes.
-pub const SHEET_ENGINE_HAS_IMPORTS: u8 = 1 << 2;
 
 /// How many owners a sheet finds by walking them, past which it keeps their positions in a map.
 const OWNERS_FOUND_BY_WALKING: usize = 8;
 
-/// What a native sheet keeps of how its documents hold it, laid out as C++ reads it in place through the state of the
-/// sheet. Rust writes the owners, the engine sheet and most flags. C++ writes the documents, the owner node and the
-/// title, which it reads beside the rest.
-#[repr(C)]
+/// What a native sheet keeps of how its documents hold it.
 pub struct SheetEngineState {
-    /// The documents and shadow roots the sheet is a style sheet of, which C++ traces as it traces the sheet.
+    /// The documents and shadow roots the sheet is a style sheet of.
     pub(super) owners: NodeListField,
     /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-owner-node
     pub(super) owner_node: NodeMember,
@@ -52,8 +46,8 @@ pub struct SheetEngineState {
     pub(super) engine_sheet_id: Cell<u32>,
     /// The SHEET_ENGINE_* flags.
     pub(super) flags: Cell<u8>,
-    /// What the rules of a constructed or user agent sheet define, which C++ collects once for every scope that takes
-    /// the sheet in, or null until it does.
+    /// What the rules of a constructed or user agent sheet define, which is collected once for every scope that
+    /// takes the sheet in, or null until it is.
     pub(super) rule_cache: Cell<*mut super::rule_cache::StyleRuleCache>,
 }
 
@@ -82,30 +76,30 @@ impl SheetEngineState {
     }
 
     pub(super) fn owner_node(&self) -> Option<NodeRef> {
-        // SAFETY: The state of the sheet traces its owner node.
+        // SAFETY: The sheet traces its owner node.
         unsafe { NodeRef::from_member(&self.owner_node) }
     }
 
     pub(super) fn constructor_document(&self) -> Option<NodeRef> {
-        // SAFETY: The state of the sheet traces its constructor document.
+        // SAFETY: The sheet traces its constructor document.
         unsafe { NodeRef::from_member(&self.constructor_document) }
     }
 
     pub(super) fn parsing_document(&self) -> Option<NodeRef> {
-        // SAFETY: The state of the sheet traces the document it was parsed for.
+        // SAFETY: The sheet traces the document it was parsed for.
         unsafe { NodeRef::from_member(&self.parsing_document) }
     }
 
-    /// Drops what the rules of the sheet define, for C++ to collect anew.
+    /// Drops what the rules of the sheet define, to be collected anew.
     pub(super) fn drop_rule_cache(&self) {
         let cache = self.rule_cache.replace(std::ptr::null_mut());
         if !cache.is_null() {
-            // SAFETY: C++ stores a cache style_engine_rule_cache_create() made, which the state owns.
+            // SAFETY: The field owns the cache it holds.
             drop(unsafe { Box::from_raw(cache) });
         }
     }
 
-    /// Forgets the nodes and the title, as the state of the sheet dies.
+    /// Forgets the nodes and the title, as nothing holds the sheet any more.
     pub(crate) fn release(&self) {
         self.owners.free();
         self.owner_node.set(None);
@@ -114,6 +108,18 @@ impl SheetEngineState {
         self.drop_rule_cache();
         // SAFETY: The field holds a string, whose code units nothing borrows.
         drop(unsafe { self.title.replace(ak::Utf16String::from_ascii(b"")) });
+    }
+}
+
+// SAFETY: Visits every node the state names. The other fields hold no cells.
+unsafe impl Trace for SheetEngineState {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        for owner in self.owners.pointers() {
+            visitor.visit_member(owner);
+        }
+        visitor.visit_member(&self.owner_node);
+        visitor.visit_member(&self.constructor_document);
+        visitor.visit_member(&self.parsing_document);
     }
 }
 
@@ -148,7 +154,7 @@ impl NativeStyleSheet {
     }
 
     /// The bytes the owner list of the sheet and the map of their positions take on the heap.
-    pub(super) fn owners_heap_bytes(&self) -> usize {
+    pub(crate) fn owners_heap_bytes(&self) -> usize {
         let positions = self.owner_positions.take();
         let bytes = self.engine.owners.capacity() * size_of::<NodeMember>()
             + positions.as_deref().map_or(0, crate::heap_size::map_bytes);
@@ -212,16 +218,8 @@ impl NativeStyleSheet {
 
     /// Whether the sheet imports, or is imported by, another.
     pub(super) fn is_in_import_graph(&self) -> bool {
-        // NB: Imports come before every rule but the layer statements among them.
         let mut has_import = false;
-        let _ = self.rules().visit_rules(&mut |rule| match rule.rule_type() {
-            NativeRuleType::Import => {
-                has_import = true;
-                ControlFlow::Break(())
-            }
-            NativeRuleType::LayerStatement => ControlFlow::Continue(()),
-            _ => ControlFlow::Break(()),
-        });
+        self.visit_import_rules(&mut |_, _| has_import = true);
         has_import || self.parent().is_some()
     }
 
