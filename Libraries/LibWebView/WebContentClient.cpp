@@ -1319,7 +1319,7 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
                 answer(String {});
                 return;
             }
-            background_page->when_loaded_for_testing([answer = move(answer)](Optional<String> error) {
+            background_page->when_loaded([answer = move(answer)](Optional<String> error) {
                 answer(error.has_value() ? error.release_value() : String {});
             });
             return;
@@ -1366,7 +1366,7 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
                 answer("No loaded extension with the ID has a background page"_string);
                 return;
             }
-            background_page->when_loaded_for_testing([answer = move(answer)](Optional<String> error) {
+            background_page->when_loaded([answer = move(answer)](Optional<String> error) {
                 answer(error.has_value() ? error.release_value() : String {});
             });
             return;
@@ -1391,7 +1391,7 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
         }
         if (view_id.has_value())
             ExtensionTabs::register_extension_for_testing(*view_id, extension.value()->uuid());
-        background_page->when_loaded_for_testing([loaded = loaded.serialized(), answer = move(answer)](Optional<String> error) {
+        background_page->when_loaded([loaded = loaded.serialized(), answer = move(answer)](Optional<String> error) {
             answer(error.has_value() ? error.release_value() : loaded);
         });
     });

@@ -33,6 +33,18 @@
                 const { chrome } = await nextMessage(m => m.chrome);
                 println(`${JSON.stringify(entered)} in ${title}, same in chrome: ${JSON.stringify(entered) === JSON.stringify(chrome)}`);
             }
+            frame.remove();
+            println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+            println(`queued before background start: ${(await input("currentTab", "books startup")) === id}`);
+            println(`start: "${await internals.startExtensionBackgroundPage(id)}"`);
+            const restartedFrame = document.createElement("iframe");
+            restartedFrame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(restartedFrame);
+            await nextMessage(m => m.initialTitle);
+            restartedFrame.contentWindow.postMessage("read background input", "*");
+            const { backgroundInput } = await nextMessage(m => m.backgroundInput);
+            println(`background input: ${JSON.stringify(backgroundInput)}`);
+            restartedFrame.remove();
         } finally {
             await internals.unloadExtension(id);
         }

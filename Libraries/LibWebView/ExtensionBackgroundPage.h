@@ -45,7 +45,7 @@ public:
     // Whether the page loaded and ran its scripts since it last started.
     bool has_finished_loading() const { return m_load_finished_at.has_value(); }
     // Calls the callback once the page has finished loading, at once if it has, or with why it never will.
-    void when_loaded_for_testing(Function<void(Optional<String>)>);
+    void when_loaded(Function<void(Optional<String>)>);
     // A webRequest listener of the document may have been added or removed. Those of the page, once its scripts ran, are
     // kept for the next start of the browser.
     void web_request_listeners_did_change(Web::HTML::CrossProcessId document_id);
@@ -123,7 +123,7 @@ private:
     bool m_has_fired_installed { false };
     // Whether runtime.onStartup is yet to fire in the page, which it does once.
     bool m_fires_startup { false };
-    Vector<Function<void(Optional<String>)>> m_on_load_for_testing;
+    Vector<Function<void(Optional<String>)>> m_on_load;
     // Why the page will not start again, once it will not.
     Optional<String> m_stopped_for_good_because;
 };
