@@ -23,7 +23,7 @@ use libcore_rust::event_loop_handle::LoopBoundWeak;
 use libipc_rust::transport::Transport;
 use libipc_rust::{Decoder, Encoder, TransportHandle};
 use libjs_rust::api::{
-    CellRoot, DeferGc, EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, Realm, RecordedCell, Trace, Value, Vm,
+    CellRoot, DeferGc, EmbedderCell, Gc, GcRefCell, GcWeak, MarkedVec, Object, Realm, RecordedCell, Trace, Value, Vm,
     is_host_instance_of,
 };
 
@@ -41,7 +41,8 @@ use crate::html::message_event::{MessageEvent, MessageEventInit};
 use crate::html::port_channel::{PeerState, PortChannelEnd, Wake};
 use crate::html::structured_serialize::transfer_record::{PortMessage, TransferRecord, TransferRecordRef};
 use crate::html::structured_serialize::{
-    TransferListEntry, structured_deserialize_with_transfer, structured_serialize_with_transfer,
+    TransferListEntry, resolve_transfer_list, structured_deserialize_with_transfer,
+    structured_serialize_with_resolved_transfer,
 };
 
 /// The dictionary StructuredSerializeOptions of HTML/MessagePort.idl, whose members the bindings convert.
@@ -261,10 +262,10 @@ impl MessagePort {
         self.remote_port.get().is_some() || self.transport.borrow().is_some()
     }
 
-    fn transfer_list_contains(transfer: &[impl TransferListEntry], port: Ref<Self>) -> bool {
+    fn transfer_list_contains(transfer: &[Gc<Object>], port: Ref<Self>) -> bool {
         transfer
             .iter()
-            .any(|transferable| implementation_if_wrapper::<Self>(transferable.object()) == Some(port))
+            .any(|&transferable| implementation_if_wrapper::<Self>(transferable) == Some(port))
     }
 
     // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-messageport-postmessage
@@ -317,9 +318,11 @@ impl MessagePort {
         let vm = cx.vm();
 
         // 1. Let transfer be options["transfer"].
+        let transfer = resolve_transfer_list(cx, transfer)?;
+        let transfer = transfer.values();
 
         // 2. If transfer contains sourcePort, then throw a "DataCloneError" DOMException.
-        if Self::transfer_list_contains(transfer, this) {
+        if Self::transfer_list_contains(&transfer, this) {
             return Err(Exception::dom(
                 "DataCloneError",
                 "Cannot transfer a MessagePort to itself",
@@ -331,7 +334,7 @@ impl MessagePort {
 
         // 4. If targetPort is not null and transfer contains targetPort, then set doomed to true and optionally report to a developer console that the target port was posted to itself, causing the communication channel to be lost.
         if let Some(target_port) = target_port
-            && Self::transfer_list_contains(transfer, target_port)
+            && Self::transfer_list_contains(&transfer, target_port)
         {
             doomed = true;
             // FIXME: Report to a developer console that the target port was posted to itself, causing the communication
@@ -339,7 +342,7 @@ impl MessagePort {
         }
 
         // 5. Let serializeWithTransferResult be StructuredSerializeWithTransfer(message, transfer). Rethrow any exceptions.
-        let serialize_with_transfer_result = structured_serialize_with_transfer(cx, message, transfer)?;
+        let serialize_with_transfer_result = structured_serialize_with_resolved_transfer(cx, message, &transfer)?;
 
         // 6. If targetPort is null, or if doomed is true, then return.
         if doomed {

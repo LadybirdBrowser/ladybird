@@ -17,20 +17,13 @@ use crate::bindings::Exception;
 use crate::bindings::environment_settings_object::settings_object_of_realm;
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::interface_prototype_object;
-use crate::bindings::realm_data::{realm_data, wrapper_world_if_set_up};
+use crate::bindings::realm_data::{is_of_another_world, realm_data, wrapper_world_if_set_up};
 use crate::bindings::world::same_platform_object_in_realm;
 use crate::bindings::wrapper::NODE_INTERFACE_NAMES;
 use crate::html::environments::run_in_realm;
 use crate::html::structured_serialize::clone_with_local_objects;
 
 impl Membrane {
-    fn target(self, value: Value) -> Option<Value> {
-        if !value.is_object() {
-            return None;
-        }
-        self.targets.weak_map_get(value.as_cell())
-    }
-
     fn wrap(self, vm: &Vm, value: Value) -> Value {
         let Some(target) = self.target(value) else {
             return value;
@@ -38,7 +31,7 @@ impl Membrane {
         self.view_of(vm, target)
     }
 
-    pub(super) fn view_of(self, vm: &Vm, target: Value) -> Value {
+    pub(crate) fn view_of(self, vm: &Vm, target: Value) -> Value {
         if !target.is_object() {
             return target;
         }
@@ -61,7 +54,7 @@ impl Membrane {
     }
 }
 
-pub(super) fn check_page_access(vm: &Vm, realm: Gc<Realm>) -> ThrowCompletionOr<()> {
+pub(crate) fn check_page_access(vm: &Vm, realm: Gc<Realm>) -> ThrowCompletionOr<()> {
     if !realm_data(vm, realm).page_access_active.get() {
         return vm.throw_completion_with_message(ErrorKind::TypeError, "can't access dead object".to_owned());
     }
@@ -157,6 +150,7 @@ pub(super) fn install(vm: &Vm, realm: Gc<Realm>) {
     let get = NativeFunction::create_closure(vm, OpaqueGet, 2, &PropertyKey::from_utf8("get"), Some(page), None);
     define(vm, opaque_handler, "get", Value::from_object(get.upcast::<Object>()));
     let (membrane, global) = Membrane::new(vm, realm, page, Some(opaque_handler));
+    realm_data(vm, realm).page_membrane.set(Some(membrane));
     define(vm, realm.global_object(), "wrappedJSObject", Value::from_object(global));
     let node = interface_prototype_object(realm, NODE_INTERFACE_NAMES[NodeClassId::Node.index()]);
     let key = PropertyKey::from_utf8("wrappedJSObject");
@@ -299,6 +293,11 @@ fn clone_into(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
                         "Permission denied to pass a Function via structured clone".to_owned(),
                     )
                     .map_err(Exception::from);
+            }
+            // A clone of a page object can hold the page's own functions, which must never run with arguments of the
+            // content script's realm.
+            if is_of_another_world(vm, source, value.as_object().shape().realm()) {
+                return Ok(value);
             }
             return Ok(membrane.page_function(vm, page, value.as_object(), None));
         }
