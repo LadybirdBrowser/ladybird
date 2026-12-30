@@ -6,6 +6,7 @@
 
 import argparse
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -74,7 +75,8 @@ def main():
         )
         assert status["completed"] == "1/1" and status["pass"] == "1", status
         logs = (results / "helper-process-logs.html").read_text()
-        assert value in logs, f"the message is not in the logs whole: they have {len(logs)} characters"
+        shortened = re.sub("x{100,}", lambda run: f"<{len(run.group())} times x>", logs)
+        assert value in logs, f"the message is not in the logs whole: {shortened[-8000:]!r}"
 
 
 if __name__ == "__main__":
