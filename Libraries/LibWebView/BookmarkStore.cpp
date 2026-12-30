@@ -443,11 +443,11 @@ Optional<String> BookmarkStore::add_folder(Optional<String> title, Optional<Stri
     return insert_item(move(item), target_folder_id, index);
 }
 
-void BookmarkStore::import_items(JsonArray const& items_array)
+bool BookmarkStore::import_items(JsonArray const& items_array)
 {
     auto imported_items = parse_bookmark_items(items_array);
     if (imported_items.is_empty())
-        return;
+        return false;
 
     auto now = UnixDateTime::now();
 
@@ -465,11 +465,12 @@ void BookmarkStore::import_items(JsonArray const& items_array)
     HashTable<String> ids;
     make_ids_unique(items, ids);
     if (!commit_items(move(items)))
-        return;
+        return false;
 
     read_missing_favicons();
     notify_change({ BookmarkChange::Kind::Created, m_items.last(), { {}, m_items.size() - 1 } });
     notify_observers();
+    return true;
 }
 
 bool BookmarkStore::edit_bookmark(StringView id, URL::URL url, Optional<String> title, Optional<String> favicon_hash, bool favicon_is_site_fallback, FolderChange folder_change, Optional<UnixDateTime> last_modified)

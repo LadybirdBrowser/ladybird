@@ -238,7 +238,8 @@ static void load_cached_favicon(WebView::BookmarkItem::Bookmark& bookmark)
 void Bookmarks::add_bookmark(WebView::BookmarkItem::Bookmark bookmark, Optional<String const&> target_folder_id)
 {
     load_cached_favicon(bookmark);
-    m_store.add_bookmark(move(bookmark.url), move(bookmark.title), move(bookmark.favicon_hash), target_folder_id, bookmark.favicon_is_site_fallback);
+    if (!m_store.add_bookmark(move(bookmark.url), move(bookmark.title), move(bookmark.favicon_hash), target_folder_id, bookmark.favicon_is_site_fallback).has_value())
+        Application::the().display_error_dialog("Could not save the bookmark."sv);
 }
 
 void Bookmarks::edit_bookmark(String const& id, WebView::BookmarkItem::Bookmark bookmark, WebView::BookmarkStore::FolderChange folder_change)
@@ -269,7 +270,8 @@ QMenu& Bookmarks::create_context_menu(QWidget& parent, ContextMenuType type, Str
     auto add_folder = [this, target_folder_id]() {
         Application::the().display_add_bookmark_folder_dialog({}, target_folder_id)->when_resolved([this](Application::BookmarkDialogResult result) {
             auto& folder = result.data.get<WebView::BookmarkItem::Folder>();
-            m_store.add_folder(move(folder.title), result.target_folder_id);
+            if (!m_store.add_folder(move(folder.title), result.target_folder_id).has_value())
+                Application::the().display_error_dialog("Could not save the bookmark folder."sv);
         });
     };
 

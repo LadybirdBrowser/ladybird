@@ -12,12 +12,15 @@
                 { id: uniqueID(), type: "folder", title: "Nested", children: [bookmark("One")] },
                 bookmark("Two"),
             ];
+            const importBookmarks = items => internals.changeHistoryForTesting("bookmarks-import", JSON.stringify({ extension: id, items }));
+            const invalid = await importBookmarks([{}]);
+            println(`invalid import rejected: ${Boolean(invalid)}, items: ${(await call("getChildren", "toolbar_____")).length}`);
             // event() consumes messages by ID. Keep the delivery order separately.
             const creations = [];
             addEventListener("message", ({ data }) => {
                 if (data.event === "onCreated") creations.push(data);
             });
-            const error = await internals.changeHistoryForTesting("bookmarks-import", JSON.stringify({ extension: id, items }));
+            const error = await importBookmarks(items);
             if (error) throw new Error(error);
 
             const [root] = await call("getChildren", "toolbar_____");
