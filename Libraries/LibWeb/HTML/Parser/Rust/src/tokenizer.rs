@@ -369,8 +369,8 @@ pub enum CharacterReferenceContext {
     Attribute,
 }
 
-/// Decode references in text supplied by another tokenizer. Only an ampersand enters the HTML state machine;
-/// literal code units, including line endings and unpaired surrogates, belong to the caller's input.
+/// Decode references in text supplied by another tokenizer. Literal code units, including line endings and
+/// unpaired surrogates, belong to the caller's input.
 pub fn decode_character_references(input: &[u16], context: CharacterReferenceContext) -> Cow<'_, [u16]> {
     match decode_character_references_in_view(Utf16View::Utf16(input), context) {
         Some(decoded) => Cow::Owned(decoded),
@@ -385,41 +385,88 @@ pub fn decode_character_references_in_view(
 ) -> Option<Vec<u16>> {
     let ampersand = u16::from(b'&');
     let first = input.find_code_unit(ampersand)?;
-    // OPTIMIZATION: Only the suffix starting at the first ampersand needs to go into the tokenizer's buffer.
-    let mut tokenizer = HtmlTokenizer::new(input.slice(first..input.len()));
-    tokenizer.return_state = match context {
-        CharacterReferenceContext::Data => State::Data,
-        CharacterReferenceContext::Attribute => State::AttributeValueUnquoted,
-    };
     let mut output = Vec::with_capacity(input.len());
     input.slice(0..first).append_to(&mut output);
+
+    // NB: Offsets into the tokenizer's input are relative to the first ampersand.
+    let input = input.slice(first..input.len());
+    let mut tokenizer = None;
     let mut start = 0;
     loop {
-        tokenizer.current_offset = start + 1;
-        tokenizer.state = State::CharacterReference;
-        let mut token = Token::default();
-        let first = tokenizer
-            .next_token_into_impl::<true>(&mut token, false, false)
-            .then_some(token);
-        for token in first.into_iter().chain(tokenizer.queued_tokens.drain(..)) {
-            debug_assert_eq!(token.token_type, TokenType::Character);
-            let character = char::from_u32(token.code_point).expect("a character reference emits scalar values");
-            output.extend_from_slice(character.encode_utf16(&mut [0; 2]));
-        }
-        output.extend(tokenizer.current_builder.as_slice().code_units());
-        tokenizer.current_builder.clear();
-
-        let remaining = tokenizer.input.slice_from(tokenizer.current_offset);
+        let after_ampersand = start + 1;
+        let candidate = input.slice(after_ampersand..input.len());
+        // OPTIMIZATION: A complete named reference or a literal ampersand needs no tokenizer. Numeric references
+        //               and names with a missing semicolon still go through the character reference states.
+        let end = if let Some(length) = decode_named_reference_or_literal(candidate, &mut output) {
+            after_ampersand + length
+        } else {
+            let tokenizer = tokenizer.get_or_insert_with(|| HtmlTokenizer::new(input));
+            tokenizer.decode_one_character_reference(after_ampersand, context, &mut output)
+        };
+        let remaining = input.slice(end..input.len());
         let Some(next) = remaining.find_code_unit(ampersand) else {
             remaining.append_to(&mut output);
             return Some(output);
         };
         remaining.slice(0..next).append_to(&mut output);
-        start = tokenizer.current_offset + next;
+        start = end + next;
     }
 }
 
+/// At the code unit after an ampersand, decode a named reference ending in a semicolon, or keep the ampersand
+/// if no name matches. Return the number of code units taken after the ampersand.
+fn decode_named_reference_or_literal(input: Utf16View<'_>, output: &mut Vec<u16>) -> Option<usize> {
+    if input.starts_with(Utf16View::Latin1(b"#")) {
+        return None;
+    }
+    let mut matcher = NamedCharacterReferenceMatcher::new();
+    for (index, unit) in input.code_units().enumerate() {
+        if !matcher.try_consume_code_point(u32::from(unit)) {
+            break;
+        }
+        if matcher.last_match_ends_with_semicolon() {
+            let (first, second) = matcher.code_points()?;
+            ak::unicode_utils::code_point_to_utf16(first, |unit| output.push(unit));
+            if second != 0 {
+                ak::unicode_utils::code_point_to_utf16(second, |unit| output.push(unit));
+            }
+            return Some(index + 1);
+        }
+    }
+    if matcher.code_points().is_some() {
+        return None;
+    }
+    output.push(u16::from(b'&'));
+    Some(0)
+}
+
 impl HtmlTokenizer {
+    /// Decode one reference, starting just after its ampersand. Return the offset of the next unconsumed code unit.
+    fn decode_one_character_reference(
+        &mut self,
+        offset: usize,
+        context: CharacterReferenceContext,
+        output: &mut Vec<u16>,
+    ) -> usize {
+        self.current_offset = offset;
+        self.state = State::CharacterReference;
+        self.return_state = match context {
+            CharacterReferenceContext::Data => State::Data,
+            CharacterReferenceContext::Attribute => State::AttributeValueUnquoted,
+        };
+        let mut token = Token::default();
+        let first = self
+            .next_token_into_impl::<true>(&mut token, false, false)
+            .then_some(token);
+        for token in first.into_iter().chain(self.queued_tokens.drain(..)) {
+            debug_assert_eq!(token.token_type, TokenType::Character);
+            ak::unicode_utils::code_point_to_utf16(token.code_point, |unit| output.push(unit));
+        }
+        self.current_builder.as_slice().append_to(output);
+        self.current_builder.clear();
+        self.current_offset
+    }
+
     /// Create a new tokenizer for the given input.
     pub fn new(input: impl Into<CodeUnits>) -> Self {
         HtmlTokenizer {
@@ -3255,6 +3302,40 @@ mod tests {
 
     fn code_units(input: &str) -> Vec<u16> {
         input.encode_utf16().collect()
+    }
+
+    #[test]
+    fn decode_mixed_references_in_both_input_widths() {
+        let input = "a&NotEqualTilde;&Afr;&#65;&amp;&notit;&bogus;&#x80;&";
+        let wide = code_units(input);
+        for (context, expected) in [
+            (
+                CharacterReferenceContext::Data,
+                "a\u{2242}\u{338}\u{1d504}A&¬it;&bogus;€&",
+            ),
+            (
+                CharacterReferenceContext::Attribute,
+                "a\u{2242}\u{338}\u{1d504}A&&notit;&bogus;€&",
+            ),
+        ] {
+            for view in [Utf16View::Latin1(input.as_bytes()), Utf16View::Utf16(&wide)] {
+                assert_eq!(
+                    decode_character_references_in_view(view, context).unwrap(),
+                    code_units(expected)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn decoding_references_leaves_literal_code_units_untouched() {
+        let mut input = vec![0xD800, 0x0D, 0x0A];
+        input.extend(code_units("&lt;&#13;&amp;"));
+        input.push(0xDC00);
+        assert_eq!(
+            decode_character_references(&input, CharacterReferenceContext::Data).as_ref(),
+            [0xD800, 0x0D, 0x0A, 0x3C, 0x0D, 0x26, 0xDC00]
+        );
     }
 
     #[test]
