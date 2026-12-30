@@ -31,7 +31,7 @@ use libwebcommon_rust::mime_sniff::mime_type::is_javascript_mime_type_essence_ma
 
 use super::event_loop::task::TaskSource;
 use super::event_loop::task::queue_an_element_task;
-use crate::bindings_hooks::security_hooks;
+use crate::bindings_hooks::{script_hooks, security_hooks};
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::synchronize_attribute;
 use crate::dom::clone::CloneError;
@@ -75,8 +75,6 @@ unsafe extern "C" {
     /// Tells that the scripts of the parser of `document`, whose script-inserted scripts wait for them, are done or will
     /// not finish.
     fn web_html_document_parser_scripts_are_done(document: NonNull<NodeCell>);
-    /// Whether the running script is of a wrapper world other than the main one.
-    pub(crate) fn web_html_script_element_running_script_is_of_other_world() -> bool;
     /// Fetches a classic script for `element`, given `url`, the relevant settings object of its
     /// node document, `options`, `cors_setting` and `encoding`, and then marks `element` as ready given the result.
     fn web_html_script_element_fetch_a_classic_script(
@@ -114,18 +112,10 @@ unsafe extern "C" {
         from_document_source: bool,
         options: &FfiScriptFetchOptions,
     ) -> NonNull<c_void>;
-    /// The result of creating an import map parse result given `source_text` and the document base URL of the node
-    /// document of `element`.
-    fn web_html_script_element_create_an_import_map_parse_result(
-        element: NonNull<NodeCell>,
-        source_text: usize,
-    ) -> NonNull<c_void>;
     /// Runs the classic script `script`. NB: Runs script.
     fn web_html_script_element_run_the_classic_script(script: NonNull<c_void>);
     /// Runs the module script `script`. NB: Runs script.
     fn web_html_script_element_run_the_module_script(script: NonNull<c_void>);
-    /// Registers an import map given the relevant global object of `element` and `result`.
-    fn web_html_script_element_register_an_import_map(element: NonNull<NodeCell>, result: NonNull<c_void>);
 
     /// Has `document` see whether its parser or "the end" of its parser can go on, now that a script is ready or a style
     /// sheet no longer blocks scripts.
@@ -1567,13 +1557,12 @@ pub(crate) fn prepare_script(main_thread: &mut MainThread<'_>, element: NodeRef)
             ScriptType::ImportMap => {
                 // 1. Let result be the result of creating an import map parse result given source text and base URL.
                 let source_text = core.script_text.borrow().clone();
-                // SAFETY: The element is live, and the string lives for the call.
-                let result = unsafe {
-                    web_html_script_element_create_an_import_map_parse_result(
-                        element.cell().into(),
-                        source_text.raw_identity(),
-                    )
-                };
+                let base_url = element.document().document_object().base_url();
+                let result = (script_hooks(main_thread).create_an_import_map_parse_result)(
+                    element.cell(),
+                    &source_text,
+                    &base_url,
+                );
 
                 // 2. Mark as ready el given result.
                 mark_as_ready(main_thread, element, ScriptResult::ImportMapParseResult(result));
@@ -1750,8 +1739,8 @@ pub(crate) fn execute_script(main_thread: &mut MainThread<'_>, element: NodeRef)
         // -> "importmap"
         (ScriptType::ImportMap, ScriptResult::ImportMapParseResult(result)) => {
             // 1. Register an import map given el's relevant global object and el's result.
-            // SAFETY: The element is live, and keeps its result alive.
-            unsafe { web_html_script_element_register_an_import_map(element.cell().into(), result) };
+            // SAFETY: The hook made the result, which the element keeps alive.
+            unsafe { (script_hooks(main_thread).register_an_import_map)(element.cell(), result) };
         }
         _ => unreachable!("the result of a script element is one of its type"),
     }
@@ -1863,8 +1852,7 @@ pub(crate) fn children_changed_steps(
         // INTEROP: The policies of a page do not govern the text that script of a wrapper world other than the main one
         //          gives a script element, as they do not in other browsers. Its text is then the script text, which
         //          the element does not check when it is prepared, unless script of the main world ever changed it.
-        // SAFETY: The service only reads the running execution context.
-        if !unsafe { web_html_script_element_running_script_is_of_other_world() } {
+        if !(script_hooks(main_thread).running_script_is_of_other_world)() {
             core.set(SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD, true);
         } else if !core.has(SCRIPT_CHILDREN_CHANGED_BY_MAIN_WORLD) {
             let text = child_text_content(main_thread, element);

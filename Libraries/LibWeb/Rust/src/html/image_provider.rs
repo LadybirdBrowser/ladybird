@@ -16,6 +16,7 @@ use core::ptr::NonNull;
 use libgc_api::Trace;
 use liburl_rust::{RustUrl, Url};
 
+use crate::bindings_hooks::bindings_hooks;
 use crate::css::css_pixels::CssPixels;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -48,10 +49,6 @@ unsafe extern "C" {
         url: *const c_void,
         cors_setting: u8,
     ) -> SharedResourceRequestRef;
-    /// Registers `element` as a client of `image_data`, if it is not null, and remembers that in `registered`.
-    fn web_html_register_image_client(element: RawNodeRef, registered: *mut usize, image_data: Option<NonNull<c_void>>);
-    /// Unregisters `element` from what `registered` remembers.
-    fn web_html_unregister_image_client(element: RawNodeRef, registered: *mut usize);
 }
 
 /// A live HTML::SharedResourceRequest. The stack keeps it alive, and so does what traces the reference.
@@ -174,15 +171,16 @@ pub(super) unsafe fn register_image_client(
     registered: &Cell<usize>,
     image_data: Option<DecodedImageDataRef>,
 ) {
-    let image_data = image_data.map(DecodedImageDataRef::cell);
-    // SAFETY: Guaranteed by the caller.
-    unsafe { web_html_register_image_client(element, registered.as_ptr(), image_data) };
+    if let Some(image_data) = image_data {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { (bindings_hooks().images.register_client)(element.cell(), registered, image_data) };
+    }
 }
 
 /// Unregisters `element` from what `registered`, which it keeps, remembers.
 pub(super) fn unregister_image_client(element: NodeRef, registered: &Cell<usize>) {
     // SAFETY: The element is the one that registered.
-    unsafe { web_html_unregister_image_client(element, registered.as_ptr()) };
+    unsafe { (bindings_hooks().images.unregister_client)(element.cell(), registered) };
 }
 
 /// Whether `element` shows the image of a shared resource request in its image box, and the C++

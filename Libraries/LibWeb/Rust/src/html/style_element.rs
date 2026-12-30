@@ -10,7 +10,7 @@
 //! An HTML style element keeps its state in its payload, and an SVG style element with the state it keeps of its element
 //! instances, see svg/use_element.rs.
 
-use crate::bindings_hooks::security_hooks;
+use crate::bindings_hooks::{script_hooks, security_hooks};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::InlineType;
 use core::cell::Cell;
@@ -305,8 +305,7 @@ fn create_the_associated_css_style_sheet(
     //          one updates, as they do not in other browsers: such script has its own policy. Once script of the main
     //          world changes the element, the block is checked again.
     let child_text = child_text_content(main_thread, element);
-    // SAFETY: The call has no preconditions.
-    if !unsafe { script::web_html_script_element_running_script_is_of_other_world() }
+    if !(script_hooks(main_thread).running_script_is_of_other_world)()
         && (security_hooks(main_thread).inline_behavior_is_blocked)(element.cell(), InlineType::Style, &child_text)
     {
         record_deferred_detachment();

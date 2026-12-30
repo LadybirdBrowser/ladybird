@@ -7,9 +7,12 @@
 //! What the Rust bindings do for this crate. The bindings depend on this crate, so this crate calls them through a
 //! table of functions that they register.
 
+use core::ffi::c_void;
+use core::ptr::NonNull;
 use std::sync::OnceLock;
 
 use ak::Utf16String;
+use liburl_rust::Url;
 
 use crate::dom::dispatch::EventHooks;
 use crate::dom::document_highlights::HighlightRegistryOps;
@@ -25,6 +28,7 @@ use crate::html::file_input::FileListOps;
 use crate::html::form_submission::EntryListOps;
 use crate::html::image_hooks::ImageHooks;
 use crate::html::key_input_hooks::{ClipboardHooks, PointersHooks};
+use crate::html::link::LinkedResourceSteps;
 use crate::html::media_data::MediaElementOps;
 use crate::html::navigation_hooks::NavigationHooks;
 use crate::html::window_hooks::WindowHooks;
@@ -51,6 +55,29 @@ pub(crate) fn security_hooks(_main_thread: &mut MainThread<'_>) -> &'static Secu
     &bindings_hooks().security
 }
 
+/// What the bindings do for the script elements.
+pub struct ScriptHooks {
+    /// Whether the running script is of a wrapper world other than the main one. Runs no script.
+    pub running_script_is_of_other_world: fn() -> bool,
+    /// Creates an import map parse result, a cell, given the text and the base URL in the relevant realm of the element.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#create-an-import-map-parse-result
+    pub create_an_import_map_parse_result:
+        fn(element: &NodeCell, input: &Utf16String, base_url: &Url) -> NonNull<c_void>,
+    /// Registers an import map given the relevant global object of the element. Can run script.
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#register-an-import-map
+    ///
+    /// # Safety
+    ///
+    /// `result` must be a live cell that create_an_import_map_parse_result() answered.
+    pub register_an_import_map: unsafe fn(element: &NodeCell, result: NonNull<c_void>),
+}
+
+/// What the bindings do for the script elements. One of the hooks can run script, so nothing borrowed from the tree may
+/// be held across a call.
+pub(crate) fn script_hooks(_main_thread: &mut MainThread<'_>) -> &'static ScriptHooks {
+    &bindings_hooks().scripts
+}
+
 pub struct BindingsHooks {
     pub clipboard: ClipboardHooks,
     pub close_watchers: CloseWatcherScriptOps,
@@ -67,6 +94,9 @@ pub struct BindingsHooks {
     pub page: PageHooks,
     pub pointers: PointersHooks,
     pub promises: PromiseHooks,
+    /// Runs the steps for the link element. Can start fetches, and run script.
+    pub run_linked_resource_steps: fn(link: &NodeCell, LinkedResourceSteps),
+    pub scripts: ScriptHooks,
     pub scrolling: ScrollHooks,
     pub security: SecurityHooks,
     pub windows: WindowHooks,

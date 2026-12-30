@@ -105,6 +105,8 @@ pub(crate) const HOOKS: ImageHooks = ImageHooks {
     render_vector_image: decoded_image_data::render_vector_image,
     process_an_image_that_finished_loading: paint_timing::process_an_image_that_finished_loading,
     issue_speculative_fetch: speculative_html_parser::issue_speculative_fetch_for,
+    register_client: decoded_image_data::register_element,
+    unregister_client: decoded_image_data::unregister_element,
     create_image_client_set: image_resources::create_client_set,
     drop_image_client_set: image_resources::drop_client_set,
 };

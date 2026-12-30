@@ -698,39 +698,28 @@ pub unsafe extern "C" fn web_rust_decoded_image_data_create_vector(root: NonNull
     }))
 }
 
-/// Registers the element `client` as a client of `image_data` where there is image data, and remembers in `registered`,
-/// which holds the raw GC::WeakImpl of the image data the element registered with or 0, what it registered with.
+/// See ImageHooks::register_client.
 ///
 /// # Safety
 ///
-/// `client` must be a live element, which unregisters with web_rust_image_client_unregister() before it dies.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_image_client_register(
-    client: NonNull<c_void>,
-    registered: &Cell<usize>,
-    image_data: Option<&EmbedderCell<DecodedImageData>>,
-) {
-    let Some(cell) = image_data else {
-        return;
-    };
+/// `client` must unregister with unregister_element() before it dies.
+pub(crate) unsafe fn register_element(client: &NodeCell, registered: &Cell<usize>, image_data: DecodedImageDataRef) {
     // SAFETY: The cell is live, and the call is made on the main thread, which owns its heap.
-    let weak = unsafe { WeakImpl::for_cell(NonNull::from(cell).cast()) };
+    let weak = unsafe { WeakImpl::for_cell(image_data.cell()) };
     let previous = registered.replace(weak.into_raw().as_ptr() as usize);
     if let Some(previous) = NonNull::new(previous as *mut GCWeakImpl) {
         // SAFETY: The slot owned the reference to the GC::WeakImpl it held.
         drop(unsafe { WeakImpl::from_raw(previous) });
     }
-    register_client(cell, client);
+    register_client(&data_from_ref(image_data), NonNull::from(client).cast());
 }
 
-/// Unregisters the element `client` from the image data it registered with as `registered` remembers, if that is still
-/// alive, and forgets it. An element unregisters from its finalizer, when its image data may have been collected.
+/// See ImageHooks::unregister_client.
 ///
 /// # Safety
 ///
 /// `client` must be the element that registered as `registered` remembers.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_image_client_unregister(client: NonNull<c_void>, registered: &Cell<usize>) {
+pub(crate) unsafe fn unregister_element(client: &NodeCell, registered: &Cell<usize>) {
     let Some(raw) = NonNull::new(registered.replace(0) as *mut GCWeakImpl) else {
         return;
     };
@@ -738,10 +727,8 @@ pub unsafe extern "C" fn web_rust_image_client_unregister(client: NonNull<c_void
     let weak = unsafe { WeakImpl::from_raw(raw) };
     if let Some(cell) = weak.cell() {
         // SAFETY: The weak reference names a live cell of decoded image data.
-        unregister_client(
-            unsafe { cell.cast::<EmbedderCell<DecodedImageData>>().as_ref() },
-            client,
-        );
+        let image_data = unsafe { cell.cast::<EmbedderCell<DecodedImageData>>().as_ref() };
+        unregister_client(image_data, NonNull::from(client).cast());
     }
 }
 

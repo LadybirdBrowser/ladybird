@@ -208,11 +208,6 @@ pub(crate) fn running_script_is_of_other_world(vm: &Vm) -> bool {
         .is_some_and(|world| !world.is_main_world())
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_bindings_running_script_is_of_other_world() -> bool {
-    running_script_is_of_other_world(Vm::of_this_thread())
-}
-
 /// Whether script of the realm may see that code of the other realm runs: in the stacks of its errors, and as the
 /// caller of its functions. Script of one world never sees the frames of another world, in either direction, but the
 /// main worlds of the windows of an agent see each other's frames, as they see each other's objects.
