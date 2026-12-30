@@ -4,17 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Dispatching an event: building the event's path from the cores of the targets it passes, walking it in the
-//! capturing and bubbling phases, and invoking the listeners of each target, which event_listeners.rs keeps. The steps
-//! that need the JavaScript side of an event, such as running the callback of a listener, are those of the bindings, which
-//! depend on this crate and so register them with it (see EventHooks).
+//! Dispatching an event: building the event's path from the cores of the targets it passes, walking it in the capturing
+//! and bubbling phases, and invoking the listeners of each target, which event_listeners.rs keeps. The steps that need
+//! the JavaScript side of an event, such as running the callback of a listener, are those of the bindings, see
+//! EventHooks.
 //! https://dom.spec.whatwg.org/#concept-event-dispatch
 
 use core::ffi::c_void;
 use core::ops::ControlFlow;
 use core::ptr::NonNull;
 use std::collections::VecDeque;
-use std::sync::OnceLock;
 
 use super::element_steps;
 use super::element_steps::ActivationBehaviorStep;
@@ -47,6 +46,7 @@ use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::node_ref::RawNodeRef;
 use super::trace::InterfaceObjectRef;
+use crate::bindings_hooks::bindings_hooks;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::html::attr_associated::ReflectedElementAttribute;
@@ -100,7 +100,7 @@ enum InvocationPhase {
     Bubbling,
 }
 
-/// The steps of dispatching an event that the Rust bindings have, which register them with [`register_event_hooks`].
+/// The steps of dispatching an event that the Rust bindings have.
 pub struct EventHooks {
     /// Steps 6 to 15 of inner invoke for a listener with the callback `callback`. Answers whether the callback threw.
     /// https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
@@ -579,18 +579,8 @@ pub(super) fn dispatch_event_at(
     )
 }
 
-static HOOKS: OnceLock<EventHooks> = OnceLock::new();
-
 fn hooks(_main_thread: &mut MainThread<'_>) -> &'static EventHooks {
-    HOOKS
-        .get()
-        .expect("the bindings register the event hooks before any event exists")
-}
-
-/// Registers the steps of dispatching an event that the bindings have, which each agent does as it starts, before any
-/// event exists in it. All of them register the same steps, of which the first stay.
-pub fn register_event_hooks(hooks: EventHooks) {
-    HOOKS.get_or_init(|| hooks);
+    &bindings_hooks().events
 }
 
 /// Steps 6 to 15 of inner invoke for `listener`: works out the global objects of the event's currentTarget and of the

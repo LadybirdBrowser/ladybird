@@ -772,29 +772,27 @@ pub(crate) fn registry_of(registry: engine::CustomElementRegistry) -> Ref<Custom
     unsafe { cell_from_abi(registry.cell().as_ptr()) }
 }
 
-/// Registers what libweb_rust has the bindings do for custom elements, which each agent does as it starts.
-pub(crate) fn register() {
-    engine::register_custom_element_hooks(engine::CustomElementHooks {
-        registry_is_scoped: |registry| registry_of(registry).is_scoped,
-        append_scoped_document,
-        definition_with_name_and_local_name,
-        definition_name_equals_local_name: |definition| {
-            let definition = definition_of(definition);
-            definition.name == definition.local_name
-        },
-        definition_is_form_associated: |definition| definition_of(definition).form_associated,
-        definition_disables_shadow: |definition| definition_of(definition).disable_shadow,
-        definition_lifecycle_callback: |definition, callback_name| {
-            definition_of(definition).lifecycle_callbacks[callback_name as usize]
-                .as_ref()
-                .map(CallbackFunction::handle)
-        },
-        definition_observes_attribute,
-        upgrade_an_element_and_report,
-        construct_autonomous_custom_element_and_report,
-        invoke_callback_reaction,
-    });
-}
+/// What libweb_rust has the bindings do for custom elements.
+pub(crate) const HOOKS: engine::CustomElementHooks = engine::CustomElementHooks {
+    registry_is_scoped: |registry| registry_of(registry).is_scoped,
+    append_scoped_document,
+    definition_with_name_and_local_name,
+    definition_name_equals_local_name: |definition| {
+        let definition = definition_of(definition);
+        definition.name == definition.local_name
+    },
+    definition_is_form_associated: |definition| definition_of(definition).form_associated,
+    definition_disables_shadow: |definition| definition_of(definition).disable_shadow,
+    definition_lifecycle_callback: |definition, callback_name| {
+        definition_of(definition).lifecycle_callbacks[callback_name as usize]
+            .as_ref()
+            .map(CallbackFunction::handle)
+    },
+    definition_observes_attribute,
+    upgrade_an_element_and_report,
+    construct_autonomous_custom_element_and_report,
+    invoke_callback_reaction,
+};
 
 /// See [`engine::CustomElementHooks::append_scoped_document`].
 fn append_scoped_document(registry: engine::CustomElementRegistry, document: &NodeCell) {

@@ -41,7 +41,7 @@ use libweb_rust::dom::cssom_view::{self, ScrollBox, ScrollBoxLookup, ScrollLayou
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::promise::PromiseRef;
 pub(crate) use libweb_rust::dom::scroll_hooks::ScrollBehavior;
-use libweb_rust::dom::scroll_hooks::{ScrollHooks, register_scroll_hooks};
+use libweb_rust::dom::scroll_hooks::ScrollHooks;
 use libweb_rust::dom::visual_viewport::DocumentVisualViewport;
 
 use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
@@ -96,25 +96,23 @@ impl From<crate::css::css::ScrollBehavior> for ScrollBehavior {
     }
 }
 
-/// Registers the scrolls that libweb_rust asks for, which each agent does as it starts.
-pub(crate) fn register() {
-    register_scroll_hooks(ScrollHooks {
-        scroll_into_view: |target, block, inline, scroll_mode| {
-            scroll_into_view::scroll_into_view(target, ScrollBehavior::Auto, block, inline, scroll_mode);
-        },
-        perform_a_scroll: perform_a_scroll_of_element,
-        scroll_window: |window, x, y, relative_displacement, promise| {
-            window_scroll::scroll(
-                core::ptr::from_ref(window).cast_mut().cast(),
-                Some(x),
-                Some(y),
-                ScrollBehavior::Auto,
-                promise.map(StoredPromise::from),
-                relative_displacement,
-            );
-        },
-    });
-}
+/// The scrolls that libweb_rust asks for.
+pub(crate) const HOOKS: ScrollHooks = ScrollHooks {
+    scroll_into_view: |target, block, inline, scroll_mode| {
+        scroll_into_view::scroll_into_view(target, ScrollBehavior::Auto, block, inline, scroll_mode);
+    },
+    perform_a_scroll: perform_a_scroll_of_element,
+    scroll_window: |window, x, y, relative_displacement, promise| {
+        window_scroll::scroll(
+            core::ptr::from_ref(window).cast_mut().cast(),
+            Some(x),
+            Some(y),
+            ScrollBehavior::Auto,
+            promise.map(StoredPromise::from),
+            relative_displacement,
+        );
+    },
+};
 
 /// Performs a scroll of `element` to `position` with `behavior` where its document has a navigable, as for the
 /// displacement of a scrollBy() call if there is one, and resolves `promise` with the promise that returns, or else

@@ -50,7 +50,7 @@ use libweb_rust::dom::node::NodeCell;
 #[cfg(not(web_idl_bindings))]
 use libweb_rust::dom::node_class::NODE_CLASS_ID_COUNT;
 use libweb_rust::dom::node_class::NodeClassId;
-use libweb_rust::dom::node_object_hooks::{NodeObjectHooks, register_node_object_hooks};
+use libweb_rust::dom::node_object_hooks::NodeObjectHooks;
 
 use crate::bindings::cpp_cell::vm_of_cell;
 use crate::bindings::custom_element_prototype::custom_element_definition_prototype;
@@ -179,30 +179,28 @@ pub(crate) unsafe fn has_wrapper_in_realm(vm: &Vm, realm: Gc<Realm>, wrappable: 
     wrapper_world.wrappers().wrapper_for(cell).is_some()
 }
 
-/// Registers what the wrappers and the other objects of nodes do for libweb_rust, which each agent does as it starts.
-pub(crate) fn register() {
-    register_node_object_hooks(NodeObjectHooks {
-        preserve_main_world_wrapper: preserve_main_world_wrapper_of_node,
-        invalidate_property_lookup_caches_of_main_world_wrapper: invalidate_property_lookup_caches_of_node,
-        create_collection: new_collection,
-        create_dom_token_list,
-        dom_token_list_attribute_changed,
-        create_css_style_properties,
-        css_style_properties_declarations,
-        css_style_properties_is_updating,
-        create_style_property_map,
-        create_text_track: create_text_track_of_element,
-        track_element_attribute_changed,
-        track_element_inserted,
-        track_element_parent_changed,
-        clear_adopted_style_sheets,
-        canvas_dimensions_changed,
-        finalize_canvas,
-        with_temporary_execution_context: |node, steps| {
-            with_temporary_execution_context(realm_of_node_document(node), steps);
-        },
-    });
-}
+/// What the wrappers and the other objects of nodes do for libweb_rust.
+pub(crate) const HOOKS: NodeObjectHooks = NodeObjectHooks {
+    preserve_main_world_wrapper: preserve_main_world_wrapper_of_node,
+    invalidate_property_lookup_caches_of_main_world_wrapper: invalidate_property_lookup_caches_of_node,
+    create_collection: new_collection,
+    create_dom_token_list,
+    dom_token_list_attribute_changed,
+    create_css_style_properties,
+    css_style_properties_declarations,
+    css_style_properties_is_updating,
+    create_style_property_map,
+    create_text_track: create_text_track_of_element,
+    track_element_attribute_changed,
+    track_element_inserted,
+    track_element_parent_changed,
+    clear_adopted_style_sheets,
+    canvas_dimensions_changed,
+    finalize_canvas,
+    with_temporary_execution_context: |node, steps| {
+        with_temporary_execution_context(realm_of_node_document(node), steps);
+    },
+};
 
 /// Preserves the wrapper of the node in the main world, which this creates in the node's relevant realm if there is
 /// none.

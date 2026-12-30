@@ -71,7 +71,6 @@ pub use super::dispatch::PlatformInputEvent;
 pub use super::dispatch::PlatformKeyboardEvent;
 pub use super::dispatch::UserInputEventType;
 use super::dispatch::event_composed_path as dispatch_event_composed_path;
-pub use super::dispatch::register_event_hooks;
 use super::dispatch::retarget;
 use super::dispatch::retarget_node;
 use super::document as document_steps;
@@ -244,7 +243,6 @@ pub use crate::html::close_watcher::CloseWatcherScriptOps;
 pub use crate::html::close_watcher::close_for_script as close_watcher_close;
 pub use crate::html::close_watcher::destroy_for_script as close_watcher_destroy;
 pub use crate::html::close_watcher::establish_for_script as close_watcher_establish;
-pub use crate::html::close_watcher::register_close_watcher_script_ops;
 pub use crate::html::close_watcher::request_to_close_for_script as close_watcher_request_close;
 use crate::html::constraint_validation;
 pub use crate::html::constraint_validation::{
@@ -266,7 +264,6 @@ pub use crate::html::dialog::DialogException;
 use crate::html::document_activation;
 use crate::html::file_input;
 pub use crate::html::file_input::FileListOps;
-pub use crate::html::file_input::register_file_list_ops;
 use crate::html::focus as html_focus;
 use crate::html::form;
 pub use crate::html::form::RequestSubmitError;
@@ -277,7 +274,6 @@ pub use crate::html::form_submission::EntryList;
 pub use crate::html::form_submission::EntryListOps;
 pub use crate::html::form_submission::EntryListSerialization;
 pub use crate::html::form_submission::FormDataError;
-pub use crate::html::form_submission::register_entry_list_ops;
 use crate::html::fragment_fast_path;
 use crate::html::fragment_scrolling;
 use crate::html::gauges;
@@ -313,7 +309,6 @@ use crate::html::marquee;
 pub use crate::html::media::{HAVE_ENOUGH_DATA, HAVE_NOTHING, MediaException, MediaProviderKind, MediaStreamPlayback};
 pub use crate::html::media_data::{
     MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaSourceFailureSteps, RemoteFetchData, TimeMarchesOnReason,
-    register_media_element_ops,
 };
 use crate::html::named_properties;
 use crate::html::navigable::{

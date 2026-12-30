@@ -22,7 +22,7 @@ use encoding_rs::{EncoderResult, Encoding, UTF_8};
 use libjs_rust::api::{CellRoot, DeferGc, EmbedderCell, Vm};
 use liburl_rust::url::{UrlInput, form_urlencoded};
 use libweb_rust::dom::bindings::{
-    EntryList as EntryListSteps, EntryListOps, EntryListSerialization, InterfaceObjectRef, register_entry_list_ops,
+    EntryList as EntryListSteps, EntryListOps, EntryListSerialization, InterfaceObjectRef,
 };
 use libweb_rust::dom::node::NodeCell;
 
@@ -156,13 +156,11 @@ impl EntryListSteps for EntryList {
     }
 }
 
-/// Registers what these bindings do for form submission, which each agent does as it starts.
-pub(crate) fn register() {
-    register_entry_list_ops(EntryListOps {
-        create,
-        get_an_encoding,
-    });
-}
+/// What libweb_rust has the bindings do for form submission.
+pub(crate) const HOOKS: EntryListOps = EntryListOps {
+    create,
+    get_an_encoding,
+};
 
 /// A new empty entry list, for the construction of an entry list for `form`.
 fn create(form: &NodeCell) -> Box<dyn EntryListSteps> {

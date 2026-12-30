@@ -17,6 +17,7 @@ use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{RawDescriptor, Value, Vm};
 use liburl_rust::FfiOrigin;
+use libweb_rust::bindings_hooks::{BindingsHooks, register_bindings_hooks};
 
 use super::broadcast_channel::{BROADCAST_CHANNEL_MESSAGE_CLASS, BroadcastChannel, BroadcastChannelMessage};
 use super::event_source::EventSource;
@@ -229,20 +230,22 @@ unsafe extern "C" {
 /// web_rust_release_agent_vm().
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_create_agent_vm() {
-    event_hooks::register();
-    close_watcher::register();
-    custom_element_registry::register();
-    file_input::register();
-    form_submission::register();
-    highlight_registry::register();
-    html_image_element::register();
-    html_media_element::register();
-    mutation_observer::register();
-    navigable::register();
-    navigable_scrolling::register();
-    page::register();
-    webidl::promise::register();
-    wrapper::register();
+    register_bindings_hooks(BindingsHooks {
+        close_watchers: close_watcher::HOOKS,
+        custom_elements: custom_element_registry::HOOKS,
+        events: event_hooks::HOOKS,
+        file_lists: file_input::HOOKS,
+        form_submission: form_submission::HOOKS,
+        highlight_registries: highlight_registry::HOOKS,
+        images: html_image_element::HOOKS,
+        media_elements: html_media_element::HOOKS,
+        mutation_observers: mutation_observer::HOOKS,
+        navigation: navigable::HOOKS,
+        node_objects: wrapper::HOOKS,
+        page: page::HOOKS,
+        promises: webidl::promise::HOOKS,
+        scrolling: navigable_scrolling::HOOKS,
+    });
     // SAFETY: The caller's thread has no VM.
     unsafe { js_embedder_create_vm() };
 }

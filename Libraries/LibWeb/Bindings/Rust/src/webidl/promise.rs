@@ -15,7 +15,7 @@ use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, Object, PromiseState, Realm, Trace, Value, Vm,
 };
 
-use libweb_rust::dom::promise::{PromiseHooks, PromiseRef, register_promise_hooks};
+use libweb_rust::dom::promise::{PromiseHooks, PromiseRef};
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
@@ -151,19 +151,17 @@ pub extern "C" fn web_webidl_reject_promise_with_dom_exception(
     reject_promise(vm, promise, Value::from_object(wrapper));
 }
 
-/// Registers how libweb_rust settles promises, which each agent does as it starts.
-pub(crate) fn register() {
-    register_promise_hooks(PromiseHooks {
-        resolve: |promise| {
-            resolve_promise(
-                Vm::of_this_thread(),
-                StoredPromise::from(promise).raw(),
-                Value::UNDEFINED,
-            );
-        },
-        reject: reject_promises,
-    });
-}
+/// How libweb_rust settles promises.
+pub(crate) const HOOKS: PromiseHooks = PromiseHooks {
+    resolve: |promise| {
+        resolve_promise(
+            Vm::of_this_thread(),
+            StoredPromise::from(promise).raw(),
+            Value::UNDEFINED,
+        );
+    },
+    reject: reject_promises,
+};
 
 /// Rejects each of the promises with one DOMException: https://webidl.spec.whatwg.org/#reject
 fn reject_promises(promises: &[PromiseRef], name: &str, message: &str) {

@@ -5,11 +5,10 @@
  */
 
 //! What the Rust bindings do for the algorithms of img elements: they keep what an algorithm continues with until it
-//! does, and issue speculative fetches. The bindings depend on this crate, and so register it.
+//! does, and issue speculative fetches.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::sync::OnceLock;
 
 use ak::Utf16String;
 use libgc_api::visitor::EdgeStores;
@@ -18,6 +17,7 @@ use libgc_api::{Trace, Visitor};
 use super::decoded_image::DecodedImageDataRef;
 use super::image::CORS_SETTING_NO_CORS;
 use super::image_provider::SharedResourceRequestRef;
+use crate::bindings_hooks::bindings_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
@@ -229,18 +229,8 @@ pub struct ImageHooks {
     pub drop_image_client_set: unsafe fn(resources: NonNull<c_void>, id: u64),
 }
 
-static HOOKS: OnceLock<ImageHooks> = OnceLock::new();
-
 /// What the bindings do for images. Some of the hooks can run script, so nothing borrowed from the tree may be held
 /// across a call.
 pub(crate) fn hooks(_main_thread: &mut MainThread<'_>) -> &'static ImageHooks {
-    HOOKS
-        .get()
-        .expect("the bindings register the image hooks before any img element exists")
-}
-
-/// Registers what the bindings do for images, which each agent does as it starts. All of them register the same hooks,
-/// of which the first stay.
-pub fn register_image_hooks(hooks: ImageHooks) {
-    HOOKS.get_or_init(|| hooks);
+    &bindings_hooks().images
 }

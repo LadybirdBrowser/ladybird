@@ -4,14 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The scrolls of navigables, which the Rust bindings perform, for the algorithms in this crate. The bindings depend on
-//! this crate, and so register them.
-
-use std::sync::OnceLock;
+//! The scrolls of navigables, which the Rust bindings perform, for the algorithms in this crate.
 
 use super::event_target::EventTargetCell;
 use super::node::NodeCell;
 use super::promise::PromiseRef;
+use crate::bindings_hooks::bindings_hooks;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::html::scroll_into_view::{ScrollIntoViewAlignment, ScrollIntoViewMode, ScrollIntoViewTarget};
 
@@ -50,16 +48,6 @@ pub struct ScrollHooks {
         fn(window: &EventTargetCell, x: f64, y: f64, relative_displacement: Option<CssPixelPoint>, Option<PromiseRef>),
 }
 
-static HOOKS: OnceLock<ScrollHooks> = OnceLock::new();
-
 pub(crate) fn hooks() -> &'static ScrollHooks {
-    HOOKS
-        .get()
-        .expect("the bindings register the scroll hooks before anything scrolls")
-}
-
-/// Registers how the bindings scroll, which each agent does as it starts. All of them register the same hooks, of which
-/// the first stay.
-pub fn register_scroll_hooks(hooks: ScrollHooks) {
-    HOOKS.get_or_init(|| hooks);
+    &bindings_hooks().scrolling
 }
