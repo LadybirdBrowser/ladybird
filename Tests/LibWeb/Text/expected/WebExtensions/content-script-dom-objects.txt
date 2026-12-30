@@ -1,0 +1,22 @@
+style sheet for a open shadow root: true rgb(1, 2, 3)
+node of a open shadow root: [object HTMLParagraphElement] of the page's realm: true
+open shadow root: [object ShadowRoot] of the page's realm: true
+style sheet for a closed shadow root: true rgb(1, 2, 3)
+node of a closed shadow root: [object HTMLParagraphElement] of the page's realm: true
+closed shadow root: [object ShadowRoot] of the page's realm: true
+appendChild(): true
+same node: true
+property that the content script gave the node: undefined
+this value: true
+property of the page: true
+body, window, and document: true,true,true
+range: [object Range] of the page's realm: true
+event: 1
+event with a detail: [1] true
+URL and Blob: [object URL] of the page's realm: true, [object Blob] of the page's realm: true
+object that is no DOM object: the page threw Error: Permission denied to access property "Symbol(Symbol.toStringTag)"
+object that holds a node: the page threw Error: Permission denied to access property "Symbol(Symbol.toStringTag)"
+property that the page gave its node: true undefined
+window of another origin: the page threw SecurityError: Can't access property 'document' on cross-origin object
+the same window: true
+node of a removed frame: [object HTMLBodyElement] of the page's realm: false
