@@ -197,30 +197,33 @@ impl RangeTextSerializer<'_, '_> {
     // NB: Only the nodes the range intersects are visited. Those that are not inclusive ancestors of a boundary node
     //     lie entirely inside the range, and so do all of their descendants. Testing each child for intersection
     //     instead would walk its preceding siblings every time, which is quadratic in a wide tree.
-    fn children_intersecting_range(&self, node: NodeRef, node_is_fully_contained: bool) -> Vec<(NodeRef, bool)> {
-        let children = self.tree.children(node);
-        if node_is_fully_contained {
-            return children.map(|child| (child, true)).collect();
-        }
-
-        let on_path_to_start = self.start.child_on_path_from(node);
-        let on_path_to_end = self.end.child_on_path_from(node);
-        let is_before_start = |child: &NodeRef| match node == self.start.container {
-            true => Some(*child) != self.start.child,
-            false => on_path_to_start.is_some_and(|start| *child != start),
+    fn children_intersecting_range(
+        &self,
+        node: NodeRef,
+        node_is_fully_contained: bool,
+    ) -> impl Iterator<Item = (NodeRef, bool)> + use<> {
+        let child_on_path_to = |place: &BoundaryPlace| match node_is_fully_contained {
+            true => None,
+            false => place.child_on_path_from(node),
         };
-        let mut intersecting = Vec::new();
-        for child in children.skip_while(is_before_start) {
-            if node == self.end.container && Some(child) == self.end.child {
-                break;
-            }
-            let is_on_path_to_end = Some(child) == on_path_to_end;
-            intersecting.push((child, !is_on_path_to_end && Some(child) != on_path_to_start));
-            if is_on_path_to_end {
-                break;
-            }
-        }
-        intersecting
+        let (on_path_to_start, on_path_to_end) = (child_on_path_to(&self.start), child_on_path_to(&self.end));
+        let first_child = (!node_is_fully_contained && node == self.start.container).then_some(self.start.child);
+        let child_after_last = (!node_is_fully_contained && node == self.end.container).then_some(self.end.child);
+        let is_before_start = move |child: &NodeRef| match first_child {
+            Some(first_child) => Some(*child) != first_child,
+            None => on_path_to_start.is_some_and(|start| *child != start),
+        };
+        let mut previous_is_on_path_to_end = false;
+        let is_before_end = move |child: &NodeRef| {
+            let is_after_end = previous_is_on_path_to_end || child_after_last == Some(Some(*child));
+            previous_is_on_path_to_end = Some(*child) == on_path_to_end;
+            !is_after_end
+        };
+        self.tree
+            .children(node)
+            .skip_while(is_before_start)
+            .take_while(is_before_end)
+            .map(move |child| (child, Some(child) != on_path_to_start && Some(child) != on_path_to_end))
     }
 
     /// The row of the layout node of `node`, if it has one. A box in the contents of an element that skips them is
@@ -283,7 +286,6 @@ impl RangeTextSerializer<'_, '_> {
             return true;
         }
         self.children_intersecting_range(node, node_is_fully_contained)
-            .into_iter()
             .any(|(child, fully_contained)| self.has_visible_table_content(child, fully_contained))
     }
 
