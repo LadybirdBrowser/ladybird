@@ -4279,11 +4279,17 @@ void WebContentPage::fetch_hyperlink_download(SourceOfNavigation source, Web::HT
     request->set_referrer_policy(referrer_policy);
     request->set_use_url_credentials(true);
 
+    // INTEROP: Chrome and Firefox send the cookies of a navigation that follows the hyperlink, which is a top-level
+    //          navigation if the hyperlink is in a top-level traversable. See
+    //          https://github.com/whatwg/html/issues/5548.
+    request->set_credentials_mode(Web::Fetch::Infrastructure::Request::CredentialsMode::Include);
+
     // AD-HOC: A link the user saves from the browser's UI is fetched with the cookies that opening it would send.
-    if (started_in_browser_ui == StartedInBrowserUI::Yes) {
-        request->set_credentials_mode(Web::Fetch::Infrastructure::Request::CredentialsMode::Include);
+    auto const& client = *source.client_context;
+    auto is_in_top_level_traversable = client.navigable_id == client.top_level_traversable_id;
+    if (started_in_browser_ui == StartedInBrowserUI::Yes || is_in_top_level_traversable) {
         request->set_uses_top_level_navigation_state(true);
-        request->set_top_level_navigation_initiator_origin(source.client_context->origin);
+        request->set_top_level_navigation_initiator_origin(client.origin);
     }
 
     fetch_download(move(source), fetch_client, move(request), move(proposed_filename), started_in_browser_ui, move(chosen_destination));
