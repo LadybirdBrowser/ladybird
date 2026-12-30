@@ -335,14 +335,7 @@ public:
 
     bool has_supported_color_schemes() const;
     bool supports_color_scheme(Utf16FlyString const&) const;
-    // 'only' is a modifier on the scheme list rather than a member of it, so it travels alongside; both setters
-    // take it so the two can't drift apart.
     bool supported_color_schemes_are_only() const;
-    void set_supported_color_schemes(Optional<Vector<Utf16FlyString>> const&, bool only = false);
-    void obtain_supported_color_schemes();
-
-    void obtain_theme_color(Layout::BegunRead const& read);
-    Color theme_color(Layout::BegunRead const& read);
 
     void update_style();
     // update_style(), or a read of style or layout, joins the style update that flew beside the event loop first,

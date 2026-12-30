@@ -6,13 +6,22 @@
 
 //! The meta element, https://html.spec.whatwg.org/multipage/semantics.html#the-meta-element
 
-use ak::Utf16StringUnits;
+use ak::{Utf16FlyString, Utf16StringUnits};
 
 use super::declarative_refresh::shared_declarative_refresh_steps;
 use super::presentational_hints::attribute;
 use super::presentational_hints::attribute_in_no_namespace;
+use crate::css::color_resolution::Rgba;
+use crate::css::parser::value_parser::parse_standalone_property_value;
+use crate::css::property_metadata::property_id;
+use crate::css::style::bridge::host_record_identity;
+use crate::css::style::document_style::set_supported_color_schemes;
+use crate::css::style::engine_calls::with_engine;
 use crate::css::style::language_inputs;
-use crate::dom::cssom_view::document_element;
+use crate::css::style::sheet_input::host_of;
+use crate::css::style_value::StyleValueData;
+use crate::css::style_value_arc::StyleValueArc;
+use crate::dom::cssom_view::{document_element, forced_read};
 use crate::dom::element::as_element;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -22,6 +31,9 @@ use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::html::base::is_in_a_document_tree;
+use crate::html::html_element::the_html_element;
+use crate::html::script::strip_leading_and_trailing_ascii_whitespace;
+use crate::html::source_set::media_matches_the_environment;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
@@ -88,8 +100,8 @@ fn metadata_name(main_thread: &MainThread<'_>, element: NodeRef) -> Option<Metad
 /// had before a change, if any, may have given too.
 fn update_metadata(main_thread: &mut MainThread<'_>, element: NodeRef, old_name: Option<BorrowedString>) {
     match metadata_name(main_thread, element) {
-        Some(MetadataName::ThemeColor) => hooks::obtain_theme_color(main_thread, element.document()),
-        Some(MetadataName::ColorScheme) => hooks::obtain_supported_color_schemes(main_thread, element.document()),
+        Some(MetadataName::ThemeColor) => obtain_theme_color(main_thread, element.document()),
+        Some(MetadataName::ColorScheme) => obtain_supported_color_schemes(main_thread, element.document()),
         // 2. If element does not have a name attribute whose value is an ASCII case-insensitive match for "referrer",
         //    then return.
         Some(MetadataName::Referrer) => update_referrer_policy(main_thread, element),
@@ -97,13 +109,99 @@ fn update_metadata(main_thread: &mut MainThread<'_>, element: NodeRef, old_name:
     }
 
     match old_name.and_then(|old_name| MetadataName::from_units(old_name.units())) {
-        Some(MetadataName::ThemeColor) => hooks::obtain_theme_color(main_thread, element.document()),
-        Some(MetadataName::ColorScheme) => hooks::obtain_supported_color_schemes(main_thread, element.document()),
+        Some(MetadataName::ThemeColor) => obtain_theme_color(main_thread, element.document()),
+        Some(MetadataName::ColorScheme) => obtain_supported_color_schemes(main_thread, element.document()),
         // NOTE: For historical reasons, unlike other standard metadata names, the processing model for referrer is not
         //       responsive to element removals, and does not use tree order. Only the most-recently-inserted or
         //       most-recently-modified meta element in this state has an effect.
         Some(MetadataName::Referrer) | None => {}
     }
+}
+
+/// Has `document` take in the color schemes that its meta elements named color-scheme give.
+/// https://html.spec.whatwg.org/multipage/semantics.html#meta-color-scheme
+fn obtain_supported_color_schemes(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    // 1. Let candidate elements be the list of all meta elements that meet the following criteria, in tree order:
+    //     * the element is in a document tree;
+    //     * the element has a name attribute, whose value is an ASCII case-insensitive match for color-scheme; and
+    //     * the element has a content attribute.
+    // 2. For each element in candidate elements:
+    for element in document.descendants() {
+        let Some(content) = content_of_candidate(main_thread, element, MetadataName::ColorScheme) else {
+            continue;
+        };
+
+        // 1. Let parsed be the result of parsing a list of component values given the value of element's content
+        //    attribute.
+        let parsed = parse_property_value(document, property_id::COLOR_SCHEME, content.as_units());
+        // 2. If parsed is a valid CSS 'color-scheme' property value, then return parsed.
+        if let Some(value) = parsed
+            && let StyleValueData::ColorScheme(color_scheme) = &*value
+        {
+            let names = color_scheme.schemes.as_slice().iter();
+            let names = names.map(|name| Utf16FlyString::from_utf16(name.units())).collect();
+            return set_supported_color_schemes(main_thread, document, Some(names), color_scheme.only);
+        }
+    }
+
+    // 3. Return null.
+    set_supported_color_schemes(main_thread, document, None, false);
+}
+
+/// The theme color of `document`, or transparent where the page has none.
+/// https://html.spec.whatwg.org/multipage/semantics.html#meta-theme-color
+pub(crate) fn theme_color(main_thread: &mut MainThread<'_>, document: NodeRef) -> Rgba {
+    // 1. Let candidate elements be the list of all meta elements that meet the following criteria, in tree order:
+    //     * the element is in a document tree;
+    //     * the element has a name attribute, whose value is an ASCII case-insensitive match for theme-color; and
+    //     * the element has a content attribute.
+    // 2. For each element in candidate elements:
+    for element in document.descendants() {
+        let Some(content) = content_of_candidate(main_thread, element, MetadataName::ThemeColor) else {
+            continue;
+        };
+
+        // 1. If element has a media attribute and the value of element's media attribute does not match the
+        //    environment, then continue.
+        let media = attribute(as_element(main_thread, element), ak::fly_string_raw!("media"));
+        if let Some(media) = media.map(StringField::to_utf16_string)
+            && !media_matches_the_environment(main_thread, document, &media)
+        {
+            continue;
+        }
+
+        // 2. Let value be the result of stripping leading and trailing ASCII whitespace from the value of element's
+        //    content attribute.
+        let value = strip_leading_and_trailing_ascii_whitespace(content.as_units());
+
+        // 3. Let color be the result of parsing value.
+        let Some(color) = parse_property_value(document, property_id::COLOR, value) else {
+            continue;
+        };
+
+        // 4. If color is not failure, then return color.
+        // NB: A parsed color property value that is no color is a CSS-wide keyword, or holds var().
+        // The parsed value is no computed one, so it resolves against the root element's style the way that style
+        // computes its own values, lengths included.
+        let root_element_style_record = the_html_element(document)
+            .and_then(|html| as_element(main_thread, html).installed_style())
+            .map_or(0, host_record_identity);
+        let host = host_of(document);
+        let read = host.begun_read_of_script_call(forced_read());
+        if let Some(color) = with_engine(read, host, |engine| {
+            engine.color_against_style_record(root_element_style_record, &color)
+        }) {
+            return color;
+        }
+    }
+
+    // 3. Return nothing(the page has no theme color).
+    Rgba { r: 0, g: 0, b: 0, a: 0 }
+}
+
+fn obtain_theme_color(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let color = theme_color(main_thread, document);
+    hooks::theme_color_changed(main_thread, document, color);
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#meta-referrer
@@ -124,6 +222,20 @@ fn update_referrer_policy(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
     // NB: The document's policy container takes steps 4 to 6.
     hooks::set_referrer_policy_from_meta_content(main_thread, element.document(), &content);
+}
+
+/// `value` as a value of the property `property`, if it is one.
+fn parse_property_value(document: NodeRef, property: u16, value: Utf16StringUnits<'_>) -> Option<StyleValueArc> {
+    let in_quirks_mode = document.document_core().in_quirks_mode();
+    parse_standalone_property_value(in_quirks_mode, false, property, Default::default(), value.into())
+}
+
+/// The value of the content attribute of `element`, if it is a meta element named `name` that has one.
+fn content_of_candidate(main_thread: &MainThread<'_>, element: NodeRef, name: MetadataName) -> Option<ak::Utf16String> {
+    if element.class_id() != NodeClassId::HTMLMetaElement || metadata_name(main_thread, element) != Some(name) {
+        return None;
+    }
+    content_attribute(main_thread, element)
 }
 
 /// The value of the content attribute of `element`, as getting an attribute by name finds it, if it has one.

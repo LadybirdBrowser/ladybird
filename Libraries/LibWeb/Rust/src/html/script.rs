@@ -1258,7 +1258,7 @@ fn has_content_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: u
 }
 
 /// `units`, with leading and trailing ASCII whitespace stripped.
-fn strip_leading_and_trailing_ascii_whitespace(units: Utf16StringUnits<'_>) -> Utf16StringUnits<'_> {
+pub(crate) fn strip_leading_and_trailing_ascii_whitespace(units: Utf16StringUnits<'_>) -> Utf16StringUnits<'_> {
     match units {
         Utf16StringUnits::Ascii(bytes) => {
             Utf16StringUnits::Ascii(infra::strings::strip_leading_and_trailing_ascii_whitespace(bytes))

@@ -148,31 +148,20 @@ pub(super) fn style_of(document: &NodeRef) -> &DocumentStyle {
 const DARK: u8 = 1;
 const LIGHT: u8 = 2;
 
-/// Sets the color schemes `document` supports, none where `has_schemes` is false, and answers whether they changed.
-/// `schemes` holds the raw identities of their names.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_set_supported_color_schemes(
-    document: EntryNode<'_>,
-    has_schemes: bool,
-    schemes: ak::Span<'_, usize>,
+/// Sets the color schemes `document` supports, if it says which, and restyles what depends on them where they changed.
+pub(crate) fn set_supported_color_schemes(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    schemes: Option<Vec<Utf16FlyString>>,
     only: bool,
-) -> bool {
-    let (_, document) = document.enter();
+) {
     let style = style_of(&document);
-    let schemes = has_schemes.then(|| {
-        schemes
-            .as_slice()
-            .iter()
-            // SAFETY: The caller keeps the names alive for the call.
-            .map(|scheme| unsafe { Utf16FlyString::from_raw_borrowed(*scheme) })
-            .collect::<Vec<_>>()
-    });
     if *style.supported_color_schemes.borrow() == schemes && style.supported_color_schemes_are_only.get() == only {
-        return false;
+        return;
     }
     *style.supported_color_schemes.borrow_mut() = schemes;
     style.supported_color_schemes_are_only.set(only);
-    true
+    hooks::supported_color_schemes_changed(main_thread, document);
 }
 
 #[unsafe(no_mangle)]

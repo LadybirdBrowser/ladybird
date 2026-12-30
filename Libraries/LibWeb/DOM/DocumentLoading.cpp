@@ -57,7 +57,6 @@ void web_dom_load_text_document(DOM::Document&, HTML::NavigationParams const&, F
 // Called by Bindings/Rust/src/dom/document_loading.rs.
 void web_dom_document_set_deferred_parser_start(DOM::Document&, GC::Cell&, void (*steps)(GC::Cell*));
 void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document&, bool);
-void web_dom_document_support_light_and_dark_color_schemes(DOM::Document&);
 void web_dom_element_set_inline_style_declarations(DOM::Element&, FlatPtr declarations);
 }
 
@@ -94,11 +93,6 @@ void web_dom_document_set_deferred_parser_start(DOM::Document& document, GC::Cel
 void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document& document, bool parser_cannot_change_the_mode)
 {
     document.set_parser_cannot_change_the_mode(parser_cannot_change_the_mode);
-}
-
-void web_dom_document_support_light_and_dark_color_schemes(DOM::Document& document)
-{
-    document.set_supported_color_schemes(Vector { "light"_utf16_fly_string, "dark"_utf16_fly_string });
 }
 
 static void set_inline_style_declarations(DOM::Element& element, Utf16View declarations)

@@ -50,14 +50,8 @@ unsafe extern "C" {
     );
     fn web_dom_document_set_parser_cannot_change_the_mode(document: *mut c_void, parser_cannot_change_the_mode: bool);
     fn web_dom_document_set_no_quirks_mode(document: *mut c_void);
-    fn web_dom_document_support_light_and_dark_color_schemes(document: *mut c_void);
     /// Gives `element` the inline style `declarations`, which no Content-Security-Policy blocks.
     fn web_dom_element_set_inline_style_declarations(element: &NodeCell, declarations: usize);
-}
-
-pub(crate) fn support_light_and_dark_color_schemes(document: &CppDocument) {
-    // SAFETY: The document is live.
-    unsafe { web_dom_document_support_light_and_dark_color_schemes(document.as_ptr()) };
 }
 
 fn navigation_parser_was_aborted(vm: &Vm, document: &CppDocument) -> bool {
@@ -149,7 +143,7 @@ fn load_html_document(vm: &Vm, document: &CppDocument, navigation_params: &CppNa
     if url == "about:blank" && response.body_length().unwrap_or(0) == 0 {
         populate(on_main_thread(vm), document.cell());
         if navigable.is_some_and(|navigable| navigable.is_top_level_traversable()) {
-            support_light_and_dark_color_schemes(document);
+            dom_bindings::document_support_light_and_dark_color_schemes(on_main_thread(vm), document.cell());
         }
         dom_bindings::document_run_the_end_without_an_html_parser(on_main_thread(vm), document.cell());
     }

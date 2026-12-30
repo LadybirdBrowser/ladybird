@@ -165,6 +165,14 @@ fn serialize_argb(argb: u32, sink: &mut TextSink) {
     Rgba { r, g, b, a }.serialize_a_srgb_value(sink);
 }
 
+/// The serialization of the theme color of `document`.
+pub fn theme_color(cx: impl OnMainThread, document: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let mut sink = TextSink::new();
+    crate::html::meta::theme_color(&mut main_thread, document).serialize_a_srgb_value(&mut sink);
+    sink.into_utf16_string()
+}
+
 /// What the lane of the frame `document` presented last does.
 pub fn clock_lane_state(cx: impl OnMainThread, document: &NodeCell) -> &'static str {
     match with_host(cx, document, render_state::clock_lane_state_for_testing) {

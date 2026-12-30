@@ -11,6 +11,7 @@
             "currentcolor",
             "rgb(from currentcolor r g 100)",
             "Canvas",
+            "rgb(random(fixed 0.5, 0, 200) 0 0)",
         ]) {
             document.getElementById("theme-color").setAttribute("content", content);
             println(`${content}: ${internals.themeColor()}`);
