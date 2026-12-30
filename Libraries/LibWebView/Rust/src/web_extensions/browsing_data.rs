@@ -8,6 +8,7 @@
 //! remove data of a subset of sites, stores or times into a request to remove all browsing data.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData
 
+use liburl_rust::url::UrlPart;
 use serde_json::{Value, json};
 
 use super::api::Answer;
@@ -20,12 +21,13 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
         return Err("Expected browsing data removal options and types".to_owned());
     };
     for (name, value) in selected {
-        if !matches!(name.as_str(), "history" | "downloads" | "cookies") || value != true {
+        if !matches!(name.as_str(), "history" | "downloads" | "cookies" | "localStorage") || value != true {
             return Err(format!("Unsupported browsing data type: {name}"));
         }
     }
     let history = selected.contains_key("history");
     let downloads = selected.contains_key("downloads");
+    let local_storage = selected.contains_key("localStorage");
     let mut since = 0;
     let mut clear = true;
     for (key, value) in options {
@@ -54,8 +56,12 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     let hosts = optional_strings(options, "hostnames")?;
     if let Some(hosts) = &hosts {
         for &host in hosts {
-            // Compare exact cookie domains. Don't silently discard an invalid part of a filter.
-            if parse_url(&format!("http://{host}/")).is_none_or(|url| url.serialized_host() != Some(host)) {
+            // A filter can include a port for Web Storage. Accept both :80 and :443 as
+            // non-default ports by checking the spelling with both schemes.
+            let valid = ["http", "https"].iter().any(|scheme| {
+                parse_url(&format!("{scheme}://{host}/")).is_some_and(|url| url.part(UrlPart::Host) == host.as_bytes())
+            });
+            if host.is_empty() || !valid {
                 return Err(format!("Invalid hostname: {host}"));
             }
         }
@@ -77,9 +83,14 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     if history && since != 0 {
         return Err("Cannot clear part of the history".to_owned());
     }
+    // Web Storage records access times rather than when a value was created.
+    if local_storage && since != 0 {
+        return Err("Cannot clear Web Storage by time".to_owned());
+    }
     Ok(Answer::RemoveBrowsingData(
         json!({
             "cookies": selected.contains_key("cookies"),
+            "localStorage": local_storage,
             "history": history,
             "downloads": downloads,
             "since": since,
@@ -131,6 +142,19 @@ mod tests {
         assert_eq!(removal["hostnames"], filter["hostnames"]);
         assert_eq!(removal["defaultStore"], false);
         assert_eq!(removal["privateStore"], true);
+    }
+
+    #[test]
+    fn reject_a_partial_web_storage_clear_before_removing_cookies() {
+        let selection = json!({"cookies": true, "localStorage": true});
+        for filter in [
+            json!({"since": 100}),
+            json!({"hostnames": ["example.org", "example.org:65536"]}),
+        ] {
+            assert!(request(&[filter, selection.clone()]).is_err());
+        }
+        let hosts = json!({"hostnames": ["example.org:80", "[::1]:443", "example.com:1234"]});
+        assert!(request(&[hosts, selection]).is_ok());
     }
 
     #[test]

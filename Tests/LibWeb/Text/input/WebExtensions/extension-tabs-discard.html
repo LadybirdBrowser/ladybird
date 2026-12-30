@@ -1,5 +1,7 @@
 <!doctype html>
 <script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
 <script>
     promiseTest(async () => {
         const server = httpTestServer();
@@ -22,6 +24,15 @@
             addEventListener("message", async ({ data, source }) => {
                 if (source !== frame.contentWindow) return;
                 if (data.current !== undefined) {
+                    if (data.clearStorage) {
+                        const eraser = await loadBrowsingDataExtension(messageQueue().nextMessage);
+                        try {
+                            const result = await eraser.remove("removeLocalStorage", { hostnames: [host] });
+                            if (result !== "resolved") println("storage clear failed");
+                        } finally {
+                            await internals.unloadExtension(eraser.id);
+                        }
+                    }
                     await report({ window: key, tabs, current: data.current });
                     return;
                 }

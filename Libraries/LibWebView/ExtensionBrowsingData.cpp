@@ -7,6 +7,7 @@
 #include <AK/HashTable.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
+#include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CookieJar.h>
@@ -15,14 +16,50 @@
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileDownloader.h>
+#include <LibWebView/StorageJar.h>
+#include <LibWebView/ViewImplementation.h>
 
 namespace WebView::ExtensionBrowsingData {
 
-// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeCookies
-static ErrorOr<void> clear_cookies(JsonObject const& options, UnixDateTime since, BrowsingDataScope scope)
+static ErrorOr<void> clear_site_data(BrowsingSession& session, JsonObject const& options, UnixDateTime since, Optional<HashTable<String>> const& hosts)
 {
-    // Firefox compares the cookie's domain exactly, including for domain cookies. Clearing
-    // example.com leaves host-only cookies of store.example.com in place.
+    enum class IncludePort : u8 {
+        No,
+        Yes,
+    };
+    auto matches = [&](String const& storage_key, IncludePort include_port) {
+        // A storage key is the serialized origin. Only clear website storage, leaving
+        // the browser's own pages and extensions alone even when no hosts were given.
+        auto url = URL::Parser::basic_parse(storage_key);
+        if (!url.has_value() || !url->scheme().is_one_of("http"sv, "https"sv, "file"sv))
+            return false;
+        if (!hosts.has_value())
+            return true;
+        // Firefox includes the port for local storage and IndexedDB but not session storage.
+        if (include_port == IncludePort::Yes && url->port().has_value())
+            return hosts->contains(MUST(String::formatted("{}:{}", url->serialized_host(), *url->port())));
+        return hosts->contains(url->serialized_host());
+    };
+    Function<bool(String const&)> matches_origin = [&](String const& key) { return matches(key, IncludePort::Yes); };
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeLocalStorage
+    if (options.get_bool("localStorage"sv).value()) {
+        TRY(session.storage_jar->clear_matching(StorageEndpointType::LocalStorage, matches_origin));
+        ViewImplementation::for_each_session_storage(session, [&](StorageJar& jar) {
+            // Session storage is always transient.
+            MUST(jar.clear_matching(StorageEndpointType::SessionStorage, [&](auto const& key) {
+                return matches(key, IncludePort::No);
+            }));
+        });
+    }
+
+    if (options.get_bool("cookies"sv).value())
+        TRY(session.cookie_jar->remove_cookies_created_since(since, hosts));
+    return {};
+}
+
+static ErrorOr<void> clear_site_data(JsonObject const& options, UnixDateTime since, BrowsingDataScope scope)
+{
     Optional<HashTable<String>> domains;
     if (auto hosts = options.get_array("hostnames"sv); hosts.has_value()) {
         domains.emplace();
@@ -30,10 +67,10 @@ static ErrorOr<void> clear_cookies(JsonObject const& options, UnixDateTime since
             domains->set(host.as_string());
     }
     if (options.get_bool("defaultStore"sv).value())
-        TRY(Application::default_session().cookie_jar->remove_cookies_created_since(since, domains));
+        TRY(clear_site_data(Application::default_session(), options, since, domains));
     if (options.get_bool("privateStore"sv).value()) {
         if (auto session = Application::private_session_if_open(); session && scope.includes(*session))
-            TRY(session->cookie_jar->remove_cookies_created_since(since, domains));
+            TRY(clear_site_data(*session, options, since, domains));
     }
     return {};
 }
@@ -44,7 +81,8 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
     auto removal = MUST(JsonValue::from_string(options_json));
     auto const& options = removal.as_object();
     bool history = options.get_bool("history"sv).value();
-    if (!options.get_bool("downloads"sv).value() && !options.get_bool("cookies"sv).value()) {
+    bool site_data = options.get_bool("cookies"sv).value() || options.get_bool("localStorage"sv).value();
+    if (!options.get_bool("downloads"sv).value() && !site_data) {
         if (history)
             return ExtensionPlaces::clear_history(extension, move(reply));
         return reply({}, "null"_string);
@@ -55,7 +93,7 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
         if (auto session = Application::private_session_if_open())
             scope.private_session_id = session->id();
     }
-    auto clear_data = [id = extension.id(), serial = extension.load_serial(), scope, removal = move(removal)](ExtensionAPIReply reply) {
+    auto clear_data = [id = extension.id(), serial = extension.load_serial(), scope, site_data, removal = move(removal)](ExtensionAPIReply reply) {
         // The UI can answer after the extension was unloaded or its permissions changed.
         auto current = Application::extension_registry().find_by_id(id);
         if (!current || current->load_serial() != serial || !current->has_api_permission("browsingData"sv))
@@ -66,10 +104,10 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
         auto const& data = removal.as_object();
         auto since = data.get_i64("since"sv).value();
         auto start_time = since == 0 ? UnixDateTime::earliest() : UnixDateTime::from_milliseconds_since_epoch(since);
-        if (data.get_bool("cookies"sv).value()) {
-            if (auto result = clear_cookies(data, start_time, selected); result.is_error()) {
-                warnln("Unable to clear cookies: {}", result.error());
-                return reply("Could not clear cookies"_string, {});
+        if (site_data) {
+            if (auto result = clear_site_data(data, start_time, selected); result.is_error()) {
+                warnln("Unable to clear site data: {}", result.error());
+                return reply("Could not clear site data"_string, {});
             }
         }
         if (data.get_bool("downloads"sv).value() && !Application::the().file_downloader().remove_inactive_downloads_created_since(start_time, selected))

@@ -1,7 +1,18 @@
 addEventListener("message", async ({ data: { call, args } }) => {
     const { browsingData } = browser;
     try {
-        if (call === "checkFilters") {
+        if (call === "checkExtensionStorage") {
+            localStorage.marker = "local";
+            sessionStorage.marker = "session";
+            try {
+                await browsingData.removeLocalStorage({ hostnames: [location.hostname] });
+                if (localStorage.marker !== "local" || sessionStorage.marker !== "session")
+                    throw new Error("Removed an extension's own data");
+            } finally {
+                localStorage.removeItem("marker");
+                sessionStorage.removeItem("marker");
+            }
+        } else if (call === "checkFilters") {
             // These values cannot all be sent by postMessage. A filter dropped during serialization
             // would turn an invalid request into an unfiltered deletion.
             const remove = options => browsingData.removeHistory(options);

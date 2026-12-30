@@ -57,6 +57,7 @@ ErrorOr<NonnullOwnPtr<StorageJar>> StorageJar::create(Database::Database& databa
     statements.calculate_bottle_size = TRY(database.prepare_statement("SELECT COALESCE(SUM(COALESCE(OCTET_LENGTH(bottle_key), 0) + COALESCE(OCTET_LENGTH(bottle_value), 0)), 0) FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ?;"sv));
     statements.estimate_storage_size_accessed_since = TRY(database.prepare_statement("SELECT COALESCE(SUM(COALESCE(OCTET_LENGTH(storage_key), 0) + COALESCE(OCTET_LENGTH(bottle_key), 0) + COALESCE(OCTET_LENGTH(bottle_value), 0)), 0) FROM WebStorage WHERE last_access_time >= ?;"sv));
 
+    statements.storage_keys_for_endpoint = TRY(database.prepare_statement("SELECT DISTINCT storage_key FROM WebStorage WHERE storage_endpoint = ?;"sv));
     statements.storage_keys_in_range = TRY(database.prepare_statement("SELECT DISTINCT storage_key FROM WebStorage WHERE storage_endpoint = ? AND storage_key >= ? AND storage_key < ?;"sv));
 
     return adopt_own(*new StorageJar { PersistedStorage { database, statements } });
@@ -190,6 +191,18 @@ bool StorageJar::clear_storage_key(StorageEndpointType storage_endpoint, String 
     if (had_items)
         notify({ StorageChange::Type::Cleared, storage_endpoint, storage_key, {}, {}, {} });
     return true;
+}
+
+ErrorOr<void> StorageJar::clear_matching(StorageEndpointType endpoint, Function<bool(String const&)> const& matches)
+{
+    Vector<String> affected;
+    if (m_persisted_storage.has_value())
+        affected = TRY(m_persisted_storage->clear_matching(endpoint, matches));
+    else
+        affected = m_transient_storage.clear_matching(endpoint, matches);
+    for (auto const& key : affected)
+        notify({ StorageChange::Type::Cleared, endpoint, key, {}, {}, {} });
+    return {};
 }
 
 void StorageJar::mark_accessed(StorageEndpointType storage_endpoint, String const& storage_key)
@@ -336,6 +349,19 @@ u64 StorageJar::TransientStorage::bottle_usage(StorageEndpointType storage_endpo
 void StorageJar::TransientStorage::clear(StorageEndpointType storage_endpoint, String const& storage_key)
 {
     m_bottles.remove({ storage_endpoint, storage_key });
+}
+
+Vector<String> StorageJar::TransientStorage::clear_matching(StorageEndpointType endpoint, Function<bool(String const&)> const& matches)
+{
+    Vector<String> affected;
+    m_bottles.remove_all_matching([&](auto const& location, auto const& bottle) {
+        if (location.storage_endpoint != endpoint || !matches(location.storage_key))
+            return false;
+        if (!bottle.items.is_empty())
+            affected.append(location.storage_key);
+        return true;
+    });
+    return affected;
 }
 
 Vector<Utf16String> StorageJar::TransientStorage::get_keys(StorageEndpointType storage_endpoint, String const& storage_key)
@@ -499,6 +525,26 @@ ErrorOr<u64> StorageJar::PersistedStorage::bottle_usage(StorageEndpointType stor
         to_underlying(storage_endpoint),
         storage_key));
     return current_size_in_bytes;
+}
+
+ErrorOr<Vector<String>> StorageJar::PersistedStorage::clear_matching(StorageEndpointType endpoint, Function<bool(String const&)> const& matches)
+{
+    Vector<String> affected;
+    TRY(database->transaction([&]() -> ErrorOr<void> {
+        TRY(database->try_execute_statement(
+            statements.storage_keys_for_endpoint,
+            [&](auto statement_id) -> ErrorOr<void> {
+                auto key = database->result_column<String>(statement_id, 0);
+                if (matches(key))
+                    affected.append(move(key));
+                return {};
+            },
+            to_underlying(endpoint)));
+        for (auto const& key : affected)
+            TRY(clear(endpoint, key));
+        return {};
+    }));
+    return affected;
 }
 
 ErrorOr<void> StorageJar::PersistedStorage::clear(StorageEndpointType storage_endpoint, String const& storage_key)
