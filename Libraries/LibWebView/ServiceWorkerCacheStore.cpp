@@ -292,6 +292,7 @@ ErrorOr<ServiceWorkerCacheStore::StoredCaches> ServiceWorkerCacheStore::load_cac
             auto stored_name = m_database->result_column<ByteBuffer>(statement_id, 4);
             auto name = cache_name_from_stored(stored_name);
             if (id <= 0 || !storage_key_origin.has_value() || !name.has_value()) {
+                stored.skipped_rows = true;
                 warnln("Leaving out a stored cache of the Cache API that cannot be read, with the id {}", id);
                 return {};
             }

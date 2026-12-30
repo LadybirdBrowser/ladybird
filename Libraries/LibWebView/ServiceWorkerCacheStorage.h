@@ -55,6 +55,7 @@ public:
     Web::ServiceWorker::CacheStorageResult perform(ServiceWorkerPartition const&, Web::HTML::EnvironmentId const& client, Web::ServiceWorker::CacheStorageRequest const&);
     void client_was_discarded(Web::HTML::EnvironmentId const& client);
     void client_released_cache_objects(Web::HTML::EnvironmentId const& client, ReadonlySpan<Web::ServiceWorker::CacheId>);
+    void remove_caches_of_storage_key(Web::StorageAPI::StorageKey const&);
     void remove_caches_of_partitions_matching(Function<bool(ServiceWorkerPartition const&)> const& matches);
     u64 usage(ServiceWorkerPartition const&) const;
     u64 computed_usage_for_testing(ServiceWorkerPartition const&) const;

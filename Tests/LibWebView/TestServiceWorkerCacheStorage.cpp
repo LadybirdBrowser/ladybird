@@ -545,7 +545,7 @@ TEST_CASE(removed_caches_leave_the_store)
 
         // Forgetting a partition must drop its live caches even if the store is read-only.
         TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
-        storage.remove_caches_of_partitions_matching([&](auto const& candidate) { return candidate == other; });
+        storage.remove_caches_of_storage_key(other.storage_key);
         EXPECT(names(storage, other).is_empty());
         EXPECT_EQ(storage.usage(other), 0u);
         TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
@@ -611,6 +611,32 @@ TEST_CASE(removed_caches_leave_the_store)
     storage.load_stored_caches(*store);
     EXPECT(names(storage, other).is_empty());
     EXPECT(TRY_OR_FAIL(store->load_caches()).caches.is_empty());
+
+    // An unreadable name hides the cache from keys(), but its owner is still known.
+    auto hidden = open(storage, example, "hidden"_utf16);
+    (void)put(storage, example, hidden, request("https://example.com/a"sv), response("one"sv));
+    TRY_OR_FAIL(database->execute_raw("UPDATE ServiceWorkerCaches SET name = X'00';"sv));
+    ServiceWorkerCacheStorage restarted;
+    restarted.load_stored_caches(*store);
+    EXPECT(names(restarted, example).is_empty());
+    TRY_OR_FAIL(restarted.remove_caches_written_since(UnixDateTime::epoch(), [&](auto const& origin) { return origin == other.storage_key.origin; }));
+    auto items = TRY_OR_FAIL(store->load_items(hidden));
+    VERIFY(items.size() == 1);
+
+    // Clearing the storage key must find this cache and retry its body even after the rows are gone.
+    auto path = ByteString::formatted("{}/Caches/{}", directory, items.first().id);
+    auto saved = ByteString::formatted("{}.saved", path);
+    TRY_OR_FAIL(FileSystem::move_file(saved, path));
+    (void)TRY_OR_FAIL(Core::Directory::create(path, Core::Directory::CreateDirectories::Yes));
+    restarted.remove_caches_of_storage_key(example.storage_key);
+    EXPECT(TRY_OR_FAIL(store->load_items(hidden)).is_empty());
+    EXPECT(!TRY_OR_FAIL(store->load_caches()).skipped_rows);
+    TRY_OR_FAIL(FileSystem::remove_directory(path));
+    TRY_OR_FAIL(FileSystem::move_file(path, saved));
+    restarted.remove_caches_of_storage_key(other.storage_key);
+    EXPECT(FileSystem::exists(path));
+    restarted.remove_caches_of_storage_key(example.storage_key);
+    EXPECT(!FileSystem::exists(path));
 }
 
 TEST_CASE(the_first_match_is_the_first_whose_body_can_be_read)
