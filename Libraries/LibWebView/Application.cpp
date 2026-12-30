@@ -4339,7 +4339,7 @@ void Application::process_did_exit(Process&& process, Optional<int> exit_status)
         if (auto client = process.client<WebContentClient>()) {
             if (m_spare_web_content_process == client)
                 m_spare_web_content_process = nullptr;
-            client->did_lose_process();
+            client->process_did_exit({});
             if (!report_name.is_empty())
                 client->did_save_crash_report(report_name);
             m_web_content_clients.remove(client.release_nonnull());
@@ -4502,17 +4502,8 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     RefPtr<Core::Promise<Empty>> promise;
     bool did_change_history = false;
 
-    if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes) {
+    if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes)
         promise = m_request_server_manager->clear_cache(options.since);
-
-        // FIXME: Maybe we should forward the "since" parameter to the WebContent process, but the in-memory cache is
-        //        transient anyways, so just assuming they were all accessed in the last hour is fine for now.
-        ViewImplementation::for_each_view([](ViewImplementation& view) {
-            // FIXME: This should be promoted from a debug request to a proper endpoint.
-            view.debug_request("clear-cache"sv);
-            return IterationDecision::Continue;
-        });
-    }
 
     if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes) {
         if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error())

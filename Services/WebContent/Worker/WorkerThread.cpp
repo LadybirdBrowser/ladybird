@@ -5,6 +5,7 @@
  */
 
 #include <AK/Atomic.h>
+#include <AK/AtomicRefCounted.h>
 #include <AK/Mutex.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/NonnullRefPtr.h>
@@ -126,11 +127,28 @@ ErrorOr<StartedDedicatedWorkerThread> start_dedicated_worker_thread(Web::HTML::W
     return StartedDedicatedWorkerThread { move(link), move(channel.second) };
 }
 
-void post_to_worker_threads(void (*function)())
+void post_to_worker_threads(void (*function)(), Function<void()> on_complete)
 {
+    // A worker can exit without running a queued task. In that case dropping the task releases its share too.
+    struct Completion final : AtomicRefCounted<Completion> {
+        explicit Completion(Function<void()> callback)
+            : callback(move(callback))
+        {
+        }
+        ~Completion() { callback(); }
+        Function<void()> callback;
+    };
+    RefPtr<Completion> completion;
+    if (on_complete)
+        completion = adopt_ref(*new Completion(move(on_complete)));
+
     MutexLocker locker(worker_threads().mutex);
     for (auto& reference : worker_threads().event_loops) {
-        reference->deferred_invoke([function] { function(); });
+        reference->deferred_invoke([function, completion]() mutable {
+            function();
+            // The event queue keeps the callback until the entire batch has run.
+            completion.clear();
+        });
     }
 }
 

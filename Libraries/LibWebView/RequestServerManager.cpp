@@ -17,6 +17,7 @@
 #include <LibCrypto/Authentication/HMAC.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibHTTP/Cache/Utilities.h>
+#include <LibIPC/ReplyPromise.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/ExtensionWebRequests.h>
@@ -875,6 +876,33 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
         request->when_resolved([finish](Empty) { finish(); })
             .when_rejected([finish](Error& error) { finish(move(error)); });
     }
+
+    // Closing the IPC connection doesn't mean the process has dropped its caches yet.
+    auto wait_for_exit = [settle](WebContentClient& client) {
+        client.wait_for_exit([settle](bool exited) {
+            if (!exited)
+                return settle(Error::from_string_literal("Timed out waiting for WebContent to exit"));
+            settle();
+        });
+    };
+
+    // Clear the whole transient cache once per process, including those hosting only workers.
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        ++clearing->pending;
+        if (!client.is_open() || client.has_requested_close()) {
+            wait_for_exit(client);
+            return IterationDecision::Continue;
+        }
+        auto did_clear = [settle, wait_for_exit, weak_client = client.make_weak_ptr<WebContentClient>()](IPC::ReplyOr<void> reply) {
+            if (!reply.is_error() || !weak_client)
+                return settle();
+            if (reply.error() != IPC::ReplyError::TimedOut && (!weak_client->is_open() || weak_client->has_requested_close()))
+                return wait_for_exit(*weak_client);
+            settle(IPC::error_from_reply_error(reply.error()));
+        };
+        client.async_clear_http_memory_cache({ move(did_clear), { .time_limit = helper_response_timeout } });
+        return IterationDecision::Continue;
+    });
     settle();
 
     return clearing->promise;
