@@ -811,15 +811,18 @@ void ServiceWorkerCacheStorage::remove_caches_of_partitions_matching(Function<bo
     m_name_to_cache_maps.remove_all_matching([&](auto const& caches) { return matches(caches->partition); });
 }
 
-void ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since)
+ErrorOr<void> ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches)
 {
     Vector<CacheId> removed_caches;
     for (auto const& [cache_id, cache] : m_caches) {
-        if (cache->last_write >= since)
+        if (cache->last_write >= since && (!matches || matches(cache->partition.storage_key.origin)))
             removed_caches.append(cache_id);
     }
+    // Keep the live caches available for a retry if the browsing data removal fails.
+    if (m_store && !removed_caches.is_empty())
+        TRY(m_store->delete_caches_and_items(removed_caches));
     for (auto cache_id : removed_caches)
-        remove_cache(cache_id);
+        forget_cache(cache_id);
     for (auto& caches : m_name_to_cache_maps) {
         caches->name_to_cache_map.remove_all_matching([&](auto const& cache_name, auto const& cache_id) {
             if (!removed_caches.contains_slow(cache_id))
@@ -828,6 +831,7 @@ void ServiceWorkerCacheStorage::remove_caches_written_since(UnixDateTime since)
             return true;
         });
     }
+    return {};
 }
 
 }

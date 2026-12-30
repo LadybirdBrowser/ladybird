@@ -3639,7 +3639,8 @@ void ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
     // A registration that changed is written, with the time of the change, once what changed it is done.
     store_changed_registrations();
     clear_registrations_matching([&](Registration const& registration) { return registration.last_write >= since; });
-    m_cache_storage.remove_caches_written_since(since);
+    if (auto result = m_cache_storage.remove_caches_written_since(since); result.is_error())
+        warnln("Unable to clear Cache Storage: {}", result.error());
 }
 
 void ServiceWorkerRegistry::clear_site_data_of(Web::StorageAPI::StorageKey const& storage_key)
