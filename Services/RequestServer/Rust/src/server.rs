@@ -583,20 +583,24 @@ impl request_server_control::Handler for Rc<Server> {
     fn set_system_certificates(&mut self, message: control::SetSystemCertificates) -> Result<(), Misbehavior> {
         let message_count = self.system_certificates_message_count.get() + 1;
         self.system_certificates_message_count.set(message_count);
-        let state = if message.installed.is_empty() && !message.knows_all_restrictions {
+        let state = if message.roots.is_empty() && !message.knows_all_restrictions {
             SystemCertificates::Unavailable
         } else {
             SystemCertificates::Arrived
         };
         let this = self.this.clone();
+        #[cfg(windows)]
+        let ders_and_uses = |certificates: Vec<crate::ipc_types::RequestServer_SystemCertificate>| {
+            let certificates = certificates.into_iter();
+            certificates
+                .map(|certificate| (certificate.der, certificate.is_trusted_for_servers))
+                .collect()
+        };
         tokio::task::spawn_local(async move {
             #[cfg(windows)]
-            let trusted = crate::tls::parse_certificates_of_system(crate::tls::WindowsCertificates {
-                installed: message
-                    .installed
-                    .into_iter()
-                    .map(|certificate| (certificate.der, certificate.is_trusted_for_servers))
-                    .collect(),
+            let certificates = crate::tls::parse_certificates_of_system(crate::tls::WindowsCertificates {
+                roots: ders_and_uses(message.roots),
+                intermediates: ders_and_uses(message.intermediates),
                 disallowed: message.disallowed.into_iter().collect(),
                 knows_all_restrictions: message.knows_all_restrictions,
             })
@@ -609,8 +613,8 @@ impl request_server_control::Handler for Rc<Server> {
                 && server.system_certificates_message_count.get() == message_count
             {
                 #[cfg(windows)]
-                if let Some(trusted) = trusted {
-                    crate::tls::set_certificates_of_system(trusted);
+                if let Some(certificates) = certificates {
+                    crate::tls::set_certificates_of_system(certificates);
                 }
                 server.system_certificates.send_replace(state);
             }
