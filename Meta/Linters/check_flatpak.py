@@ -196,7 +196,7 @@ def check_vcpkg_vs_flatpak_versioning(vcpkg_repo: Path):
             return False
         else:
             if dep_match == DepMatch.VersionMismatch:
-                print(f"{name} version mismatch. vcpkg: {vcpkg[name]}, Flatpak: {source['tag']}")
+                print(f"{name} version mismatch. vcpkg: {vcpkg[name]}, Flatpak: {identifier}")
                 del vcpkg[name]
             elif dep_match == DepMatch.NoMatch:
                 flatpak.append(name)
