@@ -124,6 +124,8 @@ pub struct SystemDescription {
     pub install_method: InstallMethod,
     pub architecture: Architecture,
     pub os_release: OsRelease,
+    /// The release of the distribution that built a native package, if the package names one.
+    pub package_target: Option<OsRelease>,
     pub macos_version: Option<String>,
 }
 
@@ -250,12 +252,11 @@ pub fn flatpak_runtime_from(flatpak_info: &str) -> Option<String> {
     None
 }
 
-pub fn package_target_from(package_target: &str) -> Option<String> {
-    let release = parse_os_release(package_target);
-    let id = release.id?;
+pub fn package_target_from(release: &OsRelease) -> Option<String> {
+    let id = release.id.as_deref()?;
     match release.version_id.as_deref().and_then(version_number_from) {
         Some(version) => Some(format!("{id} {version}")),
-        None => Some(id),
+        None => Some(id.to_owned()),
     }
 }
 
@@ -393,10 +394,18 @@ fn current_os_release(install_method: InstallMethod) -> OsRelease {
 impl SystemDescription {
     pub fn current(facts: &SystemFacts<'_>) -> Self {
         let install_method = current_install_method(facts.resource_root, facts.installation_scope);
+        let package_target = install_method
+            .traits()
+            .is_native_package
+            .then(|| read_text(facts.resource_root.join("package-target")))
+            .flatten()
+            .map(|target| parse_os_release(&target))
+            .filter(|target| target.id.is_some());
         Self {
             install_method,
             architecture: Architecture::current(),
             os_release: current_os_release(install_method),
+            package_target,
             macos_version: (!facts.macos_version.is_empty()).then(|| facts.macos_version.to_owned()),
         }
     }
@@ -529,10 +538,7 @@ pub fn describe_system_for_report(facts: &SystemFacts<'_>) -> String {
         .or(system.os_release.version_id.as_deref())
         .and_then(version_number_from)
         .map(str::to_owned);
-    let package_target = install_method
-        .is_native_package
-        .then(|| package_target_from(&read_text(facts.resource_root.join("package-target"))?))
-        .flatten();
+    let package_target = system.package_target.as_ref().and_then(package_target_from);
     // A Flatpak is a container of its own, which its runtime describes.
     let flatpak_runtime = is_flatpak
         .then(|| flatpak_runtime_from(&read_text("/.flatpak-info")?))
@@ -643,7 +649,7 @@ mod tests {
 
     #[test]
     fn a_package_target_names_the_release_that_built_it() {
-        let target = |text| package_target_from(text);
+        let target = |text| package_target_from(&parse_os_release(text));
         assert_eq!(
             target("ID=ubuntu\nVERSION_ID=\"24.04\"\n").as_deref(),
             Some("ubuntu 24.04")
