@@ -69,6 +69,7 @@ ErrorOr<void> for_each_entry_without_following_links(StringView directory_path, 
 ErrorOr<void> remove_directory(StringView path);
 ErrorOr<u64> size_from_stat(StringView path);
 ErrorOr<void> set_modification_time(StringView path, UnixDateTime);
+ErrorOr<void> set_modification_time(Core::Handle const&, UnixDateTime);
 
 struct DiskSpace {
     u64 free_bytes { 0 };
