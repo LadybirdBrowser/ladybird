@@ -1,0 +1,32 @@
+<!doctype html>
+<script src="./include.js"></script>
+<script>
+    promiseTest(async () => {
+        internals.setContentBlockers("##.ad");
+        const iframe = document.createElement("iframe");
+        document.body.append(iframe);
+        const server = httpTestServer();
+        const urls = [];
+        for (const name of ["first", "second"]) {
+            urls.push(
+                await server.createEcho("GET", `/content-blocker-new-window-${name}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html><div class="ad">ad</div><div class="content">content</div>`,
+                })
+            );
+        }
+        // The first navigation reuses the window of the initial about:blank document, and the second makes a new one.
+        for (const url of urls) {
+            const loaded = new Promise(resolve => iframe.addEventListener("load", resolve, { once: true }));
+            iframe.src = url;
+            await loaded;
+            const { contentWindow, contentDocument } = iframe;
+            for (const name of ["ad", "content"])
+                println(
+                    `${name}: ${contentWindow.getComputedStyle(contentDocument.querySelector("." + name)).display}`
+                );
+        }
+        internals.setContentBlockers("");
+    });
+</script>
