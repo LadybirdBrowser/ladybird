@@ -124,7 +124,7 @@ static constexpr int HORIZONTAL_TAB_MAX_WIDTH = 232;
 static constexpr int HORIZONTAL_TAB_MIN_WIDTH_SMALL = HORIZONTAL_TAB_FAVICON_ONLY_WIDTH;
 static constexpr int HORIZONTAL_TAB_MIN_WIDTH_MEDIUM = 112;
 static constexpr int HORIZONTAL_TAB_MIN_WIDTH_LARGE = HORIZONTAL_TAB_MAX_WIDTH;
-// A pinned tab's tile shows only its favicon. In the sidebar, the tiles sit in a grid of this many columns.
+// A pinned tab's tile shows its favicon without its title. In the sidebar, the tiles sit in a grid of this many columns.
 static constexpr int PINNED_TAB_COLUMNS = 4;
 static constexpr int HORIZONTAL_PINNED_TAB_WIDTH = 44;
 // The line between the sidebar's pinned tiles and its other tabs, with the room around it.
@@ -256,7 +256,7 @@ static constexpr int SIDEBAR_ROW_BUTTON_GAP = 4;
 static constexpr qreal QUIET_TAB_CLOSE_BUTTON_OPACITY_LIGHT = 0.75;
 static constexpr qreal QUIET_TAB_CLOSE_BUTTON_OPACITY_DARK = 0.55;
 // In the collapsed sidebar, the close button, the speaker, the microphone, and the camera are round badges on the
-// favicon's corners, reaching a little past them.
+// favicon's corners, reaching a little past them. A pinned tile has the same badges, but for the close button.
 static constexpr int RAIL_BADGE_SIZE = 18;
 static constexpr int RAIL_BADGE_CLOSE_ICON_SIZE = 12;
 static constexpr int RAIL_BADGE_AUDIO_ICON_SIZE = 13;
@@ -460,7 +460,7 @@ static constexpr int camera_indicator_gap(bool has_microphone, bool has_speaker)
     return 0;
 }
 
-// The width of a tab's speaker, microphone, and camera side by side, at their size in a horizontal tab or a pinned tile.
+// The width of a tab's speaker, microphone, and camera side by side, at their size in a horizontal tab.
 static constexpr int tab_indicators_width(bool has_speaker, bool has_microphone, bool has_camera)
 {
     auto width = (has_speaker ? TAB_AUDIO_BUTTON_SIZE : 0) + (has_microphone ? TAB_BUTTON_ICON_SIZE : 0);
@@ -505,15 +505,6 @@ static constexpr int HORIZONTAL_SELECTED_TAB_MIN_WIDTH = static_cast<int>(2 * HO
 static_assert(HORIZONTAL_SELECTED_TAB_MIN_WIDTH == 56);
 static_assert(HORIZONTAL_SELECTED_TAB_MIN_WIDTH >= HORIZONTAL_TAB_PADDED_MIN_WIDTH);
 static_assert(HORIZONTAL_SELECTED_TAB_MIN_WIDTH <= horizontal_tab_min_width_with_media_indicators(false, true, false));
-
-// The indicators of a horizontal pinned tab take its favicon's place, and the tab grows to fit them all, with as much
-// room around them as the microphone and the speaker have in its usual width.
-static constexpr int horizontal_pinned_tab_width_with_indicators(int indicators_width)
-{
-    return HORIZONTAL_PINNED_TAB_WIDTH + max(0, indicators_width - tab_indicators_width(true, true, false));
-}
-static_assert(horizontal_pinned_tab_width_with_indicators(tab_indicators_width(true, false, true)) == 46);
-static_assert(horizontal_pinned_tab_width_with_indicators(tab_indicators_width(true, true, true)) == 62);
 
 // The selected tab, once it is too narrow for its favicon beside its close button, shows the close button in its
 // favicon's place, so that it can still be closed with a click. A tab playing audio or using the microphone or the
@@ -1103,7 +1094,7 @@ QSize TabBar::tabSizeHint(int index) const
         // The first and last tabs also take room for their feet at the ends of the tab bar.
         auto end_room = (index == 0 ? HORIZONTAL_TAB_END_ROOM : 0) + (index == count - 1 ? HORIZONTAL_TAB_END_ROOM : 0);
         if (index < pinned_count) {
-            hint.setWidth(horizontal_pinned_tab_width(index) + end_room);
+            hint.setWidth(HORIZONTAL_PINNED_TAB_WIDTH + end_room);
             hint.setHeight(HORIZONTAL_TAB_HEIGHT);
             return hint;
         }
@@ -1131,19 +1122,9 @@ int TabBar::horizontal_tab_min_width(int index) const
     return HORIZONTAL_TAB_FAVICON_ONLY_WIDTH;
 }
 
-int TabBar::horizontal_pinned_tab_width(int index) const
-{
-    auto indicators_width = tab_indicators_width(tab_audio_button(index) != nullptr, microphone_indicator(index) != nullptr, camera_indicator(index) != nullptr);
-    return horizontal_pinned_tab_width_with_indicators(indicators_width);
-}
-
 int TabBar::horizontal_pinned_tabs_width() const
 {
-    auto pinned_count = pinned_tab_count();
-    auto width = 0;
-    for (int index = 0; index < pinned_count; ++index)
-        width += horizontal_pinned_tab_width(index);
-    return width;
+    return pinned_tab_count() * HORIZONTAL_PINNED_TAB_WIDTH;
 }
 
 // The width of each unpinned horizontal tab that is wider than its own minimum. The unpinned tabs share whatever width
@@ -1492,10 +1473,6 @@ void TabBar::paintEvent(QPaintEvent*)
             // A tab that shows only an icon has its title cut entirely.
             if (auto* tab = m_tab_widget ? m_tab_widget->tab(index) : nullptr; tab && !tabText(index).isEmpty())
                 tabs_with_cut_titles.set(tab);
-
-            // The speaker, the microphone, and the camera take the favicon's place on a pinned tile.
-            if (is_pinned_tile && (tab_audio_button(index) || capture_indicator_count(index) > 0))
-                continue;
 
             auto icon_center = shape_rect.center();
             QRect icon_rect {
@@ -1944,11 +1921,11 @@ bool TabBar::dragging_pinned_tab() const
     return s_active_tab_dragged_tab && s_active_tab_dragged_tab->is_pinned();
 }
 
-// Where the tab at a position sits once a tab dragged in from another window takes the slot in its own group. That tab
+// Where the tab at a position sits once a tab dragged in from another window takes a slot in its own group. That tab
 // needs a gap of its own. Vertical tabs make room by moving the tabs after the gap down. The horizontal strip grows to
 // hold it, up to the width available to the tabs. The pinned tiles keep their width, and the unpinned tabs narrow only
 // once the strip can not grow any further.
-QRect TabBar::incoming_drop_layout_rect(int position, int slot) const
+QRect TabBar::incoming_drop_layout_rect(int position) const
 {
     if (count() == 0)
         return {};
@@ -1957,18 +1934,7 @@ QRect TabBar::incoming_drop_layout_rect(int position, int slot) const
     if (tab_layout() != TabLayout::Horizontal)
         return vertical_tab_rect(position, pinned_region_for(pinned_count));
 
-    // The pinned tab that comes in keeps the width it has in its own window.
-    auto incoming_pinned_tab_width = HORIZONTAL_PINNED_TAB_WIDTH;
-    if (dragging_pinned_tab() && s_active_tab_drag_source) {
-        if (auto index = s_active_tab_drag_source->index_of(s_active_tab_dragged_tab); index >= 0)
-            incoming_pinned_tab_width = s_active_tab_drag_source->tab_bar()->horizontal_pinned_tab_width(index);
-    }
-    auto pinned_place_width = [&](int place) {
-        if (place == slot)
-            return incoming_pinned_tab_width;
-        return horizontal_pinned_tab_width(place < slot ? place : place - 1);
-    };
-    auto pinned_width = horizontal_pinned_tabs_width() + (dragging_pinned_tab() ? incoming_pinned_tab_width : 0);
+    auto pinned_width = pinned_count * HORIZONTAL_PINNED_TAB_WIDTH;
 
     auto unpinned_count = count() + 1 - pinned_count;
     auto first_tab_rect = visual_tab_rect(0);
@@ -1980,10 +1946,8 @@ QRect TabBar::incoming_drop_layout_rect(int position, int slot) const
     auto configured_min_width = static_cast<qreal>(horizontal_tab_min_width_from_preset(available_width));
     qreal unpinned_width = unpinned_count > 0 ? max(configured_min_width, static_cast<qreal>(width_for_unpinned_tabs) / unpinned_count) : 0.0;
 
-    qreal left = first_tab_rect.left() + HORIZONTAL_TAB_END_ROOM + (max(0, position - pinned_count) * unpinned_width);
-    for (int place = 0; place < min(position, pinned_count); ++place)
-        left += pinned_place_width(place);
-    qreal width = position < pinned_count ? pinned_place_width(position) : unpinned_width;
+    qreal left = first_tab_rect.left() + HORIZONTAL_TAB_END_ROOM + (min(position, pinned_count) * HORIZONTAL_PINNED_TAB_WIDTH) + (max(0, position - pinned_count) * unpinned_width);
+    qreal width = position < pinned_count ? HORIZONTAL_PINNED_TAB_WIDTH : unpinned_width;
     // NB: The first and last places also take room for their feet at the ends of the tab bar.
     if (position == 0) {
         left -= HORIZONTAL_TAB_END_ROOM;
@@ -2032,7 +1996,7 @@ int TabBar::drop_slot_at(QPoint const& position) const
 
     auto first_slot = dragging_pinned ? 0 : pinned_count;
     auto last_slot = dragging_pinned ? pinned_count : count();
-    return nearest_slot(first_slot, last_slot, QPointF(position), [this](int slot) { return incoming_drop_layout_rect(slot, slot); });
+    return nearest_slot(first_slot, last_slot, QPointF(position), [this](int slot) { return incoming_drop_layout_rect(slot); });
 }
 
 // Returns the index to insert a tab dropped at the given position at. It counts the dragged tab in its old place, as
@@ -2131,14 +2095,14 @@ TabBar::DropPreview TabBar::drop_preview_for_slot(Optional<int> slot) const
 
     // A tab dragged in from another window opens a gap at its slot.
     for (int index = 0; index < count(); ++index)
-        move_to(index, incoming_drop_layout_rect(index < *slot ? index : index + 1, *slot));
+        move_to(index, incoming_drop_layout_rect(index < *slot ? index : index + 1));
     if (tab_layout() != TabLayout::Horizontal) {
         auto region = pinned_region();
         auto incoming_region = pinned_region_for(region.count + (dragging_pinned_tab() ? 1 : 0));
         preview.pinned_region_growth = incoming_region.height - region.height;
         preview.strip_growth = preview.pinned_region_growth + (dragging_pinned_tab() ? 0 : VERTICAL_TAB_HEIGHT);
     } else if (count() > 0) {
-        preview.strip_growth = max(0, incoming_drop_layout_rect(count(), *slot).right() - visual_tab_rect(count() - 1).right());
+        preview.strip_growth = max(0, incoming_drop_layout_rect(count()).right() - visual_tab_rect(count() - 1).right());
     }
     return preview;
 }
@@ -3133,27 +3097,6 @@ void TabBar::update_tab_button_geometry()
             capture_indicator->set_placement(placement);
     };
 
-    // The camera, the microphone, and the speaker take the favicon's place, side by side in the middle of a pinned
-    // tile's card. A card too narrow for all of them leaves the speaker out, so that it never hides which tabs use the
-    // microphone or the camera. Returns whether the speaker shows.
-    auto center_indicators_in = [](TabCaptureIndicator* camera, TabCaptureIndicator* microphone, QWidget* speaker, QRectF const& card) {
-        auto size_of = [](QWidget const& widget) { return widget.size().isEmpty() ? widget.sizeHint() : widget.size(); };
-        auto shows_speaker = speaker && tab_indicators_width(true, microphone != nullptr, camera != nullptr) <= card.width();
-        auto left = card.center().x() - (tab_indicators_width(shows_speaker, microphone != nullptr, camera != nullptr) / 2.0);
-        for (auto* indicator : { static_cast<QWidget*>(camera), static_cast<QWidget*>(microphone), shows_speaker ? speaker : nullptr }) {
-            if (!indicator)
-                continue;
-            auto indicator_size = size_of(*indicator);
-            QRect indicator_geometry { qRound(left), qRound(card.center().y() - (indicator_size.height() / 2.0)), indicator_size.width(), indicator_size.height() };
-            if (indicator->geometry() != indicator_geometry)
-                indicator->setGeometry(indicator_geometry);
-            left += indicator_size.width();
-            if (indicator == camera)
-                left += camera_indicator_gap(microphone != nullptr, shows_speaker);
-        }
-        return shows_speaker;
-    };
-
     // The buttons of a horizontal tab are centered on its card, rather than on the whole tab.
     auto button_y_in = [](QWidget* button, QRectF const& card) {
         auto button_height = button->size().isEmpty() ? button->sizeHint().height() : button->height();
@@ -3162,37 +3105,90 @@ void TabBar::update_tab_button_geometry()
 
     auto dragged_index = dragged_tab_index();
 
-    if (tab_layout() == TabLayout::Horizontal) {
+    // Buttons are widgets above the tab bar's painting, so the fade at a scrolling end of the horizontal strip can't
+    // cover them. They hide there instead.
+    auto is_horizontal = tab_layout() == TabLayout::Horizontal;
+    auto visible_left = is_horizontal && m_scroll_offset > 0 ? HORIZONTAL_TAB_STRIP_FADE_WIDTH : 0;
+    auto visible_right = width() - (is_horizontal && m_scroll_offset < max_scroll_offset() ? HORIZONTAL_TAB_STRIP_FADE_WIDTH : 0);
+    auto is_in_view = [&](QWidget* button) {
+        return button->x() >= visible_left && button->x() + button->width() <= visible_right;
+    };
+
+    // In the collapsed sidebar and on a pinned tile, the buttons are badges on the corners of the favicon in the middle
+    // of the tab's card.
+    auto place_badge = [&](int index, QWidget* button, QRectF const& shape_rect) {
+        if (!button)
+            return;
+        prepare_button(button, TabBarButton::Placement::RailBadge);
+
+        auto button_size = button->size();
+        if (button_size.isEmpty())
+            button_size = button->sizeHint();
+        if (button_size.isEmpty())
+            return;
+
+        // The close button sits on the favicon's top left corner, the speaker on its bottom right corner, the microphone
+        // on its bottom left corner, and the camera on its top right corner.
+        auto icon_center = shape_rect.center();
+        QPoint icon_top_left { qRound(icon_center.x()) - (TAB_ICON_SIZE / 2), qRound(icon_center.y()) - (TAB_ICON_SIZE / 2) };
+        auto is_close_button = button == tab_close_button(index);
+        auto badge_center = icon_top_left + QPoint(TAB_ICON_SIZE, TAB_ICON_SIZE) + RAIL_BADGE_CORNER_OUTSET;
+        if (is_close_button)
+            badge_center = icon_top_left - RAIL_BADGE_CORNER_OUTSET;
+        else if (button == microphone_indicator(index))
+            badge_center = icon_top_left + QPoint(-RAIL_BADGE_CORNER_OUTSET.x(), TAB_ICON_SIZE + RAIL_BADGE_CORNER_OUTSET.y());
+        else if (button == camera_indicator(index))
+            badge_center = icon_top_left + QPoint(TAB_ICON_SIZE + RAIL_BADGE_CORNER_OUTSET.x(), -RAIL_BADGE_CORNER_OUTSET.y());
+        auto button_position = badge_center - QPoint(button_size.width() / 2, button_size.height() / 2);
+
+        // The horizontal strip is too low for the badges to reach past the favicon as far as they do in the sidebar, so
+        // they sit at its top and bottom edges.
+        if (is_horizontal)
+            button_position.setY(badge_center.y() < icon_center.y() ? 0 : height() - button_size.height());
+
+        // A badge stays on its own tab, also on a tile too narrow for the badges to reach past its favicon.
+        auto tab_rect = shifted_tab_rect(index);
+        button_position.setX(max(tab_rect.left(), min(button_position.x(), tab_rect.right() + 1 - button_size.width())));
+
+        // NB: Move a button before showing it. Shown where it was, under the pointer, it would take a hover that it
+        //     keeps at its new place until the pointer moves.
+        bool did_update_button = false;
+        QRect button_geometry { button_position, button_size };
+        if (button->geometry() != button_geometry) {
+            button->setGeometry(button_geometry);
+            did_update_button = true;
+        }
+
+        auto should_be_visible = index != dragged_index && is_in_view(button)
+            && (!is_close_button || (index == m_hovered_tab_index && !m_tab_widget->can_expand_vertical_tabs_on_hover()));
+        if (button->isVisible() != should_be_visible) {
+            button->setVisible(should_be_visible);
+            did_update_button = true;
+        }
+
+        if (did_update_button)
+            button->raise();
+    };
+
+    if (is_horizontal) {
         auto pinned_count = pinned_tab_count();
-        // Buttons are widgets above the tab bar's painting, so the fade at a scrolling end can't cover them. They hide
-        // there instead.
-        auto visible_left = m_scroll_offset > 0 ? HORIZONTAL_TAB_STRIP_FADE_WIDTH : 0;
-        auto visible_right = width() - (m_scroll_offset < max_scroll_offset() ? HORIZONTAL_TAB_STRIP_FADE_WIDTH : 0);
-        auto is_in_view = [&](QWidget* button) {
-            return button->x() >= visible_left && button->x() + button->width() <= visible_right;
-        };
         for (int index = 0; index < count(); ++index) {
             auto is_dragged = index == dragged_index;
             auto tab_rect = shifted_tab_rect(index);
             auto shape_rect = horizontal_tab_card_shape_rect(QRectF(tab_rect), horizontal_tab_end_room(index));
             QWidget* left_button = tab_audio_button(index);
-            prepare_button(left_button, TabBarButton::Placement::Tab);
             auto* microphone = microphone_indicator(index);
-            prepare_button(microphone, TabBarButton::Placement::Tab);
             auto* camera = camera_indicator(index);
-            prepare_button(camera, TabBarButton::Placement::Tab);
 
             if (index < pinned_count) {
-                auto shows_speaker = center_indicators_in(camera, microphone, left_button, shape_rect);
-                for (auto* indicator : { static_cast<QWidget*>(camera), static_cast<QWidget*>(microphone), left_button }) {
-                    if (!indicator)
-                        continue;
-                    auto is_shown = indicator != left_button || shows_speaker;
-                    if (auto visible = is_shown && !is_dragged && is_in_view(indicator); indicator->isVisible() != visible)
-                        indicator->setVisible(visible);
-                }
+                place_badge(index, left_button, shape_rect);
+                place_badge(index, microphone, shape_rect);
+                place_badge(index, camera, shape_rect);
                 continue;
             }
+            prepare_button(left_button, TabBarButton::Placement::Tab);
+            prepare_button(microphone, TabBarButton::Placement::Tab);
+            prepare_button(camera, TabBarButton::Placement::Tab);
 
             auto is_selected = index == currentIndex();
             auto content_rect = horizontal_tab_contents_rect(index, tab_rect);
@@ -3302,8 +3298,7 @@ void TabBar::update_tab_button_geometry()
         auto icon_left = shape_rect.left() + VERTICAL_TAB_CONTENT_LEADING_INSET;
         auto has_room_for_icon = x - 6 >= icon_left + TAB_ICON_SIZE;
 
-        // NB: Move a button before showing it. Shown where it was, under the pointer, it would take a hover that it
-        //     keeps at its new place until the pointer moves.
+        // NB: As above, move the button before showing it.
         auto did_update_button = false;
         auto y = shape_rect.top() + ((shape_rect.height() - button_size.height()) / 2);
         QRect button_geometry { { x, y }, button_size };
@@ -3315,50 +3310,6 @@ void TabBar::update_tab_button_geometry()
         // NB: Every row shows its close button, but for while the sidebar opens or closes, as the titles fade.
         auto is_toggling = m_tab_widget && m_tab_widget->vertical_tabs_are_toggling();
         auto should_be_visible = index != dragged_index && has_room_for_icon && (button != close_button || !is_toggling);
-        if (button->isVisible() != should_be_visible) {
-            button->setVisible(should_be_visible);
-            did_update_button = true;
-        }
-
-        if (did_update_button)
-            button->raise();
-    };
-
-    auto place_collapsed_button = [&](int index, QWidget* button, QRect shape_rect) {
-        if (!button)
-            return;
-        prepare_button(button, TabBarButton::Placement::RailBadge);
-
-        auto button_size = button->size();
-        if (button_size.isEmpty())
-            button_size = button->sizeHint();
-        if (button_size.isEmpty())
-            return;
-
-        // The close button sits on the favicon's top left corner, the speaker on its bottom right corner, the microphone
-        // on its bottom left corner, and the camera on its top right corner.
-        auto icon_center = QRectF(shape_rect).center();
-        QPoint icon_top_left { qRound(icon_center.x()) - (TAB_ICON_SIZE / 2), qRound(icon_center.y()) - (TAB_ICON_SIZE / 2) };
-        auto is_close_button = button == tab_close_button(index);
-        auto badge_center = icon_top_left + QPoint(TAB_ICON_SIZE, TAB_ICON_SIZE) + RAIL_BADGE_CORNER_OUTSET;
-        if (is_close_button)
-            badge_center = icon_top_left - RAIL_BADGE_CORNER_OUTSET;
-        else if (button == microphone_indicator(index))
-            badge_center = icon_top_left + QPoint(-RAIL_BADGE_CORNER_OUTSET.x(), TAB_ICON_SIZE + RAIL_BADGE_CORNER_OUTSET.y());
-        else if (button == camera_indicator(index))
-            badge_center = icon_top_left + QPoint(TAB_ICON_SIZE + RAIL_BADGE_CORNER_OUTSET.x(), -RAIL_BADGE_CORNER_OUTSET.y());
-        auto button_position = badge_center - QPoint(button_size.width() / 2, button_size.height() / 2);
-
-        // NB: As above, move the button before showing it.
-        bool did_update_button = false;
-        QRect button_geometry { button_position, button_size };
-        if (button->geometry() != button_geometry) {
-            button->setGeometry(button_geometry);
-            did_update_button = true;
-        }
-
-        auto should_be_visible = index != dragged_index
-            && (!is_close_button || (index == m_hovered_tab_index && !m_tab_widget->can_expand_vertical_tabs_on_hover()));
         if (button->isVisible() != should_be_visible) {
             button->setVisible(should_be_visible);
             did_update_button = true;
@@ -3390,22 +3341,15 @@ void TabBar::update_tab_button_geometry()
 
         if (tab_layout() == TabLayout::VerticalCollapsed) {
             auto shape_rect = collapsed_vertical_tab_shape_rect(tab_rect);
-            place_collapsed_button(index, speaker, shape_rect);
-            place_collapsed_button(index, close_button, shape_rect);
-            place_collapsed_button(index, microphone, shape_rect);
-            place_collapsed_button(index, camera, shape_rect);
+            place_badge(index, speaker, shape_rect);
+            place_badge(index, close_button, shape_rect);
+            place_badge(index, microphone, shape_rect);
+            place_badge(index, camera, shape_rect);
         } else if (index < region.count && pinned_tabs_are_tiles()) {
-            prepare_button(speaker, TabBarButton::Placement::Tab);
-            prepare_button(microphone, TabBarButton::Placement::Tab);
-            prepare_button(camera, TabBarButton::Placement::Tab);
-            auto shows_speaker = center_indicators_in(camera, microphone, speaker, tab_rect);
-            for (auto* indicator : { static_cast<QWidget*>(camera), static_cast<QWidget*>(microphone), speaker }) {
-                if (!indicator)
-                    continue;
-                auto visible = index != dragged_index && (indicator != speaker || shows_speaker);
-                if (indicator->isVisible() != visible)
-                    indicator->setVisible(visible);
-            }
+            auto shape_rect = tab_card_shape_rect(tab_rect);
+            place_badge(index, speaker, shape_rect);
+            place_badge(index, microphone, shape_rect);
+            place_badge(index, camera, shape_rect);
         } else {
             auto shape_rect = tab_card_shape_rect(tab_rect);
             place_expanded_button(index, close_button, shape_rect);
