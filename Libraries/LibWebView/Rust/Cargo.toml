@@ -33,10 +33,12 @@ windows = { version = "0.62", features = [
     "Graphics_Capture",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_Marshal",
     "Win32_System_Com_StructuredStorage",
+    "Win32_System_SystemInformation",
     "Win32_System_WinRT_Graphics_Capture",
     "Win32_UI_WindowsAndMessaging",
 ] }

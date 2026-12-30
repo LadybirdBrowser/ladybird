@@ -135,6 +135,7 @@ set(TEST_SOURCES
     TestSleepInhibitionReason.cpp
     TestStorageAreaRegistry.cpp
     TestStorageJar.cpp
+    TestSystemCertificates.cpp
     TestSystemDescription.cpp
     TestTabIndicators.cpp
     TestTabPerformanceStats.cpp

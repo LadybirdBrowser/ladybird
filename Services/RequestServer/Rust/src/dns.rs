@@ -496,6 +496,9 @@ pub async fn detect_server(server: &Rc<Server>, host: &str, port: u16, loopback_
         settings_at_port(transport, if port == 0 { default_port } else { port }, https_path)
     };
 
+    // This isn't part of the time that the DNS server gets to answer.
+    server.wait_for_newest_system_certificates().await;
+
     let over_tls = settings(ServerTransport::Tls, 853, "");
     if ask_for_designations(server, &over_tls).await.is_some() {
         return over_tls.server_uri();
@@ -650,6 +653,10 @@ impl Resolver {
     }
 
     pub async fn lookup_records(&self, name: &str, types: &[ResourceType], options: LookupOptions) -> LookupOutcome {
+        // The DNS server may be asked over TLS.
+        if let Some(server) = self.server.upgrade() {
+            server.wait_for_system_certificates().await;
+        }
         let (sender, receiver) = oneshot::channel();
         {
             let lookup = self
