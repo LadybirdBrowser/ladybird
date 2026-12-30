@@ -43,10 +43,8 @@ impl CaptureLoop {
         if thread_loop.is_null() {
             return Err(format!("Could not make a loop: {}", io::Error::last_os_error()));
         }
-        // NB: Locked memory and real-time priority are of no use here, and the sandbox allows neither.
-        let properties = pipewire.properties(&[(c"mem.allow-mlock", c"false"), (c"module.rt", c"false")]);
-        // SAFETY: The loop's thread has not started, and the context takes the properties.
-        let context = unsafe { (pipewire.context_new)((pipewire.thread_loop_get_loop)(thread_loop), properties, 0) };
+        // SAFETY: The loop's thread has not started.
+        let context = unsafe { pipewire.create_context((pipewire.thread_loop_get_loop)(thread_loop)) };
         if context.is_null() {
             let error = io::Error::last_os_error();
             // SAFETY: Nothing else has the loop.

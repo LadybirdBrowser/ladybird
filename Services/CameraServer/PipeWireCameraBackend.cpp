@@ -418,6 +418,17 @@ private:
     u32 m_height { 0 };
 };
 
+static pw_context* create_context(pw_loop* loop)
+{
+    // Locked memory and real-time priority are unnecessary here, and the sandbox permits neither. And the module for
+    // real-time priority starts a thread.
+    auto* properties = pw_properties_new(
+        "mem.allow-mlock", "false",
+        "module.rt", "false",
+        nullptr);
+    return properties ? pw_context_new(loop, properties, 0) : nullptr;
+}
+
 class PipeWireCameras final : public CameraBackend {
 public:
     PipeWireCameras()
@@ -427,7 +438,7 @@ public:
         // A context loads modules, but sandboxing prevents loading and must precede any second thread. Use a temporary
         // context to preload modules, retaining them for the context created after sandboxing.
         auto* loop = pw_main_loop_new(nullptr);
-        auto* context = loop ? pw_context_new(pw_main_loop_get_loop(loop), nullptr, 0) : nullptr;
+        auto* context = loop ? create_context(pw_main_loop_get_loop(loop)) : nullptr;
         if (!context)
             warnln("CameraServer: Unable to load PipeWire's modules: {}", strerror(errno));
         // A stream of video is wrapped in a converter, which is a plugin that is first loaded when a stream connects.
@@ -527,12 +538,7 @@ private:
             m_loop = pw_thread_loop_new("Camera", nullptr);
             if (!m_loop)
                 return Error::from_errno(errno);
-            // Locked memory and real-time priority are unnecessary here, and the sandbox permits neither.
-            auto* properties = pw_properties_new(
-                "mem.allow-mlock", "false",
-                "module.rt", "false",
-                nullptr);
-            m_context = pw_context_new(pw_thread_loop_get_loop(m_loop), properties, 0);
+            m_context = create_context(pw_thread_loop_get_loop(m_loop));
             if (!m_context)
                 return Error::from_errno(errno);
         }

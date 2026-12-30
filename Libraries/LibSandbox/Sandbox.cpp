@@ -11,10 +11,13 @@
 #include <string.h>
 
 #if defined(AK_OS_LINUX)
+#    include <AK/HashMap.h>
 #    include <AK/LexicalPath.h>
 #    include <AK/ScopeGuard.h>
 #    include <AK/StringBuilder.h>
 #    include <AK/Vector.h>
+#    include <LibCore/DirIterator.h>
+#    include <LibCore/Handle.h>
 #    include <LibSandbox/FileBroker.h>
 #    include <dirent.h>
 #    include <errno.h>
@@ -839,19 +842,82 @@ ErrorOr<void> apply_macos_sandbox(SeatbeltProfile const& options)
 #endif
 
 #if defined(AK_OS_LINUX)
-static ErrorOr<size_t> count_threads()
+static bool task_is_exiting(StringView stat)
 {
-    auto* directory = opendir("/proc/self/task");
-    if (!directory)
-        return Error::from_syscall("opendir(/proc/self/task)"sv, errno);
+    auto end_of_name = stat.find_last(')');
+    if (!end_of_name.has_value() || *end_of_name + 2 >= stat.length())
+        return false;
+    auto fields = stat.substring_view(*end_of_name + 2).split_view(' ');
+    // Field 9 of /proc/self/task/<tid>/stat. Linux sets PF_EXITING before waking pthread_join(), and removes the
+    // task from /proc later. Once the flag is set, the thread can't return to user space.
+    constexpr unsigned pf_exiting = 0x00000004;
+    return fields.size() > 7 && (fields[6].to_number<unsigned>().value_or(0) & pf_exiting);
+}
 
-    size_t thread_count = 0;
-    while (auto* entry = readdir(directory)) {
-        if (entry->d_name[0] != '.')
-            ++thread_count;
+static ErrorOr<bool> is_only_live_thread()
+{
+    // Looking up the type of a task that goes away while it's listed would fail, and end the listing.
+    auto flags = static_cast<Core::DirIterator::Flags>(Core::DirIterator::SkipDots | Core::DirIterator::NoStat);
+    Core::DirIterator directory("/proc/self/task", flags);
+    HashMap<pid_t, Core::Handle> exiting;
+    auto this_thread = gettid();
+    while (directory.has_next()) {
+        auto tid = directory.next()->name.to_number<pid_t>();
+        if (!tid.has_value())
+            return false;
+        if (*tid == this_thread)
+            continue;
+
+        auto path = ByteString::formatted("{}/stat", *tid);
+        auto fd = openat(directory.fd(), path.characters(), O_RDONLY | O_CLOEXEC);
+        if (fd < 0) {
+            if (errno == ENOENT || errno == ESRCH)
+                continue;
+            return Error::from_syscall("openat(task/stat)"sv, errno);
+        }
+        auto handle = Core::Handle::adopt(fd);
+        char buffer[512];
+        auto length = read(fd, buffer, sizeof(buffer));
+        if (length < 0) {
+            if (errno == ESRCH)
+                continue;
+            return Error::from_syscall("read(task/stat)"sv, errno);
+        }
+        if (!task_is_exiting({ buffer, static_cast<size_t>(length) }))
+            return false;
+        exiting.set(*tid, move(handle));
     }
-    closedir(directory);
-    return thread_count;
+    if (directory.has_error())
+        return directory.error();
+
+    // Linux counts two directory links plus one per task. Account for every task at the instant of fstat(), even
+    // if a thread started another one as it exited. An open stat file stays tied to the same task across TID reuse.
+    for (;;) {
+        struct stat metadata {};
+        if (fstat(directory.fd(), &metadata) < 0)
+            return Error::from_syscall("fstat(/proc/self/task)"sv, errno);
+        // A /proc that isn't Linux's own may not count them.
+        if (metadata.st_nlink < 3)
+            return exiting.is_empty();
+        if (metadata.st_nlink == 3)
+            return true;
+        if (metadata.st_nlink > exiting.size() + 3)
+            return false;
+        Optional<pid_t> gone;
+        for (auto const& task : exiting) {
+            char byte;
+            auto result = pread(task.value.fd(), &byte, 1, 0);
+            if (result == 1)
+                continue;
+            if (result != -1 || errno != ESRCH)
+                return false;
+            gone = task.key;
+            break;
+        }
+        if (!gone.has_value())
+            return metadata.st_nlink == exiting.size() + 3;
+        exiting.remove(*gone);
+    }
 }
 
 // The names of the threads other than this one, which say what started them.
@@ -1025,7 +1091,7 @@ ErrorOr<void> restrict_filesystem(ReadonlySpan<PathRule> paths)
 {
     // Landlock confines only the calling thread and the threads that it starts later, and forking the broker is only
     // safe with one thread. A thread that already runs would keep full access to the file system.
-    if (TRY(count_threads()) != 1) {
+    if (!TRY(is_only_live_thread())) {
         Core::CrashHandler::set_main_error_detail(ByteString::formatted("other threads: {}", describe_other_threads()));
         return Error::from_string_literal("The file system must be restricted before the process starts a second thread");
     }
