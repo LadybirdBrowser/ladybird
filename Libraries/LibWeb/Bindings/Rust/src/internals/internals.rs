@@ -2081,6 +2081,7 @@ impl Internals {
             "history-hold-clear",
             "history-finish-clear",
             "bookmarks-set",
+            "bookmarks-import",
             "bookmarks-change",
             "bookmarks-edit-folder",
             "bookmarks-last-modified",

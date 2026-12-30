@@ -62,16 +62,9 @@ void Bookmarks::bookmark_changed(WebView::BookmarkChange const& change)
     if (!hub)
         return;
 
-    hub->async_bookmark_changed(WebView::ExtensionPlaces::bookmark_change_json(change));
-
-    auto const& item = change.item;
-    using Kind = WebView::BookmarkChange::Kind;
-    // Import creates a folder and its descendants. Removing a folder reports only the folder.
-    if (change.kind == Kind::Created && item.is_folder()) {
-        auto const& children = item.folder().children;
-        for (size_t i = 0; i < children.size(); ++i)
-            bookmark_changed({ Kind::Created, children[i], { item.id, i } });
-    }
+    WebView::ExtensionPlaces::for_each_bookmark_change(change, [hub](String const& json) {
+        hub->async_bookmark_changed(json);
+    });
 }
 
 void Bookmarks::appearance_changed()

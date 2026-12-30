@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="bookmarks-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, call, event, messages, setBookmarks } = await loadBookmarksExtension();
+        try {
+            await setBookmarks([]);
+            const bookmark = title => ({ id: uniqueID(), type: "bookmark", title, url: `https://example.test/${title}` });
+            const items = [
+                { id: uniqueID(), type: "folder", title: "Nested", children: [bookmark("One")] },
+                bookmark("Two"),
+            ];
+            // event() consumes messages by ID. Keep the delivery order separately.
+            const creations = [];
+            addEventListener("message", ({ data }) => {
+                if (data.event === "onCreated") creations.push(data);
+            });
+            const error = await internals.changeHistoryForTesting("bookmarks-import", JSON.stringify({ extension: id, items }));
+            if (error) throw new Error(error);
+
+            const [root] = await call("getChildren", "toolbar_____");
+            const [folder, second] = await call("getChildren", root.id);
+            const [first] = await call("getChildren", folder.id);
+            const nodes = [root, folder, first, second];
+            const ids = new Set(nodes.map(node => node.id));
+            for (const id of ids) await event("onCreated", id);
+            const created = creations.filter(message => ids.has(message.id)).map(message => message.info);
+            println(`created: ${created.map(node => node.title).join(", ")}`);
+            println(`matching stored items: ${JSON.stringify(created) === JSON.stringify(nodes)}`);
+
+            await call("removeTree", root.id);
+            await event("onRemoved", root.id);
+            await call("getChildren", "toolbar_____");
+            println(`extra removals: ${messages.filter(message => message.event === "onRemoved" && ids.has(message.id)).length}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

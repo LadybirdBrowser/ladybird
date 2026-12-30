@@ -40,7 +40,7 @@ static JsonObject bookmark_json(BookmarkItem const& item, BookmarkPosition const
     return object;
 }
 
-String bookmark_change_json(BookmarkChange const& change)
+static String bookmark_change_json(BookmarkChange const& change)
 {
     using Kind = BookmarkChange::Kind;
     auto const& item = change.item;
@@ -71,6 +71,19 @@ String bookmark_change_json(BookmarkChange const& change)
         break;
     }
     return object.serialized();
+}
+
+void for_each_bookmark_change(BookmarkChange const& change, Function<void(String const&)> const& report)
+{
+    report(bookmark_change_json(change));
+
+    // An import creates the folder and all of its descendants. Removing a folder reports only the folder.
+    auto const& item = change.item;
+    if (change.kind != BookmarkChange::Kind::Created || !item.is_folder())
+        return;
+    auto const& children = item.folder().children;
+    for (size_t i = 0; i < children.size(); ++i)
+        for_each_bookmark_change({ BookmarkChange::Kind::Created, children[i], { item.id, i } }, report);
 }
 
 static ErrorOr<JsonObject, String> edited_item(BookmarkStore const& store, StringView id)
