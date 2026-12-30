@@ -8,6 +8,7 @@
 
 use libcompositing_rust::css_pixels::{CssPixelRect, CssPixels};
 use libcompositing_rust::node_slot_id::NodeSlotId;
+use smallvec::{SmallVec, smallvec};
 
 use crate::css::css_enums::{content_visibility, visibility};
 use crate::css::style::bridge::ElementBoxKind;
@@ -496,10 +497,13 @@ pub(crate) fn nodes_touched_by_selection(
     main_thread: &MainThread<'_>,
     start: (NodeRef, u32),
     end: (NodeRef, u32),
-) -> Vec<NodeRef> {
-    let mut nodes = vec![start.0, end.0];
-    if let Some(range) = FlatRange::between(main_thread, start, end) {
-        nodes.extend(range.nodes());
+) -> SmallVec<[NodeRef; 2]> {
+    let mut nodes = smallvec![start.0, end.0];
+    // OPTIMIZATION: A selection in one node without children, such as a text node, includes no nodes, so its place in
+    //               the flat tree is not needed.
+    let is_in_one_leaf = start.0 == end.0 && start.0.first_child().is_none();
+    if !is_in_one_leaf && let Some(range) = FlatRange::between(main_thread, start, end) {
+        nodes.extend_from_slice(&range.nodes());
     }
     nodes
 }
