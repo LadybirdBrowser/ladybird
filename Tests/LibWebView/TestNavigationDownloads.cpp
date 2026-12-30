@@ -744,26 +744,6 @@ void expect_hyperlink_downloads_are_named(Core::AnonymousBuffer const& theme)
     EXPECT_EQ(name_of_hyperlink_download(theme, "a link redirected to another origin"sv, octet_stream, false, true), "file"sv);
 }
 
-void expect_cross_origin_hyperlink_download_makes_one_request_without_credentials(Core::AnonymousBuffer const& theme)
-{
-    // The two servers' origins differ only in their port, which cookies do not tell apart.
-    TestHttpServer page_server { {}, {}, {} };
-    TestHttpServer file_server { "Accept-Ranges: bytes\r\nContent-Type: application/octet-stream\r\n"sv, make_body(16 * KiB), 500, AfterPause::Close };
-    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
-    load_page(*view, page_server.page_url());
-    view->run_javascript("document.cookie = 'visited=yes'"_string);
-
-    FinishedDownloadRecorder recorder;
-    click_download_link(*view, file_server.url().serialize(), "ranged.bin"sv);
-    auto download = finished_download("a cross-origin link whose response is cut short"sv, recorder);
-    EXPECT_NE(download.status, WebView::FileDownloader::DownloadStatus::Completed);
-    EXPECT_EQ(file_server.request_count(), 1uz);
-    if (file_server.last_request().contains("Cookie:"sv, CaseSensitivity::CaseInsensitive)) {
-        warnln("FAIL: a cross-origin link's download sent cookies");
-        VERIFY_NOT_REACHED();
-    }
-}
-
 void expect_hyperlink_download_of_an_error_fails(Core::AnonymousBuffer const& theme)
 {
     TestHttpServer server { "Content-Type: application/octet-stream\r\n"sv, make_body(100), {}, AfterPause::SendRest, "404 Not Found" };
@@ -1317,6 +1297,29 @@ void expect_navigation_renders_sniffed_html(Core::AnonymousBuffer const& theme)
     }
 }
 
+// Stores a cookie of each SameSite mode for 127.0.0.1 and for localhost.
+void store_cookies_of_each_same_site_mode(WebView::HeadlessWebView& view, Test::PageServer const& server)
+{
+    auto cookies = { "strict=1; SameSite=Strict"sv, "lax=1; SameSite=Lax"sv, "none=1; SameSite=None; Secure"sv };
+    auto same_site = HTTP::Cookie::SameSiteContext::same_site();
+    for (auto host : { "127.0.0.1"sv, "localhost"sv }) {
+        auto url = server.url(host, "/"sv);
+        for (auto text : cookies) {
+            auto cookie = *HTTP::Cookie::parse_cookie(url, text);
+            view.session().cookie_jar->set_cookie(url, cookie, HTTP::Cookie::Source::Http, {}, same_site);
+        }
+    }
+}
+
+ByteString cookies_of_request(StringView request_head)
+{
+    for (auto line : request_head.split_view("\r\n"sv)) {
+        if (line.starts_with("Cookie:"sv, CaseSensitivity::CaseInsensitive))
+            return line.substring_view(7).trim_whitespace();
+    }
+    return {};
+}
+
 }
 
 TEST_CASE(private_hyperlink_download_outlives_its_window_before_headers)
@@ -1436,21 +1439,13 @@ TEST_CASE(own_requests_of_a_navigation_download_use_the_cookies_of_a_navigation)
                 return { .status = "503 Service Unavailable"sv, .headers = "Content-Disposition: attachment\r\nRetry-After: 0\r\n"sv };
             if (test.redirects_to_another_site && path == "/file"sv)
                 return { .status = "302 Found"sv, .headers = redirect };
-            cookies = ByteString {};
-            for (auto line : request_head.split_view("\r\n"sv)) {
-                if (line.starts_with("Cookie:"sv, CaseSensitivity::CaseInsensitive))
-                    cookies = ByteString { line.substring_view(7).trim_whitespace() };
-            }
+            cookies = cookies_of_request(request_head);
             return { .content_type = "application/octet-stream"sv, .body = "contents"sv };
         } };
         redirect = ByteString::formatted("Location: {}\r\n", server.url("localhost"sv, "/other"sv));
 
         auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
-        for (auto host : { "127.0.0.1"sv, "localhost"sv }) {
-            auto url = server.url(host, "/"sv);
-            for (auto cookie : { "strict=1; SameSite=Strict"sv, "lax=1; SameSite=Lax"sv, "none=1; SameSite=None; Secure"sv })
-                view->session().cookie_jar->set_cookie(url, *HTTP::Cookie::parse_cookie(url, cookie), HTTP::Cookie::Source::Http, {}, HTTP::Cookie::SameSiteContext::same_site());
-        }
+        store_cookies_of_each_same_site_mode(*view, server);
 
         FinishedDownloadRecorder recorder;
         if (test.saves_link) {
@@ -1460,6 +1455,73 @@ TEST_CASE(own_requests_of_a_navigation_download_use_the_cookies_of_a_navigation)
         } else {
             view->load_from_browser_ui(server.url("127.0.0.1"sv, "/page"sv));
         }
+        EXPECT(Test::spin_until([&] { return recorder.finished().has_value(); }));
+        auto sent_cookies = cookies.value_or("no request");
+        if (sent_cookies != test.expected_cookies)
+            FAIL(ByteString::formatted("{}: \"{}\" instead of \"{}\"", test.name, sent_cookies, test.expected_cookies));
+    }
+}
+
+TEST_CASE(hyperlink_downloads_use_the_cookies_of_a_navigation)
+{
+    Test::HeadlessTestEnvironment environment { "TestHyperlinkDownloadCookies"sv };
+    VERIFY(setenv("XDG_DOWNLOAD_DIR", environment.directory().characters(), 1) == 0);
+    auto app = TRY_OR_FAIL(environment.create_application());
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    // The link is in the page or in its frame, and its file is on another port.
+    auto page_host = "127.0.0.1"sv;
+    auto other_site = "localhost"sv;
+    struct Case {
+        StringView name;
+        Optional<StringView> frame_host;
+        StringView file_host;
+        bool redirects;
+        StringView expected_cookies;
+    };
+    for (auto const& test : {
+             Case { "cross-origin link"sv, {}, page_host, false, "strict=1; lax=1; none=1"sv },
+             Case { "cross-site link"sv, {}, other_site, false, "lax=1; none=1"sv },
+             Case { "link redirected to another origin"sv, {}, page_host, true, "strict=1; lax=1; none=1"sv },
+             Case { "link redirected to another site"sv, {}, other_site, true, "lax=1; none=1"sv },
+             Case { "cross-origin link in a frame"sv, page_host, page_host, false, "strict=1; lax=1; none=1"sv },
+             Case { "cross-site link in a frame"sv, page_host, other_site, false, ""sv },
+             Case { "link in a cross-site frame"sv, other_site, other_site, false, ""sv },
+         }) {
+        Optional<ByteString> cookies;
+        Test::PageServer file_server { [&](StringView path, StringView request_head) -> Test::PageResponse {
+            if (path != "/file"sv)
+                return { .status = "404 Not Found"sv };
+            cookies = cookies_of_request(request_head);
+            return { .content_type = "application/octet-stream"sv, .body = "contents"sv };
+        } };
+        auto file = file_server.url(test.file_host, "/file"sv);
+        auto redirect = ByteString::formatted("Location: {}\r\n", file);
+        ByteString link;
+        ByteString frame;
+        Test::PageServer server { [&](StringView path) -> Test::PageResponse {
+            if (path == "/link"sv)
+                return { .body = link };
+            if (path == "/frame"sv)
+                return { .body = frame };
+            if (path == "/redirect"sv)
+                return { .status = "302 Found"sv, .headers = redirect };
+            return { .status = "404 Not Found"sv };
+        } };
+        auto link_url = test.redirects ? server.url(page_host, "/redirect"sv) : file;
+        link = ByteString::formatted(
+            "<!DOCTYPE html><a download href='{}'></a><script>document.links[0].click()</script>", link_url);
+        if (test.frame_host.has_value()) {
+            auto frame_url = server.url(*test.frame_host, "/link"sv);
+            frame = ByteString::formatted("<!DOCTYPE html><iframe src='{}'></iframe>", frame_url);
+        }
+
+        auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+        store_cookies_of_each_same_site_mode(*view, server);
+
+        FinishedDownloadRecorder recorder;
+        view->load_from_browser_ui(server.url(page_host, test.frame_host.has_value() ? "/frame"sv : "/link"sv));
         EXPECT(Test::spin_until([&] { return recorder.finished().has_value(); }));
         auto sent_cookies = cookies.value_or("no request");
         if (sent_cookies != test.expected_cookies)
@@ -1521,7 +1583,6 @@ TEST_CASE(navigation_downloads)
     expect_navigation_ended_while_the_type_is_unknown_downloads_nothing(theme, NavigationEnd::DocumentOpen);
 
     expect_hyperlink_downloads_are_named(theme);
-    expect_cross_origin_hyperlink_download_makes_one_request_without_credentials(theme);
     expect_hyperlink_download_of_an_error_fails(theme);
     expect_navigation_to_an_error_shows_a_page(theme, "Content-Type: application/octet-stream\r\n"sv);
     expect_hyperlink_download_of_a_null_body_status_downloads_nothing(theme);
