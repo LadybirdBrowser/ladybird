@@ -626,23 +626,27 @@ impl IncrementalDocumentParser {
     }
 
     fn decode_and_process(&self, length: usize) {
-        let decoded = {
+        {
             let input_bytes = self.input_bytes.borrow();
             let start = self.decoded_byte_count.get();
             assert!(length <= input_bytes.len() - start);
-            self.decoder
-                .borrow_mut()
-                .as_mut()
-                .expect("the parser is fed once there is a decoder")
-                .decode(&input_bytes[start..start + length], true)
-                .unwrap_or_default()
-        };
+            let bytes = &input_bytes[start..start + length];
+            let mut decoder = self.decoder.borrow_mut();
+            let decoder = decoder.as_mut().expect("the parser is fed once there is a decoder");
+            // OPTIMIZATION: The tokenizer and document source can both take Latin-1. Avoid widening a chunk of
+            //               ASCII in a UTF-8 document to UTF-16 just to narrow it again.
+            if let Some(decoded) = decoder.try_decode_chunk_as_ascii(bytes) {
+                self.append_decoded(Utf16View::Latin1(decoded));
+            } else {
+                let decoded = decoder.decode(bytes, true).unwrap_or_default();
+                self.append_decoded_utf16(&decoded);
+            }
 
-        // Count the bytes as converted before running the parser: a script it runs can deliver another body chunk, and
-        // feed_parser() would otherwise convert these a second time.
-        self.decoded_byte_count.set(self.decoded_byte_count.get() + length);
+            // Count the bytes as converted before running the parser: a script it runs can deliver another body chunk,
+            // and feed_parser() would otherwise convert these a second time.
+            self.decoded_byte_count.set(start + length);
+        }
 
-        self.append_decoded_utf16(&decoded);
         self.pump();
     }
 
