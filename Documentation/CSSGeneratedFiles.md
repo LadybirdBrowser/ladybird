@@ -162,12 +162,9 @@ Descriptors are basically properties, but for at-rules instead of style. The ove
 keys being at-rule names and the values being data about those at-rules. The main part is the data about the descriptors
 that the at-rule can have.
 
-The generated code provides:
-- An `AtRuleID` enum, mostly used as a parameter for parsing descriptors, as multiple at-rules may have descriptors with 
-  the same name.
-- A `DescriptorID` enum, listing every descriptor.
-- `Utf16FlyString const& to_string(DescriptorID)` for serializing descriptor names.
-- `bool at_rule_supports_descriptor(AtRuleID, DescriptorID)` to query if the given at-rule allows the descriptor.
+The Rust build script reads it to generate `descriptor_metadata_generated.rs`, which provides an ID for each at-rule and
+`fn descriptor_metadata(at_rule: u8, name: &[u16]) -> Option<DescriptorMetadata>`, as multiple at-rules may have
+descriptors with the same name.
 
 ### At-rule fields
 
@@ -206,7 +203,7 @@ Each custom descriptor object has the following fields
 ## Keywords.json
 
 This is a single JSON array of strings, each of which is a CSS keyword, for example `auto`, `none`, `medium`, or `currentcolor`.
-This generates `Keyword.h`.
+This generates `Keyword.h`, and the Rust build scripts read it to give each keyword the same ID.
 All keyword values used by any property or media-feature need to be defined here.
 
 The generated code provides:
@@ -228,7 +225,7 @@ The generated code provides an enum for each entry, for example a `Foo` enum for
 ## PseudoClasses.json
 
 This is a single JSON object, with selector pseudo-class names as keys and the values being objects with fields for the pseudo-class.
-This generates `PseudoClass.h`.
+The Rust build script reads it to generate the `PseudoClass` enum.
 
 Each entry has the following properties:
 
@@ -236,9 +233,6 @@ Each entry has the following properties:
 |----------------------|----------------------------------------|----------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `argument`           | Unless `legacy-alias-for` is specified | Nothing        | A string containing the grammar for the pseudo-class's function parameters - for identifier-style pseudo-classes it is left blank. The grammar is taken directly from the spec. |
 | `legacy-alias-for`   | No                                     | Nothing        | Use to specify that this should be treated as a [legacy selector alias](https://drafts.csswg.org/selectors/#legacy-selector-alias) for the named pseudo-class.                  |
-
-The generated code provides:
-- A `PseudoClass` enum listing every pseudo-class name
 
 ## PseudoElements.json
 
@@ -264,7 +258,6 @@ Each entry has the following properties:
 The generated code provides:
 - A `PseudoElement` enum listing every pseudo-element name
 - `StringView pseudo_element_name(PseudoElement)` to convert a `PseudoElement` back into a string
-- `bool is_tree_abiding_pseudo_element(PseudoElement)` returns whether the pseudo-element is tree-abiding
 
 ### `property-whitelist`
 
@@ -321,7 +314,7 @@ The generated code assigns each feature an ID and describes its accepted value t
 
 This is a single JSON object, describing each [CSS math function](https://www.w3.org/TR/css-values/#math-function),
 with the keys being the function name and the values being objects describing that function's properties.
-This generates `MathFunctions.h` and `MathFunctions.cpp`.
+The Rust build script reads it to generate the `MathFunction` enum and the lookup of a function by its name.
 
 Each entry has two properties:
 
@@ -338,15 +331,11 @@ Parameter definitions have the following properties:
 | `type`     | String. Accepted types for the parameter, as a single string, separated by `\|`. |
 | `required` | Boolean. Whether this parameter is required.                                     |
 
-The generated code provides:
-- A `MathFunction` enum listing the math functions
-- The implementation of the CSS Parser's `parse_math_function()` method
-
 ## TransformFunctions.json
 
 This is a single JSON object, describing each [CSS transform function](https://www.w3.org/TR/css-transforms/#transform-functions),
 with the keys being the function name and the values being objects describing that function's properties.
-This generates `TransformFunctions.h`, and the Rust parser and serializer read it directly.
+The Rust build script reads it for the parser and the serializer.
 
 Each entry currently has a single property, `parameters`, which is an array of parameter definition objects.
 Parameter definitions have the following properties:
@@ -356,14 +345,11 @@ Parameter definitions have the following properties:
 | `type`     | String. Accepted type for the parameter.     |
 | `required` | Boolean. Whether this parameter is required. |
 
-The generated code provides:
-- A `TransformFunction` enum listing the transform functions
-
 ## EnvironmentVariables.json
 
 This is a single JSON object, describing each [CSS environment variable](https://drafts.csswg.org/css-env/#css-environment-variable),
 with the keys being the environment variable names, and the values being objects describing the variable's properties.
-This generates `EnvironmentVariable.h` and `EnvironmentVariable.cpp`.
+The Rust build script reads it to generate the table of the environment variables.
 
 Each entry has 3 properties, all taken from the spec:
 
@@ -372,12 +358,6 @@ Each entry has 3 properties, all taken from the spec:
 | `spec`       | String. URL to the spec definition for this environment variable.   |
 | `type`       | String. CSS value type of the variable, eg `<length>`.              |
 | `dimensions` | Integer. Number of dimensions for the variable, or `0` for scalars. |
-
-The generated code provides:
-- An `EnvironmentVariable` enum listing the environment variables
-- `StringView to_string(EnvironmentVariable)` to convert the `EnvironmentVariable` back to a string
-- `ValueType environment_variable_type(EnvironmentVariable)` to get the variable's value type
-- `u32 environment_variable_dimension_count(EnvironmentVariable)` to get its dimension count
 
 ## Units.json
 

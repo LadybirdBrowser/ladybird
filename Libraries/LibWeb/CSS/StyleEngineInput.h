@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Function.h>
-#include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 

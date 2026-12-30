@@ -347,14 +347,11 @@ compile_ipc(../../Services/WebRTCClient/ReceivedAudioWriter.ipc ../../Services/W
 set(GENERATED_SOURCES
     ../../Services/WebRTCClient/ReceivedAudioReaderEndpoint.h
     ../../Services/WebRTCClient/ReceivedAudioWriterEndpoint.h
-    CSS/DescriptorID.cpp
     CSS/Enums.h
     CSS/GeneratedCSSNumericFactoryMethods.idl
     CSS/Keyword.h
     CSS/PropertyID.cpp
-    CSS/PseudoClass.h
     CSS/PseudoElement.cpp
-    CSS/TransformFunctions.h
     HTML/MediaControlsDOM.cpp
     PictureInPicture/PictureInPicturePlayerDOM.cpp
     WebExtensions/ExtensionAPISurfaceScriptSource.cpp
