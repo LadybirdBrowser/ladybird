@@ -28,11 +28,12 @@ use super::layout_invalidation::{
     set_needs_layout_tree_update,
 };
 use super::node_class::NodeClassId;
-use super::node_core::{CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING};
+use super::node_core::{CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, NodeType};
 use super::node_ref::{NodeRef, RawNodeRef};
 use super::pseudo_element::{self, ensure_synthetic_pseudo_element, referenced_element, synthetic_pseudo_elements};
 use super::slots::{is_slot, slot_core};
 use super::tree::for_each_shadow_including_descendant;
+use super::view_transition_tree::view_transition_tree_root;
 use crate::animations::element_animations::AnimationOwnerSlot;
 use crate::css::computed_value_types::AnimationValues;
 use crate::css::custom_properties::CustomPropertyStore;
@@ -1161,6 +1162,14 @@ fn for_each_inclusive_descendant_element_in_flat_tree(root: NodeRef, callback: &
         }
         if let Some(shadow_root) = node.shadow_root() {
             visit(shadow_root, root, callback);
+        }
+        // NB: The view transition tree hangs off the document element, but is no shadow tree of it.
+        if node
+            .parent()
+            .is_some_and(|parent| parent.node_type() == NodeType::DOCUMENT_NODE)
+            && let Some(view_transition_tree_root) = view_transition_tree_root(node.document())
+        {
+            visit(view_transition_tree_root, root, callback);
         }
         let mut child = node.first_child();
         while let Some(current) = child {
