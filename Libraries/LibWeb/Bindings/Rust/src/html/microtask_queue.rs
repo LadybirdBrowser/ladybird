@@ -29,8 +29,7 @@ use crate::html::async_wait_hooks::install_async_wait_hooks;
 use crate::html::diagnostic_hooks::install_diagnostic_hooks;
 use crate::html::environments::{
     agent_data, clean_up_after_running_a_callback, clean_up_after_running_script, incumbent_settings_object,
-    prepare_to_run_a_callback, prepare_to_run_script, realm_execution_context, run_in_realm_of_world,
-    set_up_agent_data,
+    prepare_to_run_a_callback, prepare_to_run_script, run_in_realm_of_world, set_up_agent_data,
 };
 use crate::html::exception_reporting::{OmitError, report_an_exception};
 use crate::html::finalization_registry_cleanup::host_enqueue_finalization_registry_cleanup_job;
@@ -292,20 +291,10 @@ fn run_promise_job(vm: &Vm, job: &PromiseJobMicrotask) {
     //                         when getting the incumbent settings object.
     prepare_to_run_a_callback(vm, &job_settings);
 
-    // IMPLEMENTATION DEFINED: Per the previous "implementation defined" comment, we must now make the script or module
-    //                         the active script or module. Since the only active execution context currently is the
-    //                         realm execution context of job settings, lets attach it here.
-    // SAFETY: The settings object owns its live realm execution context.
-    unsafe { realm_execution_context(&job_settings).as_ref() }.set_script_or_module(job.script_or_module);
-
     // 2. Let result be job().
-    let result = run_in_realm_of_world(vm, job.realm, &job_settings, job.script_or_module, || job.job.run(vm));
+    let result = run_in_realm_of_world(vm, job.realm, &job_settings, || job.job.run(vm));
 
     // 3. If job settings is not null, then clean up after running script with job settings.
-    // IMPLEMENTATION DEFINED: Disassociate the realm execution context from the script or module.
-    // SAFETY: As above.
-    unsafe { realm_execution_context(&job_settings).as_ref() }.set_script_or_module(ScriptOrModule::Empty);
-
     // IMPLEMENTATION DEFINED: See comment above, we need to clean up the non-standard prepare_to_run_callback() call.
     clean_up_after_running_a_callback(vm, &job_settings);
 
@@ -420,10 +409,9 @@ pub(crate) fn perform_a_microtask_checkpoint(vm: &Vm) {
 
 /// HostEnqueuePromiseJob(job, realm), https://html.spec.whatwg.org/multipage/webappapis.html#hostenqueuepromisejob
 fn host_enqueue_promise_job(vm: &Vm, job: PromiseJob, realm: Option<Gc<Realm>>) {
-    // IMPLEMENTATION DEFINED: The JS spec says we must take implementation defined steps to make the currently active
-    //                         script or module at the time of HostEnqueuePromiseJob being invoked also be the active
-    //                         script or module of the job at the time of its invocation. This means taking it here
-    //                         now and passing it through to the microtask.
+    // AD-HOC: ECMA-262 requires the script or module that is active now to be the active one of the job too. But HTML's
+    //         HostEnqueuePromiseJob doesn't do that: A job's callback only gets the script that was active when
+    //         HostMakeJobCallback made it. So, this only picks the realm, and mutes the errors of an exception.
     let script_or_module = vm.get_active_script_or_module();
 
     let active_script_realm = active_script_realm(script_or_module);

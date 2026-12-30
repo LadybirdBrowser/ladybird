@@ -1,0 +1,6 @@
+module with top-level await: document
+promise settled by a script: document
+promise settled by a module: document
+await in an async function: document
+await in an async generator: document
+await in an async function, onclick from click(): document
