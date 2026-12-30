@@ -399,16 +399,10 @@ impl SelectionCore {
         // NB: The old range stays alive on the stack, where the conservative scan finds it.
         hooks::selection_range_changed(main_thread, self.document(), old_range, range);
 
-        let touched_nodes = [old_points, self.composed_points(main_thread)]
-            .into_iter()
-            .flatten()
-            .flat_map(|(start, end)| {
-                crate::dom::element_visibility::nodes_touched_by_selection(main_thread, start, end)
-            });
-        crate::dom::element_visibility::update_relevance_to_the_user_around(
+        crate::dom::element_visibility::update_relevance_to_the_user_of_selection(
             main_thread,
             self.document(),
-            touched_nodes,
+            old_points,
         );
     }
 
