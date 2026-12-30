@@ -29,6 +29,7 @@ socket2 = "0.6"
 tokio = { version = "1", features = ["macros", "net", "rt", "signal", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
+webpki-root-certs = "=1.0.12"
 windows-sys = { version = "0.61", features = [
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",
@@ -43,6 +44,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 
 [dev-dependencies]
+webpki-root-certs = "=1.0.12"
 # NB: The service leaves linking OpenSSL to the executable that it is linked into, and its unit tests are no such
 #     executable.
 ladybird_test_links = { path = "../../../Meta/RustTestLinks", features = ["openssl"] }

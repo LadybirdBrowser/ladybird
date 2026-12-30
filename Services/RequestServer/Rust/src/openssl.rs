@@ -76,14 +76,14 @@ impl Drop for Certificate {
 }
 
 /// A reference to a store of trusted certificates, which is released when this goes away.
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 pub struct CertificateStore(NonNull<X509_STORE>);
 
 // SAFETY: OpenSSL counts the references to a store atomically, and locks the store when it reads it.
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 unsafe impl Send for CertificateStore {}
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 impl CertificateStore {
     /// Makes a store of just these certificates, which verifies by the same rules as the store that an SSL context has.
     /// Returns nothing if OpenSSL is out of memory.
@@ -125,7 +125,7 @@ impl CertificateStore {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, test))]
 impl Drop for CertificateStore {
     fn drop(&mut self) {
         // SAFETY: This owns a reference to the store.
@@ -144,7 +144,7 @@ impl CertificateRef<'_> {
         NonNull::new(certificate).map(|certificate| Self(certificate, PhantomData))
     }
 
-    fn as_ptr(self) -> *mut X509 {
+    pub(crate) fn as_ptr(self) -> *mut X509 {
         self.0.as_ptr()
     }
 
@@ -308,7 +308,7 @@ impl CertificateRef<'_> {
     ///
     /// # Safety
     /// `ssl_context` must be a live SSL context.
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub unsafe fn add_to_trusted_certificates_of(self, ssl_context: *mut SSL_CTX) {
         // SAFETY: The certificate is alive, and the caller gave a live context, which keeps its store alive. The store
         //         takes its own reference to the certificate.

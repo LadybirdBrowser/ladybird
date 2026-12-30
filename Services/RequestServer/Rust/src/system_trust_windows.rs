@@ -8,13 +8,16 @@
 
 use core::ffi::CStr;
 
-use windows_sys::Win32::Foundation::{CRYPT_E_NOT_FOUND, FILETIME, GetLastError};
+use windows_sys::Win32::Foundation::{CRYPT_E_NOT_FOUND, ERROR_NO_MORE_FILES, FILETIME, GetLastError};
 use windows_sys::Win32::Security::Cryptography::{
     CERT_CONTEXT, CERT_KEY_CERT_SIGN_KEY_USAGE, CERT_STORE_PROV_SYSTEM_W, CERT_STORE_READONLY_FLAG,
     CERT_SYSTEM_STORE_CURRENT_USER, CTL_USAGE, CertCloseStore, CertEnumCertificatesInStore, CertGetEnhancedKeyUsage,
     CertGetIntendedKeyUsage, CertOpenStore, szOID_PKIX_KP_SERVER_AUTH,
 };
 use windows_sys::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
+
+use crate::openssl::Certificate;
+use crate::tls::{WindowsCertificates, mozilla_roots};
 
 fn ticks_of(time: FILETIME) -> u64 {
     u64::from(time.dwHighDateTime) << 32 | u64::from(time.dwLowDateTime)
@@ -52,10 +55,13 @@ unsafe fn may_vouch_for_servers(certificate: *const CERT_CONTEXT) -> bool {
     }
 }
 
-/// Reads the currently valid certificates of a store that may vouch for servers. These are the ones curl takes from a
-/// store when asked to use the system's certificates. Returns false if the store cannot be opened.
-fn read_certificates_of_store(name: &str, certificates: &mut Vec<Vec<u8>>) -> bool {
+/// Reads the certificates of a store. Each certificate from ROOT and CA comes with whether it may vouch for servers.
+/// Returns false if the store can't be opened or if Disallowed can't be read in full.
+fn read_certificates_of_store(name: &str, certificates: &mut WindowsCertificates) -> bool {
+    let disallowed = name == "Disallowed";
     let name: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+
+    let mut complete = true;
 
     // SAFETY: The store is alive until it is closed below. It keeps the enumerated certificate alive until the next
     //         one is asked for, which frees the previous one. A certificate's encoding is as long as it says.
@@ -81,11 +87,27 @@ fn read_certificates_of_store(name: &str, certificates: &mut Vec<Vec<u8>>) -> bo
         loop {
             certificate = CertEnumCertificatesInStore(store, certificate);
             if certificate.is_null() {
+                if disallowed {
+                    let error = GetLastError();
+                    complete &= error as i32 == CRYPT_E_NOT_FOUND || error == ERROR_NO_MORE_FILES;
+                }
                 break;
             }
             if (*certificate).pbCertEncoded.is_null() {
+                complete &= !disallowed;
                 continue;
             }
+            let der = ak::slice_from_raw_parts(
+                (*certificate).pbCertEncoded.cast_const(),
+                (*certificate).cbCertEncoded as usize,
+            )
+            .to_vec();
+            if disallowed {
+                certificates.disallowed.get_or_insert_default().insert(der);
+                continue;
+            }
+
+            let (_, allowed) = certificates.installed.push_mut((der, false));
             let info = (*certificate).pCertInfo;
             if ticks_of((*info).NotBefore) > now || now > ticks_of((*info).NotAfter) {
                 continue;
@@ -111,27 +133,25 @@ fn read_certificates_of_store(name: &str, certificates: &mut Vec<Vec<u8>>) -> bo
                 continue;
             }
 
-            certificates.push(
-                ak::slice_from_raw_parts(
-                    (*certificate).pbCertEncoded.cast_const(),
-                    (*certificate).cbCertEncoded as usize,
-                )
-                .to_vec(),
-            );
+            *allowed = true;
         }
 
         CertCloseStore(store, 0);
     }
-    true
+    complete
 }
 
-/// The certificates that the system trusts to vouch for servers, each as its DER encoding. There are none if the roots
-/// cannot be read.
-pub fn certificates_trusted_by_system() -> Vec<Vec<u8>> {
-    let mut certificates = Vec::new();
+/// The certificates trusted for servers on Windows, including Mozilla's roots. There are none if ROOT can't be opened.
+pub fn certificates_trusted_by_system() -> Vec<Certificate> {
+    let mut certificates = WindowsCertificates::new();
     // Roots first, then intermediate authorities, which are no substitute for the roots.
-    if read_certificates_of_store("ROOT", &mut certificates) {
-        read_certificates_of_store("CA", &mut certificates);
+    if !read_certificates_of_store("ROOT", &mut certificates) {
+        return Vec::new();
     }
-    certificates
+    read_certificates_of_store("CA", &mut certificates);
+    if !read_certificates_of_store("Disallowed", &mut certificates) {
+        ak::warnln!("RequestServer: Couldn't read the Windows Disallowed store. Using only installed certificates.");
+        certificates.disallowed = None;
+    }
+    certificates.trusted(mozilla_roots())
 }
