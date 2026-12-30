@@ -25,18 +25,6 @@ using ProcessCustomFetchResponse = GC::Ref<GC::Function<Fetch::Infrastructure::F
 using PerformTheFetchHookFunction = GC::Function<void(NonnullRefPtr<Fetch::Infrastructure::Request>, TopLevelModule, ProcessCustomFetchResponse)>;
 using PerformTheFetchHook = GC::Ptr<PerformTheFetchHookFunction>;
 
-template<typename... Values, typename Callable>
-OnFetchScriptComplete create_on_fetch_script_complete(GC::Heap& heap, GC::CaptureList<Values...>&& captures, Callable&& callable)
-{
-    return GC::create_function<void(GC::Ptr<Script>)>(heap, move(captures), forward<Callable>(callable));
-}
-
-template<typename Callable>
-OnFetchScriptComplete create_on_fetch_script_complete(GC::Heap& heap, Callable&& callable)
-{
-    return GC::create_function<void(GC::Ptr<Script>)>(heap, GC::CaptureList<> {}, forward<Callable>(callable));
-}
-
 // NB: The Rust bindings fetch scripts, and keep the module maps, in Libraries/LibWeb/Bindings/Rust/src/html/fetching.rs
 //     and Libraries/LibWeb/Bindings/Rust/src/html/module_map.rs.
 WEB_API void fetch_classic_worker_script(URL::URL const&, FetchClient const& fetch_client, Fetch::Infrastructure::Request::Destination, EnvironmentSettingsObject& settings_object, PerformTheFetchHook, OnFetchScriptComplete);

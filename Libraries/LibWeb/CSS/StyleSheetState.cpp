@@ -180,7 +180,7 @@ void StyleSheetState::visit_edges(GC::Cell::Visitor& visitor)
 size_t StyleSheetState::external_memory_size() const
 {
     size_t size = sizeof(*this);
-    size = JS::saturating_add_external_memory_size(size, JS::utf16_string_external_memory_size(title()));
+    size = JS::saturating_add_external_memory_size(size, JS::utf16_string_external_memory_size(m_native_sheet.engine().title));
     size = JS::saturating_add_external_memory_size(size, JS::vector_external_memory_size(m_import_rules));
     size = JS::saturating_add_external_memory_size(size, JS::hash_map_external_memory_size(m_imports));
     size = JS::saturating_add_external_memory_size(size, StyleEngineFFI::rust_style_sheet_owners_external_memory_size(m_native_sheet.handle()));
@@ -359,7 +359,7 @@ Bindings::RustInterfaceCell& StyleSheetState::cssom_sheet() const
 
 void StyleSheetState::set_media(Utf16View text)
 {
-    native_media_list().set_text(text);
+    m_native_sheet.media().set_text(text);
     StyleEngineFFI::rust_sheet_media_changed(m_native_sheet.handle());
 }
 
@@ -406,16 +406,6 @@ DOM::Element* StyleSheetState::owner_node() const
 void StyleSheetState::set_owner_node(DOM::Element* element)
 {
     m_native_sheet.engine().owner_node = element;
-}
-
-Utf16String const& StyleSheetState::title() const
-{
-    return m_native_sheet.engine().title;
-}
-
-void StyleSheetState::set_title(Utf16String title)
-{
-    m_native_sheet.engine().title = move(title);
 }
 
 void StyleSheetState::set_parent_css_style_sheet(StyleSheetState* parent)

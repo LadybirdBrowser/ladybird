@@ -88,10 +88,6 @@ public:
     T const& root() const { return const_cast<TreeNode*>(this)->root(); }
 
     bool is_ancestor_of(TreeNode const&) const;
-    bool is_inclusive_ancestor_of(TreeNode const&) const;
-    bool contains(GC::Ptr<T>) const;
-    bool is_descendant_of(TreeNode const&) const;
-    bool is_inclusive_descendant_of(TreeNode const&) const;
 
     void append_child(GC::Ref<T> node);
 
@@ -119,21 +115,6 @@ public:
         return const_cast<TreeNode*>(this)->child_at_index(index);
     }
 
-    T* next_in_pre_order()
-    {
-        if (first_child())
-            return first_child();
-        T* node;
-        if (!(node = next_sibling())) {
-            node = parent();
-            while (node && !node->next_sibling())
-                node = node->parent();
-            if (node)
-                node = node->next_sibling();
-        }
-        return node;
-    }
-
     T* next_in_pre_order(T const* stay_within)
     {
         if (first_child())
@@ -150,31 +131,9 @@ public:
         return nullptr;
     }
 
-    T const* next_in_pre_order() const
-    {
-        return const_cast<TreeNode*>(this)->next_in_pre_order();
-    }
-
     T const* next_in_pre_order(T const* stay_within) const
     {
         return const_cast<TreeNode*>(this)->next_in_pre_order(stay_within);
-    }
-
-    T* previous_in_pre_order()
-    {
-        if (auto* node = previous_sibling()) {
-            while (node->last_child())
-                node = node->last_child();
-
-            return node;
-        }
-
-        return parent();
-    }
-
-    T const* previous_in_pre_order() const
-    {
-        return const_cast<TreeNode*>(this)->previous_in_pre_order();
     }
 
     template<typename Callback>
@@ -207,26 +166,6 @@ public:
                 return callback(*maybe_node_of_type);
             return TraversalDecision::Continue;
         });
-    }
-
-    template<typename Callback>
-    TraversalDecision for_each_in_subtree(Callback callback) const
-    {
-        for (auto* child = first_child(); child; child = child->next_sibling()) {
-            if (child->for_each_in_inclusive_subtree(callback) == TraversalDecision::Break)
-                return TraversalDecision::Break;
-        }
-        return TraversalDecision::Continue;
-    }
-
-    template<typename Callback>
-    TraversalDecision for_each_in_subtree(Callback callback)
-    {
-        for (auto* child = first_child(); child; child = child->next_sibling()) {
-            if (child->for_each_in_inclusive_subtree(callback) == TraversalDecision::Break)
-                return TraversalDecision::Break;
-        }
-        return TraversalDecision::Continue;
     }
 
     template<typename U, typename Callback>
@@ -264,65 +203,10 @@ public:
         }
     }
 
-    template<typename U, typename Callback>
-    void for_each_child_of_type(Callback callback)
-    {
-        for (auto* node = first_child(); node; node = node->next_sibling()) {
-            if (auto* node_of_type = as_if<U>(node)) {
-                if (callback(*node_of_type) == IterationDecision::Break)
-                    return;
-            }
-        }
-    }
-
-    template<typename U, typename Callback>
-    void for_each_child_of_type(Callback callback) const
-    {
-        return const_cast<TreeNode*>(this)->template for_each_child_of_type<U>(move(callback));
-    }
-
-    template<typename U>
-    U const* next_sibling_of_type() const
-    {
-        return const_cast<TreeNode*>(this)->template next_sibling_of_type<U>();
-    }
-
-    template<typename U>
-    inline U* next_sibling_of_type()
-    {
-        for (auto* sibling = next_sibling(); sibling; sibling = sibling->next_sibling()) {
-            if (auto* sibling_of_type = as_if<U>(*sibling))
-                return sibling_of_type;
-        }
-        return nullptr;
-    }
-
-    template<typename U>
-    U const* previous_sibling_of_type() const
-    {
-        return const_cast<TreeNode*>(this)->template previous_sibling_of_type<U>();
-    }
-
-    template<typename U>
-    U* previous_sibling_of_type()
-    {
-        for (auto* sibling = previous_sibling(); sibling; sibling = sibling->previous_sibling()) {
-            if (auto* sibling_of_type = as_if<U>(*sibling))
-                return sibling_of_type;
-        }
-        return nullptr;
-    }
-
     template<typename U>
     U const* first_child_of_type() const
     {
         return const_cast<TreeNode*>(this)->template first_child_of_type<U>();
-    }
-
-    template<typename U>
-    U const* last_child_of_type() const
-    {
-        return const_cast<TreeNode*>(this)->template last_child_of_type<U>();
     }
 
     template<typename U>
@@ -333,79 +217,6 @@ public:
                 return child_of_type;
         }
         return nullptr;
-    }
-
-    template<typename U>
-    U* last_child_of_type()
-    {
-        for (auto* child = last_child(); child; child = child->previous_sibling()) {
-            if (auto* child_of_type = as_if<U>(*child))
-                return child_of_type;
-        }
-        return nullptr;
-    }
-
-    template<typename U>
-    U const* first_ancestor_of_type() const
-    {
-        return const_cast<TreeNode*>(this)->template first_ancestor_of_type<U>();
-    }
-
-    template<typename U>
-    U* first_ancestor_of_type()
-    {
-        for (auto* ancestor = parent(); ancestor; ancestor = ancestor->parent()) {
-            if (auto* ancestor_of_type = as_if<U>(*ancestor))
-                return ancestor_of_type;
-        }
-        return nullptr;
-    }
-
-    template<typename Callback>
-    void for_each_ancestor(Callback callback) const
-    {
-        return const_cast<TreeNode*>(this)->for_each_ancestor(move(callback));
-    }
-
-    template<typename Callback>
-    void for_each_ancestor(Callback callback)
-    {
-        for (auto* ancestor = parent(); ancestor; ancestor = ancestor->parent()) {
-            if (callback(static_cast<T&>(*ancestor)) == IterationDecision::Break)
-                break;
-        }
-    }
-
-    template<typename Callback>
-    void for_each_inclusive_ancestor(Callback callback) const
-    {
-        return const_cast<TreeNode*>(this)->for_each_inclusive_ancestor(move(callback));
-    }
-
-    template<typename Callback>
-    void for_each_inclusive_ancestor(Callback callback)
-    {
-        for (auto* ancestor = this; ancestor; ancestor = ancestor->parent()) {
-            if (callback(static_cast<T&>(*ancestor)) == IterationDecision::Break)
-                break;
-        }
-    }
-
-    template<typename U, typename Callback>
-    void for_each_inclusive_ancestor_of_type(Callback callback) const
-    {
-        return const_cast<TreeNode*>(this)->for_each_inclusive_ancestor_of_type<U>(move(callback));
-    }
-
-    template<typename U, typename Callback>
-    void for_each_inclusive_ancestor_of_type(Callback callback)
-    {
-        for (auto* ancestor = static_cast<T*>(this); ancestor; ancestor = ancestor->parent()) {
-            if (auto* ancestor_of_type = as_if<U>(*ancestor)) {
-                if (callback(*ancestor_of_type) == IterationDecision::Break)
-                    return;
-            }
-        }
     }
 
     ~TreeNode() = default;
@@ -427,16 +238,6 @@ private:
     //     of what its tree_node_links() returns, so that a T can embed them in state laid out elsewhere.
     auto& links() { return static_cast<T*>(this)->tree_node_links(); }
     auto const& links() const { return static_cast<T const*>(this)->tree_node_links(); }
-};
-
-// The links of a T that keeps them in a field of their own.
-template<typename T>
-struct TreeNodeLinks {
-    GC::Member<T> parent;
-    GC::Member<T> first_child;
-    GC::Member<T> last_child;
-    GC::Member<T> next_sibling;
-    GC::Member<T> previous_sibling;
 };
 
 template<typename T>
@@ -466,32 +267,6 @@ inline bool TreeNode<T>::is_ancestor_of(TreeNode<T> const& other) const
             return true;
     }
     return false;
-}
-
-template<typename T>
-inline bool TreeNode<T>::is_inclusive_ancestor_of(TreeNode<T> const& other) const
-{
-    return &other == this || is_ancestor_of(other);
-}
-
-// https://dom.spec.whatwg.org/#dom-node-contains
-template<typename T>
-inline bool TreeNode<T>::contains(GC::Ptr<T> other) const
-{
-    // The contains(other) method steps are to return true if other is an inclusive descendant of this; otherwise false (including when other is null).
-    return other && other->is_inclusive_descendant_of(*this);
-}
-
-template<typename T>
-inline bool TreeNode<T>::is_descendant_of(TreeNode<T> const& other) const
-{
-    return other.is_ancestor_of(*this);
-}
-
-template<typename T>
-inline bool TreeNode<T>::is_inclusive_descendant_of(TreeNode<T> const& other) const
-{
-    return other.is_inclusive_ancestor_of(*this);
 }
 
 }

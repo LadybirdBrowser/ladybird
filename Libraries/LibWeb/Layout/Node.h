@@ -109,24 +109,6 @@ public:
         });
     }
 
-    template<typename U, typename Callback>
-    void for_each_child_of_type(Callback callback)
-    {
-        for (auto* node = first_child_ptr(); node; node = node->next_sibling_ptr()) {
-            auto* node_of_type = as_if<U>(*node);
-            if (!node_of_type)
-                continue;
-            if (callback(*node_of_type) == IterationDecision::Break)
-                return;
-        }
-    }
-
-    template<typename U, typename Callback>
-    void for_each_child_of_type(Callback callback) const
-    {
-        return const_cast<Node&>(*this).template for_each_child_of_type<U>(move(callback));
-    }
-
     bool is_anonymous() const { return has_identity_flag<RustFFI::NodeFlag::Anonymous>(); }
     DOM::Node const* dom_node() const;
     DOM::Node* dom_node();
