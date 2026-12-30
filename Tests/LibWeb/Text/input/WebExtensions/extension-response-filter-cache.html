@@ -5,7 +5,9 @@
     // A filter of webRequest.filterResponseData() also filters a response from the cache, which keeps the body from the
     // network. Integrity checks see what the page gets. A filter attaches only while a blocking listener handles the
     // request.
-    promiseTest(async () => {
+    promiseTest(() => httpTestServer().withLock("extension-http-cache", runTest));
+
+    async function runTest() {
         const { make, report, run, done } = await setUpResponseFilterTest(["response-filter"]);
 
         // NB: The filter appends to the body, so a cache that kept what a filter wrote would give it twice. In test mode,
@@ -44,5 +46,5 @@
         println("unknown request IDs:");
         await report("response-filter", "unknown");
         await done();
-    });
+    }
 </script>

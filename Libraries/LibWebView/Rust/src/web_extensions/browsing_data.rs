@@ -23,12 +23,20 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     for (name, value) in selected {
         if !matches!(
             name.as_str(),
-            "history" | "downloads" | "cookies" | "localStorage" | "indexedDB" | "serviceWorkers" | "cacheStorage"
+            "cache"
+                | "history"
+                | "downloads"
+                | "cookies"
+                | "localStorage"
+                | "indexedDB"
+                | "serviceWorkers"
+                | "cacheStorage"
         ) || value != true
         {
             return Err(format!("Unsupported browsing data type: {name}"));
         }
     }
+    let cache = selected.contains_key("cache");
     let history = selected.contains_key("history");
     let downloads = selected.contains_key("downloads");
     let local_storage = selected.contains_key("localStorage");
@@ -81,6 +89,10 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     if !clear || selected.is_empty() || hosts.as_ref().is_some_and(Vec::is_empty) {
         return Ok(Answer::Result("null".to_owned()));
     }
+    // HTTP cache clearing selects whole top-level site partitions in each visible session.
+    if cache && (since != 0 || hosts.is_some() || store.is_some()) {
+        return Err("Cannot clear part of the cache".to_owned());
+    }
     if (history || downloads) && (hosts.is_some() || store.is_some()) {
         return Err("Cannot clear history or downloads by host or cookie store".to_owned());
     }
@@ -98,6 +110,7 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     }
     Ok(Answer::RemoveBrowsingData(
         json!({
+            "cache": cache,
             "cacheStorage": cache_storage,
             "cookies": selected.contains_key("cookies"),
             "indexedDB": selected.contains_key("indexedDB"),
@@ -174,6 +187,18 @@ mod tests {
         for name in ["serviceWorkers", "cacheStorage"] {
             let filter = json!({"cookieStoreId": "firefox-default"});
             assert!(request(&[filter, json!({"cookies": true, (name): true})]).is_err());
+        }
+    }
+
+    #[test]
+    fn reject_unsupported_cache_filters_before_clearing_other_data() {
+        let selection = json!({"cache": true, "cookies": true});
+        for filter in [
+            json!({"since": 1}),
+            json!({"hostnames": ["example.com"]}),
+            json!({"cookieStoreId": "firefox-default"}),
+        ] {
+            assert!(request(&[filter, selection.clone()]).is_err());
         }
     }
 
