@@ -1471,14 +1471,6 @@ pub(super) unsafe fn run_style_update(
     }
 }
 
-pub(crate) unsafe fn borrow<'a, T>(pointer: *const T, count: usize) -> &'a [T] {
-    if count == 0 {
-        return &[];
-    }
-    assert!(!pointer.is_null(), "a non-empty delta array must not be null");
-    unsafe { ak::slice_from_raw_parts(pointer, count) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

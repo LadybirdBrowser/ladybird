@@ -103,6 +103,7 @@ pub mod traversal;
 pub(crate) mod tree;
 pub mod tree_version;
 pub mod user_select;
+pub mod view_transition;
 pub mod view_transition_tree;
 pub mod visual_viewport;
 pub mod weak_cells;

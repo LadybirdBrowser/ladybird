@@ -157,14 +157,6 @@ void StyleEngine::record_derived_element_style_input_change(StyleNodeID style_no
     }
 }
 
-void StyleEngine::set_view_transition_classes(StyleNodeID document_element, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleAtomID> classes)
-{
-    VERIFY(names.size() == classes.size());
-    flush_deferred_geometry_transaction_before_non_replayable_input(m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_set_view_transition_classes(host(), document_element, names, classes);
-}
-
 void StyleEngine::record_size_container_query_dependents(StyleNodeID container)
 {
     if (container == 0)

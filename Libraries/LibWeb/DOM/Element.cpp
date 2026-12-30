@@ -969,42 +969,6 @@ Optional<Utf16String> Element::lang() const
     return language ? Optional<Utf16String> { Utf16String::from_raw(language) } : OptionalNone {};
 }
 
-// https://drafts.csswg.org/css-images-4/#element-not-rendered
-bool Element::not_rendered(Layout::BegunRead const& read) const
-{
-    // An element is not rendered if it does not have an associated box.
-    auto const* layout_node = this->layout_node(read);
-    if (!layout_node || !Painting::has_committed_box(*layout_node))
-        return true;
-
-    return false;
-}
-
-// https://drafts.csswg.org/css-view-transitions-1/#document-scoped-view-transition-name
-Optional<Utf16FlyString> Element::document_scoped_view_transition_name()
-{
-    // To get the document-scoped view transition name for an Element element:
-
-    // 1. Let scopedViewTransitionName be the computed value of view-transition-name for element.
-    auto const* values = style_group<CSS::ComputedValues::MiscInteractionValues>();
-    VERIFY(values);
-
-    // https://drafts.csswg.org/css-view-transitions-2/#additions-to-vt-name
-    // Return a unique string starting with "-ua-". The string should remain consistent and unique for this element and
-    // Document, at least for the lifetime of element's node document's active view transition.
-    // NB: This is the used value of match-element.
-    if (values->view_transition_name_is_match_element())
-        return Utf16FlyString { Utf16String::formatted("-ua-match-element-{}", unique_id().value()) };
-
-    auto scoped_view_transition_name = values->view_transition_name_value();
-
-    // 2. If scopedViewTransitionName is associated with element’s node document, then return
-    //    scopedViewTransitionName.
-    // 3. Otherwise, return none.
-    // NB: The caller checks what the name is associated with, as the style engine knows.
-    return scoped_view_transition_name;
-}
-
 GC::Ptr<NamedNodeMap> Element::attributes()
 {
     if (auto* attribute_map = m_element_core.data.attribute_map_slot())
