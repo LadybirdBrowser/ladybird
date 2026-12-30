@@ -1290,6 +1290,20 @@ void TabBar::paintEvent(QPaintEvent*)
     auto const& chrome = Theme::chrome(*this);
     auto default_tab_text_color = ChromeStyle::window_activity(*this) == ChromeStyle::WindowActivity::Inactive ? chrome.muted : chrome.text;
 
+    auto previously_selected_index = m_previously_selected_tab && m_tab_widget ? m_tab_widget->index_of(m_previously_selected_tab) : -1;
+    // A theme can switch from black on white to white on black. If the inks differ,
+    // switch the fills with them so the labels and buttons are legible throughout.
+    auto cross_fade = chrome.tab_text == chrome.tab_background_text && m_selection_animation->state() == QAbstractAnimation::Running;
+    auto selection_of = [&](int index) {
+        if (index == m_tab_painted_unselected)
+            return 0.0;
+        if (index == currentIndex())
+            return cross_fade ? m_selection_progress : 1.0;
+        if (cross_fade && index == previously_selected_index)
+            return 1.0 - m_selection_progress;
+        return 0.0;
+    };
+
     if (auto rect = closing_tab_rect(); !rect.isEmpty()) {
         painter.save();
         // NB: The closing tab narrows from its end, which is rounded like the top corners of a tab. Its bottom reaches
@@ -1333,7 +1347,6 @@ void TabBar::paintEvent(QPaintEvent*)
         }
     }
 
-    auto previously_selected_index = m_previously_selected_tab && m_tab_widget ? m_tab_widget->index_of(m_previously_selected_tab) : -1;
     for (int index = 0; index < count(); ++index) {
         // The tab being dragged follows the cursor as the drag's image, leaving a gap where it would be dropped.
         if (index == dragged_index)
@@ -1358,7 +1371,7 @@ void TabBar::paintEvent(QPaintEvent*)
         if (!is_vertical && (tab_rect.right() < 0 || tab_rect.left() > width()))
             continue;
 
-        bool is_selected = index == currentIndex();
+        bool is_selected = index == currentIndex() && index != m_tab_painted_unselected;
         auto selection = selection_of(index);
         auto hover_progress = hover_progress_of(index);
         bool is_hovered = hover_progress > 0.0;
@@ -2341,19 +2354,6 @@ bool TabBar::is_growing_horizontal_tab(int index, QRect const& tab_rect) const
     if (!tab || !m_opening_tabs.contains(tab))
         return false;
     return tab_rect.width() < visual_tab_rect(index).width();
-}
-
-// How selected a tab looks, while the selection cross-fades from one tab to another.
-qreal TabBar::selection_of(int index) const
-{
-    if (index == m_tab_painted_unselected)
-        return 0.0;
-    auto previously_selected_index = m_previously_selected_tab && m_tab_widget ? m_tab_widget->index_of(m_previously_selected_tab) : -1;
-    if (index == currentIndex())
-        return m_selection_animation->state() == QAbstractAnimation::Running ? m_selection_progress : 1.0;
-    if (index == previously_selected_index)
-        return 1.0 - m_selection_progress;
-    return 0.0;
 }
 
 // A horizontal tab's content is padded within its card, or within its body once it is selected. It moves between the
