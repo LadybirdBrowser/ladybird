@@ -47,6 +47,22 @@ addEventListener("message", async event => {
             parent.postMessage({ id, result: await optionalValueCallsWithoutSlice(...args) }, "*");
             return;
         }
+        if (name === "filterWithToJSON") {
+            const filter = Object.defineProperty({ maxResults: 0 }, "toJSON", { value: () => ({ maxResults: 25 }) });
+            const result = await browser.sessions.getRecentlyClosed(filter);
+            parent.postMessage({ id, result: result.length }, "*");
+            return;
+        }
+        if (name === "restoreWithToJSON") {
+            await browser.sessions.restore({ toJSON: () => null });
+            parent.postMessage({ id, result: "restored" }, "*");
+            return;
+        }
+        if (name === "forgetWithToJSON") {
+            await browser.sessions.forgetClosedTab(args[0], { toJSON: () => args[1] });
+            parent.postMessage({ id, result: "forgotten" }, "*");
+            return;
+        }
         const method = name.startsWith("tabs.") ? browser.tabs[name.slice(5)] : browser.sessions[name];
         parent.postMessage({ id, result: await method(...args) }, "*");
     } catch (error) {
