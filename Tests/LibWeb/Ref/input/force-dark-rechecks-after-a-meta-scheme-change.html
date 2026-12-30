@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<meta name="color-scheme" content="light">
+<link rel="match" href="../expected/force-dark-skips-pages-with-a-dark-scheme-meta-ref.html">
+<style>
+    body { margin: 0; }
+    div { width: 100px; height: 100px; background: white; }
+</style>
+<div></div>
+<script>
+    internals.setForceDarkEnabled(true);
+    matchMedia("(prefers-color-scheme: dark)");
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.querySelector("meta").content = "dark";
+        requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+    }));
+</script>
