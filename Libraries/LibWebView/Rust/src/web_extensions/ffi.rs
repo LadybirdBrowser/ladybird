@@ -5803,8 +5803,8 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_request(
     arguments_json: FfiBytes,
     ctx: *mut c_void,
     on_list: unsafe extern "C" fn(ctx: *mut c_void, max_results: u64),
-    on_restore: unsafe extern "C" fn(ctx: *mut c_void, closed_tab_id: u64, has_closed_tab_id: bool),
-    on_forget: unsafe extern "C" fn(ctx: *mut c_void, window_id: i64, closed_tab_id: u64),
+    on_restore: unsafe extern "C" fn(ctx: *mut c_void, closed_session_id: u64, has_closed_session_id: bool),
+    on_forget: unsafe extern "C" fn(ctx: *mut c_void, window_id: i64, closed_session_id: u64),
     on_error: OnString,
 ) {
     abort_on_panic(|| {
@@ -5819,13 +5819,13 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_request(
         // SAFETY: The caller passes callbacks that are safe to call with `ctx`.
         match request {
             Ok(sessions::Request::GetRecentlyClosed { max_results }) => unsafe { on_list(ctx, max_results) },
-            Ok(sessions::Request::Restore { closed_tab_id }) => unsafe {
-                on_restore(ctx, closed_tab_id.unwrap_or(0), closed_tab_id.is_some());
+            Ok(sessions::Request::Restore { closed_session_id }) => unsafe {
+                on_restore(ctx, closed_session_id.unwrap_or(0), closed_session_id.is_some());
             },
             Ok(sessions::Request::ForgetClosedTab {
                 window_id,
-                closed_tab_id,
-            }) => unsafe { on_forget(ctx, window_id, closed_tab_id) },
+                closed_session_id,
+            }) => unsafe { on_forget(ctx, window_id, closed_session_id) },
             Err(error) => report(ctx, on_error, &error),
         }
     });
@@ -5840,19 +5840,19 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_request(
 pub unsafe extern "C" fn web_extensions_extension_sessions_recently_closed_result(
     extension: &mut FfiExtension,
     model: &WindowModel,
-    closed_tabs_json: FfiBytes,
+    closed_sessions_json: FfiBytes,
     max_results: u64,
     ctx: *mut c_void,
     on_answer: unsafe extern "C" fn(ctx: *mut c_void, is_error: bool, string: FfiBytes),
 ) {
     abort_on_panic(|| {
-        let answer = if closed_tabs_json.length > sessions::MAX_CLOSED_TABS_JSON_LENGTH {
+        let answer = if closed_sessions_json.length > sessions::MAX_CLOSED_SESSIONS_JSON_LENGTH {
             Err("The closed tabs are not available".to_owned())
         } else {
             // SAFETY: The caller lends the bytes.
-            let closed_tabs_json = unsafe { closed_tabs_json.to_string_lossy() };
+            let closed_sessions_json = unsafe { closed_sessions_json.to_string_lossy() };
             let FfiExtension { tabs, session_ids, .. } = extension;
-            sessions::recently_closed_result(&closed_tabs_json, max_results, session_ids, model, |url| {
+            sessions::recently_closed_result(&closed_sessions_json, max_results, session_ids, model, |url| {
                 tabs.sees_closed_tab_url(url)
             })
             .map(|result| result.to_string())

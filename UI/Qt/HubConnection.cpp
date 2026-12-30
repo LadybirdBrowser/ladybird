@@ -446,7 +446,7 @@ void HubConnection::extension_clear_history(IPC::Reply<bool> reply)
 
 // NB: Extensions get only the closed tabs of windows that are not private, and only those that were closed alone, as
 //     the sessions API gives no closed windows.
-void HubConnection::extension_read_closed_tabs(IPC::Reply<String> reply)
+void HubConnection::extension_read_closed_sessions(IPC::Reply<String> reply)
 {
     static constexpr size_t max_closed_tabs = 25;
     // A window ID is meaningful to extensions only while the original window is still around.
@@ -481,7 +481,7 @@ void HubConnection::extension_read_closed_tabs(IPC::Reply<String> reply)
     reply(array.serialized());
 }
 
-void HubConnection::extension_forget_closed_tab(Optional<u64> window_key, u64 closed_tab_id, IPC::Reply<bool> reply)
+void HubConnection::extension_forget_closed_tab(Optional<u64> window_key, u64 closed_session_id, IPC::Reply<bool> reply)
 {
     Optional<SessionWindowId> source_window_id;
     if (window_key.has_value()) {
@@ -493,29 +493,29 @@ void HubConnection::extension_forget_closed_tab(Optional<u64> window_key, u64 cl
         source_window_id = window->session_window_id();
     }
     auto& session = Application::session_store(WebView::IsPrivate::No);
-    auto result = session.forget_closed_tab(source_window_id, static_cast<SessionWindowId>(closed_tab_id));
+    auto result = session.forget_closed_tab(source_window_id, static_cast<SessionWindowId>(closed_session_id));
     reply(!result.is_error() && result.value());
 }
 
-void HubConnection::extension_restore_closed_tab(Optional<u64> closed_tab_id, IPC::Reply<Optional<String>, u64> reply)
+void HubConnection::extension_restore_closed_session(Optional<u64> closed_session_id, IPC::Reply<Optional<String>, u64> reply)
 {
     auto& session = Application::session_store(WebView::IsPrivate::No);
     auto closed_tabs = session.recently_closed_units(NumericLimits<size_t>::max());
     auto closed_tab = closed_tabs.find_if([&](auto const& unit) {
-        return !unit.was_window && unit.tab_count == 1 && (!closed_tab_id.has_value() || static_cast<u64>(unit.id) == *closed_tab_id);
+        return !unit.was_window && unit.tab_count == 1 && (!closed_session_id.has_value() || static_cast<u64>(unit.id) == *closed_session_id);
     });
     if (closed_tab == closed_tabs.end()) {
         reply("Could not restore object using sessionId."_string, 0);
         return;
     }
     auto& application = Application::the();
-    auto restored = application.reopen_closed_tab_for_extension(*closed_tab);
+    auto restored = application.reopen_closed_session_for_extension(*closed_tab);
     if (!restored.has_value()) {
         reply("The tab could not be reopened"_string, 0);
         return;
     }
     application.update_reopen_recently_closed_actions();
-    async_closed_tabs_changed();
+    async_closed_sessions_changed();
     reply({}, *restored);
 }
 
