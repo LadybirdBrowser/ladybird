@@ -2321,6 +2321,32 @@ TEST_CASE(retained_extension_row_keeps_its_load_identity)
     EXPECT(harness.commits.is_empty());
 }
 
+TEST_CASE(escape_then_return_keeps_the_extension_that_claimed_the_text)
+{
+    Harness harness;
+    Optional<u64> accepted_load_serial;
+    harness.provider->on_accept_extension_input = [&](String const&, Optional<u64> load_serial) {
+        accepted_load_serial = load_serial;
+        return true;
+    };
+    harness.begin_editing("books"sv);
+    harness.press_key(' ');
+    auto suggestion = row(AutocompleteSuggestionSource::Extension, "books "sv);
+    suggestion.is_verbatim = true;
+    suggestion.extension_load_serial = 42;
+    harness.provider->deliver({ move(suggestion) });
+
+    EXPECT_EQ(harness.omnibox.escape_pressed(), Omnibox::EscapeAction::ClosedPopup);
+    harness.omnibox.return_pressed();
+    EXPECT_EQ(accepted_load_serial, 42u);
+    EXPECT(harness.commits.is_empty());
+
+    accepted_load_serial = {};
+    harness.press_key('x');
+    harness.omnibox.return_pressed();
+    EXPECT(!accepted_load_serial.has_value());
+}
+
 TEST_CASE(completion_and_preview_show_the_decoded_address)
 {
     Harness harness;

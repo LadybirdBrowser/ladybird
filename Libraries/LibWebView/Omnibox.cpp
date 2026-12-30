@@ -218,6 +218,7 @@ void Omnibox::begin_editing(String text)
     m_provenance = TextProvenance::UserText;
     m_query = text;
     m_display_text = move(text);
+    m_claimed_extension_input = {};
     m_cursor_at_end = true;
     m_completion_suggestion = {};
     m_retained_engagement_input = {};
@@ -250,6 +251,7 @@ void Omnibox::end_editing()
     m_user_rejected_completion = false;
     m_retained_engagement_input = {};
     m_active_query_id = {};
+    m_claimed_extension_input = {};
     m_provider->cancel();
     close_popup();
 }
@@ -273,6 +275,8 @@ void Omnibox::text_edited(String text, bool cursor_at_end)
 {
     if (!m_is_editing)
         return;
+    if (text != m_query)
+        m_claimed_extension_input = {};
 
     bool had_completion = m_provenance == TextProvenance::InlineCompleted;
     bool had_preview = m_provenance == TextProvenance::RowPreview;
@@ -432,6 +436,12 @@ void Omnibox::received_suggestions(AutocompleteQueryID query_id, Vector<Autocomp
     m_popup_query_id = query_id;
     m_popup_query = m_query;
     m_suggestions = move(suggestions);
+    for (auto const& suggestion : m_suggestions) {
+        if (suggestion.source == AutocompleteSuggestionSource::Extension && suggestion.text == m_query && suggestion.extension_load_serial.has_value()) {
+            m_claimed_extension_input = ClaimedExtensionInput { suggestion.text, *suggestion.extension_load_serial };
+            break;
+        }
+    }
     m_popup_shows_current_suggestions = false;
     // NB: The selection indexes the old rows, and the chrome may read it while a completion is shown below.
     m_selection = {};
@@ -811,7 +821,10 @@ bool Omnibox::accept_extension_input(String const& text, Optional<u64> load_seri
 
 void Omnibox::commit_verbatim(String text)
 {
-    if (accept_extension_input(text))
+    Optional<u64> load_serial;
+    if (m_claimed_extension_input.has_value() && m_claimed_extension_input->text == text)
+        load_serial = m_claimed_extension_input->load_serial;
+    if (accept_extension_input(text, load_serial))
         return;
     auto destination_kind = classify_user_input(text).classification != UserInputClassification::Search
         ? OmniboxDestinationKind::URL
@@ -829,6 +842,8 @@ void Omnibox::adopt_display_text_as_query()
 {
     m_provenance = TextProvenance::UserText;
     m_completion_suggestion = {};
+    if (m_query != m_display_text)
+        m_claimed_extension_input = {};
     m_query = m_display_text;
 }
 
@@ -994,6 +1009,7 @@ void Omnibox::commit(String text, OmniboxDestinationKind destination_kind)
 void Omnibox::navigate_directly_to_query(String text)
 {
     m_query = text;
+    m_claimed_extension_input = {};
     m_retained_engagement_input = {};
     abandon_popup_session();
     commit_verbatim(move(text));
