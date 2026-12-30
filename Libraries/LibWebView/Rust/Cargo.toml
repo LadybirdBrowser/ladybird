@@ -26,7 +26,10 @@ rustc-demangle = "0.1"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [target.'cfg(unix)'.dependencies]
-rustix = { version = "1", features = ["fs"] }
+rustix = { version = "1", features = ["fs", "process"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9.12"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

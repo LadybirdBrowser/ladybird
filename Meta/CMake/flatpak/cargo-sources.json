@@ -610,6 +610,13 @@
     {
         "type": "archive",
         "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/dbus/dbus-0.9.12.crate",
+        "sha256": "3ab69f03cc8c4340c9c8e315114e1658e6775a9b16a04357973aa21cec22b32e",
+        "dest": "cargo/vendor/dbus-0.9.12"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
         "url": "https://static.crates.io/crates/der/der-0.8.3.crate",
         "sha256": "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004",
         "dest": "cargo/vendor/der-0.8.3"
@@ -1201,6 +1208,13 @@
         "url": "https://static.crates.io/crates/libc/libc-0.2.192.crate",
         "sha256": "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308",
         "dest": "cargo/vendor/libc-0.2.192"
+    },
+    {
+        "type": "archive",
+        "archive-type": "tar-gzip",
+        "url": "https://static.crates.io/crates/libdbus-sys/libdbus-sys-0.2.7.crate",
+        "sha256": "328c4789d42200f1eeec05bd86c9c13c7f091d2ba9a6ea35acdf51f31bc0f043",
+        "dest": "cargo/vendor/libdbus-sys-0.2.7"
     },
     {
         "type": "archive",
@@ -2978,6 +2992,7 @@
             "echo '{\"files\": {}, \"package\": \"f46882e17999c6cc590af592290432be3bce0428cb0d5f8b6715e4dc7b383eb3\"}' > cargo/vendor/curve25519-dalek-derive-0.1.1/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f\"}' > cargo/vendor/dasp_sample-0.11.0/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"759826d540d3707afbe81a6bf65c19d99a57c83859d0b79679db04f0513c2a92\"}' > cargo/vendor/data-encoding-2.12.0/.cargo-checksum.json",
+            "echo '{\"files\": {}, \"package\": \"3ab69f03cc8c4340c9c8e315114e1658e6775a9b16a04357973aa21cec22b32e\"}' > cargo/vendor/dbus-0.9.12/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004\"}' > cargo/vendor/der-0.8.3/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"5cd0a5c643689626bec213c4d8bd4d96acc8ffdb4ad4bb6bc16abf27d5f4b553\"}' > cargo/vendor/der-parser-9.0.0/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e\"}' > cargo/vendor/deranged-0.5.9/.cargo-checksum.json",
@@ -3063,6 +3078,7 @@
             "echo '{\"files\": {}, \"package\": \"21c4b7f8957f5ba578b2e28cd5ebbc97dad58a3ad5ff26765da61e8dab8f1cad\"}' > cargo/vendor/jxl_transforms-0.8.0/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb\"}' > cargo/vendor/lazy_static-1.5.1/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308\"}' > cargo/vendor/libc-0.2.192/.cargo-checksum.json",
+            "echo '{\"files\": {}, \"package\": \"328c4789d42200f1eeec05bd86c9c13c7f091d2ba9a6ea35acdf51f31bc0f043\"}' > cargo/vendor/libdbus-sys-0.2.7/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981\"}' > cargo/vendor/libm-0.2.16/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53\"}' > cargo/vendor/linux-raw-sys-0.12.1/.cargo-checksum.json",
             "echo '{\"files\": {}, \"package\": \"47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae\"}' > cargo/vendor/litemap-0.8.3/.cargo-checksum.json",

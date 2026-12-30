@@ -83,7 +83,9 @@ if (( should_lint_rust )); then
     fi
 
     rust_target_triple=$(rustc -vV | sed -n 's/^host: //p')
-    if cargo clippy --release --target "${rust_target_triple}" -- -D clippy::all ; then
+    # The build script of libdbus-sys fails where libdbus is not installed. Clippy links nothing, so it can do without.
+    if cargo clippy --release --target "${rust_target_triple}" \
+            --config "target.${rust_target_triple}.dbus.rustc-link-lib=[\"dbus-1\"]" -- -D clippy::all ; then
         echo -e "[${GREEN}OK${NC}]: cargo clippy -- -D clippy::all"
     else
         echo -e "[${BOLD_RED}FAIL${NC}]: cargo clippy -- -D clippy::all"
