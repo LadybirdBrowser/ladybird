@@ -7,7 +7,6 @@
 
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleInvalidation.h>
@@ -602,37 +601,6 @@ void record_non_author_stylesheets(DOM::Document& document)
         });
         return sheet_id;
     });
-}
-
-bool element_validity_is_withheld(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for(element);
-    return style_engine && StyleEngineFFI::document_host_withholds_validity(style_engine->host());
-}
-
-bool can_record_element_state_change(DOM::Element& element)
-{
-    // A state an element waiting in a display:none subtree takes matters where a `:has()` argument may reach the
-    // element by a state, for style_engine_record_element_state_changed() to release the children waiting with it.
-    if (element.style_node_id() == no_style_node) {
-        if (!element.is_connected() || element.document().style_engine_notes_arrivals_without_waiting_children())
-            return false;
-        return StyleEngineFFI::style_engine_waiting_element_state_change_matters(&element);
-    }
-    return style_engine_for_published(element);
-}
-
-void defer_validity_states(DOM::Element& element)
-{
-    // An element waiting in a display:none subtree has no identity to defer under, and the state it takes may release
-    // the children waiting with it.
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine) {
-        Invalidation::record_validity_states(element);
-        return;
-    }
-    if (!element_validity_is_withheld(element))
-        style_engine->defer_element_validity_states(element);
 }
 
 void record_element_attribute_changed(DOM::Element& element, Utf16FlyString const& name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value)

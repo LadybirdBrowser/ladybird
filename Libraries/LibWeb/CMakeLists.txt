@@ -30,7 +30,6 @@ set(SOURCES
     CSS/Invalidation/AttributeInvalidator.cpp
     CSS/Invalidation/EmbeddedContentInvalidator.cpp
     CSS/Invalidation/ElementStateInvalidator.cpp
-    CSS/Invalidation/FormControlInvalidator.cpp
     CSS/Invalidation/MediaQueryInvalidator.cpp
     CSS/MediaList.cpp
     CSS/Parser/ErrorReporter.cpp

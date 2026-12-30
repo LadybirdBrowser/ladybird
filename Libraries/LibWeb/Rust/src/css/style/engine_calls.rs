@@ -37,6 +37,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::FastSet;
 use crate::platform::font_plugin::FontPlugin;
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
+use crate::stage::MainThread;
 use ak::time::{Duration, MonotonicTime};
 use libgc_api::Trace;
 use std::ffi::c_void;
@@ -474,28 +475,14 @@ pub extern "C" fn style_engine_has_recorded_input(host: &DocumentHost) -> bool {
         || !memo.nodes_with_deferred_validity_states.borrow().is_empty()
 }
 
-/// Has the engine hear the validity states of the element `node` names once its input is next submitted.
-///
-/// A form's or fieldset's validity is a statement about each control under it, so recording it as each of its controls
-/// moves would check every control of the form again for each one.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_defer_element_validity_states(host: &DocumentHost, node: u32) {
-    if let Some(node) = StyleNodeID::from_raw(node) {
-        host.engine_memo()
-            .nodes_with_deferred_validity_states
-            .borrow_mut()
-            .insert(node);
-    }
-}
-
-pub(super) fn record_deferred_validity_states(document: NodeRef) {
+pub(super) fn record_deferred_validity_states(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let nodes = host_of(document)
         .engine_memo()
         .nodes_with_deferred_validity_states
         .take();
     for node in nodes {
         if let Some(element) = node_for_style_node(document, node.raw()).filter(|node| node.element_core().is_some()) {
-            crate::css::state_invalidation::record_validity_states(element);
+            crate::css::state_invalidation::record_validity_states(main_thread, element);
         }
     }
 }
@@ -694,7 +681,7 @@ pub(crate) struct EngineMemo {
     pub(crate) parents_whose_children_changed_beside_flown_transaction: std::cell::RefCell<FastSet<StyleNodeID>>,
     /// Whether what waited for the drain of a style update that flew waits for the writes set aside, too.
     pub(super) changes_wait_for_writes_set_aside: std::cell::Cell<bool>,
-    nodes_with_deferred_validity_states: std::cell::RefCell<FastSet<StyleNodeID>>,
+    pub(crate) nodes_with_deferred_validity_states: std::cell::RefCell<FastSet<StyleNodeID>>,
     /// Whether the engine did not hear of some link whether it is a local link, as no selector tested `:local-link`.
     pub(crate) local_link_state_is_withheld: std::cell::Cell<bool>,
     /// Whether the engine did not hear of the validity of some control, as no selector tested that.

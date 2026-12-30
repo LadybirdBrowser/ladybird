@@ -187,7 +187,7 @@ impl Arrivals {
         );
     }
 
-    pub(super) fn request_frame_for_first_recorded_input(&self, host: &DocumentHost, document: NodeRef, flush: bool) {
+    pub(crate) fn request_frame_for_first_recorded_input(&self, host: &DocumentHost, document: NodeRef, flush: bool) {
         let flush = flush && document.document_core().may_have_deferred_style_change_event();
         if !flush && (self.pending.get() > 0 || host.engine_memo().has_unpublished_element_writes()) {
             return;
@@ -1018,14 +1018,6 @@ pub extern "C" fn style_engine_record_element_state_changed(
 ) {
     let (_, element) = element.enter();
     super::dom_inputs::record_element_state_changed(element, fact, new_value);
-}
-
-/// Whether a state `element`, an element waiting in a display:none subtree, takes matters: where a `:has()` argument
-/// may reach the element by a state, for the children waiting with it to be released.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_waiting_element_state_change_matters(element: EntryNode<'_>) -> bool {
-    let (_, element) = element.enter();
-    waiting_element_state_change_matters(element)
 }
 
 /// Whether a state that `element`, which waits to arrive, takes may release the children waiting with it.

@@ -13,6 +13,7 @@
 use ak::Utf16StringUnits;
 
 use crate::css::element_states::element_matches_state;
+use crate::css::state_invalidation::can_record_state_changes as element_can_record_state_changes;
 use crate::css::state_invalidation::invalidate_after_default_state_change;
 use crate::css::state_invalidation::invalidate_after_read_write_state_change;
 use crate::css::state_invalidation::invalidate_after_validity_change;
@@ -443,7 +444,7 @@ fn update_rendering_and_behavior_to_type_state(
     //               the states it matched before the change, nor for the ones it matches after it. Only a form owner,
     //               which restyles its default button as well, takes the :default state the element had.
     let form = form_owner(input);
-    let can_record_state_changes = hooks::input_step(main_thread, input, InputStep::CanRecordStateChanges, false);
+    let can_record_state_changes = element_can_record_state_changes(input);
     let was_default =
         (can_record_state_changes || form.is_some()) && element_matches_state(main_thread, input, StateFact::Default);
     let was_read_write = can_record_state_changes && element_matches_state(main_thread, input, StateFact::ReadWrite);

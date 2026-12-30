@@ -216,12 +216,6 @@ bool StyleEngine::has_recorded_input() const
     return StyleEngineFFI::style_engine_has_recorded_input(host());
 }
 
-void StyleEngine::defer_element_validity_states(DOM::Element& element)
-{
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_defer_element_validity_states(host(), element.style_node_id().value());
-}
-
 void StyleEngineFFI::web_css_lend_api_base_url(DOM::Node const* document, void* context, void (*call)(void*, ReadonlySpan<u8>))
 {
     auto serialized_api_base_url = HTML::relevant_settings_object(*document).api_base_url().serialize();

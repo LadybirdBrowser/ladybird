@@ -234,17 +234,20 @@ fn stage_local_feature(host: &DocumentHost, is_published: bool, delta: &FfiLocal
     first
 }
 
+/// The host of the style engine that hears of a change to `element`, with the identity of the element, once its initial
+/// features are published. Until they are, they will say what it is.
+#[inline(always)]
+pub(crate) fn published_host(element: &NodeRef) -> Option<(&DocumentHost, StyleNodeID)> {
+    if !element.is_connected() || element.element_core()?.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING != 0 {
+        return None;
+    }
+    Some((element.document_core().style_engine_host()?, element.style_node_id()?))
+}
+
 /// Stages `element` taking the value `new_value` of the state `fact`, where its initial features are published, and
 /// otherwise notes it of an element that may wait in a display:none subtree.
 pub(crate) fn record_element_state_changed(element: NodeRef, fact: FfiStateFact, new_value: bool) {
-    let host = match element.is_connected() {
-        true => element.document_core().style_engine_host(),
-        false => None,
-    };
-    let published = element
-        .element_core()
-        .is_some_and(|core| core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING == 0);
-    let (Some(host), Some(node), true) = (host, element.style_node_id(), published) else {
+    let Some((host, node)) = published_host(&element) else {
         super::arrivals::record_waiting_element_state_changed(element, fact as u8);
         return;
     };
@@ -284,19 +287,9 @@ pub(crate) fn record_element_emptiness_changed(
 
 /// Stages that `element` is now `:empty` as `is_empty` says.
 pub(crate) fn record_element_emptiness(element: NodeRef, is_empty: bool) {
-    let host = match element.is_connected() {
-        true => element.document_core().style_engine_host(),
-        false => None,
-    };
-    let (Some(host), Some(node)) = (host, element.style_node_id()) else {
+    let Some((host, node)) = published_host(&element) else {
         return;
     };
-    if element
-        .element_core()
-        .is_some_and(|core| core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING != 0)
-    {
-        return;
-    }
     let memo = host.engine_memo();
     memo.arrivals
         .request_frame_for_first_recorded_input(host, element.document(), false);
@@ -322,16 +315,7 @@ pub(super) fn record_element_directionality(
     element: NodeRef,
     parent: Option<StyleAtomID>,
 ) -> Option<StyleAtomID> {
-    let host = match element.is_connected() {
-        true => element.document_core().style_engine_host(),
-        false => None,
-    };
-    let published = element
-        .element_core()
-        .is_some_and(|core| core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING == 0);
-    let (Some(host), Some(node), true) = (host, element.style_node_id(), published) else {
-        return None;
-    };
+    let (host, node) = published_host(&element)?;
     let intern = |direction| {
         let name = match direction {
             DIRECTIONALITY_RTL => ak::fly_string_raw!("rtl"),

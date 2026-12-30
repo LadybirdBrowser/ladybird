@@ -742,7 +742,7 @@ fn read_style_beside_pending_work(
     }
     let host = host_of(document);
     // A form or fieldset with deferred validity states holds no unpublished write yet for the check below to see.
-    record_deferred_validity_states(document);
+    record_deferred_validity_states(main_thread, document);
     if has_dirty_style_attributes_to_report(main_thread, document)
         || has_unreported_style_attributes_to_report(main_thread, document)
         || has_noted_assigned_slot_changes(document)
