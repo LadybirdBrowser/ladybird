@@ -151,7 +151,6 @@ set(SOURCES
     HTML/LocalNavigable.cpp
     HTML/LocalTraversableNavigable.cpp
     HTML/Location.cpp
-    HTML/MessageEvent.cpp
     HTML/MessagePort.cpp
     HTML/Navigable.cpp
     HTML/NavigableContainer.cpp
@@ -264,7 +263,6 @@ set(SOURCES
     PermissionsAPI/Permissions.cpp
     PermissionsAPI/PermissionStore.cpp
     PictureInPicture/PictureInPictureController.cpp
-    PictureInPicture/PictureInPictureEvent.cpp
     PictureInPicture/PictureInPictureWindow.cpp
     PointerLock/PointerLock.cpp
     Platform/EventLoopPlugin.cpp
@@ -328,7 +326,6 @@ set(SOURCES
     WebRTC/RTCRtpScriptTransform.cpp
     WebRTC/RTCRtpScriptTransformer.cpp
     WebRTC/RTCRtpSender.cpp
-    WebRTC/RTCTransformEvent.cpp
     WebRTC/ReceivedMediaTiming.cpp
     WebRTC/TransformedAudioSink.cpp
     WebSockets/WebSocket.cpp

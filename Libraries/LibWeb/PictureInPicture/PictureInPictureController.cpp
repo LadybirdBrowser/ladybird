@@ -14,13 +14,15 @@
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
-#include <LibWeb/PictureInPicture/PictureInPictureEvent.h>
 #include <LibWeb/PictureInPicture/PictureInPicturePlayerDOM.h>
 #include <LibWeb/PictureInPicture/PictureInPictureWindow.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/Promise.h>
 
 namespace Web::PictureInPicture {
+
+// Defined in Bindings/Rust/src/picture_in_picture/picture_in_picture_event.rs.
+extern "C" void web_rust_picture_in_picture_fire_an_event(DOM::Element&, FlatPtr event_name, PictureInPictureWindow&);
 
 GC_DEFINE_ALLOCATOR(PictureInPictureController);
 
@@ -63,8 +65,7 @@ static void reject_promise_with_invalid_state_error(WebIDL::Promise& promise, Ut
 
 static void fire_picture_in_picture_event(DOM::Element& element, Utf16FlyString const& event_name, PictureInPictureWindow& window)
 {
-    auto event = create_picture_in_picture_event(event_name, { .bubbles = true }, window);
-    element.dispatch_event(event);
+    web_rust_picture_in_picture_fire_an_event(element, event_name.raw_identity(), window);
 }
 
 void PictureInPictureController::enqueue_request(HTML::HTMLVideoElement& video, WebIDL::Promise& promise)

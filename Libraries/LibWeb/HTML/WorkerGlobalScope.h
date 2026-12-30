@@ -55,6 +55,7 @@ public:
     void set_name(Utf16String const&);
     void set_type(WorkerType);
     void set_internal_port(GC::Ref<MessagePort>);
+    void queue_a_connect_event(GC::Ref<MessagePort> inside_port);
 
     Web::Page* page();
 
