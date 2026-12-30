@@ -7,12 +7,7 @@
 //! The encoding sniffing algorithm, https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
 
 #[cfg(not(test))]
-use core::ffi::c_void;
-
-#[cfg(not(test))]
 use crate::dom::hooks;
-#[cfg(not(test))]
-use crate::dom::node::NodeCell;
 #[cfg(not(test))]
 use crate::dom::node_ref::NodeRef;
 use crate::encoding_declaration_prescan::EncodingDeclarationPrescan;
@@ -23,7 +18,11 @@ use crate::encoding_detection::prescan_for_utf16_xml_declaration;
 use crate::encoding_detection::run_bom_sniff;
 use crate::encoding_detection::standardized_encoding;
 #[cfg(not(test))]
+use crate::html::key_input::container_document;
+#[cfg(not(test))]
 use crate::stage::MainThread;
+#[cfg(not(test))]
+use liburl_rust::url::HostKind;
 
 // https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -176,26 +175,6 @@ pub fn run_encoding_sniffing_algorithm(
     sniff_encoding_after_prescan(input, document)
 }
 
-/// The facts of a document that C++ knows, as it lends them. An empty span stands for an absent value.
-#[cfg(not(test))]
-#[repr(C)]
-struct FfiDocumentFacts<'a> {
-    same_origin_container_document_encoding: ak::Span<'a, u8>,
-    domain: ak::Span<'a, u8>,
-    is_file_url: bool,
-}
-
-#[cfg(not(test))]
-unsafe extern "C" {
-    /// Calls `on_facts` once with `context` and the facts, which it lends for the call.
-    fn web_html_encoding_sniffing_document_facts(
-        document: &NodeCell,
-        loading_container_document: Option<&NodeCell>,
-        context: *mut c_void,
-        on_facts: unsafe extern "C" fn(context: *mut c_void, facts: &FfiDocumentFacts<'_>),
-    );
-}
-
 /// Runs `read` with what the encoding sniffing algorithm needs to know of `document`.
 /// NB: A document that is being loaded by a navigation has no node navigable until it is activated, which can happen
 ///     after its parser starts. `loading_container_document` is the container document of the navigable that the
@@ -206,34 +185,27 @@ pub(crate) fn with_document_facts<R>(
     loading_container_document: Option<NodeRef>,
     read: impl Fn(&DocumentFacts<'_>) -> R,
 ) -> R {
-    type OnFacts<'a> = &'a mut dyn FnMut(&DocumentFacts<'_>);
-
-    unsafe extern "C" fn on_facts(context: *mut c_void, facts: &FfiDocumentFacts<'_>) {
-        fn non_empty<'a>(span: &ak::Span<'a, u8>) -> Option<&'a [u8]> {
-            Some(span.as_slice()).filter(|bytes| !bytes.is_empty())
-        }
-
-        // SAFETY: C++ passes the callback below.
-        let callback = unsafe { &mut *context.cast::<OnFacts<'_>>() };
-        callback(&DocumentFacts {
-            same_origin_container_document_encoding: non_empty(&facts.same_origin_container_document_encoding),
-            domain: non_empty(&facts.domain),
-            is_file_url: facts.is_file_url,
-        });
-    }
-
-    let mut result = None;
-    let mut callback: OnFacts<'_> = &mut |facts| result = Some(read(facts));
-    // SAFETY: The documents are live, as is the callback for the call.
-    unsafe {
-        web_html_encoding_sniffing_document_facts(
-            document.cell(),
-            loading_container_document.as_ref().map(NodeRef::cell),
-            (&raw mut callback).cast(),
-            on_facts,
-        );
-    }
-    result.expect("C++ calls back with the facts")
+    let core = document.document_core();
+    let same_origin_container_document_encoding = loading_container_document
+        .or_else(|| container_document(document))
+        .filter(|container| {
+            container
+                .document_core()
+                .origin
+                .get()
+                .is_same_origin(&core.origin.get())
+        })
+        .map(|container| container.document_object().encoding_or_default().as_bytes());
+    let url = core.url.get();
+    let domain = url
+        .serialized_host()
+        .filter(|_| url.host_kind() == HostKind::Domain)
+        .map(str::as_bytes);
+    read(&DocumentFacts {
+        same_origin_container_document_encoding,
+        domain,
+        is_file_url: url.scheme() == "file",
+    })
 }
 
 /// The encoding sniffing algorithm, for the resource `input` that `document` is loaded from, see with_document_facts().

@@ -1624,20 +1624,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         Path::new("ComputedValuesRustFFI.h"),
     );
 
-    // Encoding-detection header - namespace Web::HTML::Parser.
-    let mut html_config = base_config.clone();
-    html_config.namespaces = Some(vec!["Web".to_string(), "HTML".to_string(), "Parser".to_string()]);
-    html_config.export.include = ["rust_html_run_prescan_byte_stream_algorithm"]
-        .map(String::from)
-        .to_vec();
-
-    generate_ffi_header(
-        html_config,
-        &[manifest_dir.join("src/encoding_detection.rs")],
-        out_dir,
-        Path::new("HTML/Parser/RustFFI.h"),
-    );
-
     // Layout tree-builder header - namespace Web::Layout::RustFFI. The C++ layout tree
     // wrappers drive the node arena through slot ids.
     let mut tree_builder_config = base_config.clone();

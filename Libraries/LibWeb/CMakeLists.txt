@@ -177,7 +177,6 @@ set(SOURCES
     HTML/NavigatorBeacon.cpp
     HTML/Numbers.cpp
     HTML/OffscreenCanvas.cpp
-    HTML/Parser/HTMLEncodingDetection.cpp
     HTML/Parser/HTMLParser.cpp
     HTML/Parser/IncrementalDocumentParser.cpp
     HTML/Parser/TokenDump.cpp
@@ -463,7 +462,6 @@ generate_rust_ffi_headers(
         Fetch/RustFFI.h
         MediaClient/RustFFI.h
         MediaCapture/ScreenCaptureRustFFI.h
-        HTML/Parser/RustFFI.h
         RustFFI.h
         WebAudio/RustFFI.h
         StyleValueRustFFI.h
@@ -671,7 +669,6 @@ if(NOT BUILD_SHARED_LIBS AND NOT MSVC)
     # Rust archives: when they change, LibWeb re-archives, and POST_BUILD
     # re-merges the fresh Rust objects.
     set_property(SOURCE CSS/Parser/RustSyntaxParsing.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
-    set_property(SOURCE HTML/Parser/HTMLEncodingDetection.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
     set_property(SOURCE Layout/LayoutRustBridge.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
     set_property(SOURCE Layout/UpdateLayout.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
     set_property(SOURCE Painting/PaintingRustBridge.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
