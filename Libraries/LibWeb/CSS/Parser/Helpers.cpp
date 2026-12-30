@@ -12,7 +12,6 @@
 #include <LibTextCodec/Decoder.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 
 namespace Web {
 
@@ -27,20 +26,6 @@ NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingPar
         return CSS::StyleSheetState::create(CSS::RustRuleList {}, nullptr, move(media_list), location);
     }
     return CSS::Parser::Parser { context }.parse_as_css_stylesheet(css, location, move(media_list));
-}
-
-CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const& context, StringView string, CSS::PropertyID property_id)
-{
-    if (string.is_empty())
-        return {};
-    return parse_css_value(context, Utf16String::from_utf8(string), property_id);
-}
-
-CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const& context, Utf16View string, CSS::PropertyID property_id)
-{
-    if (string.is_empty())
-        return {};
-    return CSS::Parser::Parser { context }.parse_as_css_value(string, property_id);
 }
 
 Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const& context, Utf16View css_text)

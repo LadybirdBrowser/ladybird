@@ -14,12 +14,9 @@
 #include <LibGC/Ptr.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CSS/DescriptorID.h>
-#include <LibWeb/CSS/Enums.h>
 #include <LibWeb/CSS/Parser/RuleContext.h>
 #include <LibWeb/CSS/Parser/RustSyntaxParsing.h>
 #include <LibWeb/CSS/RustMediaList.h>
-#include <LibWeb/CSS/Selector.h>
-#include <LibWeb/CSS/Supports.h>
 #include <LibWeb/CSS/URL.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/Export.h>
@@ -27,30 +24,18 @@
 
 namespace Web::CSS::Parser {
 
-enum SpecialContext : u8 {
-    CanvasContextGenericValue,
-    DOMMatrixInitString,
-    MediaCondition,
-    OnScreenCanvasContextFontValue
-};
-// FIXME: Use PropertyNameAndID instead of PropertyID as the context, for registered custom properties.
-using ValueParsingContext = Variant<PropertyID, SpecialContext>;
-
 enum class ParsingMode {
     Normal,
     ContentBlocker,
-    SVGPresentationAttribute, // See https://svgwg.org/svg2-draft/types.html#presentation-attribute-css-value
 };
 
 struct WEB_API ParsingParams {
     explicit ParsingParams(ParsingMode = ParsingMode::Normal);
-    explicit ParsingParams(ValueParsingContext);
     explicit ParsingParams(DOM::Document const&, ParsingMode = ParsingMode::Normal);
 
     GC::Ptr<DOM::Document const> document;
     ParsingMode mode { ParsingMode::Normal };
 
-    Vector<ValueParsingContext> value_context;
     Vector<RuleContext> rule_context;
     RustNamespaceContext declared_namespaces;
 };
@@ -72,16 +57,8 @@ public:
     Optional<RustRule> parse_as_css_rule(Utf16View);
     RustRuleList parse_as_stylesheet_contents(Utf16View);
 
-    RustStyleValueHandle parse_as_css_value(Utf16View, PropertyID);
-
-    [[nodiscard]] double source_size_in_pixels(Utf16View sizes, double const* auto_width);
-
 private:
     RustStyleSheetParse parse_stylesheet(Utf16View);
-    enum class ParseContextMode {
-        Syntax,
-        Value,
-    };
     // Self-referential: `context` points into this object's storage.
     struct ParseContextStorage {
         AK_ALLOC_WITH_KMALLOC;
@@ -90,18 +67,13 @@ private:
         AK_MAKE_NONMOVABLE(ParseContextStorage);
 
     public:
-        ParseContextStorage(Parser&, ParseContextMode, Optional<PropertyID>);
+        explicit ParseContextStorage(Parser&);
 
-        Vector<ValueParserFFI::FfiValueParsingContext, 2> value_contexts;
         Optional<ValueParserFFI::FfiViewportSize> viewport_size;
         StringView document_url;
         ValueParserFFI::ParseContext context {};
     };
 
-    ParseContextStorage make_parse_context(ParseContextMode, Optional<PropertyID> direct_property_context = {});
-
-    bool in_quirks_mode() const;
-    bool is_parsing_svg_presentation_attribute() const;
     // The rule contexts as the bytes the Rust parser reads them as.
     ReadonlyBytes rule_context_bytes() const
     {
@@ -112,7 +84,6 @@ private:
     GC::Ptr<DOM::Document const> m_document;
     ParsingMode m_parsing_mode { ParsingMode::Normal };
 
-    Vector<ValueParsingContext> m_value_context;
     size_t m_random_function_index = 0;
     Vector<RuleContext> m_rule_context;
     RustNamespaceContext m_declared_namespaces;
@@ -124,8 +95,6 @@ namespace Web {
 
 NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingParams const&, StringView, Optional<::URL::URL> location = {}, CSS::RustMediaList media_list = {});
 NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingParams const&, Utf16View, Optional<::URL::URL> location = {}, CSS::RustMediaList media_list = {});
-WEB_API CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const&, StringView, CSS::PropertyID);
-CSS::RustStyleValueHandle parse_css_value(CSS::Parser::ParsingParams const&, Utf16View, CSS::PropertyID);
 Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const&, Utf16View);
 WEB_API ErrorOr<Utf16String> css_decode_bytes(Optional<StringView> const& environment_encoding, Optional<StringView> mime_type_charset, ReadonlyBytes encoded_string);
 
