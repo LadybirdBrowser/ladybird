@@ -222,14 +222,16 @@ impl BackingStore {
 const MAXIMUM_BACKING_STORE_COUNT: usize = 8;
 const RESIZE_PADDING: i32 = 256;
 
-// A store shown on screen is let go of when the next one is shown, but on macOS the window server is handed the surface
-// itself, and keeps reading it until it has composited the replacement. A third store lets the compositor keep
-// rendering through that window instead of waiting for it.
+// A store shown on screen is let go of when the next one is shown, but on macOS, and in a remote layer on Windows, the
+// window server is handed the surface itself, and keeps reading it until it has composited the replacement. A third
+// store lets the compositor keep rendering through that window instead of waiting for it.
 fn backing_store_count_for(publication: StorePublication) -> usize {
-    if cfg!(target_os = "macos") && publication != StorePublication::Unpublished {
-        return 3;
-    }
-    2
+    let window_server_reads_stores = match publication {
+        StorePublication::Unpublished => false,
+        StorePublication::Published => cfg!(target_os = "macos"),
+        StorePublication::ShownInRemoteLayer => cfg!(any(target_os = "macos", windows)),
+    };
+    if window_server_reads_stores { 3 } else { 2 }
 }
 
 // Whether the memory of a 32-bit bitmap of the size could not be addressed.
