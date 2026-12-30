@@ -83,6 +83,7 @@ use crate::css::selector::PseudoElementType;
 use crate::css::state_invalidation::invalidate_after_custom_element_state_change;
 use crate::css::state_invalidation::invalidate_style_after_attribute_change;
 use crate::css::style::arrivals::ElementInputChange;
+use crate::css::style::arrivals::note_unpublished_inline_style_that_may_follow_scrolling;
 use crate::css::style::arrivals::record_element_input_changed;
 use crate::css::style::arrivals::record_waiting_element_classes_changed;
 use crate::css::style::arrivals::record_waiting_element_id_changed;
@@ -356,6 +357,7 @@ fn attribute_change_steps(
         }
     } else if local_name == ak::fly_string_raw!("style") {
         style_attribute_changed(main_thread, element, value);
+        note_unpublished_inline_style_that_may_follow_scrolling(main_thread, element);
     } else if local_name == ak::fly_string_raw!("dir") {
         record_element_input_changed(main_thread, element, ElementInputChange::DirAttribute);
     } else if local_name == ak::fly_string_raw!("lang") {

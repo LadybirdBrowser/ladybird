@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<body>
+<script>
+    // A rendering update finds scroll timelines and scroll-state() containers once it has laid the document out. So the
+    // style update of a document that declares either holds that document's tasks, and those of the documents that can
+    // reach it, wherever the declaration is.
+    const rule = value => `.unused { ${value} }`;
+    const named = rule("animation-timeline: --timeline");
+    const sheetURL = text => `data:text/css,${encodeURIComponent(text)}`;
+    const styled = text => document => (document.querySelector("style").textContent = text);
+    const constructed = document => {
+        const sheet = new document.defaultView.CSSStyleSheet();
+        sheet.replaceSync(named);
+        return sheet;
+    };
+    const inShadow = document => document.getElementById("host").attachShadow({ mode: "open" });
+    const shownSubtree = async (document, markup, edit = () => {}) => {
+        const host = document.getElementById("host");
+        document.querySelector("style").textContent = ".hidden { display: none; }";
+        host.className = "hidden";
+        await twoFramesLanded();
+        host.innerHTML = markup;
+        await twoFramesLanded();
+        edit(host.querySelector("b"));
+        await twoFramesLanded();
+        return () => (host.className = "");
+    };
+    const cases = {
+        "no declaration": () => {},
+        "animation shorthand": styled(rule("animation: move 1s")),
+        "animation shorthand with var()": styled(rule("animation: var(--animation)")),
+        "auto": styled(rule("animation-timeline: auto")),
+        "none, auto": styled(rule("animation-timeline: none, auto")),
+        "in @keyframes": styled("@keyframes move { from { animation-timeline: --timeline; } }"),
+        "name": styled(named),
+        "name, beside a transition": styled(`${named} .unused { transition: color 1s; }`),
+        "name, beside a resize observer": document => {
+            styled(named)(document);
+            new document.defaultView.ResizeObserver(() => {}).observe(document.body);
+        },
+        "auto, name": styled(rule("animation-timeline: auto, --timeline")),
+        "scroll()": styled(rule("animation-timeline: scroll()")),
+        "view()": styled(rule("animation-timeline: view()")),
+        "var()": styled(rule("animation-timeline: var(--timeline)")),
+        "container-type: size": styled(rule("container-type: size")),
+        "container shorthand": styled(rule("container: name / inline-size")),
+        "container-type: scroll-state": styled(rule("container-type: scroll-state")),
+        "container-type: size scroll-state": styled(rule("container-type: size scroll-state")),
+        "container shorthand with scroll-state": styled(rule("container: name / scroll-state")),
+        "container shorthand with var()": styled(rule("container: var(--container)")),
+        "nested rule": styled(".unused { & b { animation-timeline: --timeline; } }"),
+        "in @media that doesn't apply": styled(`@media print { ${named} }`),
+        "imported sheet": async document => {
+            const style = document.querySelector("style");
+            const loaded = new Promise(resolve => (style.onload = resolve));
+            style.textContent = `@import url("${sheetURL(named)}");`;
+            await loaded;
+        },
+        "linked sheet": async document => {
+            const link = document.createElement("link");
+            const loaded = new Promise(resolve => (link.onload = resolve));
+            link.rel = "stylesheet";
+            link.href = sheetURL(named);
+            document.head.append(link);
+            await loaded;
+        },
+        "constructed sheet": document => document.adoptedStyleSheets.push(constructed(document)),
+        "sheet in a shadow root": document => (inShadow(document).innerHTML = `<style>${named}</style>`),
+        "constructed sheet in a shadow root": document => inShadow(document).adoptedStyleSheets.push(constructed(document)),
+        "style attribute": document => document.getElementById("host").setAttribute("style", "animation-timeline: --timeline"),
+        "parsed style attribute": document => (document.getElementById("host").innerHTML = `<b style="animation-timeline: --timeline"></b>`),
+        "style attribute in a shadow root": document => (inShadow(document).innerHTML = `<b style="animation-timeline: --timeline"></b>`),
+        "style attribute in a hidden subtree that is shown": document =>
+            shownSubtree(document, `<div><b style="animation-timeline: --timeline"></b></div>`),
+        "style attribute set in a hidden subtree that is shown": document =>
+            shownSubtree(document, `<div><b style="color: red"></b></div>`, b => b.setAttribute("style", "animation-timeline: --timeline")),
+        "style object set in a hidden subtree that is shown": document =>
+            shownSubtree(document, `<div><b style="color: red"></b></div>`, b => (b.style.animationTimeline = "--timeline")),
+        "style object": document => (document.getElementById("host").style.animationTimeline = "--timeline"),
+        "style object with the shorthand": document => (document.getElementById("host").style.animation = "1s"),
+        "style object with container-type": document => (document.getElementById("host").style.containerType = "scroll-state"),
+        "insertRule()": document => document.styleSheets[0].insertRule(named),
+        "style of a rule": document => {
+            const sheet = document.styleSheets[0];
+            sheet.insertRule(rule("color: red"));
+            document.defaultView.getComputedStyle(document.body).color;
+            sheet.cssRules[0].style.animationTimeline = "--timeline";
+        },
+    };
+    promiseTest(async () => {
+        for (const [name, declare] of Object.entries(cases)) {
+            const iframe = document.createElement("iframe");
+            iframe.srcdoc = "<!DOCTYPE html><style></style><div id=host></div><div id=box>box</div>";
+            const loaded = new Promise(resolve => (iframe.onload = resolve));
+            document.body.append(iframe);
+            await loaded;
+            const inner = iframe.contentDocument;
+            const change = await declare(inner);
+            const holds = await whileRecordingInFlight(
+                () => {
+                    inner.getElementById("box").style.color = "green";
+                    if (typeof change === "function")
+                        change();
+                },
+                state => `${state}, ${internals.renderingUpdateHoldsTasksOf(inner)}, ${internals.renderingUpdateHoldsTasksOf(document)}`, "style");
+            println(`${name}: ${holds}`);
+            iframe.remove();
+        }
+    });
+</script>

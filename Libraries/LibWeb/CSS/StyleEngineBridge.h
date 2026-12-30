@@ -118,6 +118,7 @@ public:
     [[nodiscard]] bool has_recorded_input() const;
     [[nodiscard]] bool has_pending_transaction(Layout::BegunRead const& read) const;
     [[nodiscard]] bool css_transitions_may_observe_style_changes() const { return StyleEngineFFI::style_engine_css_transitions_may_observe_style_changes(host()); }
+    [[nodiscard]] bool style_may_follow_scrolling() const { return StyleEngineFFI::style_engine_style_may_follow_scrolling(host()); }
 
     // The render state that owns the engine, which the document's layout node arena shares.
     [[nodiscard]] Layout::RenderDocument& render_document() { return *m_render_document; }

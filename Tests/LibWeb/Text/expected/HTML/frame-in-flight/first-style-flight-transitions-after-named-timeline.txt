@@ -1,0 +1,8 @@
+timeline in the next task: ScrollTimeline
+animation before its removal: running, pending: false
+animationstart on target
+animationstart on removed
+transitionrun on read
+started at the time of the read: true
+animationcancel on removed
+frame 2: 0 transitions, opacity 1

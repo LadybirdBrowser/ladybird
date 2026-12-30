@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<script src="first-style-flight.js"></script>
+<body>
+<div id="target">target</div>
+<div id="scroller"><div id="content"></div></div>
+<script>
+    // A style sheet that arrives beside the first style update is the next rendering update's. The first one holds no task
+    // for the scroll timeline it declares, and the next one does, until it has laid the document out.
+    const result = besideFirstStyleUpdate(async (settle, frame) => {
+        const state = () => `${internals.frameSchedulerState()}, holds tasks: ${internals.renderingUpdateHoldsTasksOf(document)}`;
+        const log = [`first update: ${state()}`];
+        const style = document.createElement("style");
+        style.textContent = `
+            @keyframes grow { from { width: 0px; } to { width: 200px; } }
+            #target { width: 0px; animation: grow auto linear; animation-timeline: --scroller; }
+            #scroller { overflow-y: hidden; width: 200px; height: 200px; scroll-timeline-name: --scroller; }
+            #content { margin: 400px 0px; height: 100px; }`;
+        document.head.append(style);
+        log.push(`once the sheet is there: ${state()}`);
+        await settle();
+        log.push(`after the first update: ${state()}`);
+        const ran = new Promise(resolve => {
+            requestAnimationFrame(() => {
+                internals.holdNextFrame("style");
+                setTimeout(() => {
+                    log.push(`next update: ${state()}`);
+                    resolve();
+                }, 0);
+            });
+        });
+        internals.injectRenderingOpportunity(performance.now());
+        await ran;
+        await settle();
+        log.push(`after the next update: ${state()}`);
+        await frame(() => {
+            log.push(`frame 2: ${target.getAnimations().map(animation => animation.timeline?.constructor.name ?? "no timeline").join(", ")}`);
+            scroller.scrollTop = 350;
+        });
+        await frame(() => log.push(`frame 3: ${getComputedStyle(target).width}`));
+        return log;
+    });
+    promiseTest(async () => (await result).forEach(line => println(line)));
+</script>

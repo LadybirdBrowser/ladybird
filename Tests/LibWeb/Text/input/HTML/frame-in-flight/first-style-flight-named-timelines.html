@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<script src="first-style-flight.js"></script>
+<style>
+    @keyframes grow { from { width: 0px; } to { width: 200px; } }
+    body { timeline-scope: --scroller; }
+    #target { width: 0px; animation: grow auto linear; animation-timeline: --scroller; }
+    #scroller { overflow-y: hidden; width: 200px; height: 200px; scroll-timeline-name: --scroller; }
+    #unscoped { width: 0px; animation: grow auto linear; animation-timeline: --unscoped; }
+    #other-scroller { overflow-y: hidden; width: 200px; height: 200px; scroll-timeline-name: --unscoped; }
+    #content, #other-content { margin: 400px 0px; height: 100px; }
+</style>
+<body>
+<div id="target">target</div>
+<div id="unscoped">unscoped</div>
+<div id="scroller"><div id="content"></div></div>
+<div id="other-scroller"><div id="other-content"></div></div>
+<script>
+    // Each element with an animation comes before the one that declares its timeline. The animation follows that timeline
+    // once the document's first rendering update is over, which holds the document's tasks until then.
+    const result = besideFirstStyleUpdate(async (settle, frame) => {
+        const log = [`${internals.frameSchedulerState()}, holds tasks: ${internals.renderingUpdateHoldsTasksOf(document)}`];
+        await settle();
+        await frame(() => {
+            const timelines = document.getAnimations().map(animation => animation.timeline?.constructor.name ?? "no timeline");
+            log.push(`frame 1: ${timelines.join(", ") || "no animations"}`);
+            scroller.scrollTop = 350;
+            document.getElementById("other-scroller").scrollTop = 350;
+        });
+        await frame(() => log.push(`frame 2: ${getComputedStyle(target).width}, ${getComputedStyle(unscoped).width}`));
+        return log;
+    });
+    promiseTest(async () => (await result).forEach(line => println(line)));
+</script>
