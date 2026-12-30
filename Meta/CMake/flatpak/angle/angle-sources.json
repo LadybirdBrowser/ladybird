@@ -2,21 +2,21 @@
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/chromium/src/build.git",
-        "commit": "169fcf699b64d2d5e75a391beaec8a7ad6e41a7f",
+        "commit": "91db6a28b4f05dbd925eba020d4e76896e48d4a8",
         "dest": "angle/build",
         "disable-submodules": true
     },
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/chromium/src/testing",
-        "commit": "0d5210a4b1978e7e2c6b8623c719dff0a0994a8f",
+        "commit": "934f51864343473d0b2ba2346e4fa4d6e4ca83ac",
         "dest": "angle/testing",
         "disable-submodules": true
     },
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/chromium/src/third_party/abseil-cpp",
-        "commit": "e3d58ba1a2a04f85225c3c04fa4603bb64399b2c",
+        "commit": "661da47592c61f085615ea0f96f442a215399688",
         "dest": "angle/third_party/abseil-cpp",
         "disable-submodules": true
     },
@@ -37,7 +37,7 @@
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/chromiumos/third_party/libdrm.git",
-        "commit": "ad78bb591d02162d3b90890aa4d0a238b2a37cde",
+        "commit": "e984d448b8b17aab853369e6c203e53719f46de1",
         "dest": "angle/third_party/libdrm/src",
         "disable-submodules": true
     },
@@ -58,63 +58,63 @@
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/external/github.com/KhronosGroup/OpenGL-Registry",
-        "commit": "200cea4030cb49d3e40677379e6368a5f0e8c27b",
+        "commit": "9cb90ca4902d588bef3c830fbb1da484893bd5fb",
         "dest": "angle/third_party/OpenGL-Registry/src",
         "disable-submodules": true
     },
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/external/github.com/Tencent/rapidjson",
-        "commit": "781a4e667d84aeedbeb8184b7b62425ea66ec59f",
+        "commit": "297637bc0a0f00dc504dbc1a47ebdaa577f8ae19",
         "dest": "angle/third_party/rapidjson/src",
         "disable-submodules": true
     },
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Headers",
-        "commit": "2a611a970fdbc41ac2e3e328802aed9985352dca",
+        "commit": "6efe5ae6b7c6ad29da3f2cc3f164b9c3d72b78b1",
         "dest": "angle/third_party/spirv-headers/src",
         "disable-submodules": true
     },
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/external/github.com/KhronosGroup/SPIRV-Tools",
-        "commit": "108b19e5c6979f496deffad4acbe354237afa7d3",
+        "commit": "b570f00a782a7bf4006964e8284dd8c10c4c549b",
         "dest": "angle/third_party/spirv-tools/src",
         "disable-submodules": true
     },
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Headers",
-        "commit": "10739e8e00a7b6f74d22dd0a547f1406ff1f5eb9",
+        "commit": "9fbc2a782ee3f8a4db64e7d991e23da75e893f44",
         "dest": "angle/third_party/vulkan-headers/src",
         "disable-submodules": true
     },
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Loader",
-        "commit": "c8a2c8c9164a58ce71c1c77104e28e8de724539e",
+        "commit": "dc0519b95997439e470df1b9214e4b3b2a2c6a2d",
         "dest": "angle/third_party/vulkan-loader/src",
         "disable-submodules": true
     },
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/external/github.com/KhronosGroup/Vulkan-Tools",
-        "commit": "e3fc64396755191b3c51e5c57d0454872e7fa487",
+        "commit": "bfac990e5eaed6acc4ba217e25d305cabd408740",
         "dest": "angle/third_party/vulkan-tools/src",
         "disable-submodules": true
     },
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/external/github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator",
-        "commit": "56300b29fbfcc693ee6609ddad3fdd5b7a449a21",
+        "commit": "7e55b011e16182fc349149abbd3aaf3b1db46421",
         "dest": "angle/third_party/vulkan_memory_allocator",
         "disable-submodules": true
     },
     {
         "type": "git",
         "url": "https://chromium.googlesource.com/chromium/src/third_party/zlib",
-        "commit": "4028ebf8710ee39d2286cb0f847f9b95c59f84d8",
+        "commit": "9f9f52c60a14e8e772fb561029ae0a121fef7609",
         "dest": "angle/third_party/zlib",
         "disable-submodules": true
     }

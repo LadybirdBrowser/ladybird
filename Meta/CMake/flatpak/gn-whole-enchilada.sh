@@ -2,10 +2,10 @@
 
 set -e
 
-REV_SHORT=97b68a0 # 97b68a0bb62b7528bc3491c7949d6804223c2b82
-REV_NUM=2255 # git describe HEAD --match initial-commit | cut -d- -f3
+REV_SHORT=ed7fee0 # ed7fee04cb30b96ed40ef188acfad5417349e399
+REV_NUM=2614 # git describe HEAD --match initial-commit | cut -d- -f3
 
-env CC=gcc CXX=g++ python3 build/gen.py --no-last-commit-position
+env CC=gcc CXX=g++ python3 build/gen.py --no-last-commit-position --allow-warnings
 
 cat > out/last_commit_position.h <<EOF
     #ifndef OUT_LAST_COMMIT_POSITION_H_
@@ -17,6 +17,6 @@ cat > out/last_commit_position.h <<EOF
     #endif  // OUT_LAST_COMMIT_POSITION_H_
 EOF
 
-ninja -j"$(nproc)" -C out
+ninja -j"$(nproc)" -C out gn
 
 install -Dm755 out/gn -t "$FLATPAK_DEST/bin"

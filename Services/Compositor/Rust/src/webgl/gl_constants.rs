@@ -6,6 +6,7 @@
 
 pub const GL_NO_ERROR: u32 = 0;
 pub const GL_NONE: u32 = 0;
+pub const GL_INVALID_OPERATION: u32 = 0x0502;
 pub const GL_OUT_OF_MEMORY: u32 = 0x0505;
 pub const GL_COLOR: u32 = 0x1800;
 pub const GL_EXTENSIONS: u32 = 0x1F03;

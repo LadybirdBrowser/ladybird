@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1;
+        canvas.height = 1;
+        const gl = canvas.getContext("webgl2");
+        const attributeCount = gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
+        const indexes = Array.from({ length: attributeCount }, (_, index) => index);
+
+        const compile = (type, source) => {
+            const shader = gl.createShader(type);
+            gl.shaderSource(shader, `#version 300 es\nprecision highp float;\n${source}`);
+            gl.compileShader(shader);
+            return shader;
+        };
+
+        for (const builtIn of ["gl_VertexID", "gl_InstanceID", "gl_VertexID + gl_InstanceID"]) {
+            const program = gl.createProgram();
+            gl.attachShader(
+                program,
+                compile(
+                    gl.VERTEX_SHADER,
+                    `${indexes.map(index => `in vec4 a${index};`).join("\n")}
+                    out vec4 color;
+                    void main() {
+                        vec4 sum = ${indexes.map(index => `a${index}`).join(" + ")};
+                        color = vec4(sum.x / ${attributeCount}.0, float(${builtIn}), 0.0, 1.0);
+                        gl_Position = vec4(0.0, 0.0, 0.0, 1.0);
+                        gl_PointSize = 1.0;
+                    }`
+                )
+            );
+            gl.attachShader(
+                program,
+                compile(gl.FRAGMENT_SHADER, "in vec4 color; out vec4 result; void main() { result = color; }")
+            );
+            gl.linkProgram(program);
+            println(`${builtIn}: linked: ${gl.getProgramParameter(program, gl.LINK_STATUS)}`);
+
+            gl.useProgram(program);
+            for (const index of indexes) gl.vertexAttrib4f(index, 1, 0, 0, 0);
+            gl.drawArraysInstanced(gl.POINTS, 0, 1, 1);
+            const pixel = new Uint8Array(4);
+            gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+            println(`${builtIn}: drew: ${pixel}, error: ${gl.getError()}`);
+        }
+    });
+</script>

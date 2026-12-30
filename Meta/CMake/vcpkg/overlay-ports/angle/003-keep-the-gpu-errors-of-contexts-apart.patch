@@ -1,0 +1,124 @@
+--- a/src/libANGLE/renderer/metal/ContextMtl.mm
++++ b/src/libANGLE/renderer/metal/ContextMtl.mm
+@@ -2934,7 +2934,7 @@
+ 
+ angle::Result ContextMtl::checkCommandBufferError()
+ {
+-    switch (mCmdBuffer.cmdQueue().popCmdBufferError())
++    switch (mCmdBuffer.popCmdBufferError())
+     {
+         case MTLCommandBufferErrorNone:
+             return angle::Result::Continue;
+--- a/src/libANGLE/renderer/metal/mtl_command_buffer.h
++++ b/src/libANGLE/renderer/metal/mtl_command_buffer.h
+@@ -110,7 +110,10 @@
+         return *this;
+     }
+ 
+-    angle::ObjCPtr<id<MTLCommandBuffer>> makeMetalCommandBuffer(uint64_t *queueSerialOut);
++    // An error that the GPU meets in the command buffer is stored in errorOut.
++    angle::ObjCPtr<id<MTLCommandBuffer>> makeMetalCommandBuffer(
++        uint64_t *queueSerialOut,
++        std::shared_ptr<AtomicCommandBufferError> errorOut);
+ 
+     void onCommandBufferCommitted(id<MTLCommandBuffer> buf, uint64_t serial);
+ 
+@@ -121,14 +124,14 @@
+     void setActiveTimeElapsedEntry(uint64_t id);
+     bool isTimeElapsedEntryComplete(uint64_t id);
+     double getTimeElapsedEntryInSeconds(uint64_t id);
+-    MTLCommandBufferError popCmdBufferError() { return mCmdBufferError.pop(); }
+ 
+   private:
+     using ParentClass = WrappedObject<id<MTLCommandQueue>>;
+ 
+     void onCommandBufferCompleted(id<MTLCommandBuffer> buf,
+                                   uint64_t serial,
+-                                  uint64_t timeElapsedEntry);
++                                  uint64_t timeElapsedEntry,
++                                  AtomicCommandBufferError &errorOut);
+ 
+     void onCommandBufferScheduled(uint64_t serial);
+ 
+@@ -170,8 +173,6 @@
+     mutable std::mutex mLock;
+     mutable std::condition_variable mCompletedBufferSerialCv;
+ 
+-    AtomicCommandBufferError mCmdBufferError;
+-
+     angle::HashMap<uint64_t, std::vector<std::function<void()>>> mCommandBufferScheduledCallbacks;
+ };
+ 
+@@ -207,6 +208,8 @@
+     CommandQueue &cmdQueue() { return mCmdQueue; }
+     const CommandQueue &cmdQueue() const { return mCmdQueue; }
+ 
++    MTLCommandBufferError popCmdBufferError() { return mCmdBufferError->pop(); }
++
+     // Private use only
+     void setActiveCommandEncoder(CommandEncoder *encoder);
+     void invalidateActiveCommandEncoder(CommandEncoder *encoder);
+@@ -248,6 +251,10 @@
+     CommandEncoder *mActiveBlitOrComputeEncoder = nullptr;
+ 
+     uint64_t mQueueSerial = 0;
++
++    // Shared with the completed handlers, which can run after this object is gone.
++    const std::shared_ptr<AtomicCommandBufferError> mCmdBufferError =
++        std::make_shared<AtomicCommandBufferError>();
+ 
+     mutable std::mutex mLock;
+ 
+--- a/src/libANGLE/renderer/metal/mtl_command_buffer.mm
++++ b/src/libANGLE/renderer/metal/mtl_command_buffer.mm
+@@ -629,7 +629,9 @@
+     }
+ }
+ 
+-angle::ObjCPtr<id<MTLCommandBuffer>> CommandQueue::makeMetalCommandBuffer(uint64_t *queueSerialOut)
++angle::ObjCPtr<id<MTLCommandBuffer>> CommandQueue::makeMetalCommandBuffer(
++    uint64_t *queueSerialOut,
++    std::shared_ptr<AtomicCommandBufferError> errorOut)
+ {
+     ANGLE_MTL_OBJC_SCOPE
+     {
+@@ -654,7 +656,7 @@
+         }];
+ 
+         [metalCmdBuffer addCompletedHandler:^(id<MTLCommandBuffer> buf) {
+-          onCommandBufferCompleted(buf, serial, timeElapsedEntry);
++          onCommandBufferCompleted(buf, serial, timeElapsedEntry, *errorOut);
+         }];
+ 
+         ASSERT(metalCmdBuffer);
+@@ -693,7 +695,8 @@
+ 
+ void CommandQueue::onCommandBufferCompleted(id<MTLCommandBuffer> buf,
+                                             uint64_t serial,
+-                                            uint64_t timeElapsedEntry)
++                                            uint64_t timeElapsedEntry,
++                                            AtomicCommandBufferError &errorOut)
+ {
+     std::lock_guard<std::mutex> lg(mLock);
+ 
+@@ -704,7 +707,7 @@
+     {
+         ERR() << "Completed MTLCommandBuffer failed, and error is "
+               << error.localizedDescription.UTF8String;
+-        mCmdBufferError.store(static_cast<MTLCommandBufferError>(error.code));
++        errorOut.store(static_cast<MTLCommandBufferError>(error.code));
+     }
+ 
+     if (timeElapsedEntry != 0)
+@@ -989,8 +992,9 @@
+ 
+ void CommandBuffer::restart()
+ {
+-    uint64_t serial                                  = 0;
+-    angle::ObjCPtr<id<MTLCommandBuffer>> metalCmdBuffer = mCmdQueue.makeMetalCommandBuffer(&serial);
++    uint64_t serial = 0;
++    angle::ObjCPtr<id<MTLCommandBuffer>> metalCmdBuffer =
++        mCmdQueue.makeMetalCommandBuffer(&serial, mCmdBufferError);
+ 
+     std::lock_guard<std::mutex> lg(mLock);
+ 

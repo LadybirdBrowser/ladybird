@@ -160,6 +160,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
         self.stashed_errors.remove(0)
     }
 
+    pub fn stash_error(&mut self, error: u32) {
+        if !self.stashed_errors.contains(&error) {
+            self.stashed_errors.push(error);
+        }
+    }
+
     /// Answers whether GL had errors to stash.
     pub fn stash_errors(&mut self) -> bool {
         let mut stashed_any_errors = false;
@@ -169,9 +175,7 @@ impl<H: WebGLHost> Replayer<'_, H> {
             if error == GL_NO_ERROR {
                 return stashed_any_errors;
             }
-            if !self.stashed_errors.contains(&error) {
-                self.stashed_errors.push(error);
-            }
+            self.stash_error(error);
             stashed_any_errors = true;
         }
     }

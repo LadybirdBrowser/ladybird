@@ -155,12 +155,6 @@ unsafe fn copy_to_scratch(scratch: &mut Vec<u64>, bytes: *const u8, size: usize)
     }
 }
 
-fn stash_out_of_memory_error<H: WebGLHost>(replayer: &mut Replayer<'_, H>) {
-    if !replayer.stashed_errors.contains(&GL_OUT_OF_MEMORY) {
-        replayer.stashed_errors.push(GL_OUT_OF_MEMORY);
-    }
-}
-
 /// Returns false when the records could not be copied.
 ///
 /// # Safety
@@ -177,7 +171,7 @@ unsafe fn replay_copied_records<H: WebGLHost>(
     }
     // SAFETY: Guaranteed by the caller.
     let Some(copy) = (unsafe { copy_to_scratch(scratch, commands.add(records.start), records.len()) }) else {
-        stash_out_of_memory_error(replayer);
+        replayer.stash_error(GL_OUT_OF_MEMORY);
         return Ok(false);
     };
     replayer.replay_commands(copy)?;
@@ -223,7 +217,7 @@ unsafe fn replay_records_in_shared_memory<H: WebGLHost>(
             // SAFETY: As above.
             let struct_size = payload_size.min(MAX_COMMAND_STRUCT_SIZE);
             let Some(struct_bytes) = (unsafe { copy_to_scratch(scratch, payload, struct_size) }) else {
-                stash_out_of_memory_error(replayer);
+                replayer.stash_error(GL_OUT_OF_MEMORY);
                 return Ok(());
             };
             replayer.payload_in_shared_memory = Some(PayloadInSharedMemory {
