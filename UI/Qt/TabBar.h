@@ -397,6 +397,8 @@ public:
     // instead, where it keeps its open layout, and shows over the page while it is in use.
     void set_vertical_tabs_expanded(bool);
     void set_vertical_tabs_expand_on_hover(bool);
+    // Has the collapsed sidebar show for as long as the current tab shows the new tab page.
+    void hold_sidebar_on_new_tab_page();
     bool sidebar_is_sliding() const;
     // Shows the hidden sidebar at once if the widget is in it, or has it in its place if it is still on its way there.
     void reveal_hidden_sidebar_for(QWidget const&);
@@ -456,6 +458,7 @@ private:
     void apply_sidebar_layout();
     void set_sidebar_narrowed(bool, SidebarReveal::Animate);
     void set_sidebar_hidden(bool, SidebarReveal::Animate);
+    void watch_url_of(Tab&);
     void place_all_tabs_and_sidebar_toggle();
     void place_sidebar_toggle_in_corner();
     void place_window_controls_in_sidebar();

@@ -3031,6 +3031,7 @@ void BrowserWindow::new_tab_page_url_changed()
 {
     if (Application::settings().appearance().show_bookmarks_bar == WebView::ShowBookmarksBar::OnNewTabPage)
         m_tabs_container->update_bookmarks_bar_visibility();
+    m_tabs_container->hold_sidebar_on_new_tab_page();
 }
 
 void BrowserWindow::config_variable_changed(WebView::ConfigVariableID variable)
