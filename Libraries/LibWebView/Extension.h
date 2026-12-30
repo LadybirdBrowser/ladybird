@@ -698,6 +698,7 @@ public:
     static constexpr StringView no_message_receiver_error = "Could not establish connection. Receiving end does not exist."sv;
 
     bool is_loaded() const { return m_extension; }
+    bool is_unloading() const { return m_is_unloading; }
     void did_unload(Badge<ExtensionRegistry>);
     FFI::FfiExtension* ffi_extension(Badge<ExtensionRegistry>) const { return m_extension; }
     // Takes what the permissions of the extension decide anew, as after the user granted or took away some.
@@ -722,6 +723,7 @@ private:
     bool m_uses_request_rules { false };
     bool m_uses_web_navigation { false };
     bool m_is_new_to_profile { false };
+    bool m_is_unloading { false };
     bool m_private_browsing_allowed { false };
     Optional<String> m_previous_version;
     u64 m_user_script_serial { 0 };

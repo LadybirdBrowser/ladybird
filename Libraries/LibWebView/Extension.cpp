@@ -1709,6 +1709,7 @@ void Extension::fire_due_alarms()
 
 void Extension::did_unload(Badge<ExtensionRegistry>)
 {
+    m_is_unloading = true;
     ExtensionIdle::extension_did_unload(*this);
     if (m_alarm_timer)
         m_alarm_timer->stop();
