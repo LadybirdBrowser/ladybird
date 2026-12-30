@@ -177,7 +177,7 @@ private:
 
     Optional<int> dragged_tab_index() const;
     bool dragging_pinned_tab() const;
-    QRect incoming_drop_layout_rect(int position, int slot) const;
+    QRect incoming_drop_layout_rect(int position) const;
     int drop_slot_at(QPoint const&) const;
     void set_drop_slot(Optional<int>);
     void clear_drop_preview();
@@ -254,7 +254,6 @@ private:
     TabCaptureIndicator* camera_indicator(int index) const { return capture_indicator(index, WebView::CaptureDevice::Camera); }
     int capture_indicator_count(int index) const;
     int horizontal_tab_min_width(int index) const;
-    int horizontal_pinned_tab_width(int index) const;
     int horizontal_tab_share() const;
     int horizontal_tab_min_width_from_preset(int available_width) const;
 
