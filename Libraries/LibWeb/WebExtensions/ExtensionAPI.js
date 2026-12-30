@@ -166,8 +166,7 @@
         // change the target of an operation. Storage and session values, however, are themselves JSON data.
         const setsSessionValue =
             namespaceName === "sessions" && (functionName === "setTabValue" || functionName === "setWindowValue");
-        const carriesJSON =
-            call(StringPrototypeStartsWith, namespaceName, "storage.") || setsSessionValue;
+        const carriesJSON = call(StringPrototypeStartsWith, namespaceName, "storage.") || setsSessionValue;
         return requestWithJSON(namespaceName, functionName, () => {
             if (setsSessionValue && typeof args[0] === "number" && !NumberIsFinite(args[0]))
                 throw new TypeErrorConstructor("A non-finite number cannot be sent");
