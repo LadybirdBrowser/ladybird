@@ -2315,23 +2315,6 @@ pub unsafe extern "C" fn rust_dom_get_the_parent(
         .map_or(core::ptr::null(), |parent| parent.target().as_ptr())
 }
 
-/// The result of retargeting `a` against `b`, either of which may be null, for C++.
-/// https://dom.spec.whatwg.org/#retarget
-///
-/// # Safety
-///
-/// The targets must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_retarget(
-    a: Option<&EventTargetCell>,
-    b: Option<&EventTargetCell>,
-) -> *const EventTargetCell {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    let [a, b] = [a, b].map(|cell| cell.map(|cell| EventTargetRef::from_cell(cell, &main_thread)));
-    retarget(a, b).map_or(core::ptr::null(), EventTargetRef::as_ptr)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

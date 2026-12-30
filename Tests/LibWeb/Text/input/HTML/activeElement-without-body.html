@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<body>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const describe = element => (element ? `${element.localName}#${element.id}` : "null");
+
+        const iframe = document.createElement("iframe");
+        document.body.append(iframe);
+        const frameDocument = iframe.contentDocument;
+
+        for (const [name, doc] of [
+            ["created document", document.implementation.createHTMLDocument()],
+            ["document in a frame", frameDocument],
+        ]) {
+            doc.body.id = "first";
+            const input = doc.createElement("input");
+            input.id = "input";
+            doc.body.append(input);
+            println(`${name}, nothing focused: ${describe(doc.activeElement)}`);
+
+            input.focus();
+            println(`${name}, after focus(): ${describe(doc.activeElement)}`);
+
+            doc.body.remove();
+            println(`${name}, body removed: ${describe(doc.activeElement)}`);
+
+            const body = doc.createElement("body");
+            body.id = "second";
+            doc.documentElement.append(body);
+            println(`${name}, new body: ${describe(doc.activeElement)}`);
+        }
+        iframe.remove();
+    });
+</script>
+</body>

@@ -521,9 +521,6 @@ public:
     void will_change_focused_area();
     void did_change_focused_area();
 
-    Element const* active_element() const;
-    void set_active_element(GC::Ptr<Element>);
-
     GC::Ptr<Node const> target_element() const { return m_document_core.target_element; }
 
     Element const* accessibility_focus_target() const { return m_accessibility_focus_target.ptr(); }
@@ -1095,7 +1092,6 @@ private:
     [[nodiscard]] bool has_layout_root() const { return has_layout_box(); }
     void tear_down_layout_tree();
 
-    void update_active_element();
     bool needs_style_update_after_layout(Layout::BegunRead const& read);
     Layout::RustFFI::FfiLayoutUpdateHostCallbacks layout_update_host_callbacks();
     Layout::RustFFI::FfiPaintPreparationHostCallbacks paint_preparation_host_callbacks();
@@ -1213,7 +1209,6 @@ private:
     // even if the element leaves, as changing the set invalidates every scope's rule cache.
     CSS::NamespaceStyleSheets m_namespace_style_sheets { CSS::NamespaceStyleSheets::None };
 
-    GC::Ptr<Element> m_active_element;
     GC::Ptr<Element> m_accessibility_focus_target;
     GC::Ptr<Document> m_associated_inert_template_document;
 

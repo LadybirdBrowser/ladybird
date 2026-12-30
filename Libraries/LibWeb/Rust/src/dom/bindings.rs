@@ -909,6 +909,11 @@ pub fn parent_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef>
     node.parent().filter(|parent| parent.is_element())
 }
 
+/// https://html.spec.whatwg.org/multipage/interaction.html#dom-documentorshadowroot-activeelement
+pub fn active_element(cx: impl OnMainThread, this: &NodeCell) -> Option<NodeRef> {
+    crate::html::focus::active_element(node(cx, this))
+}
+
 /// https://dom.spec.whatwg.org/#dom-node-haschildnodes
 #[inline(always)]
 pub fn has_child_nodes(cx: impl OnMainThread, this: &NodeCell) -> bool {

@@ -70,7 +70,6 @@ set(SOURCES
     DOM/EventTarget.cpp
     DOM/NamedNodeMap.cpp
     DOM/Node.cpp
-    DOM/NodeBindingsExports.cpp
     DOM/NodeIdentity.cpp
     DOM/NodeObjects.cpp
     DOM/Position.cpp

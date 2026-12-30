@@ -5,9 +5,7 @@
  */
 
 //! The members of the DocumentOrShadowRoot and ParentNode mixins, and of the other members that several node interfaces
-//! share, that are implemented in Rust. They call LibWeb through the exports in DOM/NodeBindingsExports.cpp.
-
-use core::ffi::c_void;
+//! share, that are implemented in Rust.
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Vm};
@@ -30,14 +28,9 @@ use crate::dom::node_list::NodeList;
 use crate::html::custom_element_registry::{CustomElementRegistry, registry_of};
 use crate::html::custom_state_set::CustomStateSet;
 
-unsafe extern "C" {
-    fn web_dom_active_element(document_or_shadow_root: *mut c_void) -> *mut c_void;
-}
-
 /// https://html.spec.whatwg.org/multipage/interaction.html#dom-documentorshadowroot-activeelement
 pub(crate) fn active_element_of(this: &DomNode) -> Option<DomNode> {
-    // SAFETY: The node is a live document or shadow root, and LibWeb returns null or a live element.
-    unsafe { DomNode::from_ptr(web_dom_active_element(this.as_ptr())) }
+    dom_bindings::active_element(this.on_main_thread(), this.cell()).map(node_of)
 }
 
 /// The collection `which` of the node, which the node keeps. `T` must be the interface of the collection.
