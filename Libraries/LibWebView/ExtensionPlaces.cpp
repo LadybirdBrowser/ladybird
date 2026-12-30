@@ -399,9 +399,9 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
             return;
         }
         auto const& value = sessions_request.value();
-        if (auto const* forget = value.get_pointer<Extension::ForgetClosedTab>()) {
+        if (auto const* forget = value.get_pointer<Extension::ForgetClosedSession>()) {
             Optional<u64> key;
-            if (forget->window_id != FFI::WINDOW_ID_NONE) {
+            if (!forget->is_window && forget->window_id != FFI::WINDOW_ID_NONE) {
                 Optional<u64> window_id;
                 if (forget->window_id == FFI::WINDOW_ID_CURRENT) {
                     auto view = sender.top_level_traversable().view();
@@ -416,19 +416,19 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
                 if (!key.has_value())
                     return reject(MUST(String::formatted("Invalid window ID: {}", *window_id)));
             }
-            auto done = [request = begin()](IPC::ReplyOr<bool> forgotten) {
+            auto done = [request = begin(), is_window = forget->is_window](IPC::ReplyOr<bool> forgotten) {
                 request.did_receive_reply();
                 if (forgotten.is_error())
                     return request.reply("The closed sessions are not available"_string, {});
                 if (!forgotten.value())
-                    return request.reply("Could not find the closed tab in this window"_string, {});
+                    return request.reply(is_window ? "Could not find the closed window"_string : "Could not find the closed tab in this window"_string, {});
                 request.reply({}, "null"_string);
             };
-            if (s_ui->forget_closed_tab) {
-                s_ui->forget_closed_tab(key, forget->closed_session_id, move(done));
+            if (s_ui->forget_closed_session) {
+                s_ui->forget_closed_session(key, forget->closed_session_id, forget->is_window, move(done));
             } else if (is_test_mode()) {
                 bool removed = s_test_closed_sessions->ensure(extension.load_serial()).remove_first_matching([&](auto const& entry) {
-                    if (entry.has("tabs"sv) || entry.get_u64("id"sv) != forget->closed_session_id)
+                    if (entry.has("tabs"sv) != forget->is_window || entry.get_u64("id"sv) != forget->closed_session_id)
                         return false;
                     auto source = entry.get_u64("window"sv);
                     if (source.has_value() && !FFI::web_extensions_window_model_window_with_key(&ExtensionTabs::window_model(), *source))

@@ -639,7 +639,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("identity", "launchWebAuthFlow") => Some(MAX_TABS_URL_ARGUMENTS_LENGTH),
         ("dns", "resolve") => Some(SMALL_ARGUMENTS_LENGTH),
-        ("sessions", "getRecentlyClosed" | "restore" | "forgetClosedTab") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("sessions", "getRecentlyClosed" | "restore" | "forgetClosedTab" | "forgetClosedWindow") => {
+            Some(SMALL_ARGUMENTS_LENGTH)
+        }
         (
             "sessions",
             "getTabValue" | "setTabValue" | "removeTabValue" | "getWindowValue" | "setWindowValue"

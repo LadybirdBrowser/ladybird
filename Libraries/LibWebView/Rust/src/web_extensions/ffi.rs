@@ -86,7 +86,7 @@ pub struct FfiExtension {
     pending_dns_lookups: usize,
     /// The URL that opens once the user removes the extension, which runtime.setUninstallURL() sets.
     uninstall_url: Option<String>,
-    /// The session IDs of closed tabs that sessions.getRecentlyClosed() gave the extension.
+    /// The IDs of closed tabs and windows that sessions.getRecentlyClosed() gave the extension.
     session_ids: SessionIds,
 }
 
@@ -5789,8 +5789,8 @@ pub unsafe extern "C" fn web_extensions_extension_has_host_permission(extension:
     })
 }
 
-/// Checks a sessions call and requests a list, a restore, or removal of a closed tab. A restore without a tab ID
-/// is for the last tab closed.
+/// Requests a list, a restore, or removal of a closed tab or window. A restore without a session ID
+/// is for the last session closed.
 ///
 /// # Safety
 /// The strings must lend their bytes for the call, and the callbacks must be safe to call with `ctx`.
@@ -5802,7 +5802,7 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_request(
     ctx: *mut c_void,
     on_list: unsafe extern "C" fn(ctx: *mut c_void, max_results: u64),
     on_restore: unsafe extern "C" fn(ctx: *mut c_void, closed_session_id: u64, has_closed_session_id: bool),
-    on_forget: unsafe extern "C" fn(ctx: *mut c_void, window_id: i64, closed_session_id: u64),
+    on_forget: unsafe extern "C" fn(ctx: *mut c_void, window_id: i64, closed_session_id: u64, is_window: bool),
     on_error: OnString,
 ) {
     abort_on_panic(|| {
@@ -5823,13 +5823,16 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_request(
             Ok(sessions::Request::ForgetClosedTab {
                 window_id,
                 closed_session_id,
-            }) => unsafe { on_forget(ctx, window_id, closed_session_id) },
+            }) => unsafe { on_forget(ctx, window_id, closed_session_id, false) },
+            Ok(sessions::Request::ForgetClosedWindow { closed_session_id }) => unsafe {
+                on_forget(ctx, 0, closed_session_id, true);
+            },
             Err(error) => report(ctx, on_error, &error),
         }
     });
 }
 
-/// Calls `on_answer` with the answer of sessions.getRecentlyClosed() from the JSON of the closed tabs that the UI gave,
+/// Calls `on_answer` with the answer of sessions.getRecentlyClosed() from the UI's list of closed sessions,
 /// see sessions::recently_closed_result(), or with its error.
 ///
 /// # Safety

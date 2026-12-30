@@ -163,6 +163,8 @@ pub enum Request {
     GetRecentlyClosed { max_results: u64 },
     /// sessions.restore(): reopens a tab or window by its UI ID, or the most recently closed session.
     Restore { closed_session_id: Option<u64> },
+    /// sessions.forgetClosedWindow(): remove the closed window with its tabs.
+    ForgetClosedWindow { closed_session_id: u64 },
     /// sessions.forgetClosedTab(): the source window, WINDOW_ID_CURRENT, or WINDOW_ID_NONE if the window closed.
     ForgetClosedTab { window_id: i64, closed_session_id: u64 },
 }
@@ -240,6 +242,20 @@ pub fn request(function: &str, arguments: &[Value], ids: &SessionIds) -> Result<
             [Value::String(_)] => Err("Invalid sessionId.".to_owned()),
             _ => Err("The sessionId is not a string".to_owned()),
         },
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions/forgetClosedWindow
+        "forgetClosedWindow" => {
+            let [Value::String(session_id)] = arguments else {
+                return Err("Incorrect argument types for sessions.forgetClosedWindow.".to_owned());
+            };
+            if session_id.is_empty() || session_id.len() > MAX_SESSION_ID_LENGTH {
+                return Err("Invalid sessionId.".to_owned());
+            }
+            let closed_session_id = *ids
+                .closed_session_ids
+                .get(session_id)
+                .ok_or_else(|| format!("Invalid sessionId: {session_id}."))?;
+            Ok(Request::ForgetClosedWindow { closed_session_id })
+        }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions/forgetClosedTab
         "forgetClosedTab" => {
             let invalid = "Incorrect argument types for sessions.forgetClosedTab.";

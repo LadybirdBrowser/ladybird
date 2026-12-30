@@ -4551,6 +4551,16 @@
                     },
                     nothing
                 ),
+                forgetClosedWindow: closedSession(
+                    "forgetClosedWindow",
+                    1,
+                    args => {
+                        if (typeof args[0] !== "string")
+                            throw new TypeErrorConstructor("Incorrect argument types for sessions.forgetClosedWindow.");
+                        return args;
+                    },
+                    nothing
+                ),
                 getTabValue: sessionsFunction("getTabValue", getOrRemoveValueArguments, sessionValue),
                 setTabValue: sessionsFunction("setTabValue", setValueArguments, nothing),
                 removeTabValue: sessionsFunction("removeTabValue", getOrRemoveValueArguments, nothing),
