@@ -119,16 +119,6 @@ void SystemCertificates::did_read(Stores read)
     m_on_read(changed);
 }
 
-Vector<RequestServer::SystemCertificate> SystemCertificates::installed() const
-{
-    // Intermediate authorities are no substitute for the roots.
-    if (!m_stores.root.was_read_to_the_end && m_stores.root.certificates.is_empty())
-        return {};
-    auto installed = m_stores.root.certificates;
-    installed.extend(m_stores.ca.certificates);
-    return installed;
-}
-
 Vector<ByteBuffer> SystemCertificates::disallowed() const
 {
     Vector<ByteBuffer> disallowed;

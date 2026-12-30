@@ -168,6 +168,17 @@ fn ca_issuers_urls(certificate: CertificateRef<'_>) -> Vec<String> {
         .collect()
 }
 
+/// Where the missing issuer can be fetched, if that's what the last verification failed for. Fetching can't repair any
+/// other failure.
+pub fn missing_issuer_urls(context: &VerificationContext<'_>) -> Vec<String> {
+    match context.error() {
+        X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT | X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY => {
+            context.current_certificate().map(ca_issuers_urls).unwrap_or_default()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// Records that fetching the given caIssuers URL failed, so that it's not retried for a while.
 pub fn mark_aia_url_failed(is_private: bool, url: String) {
     let mut state = shared_state(is_private);
@@ -479,8 +490,8 @@ fn verify(context: &mut VerificationContext<'_>, collector: Option<&AiaCollector
     // The exceptions and the host name in the collector are those of the site.
     let site_collector = collector.filter(|_| peer == Peer::Site);
 
-    // Offer the fetched intermediates next to the certificates the server sent, as untrusted material to build paths
-    // with.
+    // Offer the fetched intermediates and those of the system next to the certificates the server sent, as untrusted
+    // material to build paths with.
     // NB: The verification must not find the cache locked, so it gets references of its own.
     let mut untrusted = shared_state(is_private).intermediate_cache.clone();
     if let Some(collector) = collector {
@@ -488,12 +499,13 @@ fn verify(context: &mut VerificationContext<'_>, collector: Option<&AiaCollector
     }
 
     // Reverification needs the fetched intermediates before they are removed from the context.
-    let (mut result, accepted_by_exception) = context.with_additional_untrusted(&untrusted, |context| {
-        let result = context.verify();
-        let accepted_by_exception =
-            site_collector.is_some_and(|collector| apply_certificate_exception(context, result, collector));
-        (result, accepted_by_exception)
-    });
+    let intermediates = crate::tls::intermediates_of_system();
+    let ((mut result, accepted_by_exception), missing_issuer_urls) =
+        intermediates.verify(context, &untrusted, |context, result| {
+            let accepted_by_exception =
+                site_collector.is_some_and(|collector| apply_certificate_exception(context, result, collector));
+            (result, accepted_by_exception)
+        });
     drop(untrusted);
     if accepted_by_exception {
         result = 1;
@@ -526,21 +538,13 @@ fn verify(context: &mut VerificationContext<'_>, collector: Option<&AiaCollector
         promote_fetched_intermediates(context, collector);
     }
 
-    // AIA can only repair a chain that is missing an intermediate issuer. For any other verification failure, fetching
-    // caIssuers is useless, so the collector's pending URLs are left untouched.
-    let verify_error = context.error();
-    let issuer_is_missing = verify_error == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT
-        || verify_error == X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY;
-
     if let Some(collector) = collector
         && result <= 0
-        && issuer_is_missing
         && OPENSSL_TRUST_STORE_IS_AUTHORITATIVE
     {
-        let urls = context.current_certificate().map(ca_issuers_urls).unwrap_or_default();
         let mut state = shared_state(is_private);
         let mut pending_urls = collector.pending_urls.borrow_mut();
-        for url in urls {
+        for url in missing_issuer_urls {
             if collector.attempted_urls.borrow().contains(&url) {
                 continue;
             }
@@ -610,6 +614,8 @@ pub unsafe fn apply_aia_verification(ssl_context: *mut SSL_CTX, collector: *cons
         Rc::increment_strong_count(collector);
         if SSL_CTX_set_ex_data(ssl_context, collector_ex_data_index(), collector.cast_mut().cast()) != 1 {
             Rc::decrement_strong_count(collector);
+            #[cfg(windows)]
+            apply_verification_without_aia(ssl_context);
             return;
         }
         let callback = match peer {
@@ -628,6 +634,16 @@ pub unsafe fn apply_aia_verification(ssl_context: *mut SSL_CTX, collector: *cons
             .refusal_fails_handshake
             .set(SSL_CTX_get_verify_mode(ssl_context) != SSL_VERIFY_NONE);
     }
+}
+
+/// Has an SSL context without AIA state verify certificates in the same way.
+///
+/// # Safety
+/// `ssl_context` must be a live SSL context.
+#[cfg(windows)]
+pub unsafe fn apply_verification_without_aia(ssl_context: *mut SSL_CTX) {
+    // SAFETY: The caller gave a live context, and the callback takes a null collector.
+    unsafe { SSL_CTX_set_cert_verify_callback(ssl_context, Some(verify_site_callback), std::ptr::null_mut()) };
 }
 
 #[cfg(test)]

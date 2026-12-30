@@ -16,6 +16,8 @@
     clippy::upper_case_acronyms
 )]
 
+#[cfg(any(windows, test))]
+use core::ffi::c_ulong;
 use core::ffi::{c_char, c_int, c_long, c_uchar, c_uint, c_void};
 
 macro_rules! opaque_types {
@@ -126,8 +128,13 @@ pub const X509_V_ERR_DEPTH_ZERO_SELF_SIGNED_CERT: c_int = 18;
 pub const X509_V_ERR_SELF_SIGNED_CERT_IN_CHAIN: c_int = 19;
 pub const X509_V_ERR_UNABLE_TO_GET_ISSUER_CERT_LOCALLY: c_int = 20;
 pub const X509_V_ERR_UNABLE_TO_VERIFY_LEAF_SIGNATURE: c_int = 21;
+pub const X509_V_ERR_INVALID_PURPOSE: c_int = 26;
 pub const X509_V_ERR_CERT_UNTRUSTED: c_int = 27;
 pub const X509_V_ERR_HOSTNAME_MISMATCH: c_int = 62;
+pub const X509_V_ERR_EE_KEY_TOO_SMALL: c_int = 66;
+
+#[cfg(any(windows, test))]
+pub const X509_V_FLAG_PARTIAL_CHAIN: c_ulong = 0x80000;
 
 pub const SSL_VERIFY_NONE: c_int = 0x00;
 pub const SSL_VERIFY_PEER: c_int = 0x01;
@@ -159,7 +166,6 @@ unsafe extern "C" {
     pub fn OPENSSL_sk_new_null() -> *mut OPENSSL_STACK;
     pub fn OPENSSL_sk_free(stack: *mut OPENSSL_STACK);
     pub fn OPENSSL_sk_push(stack: *mut OPENSSL_STACK, data: *const c_void) -> c_int;
-    pub fn OPENSSL_sk_dup(stack: *const OPENSSL_STACK) -> *mut OPENSSL_STACK;
 
     pub fn OBJ_obj2nid(object: *const ASN1_OBJECT) -> c_int;
     pub fn ASN1_STRING_length(string: *const ASN1_STRING) -> c_int;
@@ -201,6 +207,7 @@ unsafe extern "C" {
     ) -> c_int;
     pub fn X509_check_ip_asc(certificate: *mut X509, address: *const c_char, flags: c_uint) -> c_int;
     pub fn X509_verify_cert(context: *mut X509_STORE_CTX) -> c_int;
+    pub fn X509_STORE_CTX_set0_verified_chain(context: *mut X509_STORE_CTX, chain: *mut OPENSSL_STACK);
     pub fn X509_verify_cert_error_string(error: c_long) -> *const c_char;
     #[cfg(test)]
     pub fn X509_get_subject_name(certificate: *const X509) -> *mut X509_NAME;
@@ -271,6 +278,9 @@ unsafe extern "C" {
     pub fn X509_STORE_get0_param(store: *const X509_STORE) -> *mut X509_VERIFY_PARAM;
     pub fn X509_STORE_set1_param(store: *mut X509_STORE, param: *const X509_VERIFY_PARAM) -> c_int;
     pub fn X509_STORE_add_cert(store: *mut X509_STORE, certificate: *mut X509) -> c_int;
+    pub fn X509_self_signed(certificate: *mut X509, verify_signature: c_int) -> c_int;
+    pub fn X509_VERIFY_PARAM_set_flags(parameters: *mut X509_VERIFY_PARAM, flags: c_ulong) -> c_int;
+    pub fn X509_VERIFY_PARAM_set_auth_level(parameters: *mut X509_VERIFY_PARAM, level: c_int);
 }
 
 // libssl
