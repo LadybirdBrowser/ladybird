@@ -2802,6 +2802,14 @@ impl Object {
         cacheable_metadata: Option<&mut CacheableSetPropertyMetadata>,
         phase: PropertyLookupPhase,
     ) -> ThrowCompletionOr<SetResult> {
+        if property_key.is_number()
+            && receiver.is_object()
+            && receiver.as_object() == self.as_gc()
+            && self.try_set_indexed_property(property_key.as_number(), value)
+        {
+            return Ok(SetResult::Succeeded);
+        }
+
         (self.methods().internal_set.unwrap_or(Object::ordinary_set))(
             self,
             vm,
@@ -5283,6 +5291,62 @@ impl Object {
             return;
         }
         self.indexed_elements.set(core::ptr::null_mut());
+    }
+
+    /// Whether this is an ordinary object or array where an absent index cannot be inherited.
+    fn has_no_inherited_indices(&self) -> bool {
+        if core::ptr::eq(self.methods(), &raw const ARRAY_OBJECT_METHODS) {
+            let array = cast_ref::<_, Array>(self);
+            return !array.is_proxy_target() && array.default_prototype_chain_intact();
+        }
+        if !core::ptr::eq(self.methods(), &raw const ORDINARY_OBJECT_METHODS) {
+            return false;
+        }
+        let Some(prototype) = self.shape().prototype() else {
+            return true;
+        };
+        let realm = self.shape().realm();
+        // NB: The same watchpoint covers %Object.prototype% and the end of its chain.
+        prototype == realm.object_prototype()
+            && realm_watchpoints::default_array_prototype_chain_has_no_indexed_properties(realm)
+    }
+
+    /// Read an indexed data property directly. Accessors and exotic objects still need [[Get]].
+    #[inline]
+    pub(crate) fn try_get_indexed_property(&self, index: u32) -> Option<Value> {
+        if self.may_interfere_with_indexed_property_access() {
+            return None;
+        }
+        if let Some(element) = self.indexed_get(index) {
+            return (!element.value.is_accessor()).then_some(element.value);
+        }
+        self.has_no_inherited_indices().then_some(Value::UNDEFINED)
+    }
+
+    /// [[Set]] of an element on the receiver itself where storage decides the result.
+    /// Leave accessors, inherited properties and rejected stores to the full algorithm.
+    pub(crate) fn try_set_indexed_property(&self, index: u32, value: Value) -> bool {
+        if self.may_interfere_with_indexed_property_access() || !self.has_no_inherited_indices() {
+            return false;
+        }
+        let length = self.indexed_array_like_size();
+        let attributes = if let Some(element) = self.indexed_get(index) {
+            if !element.attributes.is_writable() || element.value.is_accessor() {
+                return false;
+            }
+            element.attributes
+        } else {
+            if !self.extensible()
+                || (index >= length
+                    && self.has_magical_length_property()
+                    && !cast_ref::<_, Array>(self).length_is_writable())
+            {
+                return false;
+            }
+            DEFAULT_ATTRIBUTES
+        };
+        self.indexed_put(index, value, attributes);
+        true
     }
 
     #[inline(always)]
