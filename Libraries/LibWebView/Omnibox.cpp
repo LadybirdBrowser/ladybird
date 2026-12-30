@@ -771,7 +771,7 @@ void Omnibox::display_suggestion(size_t suggestion_index)
 void Omnibox::commit_suggestion(AutocompleteSuggestion suggestion, bool should_record_engagement, bool was_explicit)
 {
     if (suggestion.source == AutocompleteSuggestionSource::Extension) {
-        accept_extension_input(suggestion.text);
+        accept_extension_input(suggestion.text, suggestion.extension_load_serial);
         return;
     }
     auto destination_kind = suggestion.source == AutocompleteSuggestionSource::Search
@@ -799,9 +799,9 @@ void Omnibox::commit_suggestion_text(String text, OmniboxDestinationKind destina
     commit(move(text), destination_kind);
 }
 
-bool Omnibox::accept_extension_input(String const& text)
+bool Omnibox::accept_extension_input(String const& text, Optional<u64> load_serial)
 {
-    if (!m_provider->accept_extension_input(text))
+    if (!m_provider->accept_extension_input(text, load_serial))
         return false;
     close_popup();
     if (on_extension_input_accepted)

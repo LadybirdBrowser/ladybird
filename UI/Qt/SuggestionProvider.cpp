@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/NeverDestroyed.h>
 #include <LibWebView/ExtensionOmnibox.h>
 #include <QApplication>
 #include <UI/Qt/Application.h>
@@ -14,14 +15,18 @@
 
 namespace Ladybird {
 
-// The location bar that is currently asking an extension for suggestions.
-static SuggestionProvider* s_active_input;
+static Vector<SuggestionProvider*>& providers()
+{
+    static NeverDestroyed<Vector<SuggestionProvider*>> instances;
+    return *instances;
+}
 
 SuggestionProvider::SuggestionProvider(Tab& tab, WebView::IsPrivate is_private)
     : m_tab(tab)
     , m_is_private(is_private)
     , m_autocomplete(Application::the(), is_private)
 {
+    providers().append(this);
     m_autocomplete.on_autocomplete_query_complete = [this](auto query_id, auto suggestions, auto kind) {
         if (on_suggestions)
             on_suggestions(query_id, move(suggestions), kind);
@@ -30,23 +35,23 @@ SuggestionProvider::SuggestionProvider(Tab& tab, WebView::IsPrivate is_private)
 
 SuggestionProvider::~SuggestionProvider()
 {
-    end_extension_input();
+    providers().remove_first_matching([this](auto* provider) { return provider == this; });
 }
 
 void SuggestionProvider::end_extension_input()
 {
-    if (s_active_input == this)
-        s_active_input = nullptr;
     m_extension_input = {};
 }
 
 void SuggestionProvider::default_suggestion_changed(u64 load_serial, String const& description)
 {
-    if (!s_active_input || s_active_input->m_extension_input->load_serial != load_serial)
-        return;
-    auto& input = *s_active_input->m_extension_input;
-    input.suggestions.first().title = description;
-    s_active_input->on_suggestions(input.query_id, input.suggestions, WebView::AutocompleteResultKind::Final);
+    for (auto* provider : providers()) {
+        if (!provider->m_extension_input.has_value() || provider->m_extension_input->load_serial != load_serial)
+            continue;
+        auto& input = *provider->m_extension_input;
+        input.suggestions.first().title = description;
+        provider->on_suggestions(input.query_id, input.suggestions, WebView::AutocompleteResultKind::Final);
+    }
 }
 
 static Optional<Hub::ExtensionKeyword const&> keyword_for(StringView query, WebView::IsPrivate is_private)
@@ -76,8 +81,8 @@ void SuggestionProvider::query(WebView::AutocompleteQueryID query_id, String que
             .favicon_png = {},
             .highlight_input = {},
             .is_verbatim = true,
+            .extension_load_serial = keyword->load_serial,
         });
-        s_active_input = this;
         on_suggestions(query_id, suggestions, WebView::AutocompleteResultKind::Final);
         return;
     }
@@ -92,11 +97,13 @@ void SuggestionProvider::cancel()
     m_autocomplete.cancel_pending_query();
 }
 
-bool SuggestionProvider::accept_extension_input(String const& query)
+bool SuggestionProvider::accept_extension_input(String const& query, Optional<u64> expected_load_serial)
 {
     auto keyword = keyword_for(query, m_is_private);
     if (!keyword.has_value())
-        return false;
+        return expected_load_serial.has_value();
+    if (expected_load_serial.has_value() && *expected_load_serial != keyword->load_serial)
+        return true;
     // An extension could have reloaded or a different one taken its keyword since we displayed the row.
     if (m_extension_input.has_value() && m_extension_input->load_serial != keyword->load_serial)
         return true;
