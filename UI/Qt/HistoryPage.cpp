@@ -140,7 +140,12 @@ void HistoryPage::forget_history_site(JsonValue const& data)
     if (!parsed_url.has_value())
         return;
 
-    auto removed_urls = Application::the().autocomplete_service().forget_history_site(Application::history_store(), *parsed_url);
+    auto result = Application::the().autocomplete_service().forget_history_site(Application::history_store(), *parsed_url);
+    if (result.is_error()) {
+        warnln("Could not forget site: {}", result.error());
+        return;
+    }
+    auto removed_urls = result.release_value();
     if (removed_urls.is_empty())
         return;
     if (removed_urls.size() > WebView::ExtensionPlaces::max_removed_history_urls)

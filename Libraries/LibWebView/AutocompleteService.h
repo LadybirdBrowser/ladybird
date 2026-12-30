@@ -48,7 +48,7 @@ public:
     void cancel(ClientID);
     void record_engagement(OmniboxEngagement);
     HistoryStore::Removal remove_history_entry(HistoryStore&, URL::URL const&, RemoveHistoryEntryEngagements);
-    Vector<String> forget_history_site(HistoryStore&, URL::URL const&);
+    ErrorOr<Vector<String>> forget_history_site(HistoryStore&, URL::URL const&);
     bool clear_history_since(HistoryStore&, UnixDateTime);
 
     // Finds the pages of the history that extensions search for, see ExtensionPlaces.h, and calls on_complete with them
