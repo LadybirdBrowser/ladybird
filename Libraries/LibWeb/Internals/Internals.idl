@@ -518,7 +518,8 @@ interface Internals {
     // "history-remove" with {url} removes the page.
     // "history-hold-clear" takes {observer, extension} to hold the reply to a history clear for the observer.
     // "history-finish-clear" takes {observer} to deliver that reply.
-    // "bookmarks-set" takes {extension, items}. "bookmarks-change" reports a bookmark edit.
+    // "bookmarks-set" and "bookmarks-import" take {extension, items}.
+    // "bookmarks-change" reports a bookmark edit.
     // "sessions-close" with {extension, url, time} records a closed tab for the extension with that ID.
     // sessions-keep-values saves a tab or window's extension values before close.
     // sessions-release-values restores or forgets those values.

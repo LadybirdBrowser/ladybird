@@ -102,8 +102,8 @@ WEBVIEW_API void closed_sessions_changed();
 // Make one checked edit to the current tree. Return the item or an error as JSON.
 WEBVIEW_API String edit_bookmarks(BookmarkStore&, String const& edit_json);
 
-// The item and position to report to extensions, without favicons or children.
-WEBVIEW_API String bookmark_change_json(BookmarkChange const&);
+// Report every item in a newly added folder, with its position and without favicons or children.
+WEBVIEW_API void for_each_bookmark_change(BookmarkChange const&, Function<void(String const&)> const&);
 
 // An edit to one bookmark or folder, with its position in the UI for additions, removals and moves.
 WEBVIEW_API void bookmark_changed(String const& change_json);

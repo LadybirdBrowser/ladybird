@@ -123,7 +123,7 @@ struct TestBookmarks {
         using BookmarkStoreObserver::BookmarkStoreObserver;
         virtual void bookmark_changed(BookmarkChange const& change) override
         {
-            ExtensionPlaces::bookmark_changed(bookmark_change_json(change));
+            for_each_bookmark_change(change, ExtensionPlaces::bookmark_changed);
         }
     } observer;
 };
@@ -701,12 +701,15 @@ String play_ui_for_testing(StringView action, StringView json)
         clear->reply(true);
         return {};
     }
-    if (action == "bookmarks-set"sv) {
+    if (action.is_one_of("bookmarks-set"sv, "bookmarks-import"sv)) {
         auto extension = Application::extension_registry().find_by_id(object.get_string("extension"sv).value_or({}));
         auto items = object.get_array("items"sv);
         if (!extension || !items.has_value())
             return "Expected an extension and its bookmarks"_string;
-        s_test_bookmarks->set(extension->load_serial(), make<TestBookmarks>(*items));
+        if (action == "bookmarks-import"sv)
+            bookmarks_for_testing(*extension).import_items(*items);
+        else
+            s_test_bookmarks->set(extension->load_serial(), make<TestBookmarks>(*items));
         return {};
     }
     if (action.is_one_of("sessions-keep-values"sv, "sessions-release-values"sv)) {
