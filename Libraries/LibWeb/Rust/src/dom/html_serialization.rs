@@ -413,7 +413,6 @@ impl Serializer<'_, '_> {
             NodeType::PROCESSING_INSTRUCTION_NODE => {
                 // Append "<?", followed by the value of current node's target, U+0020 SPACE, the value of current
                 // node's data, and "?>".
-                // FIXME: Use "?>" as the processing instruction terminator.
                 append_ascii(self.markup, "<?");
                 let target = current_node
                     .processing_instruction_core()
@@ -423,7 +422,7 @@ impl Serializer<'_, '_> {
                 push_units(self.markup, target);
                 append_ascii(self.markup, " ");
                 push_units(self.markup, current_node.read(self.main_thread).data().units());
-                append_ascii(self.markup, ">");
+                append_ascii(self.markup, "?>");
             }
             // -> If current node is a DocumentType
             NodeType::DOCUMENT_TYPE_NODE => {

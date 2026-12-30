@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	PI with empty data
+Pass	PI with non-empty data
+Pass	PI adopted from XML document
