@@ -4499,22 +4499,23 @@ NonnullRefPtr<Core::Promise<Application::BrowsingDataSizes>> Application::estima
 
 NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsingDataOptions const& options)
 {
-    RefPtr<Core::Promise<Empty>> promise;
-    bool did_change_history = false;
+    RefPtr<Core::Promise<Empty>> cache_clear;
+    bool failed = false;
 
     if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes)
-        promise = m_request_server_manager->clear_cache(options.since, { .all_private_sessions = true });
+        cache_clear = m_request_server_manager->clear_cache(options.since, { .all_private_sessions = true });
 
     if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes) {
-        if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error())
+        if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error()) {
             dbgln("Unable to remove the websites of crash reports: {}", result.error());
+            failed = true;
+        }
         CrashReportOutbox::the().reports_changed();
-        did_change_history = true;
     }
 
     if (options.delete_download_history == ClearBrowsingDataOptions::Delete::Yes) {
         if (!m_file_downloader.remove_inactive_downloads_created_since(options.since, { .all_private_sessions = true }))
-            display_error_dialog("Could not clear all finished downloads from the list."sv);
+            failed = true;
     }
 
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
@@ -4539,18 +4540,29 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
         }
     }
 
-    if (did_change_history)
-        did_clear_history_since(options.since);
+    // The UI owns history and closed sessions. Wait for it and any pending cache clear
+    // before inviting the user to retry, even if a different store has already failed.
+    auto promise = Core::Promise<Empty>::construct();
+    auto history_done = [promise, cache_clear, failed](bool history_cleared) {
+        auto finish = [promise, failed = failed || !history_cleared] {
+            if (failed)
+                promise->reject(Error::from_string_literal("Could not clear browsing data"));
+            else
+                promise->resolve({});
+        };
+        if (cache_clear) {
+            cache_clear->when_resolved([finish](Empty) { finish(); })
+                .when_rejected([promise](Error& error) { promise->reject(move(error)); });
+        } else {
+            Core::deferred_invoke(move(finish));
+        }
+    };
+    if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes)
+        clear_history_since(options.since, move(history_done));
+    else
+        history_done(true);
 
-    if (!promise) {
-        promise = Core::Promise<Empty>::construct();
-
-        Core::deferred_invoke([promise]() {
-            promise->resolve({});
-        });
-    }
-
-    return promise.release_nonnull();
+    return promise;
 }
 
 void Application::initialize_page_options()

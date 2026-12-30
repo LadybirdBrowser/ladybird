@@ -263,6 +263,27 @@ def run_test(webdriver_binary):
             assert clear_data("cached-files") == success
             assert not site.exists()
 
+            # A headless browser has no Qt history store to wait for. It still clears
+            # websites saved with crash reports and leaves the reports themselves alone.
+            reports = Path(directory) / "data" / "CrashReports"
+            reports.mkdir(parents=True, exist_ok=True)
+            report = reports / "2026-03-04T05-06-07Z-ladybird-render-abc12.txt"
+            report.write_text("A report")
+            website = report.with_suffix(".txt.website")
+            website.write_text("https://example.test/")
+            # Force an error even when the profile is writable by a privileged test process.
+            saved = reports.rename(reports.with_name("saved-reports"))
+            reports.touch()
+            try:
+                assert clear_data("history", "cached-files") == failure
+            finally:
+                reports.unlink()
+                saved.rename(reports)
+            cleared = clear_data("history", "cached-files")
+            assert cleared == success, cleared
+            assert not website.exists()
+            assert report.read_text() == "A report"
+
             print("PASS: the settings page warns while settings can't be saved")
         finally:
             try:
