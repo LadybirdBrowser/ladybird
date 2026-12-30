@@ -174,7 +174,7 @@ impl StyleSheetImport {
         }
     }
 
-    fn fetch(&self, main_thread: &mut MainThread<'_>) {
+    pub(super) fn fetch(&self, main_thread: &mut MainThread<'_>) {
         let document = self.document().expect("a sheet that imports has a document");
         let parent = self.parent().expect("a new import has a parent");
         if !(bindings_hooks().fetch_a_style_sheet_import)(self, document.cell(), &parent) {
@@ -208,7 +208,7 @@ impl StyleSheetImport {
                 .set(parent.engine.owner_node().map(NodeRef::pointer));
             for_each_owner(parent, |owner| sheet_input::add_owner(sheet, owner));
             // The rules the import brings in arrive now, at the position the import already holds.
-            sheet_input::record_rule_inserted(parent, None, identity);
+            sheet_input::import_loaded(parent, self.rule());
         }
         sheet_input::invalidate_owners(sheet);
     }
@@ -284,36 +284,35 @@ fn report_loading_if_over(main_thread: &mut MainThread<'_>, sheet: &NativeStyleS
     }
 }
 
-/// Collects the imports of `sheet` from its rules: a new import rule starts to load its style sheet, and an import
-/// whose rule left the sheet leaves it too.
-pub(super) fn collect_imports(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet) {
-    let mut rules = Vec::new();
-    sheet.visit_import_rules(&mut |_, rule| rules.push(rule.import_rule()));
-    if rules.is_empty() && sheet.imports_by_rule.borrow().is_empty() {
-        return;
-    }
+pub(super) fn collect_import(sheet: &NativeStyleSheet, rule: Rc<NativeRule>) -> StyleSheetImport {
+    let identity = rule.identity;
+    let import = StyleSheetImport::new(rule, sheet.document_for_parsing(), sheet);
+    sheet.imports_by_rule.borrow_mut().insert(identity, import.clone());
+    import
+}
 
-    let document = sheet.document_for_parsing();
-    let mut previous = sheet.imports_by_rule.take();
-    let mut new = Vec::new();
-    for rule in rules {
-        let identity = rule.identity;
-        let import = previous.remove(&identity).unwrap_or_else(|| {
-            let import = StyleSheetImport::new(rule, document, sheet);
-            new.push(import.clone());
-            import
-        });
-        sheet.imports_by_rule.borrow_mut().insert(identity, import);
-    }
-    for import in previous.into_values() {
-        import.detach(main_thread, sheet);
-    }
-    for import in new {
+// A fetch can finish immediately, so the sheet must know about every import before the first fetch starts.
+pub(super) fn collect_imports(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet) {
+    let mut imports = Vec::new();
+    sheet.visit_import_rules(&mut |_, rule| imports.push(collect_import(sheet, rule.import_rule())));
+    for import in imports {
         import.fetch(main_thread);
     }
 }
 
+pub(super) fn remove_import(main_thread: &mut MainThread<'_>, sheet: &NativeStyleSheet, rule: &NativeRule) {
+    let import = sheet.imports_by_rule.borrow_mut().remove(&rule.identity).unwrap();
+    import.detach(main_thread, sheet);
+}
+
 impl NativeStyleSheet {
+    #[cfg(test)]
+    pub(crate) fn attach_import_for_test(&self, rule: Rc<NativeRule>, child: &Rc<NativeStyleSheet>) {
+        let import = collect_import(self, rule);
+        self.set_import(import.rule().identity, Some(child.clone()));
+        child.owner_import.set(Rc::downgrade(&import.0));
+    }
+
     /// The import that loaded this sheet.
     fn owner_import(&self) -> Option<StyleSheetImport> {
         let import = self.owner_import.take();

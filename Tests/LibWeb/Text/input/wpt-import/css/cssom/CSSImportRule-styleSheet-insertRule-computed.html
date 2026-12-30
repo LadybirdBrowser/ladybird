@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>insertRule() on an imported style sheet updates computed styles</title>
+<link rel="help" href="https://drafts.csswg.org/cssom/#dom-cssstylesheet-insertrule">
+<link rel="help" href="https://drafts.csswg.org/cssom/#dom-cssimportrule-stylesheet">
+<script src="../../resources/testharness.js"></script>
+<script src="../../resources/testharnessreport.js"></script>
+
+<div id="target" class="import"></div>
+
+<script>
+"use strict";
+const RED = "rgb(255, 0, 0)";
+const GREEN = "rgb(0, 128, 0)";
+
+function insertStyle(t, text) {
+  const style = document.createElement("style");
+  style.textContent = text;
+  t.add_cleanup(() => style.remove());
+  const loaded = new Promise((resolve, reject) => {
+    style.onload = () => resolve(style);
+    style.onerror = reject;
+  });
+  document.head.append(style);
+  return loaded;
+}
+
+promise_test(async t => {
+  const style = await insertStyle(t, `@import url("support/import-red.css");`);
+  const target = document.getElementById("target");
+  assert_equals(getComputedStyle(target).color, RED, "imported sheet applies");
+
+  const importedSheet = style.sheet.cssRules[0].styleSheet;
+  importedSheet.insertRule(".import { color: green; }", importedSheet.cssRules.length);
+  assert_equals(getComputedStyle(target).color, GREEN, "rule inserted into the imported sheet applies");
+}, "insertRule() on an imported style sheet updates computed style");
+
+promise_test(async t => {
+  const style = await insertStyle(t, `@import url("support/import-rule.css");`);
+  const target = document.getElementById("target");
+  assert_equals(getComputedStyle(target).color, RED, "nested imported sheet applies");
+
+  const nestedSheet = style.sheet.cssRules[0].styleSheet.cssRules[0].styleSheet;
+  nestedSheet.insertRule(".import { color: green; }", nestedSheet.cssRules.length);
+  assert_equals(getComputedStyle(target).color, GREEN, "rule inserted into the nested imported sheet applies");
+}, "insertRule() on a nested imported style sheet updates computed style");
+</script>

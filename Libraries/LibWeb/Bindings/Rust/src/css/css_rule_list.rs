@@ -140,16 +140,6 @@ impl CSSRuleList {
         self.objects.borrow_mut(vm).0.clear();
     }
 
-    /// What a change of the rules of a sheet means for the sheet: only the list of the sheet itself has no owner rule.
-    fn notify_change(&self) {
-        if self.owner_rule.is_some() {
-            return;
-        }
-        if let Some(sheet) = *self.parent_style_sheet.borrow() {
-            libweb_rust::sheet_input::rules_changed(super::css_rule::on_main_thread(), sheet.native());
-        }
-    }
-
     // https://drafts.csswg.org/cssom/#remove-a-css-rule
     pub(crate) fn remove_a_css_rule_without_validation(&self, vm: &Vm, index: usize) {
         assert!(index < self.native_length(), "the caller validated the index");
@@ -175,8 +165,6 @@ impl CSSRuleList {
         if let Some(old_object) = old_object {
             old_object.set_parent_rule(vm, None);
         }
-
-        self.notify_change();
     }
 
     // https://drafts.csswg.org/cssom/#dom-cssrulelist-item

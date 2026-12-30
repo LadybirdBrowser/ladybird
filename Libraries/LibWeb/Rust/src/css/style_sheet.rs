@@ -379,6 +379,60 @@ impl NativeStyleSheet {
         state: &mut NativeMediaEvaluationState,
         publish: &mut impl FnMut(u64, bool),
     ) -> NativeStyleSheetMediaEvaluation {
+        self.evaluate_media(environment, state, publish, None)
+    }
+
+    pub(crate) fn evaluate_inserted_media(
+        &self,
+        environment: MediaEnvironment<'_>,
+        state: &mut NativeMediaEvaluationState,
+        rule: RuleRef<'_>,
+    ) {
+        if state.sheet == Some(true) {
+            self.evaluate_media(environment, state, &mut |_, _| {}, Some(rule));
+        }
+    }
+
+    pub(crate) fn forget_rule_media(&self, rule: RuleRef<'_>, detached_import: Option<&NativeStyleSheet>) {
+        fn forget(
+            state: &mut NativeMediaEvaluationState,
+            sheet: &NativeStyleSheet,
+            rule: RuleRef<'_>,
+            detached: Option<&NativeStyleSheet>,
+        ) {
+            if rule.rule_type() == NativeRuleType::Media {
+                state.rules.remove(&rule.identity());
+            }
+            if rule.rule_type() == NativeRuleType::Import {
+                let loaded = sheet.imported_sheet(rule.identity());
+                if let Some(child) = detached.or(loaded.as_deref()) {
+                    state.imports.remove(&child.identity());
+                    let _ = child.rules().visit_rules(&mut |rule| {
+                        forget(state, child, rule, None);
+                        ControlFlow::Continue(())
+                    });
+                }
+            } else {
+                let _ = rule.visit_children(&mut |child| {
+                    forget(state, sheet, child, None);
+                    ControlFlow::Continue(())
+                });
+            }
+        }
+        let mut states = self.document_media_states.take();
+        for (_, state) in &mut states {
+            forget(state, self, rule, detached_import);
+        }
+        self.document_media_states.set(states);
+    }
+
+    fn evaluate_media(
+        &self,
+        environment: MediaEnvironment<'_>,
+        state: &mut NativeMediaEvaluationState,
+        publish: &mut impl FnMut(u64, bool),
+        inserted: Option<RuleRef<'_>>,
+    ) -> NativeStyleSheetMediaEvaluation {
         fn note_changed(rule: RuleRef<'_>, result: &mut NativeStyleSheetMediaEvaluation) {
             result.style_cache_inputs_changed |= !matches!(
                 rule.rule_type(),
@@ -519,12 +573,20 @@ impl NativeStyleSheet {
         // temporarily evaluate a shared sheet in another document without changing its baseline.
         let mut evaluation = Evaluation {
             environment,
-            previous: std::mem::take(state),
+            previous: if inserted.is_some() {
+                NativeMediaEvaluationState::default()
+            } else {
+                std::mem::take(state)
+            },
             state,
             result: NativeStyleSheetMediaEvaluation::default(),
             publish,
         };
-        evaluation.result.sheet_changed = evaluation.sheet(self, true, false);
+        if let Some(rule) = inserted {
+            evaluation.rule(self, rule, true, false);
+        } else {
+            evaluation.result.sheet_changed = evaluation.sheet(self, true, false);
+        }
         evaluation.result
     }
 
@@ -1216,6 +1278,51 @@ mod tests {
         ] {
             assert!(!sheet(&parse(source)).match_without_media_queries(&first));
         }
+    }
+
+    #[test]
+    fn an_inserted_media_rule_preserves_other_results_and_leaves_on_removal() {
+        let sheet = sheet(&parse(&"@media all { .a {} }".repeat(4096)));
+        let document = Rc::new(());
+        let environment = FfiMediaEnvironment::new(None);
+        let rules = sheet.rules();
+        let first = rules.rule_at(0);
+        let last = rules.rule_at(4095);
+        sheet.with_document_media_state(&document, |state| {
+            sheet.evaluate_media_queries(environment.borrow(), state, &mut |_, _| {});
+            assert_eq!(state.rules.len(), 4096);
+            state.rules.insert(first.identity, false);
+            state.rules.remove(&last.identity);
+            sheet.evaluate_inserted_media(environment.borrow(), state, RuleRef::Materialized(&last));
+            assert_eq!(state.rules.get(&first.identity), Some(&false));
+            assert_eq!(state.rules.get(&last.identity), Some(&true));
+        });
+        rules.remove(4095);
+        sheet.forget_rule_media(RuleRef::Materialized(&last), None);
+        sheet.with_document_media_state(&document, |state| {
+            assert_eq!(state.rules.len(), 4095);
+            assert!(!state.rules.contains_key(&last.identity));
+        });
+    }
+
+    #[test]
+    fn an_import_leaves_the_media_baseline_with_its_descendants() {
+        let root = sheet(&parse("@import 'child.css'; @media all {}"));
+        let child = sheet(&parse("@media all {}"));
+        let import = root.rules().rule_at(0);
+        root.set_import(import.identity, Some(child.clone()));
+        let document = Rc::new(());
+        root.with_document_media_state(&document, |state| {
+            root.evaluate_media_queries(FfiMediaEnvironment::new(None).borrow(), state, &mut |_, _| {});
+            assert_eq!(state.imports.len(), 1);
+            assert_eq!(state.rules.len(), 2);
+        });
+        root.set_import(import.identity, None);
+        root.forget_rule_media(RuleRef::Materialized(&import), Some(&child));
+        root.with_document_media_state(&document, |state| {
+            assert!(state.imports.is_empty());
+            assert_eq!(state.rules.len(), 1);
+        });
     }
 
     #[test]

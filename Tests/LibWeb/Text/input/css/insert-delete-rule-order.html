@@ -1,0 +1,118 @@
+<!doctype html>
+<body>
+    <script src="../include.js"></script>
+    <script>
+        test(() => {
+            function mount(sheet) {
+                const root = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+                root.innerHTML =
+                    '<div class="outer" style="container-type:inline-size;width:200px"><div class="target"></div></div>';
+                root.adoptedStyleSheets = [sheet];
+                return root;
+            }
+
+            function read(root) {
+                const style = getComputedStyle(root.querySelector(".target"));
+                return [style.width, style.height].join(" ");
+            }
+
+            function exercise(group, disabled = false, wrapper = "") {
+                const wrap = rules => (group ? group + " {" + rules.join("\n") + "}" : rules.join("\n"));
+                const sheet = new CSSStyleSheet();
+                sheet.replaceSync(wrap([]));
+                const roots = [mount(sheet), mount(sheet)];
+                const reference = mount(new CSSStyleSheet());
+                const list = group ? sheet.cssRules[0] : sheet;
+                const live = list.cssRules;
+                const rules = [];
+                function compare() {
+                    if (live !== list.cssRules || live.length !== rules.length) throw Error("Stale rule list");
+                    if (disabled) sheet.disabled = false;
+                    const actual = roots.map(read);
+                    const parsed = new CSSStyleSheet();
+                    parsed.replaceSync(wrap(rules));
+                    reference.adoptedStyleSheets = [parsed];
+                    const expected = read(reference);
+                    if (actual.some(value => value !== expected))
+                        throw Error(group + " " + rules.length + " rules, expected " + expected + ", got " + actual);
+                    if (disabled) sheet.disabled = true;
+                }
+                function insert(text, index) {
+                    list.insertRule(text, index);
+                    rules.splice(index, 0, text);
+                    compare();
+                }
+                function remove(index) {
+                    const removed = live[index];
+                    list.deleteRule(index);
+                    rules.splice(index, 1);
+                    if (removed.parentStyleSheet || removed.parentRule) throw Error("Still attached");
+                    compare();
+                }
+                compare();
+                insert("@media all {}", 0);
+                for (let i = 1; i <= 36; ++i) {
+                    const index = [0, rules.length, rules.length >> 1][i % 3];
+                    const rule = ".target { width:" + i + "px; height:" + i + "px !important }";
+                    insert(wrapper ? wrapper + " {" + rule + "}" : rule, index);
+                }
+                while (rules.length) remove([0, rules.length - 1, rules.length >> 1][rules.length % 3]);
+                if (wrapper === "@layer utilities") {
+                    insert("@layer utilities { .target { width:10px; height:10px !important } }", 0);
+                    insert("@layer other { .target { width:20px; height:20px !important } }", 1);
+                    insert("@layer utilities { .target { width:30px; height:30px !important } }", 2);
+                    remove(0);
+                    insert("@layer utilities {}", 0);
+                    insert("@layer utilities { @layer b { .target { height:40px !important } } }", 1);
+                    insert("@layer utilities { @layer a { .target { height:50px !important } } }", 1);
+                    remove(1);
+                }
+                if (!group && !wrapper) {
+                    insert("@layer first { .target { width: 11px; height: 21px !important } }", 0);
+                    insert("@layer second { .target { width: 12px; height: 22px !important } }", 1);
+                    insert("@layer second, first;", 0);
+                    insert("@layer empty;", 1);
+                    insert("@layer first { .target { width: 13px; height: 23px !important } }", 1);
+                    remove(1);
+                    remove(0);
+                    remove(1);
+                }
+                for (const root of [...roots, reference]) root.host.remove();
+                println(disabled ? "disabled" : wrapper || group || "top level");
+            }
+            for (const group of [
+                "",
+                "@media all",
+                "@supports (display: block)",
+                "@container (width > 1px)",
+                "@layer theme",
+                "@scope (.outer)",
+                "@scope",
+                ".outer",
+            ])
+                exercise(group);
+            exercise("", true);
+
+            const sheet = new CSSStyleSheet({ media: "not all" });
+            const roots = [mount(sheet), mount(sheet)];
+            const readBoth = () => roots.map(read).join("/");
+            const inactive = readBoth();
+            sheet.insertRule("@media all { .target { width: 31px; height: 32px } }");
+            if (readBoth() !== inactive) throw Error("Inactive sheet applied");
+            sheet.media.mediaText = "all";
+            if (readBoth() !== "31px 32px/31px 32px") throw Error("Reactivated sheet lost a rule");
+            sheet.media.mediaText = "not all";
+            sheet.deleteRule(0);
+            sheet.media.mediaText = "all";
+            if (readBoth() !== inactive) throw Error("Removed rule came back");
+            println("nonmatching sheet");
+            for (const wrapper of [
+                "@media (min-width: 1px)",
+                "@supports (display: grid)",
+                "@container (width > 1px)",
+                "@layer utilities",
+            ])
+                exercise("", false, wrapper);
+        });
+    </script>
+</body>

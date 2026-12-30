@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Style element in shadow root has a CSSStyleSheet
+Pass	insertRule() works on a style element's sheet inside a shadow root
+Pass	insertRule() and deleteRule() work on a pre-populated shadow root stylesheet

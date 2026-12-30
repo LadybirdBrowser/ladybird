@@ -246,7 +246,7 @@ impl CSSStyleSheet {
                 .cssom_insert_rule(index as usize, Rc::clone(&parsed_rule), false),
         )?;
 
-        libweb_rust::sheet_input::rule_inserted(cx, self.native(), &parsed_rule);
+        libweb_rust::sheet_input::rule_inserted(cx, self.native(), index as usize, &parsed_rule);
         Ok(index)
     }
 
@@ -284,7 +284,7 @@ impl CSSStyleSheet {
         let detached_import = self.native().loaded_import(&removed_rule);
         self.rule_list(cx.vm())
             .remove_a_css_rule_without_validation(cx.vm(), index);
-        libweb_rust::sheet_input::rule_removed(cx, self.native(), &removed_rule, detached_import.as_deref());
+        libweb_rust::sheet_input::rule_removed(cx, self.native(), index, &removed_rule, detached_import.as_deref());
         Ok(())
     }
 

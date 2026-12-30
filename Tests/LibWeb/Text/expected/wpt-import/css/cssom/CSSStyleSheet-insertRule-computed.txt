@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	Styles should be recomputed correctly after insertRule even if the style cache was warmed up.

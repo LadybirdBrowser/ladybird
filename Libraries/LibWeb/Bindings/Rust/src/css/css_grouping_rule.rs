@@ -122,7 +122,7 @@ impl CSSGroupingRule {
                 .cssom_insert_rule(index as usize, Rc::clone(&new_rule), true),
         )?;
 
-        self.nested_rules_changed(cx, Some(&new_rule), None);
+        self.nested_rules_changed(cx, index as usize, Some(&new_rule), None);
         Ok(index)
     }
 
@@ -136,19 +136,20 @@ impl CSSGroupingRule {
         let removed_rule = rules.native_rules().cssom_rule_at(index);
         rules.remove_a_css_rule_without_validation(vm, index);
 
-        self.nested_rules_changed(cx, None, Some(&removed_rule));
+        self.nested_rules_changed(cx, index, None, Some(&removed_rule));
         Ok(())
     }
 
     fn nested_rules_changed(
         &self,
         cx: &BrandedCallContext<'_>,
+        index: usize,
         inserted: Option<&NativeRule>,
         removed: Option<&NativeRule>,
     ) {
         if let Some(sheet) = self.parent_sheet() {
             let native = self.native_rule();
-            libweb_rust::sheet_input::nested_rules_changed(cx, sheet.native(), native, inserted, removed);
+            libweb_rust::sheet_input::nested_rules_changed(cx, sheet.native(), native, index, inserted, removed);
         }
     }
 }

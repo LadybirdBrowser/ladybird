@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<title>CSS Nesting: CSSStyleRule.style stays connected after insertRule()</title>
+<link rel="help" href="https://drafts.csswg.org/cssom-1/#dom-cssstylerule-style">
+<link rel="help" href="https://drafts.csswg.org/css-nesting-1/#cssom-style">
+<script src="../../resources/testharness.js"></script>
+<script src="../../resources/testharnessreport.js"></script>
+<style id="top_level_style">
+  .top_level { color: red; }
+</style>
+<style id="in_media_style">
+  @media all {
+    .in_media { color: red; }
+  }
+</style>
+<style id="nested_style">
+  .outer {
+    .nested { color: red; }
+  }
+</style>
+<div class="top_level" id="top_level"></div>
+<div class="in_media" id="in_media"></div>
+<div class="outer"><div class="nested" id="nested"></div></div>
+<script>
+function testStyleAfterInsertRule(getRule, target, description) {
+  test(t => {
+    const rule = getRule();
+    const style = rule.style;
+    const cssText = rule.cssText;
+    t.add_cleanup(() => {
+      while (rule.cssRules.length)
+        rule.deleteRule(0);
+      rule.style.color = "red";
+    });
+
+    rule.insertRule("& .unused { color: blue; }", 0);
+    assert_equals(rule.style, style, "style is [SameObject]");
+
+    style.color = "green";
+    assert_equals(style.color, "green", "old wrapper reads back the write");
+    assert_equals(rule.style.color, "green", "rule.style reflects the write");
+    assert_true(rule.cssText.includes("color: green"), "cssText reflects the write");
+    assert_equals(getComputedStyle(target).color, "rgb(0, 128, 0)", "computed style reflects the write");
+  }, description);
+}
+
+testStyleAfterInsertRule(() => top_level_style.sheet.cssRules[0], top_level,
+  "Top-level CSSStyleRule.style is still connected after insertRule()");
+testStyleAfterInsertRule(() => in_media_style.sheet.cssRules[0].cssRules[0], in_media,
+  "CSSStyleRule.style inside @media is still connected after insertRule()");
+testStyleAfterInsertRule(() => nested_style.sheet.cssRules[0].cssRules[0], nested,
+  "Nested CSSStyleRule.style is still connected after insertRule()");
+</script>

@@ -1,0 +1,111 @@
+<!doctype html>
+<div class="import"></div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const target = document.querySelector(".import");
+        const support = "../wpt-import/css/cssom/support/";
+        const pending = document.createElement("style");
+        pending.textContent = `@import "${support}import-rule.css";`;
+        document.head.append(pending);
+        const editing = pending.sheet;
+        const original = editing.cssRules[0];
+        editing.insertRule(`@import "${support}import-red.css" supports(display: unknown);`, 0);
+        editing.insertRule('@import "https://:invalid:/";', 0);
+        editing.insertRule(`@import "${support}b-green.css";`, 0);
+        const removed = editing.cssRules[0];
+        editing.deleteRule(0);
+        editing.insertRule("@layer first;", 0);
+        editing.insertRule(".import { height: 57px }", 4);
+        while (!original.styleSheet?.cssRules[0].styleSheet) await new Promise(resolve => setTimeout(resolve, 1));
+        if (editing.cssRules[3] !== original) throw Error("Moved the import");
+        if (removed.parentStyleSheet || editing.cssRules[1].styleSheet || editing.cssRules[2].styleSheet)
+            throw Error("Unexpected import attachment");
+        const result = getComputedStyle(target);
+        if (result.color !== "rgb(255, 0, 0)" || result.height !== "57px") throw Error("Lost a rule during loading");
+        editing.deleteRule(3);
+        if (original.styleSheet.parentStyleSheet || result.color === "rgb(255, 0, 0)")
+            throw Error("Nested import still applied");
+        pending.remove();
+        println("edits while imports load");
+
+        const style = document.createElement("style");
+        const loaded = new Promise((resolve, reject) => {
+            style.onload = resolve;
+            style.onerror = reject;
+        });
+        style.textContent = '@import "../wpt-import/css/cssom/support/import-red.css"; .import { height: 99px }';
+        document.head.append(style);
+        await loaded;
+        const sheet = style.sheet;
+        const imported = sheet.cssRules[0].styleSheet;
+        const expected = [".import { color: red }"];
+        const reference = document.body.appendChild(document.createElement("div")).attachShadow({ mode: "open" });
+        reference.innerHTML = '<style></style><div class="import"></div>';
+        function compare() {
+            const actual = getComputedStyle(target);
+            const result = [actual.width, actual.height, actual.color].join("/");
+            reference.querySelector("style").textContent = expected.join("\n") + ".import { height:99px }";
+            const parsed = getComputedStyle(reference.querySelector(".import"));
+            const fresh = [parsed.width, parsed.height, parsed.color].join("/");
+            if (result !== fresh) throw Error("Expected " + fresh + ", got " + result);
+        }
+        for (let i = 0; i < 24; i++) {
+            const index = [0, expected.length, expected.length >> 1][i % 3];
+            const rule = ".import { width:" + i + "px; height:1px; color: green }";
+            const text = i % 2 ? "@media (min-width: 1px) {" + rule + "}" : rule;
+            imported.insertRule(text, index);
+            expected.splice(index, 0, text);
+            compare();
+        }
+        sheet.cssRules[0].media.mediaText = "not all";
+        imported.insertRule("@media all { .import { width: 123px !important } }", expected.length);
+        if (getComputedStyle(target).width === "123px") throw Error("Inactive import");
+        sheet.cssRules[0].media.mediaText = "all";
+        if (getComputedStyle(target).width !== "123px") throw Error("Reactivated import");
+        imported.deleteRule(expected.length);
+        compare();
+        while (expected.length) {
+            const index = [0, expected.length - 1, expected.length >> 1][expected.length % 3];
+            imported.deleteRule(index);
+            expected.splice(index, 1);
+            compare();
+        }
+        println("imported rules");
+        sheet.deleteRule(1);
+        for (let i = 0; i < 12; ++i) {
+            sheet.insertRule('@namespace h "http://www.w3.org/1999/xhtml";', 1);
+            sheet.insertRule("h|div.import { height: 44px }", 2);
+            reference.querySelector("style").textContent =
+                '@namespace h "http://www.w3.org/1999/xhtml"; h|div.import { height: 44px }';
+            if (getComputedStyle(target).height !== getComputedStyle(reference.querySelector(".import")).height)
+                throw Error("Namespace mismatch");
+            for (const [action, expectedException] of [
+                [() => sheet.insertRule(".bad {}", 0), "HierarchyRequestError"],
+                [() => sheet.insertRule('@import "bad.css";', 2), "HierarchyRequestError"],
+                [() => sheet.deleteRule(1), "InvalidStateError"],
+            ]) {
+                let exception;
+                try {
+                    action();
+                } catch (error) {
+                    exception = error.name;
+                }
+                if (exception !== expectedException)
+                    throw Error("Expected " + expectedException + ", got " + exception);
+            }
+            sheet.deleteRule(2);
+            sheet.deleteRule(1);
+            let invalid = false;
+            try {
+                sheet.insertRule("h|div {}", 1);
+            } catch (error) {
+                invalid = error.name === "SyntaxError";
+            }
+            if (!invalid) throw Error("Stale namespace");
+        }
+        sheet.deleteRule(0);
+        if (sheet.cssRules.length !== 0 || imported.parentStyleSheet) throw Error("Import still attached");
+        println("import and namespace order");
+    });
+</script>

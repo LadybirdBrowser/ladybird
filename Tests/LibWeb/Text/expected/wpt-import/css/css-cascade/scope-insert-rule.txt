@@ -1,0 +1,10 @@
+Harness status: OK
+
+Found 5 tests
+
+5 Pass
+Pass	Inserting an implicit @scope rule applies to the parent of the owner node
+Pass	Inserting a @scope rule with a prelude
+Pass	Inserted implicit @scope rule can use :scope and be removed
+Pass	Existing implicit @scope rule keeps working after the stylesheet is mutated
+Pass	Inserting an implicit @scope rule into a grouping rule

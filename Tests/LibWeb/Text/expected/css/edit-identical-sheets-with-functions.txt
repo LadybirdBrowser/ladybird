@@ -1,0 +1,2 @@
+With a rule deleted from both sheets: rgb(255, 0, 0), rgb(0, 0, 255)
+With a rule inserted into both sheets: rgb(255, 0, 0), rgb(0, 0, 255)

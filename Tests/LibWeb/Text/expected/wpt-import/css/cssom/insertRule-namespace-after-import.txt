@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	insertRule places an @namespace rule after a single @import rule
+Pass	insertRule places an @namespace rule after two @import rules

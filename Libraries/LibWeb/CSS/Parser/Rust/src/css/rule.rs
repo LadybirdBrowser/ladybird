@@ -942,11 +942,6 @@ pub enum FfiRuleTraversalOrder {
     Postorder,
 }
 
-/// Whether the rule is a style rule that holds no rule.
-pub fn is_style_rule_without_child_rules(rule: &NativeRule) -> bool {
-    rule.rule_type == NativeRuleType::Style && rule.children.get().is_none_or(|children| children.is_empty())
-}
-
 fn rule_external_memory_size(rule: &NativeRule) -> usize {
     let payload_size = match &rule.payload {
         RulePayload::FontFace(_) | RulePayload::Page { .. } | RulePayload::FunctionDeclarations(_) => {

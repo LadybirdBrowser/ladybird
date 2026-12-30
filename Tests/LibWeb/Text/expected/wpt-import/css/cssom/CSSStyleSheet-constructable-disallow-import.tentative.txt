@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	Inserting an @import rule through insertRule on a constructed stylesheet throws an exception
+Pass	@import rules should not trigger any loads.
+Pass	@import rules are not parsed in CSSStyleSheet.replace
+Pass	@import rules are not parsed in CSSStyleSheet.replaceSync
