@@ -27,10 +27,10 @@ use libjs_rust::api::NAMES;
 use libjs_rust::api::{
     Array, ArrayBuffer, ArrayBufferOrder, ArrayBufferShared, BigIntObject, BooleanObject, ByteLength, DataView, Date,
     ErrorKind, ErrorType as JsErrorType, Gc, Map, MarkedVec, Must, NumberObject, Object, PrimitiveString, PropertyKey,
-    PropertyKind, Realm, RegExpObject, Set, StringObject, TypedArrayBase, TypedArrayKind, Value, Vm,
-    create_byte_data_block, detach_array_buffer, is_typed_array_out_of_bounds, is_view_out_of_bounds,
-    length_of_array_like, make_data_view_with_buffer_witness_record, make_typed_array_with_buffer_witness_record,
-    regexp_create,
+    PropertyKind, ProxyObject, Realm, RegExpObject, Set, StringObject, ThrowCompletionOr, TypedArrayBase,
+    TypedArrayKind, Value, Vm, create_byte_data_block, detach_array_buffer, is_typed_array_out_of_bounds,
+    is_view_out_of_bounds, length_of_array_like, make_data_view_with_buffer_witness_record,
+    make_typed_array_with_buffer_witness_record, regexp_create,
 };
 use libwebcommon_rust::html::serialization_records::{SerializationType, ValueTag};
 
@@ -39,12 +39,15 @@ use crate::bindings::interface::{
     wrap,
 };
 use crate::bindings::intrinsics::is_exposed;
+use crate::bindings::realm_data::{
+    entry_through_handle, is_of_another_world, page_object_of_handle, page_object_of_view,
+};
 use crate::bindings::structured_data::{
     SerializationReader, SerializationWriter, TransferDataReader, TransferDataWriter, Transferable,
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredValue;
-use crate::bindings::world::with_call_context;
+use crate::bindings::world::{same_platform_object_in_realm, with_call_context};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::html::image_bitmap::ImageBitmap;
 use crate::html::message_port::MessagePort;
@@ -67,6 +70,7 @@ use crate::streams::readable_stream::ReadableStream;
 use crate::streams::transform_stream::TransformStream;
 use crate::streams::writable_stream::WritableStream;
 use crate::web_codecs::video_frame::VideoFrame;
+use crate::web_extensions::page_access::check_page_access;
 
 /// The types of the data holders of a transfer, which only IPC carries.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -633,6 +637,42 @@ fn serialize_viewed_array_buffer<'memory>(
     Ok(())
 }
 
+// AD-HOC: A handle that a content script has for an object of the page is a Proxy, which the spec refuses. The page's
+//         object is serialized in its place, unless the extension was unloaded since. A view from XPCNativeWrapper stays
+//         as it is, since its object has properties that it hides.
+fn value_to_serialize(vm: &Vm, realm: Option<Gc<Realm>>, mut value: Value) -> WebIdlResult<Value> {
+    if let Some(page_object) = page_object_of_handle(value) {
+        check_page_access(vm, value.as_object().shape().realm())?;
+        if page_object_of_view(value).is_some_and(|object| !object.is::<ArrayBuffer>()) {
+            return Ok(value);
+        }
+        value = page_object;
+    }
+    // The transfer list and the message can name the same transferable through wrappers of different worlds.
+    if let Some(realm) = realm
+        && value.is_object()
+        && value.as_object().is_platform_object()
+        && is_of_another_world(vm, realm, value.as_object().shape().realm())
+        && TransferablePlatformObject::from_object(value.as_object()).is_some()
+        && let Some(wrapper) = same_platform_object_in_realm(vm, realm, value.as_object())
+    {
+        return Ok(Value::from_object(wrapper));
+    }
+    Ok(value)
+}
+
+/// The data property of the object or of its prototypes, read without running script of the page.
+fn data_property_without_script(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> ThrowCompletionOr<Option<Value>> {
+    let mut holder = Some(object);
+    while let Some(object) = holder.filter(|object| !object.is::<ProxyObject>()) {
+        if let Some(descriptor) = object.internal_get_own_property(vm, key)? {
+            return Ok(descriptor.value);
+        }
+        holder = object.internal_get_prototype_of(vm)?;
+    }
+    Ok(None)
+}
+
 // Serializing and deserializing are each two passes:
 // 1. Fill up the memory with all the values, but without translating references
 // 2. Translate all the references into the appropriate form
@@ -676,8 +716,12 @@ impl<'memory> Serializer<'_, '_, 'memory> {
         Ok(())
     }
 
-    // https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializeinternal
     pub(crate) fn serialize(&self, value: Value) -> WebIdlResult<()> {
+        self.serialize_resolved(value_to_serialize(self.vm, self.realm, value)?)
+    }
+
+    // https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializeinternal
+    fn serialize_resolved(&self, value: Value) -> WebIdlResult<()> {
         let vm = self.vm;
         if vm.did_reach_stack_space_limit() {
             return Err(call_stack_size_exceeded(vm));
@@ -750,7 +794,8 @@ impl<'memory> Serializer<'_, '_, 'memory> {
         // 7. Let serialized be an uninitialized value.
         // NOTE: We created the serialized value above.
         if value.is_object() {
-            let object = value.as_object();
+            // NB: A view has the internal slots of its object.
+            let object = page_object_of_view(value).unwrap_or_else(|| value.as_object());
 
             // 8. If value has a [[BooleanData]] internal slot, then set serialized to { [[Type]]: "Boolean", [[BooleanData]]: value.[[BooleanData]] }.
             if let Some(boolean_object) = object.downcast::<BooleanObject>() {
@@ -844,7 +889,14 @@ impl<'memory> Serializer<'_, '_, 'memory> {
             // 18. Otherwise, if value has an [[ErrorData]] internal slot and value is not a platform object:
             else if object.downcast::<libjs_rust::api::Error>().is_some() && !object.is_platform_object() {
                 // 1. Let name be ? Get(value, "name").
-                let name = object.get(vm, &NAMES.name)?;
+                let is_view = page_object_of_view(value).is_some();
+                let name = if is_view {
+                    data_property_without_script(vm, object, &NAMES.name)?.unwrap_or(Value::UNDEFINED)
+                } else {
+                    object.get(vm, &NAMES.name)?
+                };
+                // NB: Converting an object to a string can run script of the page.
+                let is_visible = |value: &Value| !is_view || !value.is_object();
 
                 // 2. If name is not one of "Error", "EvalError", "RangeError", "ReferenceError", "SyntaxError", "TypeError", or "URIError", then set name to "Error".
                 let mut error_type = ErrorType::Error;
@@ -864,7 +916,8 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                 if let Some(descriptor) = &value_message_descriptor
                     && descriptor.is_data_descriptor()
                 {
-                    message = Some(descriptor.value.unwrap_or(Value::UNDEFINED).to_utf16_string(vm)?);
+                    let value = Some(descriptor.value.unwrap_or(Value::UNDEFINED)).filter(is_visible);
+                    message = value.map(|value| value.to_utf16_string(vm)).transpose()?;
                 }
 
                 // FIXME: Spec bug - https://github.com/whatwg/html/issues/11321
@@ -876,7 +929,8 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                 if let Some(descriptor) = &value_cause_descriptor
                     && descriptor.is_data_descriptor()
                 {
-                    cause = Some(descriptor.value.unwrap_or(Value::UNDEFINED).to_utf16_string(vm)?);
+                    let value = Some(descriptor.value.unwrap_or(Value::UNDEFINED)).filter(is_visible);
+                    cause = value.map(|value| value.to_utf16_string(vm)).transpose()?;
                 }
 
                 // FIXME: 5. Let stack be an implementation-defined string that represents value.[[Stack]].
@@ -960,9 +1014,10 @@ impl<'memory> Serializer<'_, '_, 'memory> {
         // 28. If deep is true:
         if deep {
             let object = value.as_object();
+            let object_with_slots = page_object_of_view(value).unwrap_or(object);
 
             // 1. If value has a [[MapData]] internal slot:
-            if let Some(map) = object.downcast::<Map>() {
+            if let Some(map) = object_with_slots.downcast::<Map>() {
                 // 1. Let copiedList be a new empty List.
                 let copied_list = MarkedVec::with_capacity(vm, map.map_size() * 2);
 
@@ -980,13 +1035,13 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                 for copied_value in copied_list.values().iter().copied() {
                     // 1. Let serializedKey be ? StructuredSerializeInternal(entry.[[Key]], forStorage, memory).
                     // 2. Let serializedValue be ? StructuredSerializeInternal(entry.[[Value]], forStorage, memory).
-                    self.serialize(copied_value)?;
+                    self.serialize(entry_through_handle(vm, value, copied_value))?;
 
                     // 3. Append { [[Key]]: serializedKey, [[Value]]: serializedValue } to serialized.[[MapData]].
                 }
             }
             // 2. Otherwise, if value has a [[SetData]] internal slot:
-            else if let Some(set) = object.downcast::<Set>() {
+            else if let Some(set) = object_with_slots.downcast::<Set>() {
                 // 1. Let copiedList be a new empty List.
                 let copied_list = MarkedVec::with_capacity(vm, set.set_size());
 
@@ -1001,7 +1056,7 @@ impl<'memory> Serializer<'_, '_, 'memory> {
                 // 3. For each entry of copiedList:
                 for copied_value in copied_list.values().iter().copied() {
                     // 1. Let serializedEntry be ? StructuredSerializeInternal(entry, forStorage, memory).
-                    self.serialize(copied_value)?;
+                    self.serialize(entry_through_handle(vm, value, copied_value))?;
 
                     // 2. Append serializedEntry to serialized.[[SetData]].
                 }
@@ -1021,26 +1076,32 @@ impl<'memory> Serializer<'_, '_, 'memory> {
             }
             // 4. Otherwise, for each key in ! EnumerableOwnProperties(value, key):
             else {
-                let keys = object.enumerable_own_property_names(vm, PropertyKind::Key).must();
+                let keys = object.enumerable_own_property_names(vm, PropertyKind::Key)?;
                 for key in keys.values().iter().copied() {
                     let property_key = PropertyKey::from_value(vm, key).must();
 
                     // 1. If ! HasOwnProperty(value, key) is true:
                     // 1. Let inputValue be ? value.[[Get]](key, value).
-                    let input_value = if let Some(include) = serialized.include_data_property {
+                    let filter = serialized.include_data_property;
+                    let input_value = if filter.is_some() {
                         let descriptor = object.internal_get_own_property(vm, &property_key)?;
-                        let Some(value) = descriptor.and_then(|d| d.value).filter(|value| include(*value)) else {
+                        let Some(value) = descriptor.and_then(|d| d.value) else {
                             continue;
                         };
                         value
-                    } else if object.has_own_property(vm, &property_key).must() {
+                    } else if object.has_own_property(vm, &property_key)? {
                         object.get(vm, &property_key)?
                     } else {
                         continue;
                     };
 
                     // 2. Let outputValue be ? StructuredSerializeInternal(inputValue, forStorage, memory).
-                    self.serialize(input_value)?;
+                    let input_value = value_to_serialize(vm, self.realm, input_value)?;
+                    let object_with_slots = page_object_of_view(input_value).map_or(input_value, Value::from_object);
+                    if filter.is_some_and(|include| !include(object_with_slots)) {
+                        continue;
+                    }
+                    self.serialize_resolved(input_value)?;
 
                     // 3. Append { [[Key]]: key, [[Value]]: outputValue } to serialized.[[Properties]].
                     serialized.encode_utf16_string(&key.as_string().utf16_string());
@@ -1734,11 +1795,33 @@ impl TransferListEntry for StoredValue {
     }
 }
 
-// https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializewithtransfer
+pub(super) fn resolve_transfer_list<'vm>(
+    cx: &BrandedCallContext<'vm>,
+    transfer_list: &[impl TransferListEntry],
+) -> WebIdlResult<MarkedVec<'vm, Gc<Object>>> {
+    let vm = cx.vm();
+    let objects = MarkedVec::with_capacity(vm, transfer_list.len());
+    for entry in transfer_list {
+        let value = value_to_serialize(vm, Some(cx.realm()), Value::from_object(entry.object()))?;
+        objects.push(value.as_object());
+    }
+    Ok(objects)
+}
+
 pub(crate) fn structured_serialize_with_transfer(
     cx: &BrandedCallContext<'_>,
     value: Value,
     transfer_list: &[impl TransferListEntry],
+) -> WebIdlResult<TransferRecordRef> {
+    let transfer_list = resolve_transfer_list(cx, transfer_list)?;
+    structured_serialize_with_resolved_transfer(cx, value, &transfer_list.values())
+}
+
+// https://html.spec.whatwg.org/multipage/structured-data.html#structuredserializewithtransfer
+pub(super) fn structured_serialize_with_resolved_transfer(
+    cx: &BrandedCallContext<'_>,
+    value: Value,
+    transfer_list: &[Gc<Object>],
 ) -> WebIdlResult<TransferRecordRef> {
     let vm = cx.vm();
 
@@ -1746,8 +1829,7 @@ pub(crate) fn structured_serialize_with_transfer(
     let memory = SerializationMemory::new(vm);
 
     // 2. For each transferable of transferList:
-    for transferable in transfer_list {
-        let transferable = transferable.object();
+    for &transferable in transfer_list {
         let as_array_buffer = transferable.downcast::<ArrayBuffer>();
 
         // 1. If transferable has neither an [[ArrayBufferData]] internal slot nor a [[Detached]] internal slot, then throw a "DataCloneError" DOMException.
@@ -1801,8 +1883,7 @@ pub(crate) fn structured_serialize_with_transfer(
     let mut transfer_data_holders = Vec::with_capacity(transfer_list.len());
 
     // 5. For each transferable of transferList:
-    for transferable in transfer_list {
-        let transferable = transferable.object();
+    for &transferable in transfer_list {
         let array_buffer = transferable.downcast::<ArrayBuffer>();
         let is_detached = array_buffer.is_some_and(|array_buffer| array_buffer.is_detached());
         let platform_object = TransferablePlatformObject::from_object(transferable);

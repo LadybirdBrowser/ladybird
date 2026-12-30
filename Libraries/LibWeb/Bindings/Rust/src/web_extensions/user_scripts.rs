@@ -49,6 +49,7 @@ use libjs_rust::api::{
 };
 
 use crate::bindings::callback::CallbackFunction;
+use crate::bindings::realm_data::page_object_of_handle;
 use crate::bindings::world::same_platform_object_in_realm;
 use crate::html::environments::run_in_realm;
 
@@ -63,7 +64,7 @@ const UNEXPECTED_ERROR: &str = "An unexpected apiScript error occurred";
 /// The API script is the content script. Its handles can refer to a user script's world or the page's world. Only
 /// the former gets copies of plain objects and callable functions without an explicit clone.
 #[derive(Clone, Copy, Trace)]
-pub(super) struct Membrane {
+pub(crate) struct Membrane {
     page: Option<PageAccess>,
     pub(super) api_script_realm: Gc<Realm>,
     pub(super) user_script_realm: Gc<Realm>,
@@ -72,7 +73,7 @@ pub(super) struct Membrane {
     /// The handles, and promises, of the API script that stand for objects of the user script, by object.
     into_api_script: Gc<WeakMap>,
     /// What each function or handle of the two caches stands for.
-    pub(super) targets: Gc<WeakMap>,
+    pub(crate) targets: Gc<WeakMap>,
     /// The object of the user script that the shadow target of each handle stands for.
     shadows: Gc<WeakMap>,
     /// The handler of the handles, an object that no script sees, with the traps.
@@ -169,6 +170,17 @@ impl Membrane {
             .weak_map_set(vm, Value::from_object(stand_in).as_cell(), Value::from_object(object));
     }
 
+    /// What the value stands for, if it is a function or handle of this membrane, or a handle that the content script of
+    /// another frame has for an object of its page.
+    pub(super) fn target(self, value: Value) -> Option<Value> {
+        if !value.is_object() {
+            return None;
+        }
+        self.targets
+            .weak_map_get(value.as_cell())
+            .or_else(|| self.page.and_then(|_| page_object_of_handle(value)))
+    }
+
     pub(super) fn into_page(self, vm: &Vm, value: Value) -> ThrowCompletionOr<Value> {
         self.convert(vm, value, Direction::IntoUserScript)
     }
@@ -209,7 +221,7 @@ impl Membrane {
             return match direction {
                 Direction::IntoApiScript => Ok(Value::from_object(self.handle(vm, value.as_object()))),
                 Direction::IntoUserScript => {
-                    if let Some(target) = self.targets.weak_map_get(value.as_cell()) {
+                    if let Some(target) = self.target(value) {
                         return Ok(target);
                     }
                     // The target has no link to the content-script object, even through its prototype.
@@ -224,7 +236,7 @@ impl Membrane {
             };
         }
         // NB: What stands for an object of the world that the value goes to is that object again.
-        if let Some(target) = self.targets.weak_map_get(value.as_cell()) {
+        if let Some(target) = self.target(value) {
             return Ok(target);
         }
         if let Some(copy) = conversion
@@ -398,6 +410,14 @@ impl Membrane {
         let view = self.make_handle(vm, object, page.view_handler);
         views.weak_map_set(vm, key, Value::from_object(view));
         view
+    }
+
+    /// The object that the value is the native view of, unless the view of it hides everything.
+    pub(crate) fn object_of_view(self, value: Value) -> Option<Gc<Object>> {
+        let object = self.targets.weak_map_get(value.as_cell())?;
+        let is_view = self.page?.native_views.weak_map_get(object.as_cell()) == Some(value);
+        let object = object.as_object();
+        (is_view && !object.is_function() && !object.is::<ProxyObject>()).then_some(object)
     }
 
     /// The handle of the API script that stands for an object of the user script.
@@ -1023,7 +1043,7 @@ fn view_set(vm: &Vm, membrane: &Membrane) -> ThrowCompletionOr<Value> {
     let key = trap_key(vm)?;
     let value = vm.argument(2);
     let value = if value.is_object() {
-        if let Some(target) = membrane.targets.weak_map_get(value.as_cell()) {
+        if let Some(target) = membrane.target(value) {
             target
         } else if let Some(wrapper) = same_platform_object_in_realm(vm, membrane.user_script_realm, value.as_object()) {
             Value::from_object(wrapper)

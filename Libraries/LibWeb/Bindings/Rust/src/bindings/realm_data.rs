@@ -11,8 +11,8 @@
 use core::cell::{Cell, RefCell};
 
 use libjs_rust::api::{
-    EmbedderCell, EmbedderClass, EmbedderValue, FunctionObject, Gc, GcRefCell, GcWeak, Object, Promise, Realm,
-    RecordedCell, Trace, Vm, WeakMap,
+    EmbedderCell, EmbedderClass, EmbedderValue, FunctionObject, Gc, GcRefCell, GcWeak, Object, Promise, ProxyObject,
+    Realm, RecordedCell, Trace, Value, Vm, WeakMap,
 };
 
 use crate::bindings::interface::Ref;
@@ -37,6 +37,7 @@ use crate::service_worker::service_worker::ServiceWorker;
 use crate::service_worker::service_worker_container::{ClientMessageQueue, PendingRequestRef, ServiceWorkerContainer};
 use crate::service_worker::service_worker_registration::ServiceWorkerRegistration;
 use crate::web_assembly::tag::Tag;
+use crate::web_extensions::user_scripts::Membrane;
 
 #[derive(Clone, Trace)]
 pub(crate) struct PendingRejection {
@@ -105,6 +106,8 @@ pub(crate) struct RealmData {
     pub(crate) world_value_clones: RecordedCell<Option<Gc<WeakMap>>>,
     #[gc(untraced)]
     pub(crate) page_access_active: Cell<bool>,
+    /// What gives the realm its handles for objects of the page, if it is of a content script.
+    pub(crate) page_membrane: RecordedCell<Option<Membrane>>,
     pub(crate) extension_request_sites: RecordedCell<Option<Gc<WeakMap>>>,
     /// The arrays of the realm that view the adoptedStyleSheets of the main world, keyed by its array, if the realm is
     /// of a world that read such an array, see crate::dom::adopted_style_sheets.
@@ -180,6 +183,38 @@ pub(crate) fn is_of_another_world(vm: &Vm, realm: Gc<Realm>, value_realm: Gc<Rea
     ) {
         (Some(world), Some(value_world)) => world != value_world,
         _ => false,
+    }
+}
+
+/// The membrane of the content script that the value is a handle of, if it can be one.
+fn page_membrane_of_handle(value: Value) -> Option<Membrane> {
+    if !value.is_object() || !value.as_object().is::<ProxyObject>() {
+        return None;
+    }
+    value
+        .as_object()
+        .shape()
+        .realm()
+        .embedder_data::<RealmData>()?
+        .page_membrane
+        .get()
+}
+
+/// The page's object that the value stands for, if it is a handle that a content script has for one.
+pub(crate) fn page_object_of_handle(value: Value) -> Option<Value> {
+    page_membrane_of_handle(value)?.targets.weak_map_get(value.as_cell())
+}
+
+/// The page's object that the value shows only the plain data of, if it is such a handle from XPCNativeWrapper.
+pub(crate) fn page_object_of_view(value: Value) -> Option<Gc<Object>> {
+    page_membrane_of_handle(value)?.object_of_view(value)
+}
+
+/// An entry of a Map or Set of the page, as the handle for that collection shows it.
+pub(crate) fn entry_through_handle(vm: &Vm, collection: Value, entry: Value) -> Value {
+    match page_membrane_of_handle(collection) {
+        Some(membrane) => membrane.view_of(vm, entry),
+        None => entry,
     }
 }
 

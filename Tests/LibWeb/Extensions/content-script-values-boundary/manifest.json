@@ -1,0 +1,25 @@
+{
+    "manifest_version": 2,
+    "name": "content-script-values-boundary",
+    "version": "1.0",
+    "content_scripts": [
+        {
+            "matches": [
+                "http://content-script-values-boundary.localhost/*"
+            ],
+            "all_frames": true,
+            "run_at": "document_end",
+            "js": [
+                "content.js"
+            ]
+        }
+    ],
+    "background": {
+        "scripts": [
+            "background.js"
+        ]
+    },
+    "web_accessible_resources": [
+        "panel.html"
+    ]
+}

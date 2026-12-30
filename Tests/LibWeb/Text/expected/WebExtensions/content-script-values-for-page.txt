@@ -1,0 +1,55 @@
+In the page:
+array: object ["a","b"] Array
+array, cloned into the window: object ["a","b"] Array
+nested: object {"a":1,"b":{"c":[1,{"d":2}]}} Object
+bytes: object {"0":1,"1":2} Uint8Array
+map: object {} Map
+string: string "text"
+node in an object: object {"node":{}} Object true
+function: function 40 40 true
+function in an object: object {} Object 40 40 false
+exported function: function 40 40 true
+page object: object {"mine":[1]} Object the same object
+page function: function 5 5 true the same object
+page function in a clone: object {} Object 5 5 true
+page function in a clone of a page object: object {} Object 5 5 true
+uncloned object: object {"a":1} Object
+clone in an uncloned object: object {"a":[1]} Object
+node: object {} HTMLBodyElement the same object
+initCustomEvent(): object [1] Array
+MessageEvent: object [1] Array
+ErrorEvent: object [1] Array
+object that the page changes: object {"n":1} Object
+the same object again: object {"n":1,"changed":"by the page"} Object
+one object: true
+history.state: object {"s":[1]} Object
+exported function returns clone: object [1] Array
+exported function returns node: object {} HTMLBodyElement the same object
+exported function returns page: object {"mine":[1]} Object the same object
+In the content script:
+the page's change: "by the page"
+own detail: true
+detail of the page: {"q":[1]}
+detail of the page, twice: true
+structuredClone() of a clone: {"a":[1]}
+structuredClone() of an object with a clone: {"x":{"a":[1]}}
+structuredClone() of a page object: {"mine":[1]}
+structuredClone() of a page object with a function: threw DataCloneError: Cannot serialize functions
+structuredClone() of an object that has a page object twice: true
+pushState(): {"s":[1]}
+postMessage(): {"p":[1]}
+postMessage() of a page object: {"mine":[1]}
+postMessage() of an object with a clone: {"r":[1]}
+postMessage() that transfers a buffer: [[1,2],0]
+MessagePort: {"p":[1]}
+postMessage() with the sending port's handle: threw DataCloneError: Cannot transfer a MessagePort to itself
+postMessage() with a port and its handle: ["DataCloneError",true]
+structuredClone() with a port and its handle: threw DataCloneError: Cannot transfer value twice
+one port through both wrappers: true
+runtime.sendMessage(): {"p":[1]}
+sendResponse(): {"data":{"n":1}}
+promise reply: {"nested":[{"n":2},{"mine":[1]}]}
+scripting.executeScript(): {"data":{"n":3}}
+tabs.executeScript(): [{"data":{"n":4}}]
+proxies and functions in a reply: {}
+storage: {"key":{"p":[1]}}

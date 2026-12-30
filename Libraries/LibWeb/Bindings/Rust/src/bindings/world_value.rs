@@ -25,7 +25,7 @@ use crate::bindings::CallContext;
 use crate::bindings::conversions::{window_proxy_from_object, window_proxy_to_js};
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::{WebIdlPromise, create_promise, promise_object, reject_promise};
-use crate::bindings::realm_data::{is_of_another_world, realm_data, weak_map_in};
+use crate::bindings::realm_data::{is_of_another_world, page_object_of_handle, realm_data, weak_map_in};
 use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper::wrap_wrappable_in_realm;
 use crate::html::structured_serialize::transfer_record::TransferRecord;
@@ -70,7 +70,8 @@ pub(in crate::bindings) fn same_platform_object_in_realm(
 
 /// The value that an object stored, as script of the realm of the call may see it: the value itself if it is no object
 /// or an object of a realm of the world of the call, the wrapper of the same platform object in the world of the call,
-/// or else the clone of the value in the realm of the call, or null if the value cannot be cloned.
+/// or else the clone of the value in the realm of the call, or null if the value cannot be cloned. A handle that a
+/// content script has for an object of the page counts as that object.
 pub(crate) fn value_for_world_of_call(cx: &CallContext, value: Value) -> Value {
     if !value.is_object() {
         return value;
@@ -80,6 +81,9 @@ pub(crate) fn value_for_world_of_call(cx: &CallContext, value: Value) -> Value {
     let object = value.as_object();
     if !is_of_another_world(vm, realm, object.shape().realm()) {
         return value;
+    }
+    if let Some(page_object) = page_object_of_handle(value) {
+        return value_for_world_of_call(cx, page_object);
     }
     if let Some(wrapper) = same_platform_object_in_realm_of_call(cx, object) {
         return Value::from_object(wrapper);
