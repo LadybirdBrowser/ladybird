@@ -25,11 +25,24 @@
 
 namespace WebView {
 
-Vector<HistoryEntry> ExtensionHistorySearch::find_in(HistoryStore& store) const
+ErrorOr<Vector<HistoryEntry>> ExtensionHistorySearch::find_in(HistoryStore& store) const
 {
     if (order != Order::LastVisit)
         return store.most_visited_pages(max_results, order == Order::MostVisitsPerDomain, with_favicons);
-    return store.list_entries(text, 0, max_results, { .visited_since = UnixDateTime::from_milliseconds_since_epoch(visited_since_in_milliseconds), .visited_until = UnixDateTime::from_milliseconds_since_epoch(visited_until_in_milliseconds), .with_favicons = false, .match_each_word = true });
+    return store.try_list_entries(text, 0, max_results, { .visited_since = UnixDateTime::from_milliseconds_since_epoch(visited_since_in_milliseconds), .visited_until = UnixDateTime::from_milliseconds_since_epoch(visited_until_in_milliseconds), .with_favicons = false, .match_each_word = true });
+}
+
+Optional<Vector<ExtensionHistoryPage>> ExtensionHistorySearch::pages_from(ErrorOr<Vector<HistoryEntry>> entries) const
+{
+    if (entries.is_error()) {
+        dbgln("Failed to search history: {}", entries.error());
+        return {};
+    }
+    Vector<ExtensionHistoryPage> pages;
+    pages.ensure_capacity(entries.value().size());
+    for (auto const& entry : entries.value())
+        pages.unchecked_append(ExtensionPlaces::history_page(entry, with_favicons));
+    return pages;
 }
 
 }
@@ -175,16 +188,6 @@ static bool remove_history_entry_for_testing(URL::URL const& url)
     if (result == HistoryStore::Removal::Removed)
         history_pages_removed(false, { url.serialize(URL::ExcludeFragment::Yes) });
     return result != HistoryStore::Removal::Failed;
-}
-
-static Vector<ExtensionHistoryPage> search_history_for_testing(Extension const& extension, ExtensionHistorySearch const& search)
-{
-    auto history = s_test_histories->find(extension.load_serial());
-    auto entries = search.find_in(history == s_test_histories->end() ? history_store_for_testing() : *history->value.store);
-    Vector<ExtensionHistoryPage> pages;
-    for (auto const& entry : entries)
-        pages.append(history_page(entry, search.with_favicons));
-    return pages;
 }
 
 static String read_closed_tabs_for_testing(String const& extension_id)
@@ -396,21 +399,27 @@ void handle_request(Extension const& extension, ExtensionAPIReply reply, StringV
         reject(search.release_error());
         return;
     }
-    auto done = [request = begin(), max_results = search.value().max_results, top_sites](IPC::ReplyOr<Vector<ExtensionHistoryPage>> pages) {
+    auto done = [request = begin(), max_results = search.value().max_results, top_sites, load_serial = extension.load_serial()](IPC::ReplyOr<Optional<Vector<ExtensionHistoryPage>>> result) {
         request.did_receive_reply();
-        if (pages.is_error())
+        auto extension = Application::extension_registry().find_by_id(request.extension_id);
+        if (!extension || extension->load_serial() != load_serial || !extension->has_api_permission(top_sites ? "topSites"sv : "history"sv))
+            return request.reply("The extension can no longer read these pages"_string, {});
+        if (result.is_error() || !result.value().has_value())
             return request.reply("The history is not available"_string, {});
+        auto const& pages = *result.value();
         JsonArray array;
-        for (size_t i = 0; i < pages.value().size() && i < max_results; ++i)
-            array.must_append(top_sites ? top_site_json(pages.value()[i]) : page_json(pages.value()[i]));
+        for (size_t i = 0; i < pages.size() && i < max_results; ++i)
+            array.must_append(top_sites ? top_site_json(pages[i]) : page_json(pages[i]));
         auto json = array.serialized();
         request.reply({}, top_sites ? move(json) : Extension::history_search_result(json, max_results));
     };
     if (s_ui->search_history)
         s_ui->search_history(search.value(), move(done));
-    else if (is_test_mode())
-        done(search_history_for_testing(extension, search.value()));
-    else
+    else if (is_test_mode()) {
+        auto history = s_test_histories->find(extension.load_serial());
+        auto& store = history == s_test_histories->end() ? history_store_for_testing() : *history->value.store;
+        done(search.value().pages_from(search.value().find_in(store)));
+    } else
         done(IPC::ReplyError::PeerDisconnected);
 }
 
