@@ -17,6 +17,10 @@
         await transition.ready;
         println(`declared by ::slotted(): ${isCaptured("item")}`);
 
+        const effect = new KeyframeEffect(null, { opacity: [0.5, 0.5] }, { duration: 1000000, pseudoElement: "::view-transition-new(root)" });
+        effect.target = root;
+        new Animation(effect).play();
+        println(`opacity animated by an effect that got its target last: ${getComputedStyle(root, "::view-transition-new(root)").opacity}`);
         transition.skipTransition();
 
         slotted.style.viewTransitionName = "item";

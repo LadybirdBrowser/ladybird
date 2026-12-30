@@ -1307,13 +1307,9 @@ impl KeyframeEffect {
 
     pub(crate) fn set_target(&self, cx: &BrandedCallContext<'_>, value: Option<CppInterface>) -> WebIdlResult<()> {
         let element = value.map(|target| target.cell_ptr());
-        let (current, pseudo_element) = self.target_as_script_sees_it(cx);
-        if current != self.effect.record().target_element() {
-            let pseudo_element = pseudo_element.as_ref().and_then(parse_pseudo_element_selector);
-            self.set_target_and_pseudo_element(cx, element, pseudo_element.as_ref());
-            return Ok(());
-        }
-        self.set_target_element(element.map_or(null_mut(), NonNull::as_ptr), true);
+        let pseudo_element = self.target_as_script_sees_it(cx).1;
+        let pseudo_element = pseudo_element.as_ref().and_then(parse_pseudo_element_selector);
+        self.set_target_and_pseudo_element(cx, element, pseudo_element.as_ref());
         Ok(())
     }
 

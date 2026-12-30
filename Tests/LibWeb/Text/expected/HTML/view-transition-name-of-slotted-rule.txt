@@ -1,2 +1,3 @@
 declared by ::slotted(): false
+opacity animated by an effect that got its target last: 0.5
 declared by the document: true
