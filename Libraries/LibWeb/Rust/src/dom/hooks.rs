@@ -222,8 +222,6 @@ pub struct ElementStepHooks {
         context: *const c_void,
     ) -> i64,
     pub media_step: extern "C" fn(element: RawNodeRef, step: MediaStep, argument: f64) -> bool,
-    pub image_step:
-        unsafe extern "C" fn(node: RawNodeRef, step: ImageStep, string: usize, auto_width: Option<&f64>) -> f64,
     pub rendered_text_box:
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
     pub offset_parent_step:
@@ -768,38 +766,6 @@ pub(crate) fn keyboard_scroll_dom_tree_changed(main_thread: &mut MainThread<'_>,
     {
         (hooks(main_thread).element_steps.keyboard_scroll_dom_tree_changed)(node);
     }
-}
-
-/// A step that C++ takes for an img element or for the source set of an img or link element, see [`image_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageStep {
-    /// The source size that parsing the string as a sizes attribute gives for the node document of the node, in CSS
-    /// pixels, where the auto keyword stands for the width `auto_width`, if there is one.
-    /// https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
-    SourceSizeInPixels,
-    /// Whether the string, a media query list, matches the environment of the node document of the node, as 1 or 0.
-    MediaMatchesTheEnvironment,
-    /// The device pixel ratio of the window of the node document of the node, or 1 where it has none.
-    DevicePixelRatio,
-    /// Has the node, a document, repaint, as the image of generated content that a box of it shows changed, or the
-    /// selection that follows the mouse did.
-    RequestDocumentRepaint,
-}
-
-/// Runs `step` for `node` with `string`, the raw word of a live string or 0, and `auto_width`.
-///
-/// Runs no script.
-#[inline]
-pub(crate) fn image_step(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    step: ImageStep,
-    string: usize,
-    auto_width: Option<&f64>,
-) -> f64 {
-    // SAFETY: The callback is called on the main thread with a live node and a live string.
-    unsafe { (hooks(main_thread).element_steps.image_step)(node, step, string, auto_width) }
 }
 
 // The states of an image request.

@@ -186,7 +186,7 @@ pub(super) fn with_media_environment(
 }
 
 /// The media features of the window of `document`, or none where it has no window.
-pub(super) fn media_features(document: NodeRef) -> Option<MediaFeatureEnvironment> {
+pub(crate) fn media_features(document: NodeRef) -> Option<MediaFeatureEnvironment> {
     let mut features = None;
     with_media_environment(document, MediaEnvironmentReaders::MediaRules, &mut |environment| {
         features = environment.features().copied();
@@ -203,6 +203,11 @@ pub fn media_queries_match_document(
     is_of_script: bool,
 ) -> bool {
     let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    media_queries_match(document, queries, is_of_script)
+}
+
+/// See [`media_queries_match_document`].
+pub(crate) fn media_queries_match(document: NodeRef, queries: &MediaQueries, is_of_script: bool) -> bool {
     let mut matches = false;
     let mut matches_dark_color_scheme = false;
     with_media_environment(document, MediaEnvironmentReaders::MediaQueryLists, &mut |environment| {

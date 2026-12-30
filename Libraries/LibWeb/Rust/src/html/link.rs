@@ -52,8 +52,6 @@ use crate::dom::element_core::ELEMENT_STATE_OPEN_IN_PARSER;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
-use crate::dom::hooks;
-use crate::dom::hooks::ImageStep;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::node::NodeCell;
@@ -75,6 +73,7 @@ use crate::html::event_loop::task::queue_an_element_task;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::script;
+use crate::html::source_set;
 use crate::html::style_element;
 use crate::html::style_element::LOADING_STATE_ERROR;
 use crate::html::style_element::LOADING_STATE_LOADED;
@@ -607,13 +606,7 @@ fn attribute_is_empty(main_thread: &MainThread<'_>, link: NodeRef, name: usize) 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#matches-the-environment
 fn media_attribute_matches_environment(main_thread: &mut MainThread<'_>, link: NodeRef) -> bool {
     let media = attribute_value(main_thread, link, ak::fly_string_raw!("media"));
-    hooks::image_step(
-        main_thread,
-        link,
-        ImageStep::MediaMatchesTheEnvironment,
-        media.raw_identity(),
-        None,
-    ) != 0.0
+    source_set::media_matches_the_environment(link.document(), &media)
 }
 
 /// The attribute change steps of a link element.

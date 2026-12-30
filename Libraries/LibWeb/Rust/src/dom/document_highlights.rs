@@ -14,6 +14,7 @@
 //! find-in-page matches or a highlight registry, which most never do.
 
 use crate::bindings_hooks::bindings_hooks;
+use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::dom::entry_node::EntryNode;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
@@ -23,7 +24,7 @@ use ak::Utf16String;
 use libgc_api::{ForeignCellRoot, Trace, Visitor};
 
 use super::highlight_states::{paint_custom_highlights, paint_search_text, paint_selection, paint_spelling_errors};
-use super::hooks::{self, ImageStep};
+use super::hooks;
 use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::{
@@ -648,7 +649,7 @@ pub unsafe extern "C" fn rust_dom_update_highlight_states_if_needed(document: En
             ..FfiBoxMarks::default()
         };
         render_state_mark_node_box(host, 0, marks);
-        hooks::image_step(main_thread, document, ImageStep::RequestDocumentRepaint, 0, None);
+        request_document_repaint(main_thread, document, DisplayListInvalidation::PaintCommands);
     }
 }
 

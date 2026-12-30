@@ -7,15 +7,12 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
@@ -102,32 +99,6 @@ void web_html_image_element_queue_microtask(HTMLImageElement& image, GC::Cell* c
 void web_html_image_element_queue_task(DOM::Document* document, GC::Cell* cell, void (*steps)(void*))
 {
     queue_image_task(document, steps_with_cell(*cell, steps));
-}
-
-double run_image_step(DOM::Node* node, DOM::RustFFI::ImageStep step, size_t string, double const* auto_width)
-{
-    switch (step) {
-    case DOM::RustFFI::ImageStep::SourceSizeInPixels: {
-        // https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
-        auto& document = node->document();
-        CSS::Parser::Parser css_parser { CSS::Parser::ParsingParams { document } };
-        return css_parser.source_size_in_pixels(Utf16String::from_raw(string), auto_width);
-    }
-    case DOM::RustFFI::ImageStep::MediaMatchesTheEnvironment:
-        return CSS::RustMediaList::parse(Utf16String::from_raw(string)).evaluate(node->document());
-    case DOM::RustFFI::ImageStep::DevicePixelRatio:
-        // https://html.spec.whatwg.org/multipage/images.html#select-an-image-source-from-a-source-set
-        // 5. Let devicePixelRatio be 1.0.
-        // 6. If document is fully active, then set devicePixelRatio to the result of determining the device pixel ratio
-        //    for document.
-        if (auto window = node->document().window(); window && node->document().is_fully_active())
-            return window->device_pixel_ratio();
-        return 1.0;
-    case DOM::RustFFI::ImageStep::RequestDocumentRepaint:
-        Painting::request_document_repaint(as<DOM::Document>(*node), InvalidateDisplayList::PaintCommands);
-        return 0;
-    }
-    VERIFY_NOT_REACHED();
 }
 
 }

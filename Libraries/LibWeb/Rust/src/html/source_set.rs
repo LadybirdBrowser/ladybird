@@ -8,18 +8,19 @@
 //! The source sets of img and link elements, and selecting an image source from them.
 //! https://html.spec.whatwg.org/multipage/images.html#source-set
 //!
-//! A source set lives for as long as it takes to select an image source from it. Its source size comes from parsing a
-//! sizes attribute, which the CSS parser that C++ keeps does, and which C++ resolves to CSS pixels, through
-//! hooks::image_step(). Evaluating media queries stays in C++ as well.
+//! A source set lives for as long as it takes to select an image source from it.
 
 use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
 use crate::css::css_pixels::CssPixels;
+use crate::css::media_list::MediaList;
+use crate::css::parser::query_parser::{FfiMediaEnvironment, source_size_in_pixels};
+use crate::css::style::sheet_input::{media_features, media_queries_match};
 use crate::dom::bindings;
 use crate::dom::bindings::OnMainThread;
-use crate::dom::hooks;
-use crate::dom::hooks::ImageStep;
+use crate::dom::cssom_view::viewport_and_page_facts;
+use crate::dom::document::is_fully_active;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -388,12 +389,11 @@ fn parse_a_sizes_attribute(
     {
         return None;
     }
-    Some(hooks::image_step(
-        main_thread,
-        node,
-        ImageStep::SourceSizeInPixels,
-        sizes.raw_identity(),
-        auto_width.as_ref(),
+    let features = media_features(node.document());
+    Some(source_size_in_pixels(
+        sizes.as_units().into(),
+        FfiMediaEnvironment::new(features.as_ref()).borrow(),
+        auto_width,
     ))
 }
 
@@ -592,7 +592,7 @@ fn source_set_of_source_element(
 
     // 6. If child has a media attribute, and its value does not match the environment, continue to the next child.
     if let Some(media) = attributes.media
-        && !media_matches_the_environment(main_thread, node, &media)
+        && !media_matches_the_environment(node.document(), &media)
     {
         return None;
     }
@@ -648,10 +648,23 @@ pub(crate) fn select_an_image_source_ahead_of_its_element(
         .into_iter()
         .find_map(|attributes| source_set_of_source_element(main_thread, document, attributes, None))
         .unwrap_or_else(|| create_a_source_set(main_thread, document, src, srcset, sizes, None));
-    let device_pixel_ratio = hooks::image_step(main_thread, document, ImageStep::DevicePixelRatio, 0, None);
+    let device_pixel_ratio = device_pixel_ratio(document);
     source_set
         .select_an_image_source(device_pixel_ratio)
         .map(|(url, _)| url)
+}
+
+/// The device pixel ratio with which an image source is selected in `document`.
+/// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source-from-a-source-set
+pub(crate) fn device_pixel_ratio(document: NodeRef) -> f64 {
+    // 5. Let devicePixelRatio be 1.0.
+    // 6. If document is fully active, then set devicePixelRatio to the result of determining the device pixel ratio
+    //    for document.
+    if is_fully_active(document) {
+        viewport_and_page_facts(document).device_pixels_per_css_pixel
+    } else {
+        1.0
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/images.html#update-the-source-set
@@ -771,18 +784,8 @@ pub(crate) fn update_the_source_set(main_thread: &mut MainThread<'_>, element: N
 }
 
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#matches-the-environment
-pub(crate) fn media_matches_the_environment(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    media: &ak::Utf16String,
-) -> bool {
-    hooks::image_step(
-        main_thread,
-        node,
-        ImageStep::MediaMatchesTheEnvironment,
-        media.raw_identity(),
-        None,
-    ) != 0.0
+pub(crate) fn media_matches_the_environment(document: NodeRef, media: &ak::Utf16String) -> bool {
+    media_queries_match(document, &MediaList::parse(media.as_units()).queries(), false)
 }
 
 /// Whether the user agent supports the image MIME type whose `length` code units are Latin-1 at `latin1`, where it is
@@ -827,7 +830,7 @@ pub(super) fn select_dimension_attribute_source(main_thread: &mut MainThread<'_>
             continue;
         }
         if let Some(media) = attribute_value(main_thread, current, ak::fly_string_raw!("media"))
-            && !media_matches_the_environment(main_thread, img, &media)
+            && !media_matches_the_environment(img.document(), &media)
         {
             continue;
         }
