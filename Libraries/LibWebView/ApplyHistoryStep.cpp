@@ -25,6 +25,7 @@ ApplyHistoryStep::ApplyHistoryStep(
     Web::HTML::UserNavigationInvolvement user_involvement,
     Optional<Web::Bindings::NavigationType> navigation_type)
     : m_traversable(traversable)
+    , m_weak_traversable(traversable.make_weak_ptr<CanonicalTraversable>())
     , m_session_history(traversable.m_session_history)
     , m_session_history_traversal_queue(traversable.m_history_traversal_queue)
     , m_traversable_state(traversable.m_apply_history_step_traversable_state)
@@ -43,7 +44,8 @@ ApplyHistoryStep::ApplyHistoryStep(
 
 ApplyHistoryStep::~ApplyHistoryStep()
 {
-    if (m_running_synchronous_navigation_steps)
+    // NB: A finished operation is destroyed in a later turn of the event loop, and its tab can close before that.
+    if (m_running_synchronous_navigation_steps && m_weak_traversable)
         m_traversable_state.running_nested_apply_history_step = false;
 }
 
