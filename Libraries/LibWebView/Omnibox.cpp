@@ -392,10 +392,11 @@ void Omnibox::set_suspended(bool suspended)
     // NB: The rows that arrived while suspended are shown now, as one more delivery.
     if (was_suspended && !suspended) {
         auto held_delivery = exchange(m_delivery_held_while_suspended, {});
-        // Another address bar may have taken ownership while this one was parked. Its extension
-        // rows have stale IDs, so request a fresh set when the field resumes.
-        if ((!m_suggestions.is_empty() && m_suggestions.first().source == AutocompleteSuggestionSource::Extension)
-            || (held_delivery.has_value() && !held_delivery->suggestions.is_empty() && held_delivery->suggestions.first().source == AutocompleteSuggestionSource::Extension)) {
+        // Another address bar may have taken ownership while this one was parked. Only then
+        // are its extension row IDs stale. A context menu must keep the selection unchanged.
+        bool has_extension_rows = (!m_suggestions.is_empty() && m_suggestions.first().source == AutocompleteSuggestionSource::Extension)
+            || (held_delivery.has_value() && !held_delivery->suggestions.is_empty() && held_delivery->suggestions.first().source == AutocompleteSuggestionSource::Extension);
+        if (has_extension_rows && m_provider->extension_input_needs_refresh()) {
             start_query();
             return;
         }
