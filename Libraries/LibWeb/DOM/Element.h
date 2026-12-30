@@ -298,12 +298,6 @@ public:
     Optional<Utf16FlyString> const& id() const { return m_element_core.data.id(); }
     Optional<Utf16FlyString> name() const;
 
-    // https://drafts.csswg.org/css-images-4/#element-not-rendered
-    bool not_rendered(Layout::BegunRead const& read) const;
-
-    // https://drafts.csswg.org/css-view-transitions-1/#document-scoped-view-transition-name
-    Optional<Utf16FlyString> document_scoped_view_transition_name();
-
     virtual void initialize_element() { }
 
     // The state the element's class keeps in its core, which libweb_rust reads and writes, see

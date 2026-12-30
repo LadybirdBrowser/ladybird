@@ -15,19 +15,12 @@
 use super::ReplacedContentInput;
 use super::StyleEngine;
 use super::TransitionBaselines;
-use super::bridge::{FfiFrameSetBorder, FfiFrameSetDimension, borrow};
+use super::bridge::{FfiFrameSetBorder, FfiFrameSetDimension};
 use super::index::StyleAtomID;
 use super::pipeline::rule_store::SheetID;
 use super::tree::{FrameSetLayout, StyleNodeID, TableSpans, TreeScopeID};
 use crate::abort_on_panic;
 use crate::render_state::{ArenaChange, DocumentHost};
-
-/// An array the host lends an entry for the call, as C++ passes an AK `Span`.
-#[repr(C)]
-pub struct FfiSpan<T> {
-    data: *const T,
-    size: usize,
-}
 
 /// A value of a row: what its entry takes, the C++ type the entry's declaration names, and what a change holds of it.
 pub(crate) trait Carried: Sized {
@@ -69,10 +62,6 @@ carried! {
     bool: bool as "bool" = |value| value;
     u8: u8 as "u8" = |value| value;
     i64: u64 as "u64" = |value| value as i64;
-    Option<StyleNodeID>: u32 as "StyleNodeID" = |node| StyleNodeID::from_raw(node);
-    [u32; 4]: *const [u32; 4] as "u32 const*" = |values| unsafe { *values };
-    Box<[StyleAtomID]>: FfiSpan<u32> as "ReadonlySpan<StyleAtomID>" =
-        |span| unsafe { borrow(span.data, span.size) }.iter().copied().map(StyleAtomID).collect();
 }
 
 // A change whose style node the host names as none has nothing to apply.
@@ -190,9 +179,6 @@ style_boundary! {
     |engine|
 
     writes {
-        set_view_transition_classes => SetViewTransitionClasses {
-            document_element: Option<StyleNodeID>, names: Box<[StyleAtomID]>, classes: Box<[StyleAtomID]>
-        } => engine.set_view_transition_classes(document_element, &names, &classes);
         set_fold_id_and_class_name_case => SetFoldIdAndClassNameCase { fold: bool };
         mark_relation_only_style_node => MarkRelationOnlyStyleNode { node: StyleNodeID };
         set_element_unique_node_id => SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 };
@@ -243,6 +229,9 @@ style_boundary! {
             engine.set_highlight_observing_elements(kind, &nodes);
         SetCustomHighlightObservingElements { nodes: Box<[StyleNodeID]>, names: Box<[StyleAtomID]> } =>
             engine.set_custom_highlight_observing_elements(&nodes, &names);
+        SetViewTransitionClasses {
+            document_element: Option<StyleNodeID>, names: Box<[StyleAtomID]>, classes: Box<[StyleAtomID]>
+        } => engine.set_view_transition_classes(document_element, &names, &classes);
         SetElementScrollState { node: StyleNodeID, stuck: u8, snapped: u8, scrollable: u8, scrolled: u8 } =>
             engine.set_element_scroll_state(node, stuck, snapped, scrollable, scrolled);
         SetHtmlElementNamespace { namespace_atom: StyleAtomID } => engine.set_html_element_namespace(namespace_atom);

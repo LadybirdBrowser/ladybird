@@ -138,8 +138,7 @@ fn view_transition_extras<'a>(node: NodeRef) -> Option<&'a ViewTransitionExtras>
 /// Whether the computed value of the tree-scoped `property` of `element` is associated with its document, as what a
 /// style sheet of the document declares is, rather than with a shadow root.
 /// https://drafts.csswg.org/css-shadow-1/#tree-scoped-name
-pub fn tree_scoped_value_is_of_the_document(cx: impl OnMainThread, element: &NodeCell, property: u16) -> bool {
-    let (_main_thread, element) = super::bindings::main_thread_and_node(cx, element);
+pub(super) fn tree_scoped_value_is_of_the_document(_: &MainThread<'_>, element: NodeRef, property: u16) -> bool {
     // OPTIMIZATION: Only the style sheets of shadow trees that an element is in, hosts, or is slotted into declare
     //               something else for it, or for an ancestor that it inherits from.
     if containing_shadow_root(element).is_none()

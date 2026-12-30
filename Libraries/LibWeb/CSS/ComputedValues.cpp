@@ -190,22 +190,6 @@ void ComputedValues::FontValues::for_each_font(Function<void(ComputedValuesFFI::
     });
 }
 
-Optional<Utf16FlyString> ComputedValues::MiscInteractionValues::view_transition_name_value() const
-{
-    auto const* value = static_cast<StyleValueFFI::StyleValueData const*>(view_transition_name.pointer);
-    VERIFY(value);
-    if (value->tag != StyleValueFFI::StyleValueData::Tag::CustomIdent)
-        return {};
-    return css_string_from_rust(&value->custom_ident.custom_ident);
-}
-
-bool ComputedValues::MiscInteractionValues::view_transition_name_is_match_element() const
-{
-    auto const* value = static_cast<StyleValueFFI::StyleValueData const*>(view_transition_name.pointer);
-    VERIFY(value);
-    return value->tag == StyleValueFFI::StyleValueData::Tag::Keyword && static_cast<Keyword>(value->keyword.keyword) == Keyword::MatchElement;
-}
-
 static bool is_image(StyleValueFFI::StyleValueData const* data)
 {
     VERIFY(data);
