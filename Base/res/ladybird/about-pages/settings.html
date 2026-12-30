@@ -809,6 +809,7 @@
                 .list-heading {
                     flex-direction: column;
                     align-items: flex-start;
+                    justify-content: center;
                     gap: 8px;
                 }
                 .settings-content .inline-container > :is(input:not([type="checkbox"]), textarea, .input-with-reset) {
@@ -1265,7 +1266,7 @@
                 <h3 class="card-title">Browsing data</h3>
                 <div class="card">
                     <div class="card-body">
-                        <p id="browsing-data-total-size" class="card-group"></p>
+                        <p id="browsing-data-total-size" class="card-group inline-container"></p>
                         <div class="card-group inline-container control-row">
                             <label for="browsing-data-settings">Clear browsing data</label>
                             <button id="browsing-data-settings" class="secondary-button">Clear…</button>
