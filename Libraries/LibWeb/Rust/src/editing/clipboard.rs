@@ -28,7 +28,7 @@ use crate::dom::flat_tree::{BoundaryPlace, Document, FlatRange, FlatTree};
 use crate::dom::hooks;
 use crate::dom::html_serialization::html_fragment_serialization;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::{DOCUMENT_IS_HTML_DOCUMENT, NodeType};
+use crate::dom::node_core::NodeType;
 use crate::dom::node_objects::{create_document_fragment, create_text};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{
@@ -1441,7 +1441,7 @@ fn serialize_fragment(main_thread: &mut MainThread<'_>, node: NodeRef) -> Vec<u1
 
     // 2. If context document is an HTML document, return the result of HTML fragment serialization algorithm with
     //    node, false, and « ».
-    if context_document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
+    if context_document.document_core().is_html_document() {
         return html_fragment_serialization(main_thread, node);
     }
 

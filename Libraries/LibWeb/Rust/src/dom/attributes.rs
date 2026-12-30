@@ -47,7 +47,6 @@ use super::node_class::NODE_CLASS_HAS_PARENTLESS_ATTRIBUTE_CHANGE_STEPS;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_HAS_EDITING_HISTORY;
 use super::node_core::DOCUMENT_HAS_MUTATION_LISTENER;
-use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_ref::NodeRef;
 use super::qualified_name;
 use super::qualified_name::LOCAL_NAME_COLLECTION_ATTRIBUTE_TYPES;
@@ -164,7 +163,7 @@ impl<'a> LookupName<'a> {
 /// look an attribute up by is first put in ASCII lowercase.
 #[inline(always)]
 pub(super) fn lowercases_qualified_names(element: NodeRef) -> bool {
-    if element.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT == 0 {
+    if !element.document_core().is_html_document() {
         return false;
     }
     let core = element.element_core().expect("only an element has attributes");

@@ -24,7 +24,6 @@ use hashbrown::HashTable;
 use smallvec::SmallVec;
 
 use super::id_map;
-use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
 use super::queries::is_before;
@@ -108,7 +107,7 @@ impl SelectorQuery {
     fn scoped_to(&self, document: NodeRef, scope: NodeRef) -> DomSelectorQuery<'_> {
         // NB: A document is an HTML document or not for all its life.
         let program = self.program.get_or_init(|| {
-            let is_html_document = document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0;
+            let is_html_document = document.document_core().is_html_document();
             compile_program(self.selectors.iter().cloned(), is_html_document)
         });
         DomSelectorQuery {

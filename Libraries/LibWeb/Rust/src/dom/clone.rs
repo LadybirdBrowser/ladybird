@@ -176,7 +176,7 @@ fn clone_single_document(main_thread: &mut MainThread<'_>, document: NodeRef, no
     // 3. Otherwise, if node is a document, set copy to the result of creating a document that implements the same
     //    interfaces as node, given document’s relevant realm.
     let source = node.document_core();
-    let is_html_document = source.flags() & DOCUMENT_IS_HTML_DOCUMENT != 0;
+    let is_html_document = source.is_html_document();
     let class_id = match is_html_document {
         true => NodeClassId::HTMLDocument,
         false => NodeClassId::XMLDocument,

@@ -36,7 +36,6 @@ use super::attributes::synchronize_attribute;
 use super::hooks;
 use super::id_map::get_an_element_by_id;
 use super::node::NodeCell;
-use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use super::node_core::NodeType;
 use super::node_interface::text_content;
 use super::node_ref::NodeRef;
@@ -766,7 +765,7 @@ fn node_matches(step: &Step, name: &Name, node: NodeRef) -> bool {
         _ => unreachable!("the compiler makes only the node tests there are"),
     }
 
-    let is_html_document = || node.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0;
+    let is_html_document = || node.document_core().is_html_document();
 
     // A name test only matches nodes of its axis' principal type: attributes on the attribute axis and elements
     // on every other.

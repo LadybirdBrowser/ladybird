@@ -31,7 +31,6 @@ use crate::css::style_sheet::{
 use crate::dom::bindings::OnMainThread;
 use crate::dom::cssom_view::forced_read;
 use crate::dom::node::NodeCell;
-use crate::dom::node_core::DOCUMENT_IS_HTML_DOCUMENT;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::render_state::{ArenaChange, DocumentHost};
@@ -323,7 +322,7 @@ fn register_sheet_source(host: &DocumentHost, sheet: &NativeStyleSheet) {
 // document. The element half is the namespace each element already publishes; this is the document half, and a selector
 // is compiled against it, so it has to be said before any rule is.
 fn publish_document_kind(host: &DocumentHost, document: NodeRef) {
-    let is_html = document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0;
+    let is_html = document.document_core().is_html_document();
     if host.sheet_inputs().is_html_document.replace(is_html) == is_html {
         return;
     }

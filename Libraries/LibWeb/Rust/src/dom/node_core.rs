@@ -2182,6 +2182,13 @@ impl DocumentCore {
         (self.style_flags.get() & flags) == DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN
     }
 
+    /// Whether the document's type is "html".
+    /// https://dom.spec.whatwg.org/#html-document
+    #[inline(always)]
+    pub fn is_html_document(&self) -> bool {
+        self.flags() & DOCUMENT_IS_HTML_DOCUMENT != 0
+    }
+
     /// Whether the document is in quirks mode, see DOCUMENT_STYLE_IN_QUIRKS_MODE.
     #[inline(always)]
     pub fn in_quirks_mode(&self) -> bool {
