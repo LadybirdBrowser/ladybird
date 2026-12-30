@@ -61,9 +61,11 @@ TestRunCapture::TestRunCapture()
     process_manager.on_process_exited = [this](WebView::Process&& process, Optional<int> exit_status) {
         consume_view_capture(process);
         consume_helper_capture(process);
+        LineAssembler lines;
         log_helper_message(
             { process.type(), process.pid() },
             TeeStream::StandardError,
+            lines,
             ByteString::formatted("test-web: process exited: {}\n", format_exit_status(exit_status)));
         if (is_crash_of_worker(process.type(), exit_status))
             ++m_crashed_worker_count;
@@ -78,14 +80,18 @@ TestRunCapture::TestRunCapture()
 
 #ifndef AK_OS_WINDOWS
     m_stderr_capture = StderrCapture::start([this, browser_pid = Core::System::getpid()](StringView message) {
-        log_helper_message({ WebView::ProcessType::Browser, browser_pid }, TeeStream::StandardError, message);
+        log_helper_message({ WebView::ProcessType::Browser, browser_pid }, TeeStream::StandardError, m_stderr_lines, message);
     });
 #endif
 }
 
 TestRunCapture::~TestRunCapture()
 {
+    for (auto& entry : m_helper_output_captures)
+        finish_lines(*entry.value);
     restore_stderr();
+    for (auto& entry : m_test_output_captures)
+        finish_lines(*entry.value);
     WebView::Application::process_manager().on_process_added = {};
     WebView::Application::process_manager().on_process_exited = move(m_previous_on_process_exited);
 }
@@ -98,11 +104,16 @@ TestRunCapture::ViewOutputCapture* TestRunCapture::output_capture_for_view(TestW
     return capture.value();
 }
 
-void TestRunCapture::log_helper_message(HelperOutputSource source, TeeStream tee_stream, StringView message)
+void TestRunCapture::log_helper_message(HelperOutputSource source, TeeStream tee_stream, LineAssembler& lines, StringView message)
 {
     if (Application::the().verbosity >= Application::VERBOSITY_LEVEL_LOG_TEST_OUTPUT)
         tee(tee_stream, message);
 
+    lines.add(message, [&](StringView text) { write_helper_output(source, text); });
+}
+
+void TestRunCapture::write_helper_output(HelperOutputSource source, StringView text)
+{
     bool const should_append_header = !m_last_helper_source.has_value()
         || m_last_helper_source->type != source.type
         || m_last_helper_source->pid != source.pid;
@@ -117,7 +128,21 @@ void TestRunCapture::log_helper_message(HelperOutputSource source, TeeStream tee
         m_last_helper_source = source;
     }
 
-    m_helper_output.write(message);
+    m_helper_output.write(text);
+}
+
+void TestRunCapture::finish_lines(HelperOutputCapture& capture)
+{
+    Function<void(StringView)> const write = [&](StringView text) { write_helper_output({ capture.type, capture.pid }, text); };
+    capture.stdout_lines.finish(write);
+    capture.stderr_lines.finish(write);
+}
+
+void TestRunCapture::finish_lines(ViewOutputCapture& capture)
+{
+    Function<void(StringView)> const write = [&](StringView text) { capture.output.write(text); };
+    capture.stdout_lines.finish(write);
+    capture.stderr_lines.finish(write);
 }
 
 static ByteString format_exit_status(Optional<int> exit_status)
@@ -180,12 +205,17 @@ void TestRunCapture::setup_output_capture_for_view(TestWebView& view, ViewOutput
     if (!output_capture.stdout_file && !output_capture.stderr_file)
         return;
 
+    if (view_capture.web_content_pid != process->pid())
+        finish_lines(view_capture);
+
     if (auto capture = m_helper_output_captures.take(process->pid()); capture.has_value()) {
         auto helper_capture = capture.release_value();
         if (helper_capture->stdout_notifier)
             helper_capture->stdout_notifier->close();
         if (helper_capture->stderr_notifier)
             helper_capture->stderr_notifier->close();
+        view_capture.stdout_lines = move(helper_capture->stdout_lines);
+        view_capture.stderr_lines = move(helper_capture->stderr_lines);
     }
 
     view_capture.web_content_pid = process->pid();
@@ -194,7 +224,7 @@ void TestRunCapture::setup_output_capture_for_view(TestWebView& view, ViewOutput
         setup_capture_notifier(view_capture.stdout_notifier, *output_capture.stdout_file, [this, &view_capture](StringView message) {
             if (Application::the().verbosity >= Application::VERBOSITY_LEVEL_LOG_TEST_OUTPUT)
                 tee(TeeStream::StandardOutput, message);
-            view_capture.output.write(message);
+            view_capture.stdout_lines.add(message, [&](StringView text) { view_capture.output.write(text); });
         });
     }
 
@@ -202,7 +232,7 @@ void TestRunCapture::setup_output_capture_for_view(TestWebView& view, ViewOutput
         setup_capture_notifier(view_capture.stderr_notifier, *output_capture.stderr_file, [this, &view_capture](StringView message) {
             if (Application::the().verbosity >= Application::VERBOSITY_LEVEL_LOG_TEST_OUTPUT)
                 tee(TeeStream::StandardError, message);
-            view_capture.output.write(message);
+            view_capture.stderr_lines.add(message, [&](StringView text) { view_capture.output.write(text); });
         });
     }
 }
@@ -234,12 +264,15 @@ void TestRunCapture::write_test_output(TestWebView const& view)
     if (!capture)
         return;
 
+    finish_lines(*capture);
     (void)capture->output.transfer_to_output_file();
     destroy_view_capture_of(view);
 }
 
 bool TestRunCapture::write_helper_process_output()
 {
+    for (auto& entry : m_helper_output_captures)
+        finish_lines(*entry.value);
     restore_stderr();
 
     auto result = m_helper_output.transfer_to_output_file();
@@ -258,6 +291,7 @@ void TestRunCapture::restore_stderr()
 
     m_stderr_capture->stop();
     m_stderr_capture = nullptr;
+    m_stderr_lines.finish([&](StringView text) { write_helper_output({ WebView::ProcessType::Browser, Core::System::getpid() }, text); });
 #endif
 }
 
@@ -281,12 +315,12 @@ void TestRunCapture::setup_output_capture_for_helper_process(WebView::Process& p
 
     if (output_capture.stdout_file) {
         setup_capture_notifier(helper_capture->stdout_notifier, *output_capture.stdout_file, [this, capture = helper_capture_ptr](StringView message) {
-            log_helper_message({ capture->type, capture->pid }, TeeStream::StandardOutput, message);
+            log_helper_message({ capture->type, capture->pid }, TeeStream::StandardOutput, capture->stdout_lines, message);
         });
     }
     if (output_capture.stderr_file) {
         setup_capture_notifier(helper_capture->stderr_notifier, *output_capture.stderr_file, [this, capture = helper_capture_ptr](StringView message) {
-            log_helper_message({ capture->type, capture->pid }, TeeStream::StandardError, message);
+            log_helper_message({ capture->type, capture->pid }, TeeStream::StandardError, capture->stderr_lines, message);
         });
     }
 
@@ -350,15 +384,16 @@ void TestRunCapture::consume_helper_capture(WebView::Process& process)
 
     auto& output_capture = process.output_capture();
     if (output_capture.stdout_file) {
-        (void)drain_capture_output(*output_capture.stdout_file, true, [this, type = helper_capture->type, pid = helper_capture->pid](StringView message) {
-            log_helper_message({ type, pid }, TeeStream::StandardOutput, message);
+        (void)drain_capture_output(*output_capture.stdout_file, true, [this, &helper_capture](StringView message) {
+            log_helper_message({ helper_capture->type, helper_capture->pid }, TeeStream::StandardOutput, helper_capture->stdout_lines, message);
         });
     }
     if (output_capture.stderr_file) {
-        (void)drain_capture_output(*output_capture.stderr_file, true, [this, type = helper_capture->type, pid = helper_capture->pid](StringView message) {
-            log_helper_message({ type, pid }, TeeStream::StandardError, message);
+        (void)drain_capture_output(*output_capture.stderr_file, true, [this, &helper_capture](StringView message) {
+            log_helper_message({ helper_capture->type, helper_capture->pid }, TeeStream::StandardError, helper_capture->stderr_lines, message);
         });
     }
+    finish_lines(*helper_capture);
     if (helper_capture->stdout_notifier)
         helper_capture->stdout_notifier->close();
     if (helper_capture->stderr_notifier)
@@ -379,14 +414,15 @@ void TestRunCapture::consume_view_capture(WebView::Process& process)
             view_capture.stderr_notifier->set_enabled(false);
         if (output_capture.stdout_file) {
             (void)drain_capture_output(*output_capture.stdout_file, true, [&view_capture](StringView message) {
-                view_capture.output.write(message);
+                view_capture.stdout_lines.add(message, [&](StringView text) { view_capture.output.write(text); });
             });
         }
         if (output_capture.stderr_file) {
             (void)drain_capture_output(*output_capture.stderr_file, true, [&view_capture](StringView message) {
-                view_capture.output.write(message);
+                view_capture.stderr_lines.add(message, [&](StringView text) { view_capture.output.write(text); });
             });
         }
+        finish_lines(view_capture);
         if (view_capture.stdout_notifier)
             view_capture.stdout_notifier->close();
         if (view_capture.stderr_notifier)
