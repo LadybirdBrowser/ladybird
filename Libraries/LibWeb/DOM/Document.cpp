@@ -1214,7 +1214,10 @@ void RustFFI::web_dom_document_url_changed(Node* document, URL::FFI::RustUrl con
         target.invalidate_content_blocker_style_sheet();
         if (target.style_computer_if_created()) {
             target.style_scope().invalidate_user_style_sheet();
-            CSS::record_non_author_stylesheets(target);
+            // NB: A document gets its URL before its window is associated with it. The media queries of the sheets can't
+            //     be evaluated until then, so the first style update records the sheets of such a document.
+            if (auto window = target.window(); !window || window->associated_document_if_any().ptr() == &target)
+                CSS::record_non_author_stylesheets(target);
         }
     }
 }
