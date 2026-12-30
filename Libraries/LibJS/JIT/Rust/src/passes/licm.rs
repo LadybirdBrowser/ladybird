@@ -34,11 +34,13 @@
 //! The store exits before touching an object one of those loads read.
 
 use ak::Zone;
+use ak::ZoneMap;
 use ak::ZoneVec;
 
 use super::dominators::{Dominators, Loop};
 use super::edit;
 use crate::code::ExitKind;
+use crate::code::Repr;
 use crate::codegen::lowering_info::Clobbers;
 use crate::codegen::lowering_info::lowering_info;
 use crate::ir::Block;
@@ -251,6 +253,26 @@ fn read_object(graph: &Graph, node: NodeId) -> Option<NodeId> {
     Some(graph.unrefined(object))
 }
 
+/// For a[i] and b[i] in the same block, check i against the smaller
+/// bound. Both counts are in the preheader, so their unsigned minimum
+/// can go there too. GVN keeps the first check and its exit state.
+fn combine_bounds(graph: &mut Graph, check: NodeId, bounds: &mut ZoneMap<NodeId, NodeId>) -> Option<NodeId> {
+    let index = graph.unrefined(graph.node(check).inputs[0]);
+    let Some(first) = bounds.remove(&index) else {
+        bounds.insert(index, check);
+        return None;
+    };
+    let a = graph.node(first).inputs[1];
+    let b = graph.node(check).inputs[1];
+    if a == b {
+        return None;
+    }
+    let limit = graph.add(Op::Uint32Min, &[a, b], Some(Repr::Int32));
+    graph.nodes[first.index()].inputs[1] = limit;
+    graph.nodes[check.index()].inputs[1] = limit;
+    Some(limit)
+}
+
 pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
     // NB: Loops have a back edge from a later block or the block itself.
     let has_loops = graph.blocks.iter().enumerate().any(|(index, block)| {
@@ -324,6 +346,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                     .body
                     .retain(|node| block_of[node.index()] == Some(block));
             };
+            let mut bounds = ZoneMap::new_in(work);
             for node in body.iter().copied() {
                 // NB: Hoisting below unsets this for the guards that move.
                 let kept_guard_before = keeps_guard;
@@ -341,6 +364,16 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                     .inputs
                     .iter()
                     .all(|input| block_of[input.index()].is_none_or(|block| !loop_.blocks.contains(block)));
+                if !invariant_inputs {
+                    if data.op == Op::CheckBounds
+                        && block_of[data.inputs[1].index()] == Some(preheader.index())
+                        && let Some(limit) = combine_bounds(graph, node, &mut bounds)
+                    {
+                        block_of.push(Some(preheader.index()));
+                        hoisted.push(limit);
+                    }
+                    continue;
+                }
                 // NB: Refinements belong to the edge into their block. Calls in
                 //     cold blocks, and truthiness fallbacks that some
                 //     iterations skip, stay there rather than run whenever the
@@ -349,7 +382,7 @@ pub fn run(graph: &mut Graph, work: &Zone, dominators: &mut Dominators) {
                 let may_call = lowering_info(data).clobbers != Clobbers::Nothing;
                 let movable =
                     !matches!(data.op, Op::Refine { .. }) && !(may_call && rarely_runs) && properties.has_no_effects();
-                if !invariant_inputs || !movable || (kept_guard_before && !properties.reads.is_empty()) {
+                if !movable || (kept_guard_before && !properties.reads.is_empty()) {
                     continue;
                 }
                 let mut needs_guard = None;
