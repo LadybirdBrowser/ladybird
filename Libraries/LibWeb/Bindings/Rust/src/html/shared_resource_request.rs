@@ -27,6 +27,7 @@ use libweb_rust::html::bitmap_image::MINIMUM_DISCARDABLE_FRAME_SIZE;
 use libweb_rust::html::decoded_image::{
     SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_SIZE, facts_of,
 };
+use libweb_rust::html::image_provider::SharedResourceRequestRef;
 use libweb_rust::image_decoder;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -427,6 +428,11 @@ fn steps(steps: Option<&LentCppCell<cpp_class::Steps>>) -> Option<FetchSteps> {
 pub(crate) unsafe fn request_from_cell(request: NonNull<c_void>) -> RequestRef {
     // SAFETY: Guaranteed by the caller.
     unsafe { Gc::from_non_null(request.cast()) }
+}
+
+pub(crate) fn request_from_ref(request: SharedResourceRequestRef) -> RequestRef {
+    // SAFETY: The reference is to a live request.
+    unsafe { request_from_cell(request.cell()) }
 }
 
 /// Adds the callbacks of a user that waits for the fetch of `request`, and answers the id that removes them, or 0 where

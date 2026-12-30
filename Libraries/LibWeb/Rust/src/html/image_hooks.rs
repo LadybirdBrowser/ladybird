@@ -1,0 +1,184 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! What the Rust bindings do for the algorithms of img elements: they keep what an algorithm continues with until it
+//! does, and issue speculative fetches. The bindings depend on this crate, and so register it.
+
+use core::ffi::c_void;
+use core::ptr::NonNull;
+use std::sync::OnceLock;
+
+use ak::Utf16String;
+use libgc_api::visitor::EdgeStores;
+use libgc_api::{Trace, Visitor};
+
+use super::image::CORS_SETTING_NO_CORS;
+use super::image_provider::SharedResourceRequestRef;
+use crate::dom::node::NodeCell;
+use crate::dom::node_ref::NodeRef;
+use crate::stage::MainThread;
+
+/// A point at which an algorithm of an img element continues later. The Rust bindings keep its ImageContinuationState
+/// until it continues, and then run html::image::continue_image() with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImageContinuation {
+    /// Once the node document is fully active, queue a microtask to continue "update the image data".
+    UpdateTheImageDataWhenFullyActive,
+    /// A microtask, the rest of "update the image data" from its step 9.
+    RestOfUpdateTheImageData,
+    /// An element task that finishes presenting an image from the list of available images.
+    AvailableImageTask,
+    /// An element task that finishes "update the image data" without a selected source.
+    NoSelectedSourceTask,
+    /// An element task that finishes "update the image data" where parsing the selected source failed.
+    InvalidSelectedSourceTask,
+    /// An element task that restarts the animation.
+    RestartTheAnimationTask,
+    /// Fetches the image: creates the request for the selected source, adds callbacks for the fetch to the image
+    /// request, and fetches the image.
+    FetchTheImage,
+    /// Sets the lazy load resumption steps of the img element to fetch the image.
+    DeferFetchingTheImage,
+    /// The lazy load resumption steps.
+    LazyLoadResumption,
+    /// Adds callbacks for the fetch of the image request, which continue with FetchFinished and FetchFailed.
+    AwaitTheFetch,
+    /// The fetch of the image finished, which continues with FetchSucceeded in a task of its own.
+    FetchFinished,
+    FetchSucceeded,
+    FetchFailed,
+    /// The fetch of the image was stopped, after which it no longer delays the load event for the img element.
+    FetchStopped,
+    /// Fetches the image for "react to changes in the environment": creates the request for the selected source, adds
+    /// callbacks for the fetch, which continue with EnvironmentFetchFinished, and fetches it.
+    FetchTheImageForEnvironment,
+    /// The fetch of the image for "react to changes in the environment" finished, which continues with
+    /// EnvironmentFetchSucceeded in a task of its own.
+    EnvironmentFetchFinished,
+    EnvironmentFetchSucceeded,
+    /// An element task, step 16 of "react to changes in the environment".
+    EnvironmentImageTask,
+    /// An element task that sets the pending request to null if the request whose fetch for "react to changes in the
+    /// environment" failed is the pending request.
+    EnvironmentFetchFailedTask,
+    /// A task that runs "react to changes in the environment".
+    ReactToChangesInTheEnvironment,
+}
+
+// The flags of an ImageContinuationState.
+
+/// https://html.spec.whatwg.org/multipage/images.html#restart-the-animation
+pub const IMAGE_CONTINUATION_RESTART_ANIMATIONS: u8 = 1 << 0;
+pub const IMAGE_CONTINUATION_MAYBE_OMIT_EVENTS: u8 = 1 << 1;
+/// Whether fetching the image delays the load event of the node document.
+pub const IMAGE_CONTINUATION_DELAYS_LOAD_EVENT: u8 = 1 << 2;
+/// Whether the request that fetches the image has "imageset" as its initiator.
+pub const IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET: u8 = 1 << 3;
+
+/// What an ImageContinuation continues with.
+#[derive(Clone)]
+pub struct ImageContinuationState {
+    /// The serial of the image request that a fetch is for, or 0.
+    pub(crate) image_request: u32,
+    /// What fetches the image of that request.
+    pub shared_resource_request: Option<SharedResourceRequestRef>,
+    /// The document that a fetch belongs to.
+    pub(crate) document: Option<NodeRef>,
+    /// The URL string, the result of encoding-parsing-and-serializing the selected source.
+    pub(crate) url: Utf16String,
+    pub(crate) previous_url: Utf16String,
+    pub selected_source: Utf16String,
+    pub(crate) update_the_image_data_count: u64,
+    pub flags: u8,
+    /// The crossorigin attribute state that the key of the image in the list of available images has.
+    pub(crate) cors_setting: u8,
+}
+
+impl ImageContinuationState {
+    /// A state with no strings and no request.
+    pub(crate) fn new(update_the_image_data_count: u64, flags: u8) -> Self {
+        Self {
+            image_request: 0,
+            shared_resource_request: None,
+            document: None,
+            url: Utf16String::default(),
+            previous_url: Utf16String::default(),
+            selected_source: Utf16String::default(),
+            update_the_image_data_count,
+            flags,
+            cors_setting: CORS_SETTING_NO_CORS,
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn has(&self, flag: u8) -> bool {
+        self.flags & flag != 0
+    }
+}
+
+// SAFETY: Visits the cells by value, which keeps them where they are. The other fields hold no cells.
+unsafe impl Trace for ImageContinuationState {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        let request = self.shared_resource_request.map(SharedResourceRequestRef::cell);
+        let document = self.document.map(|document| NonNull::from(document.cell()).cast());
+        for cell in [request, document].into_iter().flatten() {
+            // SAFETY: The state keeps its cells alive.
+            unsafe { visitor.visit_foreign_cell(cell) };
+        }
+    }
+
+    fn edge_stores() -> EdgeStores {
+        // SAFETY: Nothing changes the state of a continuation that waits.
+        unsafe { EdgeStores::assume_immutable() }
+    }
+}
+
+/// The speculative fetch of the element that `entry` describes, whose URL is `url`.
+/// https://html.spec.whatwg.org/multipage/parsing.html#speculative-fetch
+pub struct SpeculativeFetch<'a> {
+    pub url: &'a liburl_rust::Url,
+    pub entry: &'a libweb_html_tokenizer::preload_scanner::PreloadScannerEntry<'a>,
+}
+
+pub struct ImageHooks {
+    /// Queues a continuation of an algorithm of the img element. Answers, for one that adds removable callbacks for the
+    /// fetch of the image, the id that removes them from the shared resource request, and 0 otherwise.
+    ///
+    /// Adding the callbacks of a fetch that already failed runs FetchFailed right away, which fires an error event and
+    /// so runs script. Queuing any other continuation runs no script.
+    pub queue_continuation: fn(img: &NodeCell, ImageContinuation, ImageContinuationState) -> u64,
+    /// Runs lazy load resumption steps, and answers whether they resumed fetching the image. Can run script.
+    ///
+    /// # Safety
+    ///
+    /// The steps must be the live cell that set_lazy_load_resumption_steps() was given.
+    pub invoke_lazy_load_resumption_steps: unsafe fn(steps: NonNull<c_void>) -> bool,
+    /// Settles a decode() call that waited for the lazy load resumption steps of its img element: it waits for the
+    /// fetch if those resumed it, and otherwise rejects. Queues tasks, and runs no script.
+    ///
+    /// # Safety
+    ///
+    /// The waiter must be a live cell that wait_for_lazy_load() was given.
+    pub settle_decode: unsafe fn(waiter: NonNull<c_void>, resumed: bool),
+    /// Issues the fetch for the document. Runs no script, and leaves the tree as it is.
+    pub issue_speculative_fetch: fn(document: &NodeCell, &SpeculativeFetch<'_>),
+}
+
+static HOOKS: OnceLock<ImageHooks> = OnceLock::new();
+
+/// What the bindings do for images. Some of the hooks can run script, so nothing borrowed from the tree may be held
+/// across a call.
+pub(crate) fn hooks(_main_thread: &mut MainThread<'_>) -> &'static ImageHooks {
+    HOOKS
+        .get()
+        .expect("the bindings register the image hooks before any img element exists")
+}
+
+/// Registers what the bindings do for images, which each agent does as it starts. All of them register the same hooks,
+/// of which the first stay.
+pub fn register_image_hooks(hooks: ImageHooks) {
+    HOOKS.get_or_init(|| hooks);
+}

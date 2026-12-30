@@ -35,6 +35,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
 use crate::editing::document_editing::WeakNode;
 use crate::html::hyperlink::href_or_xlink_href_value;
+use crate::html::image_provider::SharedResourceRequestMember;
 use crate::html::microsyntaxes::code_units;
 use crate::html::presentational_hints::{attribute, in_quirks_mode};
 use crate::html::style_element::StyleCore;
@@ -112,7 +113,7 @@ enum SvgUse {
     UseElement(UseElementState),
     SvgElement(InstancesField, Box<ActiveSvgView>),
     StyleElement(InstancesField, Box<StyleCore>),
-    FeImageElement(InstancesField, WrappableMember),
+    FeImageElement(InstancesField, SharedResourceRequestMember),
     ImageElement(InstancesField, Box<ImageElementState>),
     Document(Box<DocumentUseElements>),
 }
@@ -225,7 +226,7 @@ fn new_element_state(element: NodeRef) -> SvgUse {
         return SvgUse::StyleElement(InstancesField::new(), Box::default());
     }
     if element.class_id() == NodeClassId::SVGFEImageElement {
-        return SvgUse::FeImageElement(InstancesField::new(), WrappableMember::null());
+        return SvgUse::FeImageElement(InstancesField::new(), SharedResourceRequestMember::null());
     }
     if element.class_id() == NodeClassId::SVGImageElement {
         return SvgUse::ImageElement(InstancesField::new(), Box::default());
@@ -249,7 +250,7 @@ pub(crate) fn ensure_svg_style_state<'a>(main_thread: &mut MainThread<'_>, style
 }
 
 /// The resource request of the feImage element `fe_image`, if it has some state.
-pub(crate) fn svg_fe_image_state<'a>(fe_image: NodeRef) -> Option<&'a WrappableMember> {
+pub(crate) fn svg_fe_image_state<'a>(fe_image: NodeRef) -> Option<&'a SharedResourceRequestMember> {
     match svg_use(fe_image)? {
         SvgUse::FeImageElement(_, resource_request) => Some(resource_request),
         _ => None,
@@ -259,7 +260,7 @@ pub(crate) fn svg_fe_image_state<'a>(fe_image: NodeRef) -> Option<&'a WrappableM
 pub(crate) fn ensure_svg_fe_image_state<'a>(
     main_thread: &mut MainThread<'_>,
     fe_image: NodeRef,
-) -> &'a WrappableMember {
+) -> &'a SharedResourceRequestMember {
     match ensure_svg_use(main_thread, fe_image, || new_element_state(fe_image)) {
         SvgUse::FeImageElement(_, resource_request) => resource_request,
         _ => unreachable!("an feImage element keeps its resource request with its element instances"),

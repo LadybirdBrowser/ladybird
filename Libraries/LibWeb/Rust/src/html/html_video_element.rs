@@ -54,6 +54,8 @@ use crate::editing::document_editing::WeakNode;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::queue_a_media_element_task;
 use crate::html::image_provider::ElementImage;
+use crate::html::image_provider::SharedResourceRequestMember;
+use crate::html::image_provider::SharedResourceRequestRef;
 use crate::html::image_provider::absent_natural_size;
 use crate::html::image_provider::natural_size_of_image_data;
 use crate::html::media;
@@ -86,7 +88,7 @@ struct VideoCore {
     /// The poster frame, https://html.spec.whatwg.org/multipage/media.html#poster-frame
     poster_frame: ElementImage,
     /// The HTML::SharedResourceRequest of the poster frame being fetched, or null.
-    pending_poster_request: WrappableMember,
+    pending_poster_request: SharedResourceRequestMember,
     pending_poster_url: RefCell<Option<Url>>,
     current_poster_fetch_id: Cell<u64>,
 
@@ -161,10 +163,10 @@ unsafe extern "C" {
     ) -> bool;
 
     /// Returns the HTML::SharedResourceRequest of the poster frame of `video` for `url`, a URL::FFI::RustUrl.
-    fn web_html_video_element_poster_request(video: RawNodeRef, url: *const c_void) -> NonNull<c_void>;
+    fn web_html_video_element_poster_request(video: RawNodeRef, url: *const c_void) -> SharedResourceRequestRef;
     /// Fetches `poster_request` if nothing has yet, and calls rust_html_video_element_poster_fetch_ended() once the
     /// fetch ends.
-    fn web_html_video_element_fetch_poster(video: RawNodeRef, poster_request: NonNull<c_void>, fetch_id: u64);
+    fn web_html_video_element_fetch_poster(video: RawNodeRef, poster_request: SharedResourceRequestRef, fetch_id: u64);
 }
 
 // SAFETY: Visits the members in place. The other fields hold no cells, as the delayer holds its document weakly.
@@ -197,7 +199,7 @@ impl RustPayload for VideoPayload {
             media: MediaCore::new(),
             video: VideoCore {
                 poster_frame: ElementImage::default(),
-                pending_poster_request: WrappableMember::null(),
+                pending_poster_request: SharedResourceRequestMember::null(),
                 pending_poster_url: RefCell::new(None),
                 current_poster_fetch_id: Cell::new(0),
                 intrinsic_video_dimensions: Cell::new(None),
@@ -497,7 +499,7 @@ fn determine_element_poster_frame(main_thread: &mut MainThread<'_>, video: NodeR
 
 /// Ends the algorithm that determines the poster frame of `video`, with the request whose image that is, if there is
 /// one.
-fn set_poster_frame(main_thread: &mut MainThread<'_>, video: NodeRef, request: Option<NonNull<c_void>>) {
+fn set_poster_frame(main_thread: &mut MainThread<'_>, video: NodeRef, request: Option<SharedResourceRequestRef>) {
     let core = video_core(&video);
     core.poster_frame.set_resource_request(video, request);
     core.poster_frame.register_client(video);

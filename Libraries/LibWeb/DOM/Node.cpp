@@ -1557,9 +1557,6 @@ bool web_clipboard_fire_copy_or_cut_event(Node* target, Node* document, RustFFI:
 void web_clipboard_write_selected_contents(Node* document, size_t html, size_t text);
 }
 
-// Defined in Bindings/Rust/src/html/speculative_html_parser.rs.
-extern "C" void web_html_issue_speculative_fetch(Node* document, RustFFI::SpeculativeFetch const*);
-
 // Defined in Bindings/Rust/src/html/browsing_context.rs.
 extern "C" Node* web_html_create_the_browsing_context_and_document_of_a_container(Node* embedder);
 
@@ -1676,14 +1673,10 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .image_request_step = HTML::run_image_request_step,
         .inline_behavior_is_blocked = web_rust_content_security_policy_inline_behavior_is_blocked,
         .trusted_type_compliant_script_text = web_rust_trusted_types_get_trusted_type_compliant_script_text,
-        .queue_image_continuation = HTML::web_rust_html_image_queue_continuation,
-        .invoke_image_lazy_load_resumption_steps = HTML::web_rust_html_image_invoke_lazy_load_resumption_steps,
-        .settle_image_decode = HTML::web_rust_html_image_element_settle_decode,
         .decoded_image_vector_natural_size = HTML::web_rust_decoded_image_data_vector_natural_size,
         .render_decoded_image_at_scale = HTML::web_rust_decoded_image_data_render_at_scale,
         .create_image_client_set = web_rust_css_image_resources_create_client_set,
         .drop_image_client_set = web_rust_css_image_resources_drop_client_set,
-        .issue_speculative_fetch = web_html_issue_speculative_fetch,
         .rendered_text_box = HTML::read_rendered_text_box,
         .offset_parent_step = HTML::run_offset_parent_step,
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,

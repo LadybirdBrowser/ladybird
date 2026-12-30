@@ -14,14 +14,14 @@ use libjs_rust::api::{Trace, Vm};
 use libtextcodec_rust::encoding_for_label;
 use liburl_rust::Url;
 use libweb_html_tokenizer::preload_scanner::{PreloadScannerAction, PreloadScannerCorsSetting, PreloadScannerEntry};
-use libweb_rust::dom::hooks::SpeculativeFetch;
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::html::image_hooks::SpeculativeFetch;
 use libweb_rust::html::speculative_html_parser::destination_from_preload_scanner;
 
 use libfetch_rust::infrastructure::http::request::Mode;
 use libhttp_rust::cache::vary_field_names;
 
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::fetch::fetching::{
     BodyIntent, FetchAlgorithms, ProcessResponse, ProcessResponseConsumeBody, ProcessResponseConsumeBodySteps,
     ProcessResponseSteps, UseParallelQueue, fetch,
@@ -327,13 +327,9 @@ fn warm_up_connection(document: &CppDocument, action: PreloadScannerAction, url:
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#speculative-fetch
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_issue_speculative_fetch(
-    document: &LentCppCell<cpp_class::Document>,
-    speculative_fetch: &SpeculativeFetch<'_>,
-) {
-    let vm = document.vm();
-    let document = CppDocument::from_lent(document);
+pub(crate) fn issue_speculative_fetch_for(document: &NodeCell, speculative_fetch: &SpeculativeFetch<'_>) {
+    let vm = Vm::of_this_thread();
+    let document = document_of(vm, document);
     let &SpeculativeFetch { url, entry } = speculative_fetch;
 
     match entry.action {

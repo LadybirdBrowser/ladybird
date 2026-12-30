@@ -311,10 +311,6 @@ pub struct ElementStepHooks {
         sink_is_html: bool,
         compliant_string: &mut usize,
     ) -> bool,
-    pub queue_image_continuation:
-        unsafe extern "C" fn(img: RawNodeRef, continuation: ImageContinuation, state: &ImageContinuationState) -> u64,
-    pub invoke_image_lazy_load_resumption_steps: unsafe extern "C" fn(steps: NonNull<c_void>) -> bool,
-    pub settle_image_decode: unsafe extern "C" fn(waiter: NonNull<c_void>, resumed: bool),
     pub decoded_image_vector_natural_size:
         unsafe extern "C" fn(image_data: NonNull<c_void>, natural_size: &mut VectorNaturalSize),
     pub render_decoded_image_at_scale: unsafe extern "C" fn(
@@ -335,7 +331,6 @@ pub struct ElementStepHooks {
         image_data: *mut *mut c_void,
     ) -> u64,
     pub drop_image_client_set: unsafe extern "C" fn(resources: NonNull<c_void>, id: u64),
-    pub issue_speculative_fetch: unsafe extern "C" fn(document: RawNodeRef, fetch: &SpeculativeFetch<'_>),
     pub rendered_text_box:
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
     pub offset_parent_step:
@@ -1245,26 +1240,6 @@ pub(crate) fn image_step(
     unsafe { (hooks(main_thread).element_steps.image_step)(node, step, string, auto_width) }
 }
 
-/// The speculative fetch of the element that `entry` describes, whose URL is `url`.
-/// https://html.spec.whatwg.org/multipage/parsing.html#speculative-fetch
-pub struct SpeculativeFetch<'a> {
-    pub url: &'a liburl_rust::Url,
-    pub entry: &'a libweb_html_tokenizer::preload_scanner::PreloadScannerEntry<'a>,
-}
-
-/// Issues `fetch` for `document`, see the bindings crate's html::speculative_html_parser.
-///
-/// Can allocate and start fetches. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn issue_speculative_fetch(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    fetch: &SpeculativeFetch<'_>,
-) {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).element_steps.issue_speculative_fetch)(document, fetch) }
-}
-
 /// A step that C++ takes for "update the image data" of an img element and the algorithms around it, see
 /// [`image_request_step`]. The cell that a step names is a C++ HTML::SharedResourceRequest or HTML::DecodedImageData
 /// that the img element keeps alive.
@@ -1369,145 +1344,6 @@ pub(crate) fn trusted_type_compliant_script_text(
         )
         .then(|| ak::Utf16String::from_raw_owned(compliant_string))
     }
-}
-
-/// A point at which an algorithm of an img element continues later, see [`queue_image_continuation`]. The Rust
-/// bindings keep what its ImageContinuationState holds until it continues, and then run html::image::continue_image()
-/// with it.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageContinuation {
-    /// Once the node document is fully active, queue a microtask to continue "update the image data".
-    UpdateTheImageDataWhenFullyActive,
-    /// A microtask, the rest of "update the image data" from its step 9.
-    RestOfUpdateTheImageData,
-    /// An element task that finishes presenting an image from the list of available images.
-    AvailableImageTask,
-    /// An element task that finishes "update the image data" without a selected source.
-    NoSelectedSourceTask,
-    /// An element task that finishes "update the image data" where parsing the selected source failed.
-    InvalidSelectedSourceTask,
-    /// An element task that restarts the animation.
-    RestartTheAnimationTask,
-    /// Fetches the image: creates the request for the selected source, adds callbacks for the fetch to the image
-    /// request, and fetches the image.
-    FetchTheImage,
-    /// Sets the lazy load resumption steps of the img element to fetch the image.
-    DeferFetchingTheImage,
-    /// The lazy load resumption steps.
-    LazyLoadResumption,
-    /// Adds callbacks for the fetch of the image request, which continue with FetchFinished and FetchFailed.
-    AwaitTheFetch,
-    /// The fetch of the image finished, which continues with FetchSucceeded in a task of its own.
-    FetchFinished,
-    FetchSucceeded,
-    FetchFailed,
-    /// The fetch of the image was stopped, after which it no longer delays the load event for the img element.
-    FetchStopped,
-    /// Fetches the image for "react to changes in the environment": creates the request for the selected source, adds
-    /// callbacks for the fetch, which continue with EnvironmentFetchFinished, and fetches it.
-    FetchTheImageForEnvironment,
-    /// The fetch of the image for "react to changes in the environment" finished, which continues with
-    /// EnvironmentFetchSucceeded in a task of its own.
-    EnvironmentFetchFinished,
-    EnvironmentFetchSucceeded,
-    /// An element task, step 16 of "react to changes in the environment".
-    EnvironmentImageTask,
-    /// An element task that sets the pending request to null if the request whose fetch for "react to changes in the
-    /// environment" failed is the pending request.
-    EnvironmentFetchFailedTask,
-    /// A task that runs "react to changes in the environment".
-    ReactToChangesInTheEnvironment,
-}
-
-// The flags of an ImageContinuationState.
-
-/// https://html.spec.whatwg.org/multipage/images.html#restart-the-animation
-pub const IMAGE_CONTINUATION_RESTART_ANIMATIONS: u8 = 1 << 0;
-pub const IMAGE_CONTINUATION_MAYBE_OMIT_EVENTS: u8 = 1 << 1;
-/// Whether fetching the image delays the load event of the node document.
-pub const IMAGE_CONTINUATION_DELAYS_LOAD_EVENT: u8 = 1 << 2;
-/// Whether the request that fetches the image has "imageset" as its initiator.
-pub const IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET: u8 = 1 << 3;
-
-/// What an ImageContinuation continues with: the strings are raw words of live strings or 0 for the empty string, and
-/// the Rust bindings copy them as they queue the continuation.
-#[repr(C)]
-pub struct ImageContinuationState {
-    /// The serial of the image request that a fetch is for, or 0.
-    pub image_request: u32,
-    /// The C++ HTML::SharedResourceRequest that fetches the image of that request, or null.
-    // NB: An opaque pointer, as the Rust bindings keep the shared resource request alive through the continuation that
-    //     holds the state.
-    pub shared_resource_request: *mut c_void,
-    /// The document that a fetch belongs to, as the start of its cell, or null.
-    // NB: An opaque pointer, as the Rust bindings keep the document alive through the continuation that holds the
-    //     state.
-    pub document: *mut c_void,
-    /// The URL string, the result of encoding-parsing-and-serializing the selected source.
-    pub url: usize,
-    pub previous_url: usize,
-    pub selected_source: usize,
-    pub update_the_image_data_count: u64,
-    pub flags: u8,
-    /// The crossorigin attribute state that the key of the image in the list of available images has.
-    pub cors_setting: u8,
-}
-
-impl ImageContinuationState {
-    /// The document that a fetch belongs to, or none.
-    #[inline(always)]
-    pub(crate) fn document(&self) -> Option<NodeRef> {
-        // SAFETY: The Rust bindings keep the document of the state alive for as long as the state is.
-        NonNull::new(self.document.cast::<NodeCell>()).map(|cell| unsafe { NodeRef::from_cell_unchecked(cell) })
-    }
-
-    /// Sets the document that a fetch belongs to.
-    #[inline(always)]
-    pub(crate) fn set_document(&mut self, document: Option<NodeRef>) {
-        self.document = document.map_or(core::ptr::null_mut(), |document| {
-            core::ptr::from_ref(document.cell()).cast_mut().cast()
-        });
-    }
-
-    #[inline(always)]
-    pub(crate) fn has(&self, flag: u8) -> bool {
-        self.flags & flag != 0
-    }
-}
-
-/// Queues `continuation` for `img`, an img element, with `state`. Answers, for a continuation that adds removable
-/// callbacks for the fetch of the image, the id that removes them from the shared resource request, and 0 otherwise.
-///
-/// Adding the callbacks of a fetch that already failed runs FetchFailed right away, which fires an error event and so
-/// runs script. Queuing any other continuation runs no script.
-#[inline]
-pub(crate) fn queue_image_continuation(
-    main_thread: &mut MainThread<'_>,
-    img: NodeRef,
-    continuation: ImageContinuation,
-    state: &ImageContinuationState,
-) -> u64 {
-    // SAFETY: The callback is called on the main thread with a live img element and live strings.
-    unsafe { (hooks(main_thread).element_steps.queue_image_continuation)(img, continuation, state) }
-}
-
-/// Returns whether `steps` resumed fetching the image. Can run script.
-#[inline]
-pub(crate) fn invoke_image_lazy_load_resumption_steps(
-    main_thread: &mut MainThread<'_>,
-    steps: NonNull<c_void>,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with the live cell that ImageCore held.
-    unsafe { (hooks(main_thread).element_steps.invoke_image_lazy_load_resumption_steps)(steps) }
-}
-
-/// Settles `waiter`, a decode() call that waited for the lazy load resumption steps of its img element: it waits for the
-/// fetch if those `resumed` it, and otherwise rejects. Queues tasks, and runs no script.
-#[inline]
-pub(crate) fn settle_image_decode(main_thread: &mut MainThread<'_>, waiter: NonNull<c_void>, resumed: bool) {
-    // SAFETY: The callback is called on the main thread with the live cell that ImageCore held.
-    unsafe { (hooks(main_thread).element_steps.settle_image_decode)(waiter, resumed) };
 }
 
 /// The natural size of the SVG image of the decoded image data `image_data`, see the bindings crate's

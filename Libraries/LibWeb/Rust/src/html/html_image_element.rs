@@ -56,6 +56,7 @@ use crate::html::image::IMAGE_SHOWS_AT_NATURAL_SIZE;
 use crate::html::image::current_image_data;
 use crate::html::image::image_core;
 use crate::html::image::update_the_image_data_for_relevant_mutation;
+use crate::html::image_provider::SharedResourceRequestRef;
 use crate::html::navigable_container::node_navigable;
 use crate::html::navigable_container::retarget_document_observer;
 use crate::html::presentational_hints::attribute_in_no_namespace;
@@ -482,7 +483,7 @@ pub(super) fn update_image_document_zoom_if_needed(main_thread: &mut MainThread<
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_image_set_resource_from_navigation_response(
     img: EntryNode<'_>,
-    resource: NonNull<c_void>,
+    resource: SharedResourceRequestRef,
 ) {
     let (mut main_thread, img) = img.enter();
     image_core(&img).resource_from_navigation_response.set(resource);
