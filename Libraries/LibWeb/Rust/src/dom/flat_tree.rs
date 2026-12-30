@@ -34,6 +34,15 @@ pub(crate) trait FlatTree: Copy {
     fn first_dom_child(self, node: Self::Node) -> Option<Self::Node>;
     fn is_character_data(self, node: Self::Node) -> bool;
 
+    /// The children of `node` after its child `after`, or all of them for none.
+    fn children_after(self, node: Self::Node, after: Option<Self::Node>) -> impl Iterator<Item = Self::Node> {
+        let mut children = self.children(node);
+        if let Some(after) = after {
+            children.find(|&child| child == after);
+        }
+        children
+    }
+
     /// `node` and its ancestors in the flat tree.
     fn inclusive_ancestors(self, node: Self::Node) -> impl Iterator<Item = Self::Node> {
         core::iter::successors(Some(node), move |&node| self.parent(node))
@@ -74,6 +83,18 @@ impl FlatTree for Document {
 
     #[inline(always)]
     fn children(self, node: NodeRef) -> impl Iterator<Item = NodeRef> {
+        self.children_after(node, None)
+    }
+
+    #[inline(always)]
+    fn children_after(self, node: NodeRef, after: Option<NodeRef>) -> impl Iterator<Item = NodeRef> {
+        // OPTIMIZATION: The next siblings of a node that is not assigned to a slot of this tree follow it here too,
+        //               which saves the walk to it from the first child.
+        if let Some(after) = after
+            && self.slot_around(after).is_none()
+        {
+            return Children::From(after.next_sibling());
+        }
         let is_left_out = |shadow_root: NodeRef| match self {
             Self::Rendered => false,
             Self::Selectable => shadow_root.is_user_agent_internal_shadow_root(),
@@ -83,11 +104,17 @@ impl FlatTree for Document {
             true => assigned_node_count(node),
             false => 0,
         };
-        if assigned_count != 0 {
-            return Children::Assigned(node, 0..assigned_count);
+        let mut children = match assigned_count {
+            0 => {
+                let parent = node.shadow_root().filter(|&root| !is_left_out(root)).unwrap_or(node);
+                Children::From(parent.first_child())
+            }
+            _ => Children::Assigned(node, 0..assigned_count),
+        };
+        if let Some(after) = after {
+            children.find(|&child| child == after);
         }
-        let parent = node.shadow_root().filter(|&root| !is_left_out(root)).unwrap_or(node);
-        Children::From(parent.first_child())
+        children
     }
 
     fn dom_parent(self, node: NodeRef) -> Option<NodeRef> {
@@ -433,18 +460,16 @@ impl<T: FlatTree> FlatRange<T> {
     /// children.
     pub(crate) fn nodes(&self) -> Vec<T::Node> {
         let Self { tree, start, end } = self;
-        let children_from = |node: T::Node, first: Option<T::Node>| {
-            let mut children = tree.children(node).peekable();
-            while children.next_if(|&child| Some(child) != first).is_some() {}
-            children
-        };
+        let mut children_from_start = tree.children_after(start.container, None).peekable();
+        let is_before_start = |child: &T::Node| Some(*child) != start.child;
+        while children_from_start.next_if(is_before_start).is_some() {}
         let mut nodes = Vec::new();
         // The nodes whose children are being walked, each with the children left.
-        let mut levels = vec![(start.container, children_from(start.container, start.child))];
+        let mut levels = vec![(start.container, children_from_start)];
         while let Some((level, children)) = levels.last_mut() {
             let level = *level;
             if let Some(node) = children.next() {
-                let mut children_of_node = tree.children(node).peekable();
+                let mut children_of_node = tree.children_after(node, None).peekable();
                 let is_empty_end = node == end.container && children_of_node.peek().is_none();
                 if is_empty_end || (level == end.container && Some(node) == end.child) {
                     break;
@@ -460,9 +485,7 @@ impl<T: FlatTree> FlatRange<T> {
             if levels.is_empty()
                 && let Some(parent) = tree.parent(level)
             {
-                let mut siblings = children_from(parent, Some(level));
-                siblings.next();
-                levels.push((parent, siblings));
+                levels.push((parent, tree.children_after(parent, Some(level)).peekable()));
             }
         }
         nodes
