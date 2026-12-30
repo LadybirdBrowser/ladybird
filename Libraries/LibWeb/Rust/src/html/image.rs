@@ -131,6 +131,8 @@ pub(super) struct ImageCore {
     pub(super) alt_text_node: NodeMember,
     /// The size of the viewport that the img element last selected an image source for.
     pub(super) last_seen_viewport_size: Cell<FfiCssPixelSize>,
+    /// Whether the environment changed while the img element had a pending request, which it reacts to after that.
+    environment_changed_while_pending: Cell<bool>,
     /// The zoom level of the page that the img element of an image document fits the viewport at, or 0 for any other img
     /// element.
     pub(super) image_document_zoom_level: Cell<f64>,
@@ -197,6 +199,7 @@ impl RustPayload for ImageCore {
             last_auto_sizes_width: Cell::new(None),
             alt_text_node: NodeMember::null(),
             last_seen_viewport_size: Cell::new(FfiCssPixelSize::default()),
+            environment_changed_while_pending: Cell::new(false),
             image_document_zoom_level: Cell::new(0.0),
             resource_from_navigation_response: SharedResourceRequestMember::null(),
         }
@@ -1449,8 +1452,12 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     // 2. ⌛ If the img element does not use srcset or picture, its node document is not fully active,
     //       FIXME: it has image data whose resource type is multipart/x-mixed-replace,
     //       or its pending request is not null, then return.
-    if !uses_srcset_or_picture(main_thread, image.img) || !image.is_fully_active() || image.pending_request().is_some()
-    {
+    if !uses_srcset_or_picture(main_thread, image.img) || !image.is_fully_active() {
+        return;
+    }
+    if image.pending_request().is_some() {
+        // NB: The user agent may run this algorithm at any time, so it runs again once there is no pending request.
+        image.core.environment_changed_while_pending.set(true);
         return;
     }
 
@@ -1639,9 +1646,17 @@ fn environment_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, st
     // FIXME: This is ad-hoc, updating the layout here should probably be handled by prepare_for_presentation().
     prepare_for_presentation(&image_request);
     image.image_data_changed(main_thread);
+    react_to_changes_while_pending(main_thread, image);
 
     // 7. Fire an event named load at the img element.
     image.fire_load_event(main_thread, &image_request);
+}
+
+/// Queues another reaction to the environment if it changed while the img element had the pending request that is done.
+fn react_to_changes_while_pending(main_thread: &mut MainThread<'_>, image: Image<'_>) {
+    if image.core.environment_changed_while_pending.take() {
+        queue_reaction_to_changes_in_the_environment(main_thread, image.img);
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-complete
@@ -2132,6 +2147,7 @@ pub fn continue_image(
                 .is_some_and(|pending_request| pending_request.serial() == state.image_request)
             {
                 image.core.pending_request.replace(None);
+                react_to_changes_while_pending(main_thread, image);
             }
         }
         ImageContinuation::ReactToChangesInTheEnvironment => react_to_changes_in_the_environment(main_thread, image),
