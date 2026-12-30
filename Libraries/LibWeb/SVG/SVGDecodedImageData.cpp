@@ -12,11 +12,9 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibJS/Runtime/ExternalMemory.h>
-#include <LibTextCodec/Decoder.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/Compositor/CompositorHost.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentLoading.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/XMLDocument.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -30,7 +28,6 @@
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGForeignObjectElement.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
-#include <LibWeb/XML/XMLParser.h>
 
 namespace Web::SVG {
 
@@ -48,6 +45,9 @@ struct DocumentObserverRoot : RefCounted<DocumentObserverRoot> {
 GC_DEFINE_ALLOCATOR(SVGPageClient);
 
 extern "C" {
+// Defined in Rust/src/dom/document_loading.rs.
+bool rust_dom_parse_svg_image(DOM::Document&, ReadonlyBytes data);
+
 HTML::DecodedImageData* web_rust_decoded_image_data_create_vector(SVGSVGElement&);
 // Defined in Bindings/Rust/src/html/shared_resource_request.rs.
 void web_rust_shared_resource_request_svg_decoded(GC::ForeignCell& request, HTML::DecodedImageData*, bool is_cors_cross_origin);
@@ -149,33 +149,20 @@ ScopedSVGImageDocument::~ScopedSVGImageDocument()
 
 NonnullRefPtr<SVGImageDecodePromise> decode_svg_image(GC::Ref<Page> host_page, URL::URL const& url, ReadonlyBytes data)
 {
-    auto encoding = determine_xml_encoding(data);
-    auto source = TextCodec::decode_to_utf8(data, *TextCodec::decoder_for(encoding), TextCodec::ErrorMode::Fatal);
-    if (source.is_error())
-        return SVGImageDecodePromise::rejected(source.release_error());
-
     auto page_client = shared_svg_page_client_for_page(host_page);
     auto& page = page_client->page();
 
     auto document = DOM::Document::create<DOM::XMLDocument>(page, page_client->window(), url);
     document->set_content_type("image/svg+xml"_utf16_fly_string);
-    document->set_encoding(Utf16String::from_utf8(encoding));
     document->set_origin(URL::Origin::create_opaque());
 
     ScopedSVGImageDocument scoped_document { *document, ScopedSVGImageDocument::FrameRequests::Suppress };
 
-    auto parse_failed = [&] {
-        if (auto error = XMLParser::parse_document(document, source.value()); error.has_value()) {
-            dbgln("SVGDecodedImageData: Failed to parse SVG: {}", *error);
-            return true;
-        }
-        return false;
-    }();
     // A parse error fails the image outright, as it does in Blink (SVGImage::DataChanged reports kSizeUnavailable once
     // XMLErrors has replaced the document's root) and Gecko (VectorImage::OnSVGDocumentParsed calls OnSVGDocumentError
     // when no SVG root came out of the parse) — whatever the builder had made of the document before the error isn't
     // shown as if it were the image.
-    if (parse_failed)
+    if (!rust_dom_parse_svg_image(document, data))
         return SVGImageDecodePromise::rejected(Error::from_string_literal("SVGDecodedImageData: Failed to parse SVG"));
 
     auto* svg_root = document->first_child_of_type<SVG::SVGSVGElement>();

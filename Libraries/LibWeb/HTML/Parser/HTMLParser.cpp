@@ -15,7 +15,6 @@
 #include <AK/UnicodeUtils.h>
 #include <LibCore/StatsLog.h>
 #include <LibGC/Heap.h>
-#include <LibTextCodec/Decoder.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/AbstractElement.h>
@@ -36,7 +35,6 @@
 #include <LibWeb/HTML/HTMLTemplateElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
-#include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
 #include <LibWeb/HTML/Parser/RustUtf16View.h>
@@ -60,21 +58,6 @@
 
 namespace Web::HTML {
 
-template<typename Label>
-static void set_document_encoding(DOM::Document& document, Label label)
-{
-    auto standardized_encoding = TextCodec::get_standardized_encoding(label);
-    VERIFY(standardized_encoding.has_value());
-    document.set_encoding(Utf16String::from_ascii_without_validation(standardized_encoding->bytes()));
-}
-
-static Utf16String decode_html_parser_input(StringView input, StringView encoding)
-{
-    auto decoder = TextCodec::decoder_for(encoding);
-    VERIFY(decoder.has_value());
-    return MUST(TextCodec::decode_to_utf16(input.bytes(), *decoder));
-}
-
 extern "C" void ladybird_html_parser_log_parse_error(u8 const*, size_t);
 extern "C" bool ladybird_html_parser_parse_errors_enabled();
 // NB: Rust passes and takes its RustFfiHtmlQuirksMode, which has the values of DOM::QuirksMode.
@@ -87,7 +70,6 @@ namespace Parser {
 extern "C" {
 
 // Defined in Rust/src/html/parser.rs.
-HTMLParser* rust_html_parser_create(DOM::Document&, ParserScriptingMode, FlatPtr input, EncodingConfidence);
 HTMLParser* rust_html_parser_create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input);
 DOM::DocumentFragment* rust_html_parse_html_fragment(DOM::Node& target, RustFfiHtmlUtf16View input, bool allow_declarative_shadow_roots, ParserScriptingMode, bool allow_fast_path);
 void rust_html_parser_run(HTMLParser const*);
@@ -101,14 +83,8 @@ enum class HtmlParserFlag : u8 {
     Stopped,
 };
 bool rust_html_parser_flag(HTMLParser const*, HtmlParserFlag);
-void rust_html_parser_set_allow_declarative_shadow_roots(HTMLParser const*, bool);
 }
 
-}
-
-static GC::Ref<HTMLParser> create_parser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16String const& input, EncodingConfidence encoding_confidence)
-{
-    return *Parser::rust_html_parser_create(document, scripting_mode, input.raw_identity(), encoding_confidence);
 }
 
 void HTMLParser::run()
@@ -119,11 +95,6 @@ void HTMLParser::run()
 void HTMLParser::run_and_record_source()
 {
     Parser::rust_html_parser_run_and_record_source(this);
-}
-
-void HTMLParser::set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots allow)
-{
-    Parser::rust_html_parser_set_allow_declarative_shadow_roots(this, allow == AllowDeclarativeShadowRoots::Yes);
 }
 
 bool HTMLParser::aborted() const
@@ -407,13 +378,6 @@ GC::Ref<HTMLParser> HTMLParser::create_with_uncertain_encoding(DOM::Document& do
     return *Parser::rust_html_parser_create_with_uncertain_encoding(document, input);
 }
 
-GC::Ref<HTMLParser> HTMLParser::create_from_byte_string(DOM::Document& document, StringView input, ParserScriptingMode scripting_mode, StringView encoding, EncodingConfidence encoding_confidence)
-{
-    auto parser = create_parser(document, scripting_mode, decode_html_parser_input(input, encoding), encoding_confidence);
-    set_document_encoding(document, encoding);
-    return parser;
-}
-
 template<typename Callback>
 static decltype(auto) with_view_code_units(Utf16View string, Callback callback)
 {
@@ -439,6 +403,16 @@ Optional<Color> parse_legacy_color_value(Utf16View string)
 extern "C" {
 void web_html_parser_set_document_source(DOM::Document&, FlatPtr source);
 void web_html_parser_defer_resume_check(HTMLParser&);
+}
+
+// Called by Rust/src/html/xml_parser.rs.
+extern "C" void web_xml_parser_spin_the_event_loop_until_script_is_ready(DOM::Document&, DOM::Element& script);
+void web_xml_parser_spin_the_event_loop_until_script_is_ready(DOM::Document& document, DOM::Element& script)
+{
+    main_thread_event_loop().spin_until(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { document }, script), [](GC::Ref<DOM::Document>& document, DOM::Element& script) {
+        return document->active_parser_was_aborted()
+            || (!DOM::RustFFI::rust_html_has_a_style_sheet_that_is_blocking_scripts(document.ptr()) && DOM::RustFFI::rust_html_script_element_is_ready_to_be_parser_executed(&script));
+    }));
 }
 
 extern "C" void web_html_parser_defer_resume_check(HTMLParser& parser)

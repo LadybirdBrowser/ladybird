@@ -124,11 +124,6 @@ pub fn determine_xml_encoding(data: &[u8], content_encoding: Option<&[u8]>) -> &
         .unwrap_or("UTF-8")
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_determine_xml_encoding(data: ak::Span<'_, u8>, out_encoding: &mut ak::Span<'static, u8>) {
-    *out_encoding = ak::Span::new(determine_xml_encoding(data.as_slice(), None).as_bytes());
-}
-
 /// The characters of `data`, or none if it has bytes that its encoding does not allow.
 pub fn decode_xml(data: &[u8], encoding: &str) -> Option<String> {
     let encoding = Encoding::for_label(encoding.as_bytes()).expect("the encoding is one of the Encoding Standard");
@@ -147,18 +142,30 @@ pub fn build_xml_document(
     preserve_comments: bool,
 ) -> bool {
     let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    decode_and_parse_xml(&mut main_thread, document, data, content_encoding, preserve_comments)
+}
+
+/// Parses `data`, the file of an SVG image, into `document`, and returns whether it is well-formed.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_parse_svg_image(document: EntryNode<'_>, data: ak::Span<'_, u8>) -> bool {
+    let (mut main_thread, document) = document.enter();
+    decode_and_parse_xml(&mut main_thread, document, data.as_slice(), None, false)
+}
+
+fn decode_and_parse_xml(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    data: &[u8],
+    content_encoding: Option<&str>,
+    preserve_comments: bool,
+) -> bool {
     let encoding = determine_xml_encoding(data, content_encoding.map(str::as_bytes));
     parser::set_document_encoding(document, encoding);
     let Some(source) = decode_xml(data, encoding) else {
-        convert_to_xml_error_document(
-            &mut main_thread,
-            document,
-            "XML Document contains improperly-encoded characters",
-        );
         return false;
     };
     parse_document(
-        &mut main_thread,
+        main_thread,
         document,
         source.as_bytes(),
         XmlScriptingSupport::Disabled,

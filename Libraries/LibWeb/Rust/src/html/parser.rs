@@ -166,10 +166,7 @@ pub enum ParserScriptingMode {
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
-/// NB: Laid out as C++'s EncodingConfidence.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[allow(dead_code, reason = "C++ passes them")]
 pub enum EncodingConfidence {
     Tentative,
     Certain,
@@ -2188,35 +2185,6 @@ impl HtmlParser {
     }
 }
 
-/// Creates a parser of `document` whose input stream holds `input`, and associates it with the document.
-///
-/// # Safety
-///
-/// `input` must be the raw word of a live string, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parser_create(
-    document: &NodeCell,
-    scripting_mode: ParserScriptingMode,
-    input: usize,
-    encoding_confidence: EncodingConfidence,
-) -> NonNull<HtmlParser> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document, input) = unsafe {
-        let (main_thread, document) = main_thread_and_node(document);
-        (main_thread, document, ak::Utf16String::from_raw_borrowed(input))
-    };
-    let input_stream = CodeUnits::from(Utf16View::from(input.as_units()));
-    HtmlParser::create(
-        &mut main_thread,
-        document,
-        HtmlParserKind::WithInput,
-        scripting_mode,
-        input_stream,
-        input,
-        encoding_confidence,
-    )
-}
-
 /// https://html.spec.whatwg.org/multipage/dom.html#active-parser
 pub(crate) fn active_parser(document: NodeRef) -> Option<NonNull<HtmlParser>> {
     document.document_core().parser().filter(|parser| {
@@ -2713,9 +2681,4 @@ pub extern "C" fn rust_html_parser_flag(parser: &HtmlParser, flag: HtmlParserFla
         HtmlParserFlag::Aborted => parser.aborted.get(),
         HtmlParserFlag::Stopped => parser.stop_parsing.get(),
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_set_allow_declarative_shadow_roots(parser: &HtmlParser, allow: bool) {
-    parser.set_allow_declarative_shadow_roots(allow);
 }
