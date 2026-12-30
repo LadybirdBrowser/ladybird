@@ -4,13 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use libhttp_rust::cache::TEST_CACHE_ENABLED_HEADER;
 use libipc_rust::wire::ByteString;
+use tokio::sync::Notify;
 
 use super::harness::{
-    TemporaryDirectory, TestClient, TestService, create_test_disk_cache, default_options, header,
+    TIMEOUT, TemporaryDirectory, TestClient, TestService, create_test_disk_cache, default_options, header,
     network_isolation_key, run_test, start_request,
 };
 use super::scripted_http_server::{AfterLastPiece, ScriptedHttpServer, ServerResponse};
@@ -556,6 +558,43 @@ fn response_varying_on_revalidation_validators_is_stored_with_them() {
         start(&client, 2, &url);
         expect_finished_without_error(&mut client, 2, "written-to-cache").await;
 
+        start(&client, 3, &url);
+        expect_finished_without_error(&mut client, 3, "written-to-cache").await;
+        assert_eq!(http_server.connection_count(), 3);
+    });
+}
+
+#[test]
+fn clearing_the_cache_during_revalidation_keeps_the_replacement_out_of_it() {
+    run_cache_test(with_timeouts(UNHURRIED), async |mut service, mut client| {
+        let send_replacement = Rc::new(Notify::new());
+        let release = send_replacement.clone();
+        let http_server = ScriptedHttpServer::start(move |connection_index| {
+            let response = match connection_index {
+                0 => ServerResponse::at_once(http_response("no-cache", "original")),
+                1 => ServerResponse {
+                    send_after: Some(release.clone()),
+                    ..ServerResponse::at_once(http_response("max-age=3600", "replacement"))
+                },
+                _ => ServerResponse::at_once(http_response("max-age=3600", "new")),
+            };
+            Some(response)
+        });
+
+        let url = http_server.url("/resource");
+        start(&client, 1, &url);
+        expect_finished_without_error(&mut client, 1, "written-to-cache").await;
+
+        start(&client, 2, &url);
+        http_server.wait_for_requests(2).await;
+        let clear = request_server_control::messages::RemoveCacheEntriesAccessedSince {
+            since: ak::time::UnixDateTime::epoch(),
+        };
+        assert!(service.call(TIMEOUT, clear).await.success);
+        send_replacement.notify_one();
+
+        assert_eq!(client.wait_for_request_to_finish(2).await.network_error, None);
+        assert_eq!(client.read_whole_body(2).await, b"replacement");
         start(&client, 3, &url);
         expect_finished_without_error(&mut client, 3, "written-to-cache").await;
         assert_eq!(http_server.connection_count(), 3);
