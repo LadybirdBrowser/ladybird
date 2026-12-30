@@ -15,7 +15,7 @@ use serde_json::{Map, Value, json};
 
 use super::storage::SESSION_QUOTA_BYTES;
 use super::tabs::{self, Caller, Tab};
-use super::window_model::Window;
+use super::window_model::{Window, WindowModel};
 use super::windows;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
@@ -272,7 +272,7 @@ pub fn recently_closed_result(
     closed_tabs_json: &str,
     max_results: u64,
     ids: &mut SessionIds,
-    windows: &[Window],
+    model: &WindowModel,
     sees_url: impl Fn(&str) -> bool,
 ) -> Result<Value, String> {
     if closed_tabs_json.len() > MAX_CLOSED_TABS_JSON_LENGTH {
@@ -293,7 +293,8 @@ pub fn recently_closed_result(
         let mut tab = Map::new();
         tab.insert("sessionId".to_owned(), json!(ids.session_id_of(closed_tab_id)));
         if let Some(key) = closed_tab.get("window").and_then(Value::as_u64)
-            && let Some(window) = windows
+            && let Some(window) = model
+                .windows()
                 .iter()
                 .find(|window| window.key == Some(key) && !window.is_private)
         {
@@ -314,6 +315,11 @@ pub fn recently_closed_result(
             json!(closed_tab.get("pinned").and_then(Value::as_bool).unwrap_or(false)),
         );
         tab.insert("incognito".to_owned(), json!(false));
+        if let Some(view) = closed_tab.get("sourceView").and_then(Value::as_u64)
+            && let Some(time) = model.closed_last_accessed(view)
+        {
+            tab.insert("lastAccessed".to_owned(), json!(time.milliseconds_since_epoch()));
+        }
         if let Some(url) = closed_tab.get("url").and_then(Value::as_str)
             && sees_url(url)
         {
@@ -399,8 +405,9 @@ mod tests {
     fn session_ids_are_random_and_per_holder() {
         let mut ids = SessionIds::default();
         let mut other_ids = SessionIds::default();
-        let sessions = recently_closed_result(CLOSED_TABS, 25, &mut ids, &[], |_| true).unwrap();
-        let other_sessions = recently_closed_result(CLOSED_TABS, 25, &mut other_ids, &[], |_| true).unwrap();
+        let sessions = recently_closed_result(CLOSED_TABS, 25, &mut ids, &WindowModel::default(), |_| true).unwrap();
+        let other_sessions =
+            recently_closed_result(CLOSED_TABS, 25, &mut other_ids, &WindowModel::default(), |_| true).unwrap();
         let session_id = sessions[0]["tab"]["sessionId"].as_str().unwrap();
         assert_eq!(session_id.len(), 32);
         assert_ne!(session_id, other_sessions[0]["tab"]["sessionId"].as_str().unwrap());
@@ -410,50 +417,53 @@ mod tests {
         );
         assert!(request("restore", &[json!(session_id)], &other_ids).is_err());
         // The same closed tab keeps its ID.
-        let again = recently_closed_result(CLOSED_TABS, 25, &mut ids, &[], |_| true).unwrap();
+        let again = recently_closed_result(CLOSED_TABS, 25, &mut ids, &WindowModel::default(), |_| true).unwrap();
         assert_eq!(again[0]["tab"]["sessionId"], sessions[0]["tab"]["sessionId"]);
     }
 
     #[test]
     fn answers_show_only_the_urls_that_the_extension_sees() {
         let mut ids = SessionIds::default();
-        let sessions =
-            recently_closed_result(CLOSED_TABS, 25, &mut ids, &[], |url| url.starts_with("https://a.")).unwrap();
+        let sessions = recently_closed_result(CLOSED_TABS, 25, &mut ids, &WindowModel::default(), |url| {
+            url.starts_with("https://a.")
+        })
+        .unwrap();
         assert_eq!(sessions.as_array().unwrap().len(), 2);
         assert_eq!(sessions[0]["lastModified"], 20);
         assert_eq!(sessions[0]["tab"]["url"], "https://a.example/");
         assert_eq!(sessions[0]["tab"]["pinned"], true);
         assert_eq!(sessions[0]["tab"]["index"], 2);
         assert!(sessions[1]["tab"].get("url").is_none());
-        let first = recently_closed_result(CLOSED_TABS, 1, &mut ids, &[], |_| true).unwrap();
+        let first = recently_closed_result(CLOSED_TABS, 1, &mut ids, &WindowModel::default(), |_| true).unwrap();
         assert_eq!(first.as_array().unwrap().len(), 1);
-        assert!(recently_closed_result("{}", 25, &mut ids, &[], |_| true).is_err());
+        assert!(recently_closed_result("{}", 25, &mut ids, &WindowModel::default(), |_| true).is_err());
         let too_long = format!("[{}]", " ".repeat(MAX_CLOSED_TABS_JSON_LENGTH));
-        assert!(recently_closed_result(&too_long, 25, &mut ids, &[], |_| true).is_err());
+        assert!(recently_closed_result(&too_long, 25, &mut ids, &WindowModel::default(), |_| true).is_err());
     }
 
     #[test]
     fn ids_of_listed_tabs_stay_when_the_cap_is_reached() {
         let mut ids = SessionIds::default();
-        let sessions = recently_closed_result(CLOSED_TABS, 25, &mut ids, &[], |_| true).unwrap();
+        let sessions = recently_closed_result(CLOSED_TABS, 25, &mut ids, &WindowModel::default(), |_| true).unwrap();
         let listed: Vec<String> = (0..MAX_SESSION_IDS as u64)
             .map(|id| format!(r#"{{ "id": {}, "closedAt": 0 }}"#, id + 100))
             .collect();
         // NB: The tabs of CLOSED_TABS stay in the list, as they are still closed.
         for chunk in listed.chunks(23) {
             let list = format!(r#"[{{ "id": 7 }}, {{ "id": 3 }}, {}]"#, chunk.join(","));
-            recently_closed_result(&list, 25, &mut ids, &[], |_| true).unwrap();
+            recently_closed_result(&list, 25, &mut ids, &WindowModel::default(), |_| true).unwrap();
         }
         assert!(ids.session_ids.len() <= MAX_SESSION_IDS);
         // The listed tabs keep their IDs, and each ID of one answer works.
-        let again = recently_closed_result(CLOSED_TABS, 25, &mut ids, &[], |_| true).unwrap();
+        let again = recently_closed_result(CLOSED_TABS, 25, &mut ids, &WindowModel::default(), |_| true).unwrap();
         assert_eq!(again, sessions);
         for session in again.as_array().unwrap() {
             let session_id = session["tab"]["sessionId"].as_str().unwrap();
             assert!(request("restore", &[json!(session_id)], &ids).is_ok());
         }
         assert!(sessions[1]["tab"].get("index").is_some());
-        let without_index = recently_closed_result(r#"[{ "id": 3 }]"#, 25, &mut ids, &[], |_| true).unwrap();
+        let without_index =
+            recently_closed_result(r#"[{ "id": 3 }]"#, 25, &mut ids, &WindowModel::default(), |_| true).unwrap();
         assert!(without_index[0]["tab"].get("index").is_none());
     }
 }

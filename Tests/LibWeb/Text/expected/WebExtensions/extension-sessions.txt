@@ -27,6 +27,8 @@ forget: undefined
 forget again: Could not find the closed tab in this window
 remaining: 24, first true, second false
 current window: undefined
+closed tab keeps access time: true
+released tab: undefined
 same session: true
 gone window: -1
 other live window: Could not find the closed tab in this window
