@@ -14,9 +14,9 @@ use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
 use libjs_rust::api::Vm;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::html::key_input::{
-    self, EventHandlerRef, EventResult, KeyScroll, KeyStroke, KeyboardActivationStep, TextEditingCommand,
-    UserKeyPressOrPaste,
+    self, EventHandlerRef, EventResult, KeyStroke, TextEditingCommand, UserKeyPressOrPaste,
 };
+use libweb_rust::html::key_input_hooks::PointersHooks;
 use libweb_rust::html::pointer_input;
 
 use super::contact::ContentPointers;
@@ -29,8 +29,44 @@ use crate::bindings::world::on_main_thread;
 use crate::html::navigable_scrolling::for_pointers as scrolls;
 
 fn event_handler_of(pointers: &LentPointers) -> EventHandlerRef {
-    EventHandlerRef::new(NonNull::from(pointers).cast())
+    // SAFETY: These are the pointers of a navigable.
+    unsafe { EventHandlerRef::from_cell(NonNull::from(pointers).cast()) }
 }
+
+fn pointers_of(handler: &EventHandlerRef) -> &LentPointers {
+    // SAFETY: The event handler is the cell of the pointers of a navigable, which is alive.
+    unsafe { handler.cell().cast().as_ref() }
+}
+
+fn cell_of(node: DomNode) -> NonNull<NodeCell> {
+    NonNull::from(node.cell())
+}
+
+pub(crate) const HOOKS: PointersHooks = PointersHooks {
+    active_document: |handler| pointers_of(&handler).active_document.get().map(cell_of),
+    content_navigable: |container| {
+        let content = ContentPointers::of(DomNode::from(container));
+        match content.local() {
+            Some(pointers) => Some(Ok(event_handler_of(&pointers))),
+            None => content.is_in_another_process().then_some(Err(())),
+        }
+    },
+    keyboard_activation_target: |handler| pointers_of(&handler).keyboard_activation_target.get().map(cell_of),
+    set_keyboard_activation_target: |handler, element| {
+        pointers_of(&handler).set_keyboard_activation_target(Vm::of_this_thread(), element.map(DomNode::from));
+    },
+    add_key_kept_by_media_controls: |handler, key| {
+        pointers_of(&handler)
+            .keys_kept_by_media_controls
+            .borrow_mut()
+            .insert(key);
+    },
+    take_key_kept_by_media_controls,
+    scroll_for_key: |handler, document, key, scroll| {
+        let target = pointers_of(&handler).scroll_target_of_keys(Vm::of_this_thread());
+        scrolls::scroll_for_key(document, target.as_ref().map(DomNode::cell), key, scroll);
+    },
+};
 
 impl Pointers {
     /// The node whose box the scroll keys scroll from, or none for the viewport.
@@ -117,56 +153,15 @@ pub(crate) unsafe extern "C" fn web_page_pointers_handle_keyup(
     key_input::handle_keyup(on_main_thread(Vm::of_this_thread()), event_handler_of(pointers), key)
 }
 
-/// The active document of the navigable, or null.
+/// Unsets the element that the release of Space activates, which stops its activation. For Document.cpp.
 #[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_page_pointers_active_document(pointers: &LentPointers) -> *mut c_void {
-    as_ptr(pointers.active_document.get())
+extern "C" fn web_page_pointers_forget_keyboard_activation_target(pointers: &LentPointers) {
+    pointers.set_keyboard_activation_target(Vm::of_this_thread(), None);
 }
 
-/// Whether `container` is a navigable container that has a content navigable, whose pointers go to `content` if this
-/// process hosts it.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_page_pointers_of_content(container: &NodeCell, content: &mut EventHandlerRef) -> bool {
-    let content_pointers = ContentPointers::of(DomNode::from(container));
-    if let Some(pointers) = content_pointers.local() {
-        *content = event_handler_of(&pointers);
-        return true;
-    }
-    content_pointers.is_in_another_process()
-}
-
-/// Takes the step with the element that the release of Space activates, which is `element` if the step sets it.
-///
-/// # Safety
-///
-/// The element must be a live element or null.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_page_pointers_keyboard_activation_target(
-    pointers: &LentPointers,
-    step: KeyboardActivationStep,
-    element: *mut c_void,
-) -> *mut c_void {
-    let target = pointers.keyboard_activation_target.get();
-    if step != KeyboardActivationStep::Get {
-        // SAFETY: Guaranteed by the caller.
-        let element = unsafe { DomNode::from_ptr(element) };
-        pointers.set_keyboard_activation_target(Vm::of_this_thread(), element);
-    }
-    as_ptr(target)
-}
-
-/// Notes that media controls keep the press of the key from the page.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_page_pointers_add_key_kept_by_media_controls(pointers: &LentPointers, key: u32) {
-    pointers.keys_kept_by_media_controls.borrow_mut().insert(key);
-}
-
-/// Forgets that media controls keep the press of the key from the page, and answers whether they did.
-///
 /// The focus may have moved to another navigable of the page since the press.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_page_pointers_take_key_kept_by_media_controls(pointers: &LentPointers, key: u32) -> bool {
-    let Some(document) = pointers.active_document.get() else {
+fn take_key_kept_by_media_controls(handler: EventHandlerRef, key: u32) -> bool {
+    let Some(document) = pointers_of(&handler).active_document.get() else {
         return false;
     };
     let mut was_kept = false;
@@ -174,18 +169,6 @@ pub(crate) extern "C" fn web_page_pointers_take_key_kept_by_media_controls(point
         was_kept |= pointers.keys_kept_by_media_controls.borrow_mut().remove(&key);
     }
     was_kept
-}
-
-/// Scrolls `document`, the active document, as the key does where nothing else takes it.
-#[unsafe(no_mangle)]
-pub(crate) extern "C" fn web_page_pointers_scroll_for_key(
-    pointers: &LentPointers,
-    document: &NodeCell,
-    key: u32,
-    scroll: KeyScroll,
-) {
-    let target = pointers.scroll_target_of_keys(Vm::of_this_thread());
-    scrolls::scroll_for_key(document, target.as_ref().map(DomNode::cell), key, scroll);
 }
 
 /// The node whose box the scroll keys scroll from, or null for the viewport.

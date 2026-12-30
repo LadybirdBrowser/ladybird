@@ -270,12 +270,7 @@ DOM::RustFFI::EventResult web_page_pointers_handle_input(GC::ForeignCell&, Point
 // Defined in Bindings/Rust/src/page/pointers/key_input.rs.
 DOM::RustFFI::EventResult web_page_pointers_handle_keydown(GC::ForeignCell&, MouseContext const&, KeyStroke const&, TextEditingCommand const*, size_t command_count);
 DOM::RustFFI::EventResult web_page_pointers_handle_keyup(GC::ForeignCell&, KeyStroke const&);
-DOM::Node* web_page_pointers_active_document(GC::ForeignCell*);
-bool web_page_pointers_of_content(DOM::Node* container, GC::ForeignCell**);
-DOM::Node* web_page_pointers_keyboard_activation_target(GC::ForeignCell*, DOM::RustFFI::KeyboardActivationStep, DOM::Node* element);
-void web_page_pointers_add_key_kept_by_media_controls(GC::ForeignCell*, u32 key);
-bool web_page_pointers_take_key_kept_by_media_controls(GC::ForeignCell*, u32 key);
-void web_page_pointers_scroll_for_key(GC::ForeignCell*, DOM::Node* document, u32 key, DOM::RustFFI::KeyScroll);
+void web_page_pointers_forget_keyboard_activation_target(GC::ForeignCell&);
 DOM::Node* web_page_pointers_scroll_target_of_keys(GC::ForeignCell&);
 
 // Defined in Page/EventHandler.cpp.

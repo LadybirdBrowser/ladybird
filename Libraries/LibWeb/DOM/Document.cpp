@@ -2224,7 +2224,7 @@ void Document::will_change_focused_area()
     page().invalidate_compositor_keyboard_scroll_state_for_document(*this);
     auto navigable = this->navigable();
     if (auto pointers = navigable ? navigable->event_handler().pointers_if_created() : nullptr)
-        web_page_pointers_keyboard_activation_target(pointers.ptr(), RustFFI::KeyboardActivationStep::Take, nullptr);
+        web_page_pointers_forget_keyboard_activation_target(*pointers);
 }
 
 void RustFFI::web_dom_document_will_change_focused_area(Node* document)

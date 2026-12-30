@@ -41,6 +41,7 @@ use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper;
+use crate::clipboard::clipboard_actions;
 use crate::content_security_policy::blocking_algorithms::inline_behavior_is_blocked;
 use crate::css::highlight_registry;
 use crate::dom::event::EventInit;
@@ -56,6 +57,7 @@ use crate::html::{
     close_watcher, custom_element_registry, file_input, form_submission, html_image_element, html_media_element,
 };
 use crate::page;
+use crate::page::pointers;
 use crate::storage_api::storage_key::StorageKey;
 use crate::trusted_types::trusted_type_policy::trusted_type_compliant_script_text;
 use crate::webidl;
@@ -233,6 +235,7 @@ unsafe extern "C" {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_create_agent_vm() {
     register_bindings_hooks(BindingsHooks {
+        clipboard: clipboard_actions::HOOKS,
         close_watchers: close_watcher::HOOKS,
         custom_elements: custom_element_registry::HOOKS,
         events: event_hooks::HOOKS,
@@ -245,6 +248,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
         navigation: navigable::HOOKS,
         node_objects: wrapper::HOOKS,
         page: page::HOOKS,
+        pointers: pointers::key_input::HOOKS,
         promises: webidl::promise::HOOKS,
         scrolling: navigable_scrolling::HOOKS,
         security: SecurityHooks {

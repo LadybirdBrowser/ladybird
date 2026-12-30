@@ -39,10 +39,7 @@ use crate::css::style_value::StyleValueData;
 use crate::editing::history::HistoryAction;
 use crate::html::close_watcher::CloseWatcherManager;
 use crate::html::image_provider::SharedResourceRequestRef;
-use crate::html::key_input::{
-    ClipboardAction, EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts, KeyScroll,
-    KeyboardActivationStep,
-};
+use crate::html::key_input::{EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts};
 use crate::html::navigable::{NavigableRef, UserNavigationInvolvement};
 use crate::page::queue_editing_tasks;
 use crate::stage::MainThread;
@@ -178,30 +175,11 @@ pub struct DomHooks {
 #[repr(C)]
 pub struct KeyInputHooks {
     pub event_handler_of_document: extern "C" fn(document: RawNodeRef) -> EventHandlerRef,
-    pub active_document_of_event_handler: unsafe extern "C" fn(handler: EventHandlerRef) -> RawNullableNodeRef,
     /// See [`key_input_facts`].
     pub facts: extern "C" fn(document: RawNodeRef, facts: &mut KeyInputFacts) -> EventHandlerRef,
     pub editing_services: extern "C" fn(document: RawNodeRef) -> u8,
     pub input_type_name: extern "C" fn(input_type: InputType) -> usize,
     pub event_handler_step: extern "C" fn(document: RawNodeRef, step: EventHandlerStep, modifiers: u32) -> EventResult,
-    pub content_navigable_event_handler: extern "C" fn(container: RawNodeRef, handler: &mut EventHandlerRef) -> bool,
-    pub keyboard_activation_target: unsafe extern "C" fn(
-        handler: EventHandlerRef,
-        step: KeyboardActivationStep,
-        element: RawNullableNodeRef,
-    ) -> RawNullableNodeRef,
-    pub add_key_kept_by_media_controls: unsafe extern "C" fn(handler: EventHandlerRef, key: u32),
-    pub take_key_kept_by_media_controls: unsafe extern "C" fn(handler: EventHandlerRef, key: u32) -> bool,
-    pub scroll_for_key:
-        unsafe extern "C" fn(handler: EventHandlerRef, document: RawNodeRef, key: u32, scroll: KeyScroll),
-    pub script_may_access_clipboard: extern "C" fn(document: RawNodeRef) -> bool,
-    pub fire_clipboard_event: extern "C" fn(
-        target: RawNodeRef,
-        document: RawNodeRef,
-        action: ClipboardAction,
-        may_access_clipboard: bool,
-    ) -> bool,
-    pub write_selected_contents_to_clipboard: unsafe extern "C" fn(document: RawNodeRef, html: usize, text: usize),
 }
 
 /// The callbacks through which the editing history, see editing/history.rs, reaches the selection of the document, the
@@ -1839,15 +1817,6 @@ pub(crate) fn event_handler_of_document(main_thread: &mut MainThread<'_>, docume
     (hooks(main_thread).key_input.event_handler_of_document)(document)
 }
 
-/// The active document of the navigable of the event handler `handler`. Runs no script.
-pub(crate) fn active_document_of_event_handler(
-    main_thread: &mut MainThread<'_>,
-    handler: EventHandlerRef,
-) -> Option<NodeRef> {
-    // SAFETY: The callback is called on the main thread with a live event handler.
-    unsafe { (hooks(main_thread).key_input.active_document_of_event_handler)(handler) }.into()
-}
-
 /// Fills `facts` with what the page of `document` tells now, and answers what handles the input events of its focused
 /// navigable, or null if this process does not host that. Runs no script.
 pub(crate) fn key_input_facts(
@@ -1877,92 +1846,4 @@ pub(crate) fn event_handler_step(
     modifiers: u32,
 ) -> EventResult {
     (hooks(main_thread).key_input.event_handler_step)(document, step, modifiers)
-}
-
-/// Answers whether `container`, a navigable container, has a content navigable, and gives the event handler of that
-/// navigable where it is in this process, leaving it null otherwise. Runs no script.
-pub(crate) fn content_navigable_event_handler(
-    main_thread: &mut MainThread<'_>,
-    container: NodeRef,
-    handler: &mut EventHandlerRef,
-) -> bool {
-    (hooks(main_thread).key_input.content_navigable_event_handler)(container, handler)
-}
-
-/// Takes the step with the keyboard activation target of the event handler `handler`, which it holds weakly. Runs no
-/// script.
-pub(crate) fn keyboard_activation_target(
-    main_thread: &mut MainThread<'_>,
-    handler: EventHandlerRef,
-    step: KeyboardActivationStep,
-    element: Option<NodeRef>,
-) -> Option<NodeRef> {
-    // SAFETY: The callback is called on the main thread with a live event handler and element.
-    unsafe { (hooks(main_thread).key_input.keyboard_activation_target)(handler, step, element.into()) }.into()
-}
-
-/// Notes for the event handler `handler` that media controls keep the press of the key from the page. Runs no script.
-pub(crate) fn add_key_kept_by_media_controls(main_thread: &mut MainThread<'_>, handler: EventHandlerRef, key: u32) {
-    // SAFETY: The callback is called on the main thread with a live event handler.
-    unsafe { (hooks(main_thread).key_input.add_key_kept_by_media_controls)(handler, key) }
-}
-
-/// Forgets that media controls keep the press of the key from the page, and answers whether they did, in any navigable
-/// of the page of the event handler `handler` that this process hosts. Runs no script.
-pub(crate) fn take_key_kept_by_media_controls(
-    main_thread: &mut MainThread<'_>,
-    handler: EventHandlerRef,
-    key: u32,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live event handler.
-    unsafe { (hooks(main_thread).key_input.take_key_kept_by_media_controls)(handler, key) }
-}
-
-/// Scrolls `document`, the active document of the navigable of the event handler `handler`, as the key does, which
-/// keeps the gesture of each box it scrolls in progress until it is released.
-pub(crate) fn scroll_for_key(
-    main_thread: &mut MainThread<'_>,
-    handler: EventHandlerRef,
-    document: NodeRef,
-    key: u32,
-    scroll: KeyScroll,
-) {
-    // SAFETY: The callback is called on the main thread with a live event handler and document.
-    unsafe { (hooks(main_thread).key_input.scroll_for_key)(handler, document, key, scroll) }
-}
-
-/// Whether script may write to the clipboard of `document`, which it may do while its window has transient activation.
-pub(crate) fn script_may_access_clipboard(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    (hooks(main_thread).key_input.script_may_access_clipboard)(document)
-}
-
-/// Fires the clipboard event of the action at `target`, with a data store of its own. Where the event is canceled, the
-/// script may access the clipboard, and `document` is still fully active, writes the content of the data store to the
-/// clipboard. Answers whether the event was not canceled. Runs script.
-/// https://w3c.github.io/clipboard-apis/#fire-a-clipboard-event
-pub(crate) fn fire_clipboard_event(
-    main_thread: &mut MainThread<'_>,
-    target: NodeRef,
-    document: NodeRef,
-    action: ClipboardAction,
-    may_access_clipboard: bool,
-) -> bool {
-    (hooks(main_thread).key_input.fire_clipboard_event)(target, document, action, may_access_clipboard)
-}
-
-/// Writes what is selected in `document` to the clipboard, as markup and as text, each unless it is empty.
-pub(crate) fn write_selected_contents_to_clipboard(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    html: &ak::Utf16String,
-    text: &ak::Utf16String,
-) {
-    // SAFETY: The callback is called on the main thread with a live document and strings.
-    unsafe {
-        (hooks(main_thread).key_input.write_selected_contents_to_clipboard)(
-            document,
-            html.raw_identity(),
-            text.raw_identity(),
-        );
-    }
 }

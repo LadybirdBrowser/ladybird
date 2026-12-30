@@ -45,9 +45,7 @@ enum class EventHandlerStep : uint8_t;
 enum class EventResult : uint8_t;
 enum class InputEventsTargetMovement : uint8_t;
 enum class InputType : uint8_t;
-enum class KeyScroll : uint8_t;
 enum class SelectedContentsCopy : uint8_t;
-enum class KeyboardActivationStep : uint8_t;
 
 }
 
