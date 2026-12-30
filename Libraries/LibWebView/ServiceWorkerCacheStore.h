@@ -8,6 +8,7 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/ByteString.h>
+#include <AK/HashMap.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
@@ -81,7 +82,13 @@ public:
     ErrorOr<void> delete_cache(Web::ServiceWorker::CacheId);
 
     ErrorOr<void> delete_items_of_cache(Web::ServiceWorker::CacheId);
-    ErrorOr<void> delete_caches_and_items(ReadonlySpan<Web::ServiceWorker::CacheId>);
+
+    struct CacheToRemove {
+        String storage_key;
+        UnixDateTime last_write;
+    };
+    ErrorOr<void> delete_caches_and_items(HashMap<Web::ServiceWorker::CacheId, CacheToRemove> const&);
+    ErrorOr<void> remove_pending_files(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches = {});
 
     ErrorOr<void> delete_items_of_no_cache();
 
@@ -99,13 +106,8 @@ public:
     Requests::CacheSizes estimate_size_written_since(UnixDateTime) const;
 
 private:
-    enum class DeleteNames : u8 {
-        No,
-        Yes,
-    };
-    ErrorOr<void> delete_cache_items(ReadonlySpan<Web::ServiceWorker::CacheId>, DeleteNames);
-
     struct Statements {
+        PendingFileRemovals pending_file_removals;
         Database::StatementID select_caches { 0 };
         Database::StatementID select_greatest_cache_id { 0 };
         Database::StatementID select_greatest_item_id { 0 };

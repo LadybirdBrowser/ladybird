@@ -96,14 +96,20 @@ public:
     // resource map.
     ErrorOr<void> put_registration(Registration const&, ReadonlySpan<NewScriptResources> = {});
 
-    ErrorOr<void> delete_registration(Web::ServiceWorker::ServiceWorkerRegistrationId);
-    ErrorOr<void> delete_registrations(ReadonlySpan<Web::ServiceWorker::ServiceWorkerRegistrationId>);
+    struct RegistrationToRemove {
+        Web::ServiceWorker::ServiceWorkerRegistrationId id;
+        String storage_key;
+        UnixDateTime last_write;
+    };
+    ErrorOr<void> delete_registrations(ReadonlySpan<RegistrationToRemove>);
+    ErrorOr<void> remove_pending_files(UnixDateTime since, Function<bool(URL::Origin const&)> const& matches = {});
     Requests::CacheSizes estimate_size_written_since(UnixDateTime) const;
     // The storage keys from the first up to the end, but not the end, that have a registration or a cache kept.
     Vector<String> storage_keys_in_range(String const& first, String const& end) const;
 
 private:
     struct Statements {
+        PendingFileRemovals pending_file_removals;
         Database::StatementID select_registrations { 0 };
         Database::StatementID select_workers { 0 };
         Database::StatementID select_greatest_registration_id { 0 };

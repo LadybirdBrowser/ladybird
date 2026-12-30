@@ -4,12 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibCore/Directory.h>
 #include <LibCore/File.h>
 #include <LibDatabase/Database.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
+#include <LibFileSystem/FileSystem.h>
 #include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/StorageAPI/StorageKey.h>
 #include <LibWebView/ServiceWorkerCacheStorage.h>
 #include <LibWebView/ServiceWorkerCacheStore.h>
 #include <LibWebView/ServiceWorkerStore.h>
@@ -481,10 +484,14 @@ TEST_CASE(a_stored_cache_without_a_name_goes_with_the_clients_that_opened_it)
 
 TEST_CASE(removed_caches_leave_the_store)
 {
+    Test::TemporaryDirectory temporary_directory { "TestServiceWorkerCacheStorage"sv };
+    auto const& directory = temporary_directory.path().string();
     auto database = create_database();
-    auto store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database));
+    auto store = TRY_OR_FAIL(ServiceWorkerCacheStore::create(*database, directory));
     auto example = partition("https://example.com"sv);
-    auto other = partition("https://other.example"sv);
+    // A file URL has an opaque origin by default, but its storage key has a tuple origin.
+    auto other = partition("file:///example.html"sv);
+    other.storage_key = Web::StorageAPI::obtain_a_storage_key(other.storage_key.origin).release_value();
 
     CacheId removed = 0;
     {
@@ -506,6 +513,7 @@ TEST_CASE(removed_caches_leave_the_store)
     }
     EXPECT(TRY_OR_FAIL(store->load_items(removed)).is_empty());
 
+    // Simulate the clock moving back between a failed clear and a write to the same cache.
     auto since = UnixDateTime::now() + AK::Duration::from_seconds(600);
     auto update = TRY_OR_FAIL(database->prepare_statement("UPDATE ServiceWorkerCaches SET last_write = ?;"sv));
     database->execute_statement(update, {}, since + AK::Duration::from_seconds(60));
@@ -514,7 +522,7 @@ TEST_CASE(removed_caches_leave_the_store)
         ServiceWorkerCacheStorage storage;
         storage.load_stored_caches(*store);
         EXPECT(names(storage, example).is_empty());
-        EXPECT(names(storage, other) == (Vector { "kept"_utf16 }));
+        VERIFY(names(storage, other) == (Vector { "kept"_utf16 }));
 
         // A failed browsing data removal leaves the live cache usable until the caller retries.
         auto kept = open(storage, other, "kept"_utf16);
@@ -528,14 +536,36 @@ TEST_CASE(removed_caches_leave_the_store)
         EXPECT(items.size() == 1 && items.first().response.body.has_value() && StringView { items.first().response.body->bytes() } == "kept"sv);
 
         TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
-        // Writing after a clock rollback must not move this cache out of the selected range.
+
+        auto stored_items = TRY_OR_FAIL(store->load_items(kept));
+        EXPECT_EQ(stored_items.size(), 1u);
         EXPECT(!put(storage, other, kept, request("https://other.example/b"sv), response("second"sv)).has<CacheStorageError>());
         EXPECT_EQ(match_all(storage, other, kept, request("https://other.example/b"sv)).size(), 1u);
         EXPECT_EQ(TRY_OR_FAIL(store->load_items(kept)).size(), 2u);
         EXPECT(TRY_OR_FAIL(store->load_caches()).caches.first().last_write >= since);
-        TRY_OR_FAIL(storage.remove_caches_written_since(since));
+
+        // The database can now commit, but unlinking the first body still fails.
+        auto path = ByteString::formatted("{}/Caches/{}", directory, stored_items.first().id);
+        auto saved = ByteString::formatted("{}.saved", path);
+        TRY_OR_FAIL(FileSystem::move_file(saved, path));
+        (void)TRY_OR_FAIL(Core::Directory::create(path, Core::Directory::CreateDirectories::Yes));
+        Function<bool(URL::Origin const&)> matches_file = [&](auto const& origin) { return origin == other.storage_key.origin; };
+        EXPECT(storage.remove_caches_written_since(since, matches_file).is_error());
         EXPECT(names(storage, other).is_empty());
         EXPECT_EQ(storage.usage(other), 0u);
+        EXPECT(TRY_OR_FAIL(store->load_items(kept)).is_empty());
+
+        // Only a matching removal should retry the file. A new cache with the same name has its own time.
+        (void)open(storage, other, "kept"_utf16);
+        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::latest()));
+        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::epoch(), [&](auto const& origin) { return origin == example.storage_key.origin; }));
+        EXPECT(storage.remove_caches_written_since(since, matches_file).is_error());
+        TRY_OR_FAIL(FileSystem::remove_directory(path));
+        TRY_OR_FAIL(FileSystem::move_file(path, saved));
+        TRY_OR_FAIL(storage.remove_caches_written_since(since, matches_file));
+        EXPECT(!FileSystem::exists(path));
+        EXPECT(names(storage, other) == (Vector { "kept"_utf16 }));
+        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::epoch(), matches_file));
     }
 
     ServiceWorkerCacheStorage storage;
