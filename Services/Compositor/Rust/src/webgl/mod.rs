@@ -31,7 +31,7 @@ use libgfx_rust::{IntRect, IntSize};
 use self::custom::{clear_buffer_to_default_values, reading_the_resolved_drawing_buffer, supported_extensions};
 use self::gl::GlFunctions;
 use self::gl_constants::{GL_MAP_READ_BIT, GL_OUT_OF_MEMORY};
-use self::host::{ContextOptions, DefaultBuffers, MappedMemory, PresentOutcome, WebGLHost};
+use self::host::{ContextLoss, ContextOptions, DefaultBuffers, MappedMemory, PresentOutcome, WebGLHost};
 use self::object_map::ObjectMap;
 use self::replay::{PayloadInSharedMemory, ReplayError, Replayer, has_only_pixel_data};
 use crate::host::WebContentClientId;
@@ -56,6 +56,22 @@ pub struct ReadPixelsResult {
     pub rows: i32,
 }
 
+/// A context is checked this often after its last use, since the GPU can take seconds to report the errors of that use.
+const CHECKS_AFTER_LAST_USE: u8 = 10;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Loss {
+    None,
+    Noticed(ContextLoss),
+    Told,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LostContext {
+    pub client: WebContentClientId,
+    pub canvas_id: CanvasId,
+}
+
 struct WebGLContext {
     webgl2: bool,
     /// Whether the drawing buffer has an alpha channel (WebGLContextAttributes.alpha).
@@ -69,12 +85,31 @@ struct WebGLContext {
     needs_clear_before_next_frame: bool,
     drawing_count: u64,
     stashed_errors: Vec<u32>,
+    loss: Loss,
+    checks_left: u8,
     /// Where what is replayed is copied to, so that WebContent cannot change it while it is checked and replayed. Its
     /// elements keep the data of the records aligned as WebContent wrote it.
     scratch: Vec<u64>,
 }
 
 impl WebGLContext {
+    fn is_lost(&self) -> bool {
+        self.loss != Loss::None
+    }
+
+    fn notice_loss<H: WebGLHost>(&mut self, host: &H, client: WebContentClientId, canvas_id: CanvasId) {
+        self.checks_left = CHECKS_AFTER_LAST_USE;
+        if !self.is_lost() {
+            self.note(host.webgl_context_loss(client, canvas_id));
+        }
+    }
+
+    fn note(&mut self, loss: ContextLoss) {
+        if loss.is_lost {
+            self.loss = Loss::Noticed(loss);
+        }
+    }
+
     fn new(webgl2: bool, alpha: bool) -> Self {
         Self {
             webgl2,
@@ -85,6 +120,8 @@ impl WebGLContext {
             needs_clear_before_next_frame: false,
             drawing_count: 0,
             stashed_errors: Vec::new(),
+            loss: Loss::None,
+            checks_left: CHECKS_AFTER_LAST_USE,
             scratch: Vec::new(),
         }
     }
@@ -209,6 +246,7 @@ unsafe fn replay_records_in_shared_memory<H: WebGLHost>(
 pub struct WebGLContexts {
     gl: Option<Box<GlFunctions>>,
     clients: HashMap<WebContentClientId, HashMap<CanvasId, WebGLContext>>,
+    lost_contexts_to_tell: Vec<LostContext>,
 }
 
 impl WebGLContexts {
@@ -217,6 +255,7 @@ impl WebGLContexts {
         Self {
             gl: Some(Box::new(gl)),
             clients: HashMap::new(),
+            lost_contexts_to_tell: Vec::new(),
         }
     }
 
@@ -248,6 +287,30 @@ impl WebGLContexts {
         if !dimensions.contains(&options.size.width) || !dimensions.contains(&options.size.height) {
             return None;
         }
+        let mut created = self.try_to_create(host, client, options);
+        if created.is_none() {
+            // NB: GL makes no context for a GPU that went away until every context it lost with that GPU is gone.
+            if self.let_go_of_lost_contexts(host) {
+                created = self.try_to_create(host, client, options);
+            }
+        }
+        if created.is_none() && options.antialias {
+            // NB: A context is lost if GL has no memory for its antialiased drawing buffer.
+            let options = ContextOptions {
+                antialias: false,
+                ..options
+            };
+            created = self.try_to_create(host, client, options);
+        }
+        created
+    }
+
+    fn try_to_create<H: WebGLHost>(
+        &mut self,
+        host: &H,
+        client: WebContentClientId,
+        options: ContextOptions,
+    ) -> Option<CreatedContext> {
         let canvas_id = host.allocate_canvas_id();
         if !host.create_webgl_context(client, canvas_id, options) {
             return None;
@@ -265,6 +328,10 @@ impl WebGLContexts {
         }
         let gl = self.gl.as_deref().expect("the GL functions are loaded");
         let defaults = host.make_webgl_context_current(client, canvas_id);
+        if host.webgl_context_loss(client, canvas_id).is_lost {
+            host.destroy_webgl_context(client, canvas_id);
+            return None;
+        }
         // NB: GL zeroes a new drawing buffer, which one without an alpha channel would show as transparent.
         if !options.alpha {
             clear_buffer_to_default_values(gl, options.webgl2, options.alpha, defaults);
@@ -286,7 +353,7 @@ impl WebGLContexts {
             .clients
             .get_mut(&client)
             .and_then(|contexts| contexts.remove(&canvas_id))
-            .is_some()
+            .is_some_and(|context| context.loss != Loss::Told)
         {
             host.destroy_webgl_context(client, canvas_id);
         }
@@ -320,6 +387,9 @@ impl WebGLContexts {
         image_sources: &[ImageSource],
         commands: impl FnOnce(&mut Replayer<'_, H>) -> Result<(), ReplayError>,
     ) -> Result<(), ReplayError> {
+        if context.is_lost() {
+            return Ok(());
+        }
         let defaults = host.make_webgl_context_current(client, canvas_id);
         clear_drawing_buffer_if_needed(context, gl, defaults);
         let mut replayer = Replayer {
@@ -341,6 +411,7 @@ impl WebGLContexts {
         replayer.keep_drawing_buffer_opaque();
         let result = commands(&mut replayer);
         context.drawing_count += u64::from(replayer.drew);
+        context.notice_loss(host, client, canvas_id);
         result
     }
 
@@ -417,6 +488,71 @@ impl WebGLContexts {
         result
     }
 
+    pub fn take_lost_contexts_to_tell<H: WebGLHost>(&mut self, host: &H) -> Vec<LostContext> {
+        if self.untold_losses().next().is_some() {
+            self.let_go_of_lost_contexts(host);
+        }
+        core::mem::take(&mut self.lost_contexts_to_tell)
+    }
+
+    /// Checks the contexts that were used lately, and answers whether they have to be checked again later.
+    pub fn check_contexts_used_lately<H: WebGLHost>(&mut self, host: &H) -> bool {
+        self.check_idle_contexts(host, |context| {
+            let is_due = context.checks_left > 0;
+            context.checks_left = context.checks_left.saturating_sub(1);
+            is_due
+        });
+        self.clients
+            .values()
+            .flat_map(HashMap::values)
+            .any(|context| !context.is_lost() && context.checks_left > 0)
+    }
+
+    fn check_idle_contexts<H: WebGLHost>(&mut self, host: &H, is_due: impl Fn(&mut WebGLContext) -> bool) {
+        for (&client, contexts) in &mut self.clients {
+            for (&canvas_id, context) in contexts {
+                if !context.is_lost() && is_due(context) {
+                    context.note(host.idle_webgl_context_loss(client, canvas_id));
+                }
+            }
+        }
+    }
+
+    fn untold_losses(&self) -> impl Iterator<Item = ContextLoss> {
+        self.clients
+            .values()
+            .flat_map(HashMap::values)
+            .filter_map(|context| match context.loss {
+                Loss::Noticed(loss) => Some(loss),
+                Loss::None | Loss::Told => None,
+            })
+    }
+
+    /// Finds every context that GL lost, and destroys the GL contexts of them all: GL makes no new one for a GPU that went
+    /// away as long as one of them is left. Answers whether there were any.
+    fn let_go_of_lost_contexts<H: WebGLHost>(&mut self, host: &H) -> bool {
+        self.check_idle_contexts(host, |_| true);
+        if self.untold_losses().next().is_none() {
+            return false;
+        }
+        let gpu_was_reset = self.untold_losses().any(|loss| loss.is_gpu_reset);
+        for (&client, contexts) in &mut self.clients {
+            for (&canvas_id, context) in contexts {
+                let is_lost = match context.loss {
+                    Loss::None => gpu_was_reset,
+                    Loss::Noticed(_) => true,
+                    Loss::Told => false,
+                };
+                if is_lost {
+                    context.loss = Loss::Told;
+                    host.destroy_webgl_context(client, canvas_id);
+                    self.lost_contexts_to_tell.push(LostContext { client, canvas_id });
+                }
+            }
+        }
+        true
+    }
+
     pub fn execute_sync_call<H: WebGLHost>(
         &mut self,
         host: &H,
@@ -438,6 +574,9 @@ impl WebGLContexts {
             Ok(())
         });
         context.give_back_scratch(scratch);
+        if context.is_lost() {
+            reply.clear();
+        }
         result.map(|()| reply)
     }
 
@@ -449,12 +588,21 @@ impl WebGLContexts {
         preserve_drawing_buffer: bool,
     ) -> Result<bool, ReplayError> {
         let (context, _) = self.context_and_gl(client, canvas_id)?;
+        if context.is_lost() {
+            return Ok(false);
+        }
         let outcome = host.present_webgl_context(
             client,
             canvas_id,
             preserve_drawing_buffer,
             context.needs_clear_before_next_frame,
         );
+        if outcome != PresentOutcome::ShowedPresentedFrame {
+            context.notice_loss(host, client, canvas_id);
+            if context.is_lost() {
+                return Ok(false);
+            }
+        }
         match outcome {
             PresentOutcome::Presented => {
                 if !preserve_drawing_buffer {
@@ -474,8 +622,12 @@ impl WebGLContexts {
         let Ok((context, gl)) = self.context_and_gl(client, canvas_id) else {
             return;
         };
+        if context.is_lost() {
+            return;
+        }
         let defaults = host.make_webgl_context_current(client, canvas_id);
         clear_drawing_buffer(context, gl, defaults);
+        context.notice_loss(host, client, canvas_id);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -495,13 +647,16 @@ impl WebGLContexts {
         if usize::try_from(buffer_size).map_or(true, |buffer_size| buffer_size > pixels_size) {
             return Err(ReplayError("WebContent sent an invalid WebGL readPixels buffer"));
         }
-        let defaults = host.make_webgl_context_current(client, canvas_id);
-        clear_drawing_buffer_if_needed(context, gl, defaults);
         let mut result = ReadPixelsResult {
             length: 0,
             columns: 0,
             rows: 0,
         };
+        if context.is_lost() {
+            return Ok(result);
+        }
+        let defaults = host.make_webgl_context_current(client, canvas_id);
+        clear_drawing_buffer_if_needed(context, gl, defaults);
         let destination = pixels.map_or(core::ptr::null_mut(), |pixels| pixels.as_mut_ptr());
         // SAFETY: The context is current, and GL writes at most `buffer_size` bytes, which the mapping holds.
         reading_the_resolved_drawing_buffer(host, client, canvas_id, gl, defaults, || unsafe {
@@ -519,6 +674,7 @@ impl WebGLContexts {
                 destination.cast(),
             );
         });
+        context.notice_loss(host, client, canvas_id);
         Ok(result)
     }
 
@@ -533,15 +689,19 @@ impl WebGLContexts {
         size: i64,
         data: Option<&dyn MappedMemory>,
     ) -> Result<bool, ReplayError> {
-        let (_, gl) = self.context_and_gl(client, canvas_id)?;
+        let (context, gl) = self.context_and_gl(client, canvas_id)?;
         let data_size = data.map_or(0, |data| data.len());
         let Some(size) = usize::try_from(size).ok().filter(|&size| size <= data_size) else {
             return Err(ReplayError("WebContent sent an invalid WebGL buffer readback target"));
         };
+        if context.is_lost() {
+            return Ok(false);
+        }
         host.make_webgl_context_current(client, canvas_id);
         // SAFETY: The context is current.
         let mapped = unsafe { (gl.map_buffer_range)(target, offset as isize, size as isize, GL_MAP_READ_BIT) };
         if mapped.is_null() {
+            context.notice_loss(host, client, canvas_id);
             return Ok(false);
         }
         if let Some(data) = data {
@@ -550,6 +710,7 @@ impl WebGLContexts {
         }
         // SAFETY: The context is current, and the buffer of the target is mapped.
         unsafe { (gl.unmap_buffer)(target) };
+        context.notice_loss(host, client, canvas_id);
         Ok(true)
     }
 
@@ -571,6 +732,9 @@ impl WebGLContexts {
         let Some(pixels) = pixels else {
             return Ok(IntSize::default());
         };
+        if context.is_lost() {
+            return Ok(IntSize::default());
+        }
         // SAFETY: The mapping holds as many writable bytes.
         let size = unsafe {
             host.read_back_webgl_drawing_buffer(
@@ -582,6 +746,7 @@ impl WebGLContexts {
                 pixels.len(),
             )
         };
+        context.notice_loss(host, client, canvas_id);
         Ok(size.unwrap_or_default())
     }
 }
