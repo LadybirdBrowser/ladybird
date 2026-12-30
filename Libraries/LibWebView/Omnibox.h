@@ -34,6 +34,7 @@ public:
     // Extension keywords do not navigate or contribute to autocomplete rankings.
     virtual bool accept_extension_input(String const&, Optional<u64>, u64) { return false; }
     virtual void delete_extension_suggestion(u64) { }
+    virtual bool extension_input_needs_refresh() const { return false; }
     virtual void record_engagement(OmniboxEngagement) { }
 };
 

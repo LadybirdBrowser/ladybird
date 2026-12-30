@@ -29,6 +29,7 @@ public:
     virtual void cancel() override;
     virtual bool accept_extension_input(String const&, Optional<u64>, u64 suggestion_id) override;
     virtual void delete_extension_suggestion(u64 suggestion_id) override;
+    virtual bool extension_input_needs_refresh() const override { return !m_extension_input.has_value(); }
     virtual void record_engagement(WebView::OmniboxEngagement) override;
 
 private:

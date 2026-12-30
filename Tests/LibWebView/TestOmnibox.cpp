@@ -97,6 +97,8 @@ public:
         return on_accept_extension_input ? on_accept_extension_input(text, load_serial) : false;
     }
 
+    virtual bool extension_input_needs_refresh() const override { return extension_input_invalidated; }
+
     virtual void record_engagement(WebView::OmniboxEngagement engagement) override
     {
         engagements.append(move(engagement));
@@ -124,6 +126,7 @@ public:
 
     Function<void()> after_delivery;
     Function<bool(String const&, Optional<u64>)> on_accept_extension_input;
+    bool extension_input_invalidated { false };
 
     Vector<String> queries;
     Vector<WebView::AutocompleteQueryID> query_ids;
@@ -1388,7 +1391,7 @@ TEST_CASE(rows_held_while_suspended_show_on_resuming)
     EXPECT(harness.omnibox.is_popup_visible());
 }
 
-TEST_CASE(extension_rows_are_refreshed_after_suspension)
+TEST_CASE(extension_rows_refresh_only_after_owner_is_lost)
 {
     Harness harness;
     harness.begin_editing();
@@ -1399,9 +1402,16 @@ TEST_CASE(extension_rows_are_refreshed_after_suspension)
     auto old = row(AutocompleteSuggestionSource::Extension, "b old"sv);
     old.extension_suggestion_id = 1;
     harness.provider->deliver({ typed, old });
+    EXPECT(harness.omnibox.select_next_suggestion());
 
     harness.omnibox.set_suspended(true);
     auto queries_before_resuming = harness.provider->queries.size();
+    harness.omnibox.set_suspended(false);
+    EXPECT_EQ(harness.provider->queries.size(), queries_before_resuming);
+    EXPECT_EQ(harness.omnibox.selected_suggestion(), 1u);
+
+    harness.omnibox.set_suspended(true);
+    harness.provider->extension_input_invalidated = true;
     harness.omnibox.set_suspended(false);
     EXPECT_EQ(harness.provider->queries.size(), queries_before_resuming + 1);
 
