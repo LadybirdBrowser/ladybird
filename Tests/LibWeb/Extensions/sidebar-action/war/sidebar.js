@@ -73,6 +73,7 @@ addEventListener("message", async event => {
             await check("isOpen");
             await check("isOpen", { tabId });
             await check("isOpen", { windowId: "1" });
+            await check("isOpen", { windowId: Number.MAX_SAFE_INTEGER + 1 });
             send({ result: [accepted, await api.getTitle({}), new URL(await api.getPanel({})).search] });
         } else if (event.data === "background") {
             command = undefined;
