@@ -9,7 +9,8 @@
 use libjs_rust::api::Vm;
 
 use super::context_loss::{
-    fire_webgl_context_event, lose_contexts_of_this_thread, register_context, restore_contexts_of_this_thread,
+    fire_webgl_context_event, lose_context_of_canvas, lose_contexts_of_this_thread, register_context,
+    restore_contexts_of_this_thread,
 };
 use super::host::{ContextCreation, RemoteContext};
 use super::proxy::recorder::Proxy;
@@ -53,16 +54,17 @@ pub(crate) fn create_context(
 ) -> Option<ContextRef> {
     // NB: The context is of the relevant realm of its canvas.
     let realm = canvas.relevant_realm().expect("the canvas has a relevant realm");
-    let Some((remote_context, supported_opengl_extensions)) =
-        create_remote_context(canvas, version == WebGLVersion::WebGL2, &context_attributes)
-    else {
+    let created = create_remote_context(canvas, version == WebGLVersion::WebGL2, &context_attributes)
+        .map(|(remote_context, extensions)| (Proxy::new(remote_context), extensions))
+        .filter(|(proxy, _)| !proxy.is_lost());
+    let Some((proxy, supported_opengl_extensions)) = created else {
         // https://www.khronos.org/registry/webgl/specs/latest/1.0/#fire-a-webgl-context-creation-error
         // 1. Fire a WebGL context event named "webglcontextcreationerror" at canvas, optionally with its statusMessage attribute set to a platform dependent string about the nature of the failure.
         fire_webgl_context_event(vm, canvas, "webglcontextcreationerror");
         return None;
     };
     let parameters = ContextParameters {
-        proxy: Proxy::new(remote_context),
+        proxy,
         version,
         realm,
         canvas,
@@ -90,6 +92,11 @@ pub(crate) fn create_context(
 pub extern "C" fn web_webgl_lose_contexts_of_this_thread() {
     let vm = Vm::of_this_thread();
     lose_contexts_of_this_thread(vm);
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_webgl_lose_context_of_canvas(canvas_id: u64) {
+    lose_context_of_canvas(canvas_id);
 }
 
 #[unsafe(no_mangle)]

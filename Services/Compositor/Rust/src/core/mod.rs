@@ -23,6 +23,7 @@ pub mod still_images;
 mod testing;
 pub mod video_sinks;
 pub mod web_content_connection;
+mod webgl_losses;
 mod wheel;
 
 use crate::client_work_queues::ClientWorkQueues;
@@ -99,6 +100,7 @@ pub struct CompositorCore {
     canvas_activity: RefCell<crate::canvas_activity::CanvasActivity>,
     pub(crate) canvas_captures: RefCell<crate::canvas_capture::CanvasCaptures>,
     canvases_coming_to_rest_timer_is_set: Cell<bool>,
+    check_of_webgl_contexts_is_scheduled: Cell<bool>,
     snapshots: RefCell<HashMap<WebContentClientId, HashMap<u64, Rc<PaintingSurface>>>>,
     screenshots: RefCell<HashMap<ScreenshotRequestId, screenshots::Screenshot>>,
 }
@@ -247,6 +249,7 @@ impl CompositorCore {
             canvas_activity: RefCell::default(),
             canvas_captures: RefCell::default(),
             canvases_coming_to_rest_timer_is_set: Cell::new(false),
+            check_of_webgl_contexts_is_scheduled: Cell::new(false),
             snapshots: RefCell::default(),
             screenshots: RefCell::default(),
         }));
@@ -894,6 +897,7 @@ impl CompositorCore {
                 self.remote_layer_awaited_frame_too_long(remote_layer_id);
             }
             Some(Timer::CanvasesComeToRest) => self.canvases_coming_to_rest_timer_fired(now),
+            Some(Timer::CheckOfWebGLContexts) => self.check_webgl_contexts(),
             Some(Timer::CanvasFrameIsDueForCapture) => self.capture_due_canvas_frames(now),
             Some(Timer::UnpaintedVideoSinksAreDueForUpdate) => self.unpainted_video_sinks_are_due_for_update(now),
             Some(Timer::StillImagesAreDue) => self.still_images_are_due(),

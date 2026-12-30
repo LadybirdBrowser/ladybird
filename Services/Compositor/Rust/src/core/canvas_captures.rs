@@ -91,6 +91,7 @@ impl CompositorCore {
                     .read_back_drawing_buffer(raster, client, canvas_id, rect, Some(pixels))
                     .ok()
             });
+            self.webgl_context_was_used();
         } else if let Some(size) = self.placeholder_canvas_size_for_capture(client, canvas_id) {
             capture(size, &|pixels| {
                 self.read_back_placeholder_canvas_for_capture(client, canvas_id, size, pixels)
