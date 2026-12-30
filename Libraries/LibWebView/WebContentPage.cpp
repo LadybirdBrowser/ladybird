@@ -4804,6 +4804,7 @@ void WebContentPage::did_request_before_unload(Web::HTML::CrossProcessId check_i
     if (Application::web_content_options().is_test_mode == IsTestMode::Yes)
         origins_with_before_unload_prompts_for_testing().set(source);
     traversable().open_dialog(*this, Web::PendingDialog::BeforeUnload, {}, move(reply), check_id);
+    view().end_extension_discard();
 
     // The UI can let go of a prompt without an answer. Let the page continue in that case.
     struct BeforeUnloadPrompt {
