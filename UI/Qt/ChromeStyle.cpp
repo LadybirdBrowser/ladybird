@@ -546,7 +546,8 @@ QMenuBar#LadybirdMenuBar::item {{
     background: transparent;
     border: 1px solid transparent;
     border-radius: 6px;
-    padding: 4px 9px;
+    margin: 3px 0;
+    padding: 3px 9px;
 }}
 
 QMenuBar#LadybirdMenuBar::item:selected {{
