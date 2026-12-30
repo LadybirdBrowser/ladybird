@@ -40,7 +40,8 @@ fn connections_wait_for_system_certificates() {
         assert_eq!(server.connection_count(), 0);
 
         service.post(request_server_control::messages::SetSystemCertificates {
-            installed: Vec::new(),
+            roots: Vec::new(),
+            intermediates: Vec::new(),
             disallowed: Vec::new(),
             knows_all_restrictions: true,
         });
@@ -55,7 +56,8 @@ fn unavailable_system_certificates_are_asked_for_again() {
         ..default_options()
     };
     let certificates = |knows_all_restrictions| request_server_control::messages::SetSystemCertificates {
-        installed: Vec::new(),
+        roots: Vec::new(),
+        intermediates: Vec::new(),
         disallowed: Vec::new(),
         knows_all_restrictions,
     };

@@ -33,10 +33,12 @@ endpoint RequestServerControl
 
     // The certificates in the stores of Windows, which the sandbox can keep a RequestServer from opening. The UI process
     // sends them once they are read, and again whenever they change. Until the first ones arrive, nothing connects.
+    // roots: The certificates that a server's chain of certificates may end at.
+    // intermediates: Those that are only good for building the chain that leads to a root.
     // disallowed: The certificates that nothing may be verified with.
-    // knows_all_restrictions: Whether these are all the certificates that Windows distrusts or limits. If not, only
-    // installed certificates are trusted.
-    set_system_certificates(Vector<::RequestServer::SystemCertificate> installed, Vector<ByteBuffer> disallowed, bool knows_all_restrictions) =|
+    // knows_all_restrictions: Whether these are all the certificates that Windows distrusts or limits. If not, no other
+    // roots than these are trusted.
+    set_system_certificates(Vector<::RequestServer::SystemCertificate> roots, Vector<::RequestServer::SystemCertificate> intermediates, Vector<ByteBuffer> disallowed, bool knows_all_restrictions) =|
 
     // The client IDs let the UI process, which picks them, tell whose cookies a client may use.
     connect_new_client(int client_id, IPC::ChannelEnd<RequestServerEndpoint> client, ::RequestServer::IsPrivate is_private, ::RequestServer::SiteBinding site_binding, Vector<::RequestServer::SiteGrant> sites) => async ()
