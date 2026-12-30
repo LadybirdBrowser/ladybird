@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+use tokio::sync::Notify;
 use tokio::task::JoinSet;
 
 use super::harness::{POLL_INTERVAL, TIMEOUT};
@@ -26,6 +27,8 @@ pub enum AfterLastPiece {
 
 /// How the server answers one connection: Pieces go out one at a time, one per interval.
 pub struct ServerResponse {
+    /// If set, wait for the test to release this response after reading the request.
+    pub send_after: Option<Rc<Notify>>,
     pub pieces: Vec<Vec<u8>>,
     pub interval: Duration,
     pub after_last_piece: AfterLastPiece,
@@ -34,6 +37,7 @@ pub struct ServerResponse {
 impl ServerResponse {
     pub fn at_once(response: impl Into<Vec<u8>>) -> Self {
         Self {
+            send_after: None,
             pieces: vec![response.into()],
             interval: Duration::ZERO,
             after_last_piece: AfterLastPiece::Close,
@@ -45,6 +49,7 @@ impl ServerResponse {
         let mut pieces = vec![head.into_bytes()];
         pieces.extend(body.chunks(piece_size).map(<[u8]>::to_vec));
         Self {
+            send_after: None,
             pieces,
             interval,
             after_last_piece: AfterLastPiece::Close,
@@ -108,11 +113,14 @@ impl ScriptedHttpServer {
 
                     records.borrow_mut()[connection_index].has_received_request = true;
 
-                    // The request head is complete. Either start answering it now, or never.
+                    // The request head is complete.
                     let respond = async {
                         let Some(response) = response else {
                             return std::future::pending().await;
                         };
+                        if let Some(send_after) = response.send_after {
+                            send_after.notified().await;
+                        }
                         for (piece_index, piece) in response.pieces.iter().enumerate() {
                             if piece_index > 0 {
                                 tokio::time::sleep(response.interval).await;
