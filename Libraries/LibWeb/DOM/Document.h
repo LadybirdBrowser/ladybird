@@ -324,15 +324,6 @@ public:
     Color canvas_background_color(Layout::BegunRead const& read) const;
     CSS::PreferredColorScheme canvas_color_scheme(Layout::BegunRead const& read) const;
 
-    Optional<Color> normal_link_color() const;
-    void set_normal_link_color(Optional<Color>);
-
-    Optional<Color> active_link_color() const;
-    void set_active_link_color(Optional<Color>);
-
-    Optional<Color> visited_link_color() const;
-    void set_visited_link_color(Optional<Color>);
-
     bool has_supported_color_schemes() const;
     bool supports_color_scheme(Utf16FlyString const&) const;
     bool supported_color_schemes_are_only() const;
@@ -1236,10 +1227,6 @@ private:
 
     Vector<FlexboxHighlight> m_flexbox_highlights;
     Vector<GridHighlight> m_grid_highlights;
-
-    Optional<Color> m_normal_link_color;
-    Optional<Color> m_active_link_color;
-    Optional<Color> m_visited_link_color;
 
     // https://wicg.github.io/video-rvfc/#video-frame-request-callback-identifier
     u32 m_video_frame_request_callback_identifier { 0 };

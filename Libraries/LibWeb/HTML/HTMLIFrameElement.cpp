@@ -88,14 +88,4 @@ void web_html_iframe_element_dimensions_changed(Node* iframe)
     CSS::Invalidation::invalidate_style_after_embedded_content_geometry_change(as<Element>(*iframe));
 }
 
-void web_html_iframe_element_margins_changed(Node* iframe)
-{
-    auto* document = HTML::content_document_without_origin_check(as<HTML::HTMLIFrameElement>(*iframe));
-    if (!document)
-        return;
-    // The body's margins are hints mapped from these.
-    if (auto* body = document->body())
-        CSS::republish_presentational_hints(const_cast<HTML::HTMLElement&>(*body));
-}
-
 }

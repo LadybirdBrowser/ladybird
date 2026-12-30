@@ -30,7 +30,7 @@ void invalidate_style_after_attribute_change(
     // An attribute that sources declarations changes what wins on this element. That is a
     // declaration input, not a selector one, and StyleEngine reaches the element from it directly.
     if (attribute_name == HTML::AttributeNames::style) {
-        record_element_declarations_changed(element, ElementDeclarationKind::InlineStyle, old_value.has_value(), new_value.has_value());
+        record_element_inline_style_changed(element, old_value.has_value(), new_value.has_value());
     } else if (element.style_uses_attr_css_function()) {
         // An attr() substitutes the attribute's value, which the engine holds beside the element's
         // other facts: the element's record is driven again there, like any derived recompute. A
@@ -46,12 +46,8 @@ void invalidate_style_after_attribute_change(
             });
         }
     }
-    if (attribute_name != HTML::AttributeNames::style && element.attribute_is_presentational_hint(attribute_name)) {
-        // The hints are published now, as a declaration input the engine takes as current.
-        record_element_declarations_changed(element, ElementDeclarationKind::SvgPresentationAttribute, true, true);
-        if (!element.is_svg_element())
-            StyleComputer::collect_presentational_hint_properties({ element });
-    }
+    if (attribute_name != HTML::AttributeNames::style && element.attribute_is_presentational_hint(attribute_name))
+        StyleEngineFFI::style_engine_presentational_hint_attribute_changed(&element);
 
     // The pseudo-classes an attribute implies are separate facts about the element, and each is its
     // own input: `disabled` makes an element `:disabled`, `required` makes it `:required`.

@@ -7,8 +7,13 @@
 //! The take-in of the subtrees waiting to arrive: every node in them takes its style node identity, every element
 //! records its arrival, and a publication writes the features an element arrives with in the same row.
 
+use crate::css::style::presentational_hints::publish_presentational_hints;
 use crate::dom::cssom_view::host_of;
+use crate::dom::element::as_element;
 use crate::fast_hash::{FastMap, FastSet};
+use crate::html::body::has_link_color_hints;
+use crate::html::navigable_container::container_of_node_navigable;
+use crate::html::presentational_hints::has_attribute;
 use core::ffi::c_void;
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
@@ -75,12 +80,36 @@ pub const ARRIVAL_ASKS_LOCAL_LINK: u8 = 1 << 1;
 pub const ARRIVAL_ASKS_MEDIA_STATES: u8 = 1 << 2;
 
 pub const ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX: u16 = 1 << 0;
-pub const ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT: u16 = 1 << 1;
-pub const ARRIVAL_ANSWERS_HAS_INLINE_STYLE: u16 = 1 << 2;
+pub const ARRIVAL_ANSWERS_HAS_INLINE_STYLE: u16 = 1 << 1;
 
-pub const BESIDE_ROW_HINTS: u8 = 1 << 0;
-pub const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 1;
-pub const BESIDE_ROW_PARTS_AND_INLINE_STYLE: u8 = 1 << 2;
+pub const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 0;
+pub const BESIDE_ROW_PARTS_AND_INLINE_STYLE: u8 = 1 << 1;
+/// Published here, which C++ is not told of.
+const BESIDE_ROW_HINTS: u8 = 1 << 2;
+
+/// Whether `element` has hints to publish that come from beside its own presentational attributes.
+fn has_presentational_hints_from_context(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    let class = element.class_id();
+    // A table cell can take hints from its table's border and cellpadding, and an image from its <picture>'s <source>,
+    // without a presentational attribute of its own.
+    if class.is_a(NodeClassId::SVGElement)
+        || class == NodeClassId::HTMLTableCellElement
+        || class == NodeClassId::HTMLImageElement
+    {
+        return true;
+    }
+    // A body takes its margins from its frame's marginwidth and marginheight.
+    if class == NodeClassId::HTMLBodyElement
+        && let Some(container) = container_of_node_navigable(element.document())
+    {
+        let container = as_element(main_thread, container);
+        return has_attribute(container, ak::fly_string_raw!("marginwidth"))
+            || has_attribute(container, ak::fly_string_raw!("marginheight"));
+    }
+    // A body's link, vlink and alink attributes are presentational hints on every link, by the link's :link, :visited
+    // and :active state.
+    has_link_color_hints(main_thread, element)
+}
 
 /// The facts of an arriving element that C++ answers.
 #[repr(C)]
@@ -579,7 +608,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         let construction_facts = element_facts::open_construction_facts(main_thread, element);
 
         let mut beside_row = 0;
-        if facts.answers & ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT != 0
+        if has_presentational_hints_from_context(main_thread, element)
             || crate::dom::element_steps::has_presentational_hint_attribute(main_thread, element)
         {
             beside_row |= BESIDE_ROW_HINTS;
@@ -640,7 +669,10 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             {
                 super::element_parts::record_element_parts_changed(main_thread, element);
             }
-            if beside_row != 0 {
+            if beside_row & BESIDE_ROW_HINTS != 0 {
+                publish_presentational_hints(main_thread, element);
+            }
+            if beside_row & !BESIDE_ROW_HINTS != 0 {
                 // SAFETY: The element is live, and the list roots it.
                 unsafe { web_css_publish_element_beside_row(element.cell(), beside_row) };
             }

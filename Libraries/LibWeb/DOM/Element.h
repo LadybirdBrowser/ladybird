@@ -16,7 +16,6 @@
 #include <LibGC/RootVector.h>
 #include <LibWeb/Animations/Animatable.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/StyleProperty.h>
 #include <LibWeb/DOM/ChildNode.h>
@@ -162,8 +161,6 @@ public:
     // https://html.spec.whatwg.org/multipage/rendering.html#presentational-hints
     // Whether the attribute whose qualified name is `name` is a presentational hint for this element.
     bool attribute_is_presentational_hint(Utf16FlyString const& name) const;
-    // Appends the hints the element's attributes map to, as its class maps them, in order.
-    void append_presentational_hints(Vector<CSS::PresentationalHint>&) const;
 
     void set_inline_style_declarations_from_text(Utf16View text, bool text_is_value);
     void tell_style_engine_of_attribute_change(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_);

@@ -10,6 +10,7 @@ use crate::css::style::arrival_walk::{ARRIVAL_ASKS_LOCAL_LINK, ARRIVAL_ASKS_MEDI
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
+use crate::css::style::presentational_hints::republish_presentational_hints;
 use crate::dom::editability::{is_editable_or_editing_host_even_if_inert, may_be_editable_or_editing_host};
 use crate::dom::element::{as_element, custom_element_state};
 use crate::dom::element_core::{
@@ -23,6 +24,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::strings::StringField;
 use crate::dom::top_layer::rendered_in_top_layer;
+use crate::html::body::{has_link_color_hints, has_link_colors};
 use crate::html::constraint_validation::{is_candidate_for_constraint_validation, satisfies_its_constraints};
 use crate::html::dialog;
 use crate::html::focus::{focused_area, should_indicate_focus};
@@ -54,8 +56,6 @@ unsafe extern "C" {
     /// Whether `element` is in the state `fact`, one of those whose input C++ keeps: `:hover`, `:local-link`, `:target`,
     /// `:picture-in-picture` and the states of a media element.
     fn web_css_element_matches_state_fact(element: &NodeCell, fact: u8) -> bool;
-    /// Publishes the hints of `element`, a link, again where its document has an active link color.
-    fn web_css_republish_active_link_color_hint(element: &NodeCell);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -214,7 +214,7 @@ fn matches_placeholder_shown(main_thread: &mut MainThread<'_>, element: NodeRef)
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-link
-fn matches_link(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn matches_link(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     // All a elements that have an href attribute, and all area elements that have an href attribute, must match one of
     // :link and :visited.
     link_href(main_thread, element).is_some()
@@ -239,7 +239,7 @@ fn is_link_kind(element: NodeRef) -> bool {
 /// https://drafts.csswg.org/selectors/#visited-pseudo
 // FIXME: For simplicity we currently have :visited never match, the first approach the specification suggests to
 //        preserve user privacy. We may want to rethink this in the future.
-fn matches_visited() -> bool {
+pub(crate) fn matches_visited() -> bool {
     false
 }
 
@@ -280,6 +280,27 @@ pub(crate) fn is_being_activated(element: NodeRef) -> bool {
         .is_some_and(|core| core.has_state_flag(ELEMENT_STATE_BEING_ACTIVATED))
 }
 
+/// Publishes the states of `element` that follow from whether it is a link, and to where, which changed.
+pub(crate) fn hyperlink_state_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    if !element.is_connected() {
+        return;
+    }
+    let is_link = matches_link(main_thread, element);
+    let is_visited = matches_visited();
+    record_element_state_changed(element, FfiStateFact::Link, is_link);
+    record_element_state_changed(element, FfiStateFact::AnyLink, is_link || is_visited);
+    record_element_state_changed(
+        element,
+        FfiStateFact::LocalLink,
+        cpp_state(element, StateFact::LocalLink),
+    );
+    record_element_state_changed(element, FfiStateFact::Visited, is_visited);
+    // The body's link colors are hints on the element by the link state it is now in.
+    if has_link_colors(element.document()) {
+        republish_presentational_hints(main_thread, element);
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-active
 pub(crate) fn set_being_activated(main_thread: &mut MainThread<'_>, element: NodeRef, active: bool) {
     if is_being_activated(element) != active {
@@ -288,9 +309,8 @@ pub(crate) fn set_being_activated(main_thread: &mut MainThread<'_>, element: Nod
         }
         record_element_state_changed(element, FfiStateFact::Active, active);
         // The body's alink colour is a hint on an active link.
-        if matches_link(main_thread, element) {
-            // SAFETY: The element is live.
-            unsafe { web_css_republish_active_link_color_hint(element.cell()) };
+        if has_link_color_hints(main_thread, element) {
+            republish_presentational_hints(main_thread, element);
         }
     }
 

@@ -12,8 +12,8 @@
 //! has the step, which Rust then calls into C++ for, or has none, for which Rust does nothing. A class takes the steps
 //! of the class it derives from, but for those that it lists here itself.
 
+use crate::css::declaration_block::DeclaredProperty;
 use crate::dom::entry_node::EntryNode;
-use core::ffi::c_void;
 
 use smallvec::SmallVec;
 
@@ -25,7 +25,6 @@ use super::element_kind_facts::HTML_ELEMENT_IS_FORM_ASSOCIATED;
 use super::element_kind_facts::ladybird_html_element_categories;
 use super::element_objects::PayloadClass;
 use super::event::EventRef;
-use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::node;
 use super::node_class::NODE_CLASS_HAS_ACTIVATION_BEHAVIOR;
@@ -51,7 +50,7 @@ use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style_value_arc::StyleValueArc;
 use crate::html::attribute_change_steps;
 use crate::html::base;
-use crate::html::body;
+use crate::html::body::{self, append_link_color_hints};
 use crate::html::box_kinds;
 use crate::html::button;
 use crate::html::data_list;
@@ -1447,23 +1446,15 @@ pub(super) fn run_adopting_steps(main_thread: &mut MainThread<'_>, node: NodeRef
     }
 }
 
-/// A presentational hint, a value for a property that an attribute of an element maps to, as Rust hands it to C++,
-/// with one reference to the value.
-#[repr(C)]
-pub struct FfiPresentationalHint {
-    pub property_id: u16,
-    pub value: *const c_void,
-}
-
 /// What a presentational hint sets its property to.
 enum HintValue {
     /// The value.
     Value(StyleValueArc),
-    /// An image whose URL is the result of encoding-parsing-and-serializing the URL, which C++ does once the steps of
+    /// An image whose URL is the result of encoding-parsing-and-serializing the URL, which is done once the steps of
     /// the class have read the element, or no value where that returns failure.
     EncodingParsedUrlImage(ak::Utf16String),
     /// A pixel length that the attribute of the container of the node navigable of the element's node document, named
-    /// as given, maps to, which is read once C++ has named the container, or no value where there is none.
+    /// as given, maps to, which is read once the steps are over, or no value where there is none.
     NavigableContainerPixelLength(usize),
 }
 
@@ -1508,13 +1499,24 @@ impl PresentationalHints {
     }
 }
 
-/// The hints that the steps of a class appended for `element`, as C++ takes them, with the values that need C++ worked
-/// out by it now that the steps no longer read the element.
-fn presentational_hints_for_cxx(
+/// The presentational hints of `element`, in order: a later one for the same property wins.
+pub(crate) fn presentational_hints(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
-    hints: PresentationalHints,
-) -> SmallVec<[FfiPresentationalHint; 4]> {
+) -> SmallVec<[DeclaredProperty; 4]> {
+    let mut hints = PresentationalHints::default();
+    append_link_color_hints(main_thread, element, &mut hints);
+    if let Some(presentational_hints) = element_steps(element.class_id()).presentational_hints {
+        presentational_hints(
+            element
+                .read(main_thread)
+                .as_element()
+                .expect("only an element has presentational hints"),
+            &mut hints,
+        );
+    }
+    html::append_dimension_attribute_hints(main_thread, element, &mut hints);
+
     let mut navigable_container = None;
     hints
         .0
@@ -1534,9 +1536,10 @@ fn presentational_hints_for_cxx(
                     html::pixel_length_value(container?.read(main_thread).as_element()?, attribute)?
                 }
             };
-            Some(FfiPresentationalHint {
+            Some(DeclaredProperty {
                 property_id,
-                value: StyleValueArc::into_raw(value).cast(),
+                important: false,
+                value,
             })
         })
         .collect()
@@ -1577,33 +1580,6 @@ pub(crate) fn has_presentational_hint_attribute(main_thread: &MainThread<'_>, el
         .attributes()
         .iter()
         .any(|attribute| is_presentational_hint(element, attribute.name().as_string().raw_identity()))
-}
-
-/// Appends the presentational hints of the attributes of `element` to `hints`, the C++ list that the
-/// append_presentational_hints hook appends to.
-///
-/// # Safety
-///
-/// The element must be live, `hints` a list the hooks can append to, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_append_presentational_hints(element: EntryNode<'_>, hints: *mut c_void) {
-    let (mut main_thread, element) = element.enter();
-    let mut collected = PresentationalHints::default();
-    if let Some(presentational_hints) = element_steps(element.class_id()).presentational_hints {
-        presentational_hints(
-            element
-                .read(&main_thread)
-                .as_element()
-                .expect("only an element has presentational hints"),
-            &mut collected,
-        );
-    }
-    html::append_dimension_attribute_hints(&main_thread, element, &mut collected);
-    if collected.0.is_empty() {
-        return;
-    }
-    let collected = presentational_hints_for_cxx(&mut main_thread, element, collected);
-    hooks::append_presentational_hints(&mut main_thread, hints, &collected);
 }
 
 pub(crate) fn element_box_kind(main_thread: &mut MainThread<'_>, element: NodeRef) -> ElementBoxKind {

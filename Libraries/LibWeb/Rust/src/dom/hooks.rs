@@ -18,7 +18,6 @@ use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use super::element_steps::FfiPresentationalHint;
 use super::mutation_observers::MutationRecordFacts;
 use super::node_class::NodeClassId;
 use super::node_core::{DOCUMENT_HAS_EDITING_HISTORY, DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE};
@@ -154,9 +153,6 @@ pub struct DomHooks {
     pub style_engine_staged_first_input: extern "C" fn(document: RawNodeRef),
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
     pub drop_hook_exception: extern "C" fn(exception: &mut HookException),
-    /// Appends `hints`, whose references to their values pass to C++, to `list`. Runs no script.
-    pub append_presentational_hints:
-        unsafe extern "C" fn(list: *mut c_void, hints: ak::Span<'_, FfiPresentationalHint>),
     /// See [`ElementStepHooks`].
     pub element_steps: ElementStepHooks,
     /// See [`EditingHooks`].
@@ -210,8 +206,6 @@ pub struct ElementStepHooks {
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
     pub appropriate_template_contents_owner_document: extern "C" fn(document: RawNodeRef) -> RawNodeRef,
     pub accessibility_tree_changed: extern "C" fn(node: RawNodeRef),
-    pub set_link_color: extern "C" fn(document: RawNodeRef, kind: LinkColor, has_color: bool, color: u32),
-    pub hyperlink_state_changed: extern "C" fn(element: RawNodeRef),
     pub repaint_images_associated_with_area: extern "C" fn(area: RawNodeRef),
     pub input_step: extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
     pub format_date_time_parts: unsafe extern "C" fn(
@@ -352,8 +346,7 @@ pub enum InputStep {
     InputMethodContextChanged,
     /// Whether the style engine records the state changes of the target.
     CanRecordStateChanges,
-    /// Publishes what the type attribute state of the target, which just changed, decides for its painting, and also its
-    /// presentational hints where the flag says so.
+    /// Publishes what the type attribute state of the target, which just changed, decides for its painting.
     TypeStateChanged,
 }
 
@@ -879,8 +872,6 @@ pub enum ImageStep {
     SourceSizeInPixels,
     /// Whether the string, a media query list, matches the environment of the node document of the node, as 1 or 0.
     MediaMatchesTheEnvironment,
-    /// Publishes the presentational hints of the node, an img element, to style again.
-    RepublishPresentationalHints,
     /// The device pixel ratio of the window of the node document of the node, or 1 where it has none.
     DevicePixelRatio,
     /// Has the node, a document, repaint, as the image of generated content that a box of it shows changed, or the
@@ -972,14 +963,6 @@ pub(crate) fn main_thread_task_generation(main_thread: &mut MainThread<'_>) -> u
     (hooks(main_thread).element_steps.main_thread_task_generation)()
 }
 
-/// Has the style of `element`, an element that creates hyperlinks, follow its hyperlink state, which changed.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn hyperlink_state_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    (hooks(main_thread).element_steps.hyperlink_state_changed)(element);
-}
-
 /// Has the images that use the image map of `area`, an area element, repaint the focus outline of the area.
 ///
 /// Runs no script, and leaves the tree as it is.
@@ -1008,31 +991,6 @@ pub(crate) fn appropriate_template_contents_owner_document(
 /// Runs no script, and leaves the tree as it is.
 pub(crate) fn accessibility_tree_changed(main_thread: &mut MainThread<'_>, node: NodeRef) {
     (hooks(main_thread).element_steps.accessibility_tree_changed)(node);
-}
-
-/// Which of the colors of the links of a document the link, alink or vlink attribute of a body element gives.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LinkColor {
-    Normal,
-    Active,
-    Visited,
-}
-
-/// Sets the color of the links of `document` that `kind` names to `color`, as red, green, blue and alpha, or to none.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn set_link_color(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    kind: LinkColor,
-    color: Option<[u8; 4]>,
-) {
-    // NB: C++ reads the color as a Gfx::Color, whose value has the alpha, red, green and blue from its top byte down.
-    let [red, green, blue, alpha] = color.unwrap_or_default();
-    let value = u32::from_be_bytes([alpha, red, green, blue]);
-    (hooks(main_thread).element_steps.set_link_color)(document, kind, color.is_some(), value);
 }
 
 /// Tells the page of `document` that its theme color is `color` now.
@@ -1260,19 +1218,6 @@ pub(crate) fn trusted_types_compliant_attribute_value(
 #[inline]
 pub(crate) fn style_engine_staged_first_input(main_thread: &mut MainThread<'_>, document: NodeRef) {
     (hooks(main_thread).style_engine_staged_first_input)(document);
-}
-
-/// Appends `hints` to the C++ list `list`, which takes the references to their values.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn append_presentational_hints(
-    main_thread: &mut MainThread<'_>,
-    list: *mut c_void,
-    hints: &[FfiPresentationalHint],
-) {
-    // SAFETY: The callback is called on the main thread, and the caller passes on the list C++ gave it.
-    unsafe { (hooks(main_thread).append_presentational_hints)(list, ak::Span::new(hints)) }
 }
 
 // What the rendered text collection steps read from the box of a node, see [`RenderedTextBox`].

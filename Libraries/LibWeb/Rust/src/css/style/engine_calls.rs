@@ -30,6 +30,7 @@ use super::style_nodes::node_for_style_node;
 use super::tree::{StyleNodeID, TextArrival, TreeScopeID};
 use super::{HashMap, StyleAtomID};
 use crate::css::custom_properties::CustomPropertyStore;
+use crate::css::style::input_types::ElementDeclarationKind;
 use crate::css::transition::{FfiTransitionAction, FfiTransitionInput, TransitionDecision};
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::TimerMember;
@@ -112,10 +113,9 @@ pub(crate) enum EngineWrite {
     ElementIdName { node: StyleNodeID, name: StyleAtomID },
     /// The characters a text node holds.
     TextData(u32, ak::Utf16String, bool),
-    /// The presentational hints of one kind an element declares, expanded to the longhands they decide.
+    /// The presentational hints an element declares, expanded to the longhands they decide.
     PresentationalHints {
         node: StyleNodeID,
-        kind: super::bridge::FfiElementDeclarationKind,
         properties: Box<[crate::css::declaration_block::DeclaredProperty]>,
     },
     /// The custom properties an element's inline declaration block declares, which the engine names in atoms of its own.
@@ -312,14 +312,18 @@ impl EngineWrite {
                     engine.set_text_data(node, data);
                 }
             }
-            Self::PresentationalHints { node, kind, properties } => {
-                super::bridge::register_element_declared_properties(
-                    engine,
-                    node,
-                    kind,
+            Self::PresentationalHints { node, properties } => {
+                let declarations = super::specified_value::element_declared_properties(
                     properties
                         .iter()
                         .map(crate::css::declaration_block::DeclaredProperty::borrowed),
+                );
+                // NB: The SvgPresentationAttribute kind is the one whose declarations the engine takes as current:
+                //     every element's hints are published where they move.
+                engine.set_element_declared_properties(
+                    node,
+                    ElementDeclarationKind::SvgPresentationAttribute,
+                    declarations,
                 );
             }
             Self::AnimationKeyframes { tree_scope, row } => engine.animation_keyframes.set(tree_scope, row),

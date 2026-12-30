@@ -20,6 +20,7 @@ use crate::css::state_invalidation::record_current_state;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::css::style::input_types::StateFact;
+use crate::css::style::presentational_hints::republish_presentational_hints;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ElementCore;
@@ -463,12 +464,10 @@ fn update_rendering_and_behavior_to_type_state(
     //     leaving it changes the element's hints without any attribute changing.
     let presentational_hints_changed =
         (old_state == INPUT_TYPE_STATE_IMAGE_BUTTON) != (new_state == INPUT_TYPE_STATE_IMAGE_BUTTON);
-    hooks::input_step(
-        main_thread,
-        input,
-        InputStep::TypeStateChanged,
-        presentational_hints_changed,
-    );
+    hooks::input_step(main_thread, input, InputStep::TypeStateChanged, false);
+    if presentational_hints_changed {
+        republish_presentational_hints(main_thread, input);
+    }
     clear_element_reference_pseudo_elements(input);
 
     radio_button_group::update_radio_button_group_registration_if_needed(main_thread, input);

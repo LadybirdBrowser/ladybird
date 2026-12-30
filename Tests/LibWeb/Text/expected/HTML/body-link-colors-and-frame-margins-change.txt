@@ -1,0 +1,15 @@
+link set: link rgb(1, 2, 3), shadow rgb(1, 2, 3), svg rgb(1, 2, 3), other rgb(0, 0, 0)
+link changed: link rgb(4, 5, 6), shadow rgb(4, 5, 6), svg rgb(4, 5, 6), other rgb(0, 0, 0)
+other gets href: link rgb(4, 5, 6), shadow rgb(4, 5, 6), svg rgb(4, 5, 6), other rgb(4, 5, 6)
+other loses href: link rgb(4, 5, 6), shadow rgb(4, 5, 6), svg rgb(4, 5, 6), other rgb(0, 0, 0)
+added link: rgb(4, 5, 6)
+alink set: link rgb(4, 5, 6), shadow rgb(4, 5, 6), svg rgb(4, 5, 6), other rgb(0, 0, 0)
+mouse down: link rgb(7, 8, 9), shadow rgb(4, 5, 6), svg rgb(4, 5, 6), other rgb(0, 0, 0)
+mouse up: link rgb(4, 5, 6), shadow rgb(4, 5, 6), svg rgb(4, 5, 6), other rgb(0, 0, 0)
+vlink set: link rgb(4, 5, 6), shadow rgb(4, 5, 6), svg rgb(4, 5, 6), other rgb(0, 0, 0)
+cleared: shadow link has its own color again: true
+frame margin: 8px
+marginwidth set: 8px 21px
+marginheight set: 22px 21px
+new body: 22px 21px
+removed: 8px

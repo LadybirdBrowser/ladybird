@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Function.h>
-#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
@@ -21,12 +20,6 @@ struct DocumentHost;
 namespace Web::Animations::RustFFI {
 
 struct KeyframeSet;
-
-}
-
-namespace Web::CSS::StyleEngineFFI {
-
-enum class FfiElementDeclarationKind : u8;
 
 }
 
@@ -60,10 +53,6 @@ WEB_API void record_document_tree_tracked(DOM::Document&);
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element&);
 // Called where what an element gives the natural size of its replaced content moves.
 WEB_API void record_element_replaced_content_input(DOM::Element&);
-WEB_API void record_element_presentational_hint_properties(DOM::Element&, ReadonlySpan<PresentationalHint>);
-WEB_API void publish_presentational_hints(DOM::Element&);
-// Publish the element's hints again, after something they are mapped from beside its own attributes moved.
-WEB_API void republish_presentational_hints(DOM::Element&);
 // Called where an effect takes keyframes or a target: ahead of the read that samples it, as an attr() in the keyframes
 // needs the attributes it names handed over before then.
 
@@ -85,10 +74,8 @@ WEB_API void prepare_non_author_stylesheets(DOM::Document&);
 
 WEB_API void record_element_attribute_changed(DOM::Element&, Utf16FlyString const& name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value);
 
-// Called when a declaration block the element itself sources has changed: its inline style, its
-// presentational hints, or its SVG presentation attributes. What that changes is which declaration
-// wins on this element, never which elements match, so it reaches the element and nothing else.
-using ElementDeclarationKind = StyleEngineFFI::FfiElementDeclarationKind;
-WEB_API void record_element_declarations_changed(DOM::Element&, ElementDeclarationKind, bool had_declarations, bool has_declarations);
+// Called when the inline style of the element has changed. What that changes is which declaration wins on this element,
+// never which elements match, so it reaches the element and nothing else.
+WEB_API void record_element_inline_style_changed(DOM::Element&, bool had_declarations, bool has_declarations);
 
 }

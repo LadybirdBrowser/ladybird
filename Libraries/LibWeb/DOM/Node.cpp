@@ -23,8 +23,6 @@
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
-#include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
-#include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/CharacterData.h>
@@ -1112,31 +1110,6 @@ public:
         document.report_container_state_of_child_navigables();
     }
 
-    static void set_link_color(Node* document, RustFFI::LinkColor kind, bool has_color, u32 color)
-    {
-        auto& node_document = as<Document>(*document);
-        Optional<Color> value;
-        if (has_color)
-            value = Color::from_bgra(color);
-        switch (kind) {
-        case RustFFI::LinkColor::Normal:
-            node_document.set_normal_link_color(value);
-            return;
-        case RustFFI::LinkColor::Active:
-            node_document.set_active_link_color(value);
-            return;
-        case RustFFI::LinkColor::Visited:
-            node_document.set_visited_link_color(value);
-            return;
-        }
-        VERIFY_NOT_REACHED();
-    }
-
-    static void hyperlink_state_changed(Node* element)
-    {
-        CSS::Invalidation::invalidate_style_after_hyperlink_state_change(as<Element>(*element));
-    }
-
     static void repaint_images_associated_with_area(Node* area)
     {
         HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
@@ -1346,14 +1319,6 @@ public:
     {
         return as<Document>(*document).appropriate_template_contents_owner_document().ptr();
     }
-
-    static void append_presentational_hints(void* list, ReadonlySpan<RustFFI::FfiPresentationalHint> hints)
-    {
-        auto& list_hints = *static_cast<Vector<CSS::PresentationalHint>*>(list);
-        list_hints.ensure_capacity(list_hints.size() + hints.size());
-        for (auto const& hint : hints)
-            list_hints.unchecked_append({ static_cast<CSS::PropertyID>(hint.property_id), CSS::RustStyleValueHandle { static_cast<CSS::StyleValueFFI::StyleValueData const*>(hint.value) } });
-    }
 };
 
 extern "C" void web_page_client_request_select_dropdown(Node*, ReadonlySpan<RustFFI::SelectPickerItem>, u64 request_id, double* anchor);
@@ -1413,7 +1378,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .selection_moved_by_user = Selection::RustSelectionHooks::selection_moved_by_user,
     .style_engine_staged_first_input = RustDOMHooks::style_engine_staged_first_input,
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },
-    .append_presentational_hints = RustDOMHooks::append_presentational_hints,
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
@@ -1423,8 +1387,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
         .appropriate_template_contents_owner_document = RustDOMHooks::appropriate_template_contents_owner_document,
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
-        .set_link_color = RustDOMHooks::set_link_color,
-        .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,
         .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
         .input_step = RustDOMHooks::input_step,
         .format_date_time_parts = HTML::format_date_time_parts,

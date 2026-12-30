@@ -109,6 +109,7 @@ pub mod order;
 mod ordering;
 pub(crate) mod pointer_key;
 pub(crate) mod position_try;
+pub mod presentational_hints;
 mod process_style;
 mod projection_writes;
 mod publication;

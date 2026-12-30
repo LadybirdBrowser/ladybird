@@ -1,0 +1,74 @@
+<!doctype html>
+<body>
+    <script src="../include.js"></script>
+    <a id="link" href="#target">link</a>
+    <a id="other">not a link</a>
+    <div id="host"></div>
+    <svg width="100" height="50">
+        <a id="svg-link" href="#target"><text y="20">text</text></a>
+    </svg>
+    <iframe id="frame" srcdoc="<body>frame</body>"></iframe>
+    <script>
+        asyncTest(async done => {
+            await new Promise(resolve => addEventListener("load", resolve));
+
+            const body = document.body;
+            const link = document.getElementById("link");
+            const other = document.getElementById("other");
+            const shadowLink = document.createElement("a");
+            shadowLink.href = "#target";
+            document.getElementById("host").attachShadow({ mode: "open" }).append(shadowLink);
+            const color = element => getComputedStyle(element).color;
+            const show = step =>
+                println(
+                    `${step}: link ${color(link)}, shadow ${color(shadowLink)}, svg ${color(document.getElementById("svg-link"))}, other ${color(other)}`
+                );
+
+            body.setAttribute("link", "#010203");
+            show("link set");
+            body.setAttribute("link", "#040506");
+            show("link changed");
+            other.href = "#target";
+            show("other gets href");
+            other.removeAttribute("href");
+            show("other loses href");
+            const added = document.createElement("a");
+            added.href = "#target";
+            body.append(added);
+            println(`added link: ${color(added)}`);
+            added.remove();
+            body.setAttribute("alink", "#070809");
+            show("alink set");
+            const rect = link.getBoundingClientRect();
+            internals.mouseDown(rect.x + 2, rect.y + rect.height / 2);
+            show("mouse down");
+            internals.mouseMove(1, 1);
+            internals.mouseUp(1, 1);
+            show("mouse up");
+            body.setAttribute("vlink", "#0a0b0c");
+            show("vlink set");
+            body.removeAttribute("link");
+            body.removeAttribute("alink");
+            body.removeAttribute("vlink");
+            link.style.color = "rgb(1, 1, 1)";
+            println(`cleared: shadow link has its own color again: ${color(shadowLink) !== "rgb(4, 5, 6)"}`);
+
+            const frame = document.getElementById("frame");
+            const margin = () => frame.contentWindow.getComputedStyle(frame.contentDocument.body).margin;
+            println(`frame margin: ${margin()}`);
+            frame.setAttribute("marginwidth", "21");
+            println(`marginwidth set: ${margin()}`);
+            frame.setAttribute("marginheight", "22");
+            println(`marginheight set: ${margin()}`);
+            frame.contentDocument.documentElement.replaceChild(
+                frame.contentDocument.createElement("body"),
+                frame.contentDocument.body
+            );
+            println(`new body: ${margin()}`);
+            frame.removeAttribute("marginwidth");
+            frame.removeAttribute("marginheight");
+            println(`removed: ${margin()}`);
+            done();
+        });
+    </script>
+</body>

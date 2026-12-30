@@ -6,7 +6,9 @@
 
 use super::*;
 use crate::css::ffi_support::{ArcRef, OwnedArc};
+use crate::css::style::element_facts::box_type_adjustment_facts;
 use crate::css::style::pipeline::Record;
+use crate::css::style::presentational_hints::declared_hints;
 
 /// Whether a box with these groups loads or observes images, when the caller has no record flags.
 #[unsafe(no_mangle)]
@@ -271,42 +273,31 @@ pub(in crate::css::style) fn ffi_record_demand_answer(
 /// reference the host takes over, or null where the engine computes none.
 ///
 /// # Safety
-/// `host` must be a live document host, on its document's thread. `hints` must borrow `hint_count`
-/// `FfiDeclaredProperty` entries whose values point at live, Arc-backed `StyleValueData` roots. A
-/// non-null `inline_block` must borrow a live `DeclarationBlock`.
+/// A non-null `inline_block` must borrow a live `DeclarationBlock`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn style_engine_declared_only_record(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
     subject: u32,
-    facts: u32,
-    hint_kind: FfiElementDeclarationKind,
-    hints: *const c_void,
-    hint_count: usize,
+    element: EntryNode<'_>,
     inline_block: *const c_void,
 ) -> *const Record {
-    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = element.enter();
+    let facts = box_type_adjustment_facts(&mut main_thread, element);
+    let hints = declared_hints(&mut main_thread, element);
     let record = with_engine(read, host, |engine| {
-        use crate::css::declaration_block::{DeclarationBlock, FfiDeclaredProperty, declaration_from_view};
+        use crate::css::declaration_block::DeclarationBlock;
         abort_on_panic(|| {
             let subject = StyleNodeID::from_raw(subject)?;
-            let hints = if hint_count == 0 {
-                &[]
-            } else {
-                unsafe { ak::slice_from_raw_parts(hints.cast::<FfiDeclaredProperty>(), hint_count) }
-            };
-            let hints = hints
-                .iter()
-                .map(|hint| unsafe { declaration_from_view(hint) })
-                .collect::<Vec<_>>();
+            // SAFETY: Guaranteed by the caller.
             let inline_data = unsafe { inline_block.cast::<DeclarationBlock>().as_ref() }.map(DeclarationBlock::data);
-            let hint_kind = decode_element_declaration_kind(hint_kind);
             let mut by_kind: [Vec<_>; ElementDeclarationKind::COUNT] = Default::default();
-            by_kind[hint_kind.index()] = crate::css::style::specified_value::element_declared_properties(
-                hints
-                    .iter()
-                    .map(crate::css::declaration_block::DeclaredProperty::borrowed),
-            );
+            by_kind[ElementDeclarationKind::SvgPresentationAttribute.index()] =
+                crate::css::style::specified_value::element_declared_properties(
+                    hints
+                        .iter()
+                        .map(crate::css::declaration_block::DeclaredProperty::borrowed),
+                );
             if let Some(data) = &inline_data {
                 by_kind[ElementDeclarationKind::InlineStyle.index()] =
                     crate::css::style::specified_value::element_declared_properties(data.properties().iter());
