@@ -341,6 +341,7 @@ NonnullRefPtr<Request> Request::clone() const
     new_request->set_reload_navigation(m_reload_navigation);
     new_request->m_reloaded_document_same_site_status = m_reloaded_document_same_site_status;
     new_request->m_uses_top_level_navigation_state = m_uses_top_level_navigation_state;
+    new_request->m_top_level_navigation_initiator_origin = m_top_level_navigation_initiator_origin;
     new_request->set_history_navigation(m_history_navigation);
     new_request->set_user_activation(m_user_activation);
     new_request->set_text_directive_user_activation(m_text_directive_user_activation);
