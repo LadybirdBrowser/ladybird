@@ -69,6 +69,7 @@ public:
     Function<void(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, HTTP::Cookie::SameSiteContext, Vector<HTTP::Cookie::ParsedCookie> const&, Optional<HTTP::HSTS::ParsedHSTSPolicy> const&)> on_store_response_cookies_and_hsts_policy;
     Function<void()> on_request_server_died;
     Function<void(u64 size)> on_disk_cache_size_changed;
+    Function<void()> on_needs_system_certificates;
     using DecideWebRequest = IPC::Reply<WebRequestDecision>;
     // A request that the webRequest listeners of extensions may see is about to start, or the headers of its response
     // arrived. The request waits until the callback is called once with what the listeners decided.
@@ -104,6 +105,7 @@ private:
     virtual void store_response_cookies_and_hsts_policy(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, Vector<HTTP::Cookie::ParsedCookie> cookies, Optional<HTTP::HSTS::ParsedHSTSPolicy> hsts_policy, Optional<u64> rejected_authentication_entry_id, Optional<ByteString> rejected_authentication_realm, IPC::Reply<> reply) override;
     virtual void reject_authentication_entry(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm, u64 entry_id) override;
     virtual void disk_cache_size_changed(u64 size) override;
+    virtual void needs_system_certificates() override;
     virtual void resolve_host_with_system_resolver(ByteString host, bool ipv6, IPC::Reply<Optional<Vector<ByteString>>, Optional<ByteString>> reply) override;
 };
 

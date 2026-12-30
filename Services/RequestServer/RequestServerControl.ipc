@@ -19,11 +19,24 @@ struct RequestServer::SiteGrant {
     bool may_be_same_site;
 }
 
+[Equatable]
+struct RequestServer::SystemCertificate {
+    ByteBuffer der;
+    bool is_trusted_for_servers;
+}
+
 endpoint RequestServerControl
 {
     // The top-level site a per-site RequestServer serves. The UI process sends it before anything else, rather than on
     // the command line, where any local process could read it.
     set_top_level_site(Utf16String top_level_site) =|
+
+    // The certificates in the stores of Windows, which the sandbox can keep a RequestServer from opening. The UI process
+    // sends them once they are read, and again whenever they change. Until the first ones arrive, nothing connects.
+    // disallowed: The certificates that nothing may be verified with.
+    // knows_all_restrictions: Whether these are all the certificates that Windows distrusts or limits. If not, only
+    // installed certificates are trusted.
+    set_system_certificates(Vector<::RequestServer::SystemCertificate> installed, Vector<ByteBuffer> disallowed, bool knows_all_restrictions) =|
 
     // The client IDs let the UI process, which picks them, tell whose cookies a client may use.
     connect_new_client(int client_id, IPC::ChannelEnd<RequestServerEndpoint> client, ::RequestServer::IsPrivate is_private, ::RequestServer::SiteBinding site_binding, Vector<::RequestServer::SiteGrant> sites) => async ()

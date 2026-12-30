@@ -106,6 +106,10 @@ RequestServerManager& RequestServerManager::the()
 RequestServerManager::RequestServerManager()
     : m_maximum_site_instances(Application::request_server_options().maximum_site_request_servers)
 {
+#ifdef AK_OS_WINDOWS
+    m_system_certificates = make<SystemCertificates>(read_certificate_stores_of_windows, [this](auto changed) { did_read_system_certificates(changed); });
+#endif
+
     if (!uses_site_request_servers())
         return;
 
@@ -180,6 +184,25 @@ ErrorOr<NonnullRefPtr<RequestServerInstance>> RequestServerManager::launch(Nonnu
     return instance;
 }
 
+void RequestServerManager::read_system_certificates_for(RequestServerInstance& instance)
+{
+    instance.m_has_system_certificates = false;
+    instance.m_may_ask_for_system_certificates = false;
+    if (m_system_certificates)
+        m_system_certificates->read();
+}
+
+void RequestServerManager::did_read_system_certificates(SystemCertificates::Changed changed)
+{
+    for (auto& instance : m_instances) {
+        if (changed == SystemCertificates::Changed::No && instance->m_has_system_certificates)
+            continue;
+        instance->m_has_system_certificates = true;
+        instance->m_may_ask_for_system_certificates = m_system_certificates->lack_roots();
+        instance->control_client().async_set_system_certificates(m_system_certificates->installed(), m_system_certificates->disallowed(), m_system_certificates->know_all_restrictions());
+    }
+}
+
 ErrorOr<void> RequestServerManager::launch_process(RequestServerInstance& instance)
 {
     // Private sessions keep nothing on disk. Every RequestServer of a session would open the same cache otherwise.
@@ -209,6 +232,10 @@ ErrorOr<void> RequestServerManager::launch_process(RequestServerInstance& instan
         if (auto instance = weak_instance.strong_ref())
             the().disk_cache_size_changed(*instance, size);
     };
+    control_client->on_needs_system_certificates = [weak_instance] {
+        if (auto instance = weak_instance.strong_ref(); instance && instance->m_may_ask_for_system_certificates)
+            the().read_system_certificates_for(*instance);
+    };
     control_client->on_look_up_known_hsts_host = [weak_instance](int client_id, String const& host) {
         auto instance = weak_instance.strong_ref();
         if (!instance || !instance->has_client(client_id))
@@ -225,6 +252,8 @@ ErrorOr<void> RequestServerManager::launch_process(RequestServerInstance& instan
         (void)send_sync_to_helper<Messages::RequestServerControl::TrustCertificate>(*control_client, exception.host, exception.port, exception.fingerprint, exception.errors, exception.error_details);
 
     instance.m_control_client = move(control_client);
+    // NB: Until they arrive, the RequestServer connects to nothing.
+    read_system_certificates_for(instance);
     // NB: The client that is replaced may not have heard yet that its process went away. Its host lookups end with it.
     instance.m_ui_client = nullptr;
 

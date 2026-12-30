@@ -50,6 +50,7 @@ pub fn default_options() -> Options {
         disk_cache: None,
         disk_cache_initialization_failed: false,
         certificate_path: None,
+        waits_for_system_certificates: false,
         is_test_mode: false,
         resource_substitutions: None,
         curl_wakes_all_pending_transfers: false,
