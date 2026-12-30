@@ -1,0 +1,17 @@
+{
+    "manifest_version": 2,
+    "name": "content-script-dom-objects",
+    "version": "1.0",
+    "content_scripts": [
+        {
+            "matches": [
+                "http://content-script-dom-objects.localhost/*"
+            ],
+            "all_frames": true,
+            "run_at": "document_end",
+            "js": [
+                "content.js"
+            ]
+        }
+    ]
+}
