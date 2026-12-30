@@ -15,7 +15,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 use std::rc::Rc;
 
-use ak::Utf16String;
+use ak::{Span, Utf16FlyString, Utf16String};
 use encoding_rs::{Encoding, UTF_8};
 use libhttp_rust::header_list::HeaderList;
 use libjs_rust::api::{Trace, Value, Vm};
@@ -34,14 +34,24 @@ use libwebcommon_rust::fetch::mime::extract_mime_type;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::promise::{OnceSteps, TaskSource, pending_steps, queue_a_global_task, run_pending_steps};
-use crate::bindings::world::on_main_thread;
+use crate::bindings::interface::wrap;
+use crate::bindings::promise::{
+    OnceSteps, TaskSource, deferred_invoke, pending_steps, queue_a_global_task, run_pending_steps,
+};
+use crate::bindings::world::{on_main_thread, with_call_context};
+use crate::dom::custom_event::CustomEvent;
 use crate::dom::document::CppDocument;
+use crate::dom::event_target::dispatch;
 use crate::fetch::body::{ProcessBody, fully_read};
-use crate::fetch::infrastructure::http::response_view::{InfrastructureResponse, mime_type_if_not_null};
+use crate::fetch::headers::Guard;
+use crate::fetch::infrastructure::http::response_view::{
+    CppResponseView, InfrastructureResponse, mime_type_if_not_null,
+};
+use crate::fetch::response::Response;
 use crate::html::html_link_element::{LinkHeaderPhase, process_link_headers};
 use crate::html::navigation_params::CppNavigationParams;
 use crate::html::shared_resource_request::create_from_image_response_body;
+use crate::webidl::callback_type::add_native_event_listener;
 
 unsafe extern "C" {
     /// Runs `steps` with `cell` once scripts may run for the document.
@@ -85,6 +95,14 @@ fn start_parser<C: Trace + Clone + 'static>(vm: &Vm, document: &CppDocument, cap
         steps(vm, captures);
     } else {
         defer_parser_start(vm, document, captures, steps);
+    }
+}
+
+fn run_parser_and_record_source(_: &Vm, parser: CppCell) {
+    // SAFETY: The cell is the parser, which the caller keeps alive.
+    let parser = unsafe { DocumentParser::from_raw(parser.as_ptr()) };
+    if !parser.is_aborted() {
+        parser.run_and_record_source();
     }
 }
 
@@ -160,13 +178,7 @@ fn load_html_document(vm: &Vm, document: &CppDocument, navigation_params: &CppNa
         parser.set_allow_declarative_shadow_roots(true);
         // SAFETY: The parser is a live cell.
         let parser = unsafe { CppCell::from_raw(parser.as_ptr()) };
-        defer_parser_start(vm, document, parser, |_, parser| {
-            // SAFETY: The cell is the parser, which the steps keep alive.
-            let parser = unsafe { DocumentParser::from_raw(parser.as_ptr()) };
-            if !parser.is_aborted() {
-                parser.run_and_record_source();
-            }
-        });
+        defer_parser_start(vm, document, parser, run_parser_and_record_source);
     }
     // 3. Otherwise, create an HTML parser whose allow declarative shadow roots is true and associate it with document.
     //
@@ -521,6 +533,52 @@ impl ProcessBody for StopParsingMediaDocument {
     }
 
     fn process_body_error(&self, _vm: &Vm, _error: Value) {}
+}
+
+/// Loads the document that shows the PDF of `pdf_response` in the bundled pdf.js viewer, whose page is `viewer_markup`.
+///
+/// https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-ua-inline
+/// NB: Steps 1 to 4 ran when navigationParams was created.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_dom_load_pdf_document(
+    document: &LentCppCell<cpp_class::Document>,
+    pdf_response: &LentCppCell<cpp_class::ResponseView>,
+    viewer_markup: Span<'_, u8>,
+) {
+    let vm = document.vm();
+    let document = CppDocument::from_lent(document);
+    set_navigation_parser_is_pending(vm, &document, true);
+
+    // The viewer asks for the PDF with an event once it is ready.
+    let response = Response::create(vm, CppResponseView::from_lent(pdf_response), Guard::Response);
+    let captures = (document.clone(), response);
+    let ready = Utf16FlyString::from_utf8("ladybirdviewerready");
+    add_native_event_listener(vm, document.cell(), ready, captures, |vm, (document, response), _| {
+        let realm = document.relevant_settings_object().realm();
+        let detail = with_call_context(vm, realm, |cx| wrap(cx, *response));
+        let event = CustomEvent::create_trusted(vm, &Utf16String::from_utf8("ladybirdpdf"), Value::from_object(detail));
+        dispatch(vm, dom_bindings::event_target_of_node(document.cell()), event.into());
+    });
+
+    // 6. Either associate document with a custom rendering that is not rendered using the normal Document rendering
+    //    rules, or mutate document until it represents the content the user agent wants to render.
+    // 7. Act as if the user agent had stopped parsing document.
+    // NB: Parsing the viewer's markup runs both steps, once the document can run scripts.
+    let captures = (document, Captured::new(viewer_markup.as_slice().to_vec()));
+    deferred_invoke(vm, captures, |vm, (document, viewer_markup)| {
+        if navigation_parser_was_aborted(vm, &document) {
+            return;
+        }
+        let parser = dom_bindings::document_create_parser_with_uncertain_encoding(
+            on_main_thread(vm),
+            document.cell(),
+            &viewer_markup.take(),
+            None,
+        );
+        // SAFETY: The parser is a live cell.
+        let parser = unsafe { CppCell::from_raw(parser.as_ptr()) };
+        start_parser(vm, &document, parser, run_parser_and_record_source);
+    });
 }
 
 /// How to load a document, as HTML::DocumentLoadingAlgorithm numbers the ways.

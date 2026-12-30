@@ -8,19 +8,12 @@
 
 //! CustomEvent, https://dom.spec.whatwg.org/#interface-customevent
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
-
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Object, RecordedCell, Trace, Value, Vm};
+use libjs_rust::api::{RecordedCell, Trace, Value, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::{self, BrandedCallContext, StoredValue};
-use crate::bindings::wrapper::wrap_rust_interface_object;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{Event, EventInit};
 
@@ -50,6 +43,14 @@ impl CustomEvent {
             event,
             detail: RecordedCell::new(event_init.detail),
         })
+    }
+
+    pub(crate) fn create_trusted(vm: &Vm, event_name: &Utf16String, detail: Value) -> Ref<CustomEvent> {
+        let event_init = CustomEventInit {
+            parent: EventInit::default(),
+            detail: detail.into(),
+        };
+        Self::create(vm, event_name, event_init)
     }
 
     pub(crate) fn construct(
@@ -88,37 +89,6 @@ impl CustomEvent {
     }
 }
 
-/// `interface_name` is the Web::Bindings::InterfaceName of the detail.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_custom_event_create_with_interface_detail(
-    r#type: LentUtf16FlyString<'_>,
-    detail_settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    interface_name: u16,
-    detail: NonNull<c_void>,
-) -> *mut c_void {
-    let vm = detail_settings_object.vm();
-    let realm = CppEnvironmentSettingsObject::from_lent(detail_settings_object).realm();
-    // SAFETY: The realm of the settings object is live, and C++ lends the live cell of an object of the interface.
-    let wrapper = unsafe { wrap_rust_interface_object(realm.as_ptr().cast(), interface_name, detail.as_ptr()) };
-    let wrapper = NonNull::new(wrapper.cast::<Object>()).expect("the bindings return the wrapper of the object");
-    // SAFETY: The bindings return a live wrapper.
-    let detail = Value::from_object(unsafe { Gc::from_non_null(wrapper) });
-    create_trusted_custom_event(vm, &r#type.to_utf16_fly_string().into(), detail)
-}
-
-pub(crate) fn create_trusted_custom_event(vm: &Vm, r#type: &Utf16String, detail: Value) -> *mut c_void {
-    let event_init = CustomEventInit {
-        parent: EventInit::default(),
-        detail: detail.into(),
-    };
-    let event = CustomEvent::create(vm, r#type, event_init);
-    cell_into_abi(event)
-}
-
 pub(crate) fn create_custom_event_for_create_event(vm: &Vm) -> Ref<CustomEvent> {
-    let event_init = CustomEventInit {
-        parent: EventInit::default(),
-        detail: StoredValue::NULL,
-    };
-    CustomEvent::create(vm, &Utf16String::from_utf8(""), event_init)
+    CustomEvent::create_trusted(vm, &Utf16String::from_utf8(""), Value::NULL)
 }

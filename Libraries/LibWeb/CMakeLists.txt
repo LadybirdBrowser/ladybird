@@ -55,7 +55,6 @@ set(SOURCES
     DOM/ElementData.cpp
     DOM/ClassNames.cpp
     DOM/CommitMessages.cpp
-    DOM/CustomEvent.cpp
     DOM/Document.cpp
     DOM/DocumentBindingsExports.cpp
     DOM/DocumentLoadEventDelayer.cpp
