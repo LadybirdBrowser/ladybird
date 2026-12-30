@@ -160,6 +160,7 @@ WEBVIEW_API void ui_did_start();
 // "tab-placement-hold", the tabs that the page opens from then on wait for their place in a window, as tabs wait for the
 // UI, until "tab-placement-release" places them, or only the one whose tab ID is the JSON if it is not empty.
 void play_ui_for_testing(ViewImplementation&, StringView action, StringView json, Function<void(String)> answer);
+bool request_discard_for_testing(ViewImplementation&, u64 generation);
 void register_extension_for_testing(u64 test_view_id, String const&);
 // The view runs another test, which inherits neither the windows nor the requests of the test before.
 WEBVIEW_API void reset_test_ui_for_testing(ViewImplementation const&);

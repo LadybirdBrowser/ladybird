@@ -1,4 +1,4 @@
-addEventListener("message", async ({ data: { url, id } }) => {
+addEventListener("message", async ({ data: { url, id, key } }) => {
     const { tabs } = browser;
     const lines = [];
     const load = async (action, target = url) => {
@@ -38,17 +38,37 @@ addEventListener("message", async ({ data: { url, id } }) => {
         }
         lines.push(`discarded: ${discarded}`);
         lines.push(`after reload: ${await run("[history.length, history.state?.number > 0]")}`);
+
+        // Ask the UI to wait for each competing action before it agrees to discard. Otherwise the browser
+        // can finish discarding the page before it even hears about the action.
+        const report = { window: key, tabs: ["this", id], current: 0, handleDiscards: true };
+        JSON.parse(await internals.reportWindowForTesting(JSON.stringify(report)));
+        const duringDiscard = async action => {
+            const done = tabs.discard(id);
+            const pending = await Promise.race([internals.windowRequestForTesting(), done]);
+            if (!pending) throw new Error("Discard finished without asking the UI");
+            const request = JSON.parse(pending);
+            if (request.kind !== "discard" || request.tab !== id) throw new Error(`Unexpected request: ${pending}`);
+            try {
+                await action();
+            } finally {
+                const error = await internals.answerWindowRequestForTesting(JSON.stringify({ id: request.id }));
+                if (error) throw new Error(error);
+            }
+            await done;
+        };
+
         // Going back takes precedence over a discard that isn't done yet.
-        await Promise.all([tabs.discard(id), tabs.goBack(id)]);
+        await duringDiscard(() => tabs.goBack(id));
         lines.push(`discarded while going back: ${(await tabs.get(id)).discarded}`);
         await run("internals.flushSessionHistoryTraversalQueue()");
         lines.push(`after going back: ${await run("JSON.stringify(history.state)")}`);
         // So do following a link, and closing the tab.
         const next = `${url}?next`;
-        await load(() => Promise.all([run(`location.href = "${next}"`), tabs.discard(id)]), next);
+        await duringDiscard(() => load(() => run(`location.href = "${next}"`), next));
         lines.push(`followed a link: ${await run(`location.search`)}`);
         await run(`document.body.append(document.createElement("iframe"))`);
-        await Promise.all([tabs.discard(id), tabs.remove(id)]);
+        await duringDiscard(() => tabs.remove(id));
         lines.push(`closed: ${(await tabs.query({})).every(tab => tab.id !== id)}`);
     } catch (error) {
         lines.push(error.message);

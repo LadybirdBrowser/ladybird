@@ -700,11 +700,8 @@ struct TestUi {
     HashTable<String> extension_uuids;
     Vector<String> requests;
     Function<void(String)> waiting;
-    struct Pending {
-        WindowRequest request;
-        WindowRequestCallback on_done;
-    };
-    HashMap<u64, Pending> pending;
+    HashMap<u64, WindowRequestCallback> pending;
+    bool handles_discards { false };
     // NB: The tabs that the page opens wait for their place in a window until it releases them, as tabs wait for the UI.
     bool holds_tab_placement { false };
     Vector<WeakPtr<ViewImplementation>> held_tabs;
@@ -751,11 +748,10 @@ static Optional<u64> last_focused_window_for_testing(ViewImplementation const& v
     return {};
 }
 
-static String window_request_json(u64 id, WindowRequest const& request)
+static JsonObject window_request_json(WindowRequest const& request)
 {
     static constexpr Array kind_names { "move"sv, "activate"sv, "pin"sv, "create"sv, "update"sv, "close"sv, "removeTab"sv };
     JsonObject object;
-    object.set("id"sv, id);
     object.set("kind"sv, kind_names[to_underlying(request.kind)]);
     JsonArray moves;
     for (auto const& tab_move : request.moves) {
@@ -794,12 +790,17 @@ static String window_request_json(u64 id, WindowRequest const& request)
     set_bound("width"sv, request.width);
     set_bound("height"sv, request.height);
     object.set("drawAttention"sv, request.draw_attention);
-    return object.serialized();
+    return object;
 }
 
-static void send_to_test_ui(u64 test_view_id, String request_json)
+static void send_to_test_ui(u64 test_view_id, JsonObject request, WindowRequestCallback on_done)
 {
+    static u64 s_next_test_request_id = 1;
+    auto id = s_next_test_request_id++;
+    request.set("id"sv, id);
+    auto request_json = request.serialized();
     auto& ui = test_uis().ensure(test_view_id);
+    ui.pending.set(id, move(on_done));
     if (auto waiting = move(ui.waiting))
         waiting(move(request_json));
     else
@@ -824,11 +825,46 @@ static void send_window_request(u64 window_key, WindowRequest request, WindowReq
     if (!test_view_id.has_value())
         return (*s_ui_window_request_handler)(request, move(finish));
 
-    static u64 s_next_test_request_id = 1;
-    auto id = s_next_test_request_id++;
-    auto json = window_request_json(id, request);
-    test_uis().ensure(*test_view_id).pending.set(id, { move(request), move(finish) });
-    send_to_test_ui(*test_view_id, move(json));
+    auto tab_to_pin = request.kind == WindowRequest::Kind::SetTabPinned ? request.view_id : Optional<u64> {};
+    send_to_test_ui(*test_view_id, window_request_json(request), [tab_to_pin, pinned = request.pinned, finish = move(finish)](Optional<String> error, Optional<u64> window_key) mutable {
+        if (!error.has_value() && tab_to_pin.has_value()) {
+            if (auto tab = ViewImplementation::find_view_by_id(*tab_to_pin); tab.has_value())
+                tab->set_pinned(pinned);
+        }
+        finish(move(error), window_key);
+    });
+}
+
+// A headless tab normally starts saving its history at once. Let the test that reported its window answer first,
+// as the UI does, so it can reliably act while the discard is pending.
+bool request_discard_for_testing(ViewImplementation& tab, u64 generation)
+{
+    auto placement = placement_of(tab);
+    if (!placement.has_value())
+        return false;
+    auto key = window_key_of(placement->window_id);
+    if (!key.has_value())
+        return false;
+    auto owner = test_window_owners().get(*key);
+    if (!owner.has_value())
+        return false;
+    auto ui = test_uis().find(*owner);
+    if (ui == test_uis().end() || !ui->value.handles_discards)
+        return false;
+
+    JsonObject request;
+    request.set("kind"sv, "discard"sv);
+    request.set("tab"sv, tab.view_id());
+    request.set("window"sv, *key);
+    send_to_test_ui(*owner, move(request), [weak_tab = tab.make_weak_ptr(), generation](Optional<String> error, Optional<u64>) {
+        if (!weak_tab)
+            return;
+        if (error.has_value())
+            weak_tab->did_decline_discard(generation);
+        else
+            (void)weak_tab->keep_state_for_discarding(generation);
+    });
+    return true;
 }
 
 // The page of a test that played the UI is gone, and with it its windows and the answers to its requests.
@@ -855,7 +891,7 @@ static void test_ui_did_close(u64 test_view_id)
     placement_did_change(move(events), DeliverEvents::Later);
     if (ui.has_value()) {
         for (auto& pending : ui->pending)
-            pending.value.on_done("The browser window is gone"_string, {});
+            pending.value("The browser window is gone"_string, {});
     }
 }
 
@@ -966,6 +1002,8 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
                 tab_ids.must_append(JsonValue {});
         }
     }
+    if (auto handle_discards = object.get_bool("handleDiscards"sv); handle_discards.has_value())
+        test_uis().ensure(view.view_id()).handles_discards = *handle_discards;
     // A test that exercises real background activity can also model the visibility changes from the UI.
     if (object.get_bool("updateVisibility"sv).value_or(false)) {
         for (size_t i = 0; i < report.view_ids.size(); ++i) {
@@ -1051,7 +1089,7 @@ void play_ui_for_testing(ViewImplementation& view, StringView action, StringView
             ui.waiting = move(answer);
         return;
     }
-    // NB: A test answers only the requests for its own windows, and does for a pin what the UI does.
+    // NB: A test answers only the requests for its own windows.
     auto parsed = JsonValue::from_string(json);
     if (parsed.is_error() || !parsed.value().is_object()) {
         answer("The answer is not an object"_string);
@@ -1067,12 +1105,7 @@ void play_ui_for_testing(ViewImplementation& view, StringView action, StringView
     Optional<String> error;
     if (auto text = object.get_string("error"sv); text.has_value())
         error = *text;
-    auto const& request = pending->request;
-    if (!error.has_value() && request.kind == WindowRequest::Kind::SetTabPinned) {
-        if (auto tab = ViewImplementation::find_view_by_id(*request.view_id); tab.has_value())
-            tab->set_pinned(request.pinned);
-    }
-    pending->on_done(move(error), object.get_u64("window"sv));
+    (*pending)(move(error), object.get_u64("window"sv));
     answer({});
 }
 

@@ -9,13 +9,13 @@
             body: "<!doctype html><title>Background page</title>",
         }));
         url.hostname = `discard-busy-page-${uniqueID()}.shared.localhost`;
-        const { tabs } = JSON.parse(await internals.reportWindowForTesting(
+        const { window: key, tabs } = JSON.parse(await internals.reportWindowForTesting(
             JSON.stringify({ tabs: ["this", "new"], current: 0, updateVisibility: true })
         ));
         const frame = document.createElement("iframe");
         frame.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/discard-busy-page.html";
         const result = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
-        frame.onload = () => frame.contentWindow.postMessage({ url: url.href, id: tabs[1] }, "*");
+        frame.onload = () => frame.contentWindow.postMessage({ url: url.href, id: tabs[1], key }, "*");
         document.body.appendChild(frame);
         for (const line of await result) println(line);
     });
