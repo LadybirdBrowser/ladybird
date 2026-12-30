@@ -222,8 +222,6 @@ const FORGIVING: u32 = 1 << 23;
 const ASCII_LOWERCASE: u32 = 1 << 24;
 /// An attribute selector names one of the attributes whose values HTML compares ASCII case-insensitively.
 const LEGACY_CASE_INSENSITIVE: u32 = 1 << 25;
-/// On a `:has-text()` component: an odd number of `:not()` are around it.
-const NEGATED: u32 = 1 << 25;
 /// On the first component of a selector: the selector names the scoping root, with `:scope` or a `&` directly inside
 /// `@scope`, anywhere in it.
 const NAMES_THE_SCOPE: u32 = 1 << 26;
@@ -539,7 +537,6 @@ pub struct SelectorArena {
     pub default_namespace: Option<StyleAtomID>,
     pub namespace_prefixes: PoolRange,
     pub serial: SelectorArenaSerial,
-    has_text_selectors: bool,
     /// The dispatch bloom bits of each compound, as [`compound_bloom`](Self::compound_bloom) says, by where the
     /// compound starts, in the order of the components. Matching reads these far more often than the shapes, so they
     /// are in an array of their own.
@@ -596,7 +593,6 @@ impl SelectorArena {
             compound_blooms: StaticSlice::from_static(compound_blooms),
             compound_shapes: StaticSlice::from_static(compound_shapes),
             compound_starts: StaticSlice::from_static(compound_starts),
-            has_text_selectors: false,
             compound_ranks: StaticSlice::from_static(compound_ranks),
             _leases: ArenaLeases::Static(leased_atoms),
         }
@@ -808,7 +804,6 @@ impl SelectorArena {
             identifier_identity: StyleAtomID::NONE,
             levels: &[],
             is_forgiving: bits.has(FORGIVING),
-            is_negated: bits.has(NEGATED),
         };
         match pseudo_class.metadata().parameter_type {
             PseudoClassParameterType::AnPlusB | PseudoClassParameterType::AnPlusBOf => {
@@ -831,8 +826,7 @@ impl SelectorArena {
                     selector.argument_selector_list = self.list_at(of);
                 }
             }
-            PseudoClassParameterType::String
-            | PseudoClassParameterType::Ident
+            PseudoClassParameterType::Ident
             | PseudoClassParameterType::LanguageRanges
             | PseudoClassParameterType::LevelList => {
                 if data != NONE {
@@ -1186,11 +1180,6 @@ impl<'a> Selector<'a> {
         self.arena.components[self.at.0 as usize]
             .bits
             .has(ESCAPES_ITS_NAMESPACE)
-    }
-
-    #[inline]
-    pub fn arena_has_text_selectors(self) -> bool {
-        self.arena.has_text_selectors
     }
 
     /// The selector's identity in the process: its arena's serial, and where it starts there.
@@ -1795,8 +1784,6 @@ pub struct PseudoClassSelector<'a> {
     pub identifier_identity: StyleAtomID,
     pub levels: &'a [i64],
     pub is_forgiving: bool,
-    /// Whether an odd number of `:not()` are around a `:has-text()`.
-    pub is_negated: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -2386,8 +2373,7 @@ impl Builder {
     fn pseudo_class_component(&mut self, pseudo_class: &tree::PseudoClassSelector) -> (ComponentBits, u32) {
         let bits = ComponentBits::new(ComponentKind::PseudoClass)
             .with_pseudo(pseudo_class.pseudo_class as u8)
-            .with(FORGIVING, pseudo_class.is_forgiving)
-            .with(NEGATED, pseudo_class.is_negated);
+            .with(FORGIVING, pseudo_class.is_forgiving);
         let list = |builder: &mut Self| {
             builder
                 .push_list(&pseudo_class.argument_selector_list, builder.nesting)
@@ -2409,7 +2395,7 @@ impl Builder {
                     _ => (bits, pool_push(&mut self.nths, NthRare { a, b, of })),
                 }
             }
-            PseudoClassParameterType::String | PseudoClassParameterType::Ident => match &pseudo_class.identifier {
+            PseudoClassParameterType::Ident => match &pseudo_class.identifier {
                 None => (bits, NONE),
                 Some(identifier) => {
                     // NB: `:dir()` compares its keyword ASCII case-insensitively, as a match
@@ -2637,7 +2623,6 @@ impl Builder {
             compound_blooms: StaticSlice::empty(),
             compound_shapes: StaticSlice::empty(),
             compound_starts: StaticSlice::empty(),
-            has_text_selectors: false,
             compound_ranks: StaticSlice::empty(),
         };
         arena.mark_selector_facts();
@@ -2656,7 +2641,6 @@ impl SelectorArena {
 
     /// Write what matching asks of each selector as a whole on its first component, once, as the arena freezes.
     fn mark_selector_facts(&mut self) {
-        let mut has_text_selectors = false;
         fn names_the_scope(selector: Selector<'_>) -> bool {
             fn simple(simple: &SimpleSelector<'_>) -> bool {
                 match simple {
@@ -2713,13 +2697,7 @@ impl SelectorArena {
             let (mut may_name_the_scope, mut may_escape_its_namespace) = (false, false);
             for component in &self.components[start..=index] {
                 match component.bits.kind() {
-                    ComponentKind::PseudoClass => {
-                        may_name_the_scope = true;
-                        if component.bits.pseudo() == PseudoClassType::HasText as u8 {
-                            has_text_selectors = true;
-                        }
-                    }
-                    ComponentKind::Nesting => may_name_the_scope = true,
+                    ComponentKind::PseudoClass | ComponentKind::Nesting => may_name_the_scope = true,
                     ComponentKind::PseudoElement => may_escape_its_namespace = true,
                     _ => {}
                 }
@@ -2732,7 +2710,6 @@ impl SelectorArena {
             }
             start = index + 1;
         }
-        self.has_text_selectors = has_text_selectors;
         for (start, flags) in facts {
             self.components.as_mut_slice()[start].bits.0 |= flags;
         }
@@ -3007,7 +2984,6 @@ fn simple_to_tree(simple: &SimpleSelector<'_>) -> tree::SimpleSelector {
                 identifier_identity: pseudo_class.identifier_identity,
                 levels: pseudo_class.levels.into(),
                 is_forgiving: pseudo_class.is_forgiving,
-                is_negated: pseudo_class.is_negated,
             }))
         }
         SimpleSelector::PseudoElement(pseudo_element) => {

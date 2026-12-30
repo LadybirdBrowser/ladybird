@@ -1206,17 +1206,7 @@ URL::URL Document::url() const
 
 void RustFFI::web_dom_document_url_changed(Node* document, URL::FFI::RustUrl const* old_url, URL::FFI::RustUrl const* new_url)
 {
-    auto& target = as<Document>(*document);
-    auto previous = URL::RustIntegration::url_from_ffi(*old_url);
-    auto current = URL::RustIntegration::url_from_ffi(*new_url);
-    target.ensure_cookie_version_index(current, previous);
-    if (ContentBlocker::the().has_cosmetic_rules() && previous.host() != current.host()) {
-        target.invalidate_content_blocker_style_sheet();
-        if (target.style_computer_if_created()) {
-            target.style_scope().invalidate_user_style_sheet();
-            CSS::record_non_author_stylesheets(target);
-        }
-    }
+    as<Document>(*document).ensure_cookie_version_index(URL::RustIntegration::url_from_ffi(*new_url), URL::RustIntegration::url_from_ffi(*old_url));
 }
 
 bool RustFFI::web_dom_document_base_is_blocked(Node* document, URL::FFI::RustUrl const* base)
@@ -1470,8 +1460,7 @@ void Document::flush_deferred_style_change_event()
         // All non-replayable style inputs consume the boundary before changing their authoritative
         // state. Reaching this fallback means exact local-fact journalling coarsened, so preserve
         // correctness by settling the combined transaction even though it cannot remain a distinct
-        // transition style-change event. Nothing that the update records may flush that transaction again.
-        set_may_have_deferred_style_change_event(false);
+        // transition style-change event.
         update_style();
         return;
     }

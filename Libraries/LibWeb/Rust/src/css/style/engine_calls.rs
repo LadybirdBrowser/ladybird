@@ -111,7 +111,7 @@ pub(crate) enum EngineWrite {
     /// The ID the engine finds an element by, or none.
     ElementIdName { node: StyleNodeID, name: StyleAtomID },
     /// The characters a text node holds.
-    TextData(u32, ak::Utf16String, bool),
+    TextData { node: u32, data: ak::Utf16String },
     /// The presentational hints of one kind an element declares, expanded to the longhands they decide.
     PresentationalHints {
         node: StyleNodeID,
@@ -211,9 +211,10 @@ impl EngineWrite {
         }]))
     }
 
-    /// Whether the write may move a fact the host knows of the render state.
+    /// Whether the write may move a fact the host knows of the render state. What a text, an attribute name or an
+    /// attribute value spells never does: it stages no style input and touches no layout box.
     pub(crate) fn may_move_facts(&self) -> bool {
-        !matches!(self, Self::TextData(_, _, false) | Self::EndStyleUpdate { .. })
+        !matches!(self, Self::TextData { .. } | Self::EndStyleUpdate { .. })
     }
 
     /// Whether the write is a publication, says where nodes stand in the tree whose links one publishes, or has the
@@ -307,7 +308,7 @@ impl EngineWrite {
                 }
             }
             Self::ElementIdName { node, name } => engine.set_element_id_name(node, name),
-            Self::TextData(node, data, _) => {
+            Self::TextData { node, data } => {
                 if let Some(node) = StyleNodeID::from_raw(node) {
                     engine.set_text_data(node, data);
                 }
@@ -1102,9 +1103,6 @@ pub unsafe extern "C" fn style_engine_unpublished_writes_may_affect_chain(
     chain: *const u32,
     chain_len: usize,
 ) -> bool {
-    if host.non_author_sheets().has_text_selectors.get() {
-        return true;
-    }
     let Some((_, keys)) = host.known_relational_arrival_keys() else {
         return true;
     };

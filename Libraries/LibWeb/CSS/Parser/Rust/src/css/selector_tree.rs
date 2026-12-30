@@ -46,8 +46,6 @@ pub struct PseudoClassSelector {
     pub identifier_identity: StyleAtomID,
     pub levels: Box<[i64]>,
     pub is_forgiving: bool,
-    /// Whether an odd number of `:not()` are around a `:has-text()`.
-    pub is_negated: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

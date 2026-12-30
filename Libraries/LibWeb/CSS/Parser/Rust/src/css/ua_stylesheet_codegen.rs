@@ -39,7 +39,6 @@ use std::fmt::Write;
 pub fn compile_ua_stylesheets(default_css: &str, quirks_mode_css: &str, mathml_css: &str, svg_css: &str) -> String {
     let context = ParseContext {
         is_ua_style_sheet: true,
-        is_content_blocker: false,
         ..Default::default()
     };
 

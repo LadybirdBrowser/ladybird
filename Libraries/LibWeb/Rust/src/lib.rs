@@ -10,10 +10,6 @@ mod rust_demangle;
 #[path = "../../../RustPanic.rs"]
 mod rust_panic;
 
-#[cfg(test)]
-#[path = "../../../../Tests/LibRegex/unicode_test_stubs.rs"]
-mod unicode_test_stubs;
-
 pub(crate) mod cow_column;
 pub(crate) mod cow_map;
 pub mod encoding_declaration_prescan;

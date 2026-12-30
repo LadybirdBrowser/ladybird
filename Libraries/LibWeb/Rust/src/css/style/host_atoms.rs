@@ -613,7 +613,6 @@ pub(crate) fn note_attr_names_read_by_change(host: &DocumentHost, change: &Arena
                     .include(rules.attr_names_read(*source_identity));
             }
             Rule::RuleDeclarations { declarations: None, .. }
-            | Rule::TextSelectors(_)
             | Rule::AddSheet { .. }
             | Rule::BeginSheetRulesReplacement(_)
             | Rule::ReplaceSelectors { .. }
@@ -653,7 +652,7 @@ pub(crate) fn note_attr_names_read_by_change(host: &DocumentHost, change: &Arena
             | Engine::RetireTexts(_)
             | Engine::TreeScopeRoot { .. }
             | Engine::ElementIdName { .. }
-            | Engine::TextData(..)
+            | Engine::TextData { .. }
             | Engine::AdoptAtom(_)
             | Engine::ParkRandomBaseValues { .. }
             | Engine::UnparkRandomBaseValues { .. }

@@ -293,8 +293,6 @@ Optional<StyleUpdateInputs> begin_style_update_inputs(Layout::BegunRead const& r
     // change selector or cascade inputs. Apply an animation-only update first, then take a
     // transaction only if the resulting inherited-style feedback requires one.
     record_non_author_stylesheets(document);
-    if (document.descendant_style_arrival_pending() && StyleEngineFFI::style_engine_has_text_selectors(document.style_computer().style_engine().host()))
-        StyleEngineFFI::style_engine_take_in_and_publish_pending_style_arrivals(document.style_computer().style_engine().host(), &document, StyleEngineFFI::HiddenChildArrivals::TakeIn, &read);
     document.style_update_statistics().style_update_submission_microseconds += microseconds_since(submission_started_at);
     // Settle the counter-style registry of each tree scope that may have moved before the engine answers any row: a
     // record naming a counter style names the registry it was computed against, and a shadow tree can define its own.

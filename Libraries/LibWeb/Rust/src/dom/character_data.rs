@@ -261,7 +261,7 @@ fn did_replace_data(main_thread: &mut MainThread<'_>, node: NodeRef, old_data: &
     if let Some(parent) = node.parent().filter(|parent| parent.is_element()) {
         invalidate_style_after_text_change_under(main_thread, parent);
     }
-    dom_inputs::record_text_data_change(main_thread, node);
+    dom_inputs::record_text_data_change(node.read(main_thread));
 }
 
 /// Whether white space text may follow `node` among the boxes of its parent, with no in-flow box between them.

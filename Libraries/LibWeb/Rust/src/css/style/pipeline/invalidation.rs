@@ -48,7 +48,6 @@ pub(super) enum Trigger {
     Language,
     Heading,
     Emptiness,
-    Text(StyleAtomID),
     /// A name the element is exposed to `::part()` rules under.
     Part(StyleAtomID),
     /// A tag name, which only an element arriving or leaving changes.
@@ -85,7 +84,6 @@ impl std::hash::Hash for Trigger {
             Self::Tag(name) => (10, name.0),
             Self::Any => (11, 0),
             Self::Relative(query) => (12, query),
-            Self::Text(argument) => (13, argument.0),
             Self::Position { from_end, of_type, key } => {
                 let (key_kind, name) = match key {
                     PositionKey::Any => (0, 0),
@@ -750,7 +748,6 @@ fn own_triggers(simple: &SimpleSelector<'_>, names: &mut AcquiredNames) -> Small
                 PseudoClassType::Dir => smallvec::smallvec![Trigger::Directionality],
                 PseudoClassType::Lang => smallvec::smallvec![Trigger::Language],
                 PseudoClassType::Heading => smallvec::smallvec![Trigger::Heading],
-                PseudoClassType::HasText => smallvec::smallvec![Trigger::Text(pseudo_class.identifier_identity)],
                 PseudoClassType::Empty => smallvec::smallvec![Trigger::Emptiness],
                 PseudoClassType::State if !pseudo_class.identifier_identity.is_none() => {
                     smallvec::smallvec![Trigger::CustomState(pseudo_class.identifier_identity)]
@@ -1799,11 +1796,7 @@ fn compound_keys(compound: &CompoundRef<'_>, names: &mut AcquiredNames) -> Optio
             SimpleSelector::PseudoClass(pseudo_class)
                 if matches!(
                     pseudo_class.pseudo_class,
-                    PseudoClassType::Dir
-                        | PseudoClassType::Lang
-                        | PseudoClassType::Heading
-                        | PseudoClassType::Empty
-                        | PseudoClassType::HasText
+                    PseudoClassType::Dir | PseudoClassType::Lang | PseudoClassType::Heading | PseudoClassType::Empty
                 ) =>
             {
                 None

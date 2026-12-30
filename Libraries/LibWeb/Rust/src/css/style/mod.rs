@@ -143,7 +143,6 @@ pub mod selector_evaluation;
 mod size_container_invalidation;
 pub(crate) mod slot_assignment;
 mod specified_value;
-mod text_selectors;
 
 pub mod tree;
 mod weak_pool;

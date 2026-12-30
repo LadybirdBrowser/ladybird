@@ -46,19 +46,12 @@ fn identified(node: Node<'_>) -> Option<(&DocumentHost, StyleNodeID)> {
 
 /// Records the characters the text node `text` holds, where the style engine of its document has identified it. They
 /// only ever arrive with the node or are replaced whole, so this and the node's arrival publish them.
-pub(crate) fn record_text_data_change(main_thread: &MainThread<'_>, reference: NodeRef) {
-    let text = reference.read(main_thread);
+pub(crate) fn record_text_data_change(text: Node<'_>) {
     let Some((host, node)) = identified(text) else {
         return;
     };
     let data = text.data().to_utf16_string();
-    let restyle = host.non_author_sheets().has_text_selectors.get();
-    if restyle {
-        host.engine_memo()
-            .arrivals
-            .request_frame_for_first_recorded_input(host, reference.document(), true);
-    }
-    host.queue_change(ArenaChange::Engine(EngineWrite::TextData(node.raw(), data, restyle)));
+    host.queue_change(ArenaChange::Engine(EngineWrite::TextData { node: node.raw(), data }));
 }
 
 /// The relations an element stands in before it stands in none.
