@@ -8,6 +8,7 @@
 
 #include <AK/Function.h>
 #include <AK/HashMap.h>
+#include <AK/HashTable.h>
 #include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
@@ -85,6 +86,7 @@ public:
     Optional<HTTP::Cookie::Cookie> get_named_cookie(URL::URL const& url, StringView name);
     void expire_cookies_with_time_offset(AK::Duration);
     void delete_all_cookies(URL::URL const&);
+    ErrorOr<void> remove_cookies_created_since(UnixDateTime since, Optional<HashTable<String>> const& domains);
     void expire_cookies_accessed_since(UnixDateTime since);
     Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
@@ -96,9 +98,13 @@ public:
 private:
     struct Statements {
         Database::StatementID insert_cookie { 0 };
+        Database::StatementID delete_cookies_created_since { 0 };
+        Database::StatementID delete_cookie { 0 };
         Database::StatementID expire_cookie { 0 };
         Database::StatementID select_cookies { 0 };
     };
+
+    struct WEBVIEW_API PersistedStorage;
 
     class WEBVIEW_API TransientStorage {
     public:
@@ -111,6 +117,7 @@ private:
         size_t size() const { return m_cookies.size(); }
 
         UnixDateTime purge_expired_cookies(Optional<AK::Duration> offset = {});
+        ErrorOr<void> remove_cookies_created_since(UnixDateTime since, Optional<HashTable<String>> const& domains, PersistedStorage*);
         void expire_and_purge_cookies_accessed_since(UnixDateTime since);
 
         Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
