@@ -81,6 +81,7 @@ public:
     ErrorOr<void> delete_cache(Web::ServiceWorker::CacheId);
 
     ErrorOr<void> delete_items_of_cache(Web::ServiceWorker::CacheId);
+    ErrorOr<void> delete_caches_and_items(ReadonlySpan<Web::ServiceWorker::CacheId>);
 
     ErrorOr<void> delete_items_of_no_cache();
 
@@ -98,6 +99,12 @@ public:
     Requests::CacheSizes estimate_size_written_since(UnixDateTime) const;
 
 private:
+    enum class DeleteNames : u8 {
+        No,
+        Yes,
+    };
+    ErrorOr<void> delete_cache_items(ReadonlySpan<Web::ServiceWorker::CacheId>, DeleteNames);
+
     struct Statements {
         Database::StatementID select_caches { 0 };
         Database::StatementID select_greatest_cache_id { 0 };

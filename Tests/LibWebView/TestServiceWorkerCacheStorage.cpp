@@ -257,7 +257,7 @@ TEST_CASE(a_change_that_would_exceed_the_quota_of_its_partition_is_refused)
     expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
     expect_usage_to_be_what_the_caches_and_names_are_charged(storage, other);
 
-    storage.remove_caches_written_since(UnixDateTime::epoch());
+    TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::epoch()));
     EXPECT_EQ(storage.usage(example), 0u);
     EXPECT_EQ(storage.usage(other), 0u);
     expect_usage_to_be_what_the_caches_and_names_are_charged(storage, example);
@@ -496,6 +496,13 @@ TEST_CASE(removed_caches_leave_the_store)
         (void)put(storage, other, kept, request("https://other.example/a"sv), response("kept"sv));
 
         storage.remove_caches_of_partitions_matching([&](auto const& candidate) { return candidate == example; });
+
+        // Forgetting a partition must drop its live caches even if the store is read-only.
+        TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
+        storage.remove_caches_of_partitions_matching([&](auto const& candidate) { return candidate == other; });
+        EXPECT(names(storage, other).is_empty());
+        EXPECT_EQ(storage.usage(other), 0u);
+        TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
     }
     EXPECT(TRY_OR_FAIL(store->load_items(removed)).is_empty());
 
@@ -505,7 +512,21 @@ TEST_CASE(removed_caches_leave_the_store)
         EXPECT(names(storage, example).is_empty());
         EXPECT(names(storage, other) == (Vector { "kept"_utf16 }));
 
-        storage.remove_caches_written_since(UnixDateTime::from_milliseconds_since_epoch(0));
+        // A failed browsing data removal leaves the live cache usable until the caller retries.
+        auto kept = open(storage, other, "kept"_utf16);
+        auto usage = storage.usage(other);
+        TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = ON;"));
+        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::epoch(), [&](auto const& origin) { return origin == example.storage_key.origin; }));
+        EXPECT(storage.remove_caches_written_since(UnixDateTime::epoch()).is_error());
+        EXPECT(names(storage, other) == (Vector { "kept"_utf16 }));
+        EXPECT_EQ(storage.usage(other), usage);
+        auto items = match_all(storage, other, kept);
+        EXPECT(items.size() == 1 && items.first().response.body.has_value() && StringView { items.first().response.body->bytes() } == "kept"sv);
+
+        TRY_OR_FAIL(database->execute_raw("PRAGMA query_only = OFF;"));
+        TRY_OR_FAIL(storage.remove_caches_written_since(UnixDateTime::epoch()));
+        EXPECT(names(storage, other).is_empty());
+        EXPECT_EQ(storage.usage(other), 0u);
     }
 
     ServiceWorkerCacheStorage storage;
@@ -568,7 +589,7 @@ TEST_CASE(a_deletion_that_removes_nothing_is_not_a_write)
 
     ServiceWorkerCacheStorage storage;
     storage.load_stored_caches(*store);
-    storage.remove_caches_written_since(after_the_writes);
+    TRY_OR_FAIL(storage.remove_caches_written_since(after_the_writes));
     EXPECT(names(storage, example) == (Vector { "unchanged"_utf16 }));
     EXPECT(TRY_OR_FAIL(store->load_caches()).caches.size() == 1);
 }

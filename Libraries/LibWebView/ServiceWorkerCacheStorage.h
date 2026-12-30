@@ -59,7 +59,7 @@ public:
     u64 usage(ServiceWorkerPartition const&) const;
     u64 computed_usage_for_testing(ServiceWorkerPartition const&) const;
     void set_quota_for_testing(u64 quota) { m_quota = quota; }
-    void remove_caches_written_since(UnixDateTime);
+    ErrorOr<void> remove_caches_written_since(UnixDateTime, Function<bool(URL::Origin const&)> const& matches = {});
 
 private:
     // An item of a request response list.

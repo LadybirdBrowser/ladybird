@@ -494,10 +494,24 @@ ErrorOr<void> ServiceWorkerCacheStore::delete_cache(CacheId cache_id)
 
 ErrorOr<void> ServiceWorkerCacheStore::delete_items_of_cache(CacheId cache_id)
 {
+    return delete_cache_items({ &cache_id, 1 }, DeleteNames::No);
+}
+
+ErrorOr<void> ServiceWorkerCacheStore::delete_caches_and_items(ReadonlySpan<CacheId> cache_ids)
+{
+    return delete_cache_items(cache_ids, DeleteNames::Yes);
+}
+
+ErrorOr<void> ServiceWorkerCacheStore::delete_cache_items(ReadonlySpan<CacheId> cache_ids, DeleteNames delete_names)
+{
     Vector<ItemId> files_to_remove;
     TRY(m_database->transaction([&]() -> ErrorOr<void> {
-        TRY(m_database->try_execute_statement(m_statements.select_items_with_bodies_of_cache, collect_items_into(files_to_remove), row_id(cache_id)));
-        TRY(m_database->try_execute_statement(m_statements.delete_items_of_cache, {}, row_id(cache_id)));
+        for (auto cache_id : cache_ids) {
+            TRY(m_database->try_execute_statement(m_statements.select_items_with_bodies_of_cache, collect_items_into(files_to_remove), row_id(cache_id)));
+            TRY(m_database->try_execute_statement(m_statements.delete_items_of_cache, {}, row_id(cache_id)));
+            if (delete_names == DeleteNames::Yes)
+                TRY(delete_cache(cache_id));
+        }
         return {};
     }));
     for (auto file : files_to_remove)
