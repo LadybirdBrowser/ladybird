@@ -35,6 +35,7 @@ public:
     String const& name() const { return m_name; }
 
     virtual void connection_closed() { }
+    virtual void did_unregister();
 
     void message_received(StringView type, JsonObject);
 
@@ -46,12 +47,16 @@ public:
 
     void send_missing_parameter_error(Optional<Message const&>, StringView parameter);
     void send_unrecognized_packet_type_error(Message const&);
-    void send_unknown_actor_error(Optional<Message const&>, StringView actor);
+    static JsonObject unknown_actor_error(StringView actor);
+    void send_unknown_actor_error(Message const&, StringView actor);
+    void send_wrong_state_error(Message const&, StringView message);
 
 protected:
     explicit Actor(DevToolsServer&, String name);
 
+    void mark_message_as_oneway(Message const&);
     void add_child_actor(Actor const&);
+    bool has_child_actor(Actor const& actor) const { return m_child_actors.contains(actor.name()); }
     void unregister_child_actor(Actor const&);
     void forget_child_actor(Actor const&);
 
@@ -90,20 +95,25 @@ protected:
         auto message_id = message.map([](auto const& message) { return message.id; });
 
         return [weak_self = make_weak_ptr<ActorType>(), message_id, handler = forward<Handler>(handler)](auto result) mutable {
+            auto self = weak_self.strong_ref();
+            if (!self)
+                return;
+
+            JsonObject response;
             if (result.is_error()) {
                 dbgln_if(DEVTOOLS_DEBUG, "Error performing async action: {}", result.error());
-                return;
-            }
-
-            if (auto self = weak_self.strong_ref()) {
-                JsonObject response;
+                if (!message_id.has_value())
+                    return;
+                response.set("error"sv, "unknownError"sv);
+                response.set("message"sv, MUST(String::formatted("{}", result.error())));
+            } else {
                 handler(*self, result.release_value(), response);
-
-                if (message_id.has_value())
-                    self->send_response({ .id = *message_id }, move(response));
-                else
-                    self->send_message(move(response));
             }
+
+            if (message_id.has_value())
+                self->send_response({ .id = *message_id }, move(response));
+            else
+                self->send_message(move(response));
         };
     }
 
