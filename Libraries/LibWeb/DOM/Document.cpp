@@ -164,7 +164,6 @@
 #include <LibWeb/PointerLock/PointerLock.h>
 #include <LibWeb/ResourceTiming/PerformanceResourceTiming.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
-#include <LibWeb/SVG/SVGResourceDocument.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
@@ -639,9 +638,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_font_computer);
     visitor.visit(m_lazy_load_intersection_observer);
     visitor.visit(m_video_viewport_intersection_observer);
-
-    visitor.visit(m_svg_resource_documents);
-    visitor.visit(m_svg_resource_document_owner);
 
     if (m_layout_node_arena)
         m_layout_node_arena->visit_edges(visitor);

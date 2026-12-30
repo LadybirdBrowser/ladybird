@@ -1108,7 +1108,7 @@ impl XMLHttpRequest {
         else {
             let document = CppDocument::create(&associated_document, NodeClassId::XMLDocument, &url);
             let final_encoding = self.final_encoding().map(Encoding::name);
-            if !build_xml_document(main_thread, document.cell(), &received_bytes, final_encoding) {
+            if !build_xml_document(main_thread, document.cell(), &received_bytes, final_encoding, true) {
                 self.reset_response_object();
                 return;
             }

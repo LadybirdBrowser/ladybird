@@ -56,7 +56,7 @@ use crate::dom::document::{CppDocument, document_of};
 use crate::dom::element::CppElement;
 use crate::fetch::body::{ProcessBody, fully_read};
 use crate::fetch::fetching::{
-    BodyIntent, FetchAlgorithms, ProcessResponse, ProcessResponseSteps, UseParallelQueue, fetch,
+    BodyIntent, FetchAlgorithms, ProcessResponse, ProcessResponseSteps, UseParallelQueue, fetch, has_resource_loader,
 };
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::bodies::CppBody;
@@ -70,7 +70,6 @@ use crate::html::fetch_client::FetchClient;
 use crate::html::fetching::create_a_potential_cors_request;
 
 unsafe extern "C" {
-    fn web_resource_loader_is_initialized() -> bool;
     /// Begins the rendering pending operation of the decode of the image of the request.
     fn web_page_begin_rendering_pending_image_decode(request: *mut c_void, document: *mut c_void);
     /// Ends the rendering pending operation of the request, if it has one.
@@ -517,9 +516,7 @@ impl SharedResourceRequest {
 
     /// Fetches the resource of the new request with `fetch_request`.
     pub(crate) fn fetch_resource(this: RequestRef, vm: &Vm, fetch_request: &CppRequest) {
-        // NB: A utility that parses a document without a resource loader has nothing to fetch with.
-        // SAFETY: This only reads whether the process has a resource loader.
-        if !unsafe { web_resource_loader_is_initialized() } {
+        if !has_resource_loader() {
             Self::did_fail(this, vm);
             return;
         }

@@ -456,6 +456,20 @@ impl IncrementalRead {
     }
 }
 
+/// Reads the body to its end for nothing.
+pub(crate) fn read_and_discard(vm: &Vm, body: &CppBody, task_destination_realm: Gc<Realm>) {
+    #[derive(Trace)]
+    struct IgnoreBody;
+
+    impl ProcessBodyIncrementally for IgnoreBody {
+        fn process_body_chunk(&self, _: &Vm, _: &[u8]) {}
+        fn process_end_of_body(&self, _: &Vm) {}
+        fn process_body_error(&self, _: &Vm) {}
+    }
+
+    incrementally_read(vm, body, IgnoreBody, task_destination_realm);
+}
+
 /// https://fetch.spec.whatwg.org/#body-incrementally-read
 /// NB: The realm is that of the global object that is taskDestination, a principal realm.
 pub(crate) fn incrementally_read(

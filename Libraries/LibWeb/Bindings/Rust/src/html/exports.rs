@@ -61,6 +61,7 @@ use crate::html::{
 use crate::page;
 use crate::page::pointers;
 use crate::storage_api::storage_key::StorageKey;
+use crate::svg::resource_document;
 use crate::trusted_types::trusted_type_policy::trusted_type_compliant_script_text;
 use crate::webidl;
 
@@ -254,6 +255,7 @@ pub extern "C" fn web_rust_create_agent_vm() {
         pointers: pointers::key_input::HOOKS,
         promises: webidl::promise::HOOKS,
         run_linked_resource_steps: html_link_element::run_linked_resource_steps,
+        resource_documents: resource_document::HOOKS,
         scripts: import_map::HOOKS,
         scrolling: navigable_scrolling::HOOKS,
         security: SecurityHooks {

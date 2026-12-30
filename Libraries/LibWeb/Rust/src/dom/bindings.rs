@@ -351,6 +351,7 @@ pub use crate::stage::OnMainThread;
 use crate::svg::reflected_objects;
 pub use crate::svg::reflected_objects::KeptObject;
 pub use crate::svg::reflected_objects::SynchronizeSteps as SvgSynchronizeSteps;
+pub use crate::svg::use_element::{ResourceDocumentHooks, resource_document_done};
 
 /// https://dom.spec.whatwg.org/#event-target
 #[inline(always)]

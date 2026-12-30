@@ -24,7 +24,7 @@ use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::document_of;
-use crate::fetch::body::{ProcessBody, ProcessBodyIncrementally, fully_read, incrementally_read};
+use crate::fetch::body::{ProcessBody, fully_read, read_and_discard};
 use crate::fetch::fetching::{
     BodyIntent, FetchAlgorithms, ProcessResponse, ProcessResponseSteps, UseParallelQueue, fetch,
 };
@@ -142,7 +142,7 @@ fn process_object_response(vm: &Vm, object: DomNode, fetch_id: u64, response: &C
         // NB: Fetch only reports the response's timing once its body has been fully read, so read it without holding
         //     back the failure.
         if let Some(body) = response.body() {
-            incrementally_read(vm, &body, IgnoreBody, realm);
+            read_and_discard(vm, &body, realm);
         }
         return object::resource_did_fail(on_main_thread(vm), object.cell(), fetch_id);
     }
@@ -189,14 +189,4 @@ impl ProcessBody for ProcessObjectBody {
     fn process_body_error(&self, vm: &Vm, _: Value) {
         object::resource_did_fail(on_main_thread(vm), self.object.cell(), self.fetch_id);
     }
-}
-
-/// Reads a body to its end for nothing.
-#[derive(Trace)]
-struct IgnoreBody;
-
-impl ProcessBodyIncrementally for IgnoreBody {
-    fn process_body_chunk(&self, _: &Vm, _: &[u8]) {}
-    fn process_end_of_body(&self, _: &Vm) {}
-    fn process_body_error(&self, _: &Vm) {}
 }

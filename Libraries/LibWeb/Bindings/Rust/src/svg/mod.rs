@@ -9,6 +9,7 @@
 
 pub(crate) mod filter_primitive_standard_attributes;
 pub(crate) mod reflection;
+pub(crate) mod resource_document;
 pub(crate) mod svg_angle;
 pub(crate) mod svg_animated_angle;
 pub(crate) mod svg_animated_boolean;

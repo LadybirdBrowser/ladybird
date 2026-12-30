@@ -35,6 +35,7 @@ use crate::html::navigation_hooks::NavigationHooks;
 use crate::html::window_hooks::WindowHooks;
 use crate::page::PageHooks;
 use crate::stage::MainThread;
+use crate::svg::use_element::ResourceDocumentHooks;
 
 /// What the bindings do to keep content from running script that its policies do not allow.
 pub struct SecurityHooks {
@@ -98,6 +99,7 @@ pub struct BindingsHooks {
     pub promises: PromiseHooks,
     /// Runs the steps for the link element. Can start fetches, and run script.
     pub run_linked_resource_steps: fn(link: &NodeCell, LinkedResourceSteps),
+    pub resource_documents: ResourceDocumentHooks,
     pub scripts: ScriptHooks,
     pub scrolling: ScrollHooks,
     pub security: SecurityHooks,

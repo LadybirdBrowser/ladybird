@@ -946,6 +946,7 @@ pub enum DocumentCell {
     ViewTransitions,
     CssImageResources,
     SharedResourceRequests,
+    SvgResourceDocuments,
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document-load-timing-info
@@ -1128,6 +1129,8 @@ pub struct DocumentCore {
     css_image_resources: ForeignCellMember,
     /// See Bindings/Rust/src/html/shared_resource_request.rs.
     shared_resource_requests: ForeignCellMember,
+    /// See Bindings/Rust/src/svg/resource_document.rs.
+    svg_resource_documents: ForeignCellMember,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
     browsing_context: BrowsingContextMember,
     deferred_parser_start: ParserStartMember,
@@ -1353,6 +1356,7 @@ impl DocumentCore {
             view_transitions: ForeignCellMember::null(),
             css_image_resources: ForeignCellMember::null(),
             shared_resource_requests: ForeignCellMember::null(),
+            svg_resource_documents: ForeignCellMember::null(),
             browsing_context: BrowsingContextMember::null(),
             deferred_parser_start: ParserStartMember(WrappableMember::null()),
             parser_start_hold_cap: TimerMember::null(),
@@ -1667,6 +1671,7 @@ impl DocumentCore {
             DocumentCell::ViewTransitions => self.view_transitions.get(),
             DocumentCell::CssImageResources => self.css_image_resources.get(),
             DocumentCell::SharedResourceRequests => self.shared_resource_requests.get(),
+            DocumentCell::SvgResourceDocuments => self.svg_resource_documents.get(),
         }
     }
 
@@ -1684,6 +1689,7 @@ impl DocumentCore {
             DocumentCell::ViewTransitions => self.view_transitions.set(cell),
             DocumentCell::CssImageResources => self.css_image_resources.set(cell),
             DocumentCell::SharedResourceRequests => self.shared_resource_requests.set(cell),
+            DocumentCell::SvgResourceDocuments => self.svg_resource_documents.set(cell),
         }
     }
 

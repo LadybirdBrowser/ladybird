@@ -305,7 +305,6 @@ set(SOURCES
     SVG/SVGDecodedImageData.cpp
     SVG/SVGGeometryElement.cpp
     SVG/SVGLength.cpp
-    SVG/SVGResourceDocument.cpp
     UIEvents/InputEvent.cpp
     UIEvents/InputTypes.cpp
     UIEvents/KeyboardEvent.cpp
