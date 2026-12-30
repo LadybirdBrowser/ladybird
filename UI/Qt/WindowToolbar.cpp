@@ -2567,7 +2567,8 @@ void WindowToolbar::show_extensions_menu()
     // Ladybird has no separate Tools menu. Show the extensions' tools alongside their toolbar actions.
     if (tab_id.has_value()) {
         auto request_id = allocate_browser_menu_request_id();
-        add_extension_menus(*m_extensions_menu, m_tab->view(), ExtensionMenuLocation::Tools, HubConnection::the().view_tools_menu_items(*tab_id, request_id), request_id);
+        auto response = HubConnection::the().send_sync_but_allow_failure<Messages::HubServer::ViewToolsMenuItems>(*tab_id, request_id);
+        add_extension_menus(*m_extensions_menu, m_tab->view(), ExtensionMenuLocation::Tools, response ? response->take_menus() : Vector<WebView::ExtensionMenu> {}, request_id);
     }
 
     auto below = m_arrangement == ToolbarArrangement::Row;
