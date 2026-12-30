@@ -1,0 +1,98 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    function pageScript() {
+        const lines = [];
+        window.pageObject = { mine: [1] };
+        window.pageFunction = () => 1;
+        window.pageProxy = new Proxy({ p: 1 }, {});
+        window.objectWithProxy = { pageProxy };
+        const describeCall = (self, args) =>
+            lines.push(
+                `getter: ${self}, ${args.length} arguments, ${typeof cloneInto}, ${new Error() instanceof Error}`
+            );
+        window.getterObject = {
+            get g() {
+                describeCall(this === getterObject, arguments);
+                return { v: 1 };
+            },
+        };
+        window.throwingObject = {
+            get g() {
+                throw new TypeError("from the page");
+            },
+        };
+        window.addGetter = object =>
+            Object.defineProperty(object, "late", {
+                enumerable: true,
+                get() {
+                    describeCall(this === object, arguments);
+                    return 1;
+                },
+            });
+        addEventListener("probe", event => {
+            const value = event.detail;
+            const parts = [typeof value, JSON.stringify(value)];
+            if (value === pageObject || value === pageFunction) parts.push("the same object");
+            lines.push(`${document.documentElement.dataset.case}: ${parts.join(" ")}`);
+        });
+        document.addEventListener("finish", () =>
+            parent.postMessage(
+                ["In the page:", ...lines, "In the content script:", document.documentElement.dataset.lines].join("\n"),
+                "*"
+            )
+        );
+    }
+    const answerMessages = () =>
+        addEventListener("message", event =>
+            parent.postMessage({ answer: `${JSON.stringify(event.data)} ${event.data instanceof Object}` }, "*")
+        );
+
+    promiseTest(async () => {
+        const name = "content-script-values-boundary";
+        const extension = JSON.parse(await internals.loadTestExtension(name));
+        const other = JSON.parse(await internals.loadTestExtension(`${name}-other`));
+        const createPage = async (kind, host, body) => {
+            const url = new URL(
+                await httpTestServer().createEcho("GET", `/${name}-${kind}-${extension.uuid}`, {
+                    status: 200,
+                    headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+                    body: `<!doctype html><body>${body}`,
+                })
+            );
+            url.hostname = host;
+            return url;
+        };
+        const script = source => `<script>${source}</` + "script>";
+        const host = `${name}.localhost`;
+        const otherOrigin = await createPage("other", `${name}-other.localhost`, script(`(${answerMessages})()`));
+        const sameOrigin = await createPage(
+            "same",
+            host,
+            script(`
+                window.childObject = { child: [1] };
+                window.describe = value => \`\${Array.isArray(value)} \${JSON.stringify(value)}\`;
+                window.isChildObject = value => value === childObject;
+            `)
+        );
+        const url = await createPage(
+            "page",
+            host,
+            script(
+                `Object.assign(document.documentElement.dataset, ${JSON.stringify({ otherOrigin, sameOrigin })});
+                (${pageScript})()`
+            )
+        );
+        url.search = `${extension.uuid}-${other.uuid}`;
+        const frame = document.createElement("iframe");
+        const report = new Promise(resolve =>
+            addEventListener("message", event => event.source === frame.contentWindow && resolve(event.data))
+        );
+        frame.src = url.href;
+        document.body.append(frame);
+        println(await report);
+        frame.remove();
+        await internals.unloadExtension(other.id);
+        await internals.unloadExtension(extension.id);
+    });
+</script>

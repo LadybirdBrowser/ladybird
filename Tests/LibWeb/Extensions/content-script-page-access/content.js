@@ -158,6 +158,21 @@
     say("nested data", () => view.nested.v);
     say("nested getter", () => view.nested.g);
     say("nested view identity", () => view.nested === XPCNativeWrapper(page.data.nested));
+    say("clone of a view", () => JSON.stringify(structuredClone(view)));
+    say("clone of an array with a view", () => JSON.stringify(cloneInto([view, { view }], window)));
+    const collections = XPCNativeWrapper(page.collections);
+    say("clone of a view of a Map and a Set", () => {
+        const { map, set } = structuredClone(collections);
+        return JSON.stringify([...map, ...set]);
+    });
+    say("clone of a view of an error", () => {
+        const { error, namedError } = structuredClone(XPCNativeWrapper(page.errors));
+        return [error, namedError].join(",");
+    });
+    say("transfer of a view", () => {
+        const buffer = XPCNativeWrapper(page.buffer);
+        return [structuredClone(buffer, { transfer: [buffer] }).byteLength, page.buffer.byteLength].join(",");
+    });
     say("live data", () => ++page.data.d === view.d);
     const writes = XPCNativeWrapper(page.writes);
     for (const key of ["data", "own", "inherited", "missing", "locked", "hidden"])

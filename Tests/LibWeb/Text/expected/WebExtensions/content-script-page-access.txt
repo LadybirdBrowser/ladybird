@@ -43,6 +43,11 @@ hidden method membership: false
 nested data: nested
 nested getter: undefined
 nested view identity: true
+clone of a view: {"d":2,"nested":{"v":"nested"}}
+clone of an array with a view: [{"d":2,"nested":{"v":"nested"}},{"view":{"d":2,"nested":{"v":"nested"}}}]
+clone of a view of a Map and a Set: [["key",{"d":2,"nested":{"v":"nested"}}],{"d":2,"nested":{"v":"nested"}}]
+clone of a view of an error: TypeError: page error,Error: named
+transfer of a view: 8,0
 live data: true
 write data: true
 write own: true
