@@ -2323,6 +2323,11 @@ bool RustFFI::web_html_document_has_header_delivered_csp(Node* document)
     return as<Document>(*document).policy_container()->csp_list.contains_header_delivered_policy();
 }
 
+bool RustFFI::web_dom_document_page_handles_background_tab_click(Node* document)
+{
+    return as<Document>(*document).page().is_handling_background_tab_click();
+}
+
 bool RustFFI::web_html_document_allow_focus(Node* document)
 {
     return as<Document>(*document).allow_focus();

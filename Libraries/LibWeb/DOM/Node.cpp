@@ -74,7 +74,6 @@
 #include <LibWeb/HTML/RemoteNavigable.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/XMLSerializer.h>
 #include <LibWeb/Infra/SerializedURL.h>
@@ -97,7 +96,6 @@
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/UIEvents/InputTypes.h>
-#include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
@@ -1139,24 +1137,6 @@ public:
         CSS::Invalidation::invalidate_style_after_hyperlink_state_change(as<Element>(*element));
     }
 
-    static RustFFI::HyperlinkActivationFacts hyperlink_activation_facts(Node* element, Event* event)
-    {
-        RustFFI::HyperlinkActivationFacts facts {};
-        if (auto mouse_event = UIEvents::mouse_event_attributes(*event); mouse_event.has_value()) {
-            facts.is_mouse_event = true;
-            facts.platform_ctrl_key = mouse_event->platform_ctrl_key();
-            auto only_platform_ctrl_key = facts.platform_ctrl_key && popcount(static_cast<u16>(mouse_event->modifiers & (UIEvents::MouseEventData::Ctrl | UIEvents::MouseEventData::Shift | UIEvents::MouseEventData::Alt | UIEvents::MouseEventData::Meta))) == 1;
-            // NB: A page's own script may not open a tab that the user does not see. Script of another world may, and so
-            //     may script that runs for the user's own click that opens a link in a background tab.
-            facts.opens_in_background_tab = only_platform_ctrl_key && (mouse_event->created_in_isolated_world || element->document().page().is_handling_background_tab_click());
-            facts.offset_x = CSSPixels { mouse_event->offset_x }.raw_value();
-            facts.offset_y = CSSPixels { mouse_event->offset_y }.raw_value();
-        }
-        facts.is_editable_or_editing_host = as<Element>(*element).is_editable_or_editing_host();
-        facts.user_involvement = static_cast<RustFFI::UserNavigationInvolvement>(HTML::user_navigation_involvement(*event));
-        return facts;
-    }
-
     static void repaint_images_associated_with_area(Node* area)
     {
         HTML::repaint_images_associated_with_area(as<HTML::HTMLElement>(*area));
@@ -1391,30 +1371,6 @@ public:
         return as<Document>(*document).appropriate_template_contents_owner_document().ptr();
     }
 
-    static bool click_labeled_control(Node* label, Event* event, Node* control)
-    {
-        auto& document = label->document();
-
-        // NB: If a click was fired after a drag selection was made on the label element, do not propagate the click
-        //     event to the input element. This allows the user to e.g. copy the label's text.
-        if (event->type() == HTML::EventNames::click && UIEvents::mouse_event_detail(*event) == 1) {
-            auto navigable = document.navigable();
-            auto selection = document.get_selection();
-            if (navigable && navigable->event_handler().is_handling_mouse_selection() && selection && !selection->is_collapsed())
-                return false;
-        }
-
-        auto& control_element = as<HTML::HTMLElement>(*control);
-        auto click_event = UIEvents::create_click_for_labeled_control(control_element, *event);
-
-        // NB: The original values are relative to the label.
-        document.update_layout(UpdateLayoutReason::HTMLLabelElementActivationBehavior);
-        UIEvents::move_mouse_event_to_target(click_event, control_element);
-
-        control_element.dispatch_event(click_event);
-        return true;
-    }
-
     static void append_presentational_hints(void* list, ReadonlySpan<RustFFI::FfiPresentationalHint> hints)
     {
         auto& list_hints = *static_cast<Vector<CSS::PresentationalHint>*>(list);
@@ -1485,7 +1441,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .append_presentational_hints = RustDOMHooks::append_presentational_hints,
     .element_steps = {
         .document_title_changed = RustDOMHooks::document_title_changed,
-        .click_labeled_control = RustDOMHooks::click_labeled_control,
         .keyboard_scroll_dom_tree_changed = RustDOMHooks::keyboard_scroll_dom_tree_changed,
         .note_element_assigned_slot_changed = RustDOMHooks::note_element_assigned_slot_changed,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
@@ -1496,7 +1451,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .accessibility_tree_changed = RustDOMHooks::accessibility_tree_changed,
         .set_link_color = RustDOMHooks::set_link_color,
         .hyperlink_state_changed = RustDOMHooks::hyperlink_state_changed,
-        .hyperlink_activation_facts = RustDOMHooks::hyperlink_activation_facts,
         .repaint_images_associated_with_area = RustDOMHooks::repaint_images_associated_with_area,
         .input_step = RustDOMHooks::input_step,
         .format_date_time_parts = HTML::format_date_time_parts,

@@ -11,6 +11,8 @@
 //! An img element whose image is known not to render shows its alternative text in a shadow tree instead. The img element
 //! of an image document fits its viewport, and a click shows it at its natural size. Its image requests are in image.rs.
 
+use crate::dom::dispatch::mouse_event_facts;
+use crate::dom::event::{EventCell, EventRef};
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
 use core::cell::RefCell;
@@ -68,8 +70,7 @@ use crate::html::text_control::set_text_node_data;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Has the img element of an image document hand each click event at it to
-    /// rust_html_image_toggle_image_document_zoom().
+    /// Has the img element of an image document hand each click event at it to rust_html_image_document_was_clicked().
     fn web_html_image_element_listen_for_image_document_click(img: RawNodeRef);
     /// Returns a new DOM::DocumentObserver of the node document of the img element.
     fn web_html_image_element_create_document_observer(img: RawNodeRef) -> NonNull<c_void>;
@@ -411,11 +412,15 @@ fn image_document_zoom_factor(main_thread: &mut MainThread<'_>, img: NodeRef) ->
 }
 
 /// Has `img`, the img element of an image document, fit the viewport, or shows it at its natural size, whichever it did
-/// not do before a click at the given offset from it.
+/// not do before the click `event` at it.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_image_toggle_image_document_zoom(img: EntryNode<'_>, offset_x: f64, offset_y: f64) {
+pub extern "C" fn rust_html_image_document_was_clicked(img: EntryNode<'_>, event: &EventCell) {
     let (mut main_thread, img) = img.enter();
     let main_thread = &mut main_thread;
+    let event = EventRef::from_cell(event, main_thread);
+    let Some(click) = mouse_event_facts(main_thread, event) else {
+        return;
+    };
     let factor = image_document_zoom_factor(main_thread, img);
     if factor <= 1.0 || !is_fully_active(img.document()) {
         return;
@@ -430,8 +435,8 @@ pub extern "C" fn rust_html_image_toggle_image_document_zoom(img: EntryNode<'_>,
     let window = img.document().window().expect("a fully active document has a Window");
     let (x, y) = if show_at_natural_size {
         (
-            offset_x * factor - viewport.width.to_double() / 2.0,
-            offset_y * factor - viewport.height.to_double() / 2.0,
+            click.offset_x * factor - viewport.width.to_double() / 2.0,
+            click.offset_y * factor - viewport.height.to_double() / 2.0,
         )
     } else {
         (0.0, 0.0)
