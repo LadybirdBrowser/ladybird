@@ -172,12 +172,14 @@ pub struct SharedResourceRequestHooks {
     pub fetch_image: fn(element: &NodeCell, SharedResourceRequestRef, fetch_id: u64),
     /// Removes the callbacks for the fetch of the request that queue_continuation answered the id of.
     pub remove_fetch_callbacks: fn(SharedResourceRequestRef, id: u64),
-    /// A new request that decodes the image that the embed element presents from the body of the response.
+    /// A new request that decodes the image that the embed element presents from the body of the response, or none if
+    /// its cross-origin resource policy blocks it.
     ///
     /// # Safety
     ///
     /// The response must be the live Fetch::Infrastructure::ResponseView of a response with a URL and a body.
-    pub create_from_embed_response: unsafe fn(embed: &NodeCell, response: NonNull<c_void>) -> SharedResourceRequestRef,
+    pub create_from_embed_response:
+        unsafe fn(embed: &NodeCell, response: NonNull<c_void>) -> Option<SharedResourceRequestRef>,
     /// Ends a request that decodes an image from the body of a response whose fetch was stopped or is no longer wanted.
     /// Does nothing once the request has finished.
     pub stop_response_body_fetch: fn(SharedResourceRequestRef),

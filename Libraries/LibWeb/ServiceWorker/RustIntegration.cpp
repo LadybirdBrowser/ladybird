@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibGC/Weak.h>
 #include <LibURL/Parser.h>
 #include <LibURL/RustIntegration.h>
@@ -54,7 +53,6 @@ void web_service_worker_request_clients(HTML::EnvironmentSettingsObject* setting
 void web_service_worker_claim(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback);
 void web_service_worker_skip_waiting(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback);
 void web_service_worker_navigate_client(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback, ReadonlyBytes client_id, ReadonlyBytes url);
-bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(HTML::EnvironmentSettingsObject* settings_object, Fetch::Infrastructure::ResponseView*);
 
 // Defined on the Rust side.
 void web_rust_service_worker_job_settled(GC::Cell& callback, u8 kind, FfiServiceWorkerRegistrationSnapshot const*, bool boolean);
@@ -251,18 +249,6 @@ void web_service_worker_request_clients(HTML::EnvironmentSettingsObject* setting
         if (callback)
             service_worker_clients_matched(*callback, clients.is_error() ? Vector<ServiceWorkerClientSnapshot> {} : clients.release_value());
     });
-}
-
-// https://w3c.github.io/ServiceWorker/#cache-matchall
-bool web_service_worker_response_is_blocked_by_cross_origin_resource_policy(HTML::EnvironmentSettingsObject* settings_object, Fetch::Infrastructure::ResponseView* response)
-{
-    // 5.4.1. If response's type is "opaque" and cross-origin resource policy check with promise's relevant settings
-    //        object's origin, promise's relevant settings object, "", and response's internal response returns
-    //        blocked, then reject promise with a TypeError and abort these steps.
-    if (response->type() != Fetch::Infrastructure::Response::Type::Opaque)
-        return false;
-    auto const& settings = *settings_object;
-    return Fetch::Fetching::cross_origin_resource_policy_check(settings.origin(), settings.policy_container()->embedder_policy, *response->record()->unsafe_response()) == Fetch::Infrastructure::RequestOrResponseBlocking::Blocked;
 }
 
 void web_service_worker_claim(HTML::EnvironmentSettingsObject* settings_object, GC::Cell& callback)

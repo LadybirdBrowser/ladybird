@@ -17,6 +17,7 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::fetch::body_init::{XMLHttpRequestBodyInit, safely_extract_body};
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::requests::WebFetch;
@@ -56,6 +57,10 @@ unsafe extern "C" {
         on_bytes: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
     ) -> bool;
     fn web_fetch_response_unsafe_response(response: *mut c_void) -> *mut c_void;
+    fn web_fetch_response_is_blocked_by_cross_origin_resource_policy(
+        response: *mut c_void,
+        settings_object: *mut c_void,
+    ) -> bool;
     fn web_fetch_response_parse_referrer_policy(response: *mut c_void) -> u8;
 }
 
@@ -178,6 +183,19 @@ impl CppResponseView {
     pub(crate) fn unsafe_response(&self) -> Self {
         // SAFETY: The response is live, and LibWeb returns a live response.
         unsafe { Self::from_raw(web_fetch_response_unsafe_response(self.as_ptr())) }
+    }
+
+    /// Whether the cross-origin resource policy check with the origin of the settings object, the settings object, "",
+    /// and the response returns blocked.
+    /// https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
+    pub(crate) fn is_blocked_by_cross_origin_resource_policy(
+        &self,
+        settings_object: &CppEnvironmentSettingsObject,
+    ) -> bool {
+        // SAFETY: The response and the settings object are live.
+        unsafe {
+            web_fetch_response_is_blocked_by_cross_origin_resource_policy(self.as_ptr(), settings_object.as_ptr())
+        }
     }
 
     /// https://w3c.github.io/webappsec-referrer-policy/#parse-referrer-policy-from-header

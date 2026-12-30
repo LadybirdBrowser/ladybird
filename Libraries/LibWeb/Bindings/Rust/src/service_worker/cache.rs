@@ -12,6 +12,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
+use libfetch_rust::infrastructure::http::response::ResponseType;
 use libhttp_rust::header_list::HeaderList;
 use libjs_rust::api::{
     Array, EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, MarkedVec, Object, PropertyKey, Realm, Throw,
@@ -47,10 +48,6 @@ unsafe extern "C" {
     fn web_service_worker_request_method_is_get(request: *mut c_void) -> bool;
     fn web_service_worker_request_url_is_http_or_https(request: *mut c_void) -> bool;
     fn web_service_worker_request_opt_out_of_service_workers_if_needed(request: *mut c_void);
-    fn web_service_worker_response_is_blocked_by_cross_origin_resource_policy(
-        settings_object: *mut c_void,
-        response: *mut c_void,
-    ) -> bool;
     fn web_service_worker_fetch(settings_object: *mut c_void, request: *mut c_void, fetch: *mut c_void) -> *mut c_void;
     fn web_service_worker_cache_query(
         settings_object: *mut c_void,
@@ -1238,16 +1235,16 @@ pub unsafe extern "C" fn web_rust_service_worker_cache_operation_finished_with_i
 
     // https://w3c.github.io/ServiceWorker/#cache-matchall
     // 5.4. For each response of responses:
-    // NB: The C++ side runs the substep.
     if request.kind() != ServiceWorkerRequestKind::CacheKeys {
+        // 5.4.1. If response's type is "opaque" and cross-origin resource policy check with promise's relevant settings
+        //        object's origin, promise's relevant settings object, "", and response's internal response returns
+        //        blocked, then reject promise with a TypeError and abort these steps.
+        let settings_object = settings_object_of_realm(Vm::of_this_thread(), realm);
         let is_blocked = responses.iter().any(|response| {
-            // SAFETY: The realm and the response are live.
-            unsafe {
-                web_service_worker_response_is_blocked_by_cross_origin_resource_policy(
-                    settings_object_of_realm(Vm::of_this_thread(), realm).as_ptr(),
-                    response.as_ptr(),
-                )
-            }
+            response.describe_without_body().r#type == ResponseType::Opaque
+                && response
+                    .unsafe_response()
+                    .is_blocked_by_cross_origin_resource_policy(&settings_object)
         });
         if is_blocked {
             promise.reject_with_exception(

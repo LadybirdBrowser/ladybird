@@ -35,6 +35,7 @@ use super::navigation_hooks;
 use super::presentational_hints::{attribute, attribute_in_no_namespace};
 use super::script::web_dom_document_schedule_html_parser_end_check;
 use super::{embed, iframe, object};
+use crate::bindings_hooks::bindings_hooks;
 use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::dispatch::{LOAD, fire_an_event};
@@ -81,6 +82,35 @@ unsafe extern "C" {
 thread_local! {
     /// Every navigable container, which its finalizer removes.
     static NAVIGABLE_CONTAINERS: RefCell<HashSet<NodeRef>> = RefCell::default();
+}
+
+/// How the bindings fetch the resources of the embed and object elements.
+pub struct EmbeddedContentHooks {
+    /// Fetches the URL for the element, and answers the fetch controller, a cell. Tells the element how the fetch went
+    /// with embed::process_response(), or object::resource_did_load() or object::resource_did_fail(), and with
+    /// embedded_content_fetch_stopped(), which it all gives `fetch_id`. Runs no script.
+    pub fetch: fn(element: &NodeCell, &Url, fetch_id: u64) -> NonNull<c_void>,
+    /// Aborts a fetch of the element.
+    ///
+    /// # Safety
+    ///
+    /// The fetch controller must be a live cell that fetch() answered.
+    pub abort_fetch: unsafe fn(element: &NodeCell, fetch_controller: NonNull<c_void>),
+}
+
+/// How the bindings fetch the resources of the embed and object elements. None of the hooks runs script.
+pub(crate) fn embedded_content_hooks(_main_thread: &mut MainThread<'_>) -> &'static EmbeddedContentHooks {
+    &bindings_hooks().embedded_content
+}
+
+/// Tells `element`, an embed or object element, that its fetch `fetch_id` was stopped.
+pub fn embedded_content_fetch_stopped(cx: impl OnMainThread, element: &NodeCell, fetch_id: u64) {
+    let (mut main_thread, element) = main_thread_and_node_of_call(cx, element);
+    match element.class_id() {
+        NodeClassId::HTMLEmbedElement => embed::fetch_stopped(&mut main_thread, element, fetch_id),
+        NodeClassId::HTMLObjectElement => object::fetch_stopped(element, fetch_id),
+        class => unreachable!("{class:?} fetches no embedded content"),
+    }
 }
 
 /// Whether the post-connection steps of an iframe or frame element run its steps.
@@ -642,12 +672,6 @@ pub(super) fn can_load_document_with_type(type_: &MimeType) -> bool {
         ]
         .iter()
         .any(|type_| essence.is(type_))
-}
-
-/// The MIME type whose serialization C++ lends, or none for an empty one.
-pub(super) fn parse_lent_mime_type(serialization: ak::Span<'_, u8>) -> Option<MimeType> {
-    let serialization = core::str::from_utf8(serialization.as_slice()).expect("C++ lends UTF-8 strings");
-    MimeType::parse(&serialization.chars().collect::<Vec<_>>())
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#matches-about:blank

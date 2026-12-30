@@ -74,6 +74,7 @@ pub(crate) mod drag_and_drop;
 pub(crate) mod drag_data_store;
 pub(crate) mod drag_event;
 pub(crate) mod element_internals;
+pub(crate) mod embedded_content;
 pub(crate) mod embedder_policy;
 pub(crate) mod environments;
 pub(crate) mod error_event;

@@ -30,6 +30,7 @@ use crate::html::image_hooks::ImageHooks;
 use crate::html::key_input_hooks::{ClipboardHooks, PointersHooks};
 use crate::html::link::LinkedResourceSteps;
 use crate::html::media_data::MediaElementOps;
+use crate::html::navigable_container::EmbeddedContentHooks;
 use crate::html::navigation_hooks::NavigationHooks;
 use crate::html::window_hooks::WindowHooks;
 use crate::page::PageHooks;
@@ -82,6 +83,7 @@ pub struct BindingsHooks {
     pub clipboard: ClipboardHooks,
     pub close_watchers: CloseWatcherScriptOps,
     pub custom_elements: CustomElementHooks,
+    pub embedded_content: EmbeddedContentHooks,
     pub events: EventHooks,
     pub file_lists: FileListOps,
     pub form_submission: EntryListOps,

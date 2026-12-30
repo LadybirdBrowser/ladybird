@@ -150,7 +150,6 @@ set(SOURCES
     HTML/HistoryExecutor.cpp
     HTML/HTMLCanvasElement.cpp
     HTML/HTMLElement.cpp
-    HTML/HTMLEmbedElement.cpp
     HTML/HTMLIFrameElement.cpp
     HTML/HTMLImageElement.cpp
     HTML/HTMLInputElement.cpp
@@ -159,7 +158,6 @@ set(SOURCES
     HTML/HTMLMediaElement.cpp
     HTML/MediaControls.cpp
     HTML/MediaStatistics.cpp
-    HTML/HTMLObjectElement.cpp
     HTML/HTMLScriptElement.cpp
     HTML/HTMLTrackElement.cpp
     HTML/HTMLVideoElement.cpp
