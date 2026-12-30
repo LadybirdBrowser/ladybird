@@ -254,7 +254,6 @@ pub(crate) fn run_in_realm_of_world<R>(
     vm: &Vm,
     realm: Gc<Realm>,
     settings: &CppEnvironmentSettingsObject,
-    script_or_module: ScriptOrModule,
     steps: impl FnOnce() -> R,
 ) -> R {
     if settings.realm() == realm {
@@ -262,7 +261,6 @@ pub(crate) fn run_in_realm_of_world<R>(
     }
     let context = OwnedExecutionContext::create(0, 0, 0);
     context.set_realm(Some(realm));
-    context.set_script_or_module(script_or_module);
     vm.push_execution_context(context.as_non_null());
     let result = steps();
     assert_eq!(vm.pop_execution_context(), context.as_non_null());

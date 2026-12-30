@@ -27,7 +27,7 @@ use crate::runtime::module_namespace_object::ModuleNamespaceObject;
 use crate::runtime::object::{MayInterfereWithIndexedPropertyAccess, allocate_object};
 use crate::runtime::promise_capability::{PromiseCapability, new_promise_capability};
 use crate::runtime::promise_jobs::{
-    PromiseJob, ThenAction, create_promise_resolve_thenable_job, perform_promise_resolve_thenable,
+    PromiseJob, ThenAction, create_promise_resolve_thenable_job, perform_promise_resolve_thenable, run_as_job_callback,
 };
 use crate::runtime::promise_reaction::{PromiseReaction, PromiseReactionHandlers, PromiseReactionType, ThenFunctions};
 use crate::runtime::promise_resolving_function::PromiseResolvingFunction;
@@ -303,13 +303,21 @@ pub fn safe_promise_resolve(
         .expect("the capability has a Promise");
 
     // 3. Let deferredSteps be a new Abstract Closure that captures promise and resolution and performs the following steps when called:
-    let deferred_steps = create_heap_function(vm, (promise, resolution), |vm, &(promise, resolution)| {
-        // a. Perform ? PerformPromiseResolution(promise, resolution, deferred).
-        promise.perform_promise_resolution(vm, resolution, ThenCallTiming::Deferred);
+    let active_script_or_module = vm.get_active_script_or_module();
+    let deferred_steps = create_heap_function(
+        vm,
+        (promise, resolution, active_script_or_module),
+        |vm, &(promise, resolution, active_script_or_module)| {
+            // NB: The job calls deferredThen with HostCallJobCallback.
+            run_as_job_callback(vm, Some(promise.shape().realm()), active_script_or_module, || {
+                // a. Perform ? PerformPromiseResolution(promise, resolution, deferred).
+                promise.perform_promise_resolution(vm, resolution, ThenCallTiming::Deferred);
+            });
 
-        // b. Return undefined.
-        Ok(Value::UNDEFINED)
-    });
+            // b. Return undefined.
+            Ok(Value::UNDEFINED)
+        },
+    );
 
     // 4. Let deferredThen be CreateBuiltinFunction(deferredSteps, 0, "", « »).
     // 5. Let wrapper be OrdinaryObjectCreate(null).

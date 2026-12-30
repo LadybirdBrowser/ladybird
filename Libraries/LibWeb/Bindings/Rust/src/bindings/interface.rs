@@ -26,7 +26,7 @@ use libjs_rust::api::{
     EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject,
     JS_HOST_OBJECT_HOST_DATA_OFFSET, JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, JSHostObjectHooks,
     NativeAccessorFunctions, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
-    RawNativeFunctionPointer, Realm, RecordedCell, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperOffsets,
+    RawNativeFunctionPointer, Realm, RecordedCell, ThrowCompletionOr, Trace, Value, Vm, WrapperOffsets,
     get_function_realm, host_class_of, host_data_of, is_host_instance_of,
 };
 use libweb_rust::dom::bindings::InterfaceObjectRef;
@@ -979,7 +979,7 @@ fn run_with_temporary_execution_context<F: FnOnce() -> R, R>(realm: Gc<Realm>, c
     if callbacks_enabled {
         prepare_to_run_a_callback(vm, &settings_object);
     }
-    let result = run_in_realm_of_world(vm, realm, &settings_object, ScriptOrModule::Empty, steps);
+    let result = run_in_realm_of_world(vm, realm, &settings_object, steps);
     // NB: In the reverse order of the preparation, so that the callback cleanup finds the topmost script-having
     //     execution context that its preparation found.
     if callbacks_enabled {

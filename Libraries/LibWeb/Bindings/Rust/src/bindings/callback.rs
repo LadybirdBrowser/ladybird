@@ -13,7 +13,7 @@ use core::ptr::NonNull;
 
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, ForeignCellMember, Gc, Member, Object,
-    PropertyKey, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, call, construct,
+    PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm, call, construct,
 };
 use libweb_rust::html::custom_element_registry;
 
@@ -313,7 +313,7 @@ impl CallbackTypeData {
 
         verify_arguments_are_of_world_of_realm(vm, realm, this_argument, arguments);
 
-        let completion = run_in_realm_of_world(vm, realm, &relevant_settings, ScriptOrModule::Empty, || {
+        let completion = run_in_realm_of_world(vm, realm, &relevant_settings, || {
             // FIXME: 10. Let jsArgs be the result of converting args to a JavaScript arguments list.
             //            If this throws an exception, set completion to the completion value representing the thrown exception and jump to the step labeled return.
 
@@ -409,7 +409,7 @@ impl CallbackTypeData {
         let mut function = Value::from_object(object);
 
         // 10. If ! IsCallable(O) is false, then:
-        let completion = run_in_realm_of_world(vm, realm, &relevant_settings, ScriptOrModule::Empty, || 'completion: {
+        let completion = run_in_realm_of_world(vm, realm, &relevant_settings, || 'completion: {
             if !object.is_function() {
                 // 1. Let getResult be Get(O, opName).
                 // 2. If getResult is an abrupt completion, set completion to getResult and jump to the step labeled return.
@@ -648,7 +648,7 @@ impl CallbackFunction {
         //     callable’s return type.
         //     If this throws an exception, set completion to the completion value representing the thrown exception.
         // FIXME: This does no conversion.
-        let completion = run_in_realm_of_world(vm, realm, &relevant_settings, ScriptOrModule::Empty, || {
+        let completion = run_in_realm_of_world(vm, realm, &relevant_settings, || {
             construct(vm, function_value.as_function(), arguments, None).map(Value::from_object)
         });
 

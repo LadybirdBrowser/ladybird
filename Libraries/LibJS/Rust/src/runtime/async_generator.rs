@@ -29,7 +29,7 @@ use crate::runtime::native_function::NativeFunction;
 use crate::runtime::object::MayInterfereWithIndexedPropertyAccess;
 use crate::runtime::promise::{Promise, promise_resolve};
 use crate::runtime::promise_capability::IntrinsicPromiseCapability;
-use crate::runtime::promise_jobs::run_in_new_execution_context;
+use crate::runtime::promise_jobs::run_as_job_callback;
 use crate::runtime::promise_reaction::{PromiseReactionHandlers, PromiseReactionType, ThenFunctions};
 use crate::runtime::realm::Realm;
 
@@ -51,6 +51,8 @@ pub struct AsyncGenerator {
     async_generator_context: GcRefCell<Option<OwnedExecutionContext>>, // [[AsyncGeneratorContext]]
     async_generator_queue: GcRefCell<VecDeque<AsyncGeneratorRequest>>, // [[AsyncGeneratorQueue]]
     generator_brand: Option<&'static str>,            // [[GeneratorBrand]]
+    /// The script or module that the last await of a generator without one of its own captured from its caller.
+    script_or_module_of_caller: GcRefCell<ScriptOrModule>,
 }
 
 define_cell!(AsyncGenerator, Object, extends: [Object], finalize: finalize);
@@ -89,6 +91,7 @@ impl AsyncGenerator {
             async_generator_context: GcRefCell::new(Some(execution_context)),
             async_generator_queue: GcRefCell::new(VecDeque::new()),
             generator_brand: None,
+            script_or_module_of_caller: GcRefCell::new(ScriptOrModule::Empty),
         })
     }
 
@@ -198,12 +201,29 @@ impl AsyncGenerator {
             promise.perform_then_with(vm, ThenFunctions::OfAwait(handlers), None);
         }
 
+        if matches!(
+            self.async_generator_context_ref().script_or_module(),
+            ScriptOrModule::Empty
+        ) {
+            *self.script_or_module_of_caller.borrow_mut(vm) = vm.get_active_script_or_module();
+        }
+
         // 8. Return ? RunCallerContext(empty).
         vm.pop_execution_context();
         Ok(())
     }
 
     pub fn resume_after_await(&self, vm: &Vm, value: Value, fulfilled: bool) -> ThrowCompletionOr<Value> {
+        let script_or_module_of_caller = self.script_or_module_of_caller.replace(ScriptOrModule::Empty);
+        if matches!(script_or_module_of_caller, ScriptOrModule::Empty) {
+            return self.run_suspended_context(vm, value, fulfilled);
+        }
+        run_as_job_callback(vm, self.realm_of_context(), script_or_module_of_caller, || {
+            self.run_suspended_context(vm, value, fulfilled)
+        })
+    }
+
+    fn run_suspended_context(&self, vm: &Vm, value: Value, fulfilled: bool) -> ThrowCompletionOr<Value> {
         // 3.a. Perform Completion(RunSuspendedContext(asyncContext, NormalCompletion(value))).
         // 5.a. Perform Completion(RunSuspendedContext(asyncContext, ThrowCompletion(reason))).
 
@@ -226,10 +246,7 @@ impl AsyncGenerator {
         };
         if let Some(result) = self.execute(vm, completion) {
             // NB: HostCallJobCallback would call the function of the await with the script of the generator active.
-            let realm = vm.current_realm();
-            run_in_new_execution_context(vm, realm, script_or_module, || {
-                run_in_new_execution_context(vm, realm, ScriptOrModule::Empty, || self.finish(vm, result));
-            });
+            run_as_job_callback(vm, vm.current_realm(), script_or_module, || self.finish(vm, result));
         }
 
         // 5. Assert: When we reach this step, context has already been removed from the execution context stack and

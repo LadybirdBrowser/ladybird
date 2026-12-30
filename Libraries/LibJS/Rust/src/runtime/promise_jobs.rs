@@ -213,6 +213,24 @@ fn run_as_function_of_realm<T>(vm: &Vm, realm: Gc<Realm>, steps: impl FnOnce() -
     run_in_new_execution_context(vm, Some(realm), ScriptOrModule::Empty, steps)
 }
 
+/// Runs `steps` as HostCallJobCallback calls a built-in function of `realm`, given the script or module that was active
+/// when HostMakeJobCallback made the JobCallback.
+pub fn run_as_job_callback<T>(
+    vm: &Vm,
+    realm: Option<Gc<Realm>>,
+    active_script_or_module: ScriptOrModule,
+    steps: impl FnOnce() -> T,
+) -> T {
+    let script_realm = match active_script_or_module {
+        ScriptOrModule::Empty => return run_in_new_execution_context(vm, realm, ScriptOrModule::Empty, steps),
+        ScriptOrModule::Script(script) => script.realm(),
+        ScriptOrModule::Module(module) => module.realm(),
+    };
+    run_in_new_execution_context(vm, Some(script_realm), active_script_or_module, || {
+        run_in_new_execution_context(vm, realm, ScriptOrModule::Empty, steps)
+    })
+}
+
 pub fn run_in_new_execution_context<T>(
     vm: &Vm,
     realm: Option<Gc<Realm>>,
