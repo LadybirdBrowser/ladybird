@@ -98,6 +98,10 @@ section {
     white-space: nowrap;
 }
 
+.color-swatches {
+    padding: 4px;
+}
+
 .card {
     margin-bottom: 0;
 }
