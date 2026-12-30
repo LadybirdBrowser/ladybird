@@ -3561,12 +3561,21 @@ fn style_queued<T: Sync>(
 /// against the whole rule index whatever the display of the elements above it, for a read of the
 /// style of the last one. The elements after one left without a record are not styled.
 pub(super) fn style_chain(context: &PassContext<'_>, chain: &[StyleNodeID]) -> Statistics {
+    let has_styled_parent = |index: usize| index == 0 || context.records.computed(chain[index - 1]);
+    style_elements(
+        context,
+        (0..chain.len())
+            .take_while(|&index| has_styled_parent(index))
+            .map(|index| chain[index]),
+    )
+}
+
+/// Style each of `elements` in turn, matching it against the whole rule index, over the records `context` holds as the
+/// iterator answers it.
+pub(super) fn style_elements(context: &PassContext<'_>, elements: impl Iterator<Item = StyleNodeID>) -> Statistics {
     let mut scratch = Box::new(Scratch::new(context));
-    for &node in chain {
+    for node in elements {
         scratch.style_element(context, None, node, None, PARENT_CHANGED);
-        if !context.records.computed(node) {
-            break;
-        }
     }
     let mut statistics = Statistics::default();
     statistics.add(scratch);
