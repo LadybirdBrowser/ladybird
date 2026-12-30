@@ -11,6 +11,7 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 use libjs_rust::api::ref_cell_for_trace;
+use std::rc::Rc;
 
 use libjs_rust::api::{
     Array, CellRoot, DeferGc, EmbedderCell, EmbedderClass, EmbedderValue, Gc, Must, NativeFunction, Object, Promise,
@@ -769,6 +770,50 @@ impl RootedOnceSteps {
     pub(crate) fn run(self) {
         OnceSteps(self.0.cell()).run(Vm::of_this_thread());
     }
+}
+
+#[derive(Trace)]
+struct ThreadPoolSteps<C: Trace + 'static, T: 'static> {
+    captures: C,
+    #[gc(untraced)]
+    result: Rc<Cell<Option<T>>>,
+    #[gc(untraced)]
+    on_complete: fn(&Vm, C, T),
+}
+
+impl<C: Trace + Clone, T> Clone for ThreadPoolSteps<C, T> {
+    fn clone(&self) -> Self {
+        Self {
+            captures: self.captures.clone(),
+            result: self.result.clone(),
+            on_complete: self.on_complete,
+        }
+    }
+}
+
+/// Runs `work` on the thread pool, and then `on_complete` with the captures and the result on the event loop of this
+/// thread, unless the agent has gone away by then.
+pub(crate) fn run_on_thread_pool<C: Trace + Clone + 'static, T: Send + 'static>(
+    vm: &Vm,
+    work: impl FnOnce() -> T + Send + 'static,
+    captures: C,
+    on_complete: fn(&Vm, C, T),
+) {
+    let result = Rc::new(Cell::new(None));
+    let captures = ThreadPoolSteps {
+        captures,
+        result: result.clone(),
+        on_complete,
+    };
+    let steps = OnceSteps::new(vm, captures, |vm, steps: ThreadPoolSteps<C, T>| {
+        let result = steps.result.take().expect("the work has a result");
+        (steps.on_complete)(vm, steps.captures, result);
+    })
+    .rooted();
+    libweb_rust::thread_pool::run_on_thread_pool(work, move |value| {
+        result.set(Some(value));
+        steps.run();
+    });
 }
 
 pub(crate) fn pending_steps<C: Trace + Clone + 'static>(vm: &Vm, captures: C, steps: fn(&Vm, C)) -> *mut c_void {

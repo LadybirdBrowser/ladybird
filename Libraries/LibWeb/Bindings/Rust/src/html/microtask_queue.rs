@@ -183,7 +183,7 @@ pub(crate) fn did_reject_promise_without_handler(vm: &Vm) {
 }
 
 /// Runs the steps in the decoded SVG document if there is one, as a task with that document does.
-fn run_in_decoded_svg_document<F: FnOnce()>(decoded_svg_document: Option<&CppCell>, steps: F) {
+pub(crate) fn run_in_decoded_svg_document<F: FnOnce()>(decoded_svg_document: Option<&CppCell>, steps: F) {
     unsafe extern "C" fn run_steps<F: FnOnce()>(context: *mut c_void) {
         // SAFETY: The context is the steps, which outlive the call.
         let steps = unsafe { &mut *context.cast::<Option<F>>() };

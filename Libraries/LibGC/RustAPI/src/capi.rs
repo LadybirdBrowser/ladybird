@@ -199,6 +199,8 @@ unsafe extern "C" {
     pub fn gc_marker_pin_cell(marker: *mut GCMarker, cell: *const c_void);
     pub fn gc_marker_visit_ephemeron_without_pinning(marker: *mut GCMarker, key: *mut c_void, value: *mut c_void);
 
+    pub safe fn gc_forbid_heap_access_on_this_thread();
+
     pub fn gc_root_create(cell: *mut c_void) -> *mut GCRoot;
     pub fn gc_root_destroy(root: *mut GCRoot);
     pub fn gc_root_cell(root: *const GCRoot) -> *mut c_void;

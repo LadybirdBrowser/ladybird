@@ -264,6 +264,9 @@ GC_API void gc_heap_record_slot(GCHeap*, void const* slot, int kind);
 // call this only for cells whose "moved" bit is set.
 GC_API uint32_t gc_cell_identity_hash(GCCell const*);
 
+// See GC::forbid_heap_access_on_this_thread().
+GC_API void gc_forbid_heap_access_on_this_thread(void);
+
 GC_API GCRoot* gc_root_create(GCCell*);
 GC_API void gc_root_destroy(GCRoot*);
 GC_API GCCell* gc_root_cell(GCRoot const*);

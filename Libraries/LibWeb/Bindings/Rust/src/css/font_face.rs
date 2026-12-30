@@ -882,7 +882,7 @@ impl FontFace {
                     //    When this is completed, successfully or not, queue a task to run the following steps synchronously:
                     // NB: did_load_data() implements the steps of that task.
                     let data = font_face.data.take();
-                    load_font(&data, None, font_face);
+                    load_font(vm, &data, None, font_face);
                 });
             },
         );

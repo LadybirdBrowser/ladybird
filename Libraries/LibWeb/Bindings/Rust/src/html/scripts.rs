@@ -548,7 +548,7 @@ pub unsafe extern "C" fn web_html_create_a_cached_classic_script_of_world(
         Some((cache_partition, filename.clone())),
     );
     if compilation.needs_compiling() {
-        compilation.compile();
+        compilation.set_compiled(compilation.work()());
     }
     compilation.finish();
     create_a_classic_script_from_compilation(

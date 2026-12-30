@@ -24,7 +24,6 @@ set(SOURCES
     CSS/CSSStyleProperties.cpp
     CSS/CustomPropertyData.cpp
     CSS/Fetch.cpp
-    CSS/FontLoading.cpp
     CSS/Invalidation/ElementStateInvalidator.cpp
     CSS/Invalidation/MediaQueryInvalidator.cpp
     CSS/MediaList.cpp
@@ -177,7 +176,6 @@ set(SOURCES
     HTML/Scripting/ModuleScript.cpp
     HTML/Scripting/Script.cpp
     HTML/Scripting/ScriptAbortHandle.cpp
-    HTML/Scripting/ScriptCompilation.cpp
     HTML/Scripting/ScriptDebugger.cpp
     HTML/Scripting/ScriptRegistry.cpp
     HTML/Scripting/SimilarOriginWindowAgent.cpp

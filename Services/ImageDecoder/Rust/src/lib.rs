@@ -19,4 +19,3 @@ mod decode;
 mod entry;
 pub mod ipc_types;
 mod server;
-mod thread_pool;

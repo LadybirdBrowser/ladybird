@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+//! The thread pool of the process, for programs that link LibThreading.
+
 use std::ffi::c_void;
 
 unsafe extern "C" {

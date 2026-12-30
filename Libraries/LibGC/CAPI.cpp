@@ -10,6 +10,7 @@
 #include <LibGC/BlockDescriptor.h>
 #include <LibGC/CAPI.h>
 #include <LibGC/Heap.h>
+#include <LibGC/HeapAccess.h>
 #include <LibGC/HeapBlock.h>
 #include <LibGC/HeapRegion.h>
 #include <LibGC/PrimitiveStorage.h>
@@ -512,6 +513,11 @@ void gc_heap_record_slot(GCHeap* heap, void const* slot, int kind)
 uint32_t gc_cell_identity_hash(GCCell const* cell)
 {
     return FFI::rust_gc_cell_identity_hash(heap_region_base(), cell);
+}
+
+void gc_forbid_heap_access_on_this_thread()
+{
+    forbid_heap_access_on_this_thread();
 }
 
 GCRoot* gc_root_create(GCCell* cell)

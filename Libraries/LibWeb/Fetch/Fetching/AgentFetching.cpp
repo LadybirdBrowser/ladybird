@@ -59,7 +59,6 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/ScriptCompilation.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WorkerGlobalScope.h>
@@ -1050,10 +1049,13 @@ GC::Ptr<Infrastructure::Body> adopt_navigation_response_body(HTML::EnvironmentSe
     return create_body_view(settings_object, response);
 }
 
+// NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/html/script_compilation.rs.
+extern "C" void web_html_compiled_script_cache_clear();
+
 void clear_http_memory_cache()
 {
     clear_http_memory_cache_entries();
-    HTML::ScriptCompilation::clear_cache();
+    web_html_compiled_script_cache_clear();
 }
 
 class ResourceLoaderKnownHSTSHostProvider final : public Engine::KnownHSTSHostProvider {

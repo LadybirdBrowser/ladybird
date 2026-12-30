@@ -144,3 +144,7 @@ extern "C" fn gc_weak_impl_unref(weak_impl: *mut GCWeakImpl) {
     // SAFETY: The stand-ins only see the impls they made.
     unsafe { (*weak_impl.cast::<WeakImplForTest>()).reference_count -= 1 };
 }
+
+// NB: The tests have no heap.
+#[unsafe(no_mangle)]
+extern "C" fn gc_forbid_heap_access_on_this_thread() {}

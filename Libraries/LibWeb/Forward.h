@@ -501,7 +501,6 @@ class NavigationObserver;
 class OffscreenCanvas;
 class RemoteNavigable;
 class RemoteWindow;
-class ScriptCompilation;
 class ScriptRegistry;
 class SessionHistoryEntry;
 class SharedWorkerGlobalScope;

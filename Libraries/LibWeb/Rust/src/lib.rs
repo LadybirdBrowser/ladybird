@@ -62,6 +62,8 @@ pub(crate) mod stage;
 pub(crate) mod stage_thread;
 pub(crate) mod style_layout_pool;
 pub(crate) mod svg;
+#[cfg(not(test))]
+pub mod thread_pool;
 pub mod translation;
 mod unicode;
 pub mod webdriver;
