@@ -8,7 +8,7 @@
     },
     "content_scripts": [
         {
-            "matches": ["*://page.unload.localhost/*reload-pending-injection-page-*"],
+            "matches": ["*://page.unload.localhost/*pending-injection-page-*"],
             "js": ["pending-injection.js"],
             "run_at": "document_end"
         },

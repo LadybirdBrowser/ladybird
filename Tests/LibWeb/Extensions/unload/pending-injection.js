@@ -2,7 +2,14 @@
 // the navigation, when the extension cannot yet inject into the tab.
 (() => {
     const id = browser.runtime.id;
-    const report = (step, value) => opener?.postMessage({ id, step, value }, "*");
+    function sendAndReport(message, step) {
+        const report = value => opener?.postMessage({ id, step, value }, "*");
+        browser.runtime.sendMessage(message).then(report, error => report(`rejected: ${error.message}`));
+    }
+    if (location.pathname.endsWith(`/pending-injection-page-${id}`)) {
+        sendAndReport("queue injection", "queued");
+        return;
+    }
     if (!location.pathname.endsWith(`/reload-pending-injection-page-${id}`)) return;
 
     browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -11,8 +18,5 @@
     addEventListener("message", event => {
         if (event.data?.reloadAndAsk === id) browser.runtime.sendMessage({ reloadAndAsk: event.data.report });
     });
-    browser.runtime.sendMessage("ask").then(
-        answer => report("listening", answer),
-        error => report("listening", `rejected: ${error.message}`)
-    );
+    sendAndReport("ask", "listening");
 })();
