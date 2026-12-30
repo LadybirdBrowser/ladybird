@@ -94,6 +94,9 @@ partial interface Document {
     Element? elementFromPoint(double x, double y);
     sequence<Element> elementsFromPoint(double x, double y);
     CaretPosition? caretPositionFromPoint(double x, double y, optional CaretPositionFromPointOptions options = {});
+    // INTEROP: The coordinates are optional.
+    // https://github.com/w3c/csswg-drafts/pull/12362
+    Range? caretRangeFromPoint(optional double x = 0, optional double y = 0);
     readonly attribute Element? scrollingElement;
 };
 

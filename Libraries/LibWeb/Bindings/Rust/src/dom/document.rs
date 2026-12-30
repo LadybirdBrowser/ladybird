@@ -1282,6 +1282,19 @@ pub(crate) fn caret_position_from_point(
     }))
 }
 
+/// https://github.com/w3c/csswg-drafts/pull/12362
+pub(crate) fn caret_range_from_point(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+) -> WebIdlResult<Option<Ref<Range>>> {
+    // SAFETY: The document is live, and the Range keeps the node before anything calls into C++.
+    let boundary =
+        unsafe { libweb_rust::html::mouse_selection::document_caret_range_from_point(cx, this.cell(), x, y) };
+    Ok(boundary.map(|boundary| Range::create(cx.vm(), cx, boundary, boundary)))
+}
+
 fn document_ptr(this: &DomNode) -> *mut c_void {
     this.as_ptr()
 }

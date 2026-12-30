@@ -36,12 +36,14 @@ second</textarea>
             const rect = control.getBoundingClientRect();
             const x = rect.left + column * advance;
             const position = document.caretPositionFromPoint(x, rect.top + y, options);
+            const range = document.caretRangeFromPoint(x, rect.top + y);
             println(`${description}:`);
             println(`    position: ${describe(position.offsetNode, position.offset)}`);
             if (position.offsetNode === control) {
                 const caretX = position.getClientRect().x - rect.left;
                 println(`    client rect is at the caret: ${Math.abs(caretX - position.offset * advance) < 1}`);
             }
+            println(`    range: ${describe(range.startContainer, range.startOffset)}, collapsed: ${range.collapsed}`);
         }
 
         check("Start of an input", field, 0, 20);

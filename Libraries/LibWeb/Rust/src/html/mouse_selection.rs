@@ -2123,6 +2123,29 @@ pub unsafe fn document_caret_position_from_point<'a>(
     Some((unsafe { &*core::ptr::from_ref(node.cell()) }, offset, client_rect))
 }
 
+/// Where the collapsed range starts and ends that caretRangeFromPoint() answers for `document`.
+/// https://github.com/w3c/csswg-drafts/pull/12362
+///
+/// # Safety
+///
+/// The document must be live. The node is only guaranteed to stay alive until the caller next calls into C++, so the
+/// caller must root it, as making a range with it does, before then.
+pub unsafe fn document_caret_range_from_point(
+    cx: impl crate::dom::bindings::OnMainThread,
+    document: &NodeCell,
+    x: f64,
+    y: f64,
+) -> Option<(&NodeCell, u32)> {
+    let (mut main_thread, document_ref) = crate::dom::bindings::main_thread_and_node(cx, document);
+    let state = MouseSelection::idle();
+    let mut selector = MouseSelector::new(&mut main_thread, &state, document_ref);
+    let (node, offset, _) = selector.caret_position_for_script(x, y, &[])?;
+    // NB: A caret offset in a text control counts code units of its value, which are not boundary points of the control.
+    let offset = if is_text_control(&node) { 0 } else { offset };
+    // SAFETY: The node is in the document, which keeps it alive until the caller next calls into C++.
+    Some((unsafe { &*core::ptr::from_ref(node.cell()) }, offset))
+}
+
 /// What elementFromPoint() answers for `context`, a document or a shadow root.
 /// https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint
 ///
