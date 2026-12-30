@@ -31,3 +31,11 @@ def crate_types(args):
 
 def externs(args):
     return [args[i + 1].split("=", 1)[1] for i, a in enumerate(args) if a == "--extern" and "=" in args[i + 1]]
+
+
+def unit_key(record):
+    """What tells the unit of a record from others: where a build script's output goes, or what rustc is to write."""
+    if record["kind"] == "build-script":
+        return record["env"]["OUT_DIR"]
+    args = record["argv"][1:]
+    return arg(args, "--out-dir"), arg(args, "--crate-name"), codegen_option(args, "extra-filename")

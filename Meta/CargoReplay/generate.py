@@ -19,10 +19,10 @@ from CargoReplay import subst  # noqa: E402
 from CargoReplay.record import read_invocation  # noqa: E402
 from CargoReplay.record import test_binary_target  # noqa: E402
 from CargoReplay.units import arg  # noqa: E402
-from CargoReplay.units import codegen_option  # noqa: E402
 from CargoReplay.units import crate_types  # noqa: E402
 from CargoReplay.units import externs  # noqa: E402
 from CargoReplay.units import required_arg  # noqa: E402
+from CargoReplay.units import unit_key  # noqa: E402
 
 LINKED = ("staticlib", "bin", "proc-macro", "cdylib", "dylib")
 
@@ -81,12 +81,7 @@ def main():
     seen = {}
     for line in open(options.records):
         r = json.loads(line)
-        args = r["argv"][1:]
-        key = (
-            r["env"]["OUT_DIR"]
-            if r["kind"] == "build-script"
-            else (arg(args, "--out-dir"), arg(args, "--crate-name"), codegen_option(args, "extra-filename"))
-        )
+        key = unit_key(r)
         # cargo doesn't run a unit again once an earlier invocation built it.
         if key in seen:
             if {**seen[key], "invocation": None} != {**r, "invocation": None}:
