@@ -8,6 +8,7 @@ set(TEST_SOURCES
     TestFetchEngineRecord.cpp
     TestFetchEventTypes.cpp
     TestFetchExecutor.cpp
+    TestFetchRequest.cpp
     TestFetchWholeBodyRead.cpp
     TestGeneratedPages.cpp
 )
