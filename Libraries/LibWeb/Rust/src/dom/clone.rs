@@ -69,6 +69,13 @@ unsafe extern "C" {
     fn web_dom_document_copy_mode(copy: RawNodeRef, node: RawNodeRef);
 }
 
+/// Gives the document `copy` the mode of the document `node`.
+/// https://dom.spec.whatwg.org/#concept-document-mode
+pub(crate) fn copy_document_mode(_: &mut MainThread<'_>, copy: NodeRef, node: NodeRef) {
+    // SAFETY: The documents are live.
+    unsafe { web_dom_document_copy_mode(copy, node) };
+}
+
 /// Whether the children of `node`, which is cloned with the fallback registry of the scope where
 /// `uses_fallback_registry` says so, are cloned with it too, as childFallbackRegistry of step 5 says.
 fn children_use_fallback_registry(node: NodeRef, uses_fallback_registry: bool) -> bool {
@@ -194,8 +201,7 @@ fn clone_single_document(main_thread: &mut MainThread<'_>, document: NodeRef, no
     if is_html_document {
         core.add_flags(DOCUMENT_IS_HTML_DOCUMENT);
     }
-    // SAFETY: The documents are live.
-    unsafe { web_dom_document_copy_mode(copy, node) };
+    copy_document_mode(main_thread, copy, node);
     core.set_loading_flag(
         DocumentLoadingFlag::AllowDeclarativeShadowRoots,
         source.has_loading_flag(DocumentLoadingFlag::AllowDeclarativeShadowRoots),

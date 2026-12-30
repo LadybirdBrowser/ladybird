@@ -145,7 +145,6 @@ use crate::page::fullscreen;
 use crate::page::page::CppPage;
 
 unsafe extern "C" {
-    fn web_dom_document_create_for_parse_html(settings_object: *mut c_void) -> NonNull<NodeCell>;
     fn web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(
         host_suffix_string: usize,
         original_host: *const FfiUrlHost,
@@ -1127,7 +1126,6 @@ unsafe extern "C" {
         document: *mut c_void,
     );
     fn web_dom_document_set_was_initial_about_blank_opened(document: *mut c_void);
-    fn web_dom_document_set_no_quirks_mode(document: *mut c_void);
     fn web_dom_document_set_page_showing(document: *mut c_void, value: bool);
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
     fn web_dom_document_exit_picture_in_picture(document: *mut c_void, promise: *mut c_void);
@@ -1912,8 +1910,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     );
 
     // 16. Set document to no-quirks mode.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { web_dom_document_set_no_quirks_mode(document_pointer) };
+    dom_bindings::set_document_to_no_quirks_mode(cx, document.cell());
 
     // INTEROP: The HTML Standard says the document open steps do not affect whether a Document is ready for post-load
     //          tasks. Blink and WebKit reset their corresponding frame load-completion state, while Gecko marks the
@@ -2347,17 +2344,31 @@ pub(crate) enum ParseHTMLUnsafeOptionsOrTrustedHTMLParserOptions {
 
 /// A new Document for parseHTML() and parseHTMLUnsafe(), whose content type is "text/html" and whose allow
 /// declarative shadow roots is true.
-fn create_document_for_parse_html(settings_object: &CppEnvironmentSettingsObject) -> DomNode {
-    // SAFETY: The settings object is live, and the bindings run on the main thread.
-    let document = unsafe { web_dom_document_create_for_parse_html(settings_object.as_ptr()) };
-    // SAFETY: LibWeb returns a new live Document.
-    node_of(unsafe { document.as_ref() })
+fn create_document_for_parse_html(cx: &BrandedCallContext<'_>) -> DomNode {
+    let associated_document = associated_document_for_parse_html(cx);
+    let document = node_of(dom_bindings::create_document_for_fragment_parsing(
+        cx,
+        associated_document.cell(),
+    ));
+    dom_bindings::set_document_content_type(cx, document.cell(), Utf16FlyString::from_utf8("text/html"));
+    dom_bindings::document_set_loading_flag(
+        cx,
+        document.cell(),
+        DocumentLoadingFlag::AllowDeclarativeShadowRoots,
+        true,
+    );
+    document
+}
+
+/// This's relevant global object's associated Document.
+fn associated_document_for_parse_html(cx: &BrandedCallContext<'_>) -> CppDocument {
+    window_from_global_object(cx.realm().global_object())
+        .expect("this's relevant global object is a Window")
+        .associated_document()
 }
 
 pub(crate) fn set_origin_for_parse_html(cx: &BrandedCallContext<'_>, document: &DomNode) {
-    let window =
-        window_from_global_object(cx.realm().global_object()).expect("this's relevant global object is a Window");
-    let origin = dom_bindings::document_origin(cx, window.associated_document().cell());
+    let origin = dom_bindings::document_origin(cx, associated_document_for_parse_html(cx).cell());
     dom_bindings::set_document_origin(cx, document.cell(), origin);
 }
 
@@ -2401,7 +2412,7 @@ pub(crate) fn parse_html_unsafe(
     // NOTE: Since document does not have a browsing context, scripting is disabled.
     // 3. Set document's allow declarative shadow roots to true.
     // NB: This sets the origin after parsing, as LibWeb always has.
-    let document = create_document_for_parse_html(&settings_object);
+    let document = create_document_for_parse_html(cx);
 
     // 4. Let sanitizerConfig be the result of getting a sanitizer config from options given compliantOptions and
     //    false.
@@ -2430,14 +2441,11 @@ pub(crate) fn parse_html(
     html: Utf16String,
     options: SetHTMLOptions,
 ) -> WebIdlResult<DomNode> {
-    // NB: The global object of the realm of the call is this's relevant global object.
-    let settings_object = relevant_settings_object(cx.realm().global_object());
-
     // 1. Let document be a new Document, whose content type is "text/html" and origin is this's relevant global
     //    object's associated Document's origin.
     // NOTE: Since document does not have a browsing context, scripting is disabled.
     // 2. Set document's allow declarative shadow roots to true.
-    let document = create_document_for_parse_html(&settings_object);
+    let document = create_document_for_parse_html(cx);
     set_origin_for_parse_html(cx, &document);
 
     // 3. Let sanitizerConfig be the result of getting a sanitizer config from options given options and true.

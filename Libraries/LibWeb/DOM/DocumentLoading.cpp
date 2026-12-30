@@ -41,7 +41,6 @@ void web_dom_load_media_document(DOM::Document&, HTML::NavigationParams const&, 
 
 // Called by Bindings/Rust/src/dom/document_loading.rs.
 void web_dom_document_set_deferred_parser_start(DOM::Document&, GC::Cell&, void (*steps)(GC::Cell*));
-void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document&, bool);
 }
 
 static void add_pdf_viewer_ready_listener(DOM::Document& document, GC::Ref<Fetch::Infrastructure::ResponseView> response)
@@ -60,11 +59,6 @@ void web_dom_document_set_deferred_parser_start(DOM::Document& document, GC::Cel
     document.set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { cell }, steps), [](auto& cell, auto& steps) {
         steps(cell.ptr());
     }));
-}
-
-void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document& document, bool parser_cannot_change_the_mode)
-{
-    document.set_parser_cannot_change_the_mode(parser_cannot_change_the_mode);
 }
 
 static Optional<ByteBuffer>& pdf_viewer_markup()

@@ -31,7 +31,6 @@ use crate::dom::insert::parser_insert;
 use crate::dom::links::append_new_child_for_parser;
 use crate::dom::links::append_new_text_for_parser;
 use crate::dom::links::finish_element_for_parser;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DOCUMENT_HAS_MUTATION_LISTENER;
 use crate::dom::node_objects::ParserAllocations;
@@ -49,16 +48,13 @@ use crate::dom::strings::units_contain_ascii;
 use crate::html::form_controls::is_resettable_html_element_class;
 use crate::html::form_controls::run_reset_algorithm_of_new_element;
 use crate::html::parser::insert_node_for_parser;
+use crate::html::parser::{set_document_encoding, set_document_mode};
 use crate::html::text_control::INPUT_PARSER_IS_APPENDING_ATTRIBUTES;
 use crate::html::text_control::text_control_core;
 use crate::html::the_end::run_the_end_without_an_html_parser;
 use crate::namespace;
 use crate::stage::MainThread;
-
-unsafe extern "C" {
-    /// Sets the encoding of `document` to UTF-8, and its mode to "quirks".
-    fn web_html_fragment_fast_path_begin_document(document: &NodeCell);
-}
+use libweb_html_tokenizer::parser::RustFfiHtmlQuirksMode;
 
 /// The interned string with the code units of `input` in `start..start + length`, which are lowercase ASCII letters,
 /// digits and hyphens.
@@ -560,8 +556,8 @@ pub(crate) fn try_parse_document(main_thread: &mut MainThread<'_>, document: Nod
     };
 
     // NB: These are what creating the parser for a decoded string and running it would have set.
-    // SAFETY: The document is live.
-    unsafe { web_html_fragment_fast_path_begin_document(document.cell()) };
+    set_document_encoding(document, "UTF-8");
+    set_document_mode(main_thread, document, RustFfiHtmlQuirksMode::Yes);
 
     let insert_html_element = |main_thread: &mut MainThread<'_>, parent: NodeRef, local_name: &str| {
         let local_name = ak::Utf16FlyString::from_utf8(local_name);

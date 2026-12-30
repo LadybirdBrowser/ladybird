@@ -51,8 +51,4 @@ Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Eleme
 WEB_API void record_non_author_stylesheets(DOM::Document&);
 WEB_API bool non_author_stylesheets_are_recorded(DOM::Document const&);
 
-// Called once a document knows its mode, ahead of its first style flush: records its user-agent and user sheets, and
-// has the render owner take their rules in beside the caller.
-WEB_API void prepare_non_author_stylesheets(DOM::Document&);
-
 }
