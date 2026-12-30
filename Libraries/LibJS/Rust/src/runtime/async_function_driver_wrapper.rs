@@ -11,12 +11,13 @@ use crate::gc::gc_ref_cell::GcRefCell;
 use crate::interpreter::execution_context::OwnedExecutionContext;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
+use crate::layout::execution_context::ScriptOrModule;
 use crate::layout::member::Member;
 use crate::layout::value::Value;
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Completion, CompletionType, ThrowCompletionOr};
 use crate::runtime::promise::{Promise, PromiseState, promise_resolve};
-use crate::runtime::promise_jobs::PromiseJob;
+use crate::runtime::promise_jobs::{PromiseJob, run_as_job_callback};
 use crate::runtime::promise_reaction::{PromiseReactionHandlers, ThenFunctions};
 use crate::runtime::realm::Realm;
 use crate::runtime::special_property_cache::{self, SpecialPropertyKey};
@@ -28,6 +29,8 @@ pub struct AsyncFunctionDriverWrapper {
     top_level_promise: Gc<Promise>,
     #[gc(owned = "the driver owns its context until the function completes or the driver dies")]
     context: GcRefCell<Option<OwnedExecutionContext>>,
+    /// The script or module that the awaits of a function without one of its own capture from its caller.
+    script_or_module_of_caller: ScriptOrModule,
 }
 
 define_cell!(AsyncFunctionDriverWrapper, Other);
@@ -85,10 +88,15 @@ impl AsyncFunctionDriverWrapper {
     /// The call runs in its own context until the first await that schedules a job. Only then does the function
     /// need a driver and a copy of the frame. All later awaits resume that same frame.
     fn create(vm: &Vm, top_level_promise: Gc<Promise>) -> Gc<Self> {
+        let script_or_module_of_caller = match vm.running_execution_context_ref().script_or_module() {
+            ScriptOrModule::Empty => vm.get_active_script_or_module(),
+            _ => ScriptOrModule::Empty,
+        };
         vm.heap().allocate(|_| Self {
             header: CellHeader::for_class(Self::CLASS),
             top_level_promise,
             context: GcRefCell::new(Some(vm.running_execution_context_ref().copy_for_suspension())),
+            script_or_module_of_caller,
         })
     }
 
@@ -190,6 +198,15 @@ impl AsyncFunctionDriverWrapper {
 
     /// Runs the reaction of an await, in the async function's own frame.
     pub fn resume(this: Gc<Self>, vm: &Vm, value: Value, fulfilled: bool) -> ThrowCompletionOr<Value> {
+        if matches!(this.script_or_module_of_caller, ScriptOrModule::Empty) {
+            return Self::run_suspended_context(this, vm, value, fulfilled);
+        }
+        run_as_job_callback(vm, this.realm(), this.script_or_module_of_caller, || {
+            Self::run_suspended_context(this, vm, value, fulfilled)
+        })
+    }
+
+    fn run_suspended_context(this: Gc<Self>, vm: &Vm, value: Value, fulfilled: bool) -> ThrowCompletionOr<Value> {
         // 3.a. Perform Completion(RunSuspendedContext(asyncContext, NormalCompletion(value))).
         // 5.a. Perform Completion(RunSuspendedContext(asyncContext, ThrowCompletion(reason))).
 
