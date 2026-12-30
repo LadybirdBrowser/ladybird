@@ -72,6 +72,7 @@ impl FlatTree for Document {
         flat_tree_parent(node)
     }
 
+    #[inline(always)]
     fn children(self, node: NodeRef) -> impl Iterator<Item = NodeRef> {
         let is_left_out = |shadow_root: NodeRef| match self {
             Self::Rendered => false,
@@ -82,11 +83,11 @@ impl FlatTree for Document {
             true => assigned_node_count(node),
             false => 0,
         };
+        if assigned_count != 0 {
+            return Children::Assigned(node, 0..assigned_count);
+        }
         let parent = node.shadow_root().filter(|&root| !is_left_out(root)).unwrap_or(node);
-        let children = (assigned_count == 0).then(|| parent.children());
-        (0..assigned_count)
-            .map(move |index| assigned_node(node, index))
-            .chain(children.into_iter().flatten())
+        Children::From(parent.first_child())
     }
 
     fn dom_parent(self, node: NodeRef) -> Option<NodeRef> {
@@ -99,6 +100,30 @@ impl FlatTree for Document {
 
     fn is_character_data(self, node: NodeRef) -> bool {
         node.class_id().is_a(NodeClassId::CharacterData)
+    }
+}
+
+/// The children of a node in the flat tree of a document.
+enum Children {
+    /// The nodes assigned to a slot, at the indices left.
+    Assigned(NodeRef, core::ops::Range<usize>),
+    /// A node and its next siblings.
+    From(Option<NodeRef>),
+}
+
+impl Iterator for Children {
+    type Item = NodeRef;
+
+    #[inline(always)]
+    fn next(&mut self) -> Option<NodeRef> {
+        match self {
+            Self::Assigned(slot, indices) => indices.next().map(|index| assigned_node(*slot, index)),
+            Self::From(next) => {
+                let child = (*next)?;
+                *next = child.next_sibling();
+                Some(child)
+            }
+        }
     }
 }
 
@@ -408,21 +433,24 @@ impl<T: FlatTree> FlatRange<T> {
     /// children.
     pub(crate) fn nodes(&self) -> Vec<T::Node> {
         let Self { tree, start, end } = self;
-        let children_from =
-            |node: T::Node, first: Option<T::Node>| tree.children(node).skip_while(move |&child| Some(child) != first);
+        let children_from = |node: T::Node, first: Option<T::Node>| {
+            let mut children = tree.children(node).peekable();
+            while children.next_if(|&child| Some(child) != first).is_some() {}
+            children
+        };
         let mut nodes = Vec::new();
         // The nodes whose children are being walked, each with the children left.
         let mut levels = vec![(start.container, children_from(start.container, start.child))];
         while let Some((level, children)) = levels.last_mut() {
             let level = *level;
             if let Some(node) = children.next() {
-                let first_child = tree.children(node).next();
-                let is_empty_end = node == end.container && first_child.is_none();
+                let mut children_of_node = tree.children(node).peekable();
+                let is_empty_end = node == end.container && children_of_node.peek().is_none();
                 if is_empty_end || (level == end.container && Some(node) == end.child) {
                     break;
                 }
                 nodes.push(node);
-                levels.push((node, children_from(node, first_child)));
+                levels.push((node, children_of_node));
                 continue;
             }
             levels.pop();
