@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<style>
+    #fallback { font: 25px/1 monospace; width: 1ch; }
+    .target { width: 100px; transition: width 1000s step-end; }
+    @starting-style {
+        .target { font: 25px/1 StartFace, monospace; width: 1ch; }
+    }
+</style>
+<div id="fallback"></div>
+<script>
+    promiseTest(async () => {
+        const face = await new FontFace("StartFace", "url(../../wpt-import/fonts/Ahem.ttf)").load();
+        const width = getComputedStyle(document.querySelector("#fallback")).width;
+        const target = document.createElement("div");
+        target.className = "target";
+        await whileRecordingInFlight(() => {
+            document.body.append(target);
+        }, state => {
+            document.fonts.add(face);
+            const start = getComputedStyle(target).width;
+            const transitions = target.getAnimations().length;
+            println(`state in the next task: ${state}`);
+            println(`transitions: ${transitions}`);
+            println(`starting width uses the fallback: ${start === width}`);
+        }, "style");
+    });
+</script>

@@ -669,6 +669,8 @@ pub(crate) struct EngineMemo {
     /// Whether the document had `@starting-style` rules as the last style update gathered its inputs.
     pub(super) last_style_update_has_starting_style_rules: std::cell::Cell<bool>,
     pub(super) document_has_size_dependent_starting_style: std::cell::Cell<bool>,
+    // A read may be the first use of a font or viewport size that no installed style depends on.
+    pub(crate) needs_pass_for_read: std::cell::Cell<bool>,
     pub(super) published_font_environment_generation: std::cell::Cell<u64>,
     scratch_trim_timer: TimerMember,
     last_style_update_time: std::cell::Cell<MonotonicTime>,
@@ -807,6 +809,7 @@ impl Default for EngineMemo {
             document_has_starting_style_rules: Default::default(),
             last_style_update_has_starting_style_rules: Default::default(),
             document_has_size_dependent_starting_style: Default::default(),
+            needs_pass_for_read: Default::default(),
             published_font_environment_generation: Default::default(),
             scratch_trim_timer: TimerMember::null(),
             last_style_update_time: std::cell::Cell::new(MonotonicTime::now()),

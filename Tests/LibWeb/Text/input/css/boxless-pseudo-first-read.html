@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #pseudo::before { content: ""; font: 25px/1 FreshFace, monospace; background-size: 1ch 1ch; }
+    #plain { font: 25px/1 PlainFace, monospace; background-size: 1ch 1ch; }
+    #visible.active { font: 25px/1 FreshFace, monospace; background-size: 1ch 1ch; }
+</style>
+<div hidden><div id="pseudo"></div><div id="plain"></div></div>
+<div id="visible"></div>
+<iframe width="200" height="100"></iframe>
+<iframe width="200" height="100"></iframe>
+<script>
+    promiseTest(async () => {
+        const [fresh, plain] = await Promise.all(["FreshFace", "PlainFace"].map(name =>
+            new FontFace(name, "url(../wpt-import/fonts/Ahem.ttf)").load()));
+        const results = [];
+        const visible = document.querySelector("#visible");
+        const style = getComputedStyle(visible);
+        results.push(`Initial: ${style.backgroundSize}`);
+        document.fonts.add(fresh);
+        const pseudoStyle = getComputedStyle(document.querySelector("#pseudo"), "::before");
+        results.push(`Hidden pseudo: ${pseudoStyle.backgroundSize}`);
+        document.fonts.add(plain);
+        results.push(`Hidden element: ${getComputedStyle(document.querySelector("#plain")).backgroundSize}`);
+        visible.className = "active";
+        results.push(`Visible: ${style.backgroundSize}`);
+        document.fonts.delete(fresh);
+        results.push(`Visible fallback: ${parseFloat(style.backgroundSize) < 24}`);
+        document.fonts.add(fresh);
+        results.push(`Hidden pseudo reload: ${pseudoStyle.backgroundSize}`);
+        results.push(`Visible reload: ${style.backgroundSize}`);
+
+        for (const [index, frame] of document.querySelectorAll("iframe").entries()) {
+            const view = frame.contentWindow;
+            const doc = frame.contentDocument;
+            doc.body.innerHTML = '<div hidden><div id="child"></div></div><div id="shown"></div>';
+            const rule = doc.createElement("style");
+            rule.textContent = "#child, #child::before { margin-top: 10vw; } #child::before { content: ''; }";
+            doc.head.append(rule);
+            const shown = doc.querySelector("#shown");
+            const shownStyle = view.getComputedStyle(shown);
+            results.push(`Initial margin: ${shownStyle.marginTop}`);
+            frame.width = 250;
+            const pseudo = index ? "::before" : null;
+            const hidden = view.getComputedStyle(doc.querySelector("#child"), pseudo);
+            results.push(`Hidden ${pseudo ?? "element"}: ${hidden.marginTop}`);
+            shown.style.marginTop = "10vw";
+            results.push(`Visible margin: ${shownStyle.marginTop}`);
+            frame.width = 300;
+            results.push(`Resized: ${hidden.marginTop}, ${shownStyle.marginTop}`);
+        }
+        results.forEach(println);
+    });
+</script>

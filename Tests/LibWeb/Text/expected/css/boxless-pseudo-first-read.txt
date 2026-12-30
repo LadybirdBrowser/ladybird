@@ -1,0 +1,15 @@
+Initial: auto
+Hidden pseudo: 25px 25px
+Hidden element: 25px 25px
+Visible: 25px 25px
+Visible fallback: true
+Hidden pseudo reload: 25px 25px
+Visible reload: 25px 25px
+Initial margin: 0px
+Hidden element: 25px
+Visible margin: 25px
+Resized: 30px, 30px
+Initial margin: 0px
+Hidden ::before: 25px
+Visible margin: 25px
+Resized: 30px, 30px

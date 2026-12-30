@@ -1,0 +1,2 @@
+Visible control: 25px
+Unrelated read preserves the restyle: true

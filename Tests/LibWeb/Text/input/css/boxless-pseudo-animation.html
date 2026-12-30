@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<iframe></iframe>
+<iframe></iframe>
+<script>
+    promiseTest(async () => {
+        const [control, probe] = document.querySelectorAll("iframe");
+        const url = new URL("../wpt-import/fonts/Ahem.ttf", document.baseURI);
+        const faces = await Promise.all([control, probe].map(frame =>
+            new frame.contentWindow.FontFace("FreshFace", `url("${url}")`).load()));
+
+        function measure(frame, face, readPseudo) {
+            const view = frame.contentWindow;
+            const doc = frame.contentDocument;
+            doc.body.innerHTML = '<div style="font: 25px/1 monospace; letter-spacing: 1ch"></div><div></div>';
+            const [target, other] = doc.body.children;
+            const animation = target.animate({ fontFamily: ["monospace", "monospace"] }, 1000);
+            animation.pause();
+            animation.currentTime = 500;
+            target.offsetWidth;
+            doc.fonts.add(face);
+            animation.effect.setKeyframes({ fontFamily: ["FreshFace, monospace", "FreshFace, monospace"] });
+            view.getComputedStyle(other, readPseudo ? "::before" : null).color;
+            target.offsetWidth;
+            return view.getComputedStyle(target).letterSpacing;
+        }
+
+        const withoutPseudo = measure(control, faces[0], false);
+        const withPseudo = measure(probe, faces[1], true);
+        println(`Visible control: ${withoutPseudo}`);
+        println(`Unrelated read preserves the restyle: ${withPseudo === withoutPseudo}`);
+    });
+</script>

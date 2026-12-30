@@ -335,16 +335,16 @@ impl AbstractElement {
         let Some(pseudo_element) = self.pseudo_element.filter(|_| self.is_synthetic_pseudo_element()) else {
             return;
         };
-        // A style update keeps current the records of the pseudo-elements an element generates boxes for: its ::before,
-        // ::after and ::first-letter, and a list item's ::marker. A read settles any other kind again.
-        let is_kept_current = match pseudo_element {
-            pseudo_kind::BEFORE | pseudo_kind::AFTER | pseudo_kind::FIRST_LETTER => true,
-            pseudo_kind::MARKER => as_element(main_thread, self.element)
-                .installed_style()
-                .is_some_and(|style| style.computed_values().display().is_list_item()),
-            _ => false,
-        };
-        if is_kept_current && self.installed_style(main_thread).is_some() {
+        // A CSSOM read can install a record of its own. Only the originating element's record tells which
+        // pseudo-elements the style pass keeps current.
+        if matches!(
+            pseudo_element,
+            pseudo_kind::BEFORE | pseudo_kind::AFTER | pseudo_kind::FIRST_LETTER | pseudo_kind::MARKER
+        ) && as_element(main_thread, self.element)
+            .installed_style()
+            .is_some_and(|style| style.pseudo_element_styles().bits() & (1 << pseudo_element) != 0)
+            && self.installed_style(main_thread).is_some()
+        {
             return;
         }
 

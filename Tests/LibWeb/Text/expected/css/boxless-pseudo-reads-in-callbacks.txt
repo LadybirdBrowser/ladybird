@@ -1,0 +1,4 @@
+ResizeObserver: 25px 25px, 20px -> fallback, 20px
+Media query listener: 25px 25px, 30px -> fallback, 30px
+Transition event: 25px 25px, 30px -> fallback, 30px
+Pending style in the parent: 25px 25px, 40px -> fallback, 40px
