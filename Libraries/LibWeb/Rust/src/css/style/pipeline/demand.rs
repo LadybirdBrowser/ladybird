@@ -474,6 +474,91 @@ impl Live {
         }
     }
 
+    /// Compute the record of each of `elements` that `derived` holds none for, as [`Self::derive_element`] does over
+    /// the record beside the element, but in one pass, where the elements styled alike share what one of them computes.
+    /// Answers the fonts that some wait on. Those, and the ones that can't be computed beside the others, still have no
+    /// record in `derived`.
+    fn derive_elements(
+        &self,
+        state: &RetainedState,
+        elements: &[(StyleNodeID, Arc<Record>)],
+        derived: &mut [Option<Arc<Record>>],
+    ) -> Vec<font_resolution::FontRequest> {
+        let inheritance_parent = |node: StyleNodeID| state.projection.inheritance_parent(node);
+        let Some(root) = elements
+            .first()
+            .and_then(|&(node, _)| std::iter::successors(Some(node), |&node| inheritance_parent(node)).last())
+        else {
+            return Vec::new();
+        };
+        let mut cells = RecordCells::default();
+        cells.reserve(state.projection.element_slot_count());
+        let records = Records::new(state, &cells, Some(self.demand_records()));
+        for ((node, parent_record), derived) in elements.iter().zip(derived.iter()) {
+            if derived.is_none()
+                && let Some(parent) = inheritance_parent(*node)
+                && !records.computed(parent)
+            {
+                records.insert(parent, parent_record.clone(), None);
+            }
+        }
+        // NB: An element reads the records of all the elements above it, such as its containers. Only that of its
+        //     parent may be one this pass holds: What the others have on a first line is not for the element to read.
+        let reads_no_other_record = |node: StyleNodeID, parent_record: &Arc<Record>| {
+            inheritance_parent(node).is_some_and(|parent| {
+                records
+                    .get_shared(parent)
+                    .is_some_and(|held| Arc::ptr_eq(held, parent_record))
+                    && !std::iter::successors(inheritance_parent(parent), |&ancestor| inheritance_parent(ancestor))
+                        .any(|ancestor| records.computed(ancestor))
+            })
+        };
+        let context = PassContext {
+            cache_audit: self.cache_audit,
+            // NB: Elements styled alike wait on the same font, which one of them asks for.
+            waits_once: true,
+            ..PassContext::new(
+                state,
+                &self.index,
+                &self.initial,
+                &records,
+                traversal::held_root_font(state, &records, root),
+            )
+        };
+        let mut styled = Vec::with_capacity(elements.len());
+        let statistics = traversal::style_elements(
+            &context,
+            elements
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (node, parent_record))| {
+                    if derived[index].is_some()
+                        || records.computed(*node)
+                        || !reads_no_other_record(*node, parent_record)
+                    {
+                        return None;
+                    }
+                    styled.push(index);
+                    Some(*node)
+                }),
+        );
+        let waiting: HashSet<StyleNodeID> = statistics.waiting_pseudo_elements.into_iter().collect();
+        for index in styled {
+            let node = elements[index].0;
+            if records.computed(node)
+                && !waiting.contains(&node)
+                && let Some(record) = records.get_shared(node)
+            {
+                derived[index] = Some(
+                    record.with_pseudo_element_styles(super::records::PseudoElementStyles::of(
+                        records.pseudo_element_records(node),
+                    )),
+                );
+            }
+        }
+        statistics.font_requests
+    }
+
     /// The style of `node`, or of its pseudo-element of `pseudo_kind`, computed against the font its animations set, over
     /// the records of the elements it inherits through. No element holds the record. None where one of those elements
     /// holds no current record, or the engine declines to style the element.
@@ -1372,30 +1457,71 @@ impl StyleEngine {
         )
     }
 
+    /// What [`Self::first_line_record_of_inline`] computes for each of `inlines`, an element with the record that it
+    /// inherits from, computed together so that those styled alike share it. None for each one that has to be computed
+    /// by itself.
+    pub(crate) fn derive_inlines_on_first_lines(&mut self, inlines: &[(StyleNodeID, u64)]) -> Vec<Option<Arc<Record>>> {
+        let mut derived = vec![None; inlines.len()];
+        // OPTIMIZATION: An element alone has nothing to share.
+        if inlines.len() < 2 || self.retained.live_style.is_none() {
+            return derived;
+        }
+        let sets = &self.retained.computed_group_sets;
+        let elements: Option<Vec<_>> = inlines
+            .iter()
+            .map(|&(node, parent)| {
+                let parent = computed::FinalStyleRecordID::from_raw(parent)?;
+                Some((node, sets.installed_base_record(parent)?.clone()))
+            })
+            .collect();
+        let Some(elements) = elements else {
+            return derived;
+        };
+        // NB: What still waits after the last round is left without a record.
+        self.until_resolved(elements[0].0, |engine| {
+            let live = engine.retained.live_style.take().expect("the engine owns the document");
+            let fonts = live.derive_elements(&engine.retained, &elements, &mut derived);
+            engine.retained.live_style = Some(live);
+            match fonts.is_empty() {
+                true => Ok(()),
+                false => Err(super::Waits {
+                    fonts,
+                    random_bases: Vec::new(),
+                }),
+            }
+        });
+        derived
+    }
+
     /// The record of the part of the inline `node` on a first formatted line, which inherits from `parent`, the record
-    /// the element it inherits from has on that line.
+    /// the element it inherits from has on that line. `derived` is what [`Self::derive_inlines_on_first_lines`]
+    /// computed for the two, if anything.
     /// https://drafts.csswg.org/css-pseudo-4/#first-line-inheritance
-    pub(crate) fn first_line_record_of_inline(&mut self, node: StyleNodeID, parent: u64) -> Option<u64> {
+    pub(crate) fn first_line_record_of_inline(
+        &mut self,
+        node: StyleNodeID,
+        parent: u64,
+        derived: Option<Arc<Record>>,
+    ) -> Option<u64> {
         self.retained.live_style.as_ref()?;
         let parent = computed::FinalStyleRecordID::from_raw(parent)?;
         let sets = &self.retained.computed_group_sets;
         let parent_record = sets.installed_base_record(parent)?.clone();
         let parent_environment = sets.style_record_custom_property_environment(parent.raw()).unwrap_or(0);
-        let derived = self.until_resolved(node, |engine| {
-            let live = engine.retained.live_style.take().expect("the engine owns the document");
-            let derived = live.derive_element(&engine.retained, node, Some(&parent_record));
-            engine.retained.live_style = Some(live);
-            match derived {
-                DerivedElement::WaitingOnFonts(fonts) => Err(super::Waits {
-                    fonts,
-                    random_bases: Vec::new(),
-                }),
-                derived => Ok(derived),
-            }
-        });
-        let Some(DerivedElement::Styled(record, _)) = derived else {
-            return None;
-        };
+        let record = derived.or_else(|| {
+            self.until_resolved(node, |engine| {
+                let live = engine.retained.live_style.take().expect("the engine owns the document");
+                let derived = live.derive_element(&engine.retained, node, Some(&parent_record));
+                engine.retained.live_style = Some(live);
+                match derived {
+                    DerivedElement::WaitingOnFonts(fonts) => Err(super::Waits {
+                        fonts,
+                        random_bases: Vec::new(),
+                    }),
+                    DerivedElement::Styled(record, _) => Ok(record),
+                }
+            })
+        })?;
         let environment = self.retained.record_environment(
             node,
             &record,

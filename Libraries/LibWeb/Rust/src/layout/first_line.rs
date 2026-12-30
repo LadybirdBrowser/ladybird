@@ -22,7 +22,7 @@ use crate::css::css_enums::white_space_collapse;
 use crate::css::css_pixels::CssPixels;
 use crate::css::style::bridge::FfiStyleInvalidationField;
 use crate::css::style::layout_style::{DerivedStyleRecord, HeldLayoutStyle};
-use crate::css::style::pipeline::FirstLineStyleInputs;
+use crate::css::style::pipeline::{FirstLineStyleInputs, Record};
 use crate::css::style::tree::StyleNodeID;
 use std::sync::Arc;
 
@@ -86,6 +86,26 @@ struct FoundLineStyles {
     rows: FirstLineStyleTable,
     /// The boxes of floated `::first-letter`s, with the record that each inherits from.
     floated_letters: Vec<(NodeSlotId, u64)>,
+    /// The boxes on lines whose content has yet to be styled, with the record that it inherits from.
+    unvisited: Vec<(NodeSlotId, u64)>,
+}
+
+/// An inline box on a first formatted line.
+enum InlineOnFirstLine {
+    Styled(Arc<FirstLineStyle>),
+    /// The box of an element that inherits straight from the box around it, whose style is to be computed.
+    UnstyledElement(StyleNodeID, UnstyledInline),
+}
+
+/// An inline box on a first formatted line, with what its style there is computed from.
+struct UnstyledInline {
+    slot: NodeSlotId,
+    /// The element that rules style the box for, if any.
+    style_node: Option<StyleNodeID>,
+    /// The record of the box around it, and the one that it inherits from.
+    box_record: u64,
+    parent_record: u64,
+    inputs: Option<FirstLineStyleInputs>,
 }
 
 impl LayoutNodeArena {
@@ -160,9 +180,16 @@ impl LayoutNodeArena {
                 self.style_first_line(block, line_block, &mut found);
             }
         }
+        // OPTIMIZATION: The lines are styled together, one level of boxes at a time, as the elements on them are often
+        //               styled alike.
+        while !found.unvisited.is_empty() {
+            let parents = std::mem::take(&mut found.unvisited);
+            self.style_inlines_on_first_lines(parents, &mut found);
+        }
         let FoundLineStyles {
             rows: styles,
             floated_letters,
+            ..
         } = found;
         let previous = std::mem::replace(&mut self.first_line.styles, styles.clone());
         for (&slot, style) in styles.iter() {
@@ -295,7 +322,8 @@ impl LayoutNodeArena {
         }
     }
 
-    /// Adds the style of each row on the first formatted line of `line_block`, which `block` starts with, to `styles`.
+    /// Adds the style of `line_block`, whose first formatted line `block` starts with, to `styles`, and has the content
+    /// of that line visited next.
     fn style_first_line(&mut self, block: NodeSlotId, line_block: NodeSlotId, styles: &mut FoundLineStyles) {
         let Some((block_node, line_block_node)) = self.node_style_node(block).zip(self.nearest_style_node(line_block))
         else {
@@ -315,7 +343,7 @@ impl LayoutNodeArena {
             && let Some(record) = style.pseudo_element.as_ref().map(HeldLayoutStyle::record)
         {
             styles.rows.insert(line_block, style.clone());
-            self.style_inlines_on_first_line(line_block, record, styles);
+            styles.unvisited.push((line_block, record));
             return;
         }
         let styled = self.with_style_engine(|engine| {
@@ -336,10 +364,51 @@ impl LayoutNodeArena {
             return;
         };
         styles.rows.insert(line_block, Arc::new(style));
-        self.style_inlines_on_first_line(line_block, record, styles);
+        styles.unvisited.push((line_block, record));
     }
 
-    fn style_inlines_on_first_line(&mut self, parent: NodeSlotId, parent_record: u64, styles: &mut FoundLineStyles) {
+    /// Adds the style of each inline box in `parents`, boxes with the record that their content inherits on first
+    /// formatted lines, to `styles`, and has the content of those visited next.
+    fn style_inlines_on_first_lines(&mut self, parents: Vec<(NodeSlotId, u64)>, styles: &mut FoundLineStyles) {
+        let mut inlines = Vec::new();
+        for (parent, parent_record) in parents {
+            self.find_inlines_on_first_line(parent, parent_record, &mut inlines, styles);
+        }
+        let unstyled: Vec<_> = inlines
+            .iter()
+            .filter_map(|(_, _, inline)| match inline {
+                InlineOnFirstLine::UnstyledElement(node, inline) => Some((*node, inline.parent_record)),
+                InlineOnFirstLine::Styled(_) => None,
+            })
+            .collect();
+        let mut derived = self
+            .with_style_engine(|engine| engine.derive_inlines_on_first_lines(&unstyled))
+            .into_iter();
+        for (slot, parent_record, inline) in inlines {
+            let style = match inline {
+                InlineOnFirstLine::Styled(style) => style,
+                InlineOnFirstLine::UnstyledElement(_, inline) => {
+                    self.style_inline_on_first_line(inline, derived.next().flatten())
+                }
+            };
+            // NB: What a letter in the wrapper of a text inherits from elements that generate no box is found with it.
+            let record = match self.text_wrapper_kind(slot) {
+                Some(TextWrapperKind::DisplayContents) => parent_record,
+                _ => style.style.record(),
+            };
+            styles.rows.insert(slot, style);
+            styles.unvisited.push((slot, record));
+        }
+    }
+
+    /// Adds each inline box in `parent`, whose content inherits from `parent_record`, to `inlines`, with that record.
+    fn find_inlines_on_first_line(
+        &mut self,
+        parent: NodeSlotId,
+        parent_record: u64,
+        inlines: &mut Vec<(NodeSlotId, u64, InlineOnFirstLine)>,
+        styles: &mut FoundLineStyles,
+    ) {
         let mut child = self.data(parent).first_child.get();
         while !child.is_invalid() {
             let data = self.data(child);
@@ -350,14 +419,8 @@ impl LayoutNodeArena {
                 && !node_facts::node_is_out_of_flow(data, style)
                 && !is_marker_content(data)
             {
-                let style = self.style_inline_on_first_line(child, parent_record);
-                // NB: What a letter in the wrapper of a text inherits from elements that generate no box is found below.
-                let record = match self.text_wrapper_kind(child) {
-                    Some(TextWrapperKind::DisplayContents) => parent_record,
-                    _ => style.style.record(),
-                };
-                styles.rows.insert(child, style);
-                self.style_inlines_on_first_line(child, record, styles);
+                let inline = self.inline_on_first_line(child, parent_record);
+                inlines.push((child, parent_record, inline));
             } else if is_first_letter_box(data) {
                 let parent_record = self.record_inherited_on_first_line(self.first_letter_parent(child), parent_record);
                 styles.floated_letters.push((child, parent_record));
@@ -366,11 +429,9 @@ impl LayoutNodeArena {
         }
     }
 
-    // https://drafts.csswg.org/css-pseudo-4/#first-line-inheritance
-    // "During CSS inheritance, the portion of a child element that occurs on the first line only inherits properties
-    // applicable to the ::first-line pseudo-element from the ::first-line pseudo-element. For all other properties
-    // inheritance is from the non-pseudo-element parent of the first line pseudo element."
-    fn style_inline_on_first_line(&mut self, inline: NodeSlotId, parent_record: u64) -> Arc<FirstLineStyle> {
+    /// The inline box `inline` on a first formatted line, where the box around it has `parent_record`: with its style,
+    /// unless that is better computed with those of other elements.
+    fn inline_on_first_line(&mut self, inline: NodeSlotId, parent_record: u64) -> InlineOnFirstLine {
         let own_record = self.node_style_record(inline);
         let data = self.data(inline);
         let generated_for = data.generated_for.get();
@@ -401,11 +462,46 @@ impl LayoutNodeArena {
         if let Some(style) = self.first_line.styles.get(&inline)
             && style.is_from(inputs.as_ref(), viewport)
         {
-            return style.clone();
+            return InlineOnFirstLine::Styled(style.clone());
         }
+        let unstyled = UnstyledInline {
+            slot: inline,
+            style_node,
+            box_record,
+            parent_record,
+            inputs,
+        };
+        match style_node {
+            // NB: Nothing pins the record of an element that generates no box, so what inherits from it can't wait.
+            Some(node) if generated_for == 0 && parent_record == box_record => {
+                InlineOnFirstLine::UnstyledElement(node, unstyled)
+            }
+            _ => InlineOnFirstLine::Styled(self.style_inline_on_first_line(unstyled, None)),
+        }
+    }
+
+    // https://drafts.csswg.org/css-pseudo-4/#first-line-inheritance
+    // "During CSS inheritance, the portion of a child element that occurs on the first line only inherits properties
+    // applicable to the ::first-line pseudo-element from the ::first-line pseudo-element. For all other properties
+    // inheritance is from the non-pseudo-element parent of the first line pseudo element."
+    /// Computes the style of `inline`, from the record `derived` where that was computed for it with those of others.
+    fn style_inline_on_first_line(
+        &mut self,
+        inline: UnstyledInline,
+        derived: Option<Arc<Record>>,
+    ) -> Arc<FirstLineStyle> {
+        let UnstyledInline {
+            slot,
+            style_node,
+            box_record,
+            parent_record,
+            inputs,
+        } = inline;
+        let own_record = self.node_style_record(slot);
+        let generated_for = self.data(slot).generated_for.get();
         let (style, viewport) = self.with_style_engine(|engine| {
             let record = style_node.and_then(|node| match generated_for {
-                0 => engine.first_line_record_of_inline(node, parent_record),
+                0 => engine.first_line_record_of_inline(node, parent_record, derived),
                 _ => engine.first_line_record_of_pseudo_element(node, pseudo_kind_of(generated_for), parent_record),
             });
             let viewport = match record {
@@ -459,7 +555,9 @@ impl LayoutNodeArena {
                 .take_while(|&element| engine.displays_contents(element))
                 .collect();
             boxless.into_iter().rev().fold(parent_record, |record, element| {
-                engine.first_line_record_of_inline(element, record).unwrap_or(record)
+                engine
+                    .first_line_record_of_inline(element, record, None)
+                    .unwrap_or(record)
             })
         })
     }
