@@ -19,8 +19,6 @@ class TextTrackList final : public Bindings::RustInterfaceCell {
 public:
     // Creates a list of text tracks, which is that of the media element if one is given.
     [[nodiscard]] static GC::Ref<TextTrackList> create(GC::Ptr<HTMLMediaElement> = {});
-
-    GC::Ref<DOM::EventTarget> event_target() const;
 };
 
 }

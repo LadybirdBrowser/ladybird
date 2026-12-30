@@ -55,10 +55,6 @@ impl AudioTrackList {
         &self.event_target
     }
 
-    pub(crate) fn event_target_ptr(&self) -> *mut c_void {
-        self.event_target.as_ptr()
-    }
-
     /// Whether this is the list of the media element.
     pub(crate) fn is_list_of(&self, media_element: &CppCell) -> bool {
         self.media_element

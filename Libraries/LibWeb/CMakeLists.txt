@@ -204,10 +204,8 @@ set(SOURCES
     HTML/Storage.cpp
     HTML/StructuredSerialize.cpp
     HTML/StructuredSerializeRustIntegration.cpp
-    HTML/TextTrack.cpp
     HTML/TextTrackList.cpp
     HTML/TimeRanges.cpp
-    HTML/TrackEvent.cpp
     HTML/VideoTrackList.cpp
     HTML/VisibilityStateEntry.cpp
     HTML/Window.cpp
@@ -255,7 +253,6 @@ set(SOURCES
     MediaCapture/VideoTrackEncoder.cpp
     MediaSession/ActiveMediaSessionTracker.cpp
     MediaSession/MediaSession.cpp
-    MediaSourceExtensions/MediaSource.cpp
     MixedContent/SettingsObject.cpp
     NotificationsAPI/Notification.cpp
     Page/EventHandler.cpp
