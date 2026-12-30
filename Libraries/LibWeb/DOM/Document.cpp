@@ -2828,6 +2828,10 @@ void Document::require_namespace_style_sheet(CSS::NamespaceStyleSheets sheet)
 void Document::record_style_environment_change(StyleEnvironmentChange changes)
 {
     bump_style_environment_version();
+    if (has_flag(changes, StyleEnvironmentChange::ColorScheme)) {
+        if (auto navigable = this->navigable())
+            navigable->invalidate_cached_background_darkness();
+    }
     if (has_flag(changes, StyleEnvironmentChange::MediaFeatures))
         set_needs_media_query_evaluation();
     // NB: An engine created later starts from the environment as it is then.
@@ -4519,6 +4523,10 @@ void Document::release_service_worker_jobs_waiting_for_dom_content_loaded()
 
 void Document::update_rendering_for_readiness()
 {
+    if (!m_supported_color_schemes.has_value() && (!html_element() || !html_element()->has_layout_box())) {
+        if (auto navigable = this->navigable(); navigable && navigable->is_top_level_traversable())
+            navigable->invalidate_cached_background_darkness();
+    }
     set_rendering_pending(*this, RenderingPendingReason::DocumentLoads, readiness() != HTML::DocumentReadyState::Complete);
 
     if (readiness() != HTML::DocumentReadyState::Loading) {

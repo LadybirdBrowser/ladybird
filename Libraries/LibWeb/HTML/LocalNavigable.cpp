@@ -1160,6 +1160,7 @@ void LocalNavigable::set_active_document(GC::Ptr<DOM::Document> document)
         document->set_navigable(this);
     update_force_dark_for_active_document();
     set_needs_to_record_display_list();
+    invalidate_cached_background_darkness();
 
     VERIFY(m_active_session_history_entry);
     Optional<UniqueNodeID> document_id;
@@ -3117,6 +3118,8 @@ void LocalNavigable::set_viewport_size(CSSPixelSize size, InvalidateDisplayList 
 
     auto previous_viewport_size = m_viewport_size;
     m_viewport_size = size;
+    if (previous_viewport_size != size)
+        invalidate_cached_background_darkness();
 
     if (has_compositor_context()) {
         compositor_context().viewport_size_updated(

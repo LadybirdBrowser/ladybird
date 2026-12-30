@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-keeps-the-same-filter-on-scroll-ref.html">
+<style>
+    body { margin: 0; background: black; }
+    iframe { display: block; border: 0; width: 100px; height: 100px; }
+</style>
+<body>
+<script>
+    internals.setForceDarkEnabled(true);
+    const light = "<main></main>";
+    const dark = "<section><div></div></section>";
+    for (const panes of [light + dark, dark + light]) {
+        for (let i = 0; i < 2; ++i) {
+            const iframe = document.createElement("iframe");
+            iframe.srcdoc = `<!DOCTYPE html>
+                <style>
+                    html { color-scheme: dark; background: black; scrollbar-width: none; }
+                    body { margin: 0; }
+                    main, section { height: 100vh; }
+                    main, div { background: white; }
+                    div { width: 20px; height: 20px; }
+                </style>${panes}`;
+            document.body.append(iframe);
+        }
+    }
+    window.onload = async () => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        await frame();
+        await frame();
+        for (const child of [frames[1], frames[3]])
+            child.scrollTo(0, child.innerHeight);
+        await frame();
+        if ([frames[1], frames[3]].every(child => child.scrollY === child.innerHeight))
+            document.documentElement.classList.remove("reftest-wait");
+    };
+</script>

@@ -1371,6 +1371,7 @@ pub(crate) struct LayoutNodeArena {
     /// once it is over, or `None` while none runs.
     queued_box_presence: Option<Vec<BoundNode>>,
     pub(crate) suppresses_viewport_scrolling: bool,
+    pub(crate) force_dark_enabled: bool,
     /// Whether the document is an SVG file decoded as an image, which is fixed for its lifetime.
     document_is_decoded_svg: bool,
     /// Depth of synchronous layout passes, including their commits, on the stack.
@@ -1621,6 +1622,7 @@ impl LayoutNodeArena {
             box_presence_host: None,
             queued_box_presence: None,
             suppresses_viewport_scrolling: false,
+            force_dark_enabled: false,
             document_is_decoded_svg: (false),
             active_layout_pass_depth: 0,
             layout_root: (NodeSlotId::INVALID),
