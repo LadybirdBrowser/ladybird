@@ -20,7 +20,6 @@ use crate::css::state_invalidation::{invalidate_after_validity_change, record_cu
 use crate::css::style::bridge::FfiStateFact;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event, fire_input_event};
 use crate::dom::document::{UpdateLayoutReason, update_layout_if_needed_for_node};
-use crate::dom::entry_node::EntryNode;
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::editing::history::forget_steps_for;
@@ -825,19 +824,15 @@ fn positive_attribute_with_fallback(
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-cols
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_text_area_cols(text_area: EntryNode<'_>) -> u32 {
-    let (main_thread, text_area) = text_area.enter();
+pub(crate) fn cols(main_thread: &MainThread<'_>, text_area: NodeRef) -> u32 {
     // The cols and rows attributes are limited to only positive numbers with fallback. The cols IDL attribute's default
     // value is 20.
-    positive_attribute_with_fallback(&main_thread, text_area, ak::fly_string_raw!("cols"), 20)
+    positive_attribute_with_fallback(main_thread, text_area, ak::fly_string_raw!("cols"), 20)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-rows
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_text_area_rows(text_area: EntryNode<'_>) -> u32 {
-    let (main_thread, text_area) = text_area.enter();
+pub(crate) fn rows(main_thread: &MainThread<'_>, text_area: NodeRef) -> u32 {
     // The cols and rows attributes are limited to only positive numbers with fallback. The rows IDL attribute's default
     // value is 2.
-    positive_attribute_with_fallback(&main_thread, text_area, ak::fly_string_raw!("rows"), 2)
+    positive_attribute_with_fallback(main_thread, text_area, ak::fly_string_raw!("rows"), 2)
 }

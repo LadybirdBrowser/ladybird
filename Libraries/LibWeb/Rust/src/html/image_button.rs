@@ -21,18 +21,18 @@ use liburl_rust::RustUrl;
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
 use super::image::{Dimensions, default_size_of_image, determine_the_dimensions};
-use super::image_provider::{ElementImage, SharedResourceRequestRef, shown_image_of};
+use super::image_provider::{ElementImage, SharedResourceRequestRef, shown_image};
 use super::input_extras::{ensure_input_extras, input_extras};
 use super::input_shadow_tree::update_image_button_alt_text_shadow_tree;
 use super::input_state::type_state;
 use super::presentational_hints::attribute;
+use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
 use crate::dom::document::{UpdateLayoutReason, is_temporary_document_for_fragment_parsing};
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks::{self, InputStep};
 use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
@@ -169,7 +169,7 @@ fn handle_src_attribute(main_thread: &mut MainThread<'_>, input: NodeRef, value:
         .load_event_delayer
         .replace(Some(DocumentLoadEventDelayer::new(input.document())));
     state.image.set_resource_request(input, Some(image_request));
-    hooks::input_step(main_thread, input, InputStep::RecordReplacedContentInput, false);
+    record_replaced_content_input(main_thread, input);
     // SAFETY: The element is live, and keeps its resource request alive.
     unsafe { web_html_input_element_fetch_image(input, image_request) };
 
@@ -202,7 +202,7 @@ pub extern "C" fn rust_html_input_image_fetch_ended(input: EntryNode<'_>, fetch_
             return;
         }
     };
-    hooks::input_step(main_thread, input, InputStep::RecordReplacedContentInput, false);
+    record_replaced_content_input(main_thread, input);
     queue_an_element_task(
         main_thread,
         input,
@@ -232,8 +232,7 @@ fn dimensions(main_thread: &mut MainThread<'_>, input: NodeRef, reason: UpdateLa
     // 3. If an image is available, then set naturalDimensions to the result of applying the default sizing algorithm
     //    with that image's natural width, natural height, and natural aspect ratio, if any, using a default object
     //    size of 300 by 150.
-    // SAFETY: The input element is live, and the caller holds the token of the main thread.
-    if let Some((Some(_), natural_size)) = unsafe { shown_image_of(input.cell()) } {
+    if let Some((Some(_), natural_size)) = shown_image(input) {
         natural_dimensions = Some(default_size_of_image(&natural_size));
     }
 

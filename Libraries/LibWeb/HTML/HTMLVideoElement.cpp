@@ -12,7 +12,6 @@
 #include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/AttributeNames.h>
-#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
@@ -56,13 +55,6 @@ Optional<Gfx::Size<u32>> natural_video_media_size(HTMLVideoElement const& video)
     if (!DOM::RustFFI::rust_html_video_element_natural_media_size(&video, &width, &height))
         return {};
     return Gfx::Size<u32> { width, height };
-}
-
-CSS::SizeWithAspectRatio natural_video_element_size(HTMLVideoElement const& video)
-{
-    Layout::RustFFI::FfiNaturalSize natural_size {};
-    Layout::RustFFI::rust_html_video_element_natural_size(&video, &natural_size);
-    return natural_size_from(natural_size);
 }
 
 DOM::RustFFI::VideoRepresentation current_video_representation(HTMLVideoElement const& video)

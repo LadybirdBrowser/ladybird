@@ -330,8 +330,6 @@ pub(crate) fn document_title_changed(main_thread: &mut MainThread<'_>, document:
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputStep {
-    /// Tells the style engine what the replaced content of the target shows, which may have changed.
-    RecordReplacedContentInput,
     /// Listens for the mousedown events at the other node, the container of the date and time fields of the target.
     ListenForDateTimeFieldsMousedown,
     /// Listens for the events at the other node, the stepper button of the target that steps down where the flag says
@@ -735,8 +733,6 @@ pub enum MediaStep {
     MediaElementForControlsChanged,
     /// Publishes what the box of the video element paints.
     PushVideoPaintFacts,
-    /// Publishes the natural size of the video element, which its style and layout use.
-    RecordReplacedContentInput,
     /// Decides whether the video sink of the element ticks, in the next rendering update of a visible document.
     VideoSinkTickingInputsChanged,
     /// Decides whether the video sink of the element ticks.
@@ -890,9 +886,6 @@ pub enum ImageRequestStep {
     OriginOfDocument,
     /// Prunes the image caches of the document.
     PruneImageResourceCaches,
-    /// Tells style that the replaced content of the img element changed, as its current request did.
-    RecordReplacedContentInput,
-    PushPaintFacts,
     /// Whether the shared resource request can be shared and is still the one the document has for its key, as 1 or 0.
     SharedResourceRequestIsTheDocumentsForItsKey,
 }

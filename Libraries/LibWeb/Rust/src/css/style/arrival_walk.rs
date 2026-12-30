@@ -45,7 +45,6 @@ use crate::dom::language;
 use crate::dom::layout_invalidation::{
     LayoutTreeUpdateReason, dom_paint_facts, may_have_layout_box, record_dom_paint_facts, set_needs_layout_tree_update,
 };
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{
     CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, CPP_NODE_STYLE_ARRIVAL_PENDING,
@@ -66,10 +65,6 @@ use crate::html::{
 };
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
-
-unsafe extern "C" {
-    fn web_css_publish_element_replaced_content_input(element: &NodeCell);
-}
 
 const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 0;
 const BESIDE_ROW_PARTS: u8 = 1 << 1;
@@ -184,12 +179,6 @@ fn set_element_style_node_id(main_thread: &mut MainThread<'_>, element: NodeRef,
     //     still hold: the render side styles the element as it arrives, and swaps in what it computed.
     element.set_style_node_id(style_node);
     element::style_node_changed(main_thread, element, old_style_node);
-}
-
-/// Publishes what the natural size of the replaced content of `element`, which has an identity, is worked out from.
-pub(super) fn publish_replaced_content_input(element: NodeRef) {
-    // SAFETY: The element is live.
-    unsafe { web_css_publish_element_replaced_content_input(element.cell()) };
 }
 
 /// Takes the identity off `element`, if it has one.
@@ -696,7 +685,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
                 publish_presentational_hints(main_thread, element);
             }
             if beside_row & BESIDE_ROW_REPLACED_CONTENT != 0 {
-                publish_replaced_content_input(element);
+                super::replaced_content::record_replaced_content_input(main_thread, element);
             }
         }
         self.beside_row.clear();

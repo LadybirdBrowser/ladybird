@@ -14,7 +14,6 @@
 //! and stepDown() methods, the value sanitization algorithm, and the constraints on its range and step.
 //! https://html.spec.whatwg.org/multipage/input.html
 
-use crate::dom::entry_node::EntryNode;
 use std::fmt::Write;
 
 use crate::dom::dispatch::PlatformInputEvent;
@@ -1906,7 +1905,7 @@ pub(crate) fn step_up_or_down(
 
 /// The number of characters an input element in the Number state is wide: its size attribute, if that is a valid
 /// positive number, or else as many as its min, max and step take when written out as they are, or none.
-fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef) -> Option<u32> {
+pub(crate) fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef) -> Option<u32> {
     if type_state(input) != INPUT_TYPE_STATE_NUMBER {
         return None;
     }
@@ -1990,28 +1989,13 @@ fn number_input_size_in_characters(main_thread: &MainThread<'_>, input: NodeRef)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#the-size-attribute
-fn size(main_thread: &MainThread<'_>, input: NodeRef) -> u32 {
+pub(crate) fn size(main_thread: &MainThread<'_>, input: NodeRef) -> u32 {
     // The size attribute, if specified, must have a value that is a valid non-negative integer greater than zero.
     // The size IDL attribute is limited to only positive numbers and has a default value of 20.
     match non_negative_attribute(as_element(main_thread, input), ak::fly_string_raw!("size")) {
         size @ 1.. => u32::try_from(size).expect("the attribute is limited to 32 bits"),
         _ => 20,
     }
-}
-
-/// See [`size`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_size(input: EntryNode<'_>) -> u32 {
-    let (main_thread, input) = input.enter();
-    size(&main_thread, input)
-}
-
-/// The number of characters `input`, an input element, is wide, as number_input_size_in_characters() works it out,
-/// or 0 if it has none, for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_number_size_in_characters(input: EntryNode<'_>) -> u32 {
-    let (main_thread, input) = input.enter();
-    number_input_size_in_characters(&main_thread, input).unwrap_or(0)
 }
 
 /// Where `input`, an input element, is with regard to its range limitations.

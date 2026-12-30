@@ -7,7 +7,10 @@
 
 //! https://svgwg.org/svg2-draft/embedded.html#ImageElement
 
+use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::layout_invalidation::{LayoutUpdateReason, set_needs_layout_update};
+use crate::html::image_provider::push_shown_image_paint_facts;
 use core::cell::{Cell, RefCell};
 
 use libgc_api::Trace;
@@ -33,9 +36,6 @@ unsafe extern "C" {
     fn web_svg_image_element_fetch(image: RawNodeRef, resource_request: SharedResourceRequestRef, fetch_id: u64);
     /// Queues an element task that runs rust_svg_image_element_event_task() with `task_id`.
     fn web_svg_image_element_queue_event_task(image: RawNodeRef, task_id: u64);
-    /// Tells style, painting and layout that the image `image` shows changed.
-    fn web_svg_image_element_image_changed(image: RawNodeRef);
-    fn web_svg_image_element_push_paint_facts(image: RawNodeRef);
 }
 
 #[repr(u8)]
@@ -124,8 +124,7 @@ pub(crate) fn attribute_change_steps(
     }
 
     if local_name == ak::fly_string_raw!("preserveAspectRatio") {
-        // SAFETY: The element is live.
-        unsafe { web_svg_image_element_push_paint_facts(image) };
+        push_shown_image_paint_facts(main_thread, image);
     }
 }
 
@@ -142,12 +141,12 @@ fn process_the_url(main_thread: &mut MainThread<'_>, image: NodeRef, href: Optio
     let url = href.and_then(|href| image.document_object().encoding_parse_url(href.as_units()));
     state.href.replace(url.clone());
     match url {
-        Some(url) => fetch_the_document(image, state, &url),
-        None => abandon_the_current_fetch(image, state),
+        Some(url) => fetch_the_document(main_thread, image, state, &url),
+        None => abandon_the_current_fetch(main_thread, image, state),
     }
 }
 
-fn abandon_the_current_fetch(image: NodeRef, state: &ImageElementState) {
+fn abandon_the_current_fetch(main_thread: &mut MainThread<'_>, image: NodeRef, state: &ImageElementState) {
     // AD-HOC: Without a URL to fetch, the element has no image request. An earlier request that is still loading must
     //         not fire events or keep delaying the load event, and an image that has already loaded is no longer the
     //         element's image.
@@ -157,12 +156,18 @@ fn abandon_the_current_fetch(image: NodeRef, state: &ImageElementState) {
         return;
     }
     state.image.set_resource_request(image, None);
-    // SAFETY: The element is live.
-    unsafe { web_svg_image_element_image_changed(image) };
+    image_changed(main_thread, image);
+}
+
+/// Tells style, painting and layout that the image `image` shows changed.
+fn image_changed(main_thread: &mut MainThread<'_>, image: NodeRef) {
+    record_replaced_content_input(main_thread, image);
+    push_shown_image_paint_facts(main_thread, image);
+    set_needs_layout_update(main_thread, image, LayoutUpdateReason::SVGImageElementFetchTheDocument);
 }
 
 // https://svgwg.org/svg2-draft/linking.html#processingURL-fetch
-fn fetch_the_document(image: NodeRef, state: &ImageElementState, url: &Url) {
+fn fetch_the_document(main_thread: &mut MainThread<'_>, image: NodeRef, state: &ImageElementState, url: &Url) {
     // NB: Replacing the delayer releases the one held for the previous request, so the document only waits for the
     //     current request.
     state
@@ -172,6 +177,7 @@ fn fetch_the_document(image: NodeRef, state: &ImageElementState, url: &Url) {
     state.image.set_resource_request(image, Some(resource_request));
     let fetch_id = state.current_fetch_id.get() + 1;
     state.current_fetch_id.set(fetch_id);
+    record_replaced_content_input(main_thread, image);
     // SAFETY: The element is live, and keeps its resource request alive.
     unsafe { web_svg_image_element_fetch(image, resource_request, fetch_id) };
 }
@@ -200,8 +206,7 @@ pub unsafe extern "C" fn rust_svg_image_element_fetch_ended(
     match fetch_end {
         ImageElementFetchEnd::Loaded => {
             state.image.register_client(image);
-            // SAFETY: The element is live.
-            unsafe { web_svg_image_element_image_changed(image) };
+            image_changed(&mut main_thread, image);
 
             // https://w3c.github.io/paint-timing/#sec-modifications-dom
             // When an Element element's associated image request has become completely available, run the algorithm

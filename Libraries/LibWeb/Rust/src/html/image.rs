@@ -15,6 +15,7 @@
 //! microtask, a task or once a fetch finishes, it names the point to continue at with an ImageContinuation, and the
 //! Rust bindings keep what it continues with until they call continue_image().
 
+use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
 use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::mark_box;
@@ -66,8 +67,8 @@ use crate::html::image_hooks::{
     ImageContinuationState,
 };
 use crate::html::image_provider::{
-    SharedResourceRequestMember, SharedResourceRequestRef, register_image_client, shared_resource_request_for_url,
-    shown_image_of, unregister_image_client,
+    SharedResourceRequestMember, SharedResourceRequestRef, push_shown_image_paint_facts, register_image_client,
+    shared_resource_request_for_url, shown_image, unregister_image_client,
 };
 use crate::html::lazy_loading_element::{
     is_lazy, start_intersection_observing_a_lazy_loading_element, stop_intersection_observing_a_lazy_loading_element,
@@ -420,11 +421,6 @@ struct Image<'a> {
 }
 
 impl Image<'_> {
-    #[inline(always)]
-    fn step(self, main_thread: &mut MainThread<'_>, step: ImageRequestStep) -> usize {
-        hooks::image_request_step(main_thread, self.img, step, None, None)
-    }
-
     fn is_fully_active(self) -> bool {
         is_fully_active(self.img.document())
     }
@@ -492,16 +488,16 @@ impl Image<'_> {
         self.core.current_request.replace(Some(request));
         self.register_with_decoded_image_data();
         retire_lazy_load_continuation(main_thread, self);
-        self.step(main_thread, ImageRequestStep::RecordReplacedContentInput);
+        record_replaced_content_input(main_thread, self.img);
     }
 
     /// Tells style, the layout, the rendering, the alternative text and the zoom of the img element that its image data
     /// changed.
     fn image_data_changed(self, main_thread: &mut MainThread<'_>) {
-        self.step(main_thread, ImageRequestStep::RecordReplacedContentInput);
+        record_replaced_content_input(main_thread, self.img);
         update_alt_text_shadow_tree(main_thread, self.img);
         update_image_document_zoom_if_needed(main_thread, self.img);
-        self.step(main_thread, ImageRequestStep::PushPaintFacts);
+        push_shown_image_paint_facts(main_thread, self.img);
         // What the new data changes of the image's box, the render state finds as it applies the mark: the data may arrive
         // in a task beside a frame in flight, which holds the boxes.
         let marks = FfiBoxMarks {
@@ -1689,9 +1685,8 @@ pub(super) fn density_corrected_natural_width_and_height(_: &MainThread<'_>, img
     //    intrinsic aspect ratio, if any, respectively.
     // 5. If intrinsicWidth is not absent, then set intrinsicWidth to intrinsicWidth divided by density.
     // 6. If intrinsicHeight is not absent, then set intrinsicHeight to intrinsicHeight divided by density.
-    // NB: The image an img element shows is corrected for the current pixel density, see shown_image_of().
-    // SAFETY: The img element is live, and the caller holds the token of the main thread.
-    let (_, natural_size) = unsafe { shown_image_of(img.cell()) }.expect("an img element shows an image");
+    // NB: The image an img element shows is corrected for the current pixel density, see shown_image().
+    let (_, natural_size) = shown_image(img).expect("an img element shows an image");
 
     // 7. Return the result of applying the default sizing algorithm with intrinsicWidth, intrinsicHeight, and
     //    intrinsicRatio, using a default object size of 300 by 150.

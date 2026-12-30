@@ -892,41 +892,6 @@ pub struct FfiFrameSetBorder {
     pub color: u32,
 }
 
-/// Which element the values of a replaced content input are of. See
-/// `inputs::ReplacedContentInput`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum FfiReplacedContentInputKind {
-    None = 0,
-    /// A `<textarea>`: `first` is its `cols`, and `second` its `rows`.
-    TextArea = 1,
-    /// An `<input>` whose type makes it no text entry widget: `first` is its `size`.
-    Input = 2,
-    /// A text entry `<input>`: `first` is its preferred character count. For a number input, a nonzero
-    /// `second` reserves its stepper beside an explicit or range-derived count.
-    TextEntryInput = 3,
-    /// A `<canvas>`: `first` is its `width`, and `second` its `height`.
-    Canvas = 4,
-    /// The natural size of what an element has loaded, such as a video's, in raw fixed-point CSS
-    /// pixels: `first` is its width, `second` its height, and `third` and `fourth` the numerator
-    /// and denominator of its aspect ratio. `present` says which of them it has.
-    NaturalSize = 5,
-    /// An SVG `<image>` whose image has decoded: its natural size, as `NaturalSize`.
-    DecodedSvgImage = 6,
-    /// An `<input>` in the Range state, which has no values.
-    RangeInput = 7,
-}
-
-/// The bits of a replaced content input's `present`, for the kinds whose values can be missing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum FfiReplacedContentInputPresent {
-    First = 1 << 0,
-    Second = 1 << 1,
-    ThirdAndFourth = 1 << 2,
-}
-
 /// Which local fact a feature delta describes.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

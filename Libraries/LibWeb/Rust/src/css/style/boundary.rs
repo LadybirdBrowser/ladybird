@@ -201,9 +201,6 @@ style_boundary! {
         record_derived_element_style_input => RecordDerivedElementStyleInput {
             node: StyleNodeID, reaction: u8, inherited_style_groups: u8
         };
-        set_element_replaced_content_input => SetElementReplacedContentInput {
-            node: StyleNodeID, kind: u8, present: u8, values: [u32; 4]
-        } => engine.set_element_replaced_content_input(node, ReplacedContentInput::from_raw(kind, present, values));
         note_size_container_needs_evaluation_after_layout => NoteSizeContainerNeedsEvaluationAfterLayout {
             node: StyleNodeID
         };
@@ -215,6 +212,8 @@ style_boundary! {
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
         EndDeferredGeometryTransactionFlush => engine.end_deferred_geometry_transaction_flush();
+        SetElementReplacedContentInput { node: StyleNodeID, input: ReplacedContentInput } =>
+            engine.set_element_replaced_content_input(node, input);
         SetNodeDomPaintFacts { node: StyleNodeID, facts: u8 } => engine.set_node_dom_paint_facts(node, facts);
         RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
         BeginStyleRecordViewEpoch => engine.begin_style_record_view_epoch();

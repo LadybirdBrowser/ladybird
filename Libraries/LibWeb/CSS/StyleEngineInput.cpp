@@ -11,35 +11,21 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleInvalidation.h>
 #include <LibWeb/CSS/StyleScope.h>
-#include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/Text.h>
-#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/HTMLCanvasElement.h>
-#include <LibWeb/HTML/HTMLEmbedElement.h>
-#include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLObjectElement.h>
-#include <LibWeb/HTML/HTMLTextAreaElement.h>
-#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/SVG/SVGImageElement.h>
 #include <LibWeb/StyleValueRustFFI.h>
 #include <LibWebCommon/CSS/SizeWithAspectRatio.h>
 
 namespace Web::CSS {
-
-static void publish_element_replaced_content_input(DOM::Element&, StyleEngine&);
 
 static constexpr StyleNodeID no_style_node;
 
@@ -71,124 +57,6 @@ void record_document_tree_tracked(DOM::Document& document)
     StyleEngineFFI::style_engine_mark_relation_only_style_node(style_engine.host(), document.style_node_id());
     // The viewport's row answers by the document's name, which the document's identity carries.
     StyleEngineFFI::style_engine_set_element_unique_node_id(style_engine.host(), document.style_node_id(), static_cast<u64>(document.unique_id().value()));
-}
-
-static void set_replaced_content_input(StyleEngine& style_engine, StyleNodeID node, StyleEngineFFI::FfiReplacedContentInputKind kind, u8 present, u32 first, u32 second = 0, u32 third = 0, u32 fourth = 0)
-{
-    u32 const values[] { first, second, third, fourth };
-    StyleEngineFFI::style_engine_set_element_replaced_content_input(style_engine.host(), node, to_underlying(kind), present, values);
-}
-
-static void set_natural_size_input(StyleEngine& style_engine, StyleNodeID node, SizeWithAspectRatio const& natural_size, StyleEngineFFI::FfiReplacedContentInputKind kind = StyleEngineFFI::FfiReplacedContentInputKind::NaturalSize)
-{
-    using Present = StyleEngineFFI::FfiReplacedContentInputPresent;
-    u8 present = 0;
-    u32 values[4] {};
-    if (natural_size.width.has_value()) {
-        present |= to_underlying(Present::First);
-        values[0] = bit_cast<u32>(natural_size.width->raw_value());
-    }
-    if (natural_size.height.has_value()) {
-        present |= to_underlying(Present::Second);
-        values[1] = bit_cast<u32>(natural_size.height->raw_value());
-    }
-    if (natural_size.aspect_ratio.has_value()) {
-        present |= to_underlying(Present::ThirdAndFourth);
-        values[2] = bit_cast<u32>(natural_size.aspect_ratio->numerator().raw_value());
-        values[3] = bit_cast<u32>(natural_size.aspect_ratio->denominator().raw_value());
-    }
-    set_replaced_content_input(style_engine, node, kind, present, values[0], values[1], values[2], values[3]);
-}
-
-// An image box's natural size: its image's, or zero while no image is available.
-static void set_image_natural_size_input(StyleEngine& style_engine, StyleNodeID node, DOM::Element const& element)
-{
-    auto image = HTML::shown_image_of(element);
-    if (!image->data) {
-        set_natural_size_input(style_engine, node, { 0, 0, {} });
-        return;
-    }
-    set_natural_size_input(style_engine, node, image->natural_size);
-}
-
-// What the element gives the natural size of its replaced content, which layout resolves against the style of the
-// element's box: what its attributes say, or the size of what it has loaded.
-void record_element_replaced_content_input(DOM::Element& element)
-{
-    if (auto* style_engine = style_engine_for_identified(element))
-        publish_element_replaced_content_input(element, *style_engine);
-}
-
-static void publish_element_replaced_content_input(DOM::Element& element, StyleEngine& style_engine)
-{
-    using Kind = StyleEngineFFI::FfiReplacedContentInputKind;
-    auto node = element.style_node_id();
-    if (auto const* text_area = as_if<HTML::HTMLTextAreaElement>(element)) {
-        set_replaced_content_input(style_engine, node, Kind::TextArea, 0, DOM::RustFFI::rust_html_text_area_cols(text_area), DOM::RustFFI::rust_html_text_area_rows(text_area));
-        return;
-    }
-    if (auto const* image = as_if<HTML::HTMLImageElement>(element)) {
-        set_image_natural_size_input(style_engine, node, *image);
-        return;
-    }
-    if (is<HTML::HTMLEmbedElement>(element) || is<HTML::HTMLObjectElement>(element)) {
-        // An embed or object representing its content navigable is sized from the SVG document it shows.
-        if (auto natural_size = HTML::natural_size_of_shown_content_document(as<HTML::NavigableContainer>(element)); natural_size.has_value())
-            set_natural_size_input(style_engine, node, *natural_size);
-        else
-            set_image_natural_size_input(style_engine, node, element);
-        return;
-    }
-    if (auto const* input = as_if<HTML::HTMLInputElement>(element)) {
-        // An image button's box is an image box, which no size attribute sizes.
-        if (HTML::input_type_state(*input) == HTML::InputTypeState::ImageButton) {
-            set_image_natural_size_input(style_engine, node, *input);
-            return;
-        }
-        if (HTML::input_type_state(*input) == HTML::InputTypeState::Range) {
-            set_replaced_content_input(style_engine, node, Kind::RangeInput, 0, 0);
-            return;
-        }
-        auto kind = Kind::Input;
-        switch (HTML::input_type_state(*input)) {
-        case HTML::InputTypeState::Text:
-        case HTML::InputTypeState::Search:
-        case HTML::InputTypeState::URL:
-        case HTML::InputTypeState::Telephone:
-        case HTML::InputTypeState::Email:
-        case HTML::InputTypeState::Password:
-        case HTML::InputTypeState::Number:
-            kind = Kind::TextEntryInput;
-            break;
-        default:
-            break;
-        }
-        auto number_size = DOM::RustFFI::rust_html_input_number_size_in_characters(input);
-        auto has_number_size = number_size != 0;
-        auto size = has_number_size ? number_size : DOM::RustFFI::rust_html_input_size(input);
-        auto has_date_picker = HTML::input_has_type_fact(*input, DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER);
-        set_replaced_content_input(style_engine, node, kind, 0, size, has_number_size, DOM::RustFFI::rust_html_input_should_apply_middle_ellipsis(input), has_date_picker);
-        return;
-    }
-    if (auto const* video = as_if<HTML::HTMLVideoElement>(element)) {
-        set_natural_size_input(style_engine, node, HTML::natural_video_element_size(*video));
-        return;
-    }
-    if (auto const* image = as_if<SVG::SVGImageElement>(element)) {
-        // An SVG <image> takes its image's natural size as the image reports it, and the default object size once
-        // something has decoded.
-        auto shown_image = HTML::shown_image_of(*image);
-        set_natural_size_input(style_engine, node, shown_image->natural_size, shown_image->data ? Kind::DecodedSvgImage : Kind::NaturalSize);
-        return;
-    }
-    if (auto const* canvas = as_if<HTML::HTMLCanvasElement>(element))
-        set_replaced_content_input(style_engine, node, Kind::Canvas, 0, DOM::RustFFI::rust_html_canvas_width(canvas), DOM::RustFFI::rust_html_canvas_height(canvas));
-}
-
-void StyleEngineFFI::web_css_publish_element_replaced_content_input(DOM::Node const* element_node)
-{
-    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
-    publish_element_replaced_content_input(element, element.document().style_computer().style_engine());
 }
 
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element& element)

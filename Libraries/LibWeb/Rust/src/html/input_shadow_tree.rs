@@ -18,6 +18,7 @@ use crate::css::state_invalidation::invalidate_after_validity_change;
 use crate::css::state_invalidation::record_current_state;
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::computed_style_read::is_in_display_none_subtree;
+use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::pseudo_element::set_associated_shadow_host_pseudo_element;
 use crate::dom::shadow_root::create_user_agent_shadow_root;
 use crate::dom::shadow_root::remove_shadow_root;
@@ -1291,7 +1292,7 @@ pub(crate) fn update_file_input_shadow_tree(main_thread: &mut MainThread<'_>, in
     };
     replace_all_text(main_thread, label, &label_text);
 
-    hooks::input_step(main_thread, input, InputStep::RecordReplacedContentInput, false);
+    record_replaced_content_input(main_thread, input);
 }
 
 /// Whether the style that `input` installed needs its shadow tree.

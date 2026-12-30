@@ -11,7 +11,6 @@
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/Event.h>
@@ -26,7 +25,6 @@
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/UIEvents/EventNames.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
@@ -183,12 +181,6 @@ size_t run_image_request_step(DOM::Node* node, DOM::RustFFI::ImageRequestStep st
     }
     case PruneImageResourceCaches:
         as<DOM::Document>(*document).prune_image_resource_caches();
-        return 0;
-    case RecordReplacedContentInput:
-        CSS::record_element_replaced_content_input(image);
-        return 0;
-    case PushPaintFacts:
-        Painting::push_replaced_image_paint_facts(image);
         return 0;
     case SharedResourceRequestIsTheDocumentsForItsKey: {
         auto const& request = *static_cast<SharedResourceRequest*>(shared_resource_request);

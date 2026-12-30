@@ -10,7 +10,6 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibURL/Origin.h>
-#include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/DocumentLoading.h>
 #include <LibWeb/DOM/DocumentObserver.h>
@@ -371,17 +370,6 @@ PermissionsPolicy::PermissionsPolicy create_a_permissions_policy(GC::Ptr<Navigab
     return PermissionsPolicy::create_a_permissions_policy_for_a_navigable(PermissionsPolicy::NavigableContainerPolicyInputs { node_document.permissions_policy(), node_document.origin(), container_policy }, origin);
 }
 
-Optional<CSS::SizeWithAspectRatio> natural_size_of_shown_content_document(NavigableContainer const& container)
-{
-    Layout::RustFFI::FfiNaturalSize natural_size {};
-    if (!DOM::RustFFI::rust_html_navigable_container_natural_size_of_shown_content_document(&container, &natural_size))
-        return {};
-    CSS::SizeWithAspectRatio size { natural_size.width, natural_size.height, {} };
-    if (natural_size.has_aspect_ratio)
-        size.aspect_ratio = CSSPixelFraction { natural_size.aspect_ratio_numerator, natural_size.aspect_ratio_denominator };
-    return size;
-}
-
 CSSPixelRect content_navigable_viewport_rect(NavigableContainer const& container, Layout::Node const& layout_node)
 {
     Layout::RustFFI::FfiNaturalSize natural_size {};
@@ -512,12 +500,6 @@ void* web_html_embed_or_object_observe_document_activity(Node* element)
 void web_html_element_retarget_document_observer(Node* element, void* observer)
 {
     static_cast<DocumentObserver*>(observer)->retarget_for_adoption(element->document());
-}
-
-void web_html_embed_or_object_natural_size_changed(Node* element)
-{
-    CSS::record_element_replaced_content_input(as<Element>(*element));
-    element->set_needs_layout_update(RustFFI::LayoutUpdateReason::EmbeddedDocumentResized);
 }
 
 bool web_html_can_load_document_with_essence(ReadonlyBytes essence)

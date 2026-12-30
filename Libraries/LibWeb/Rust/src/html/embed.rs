@@ -9,7 +9,9 @@
 //!
 //! C++ fetches the resource of the element, see HTML/HTMLEmbedElement.cpp.
 
+use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -66,8 +68,6 @@ unsafe extern "C" {
     );
     fn web_html_embed_element_end_image_request(image_request: SharedResourceRequestRef);
     fn web_html_embed_element_update_layout(embed: RawNodeRef);
-    /// Tells style and layout that `embed` represents something else.
-    fn web_html_embed_element_representation_changed(embed: RawNodeRef);
 }
 
 /// The response to the fetch of the setup steps of an embed element.
@@ -274,8 +274,12 @@ pub(crate) fn box_kind(element: Element<'_>) -> ElementBoxKind {
 
 fn update_representation(main_thread: &mut MainThread<'_>, embed: NodeRef) {
     record_element_facts(main_thread, embed, ELEMENT_FACTS_BOX_KIND);
-    // SAFETY: The element is live.
-    unsafe { web_html_embed_element_representation_changed(embed) };
+    record_replaced_content_input(main_thread, embed);
+    // NB: The parent is a shadow root for an embed at the top of a shadow tree, so it's not always an element.
+    if let Some(parent) = embed.parent() {
+        let reason = LayoutTreeUpdateReason::HTMLEmbedElementRepresentationChanged;
+        set_needs_layout_tree_update(main_thread, parent, reason);
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-embed-element-setup-steps

@@ -45,8 +45,6 @@ WEB_API void record_document_tree_tracked(DOM::Document&);
 // The host of the style engine an element's facts are recorded into, once the element has taken its style node
 // identity, or null.
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element&);
-// Called where what an element gives the natural size of its replaced content moves.
-WEB_API void record_element_replaced_content_input(DOM::Element&);
 
 // Called before each style flush. The user-agent and user origins have no sheet list to announce
 // themselves from, so the engine is told about them from here.
