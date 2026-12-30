@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Runs the commands of a recording of cargo's builds (see recorder.py), with the stand-ins that build scripts printed
+//! Runs the commands of a recording of cargo's builds (see recorder.rs), with the stand-ins that build scripts printed
 //! while cargo was recorded replaced by what they print when they run.
 //!
 //!   driver rustc <depfile> <dependencies file> <target directory> <tag>=<build script output>... -- <rustc> <args>...

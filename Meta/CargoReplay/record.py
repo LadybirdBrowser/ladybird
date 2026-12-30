@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Record the cargo invocations CMake describes, through recorder.py, unless nothing they depend on changed since
+# Record the cargo invocations CMake describes, through recorder.rs, unless nothing they depend on changed since
 # they were last recorded.
 #   record.py <invocations dir> <records.jsonl> <build dir>
 #
@@ -18,11 +18,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from CargoReplay.subst import tag  # noqa: E402
-from CargoReplay.units import outputs  # noqa: E402
 from CargoReplay.units import required_arg  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+RECORDER_SOURCE = os.path.join(HERE, "recorder.rs")
 
 
 Invocation = collections.namedtuple("Invocation", "cwd env args output depends")
@@ -89,6 +88,43 @@ def manifests(records_path):
     return sorted(found)
 
 
+def build_recorder(invocation, recorder):
+    """Builds recorder.rs with the toolchain of the invocation, and returns whether that worked."""
+    cwd, env, _, _ = invocation
+    command = [env.get("CARGO_BUILD_RUSTC", "rustc"), "--edition=2024", "-Copt-level=1", "-Cstrip=symbols"]
+    result = subprocess.run([*command, RECORDER_SOURCE, "-o", recorder], cwd=cwd, capture_output=True, text=True)
+    if result.returncode != 0:
+        sys.stderr.write(result.stderr)
+        sys.stderr.write(f"error: building {RECORDER_SOURCE} failed\n")
+    return result.returncode == 0
+
+
+def read_log(path, root, build_dir):
+    """The records recorder.rs wrote to the log at path, moved from the copy of the build directory at root."""
+    # An invocation has no log if an earlier one already built all that it needs.
+    if not os.path.exists(path):
+        return
+    with open(path, "rb") as f:
+        fields = iter(os.fsdecode(f.read()).replace(root, build_dir).split("\0"))
+
+    def take_list():
+        return [next(fields) for _ in range(int(next(fields)))]
+
+    for kind in fields:
+        # What follows the last NUL.
+        if not kind:
+            return
+        cwd = next(fields)
+        if kind == "build-script":
+            made = {"tag": next(fields)}
+        else:
+            made = {"outputs": dict(output.split("=", 1) for output in take_list())}
+        argv = take_list()
+        env = dict(variable.split("=", 1) for variable in take_list())
+        unset = take_list()
+        yield {"kind": kind, "cwd": cwd, **made, "argv": argv, "env": env, "unset": unset}
+
+
 def main():
     invocations_dir, records_path, build_dir = sys.argv[1:]
     build_dir = os.path.abspath(build_dir)
@@ -118,7 +154,9 @@ def main():
     # What the records depend on: the invocations, the manifests and lock files, the toolchain, and this.
     def key_of(manifest_paths):
         key = hashlib.sha256()
-        inputs = files + glob.glob(os.path.join(HERE, "*.py")) + manifest_paths + workspace_manifests
+        inputs = (
+            files + glob.glob(os.path.join(HERE, "*.py")) + [RECORDER_SOURCE] + manifest_paths + workspace_manifests
+        )
         # The build scripts cargo finds beside the manifests, which one that appears adds a unit of.
         inputs += [os.path.join(os.path.dirname(m), "build.rs") for m in manifest_paths]
         for root in workspaces:
@@ -152,21 +190,22 @@ def main():
     shadow = os.path.join(os.path.dirname(os.path.abspath(records_path)), "shadow")
     if os.path.exists(shadow):
         shutil.rmtree(shadow)
-    log = records_path + ".new"
-    if os.path.exists(log):
-        os.remove(log)
+    os.makedirs(shadow)
+    recorder = os.path.join(shadow, "recorder")
+    if invocations and not build_recorder(invocations[0], recorder):
+        return 1
     # The environment configuring has, which the recorder records what the invocations change of. It may hold secrets,
     # so it is the user's alone to read, and is gone once recorded.
     base_env = records_path + ".env"
-    with open(os.open(base_env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-        json.dump(dict(os.environ), f)
+    with open(os.open(base_env, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+        f.write(b"".join(k + b"=" + v + b"\0" for k, v in os.environb.items()))
     atexit.register(os.remove, base_env)
-    # The records each invocation made, by where they start in the log.
-    starts = []
+    # The records each invocation made.
+    recordings = []
     # Where CMake looks for what the invocations build, by the path rustc writes it to.
     uplifts = collections.defaultdict(list)
-    for cwd, env, args, expected_output in invocations:
-        starts.append(sum(1 for _ in open(log)) if os.path.exists(log) else 0)
+    for index, (cwd, env, args, expected_output) in enumerate(invocations):
+        log = os.path.join(shadow, f"{index:04}.log")
         args = list(args)
         target_dir = args.index("--target-dir") + 1
         args[target_dir] = os.path.join(shadow, os.path.relpath(args[target_dir], build_dir))
@@ -177,10 +216,10 @@ def main():
             **{k: v for k, v in env.items() if v is not None},
             "CARGO_REPLAY_LOG": log,
             "CARGO_REPLAY_ROOT": shadow,
-            "CARGO_REPLAY_BASE_ENV": base_env,
+            "CARGO_REPLAY_BASE_ENV": os.path.abspath(base_env),
             "CARGO_INCREMENTAL": "0",
         }
-        run_env["RUSTC_WRAPPER"] = os.path.join(HERE, "recorder.py")
+        run_env["RUSTC_WRAPPER"] = recorder
         # Has cargo report what it builds, since where it puts that differs between its versions. Without the rendered
         # diagnostics, it would run rustc with other arguments than a build does.
         options = ["--message-format=json,json-diagnostic-rendered-ansi"]
@@ -193,30 +232,22 @@ def main():
             sys.stderr.write(result.stderr)
             sys.stderr.write(f"error: recording `{' '.join(args)}` failed\n")
             return 1
-        uplifts[built_file(result.stdout, manifest_path, expected_output)].append(expected_output)
+        built = built_file(result.stdout, manifest_path, expected_output)
+        uplifts[built.replace(shadow, build_dir)].append(expected_output)
+        recordings.append(list(read_log(log, shadow, build_dir)))
 
-    def moved(value):
-        if isinstance(value, str):
-            return value.replace(shadow, build_dir)
-        if isinstance(value, list):
-            return [moved(v) for v in value]
-        if isinstance(value, dict):
-            return {moved(k): moved(v) for k, v in value.items()}
-        return value
-
-    with open(log + ".moved", "w") as f:
-        for index, line in enumerate(open(log)):
-            r = json.loads(line)
-            r["invocation"] = max(i for i, start in enumerate(starts) if start <= index)
-            if r["kind"] == "build-script":
-                r["tag"] = tag(r["env"]["OUT_DIR"], shadow)
-            else:
-                written = outputs(r["argv"][1:]).values()
-                r["uplifts"] = [[path, uplifted] for path in written for uplifted in uplifts.get(path, ())]
-            f.write(json.dumps(moved(r)) + "\n")
-    os.replace(log + ".moved", log)
-
-    os.replace(log, records_path)
+    new_records = records_path + ".new"
+    with open(new_records, "w") as f:
+        for index, records in enumerate(recordings):
+            for r in records:
+                r["invocation"] = index
+                if r["kind"] == "rustc":
+                    written = r["outputs"].values()
+                    r["uplifts"] = [[path, uplifted] for path in written for uplifted in uplifts.get(path, ())]
+                f.write(json.dumps(r) + "\n")
+    os.replace(new_records, records_path)
+    # A failed recording leaves it, to look at what cargo did.
+    shutil.rmtree(shadow)
     new_manifests = sorted(set(manifests(records_path)) | set(workspace_manifests))
     with open(records_path + ".manifests", "w") as f:
         f.write("\n".join(new_manifests))
