@@ -26,7 +26,7 @@ pub const WINDOW_ID_CURRENT: i64 = -2;
 const MAX_WINDOW_TYPES: usize = 8;
 
 /// The most URLs that windows.create() opens.
-const MAX_NEW_WINDOW_URLS: usize = 64;
+pub const MAX_NEW_WINDOW_URLS: usize = 64;
 
 /// How far from the origin of the screens a window may be, and how large it may be, in pixels.
 const MAX_WINDOW_COORDINATE: i32 = 1 << 20;

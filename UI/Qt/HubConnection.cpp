@@ -497,26 +497,26 @@ void HubConnection::extension_forget_closed_tab(Optional<u64> window_key, u64 cl
     reply(!result.is_error() && result.value());
 }
 
-void HubConnection::extension_restore_closed_session(Optional<u64> closed_session_id, IPC::Reply<Optional<String>, u64> reply)
+void HubConnection::extension_restore_closed_session(Optional<u64> closed_session_id, IPC::Reply<Optional<String>, u64, Optional<u64>> reply)
 {
     auto& session = Application::session_store(WebView::IsPrivate::No);
-    auto closed_tabs = session.recently_closed_units(NumericLimits<size_t>::max());
-    auto closed_tab = closed_tabs.find_if([&](auto const& unit) {
-        return !unit.was_window && unit.tab_count == 1 && (!closed_session_id.has_value() || static_cast<u64>(unit.id) == *closed_session_id);
+    auto closed_sessions = session.recently_closed_units(NumericLimits<size_t>::max(), SessionStore::ClosedUnitsFor::ExtensionRestore);
+    auto closed_session = closed_sessions.find_if([&](auto const& unit) {
+        return !closed_session_id.has_value() || static_cast<u64>(unit.id) == *closed_session_id;
     });
-    if (closed_tab == closed_tabs.end()) {
-        reply("Could not restore object using sessionId."_string, 0);
+    if (closed_session == closed_sessions.end()) {
+        reply("Could not restore object using sessionId."_string, 0, {});
         return;
     }
     auto& application = Application::the();
-    auto restored = application.reopen_closed_session_for_extension(*closed_tab);
+    auto restored = application.reopen_closed_session_for_extension(*closed_session);
     if (!restored.has_value()) {
-        reply("The tab could not be reopened"_string, 0);
+        reply("The session could not be reopened"_string, 0, {});
         return;
     }
     application.update_reopen_recently_closed_actions();
     async_closed_sessions_changed();
-    reply({}, *restored);
+    reply({}, restored->tab_id, restored->window_key);
 }
 
 // NB: Extensions see no favicons of bookmarks, so the items go without them.

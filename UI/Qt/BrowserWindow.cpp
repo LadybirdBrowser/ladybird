@@ -1143,38 +1143,56 @@ bool BrowserWindow::has_chrome_in_titlebar()
     return use_native_macos_window_controls() || uses_client_side_decorations();
 }
 
-Optional<u64> BrowserWindow::restore_closed_session_for_extension(RecentlyClosedSessionUnit const& closed)
+Optional<u64> BrowserWindow::restore_closed_session_for_extension(RecentlyClosedSessionUnit const& closed, Function<void(Optional<SessionWindowGeometry> const&)> const& present)
 {
-    // The Hub waits for the restored tab in a window report before replying.
-    if (!m_session_window_id.has_value() || m_closing_for_hub || static_cast<size_t>(tab_count()) >= WebView::WindowReport::max_view_count)
+    if (!m_session_window_id.has_value() || m_closing_for_hub || static_cast<size_t>(tab_count()) + closed.tab_count > WebView::WindowReport::max_view_count)
         return {};
 
-    // Leave the closed entry and its values intact until both the view and the database are ready.
-    auto prepared = make<Tab>(this, Optional<u64> {}, InitialTabState { .wait_for_window_report = true });
-    auto view_id = prepared->view().view_id();
-    if (!view_id)
-        return {};
+    // Leave the entire entry available for a retry if even one of its views can't be created.
+    Vector<NonnullOwnPtr<Tab>> prepared;
+    prepared.ensure_capacity(closed.tab_count);
+    for (size_t i = 0; i < closed.tab_count; ++i) {
+        auto tab = make<Tab>(this, Optional<u64> {}, InitialTabState { .wait_for_window_report = true });
+        if (!tab->view().view_id())
+            return {};
+        prepared.unchecked_append(AK::move(tab));
+    }
 
-    auto index = tab_count();
-    if (closed.source_window_id == m_session_window_id && closed.source_tab_index.has_value())
-        index = static_cast<int>(clamp(*closed.source_tab_index, 0, static_cast<i64>(index)));
-    index = constrain_insertion_index(index, closed.pinned);
-    auto result = session().take_closed_unit(closed.id, SessionStore::WindowRestore { *m_session_window_id, 1, static_cast<size_t>(index) });
+    SessionStore::WindowRestore restore { *m_session_window_id, closed.tab_count };
+    if (!closed.was_window) {
+        auto index = tab_count();
+        if (closed.source_window_id == m_session_window_id && closed.source_tab_index.has_value())
+            index = static_cast<int>(clamp(*closed.source_tab_index, 0, static_cast<i64>(index)));
+        restore.insertion_index = constrain_insertion_index(index, closed.pinned);
+    }
+    auto result = session().take_closed_unit(closed.id, restore);
     if (result.is_error() || !result.value().has_value())
         return {};
 
+    auto& unit = *result.value();
     cancel_window_close_preflight();
-    auto& saved = result.value()->tabs.first();
-    prepared->set_session_tab_id(*saved.tab_id);
-    prepared->set_pinned(saved.pinned);
-    if (saved.extension_values)
-        saved.extension_values->restore(view_id);
-    auto& tab = insert_new_tab(*prepared.leak_ptr(), Web::HTML::ActivateTab::No, TabLocation::at_index(index), {});
-    m_tabs_container->prepare_hidden_tab_for(tab, saved.active_url);
-    if (!saved.history.has_value() || tab.view().restore_session_history_from_snapshot(saved.history.release_value()).is_error())
-        tab.navigate(saved.active_url);
-    activate_tab(index);
-    return view_id;
+    // The empty window report gives the Hub the key for the window's saved values.
+    // Send the next report only when the whole set of tabs is in place.
+    present(unit.geometry);
+    if (unit.extension_values)
+        restore_extension_values(*unit.extension_values);
+    auto batch = batch_reports_to_hub();
+    auto* active_tab = prepared[unit.active_tab_index].ptr();
+    for (size_t i = 0; i < unit.tabs.size(); ++i) {
+        auto& saved = unit.tabs[i];
+        auto& tab = *prepared[i].leak_ptr();
+        tab.set_session_tab_id(*saved.tab_id);
+        tab.set_pinned(saved.pinned);
+        if (saved.extension_values)
+            saved.extension_values->restore(tab.view().view_id());
+        auto location = restore.insertion_index.has_value() ? TabLocation::at_index(static_cast<int>(*restore.insertion_index)) : TabLocation::end();
+        insert_new_tab(tab, Web::HTML::ActivateTab::No, location, {});
+        m_tabs_container->prepare_hidden_tab_for(tab, saved.active_url);
+        if (!saved.history.has_value() || tab.view().restore_session_history_from_snapshot(saved.history.release_value()).is_error())
+            tab.navigate(saved.active_url);
+    }
+    activate_tab(tab_index(active_tab));
+    return active_tab->view().view_id();
 }
 
 Tab& BrowserWindow::create_new_tab(Web::HTML::ActivateTab activate_tab, TabLocation location, InitialTabState state, Optional<SessionStore::ReopenedTab> reopened)

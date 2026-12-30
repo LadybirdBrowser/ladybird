@@ -255,7 +255,11 @@ public:
     bool has_closed_units() const;
     ErrorOr<Optional<ClosedSessionUnit>> take_most_recently_closed();
     // The closed units, most recently closed first.
-    Vector<RecentlyClosedSessionUnit> recently_closed_units(size_t limit) const;
+    enum class ClosedUnitsFor {
+        Browser,
+        ExtensionRestore,
+    };
+    Vector<RecentlyClosedSessionUnit> recently_closed_units(size_t limit, ClosedUnitsFor = ClosedUnitsFor::Browser) const;
     ErrorOr<Optional<ClosedSessionUnit>> take_closed_unit(SessionWindowId, Optional<WindowRestore> = {});
     ErrorOr<bool> forget_closed_tab(Optional<SessionWindowId> source_window_id, SessionWindowId unit_id);
     ErrorOr<void> remove_entries_accessed_since(UnixDateTime);
@@ -370,6 +374,8 @@ private:
     };
 
     struct ClosedUnit {
+        bool is_available_to_extensions() const;
+
         i64 session_id { 0 };
         UnitKind kind { UnitKind::ClosedTab };
         UnixDateTime closed_time;

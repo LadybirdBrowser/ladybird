@@ -13,6 +13,7 @@
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/HTML/SessionHistoryEntryDescriptor.h>
+#include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/HistoryDebug.h>
 #include <UI/Qt/SessionStore.h>
 
@@ -2501,13 +2502,22 @@ ErrorOr<Optional<ClosedSessionUnit>> SessionStore::take_most_recently_closed()
     return take_closed_unit(closed_units.last().session_id);
 }
 
-Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t limit) const
+bool SessionStore::ClosedUnit::is_available_to_extensions() const
+{
+    if (origin != ClosedSessionUnit::Origin::CloseAction)
+        return false;
+    if (kind == UnitKind::ClosedTab)
+        return tabs.size() == 1;
+    return WebView::ExtensionPlaces::can_restore_closed_window(tabs.size());
+}
+
+Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t limit, ClosedUnitsFor target) const
 {
     Vector<RecentlyClosedSessionUnit> units;
     auto const& closed_units = m_transient_storage.closed_units();
     for (size_t i = closed_units.size(); i > 0 && units.size() < limit; --i) {
         auto const& unit = closed_units[i - 1];
-        if (unit.tabs.is_empty())
+        if (unit.tabs.is_empty() || (target != ClosedUnitsFor::Browser && !unit.is_available_to_extensions()))
             continue;
         auto active_tab_index = clamp(unit.active_tab_index, 0, index_as_i64(unit.tabs.size() - 1));
         auto const& active_tab = unit.tabs[active_tab_index];

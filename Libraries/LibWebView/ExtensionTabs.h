@@ -166,6 +166,8 @@ WEBVIEW_API void reset_test_ui_for_testing(ViewImplementation const&);
 
 // The JSON of the tab, as the extension sees it, if extensions heard of the tab.
 Optional<String> tab_json(Extension const&, ViewImplementation const& tab);
+// A restored window and its tabs, as windows.get() would show them to this extension.
+Optional<String> window_json_for_key(Extension const&, u64 window_key);
 // Calls the callback with the tab with the ID once it is in a window, or with nothing if it is no tab or goes away.
 void when_tab_placed(u64 tab_id, Function<void(ViewImplementation const*)>);
 

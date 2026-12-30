@@ -167,7 +167,7 @@ private:
     virtual void extension_bookmarks_edit(String edit_json, IPC::Reply<String> reply) override;
     virtual void extension_read_closed_sessions(IPC::Reply<String> reply) override;
     virtual void extension_forget_closed_tab(Optional<u64> window_key, u64 closed_session_id, IPC::Reply<bool> reply) override;
-    virtual void extension_restore_closed_session(Optional<u64> closed_session_id, IPC::Reply<Optional<String>, u64> reply) override;
+    virtual void extension_restore_closed_session(Optional<u64> closed_session_id, IPC::Reply<Optional<String>, u64, Optional<u64>> reply) override;
     virtual void app_display_error_dialog(String message) override;
     virtual void app_display_openssl_mismatch(String curl_openssl_version, String linked_openssl_version) override;
     virtual void app_display_update_check_result(WebView::UpdateCheckResult::Kind, Optional<String> version, Optional<URL::URL> release_notes, WebView::InstallMethod, bool has_artifact, WebView::UpdateCheckTrigger) override;
