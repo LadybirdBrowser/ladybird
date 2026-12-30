@@ -45,6 +45,24 @@ impl StreamingDecoder {
         self.ignore_bom
     }
 
+    /// Decode a non-final chunk by borrowing its bytes when it is entirely ASCII.
+    /// On failure the decoder is unchanged and the caller must pass the chunk to `decode`.
+    pub fn try_decode_chunk_as_ascii<'a>(&mut self, input: &'a [u8]) -> Option<&'a [u8]> {
+        // NB: Ask encoding_rs about the decoder state with an empty slice. Pending bytes from the previous
+        //     chunk can change the interpretation of ASCII. Check the bytes themselves in bulk with AK.
+        if !self.encoding.is_ascii_compatible()
+            || self.decoder.latin1_byte_compatible_up_to(&[]).is_none()
+            || !ak::is_ascii(input)
+        {
+            return None;
+        }
+        // NB: ASCII cannot contain U+FEFF, but once we emit anything a later U+FEFF must be preserved.
+        if !input.is_empty() {
+            self.bom_seen = true;
+        }
+        Some(input)
+    }
+
     /// Decodes the next bytes of the input to UTF-16. Unless more of the input follows, the bytes are its end: the
     /// decoder then flushes what it kept, and starts over for the next input, whether or not decoding succeeded.
     /// A failure starts over too, discarding the rest of the bytes and whatever the decoder kept of the input.
@@ -115,6 +133,42 @@ mod tests {
 
     fn utf16(string: &str) -> Vec<u16> {
         string.encode_utf16().collect()
+    }
+
+    #[test]
+    fn borrowed_chunks_count_for_bom_handling() {
+        let mut decoder = utf8_decoder(false, false);
+        assert_eq!(decoder.try_decode_chunk_as_ascii(b"abc"), Some(&b"abc"[..]));
+        assert_eq!(decoder.decode(b"\xef\xbb\xbf", false), Ok(utf16("\u{feff}")));
+
+        assert_eq!(decoder.try_decode_chunk_as_ascii(b""), Some(&b""[..]));
+        assert_eq!(decoder.try_decode_chunk_as_ascii(b"\xef\xbb\xbf"), None);
+        assert_eq!(decoder.decode(b"\xef\xbb\xbf", false), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn borrowing_checks_the_encoding_and_decoder_state() {
+        let mut utf8 = utf8_decoder(false, false);
+        assert_eq!(utf8.decode(b"\xc3", true), Ok(Vec::new()));
+        assert_eq!(utf8.try_decode_chunk_as_ascii(b"x"), None);
+        assert_eq!(utf8.decode(b"x", true), Ok(utf16("\u{fffd}x")));
+        assert_eq!(utf8.try_decode_chunk_as_ascii(b"y"), Some(&b"y"[..]));
+
+        let mut western = StreamingDecoder::new(encoding_rs::WINDOWS_1252, false, false);
+        assert_eq!(western.try_decode_chunk_as_ascii(b"abc"), Some(&b"abc"[..]));
+        assert_eq!(western.try_decode_chunk_as_ascii(b"caf\xe9"), None);
+        assert_eq!(western.decode(b"caf\xe9", true), Ok(utf16("café")));
+        assert_eq!(western.try_decode_chunk_as_ascii(b"\x80"), None);
+        assert_eq!(western.decode(b"\x80", false), Ok(utf16("€")));
+
+        let mut japanese = StreamingDecoder::new(encoding_rs::ISO_2022_JP, false, false);
+        assert_eq!(japanese.try_decode_chunk_as_ascii(b"\x1b(J"), None);
+        assert_eq!(japanese.decode(b"\x1b(J", true), Ok(Vec::new()));
+        assert_eq!(japanese.try_decode_chunk_as_ascii(b"\\"), None);
+        assert_eq!(japanese.decode(b"\\", false), Ok(utf16("¥")));
+
+        let mut utf16 = StreamingDecoder::new(encoding_rs::UTF_16LE, false, false);
+        assert_eq!(utf16.try_decode_chunk_as_ascii(b"a\0"), None);
     }
 
     #[test]
