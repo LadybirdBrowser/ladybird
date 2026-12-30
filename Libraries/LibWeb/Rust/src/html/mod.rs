@@ -18,7 +18,7 @@ pub(crate) mod aria_role;
 pub(crate) mod attr_associated;
 pub(crate) mod attribute_change_steps;
 pub(crate) mod autocomplete;
-pub(crate) mod available_images;
+pub mod available_images;
 pub(crate) mod base;
 pub mod bitmap_image;
 pub(crate) mod body;

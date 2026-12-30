@@ -13,7 +13,6 @@
 use crate::bindings::world::on_main_thread;
 use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
-use core::ptr::NonNull;
 use libweb_rust::dom::bindings::OnMainThread;
 use std::rc::Rc;
 
@@ -140,9 +139,7 @@ pub(crate) type DragAndDropOperationRef = Gc<EmbedderCell<DragAndDropOperation>>
 
 /// Whether the node is an element.
 fn is_element(node: DomNode) -> bool {
-    // SAFETY: The cell of a live node is its wrappable.
-    unsafe { dom_bindings::node_class_id_of_wrappable(NonNull::new(node.as_ptr()).expect("a node is not null")) }
-        .is_a(NodeClassId::Element)
+    node.class_id().is_a(NodeClassId::Element)
 }
 
 fn none() -> Utf16FlyString {

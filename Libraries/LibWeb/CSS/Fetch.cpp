@@ -10,8 +10,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
-#include <LibWeb/HTML/SharedResourceRequest.h>
-#include <LibWeb/Loader/ResourceLoader.h>
 
 namespace Web::CSS {
 
@@ -155,39 +153,12 @@ GC::Ptr<Fetch::Infrastructure::FetchController> fetch_a_style_resource(StyleReso
     return Fetch::Fetching::fetch(environment_settings, *request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input)));
 }
 
-// https://drafts.csswg.org/css-images-4/#fetch-an-external-image-for-a-stylesheet
-GC::Ptr<HTML::SharedResourceRequest> fetch_an_external_image_for_a_stylesheet(StyleResourceURL const& url_value, RuleOrDeclaration declaration, DOM::Document& document)
-{
-    if (!ResourceLoader::is_initialized())
-        return {};
-
-    // To fetch an external image for a stylesheet, given a <url> url and a CSS declaration block declaration, fetch a
-    // style resource given url, with ruleOrDeclaration being declaration, destination "image", CORS mode "no-cors",
-    // and processResponse being the following steps given response res and null, failure or a byte stream byteStream:
-    // If byteStream is a byte stream, load the image from the byte stream.
-
-    // NB: We can't directly call fetch_a_style_resource() because we want to make use of SharedResourceRequest to
-    //     deduplicate image requests.
-
-    auto request = fetch_a_style_resource_impl(url_value, declaration, Fetch::Infrastructure::Request::Destination::Image, CorsMode::NoCors);
-    if (!request)
-        return {};
-
-    auto shared_resource_request = HTML::SharedResourceRequest::get_or_create(document, *request);
-
-    // NB: A stylesheet's image waits for the fetch without callbacks, or adds them only once the fetch has started,
-    //     including a fetch that another user already started.
-    shared_resource_request->wait_without_callbacks();
-    if (shared_resource_request->needs_fetching())
-        shared_resource_request->fetch_resource(*request);
-
-    return shared_resource_request;
-}
+// Called by Bindings/Rust/src/css/image_resources.rs.
+extern "C" Fetch::Infrastructure::Request* web_css_create_style_image_request(DOM::Document&, StyleValueFFI::StyleValueData const& image, u8 const* url, size_t url_length);
 
 // NB: The image's request keeps the modifiers and the referrer context of its style sheet, but takes the URL it resolved
 //     to, which the CSS image resources of the document key it by.
-extern "C" HTML::SharedResourceRequest* web_css_fetch_style_image(DOM::Document&, StyleValueFFI::StyleValueData const&, u8 const* url, size_t url_length);
-extern "C" HTML::SharedResourceRequest* web_css_fetch_style_image(DOM::Document& document, StyleValueFFI::StyleValueData const& image, u8 const* url, size_t url_length)
+Fetch::Infrastructure::Request* web_css_create_style_image_request(DOM::Document& document, StyleValueFFI::StyleValueData const& image, u8 const* url, size_t url_length)
 {
     auto const& data = *image.image._0;
     auto original_url = url_from_rust_data(data.url, data.url_modifiers);
@@ -198,11 +169,10 @@ extern "C" HTML::SharedResourceRequest* web_css_fetch_style_image(DOM::Document&
         .style_resource_base_url = data.resource_context.has_base_url ? DOMURL::parse(url_text_from_rust_data(data.resource_context.base_url)) : OptionalNone {},
         .parent_style_sheet_origin_clean = data.resource_context.has_parent_style_sheet_origin_clean ? Optional<bool> { data.resource_context.parent_style_sheet_origin_clean } : OptionalNone {},
     };
-    // NB: This can only fail if the URL is invalid or ResourceLoader is not initialized, neither of which should be the
-    //     case here.
-    auto request = fetch_an_external_image_for_a_stylesheet(request_url, rule_or_declaration, document);
+    // NB: This can only fail if the URL is invalid, which should not be the case here.
+    auto request = fetch_a_style_resource_impl(request_url, rule_or_declaration, Fetch::Infrastructure::Request::Destination::Image, CorsMode::NoCors);
     VERIFY(request);
-    return request.ptr();
+    return request.leak_ref();
 }
 
 // Declared in Bindings/Rust/src/css/font_loader.rs and font_computer.rs.

@@ -14,6 +14,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libgc_api::visitor::EdgeStores;
 use libgc_api::{Trace, Visitor};
+use liburl_rust::Url;
 
 use super::decoded_image::DecodedImageDataRef;
 use super::image::CORS_SETTING_NO_CORS;
@@ -145,8 +146,43 @@ unsafe impl Trace for ImageContinuationState {
 /// The speculative fetch of the element that `entry` describes, whose URL is `url`.
 /// https://html.spec.whatwg.org/multipage/parsing.html#speculative-fetch
 pub struct SpeculativeFetch<'a> {
-    pub url: &'a liburl_rust::Url,
+    pub url: &'a Url,
     pub entry: &'a libweb_html_tokenizer::preload_scanner::PreloadScannerEntry<'a>,
+}
+
+/// How the fetch of the image of an element ended.
+#[derive(Clone, Copy, Trace)]
+pub enum ImageElementFetchEnd {
+    Loaded,
+    Failed,
+    Stopped,
+}
+
+/// The shared resource requests of documents, see Bindings/Rust/src/html/shared_resource_request.rs. None of these runs
+/// script, unless noted.
+pub struct SharedResourceRequestHooks {
+    /// The request of the document for the URL with the crossorigin state, a CORS_SETTING_*, which is made if the
+    /// document has none.
+    pub for_url: fn(document: &NodeCell, &Url, cors_setting: u8) -> SharedResourceRequestRef,
+    /// Whether the document still has the request as the one for its key, which a request that decodes an image from
+    /// the body of a response never is.
+    pub is_of_document: fn(document: &NodeCell, SharedResourceRequestRef) -> bool,
+    /// Fetches the image of the request for the element, unless something has already, and tells the element with
+    /// html::image_provider::image_fetch_ended() once the fetch ends, or right away if it has. That can run script.
+    pub fetch_image: fn(element: &NodeCell, SharedResourceRequestRef, fetch_id: u64),
+    /// Removes the callbacks for the fetch of the request that queue_continuation answered the id of.
+    pub remove_fetch_callbacks: fn(SharedResourceRequestRef, id: u64),
+    /// A new request that decodes the image that the embed element presents from the body of the response.
+    ///
+    /// # Safety
+    ///
+    /// The response must be the live Fetch::Infrastructure::ResponseView of a response with a URL and a body.
+    pub create_from_embed_response: unsafe fn(embed: &NodeCell, response: NonNull<c_void>) -> SharedResourceRequestRef,
+    /// Ends a request that decodes an image from the body of a response whose fetch was stopped or is no longer wanted.
+    /// Does nothing once the request has finished.
+    pub stop_response_body_fetch: fn(SharedResourceRequestRef),
+    /// Prunes the shared resource requests and the list of available images of the document.
+    pub prune_image_caches: fn(document: &NodeCell),
 }
 
 /// What a client set of the CSS image resources of a document tells its client.
@@ -191,8 +227,7 @@ pub struct ImageHooks {
     /// Adding the callbacks of a fetch that already failed runs FetchFailed right away, which fires an error event and
     /// so runs script. Queuing any other continuation runs no script.
     pub queue_continuation: fn(img: &NodeCell, ImageContinuation, ImageContinuationState) -> u64,
-    /// Removes the callbacks for the fetch of the request that queue_continuation answered the id of. Runs no script.
-    pub remove_fetch_callbacks: fn(SharedResourceRequestRef, id: u64),
+    pub shared_resource_requests: SharedResourceRequestHooks,
     /// Runs lazy load resumption steps, and answers whether they resumed fetching the image. Can run script.
     ///
     /// # Safety

@@ -67,6 +67,8 @@ bool web_html_javascript_execution_context_stack_is_empty();
 void web_rust_paint_timing_mark_paint_timing(DOM::Document&);
 // Defined in Bindings/Rust/src/css/image_resources.rs.
 void web_rust_css_image_resources_remove_unused(DOM::Document&);
+// Defined in Bindings/Rust/src/html/shared_resource_request.rs.
+size_t web_rust_shared_resource_requests_count(DOM::Document&);
 // Defined in Bindings/Rust/src/request_idle_callback/idle_callbacks.rs.
 bool web_html_window_has_idle_callbacks(Window&);
 void web_html_window_start_an_idle_period(Window&);
@@ -2399,7 +2401,7 @@ void EventLoop::add_stats(JsonObject& values) const
         if (document->has_been_destroyed())
             ++destroyed_documents;
         available_images += DOM::RustFFI::rust_html_available_images_count(document.ptr().ptr());
-        shared_image_requests += document->shared_resource_requests().size();
+        shared_image_requests += web_rust_shared_resource_requests_count(*document);
         document->style_scope().for_each_css_style_sheet([&](auto&) { ++style_sheets; });
         font_faces += CSS::web_css_font_computer_font_face_count(document->font_computer());
     }

@@ -33,7 +33,6 @@ use crate::css::property_metadata::property_id;
 use crate::css::style::computed_style_read;
 use crate::css::style_value::StyleValueData;
 use crate::editing::history::HistoryAction;
-use crate::html::image_provider::SharedResourceRequestRef;
 use crate::html::key_input::{EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts};
 use crate::html::navigable::{NavigableRef, UserNavigationInvolvement};
 use crate::page::queue_editing_tasks;
@@ -237,12 +236,6 @@ pub struct ElementStepHooks {
     pub set_media_error: unsafe extern "C" fn(element: RawNodeRef, code: u8, message: usize),
     pub image_step:
         unsafe extern "C" fn(node: RawNodeRef, step: ImageStep, string: usize, auto_width: Option<&f64>) -> f64,
-    pub image_request_step: unsafe extern "C" fn(
-        img: RawNodeRef,
-        step: ImageRequestStep,
-        shared_resource_request: Option<NonNull<c_void>>,
-        document: RawNullableNodeRef,
-    ) -> usize,
     pub rendered_text_box:
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
     pub offset_parent_step:
@@ -874,20 +867,6 @@ pub(crate) fn image_step(
     unsafe { (hooks(main_thread).element_steps.image_step)(node, step, string, auto_width) }
 }
 
-/// A step that C++ takes for "update the image data" of an img element and the algorithms around it, see
-/// [`image_request_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ImageRequestStep {
-    /// The origin of the document, as a string whose reference passes to the caller, which is the same for two origins
-    /// exactly where they are same origin.
-    OriginOfDocument,
-    /// Prunes the image caches of the document.
-    PruneImageResourceCaches,
-    /// Whether the shared resource request can be shared and is still the one the document has for its key, as 1 or 0.
-    SharedResourceRequestIsTheDocumentsForItsKey,
-}
-
 // The states of an image request.
 // https://html.spec.whatwg.org/multipage/images.html#img-req-state
 
@@ -895,24 +874,6 @@ pub const IMAGE_REQUEST_STATE_UNAVAILABLE: u8 = 0;
 pub const IMAGE_REQUEST_STATE_PARTIALLY_AVAILABLE: u8 = 1;
 pub const IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE: u8 = 2;
 pub const IMAGE_REQUEST_STATE_BROKEN: u8 = 3;
-
-/// Runs `step` for `img`, an img element, with `shared_resource_request` and `document`.
-///
-/// Runs no script.
-#[inline]
-pub(crate) fn image_request_step(
-    main_thread: &mut MainThread<'_>,
-    img: NodeRef,
-    step: ImageRequestStep,
-    shared_resource_request: Option<SharedResourceRequestRef>,
-    document: Option<NodeRef>,
-) -> usize {
-    let shared_resource_request = shared_resource_request.map(SharedResourceRequestRef::cell);
-    // SAFETY: The callback is called on the main thread with a live img element, request and document.
-    unsafe {
-        (hooks(main_thread).element_steps.image_request_step)(img, step, shared_resource_request, document.into())
-    }
-}
 
 /// The type of an inline check, https://w3c.github.io/webappsec-csp/#directive-inline-check
 #[repr(u8)]

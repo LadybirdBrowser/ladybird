@@ -153,10 +153,14 @@ impl DomNode {
     }
 
     #[inline(always)]
-    pub(crate) fn downcast<Class: NodeClass>(self) -> Option<DomNode<Class>> {
+    pub(crate) fn class_id(self) -> NodeClassId {
         // SAFETY: A DomNode holds a live node, see above.
-        let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(self.0.cast()) };
-        class_id.is_a(Class::ID).then_some(DomNode(self.0, PhantomData))
+        unsafe { dom_bindings::node_class_id_of_wrappable(self.0.cast()) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn downcast<Class: NodeClass>(self) -> Option<DomNode<Class>> {
+        self.class_id().is_a(Class::ID).then_some(DomNode(self.0, PhantomData))
     }
 }
 

@@ -25,7 +25,7 @@ use core::ffi::c_void;
 use core::num::NonZeroU32;
 use core::ptr::NonNull;
 use smallvec::SmallVec;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, Trace, Visitor, Vm};
@@ -38,20 +38,21 @@ use libweb_rust::image_resource_key::{ImageResourceKey, ImageResourceSource, Res
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
 use crate::dom::document::{CppDocument, document_of};
+use crate::fetch::infrastructure::http::requests::{CppRequest, describe};
 use crate::html::decoded_image_data::{DecodedImageData, data_from_ref, register_client, unregister_client};
-use crate::html::shared_resource_request::{PixelUse, RequestRef, add_callbacks, request_from_cell};
+use crate::html::shared_resource_request::{
+    PixelUse, RequestRef, SharedResourceRequest, add_callbacks, get_or_create_for_request, prune_image_caches,
+};
 
 unsafe extern "C" {
-    /// Prunes the image resource caches of the document.
-    fn web_html_shared_resource_request_prune_image_resource_caches(document: *mut c_void);
-    /// Fetches the url() image `image`, whose URL resolves to `url_length` UTF-8 bytes at `url`, as an external image
-    /// for a stylesheet of the document, and answers its HTML::SharedResourceRequest.
-    fn web_css_fetch_style_image(
+    /// A reference to a new request that fetches the url() image `image`, whose URL resolves to `url_length` UTF-8
+    /// bytes at `url`, as a style resource of the document.
+    fn web_css_create_style_image_request(
         document: *mut c_void,
         image: NonNull<c_void>,
         url: *const u8,
         url_length: usize,
-    ) -> NonNull<c_void>;
+    ) -> *mut c_void;
 }
 
 /// How many resources without clients wait for a new client before the first of them go.
@@ -332,8 +333,7 @@ impl CssImageResources {
         // NB: A request whose fetch completed while a removed resource still waited was kept from pruning by that
         //     resource, so prune once more now that it went.
         if removed_any {
-            // SAFETY: The document is live.
-            unsafe { web_html_shared_resource_request_prune_image_resource_caches(self.document.as_ptr()) };
+            prune_image_caches(vm, &self.document);
         }
     }
 
@@ -505,17 +505,7 @@ impl CssImageResources {
             *this.last_image.borrow_mut() = source.map(|source| (source, id));
             return Some(id);
         }
-        // SAFETY: The document is live, and the URL is that many bytes.
-        let request = unsafe {
-            web_css_fetch_style_image(
-                this.document.as_ptr(),
-                NonNull::from(image).cast(),
-                key.url.as_ptr(),
-                key.url.len(),
-            )
-        };
-        // SAFETY: The fetch answers a live request.
-        let request = unsafe { request_from_cell(request) };
+        let request = Self::fetch_an_external_image_for_a_stylesheet(vm, &this.document, image, &key.url);
         let id = this.add(vm, key, request);
         *this.last_image.borrow_mut() = source.map(|source| (source, id));
         let on_finish = OnceSteps::new(vm, LoadCaptures { resources: this, id }, |vm, captures| {
@@ -524,6 +514,43 @@ impl CssImageResources {
         add_callbacks(vm, request, Some(on_finish), None, None, PixelUse::Drawn, true);
         // Only a new request can have run callbacks since the check for a live resource.
         this.for_new_user(vm, id)
+    }
+
+    /// https://drafts.csswg.org/css-images-4/#fetch-an-external-image-for-a-stylesheet
+    fn fetch_an_external_image_for_a_stylesheet(
+        vm: &Vm,
+        document: &CppDocument,
+        image: &StyleValueData,
+        url: &str,
+    ) -> RequestRef {
+        // To fetch an external image for a stylesheet, given a <url> url and a CSS declaration block declaration, fetch
+        // a style resource given url, with ruleOrDeclaration being declaration, destination "image", CORS mode
+        // "no-cors", and processResponse being the following steps given response res and null, failure or a byte
+        // stream byteStream:
+        // If byteStream is a byte stream, load the image from the byte stream.
+
+        // NB: We can't directly fetch a style resource because we want to make use of shared resource requests to
+        //     deduplicate image requests.
+        // SAFETY: The document is live, the URL is that many bytes, and LibWeb hands over a reference to the request.
+        let fetch_request = unsafe {
+            CppRequest::adopt(web_css_create_style_image_request(
+                document.as_ptr(),
+                NonNull::from(image).cast(),
+                url.as_ptr(),
+                url.len(),
+            ))
+        };
+        // SAFETY: The request is live.
+        let described = unsafe { describe(fetch_request.as_ptr(), None) };
+        let request = get_or_create_for_request(vm, document, &described);
+
+        // NB: A stylesheet's image waits for the fetch without callbacks, or adds them only once the fetch has started,
+        //     including a fetch that another user already started.
+        request.wait_without_callbacks();
+        if request.needs_fetching() {
+            SharedResourceRequest::fetch_resource(request, vm, &fetch_request);
+        }
+        request
     }
 
     /// Tells the clients of the resource that its image loaded, and registers the resource with its image data.
@@ -648,64 +675,20 @@ pub extern "C" fn web_rust_css_image_resources_remove_unused(document: &LentCppC
     }
 }
 
-/// The image data that the resources show, which keeps the requests that hold it from being pruned. A prune of the
-/// image cache collects it once, and asks it about each request it may prune.
-pub struct ShownImageData(std::collections::HashSet<NonNull<c_void>>);
-
-/// The image data that the resources of the document show, whose ownership passes to the caller, or null where they show none.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_css_image_resources_shown_image_data(
-    document: &LentCppCell<cpp_class::Document>,
-) -> *mut ShownImageData {
-    let Some(resources) = resources_of(&CppDocument::from_lent(document)) else {
-        return core::ptr::null_mut();
+/// The image data that the resources of the document show, which keeps the requests that hold it from being pruned.
+pub(crate) fn image_data_shown_by_css(document: &CppDocument) -> HashSet<NonNull<c_void>> {
+    let Some(resources) = resources_of(document) else {
+        return HashSet::new();
     };
     let slots = resources.slots.borrow();
-    let mut shown = std::collections::HashSet::new();
-    for id in resources.by_key.borrow().values() {
-        let resource = slots[id.index as usize]
-            .resource
-            .as_ref()
-            .expect("a key names a live resource");
+    slots
+        .iter()
+        .filter_map(|slot| slot.resource.as_ref())
         // NB: Image data that a resource is registered with has a client, so its request is not pruned anyway.
-        if resource.image_data_registration.is_none()
-            && let Some(image_data) = resource.request.image_data()
-        {
-            shown.insert(image_data.cell());
-        }
-    }
-    if shown.is_empty() {
-        return core::ptr::null_mut();
-    }
-    Box::into_raw(Box::new(ShownImageData(shown)))
-}
-
-/// Whether `shown` holds the image data of `request`, an HTML::SharedResourceRequest.
-///
-/// # Safety
-///
-/// `shown` must be live, as web_rust_css_image_resources_shown_image_data() made it, and `request` a live request.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_css_image_resources_shows_image_data_of(
-    shown: &ShownImageData,
-    request: NonNull<c_void>,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let request = unsafe { request_from_cell(request) };
-    request
-        .image_data()
-        .is_some_and(|image_data| shown.0.contains(&image_data.cell()))
-}
-
-/// Destroys `shown`.
-///
-/// # Safety
-///
-/// `shown` must be what web_rust_css_image_resources_shown_image_data() made, and is not used again.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_css_image_resources_destroy_shown_image_data(shown: NonNull<ShownImageData>) {
-    // SAFETY: Guaranteed by the caller.
-    drop(unsafe { Box::from_raw(shown.as_ptr()) });
+        .filter(|resource| resource.image_data_registration.is_none())
+        .filter_map(|resource| resource.request.image_data())
+        .map(DecodedImageDataRef::cell)
+        .collect()
 }
 
 /// Tells the resource whose registration with the decoded image data of its image has the client `client`, with the

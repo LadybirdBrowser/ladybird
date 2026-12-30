@@ -6,7 +6,6 @@
  */
 
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
-#include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -15,7 +14,6 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/HTMLObjectElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
@@ -96,31 +94,6 @@ void web_html_object_element_fetch(Node* node, void const* raw_url, u64 fetch_id
         if (auto object = weak_object.ptr())
             rust_html_object_element_fetch_stopped(object.ptr(), fetch_id);
     }));
-}
-
-void web_html_object_element_fetch_image(Node* node, void* raw_image_request)
-{
-    auto& object = as<HTML::HTMLObjectElement>(*node);
-    auto& image_request = *static_cast<HTML::SharedResourceRequest*>(raw_image_request);
-    auto steps_for = [&](ImageElementFetchEnd fetch_end) {
-        return GC::create_function(GC::Heap::the(), GC::captures(object, fetch_end), [](auto& object, auto fetch_end) {
-            rust_html_object_element_image_fetch_ended(&object, fetch_end);
-        });
-    };
-    image_request.add_callbacks(steps_for(ImageElementFetchEnd::Loaded), steps_for(ImageElementFetchEnd::Failed), steps_for(ImageElementFetchEnd::Stopped));
-
-    if (image_request.needs_fetching()) {
-        auto request = HTML::create_potential_CORS_request(image_request.url(), Fetch::Infrastructure::Request::Destination::Image, HTML::CORSSettingAttribute::NoCORS);
-        request->set_client(object.document().relevant_settings_object().address());
-
-        // https://w3c.github.io/ServiceWorker/#handle-fetch
-        // 8. If request's destination is either "embed" or "object", then:
-        //    1. Return null.
-        // NB: This request stands in for the element's own request, whose destination is "object", so no service
-        //     worker handles it either.
-        request->set_service_workers_mode(Fetch::Infrastructure::Request::ServiceWorkersMode::None);
-        image_request.fetch_resource(request);
-    }
 }
 
 }

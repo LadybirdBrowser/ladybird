@@ -7,100 +7,141 @@
 //! The shared resource requests of documents: the fetch of an image that the img elements, the CSS images and the
 //! other users of a document that ask for the same resource share, its state, and the callbacks of its users.
 //!
-//! C++ names a request as HTML::SharedResourceRequest, a GC::ForeignCell, and reads the facts at the start of the
-//! request without a call. It fetches the resource, and decodes an SVG image, and tells the request here how that ended.
+//! The document keeps the requests that can be shared, by what a fetch needs to have in common with another to share
+//! its resource. C++ decodes an SVG image, and tells the request here how that ended.
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::collections::HashMap;
+use std::rc::Rc;
 
+use ak::Utf16String;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
+use libfetch_rust::infrastructure::http::request::{CredentialsMode, Mode, ServiceWorkersMode};
 use libimagedecoderclient_rust::client::{DecodeFailure, DecodedImage, share_encoded_data};
 use libimagedecoderclient_rust::image::IntSize;
 use libjs_rust::api::{
-    CellRoot, EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlot, Gc, GcRefCell, Trace, Visitor, Vm,
+    CellRoot, EmbedderCell, EmbedderClass, EmbedderValue, ForeignCellSlot, Gc, GcRefCell, GcWeak, Trace, Value,
+    Visitor, Vm,
 };
+use liburl_rust::url::percent_decode_bytes;
+use liburl_rust::{RustUrl, Url};
+use libwebcommon_rust::fetch::mime::extract_mime_type;
+use libwebcommon_rust::mime_sniff::resource::{SniffingContext, sniff};
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::document_load_event_delayer::DocumentLoadEventDelayer;
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::dom::node_core::DocumentCell;
+use libweb_rust::html::available_images::{next_cache_touch_serial, prune_available_images, prune_images_to_limits};
 use libweb_rust::html::bitmap_image::MINIMUM_DISCARDABLE_FRAME_SIZE;
 use libweb_rust::html::decoded_image::{
-    DecodedImageDataRef, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_SIZE,
+    DecodedImageDataRef, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
+    SHARED_RESOURCE_REQUEST_STATE_FETCHING, SHARED_RESOURCE_REQUEST_STATE_NEW,
 };
-use libweb_rust::html::image_provider::SharedResourceRequestRef;
+use libweb_rust::html::image::{CORS_SETTING_ANONYMOUS, CORS_SETTING_NO_CORS, image_decode_facts};
+use libweb_rust::html::image_hooks::{ImageElementFetchEnd, SharedResourceRequestHooks};
+use libweb_rust::html::image_provider::{SharedResourceRequestRef, image_fetch_ended};
 use libweb_rust::image_decoder;
 
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, WeakCppCell, cpp_class};
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::promise::OnceSteps;
 use crate::bindings::world::on_main_thread;
-use crate::dom::document::CppDocument;
+use crate::css::image_resources::image_data_shown_by_css;
+use crate::dom::document::{CppDocument, document_of};
+use crate::dom::element::CppElement;
+use crate::fetch::body::{ProcessBody, fully_read};
+use crate::fetch::fetching::{
+    BodyIntent, FetchAlgorithms, ProcessResponse, ProcessResponseSteps, UseParallelQueue, fetch,
+};
+use crate::fetch::infrastructure::fetch_controller::CppFetchController;
+use crate::fetch::infrastructure::http::bodies::CppBody;
+use crate::fetch::infrastructure::http::requests::{
+    CppRequest, Destination, InfrastructureRequest, InitiatorType, materialize,
+};
+use crate::fetch::infrastructure::http::response_view::{CppResponseView, ResponseFields};
+use crate::html::cors_setting_attribute::CORSSettingAttribute;
 use crate::html::decoded_image_data::create_from_decoded_image;
-use crate::streams::cpp::CppSteps;
+use crate::html::fetch_client::FetchClient;
+use crate::html::fetching::create_a_potential_cors_request;
 
 unsafe extern "C" {
-    /// Destroys the HTML::SharedResourceRequest::Resource that a request was created with.
-    fn web_html_shared_resource_request_destroy_resource(resource: NonNull<c_void>);
+    fn web_resource_loader_is_initialized() -> bool;
+    /// Begins the rendering pending operation of the decode of the image of the request.
+    fn web_page_begin_rendering_pending_image_decode(request: *mut c_void, document: *mut c_void);
     /// Ends the rendering pending operation of the request, if it has one.
-    fn web_html_shared_resource_request_end_rendering_pending_operation(request: *mut c_void);
-    /// Removes the request from the shared resource requests of the document, if it is the one for its key.
-    fn web_html_shared_resource_request_remove_from_document(document: *mut c_void, request: *mut c_void);
+    fn web_page_end_rendering_pending_operation(request: *mut c_void);
     /// Writes the size of the viewport of the document in device pixels, and answers whether it has one that is not empty.
-    fn web_html_shared_resource_request_viewport_size(document: *mut c_void, size: &mut IntSize) -> bool;
-    /// Prunes the image resource caches of the document.
-    fn web_html_shared_resource_request_prune_image_resource_caches(document: *mut c_void);
+    fn web_html_document_viewport_size_in_device_pixels(document: *mut c_void, size: &mut IntSize) -> bool;
+    /// Decodes the SVG image at `url` whose file has the bytes, and calls
+    /// web_rust_shared_resource_request_svg_decoded() once it did, unless the request was collected by then.
+    fn web_svg_decode_image_of_shared_resource_request(
+        request: *mut c_void,
+        document: *mut c_void,
+        url: &RustUrl,
+        bytes: ak::Span<'_, u8>,
+        is_cors_cross_origin: bool,
+    );
 }
 
-/// The state of a request, as HTML::SharedResourceRequest::State has it.
+/// How much decoded image data without clients a document keeps in its shared resource requests and in its list of
+/// available images each, in bytes and in images.
+const DECODED_IMAGE_CACHE_LIMIT: usize = 8 * 1024 * 1024;
+const DECODED_IMAGE_CACHE_COUNT_LIMIT: usize = 96;
+
+/// What tells the shared resource requests of a document apart.
+// NB: Only requests with the same mode, credentials mode, integrity metadata and referrer policy share a resource. The
+//     origin is the same for every request of a document.
+#[derive(PartialEq, Eq, Hash)]
+struct Key {
+    url: Url,
+    mode: Mode,
+    credentials_mode: CredentialsMode,
+    integrity_metadata: Utf16String,
+    referrer_policy: ReferrerPolicy,
+}
+
+impl Key {
+    fn new(url: Url, mode: Mode, credentials_mode: CredentialsMode) -> Self {
+        Self {
+            url,
+            mode,
+            credentials_mode,
+            integrity_metadata: Utf16String::default(),
+            referrer_policy: ReferrerPolicy::EmptyString,
+        }
+    }
+}
+
+/// The state of a request.
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 enum State {
-    New = 0,
-    Fetching = 1,
-    Finished = 2,
-    Failed = 3,
-    Stopped = 4,
+    New = SHARED_RESOURCE_REQUEST_STATE_NEW,
+    Fetching = SHARED_RESOURCE_REQUEST_STATE_FETCHING,
+    Finished,
+    Failed,
+    Stopped,
 }
 
-/// What C++ reads of a request without a call, at the start of it: see HTML::SharedResourceRequest::Facts.
+/// What libweb_rust reads of a request, at the start of it: see SharedResourceRequestRef.
 #[repr(C)]
 struct SharedResourceRequestFacts {
     /// The HTML::DecodedImageData of the resource, once it is decoded.
     image_data: ForeignCellSlot,
-    /// The DOM::Document of the request.
-    document: CppCell,
-    /// The HTML::SharedResourceRequest::Resource that C++ created the request with, which the request owns.
-    resource: NonNull<c_void>,
-    /// The serial of the last use of the request, which tells which request the document used least recently.
-    cache_touch_serial: Cell<u64>,
     state: Cell<State>,
-    /// Whether the request is in the shared resource requests of its document, which a request that decodes an image
-    /// from the body of a response is not.
-    can_be_shared: bool,
 }
 
 const _: () = assert!(
     EmbedderCell::<SharedResourceRequest>::VALUE_OFFSET + core::mem::offset_of!(SharedResourceRequest, facts)
         == SHARED_RESOURCE_REQUEST_FACTS_OFFSET
 );
-const _: () = assert!(core::mem::size_of::<SharedResourceRequestFacts>() == SHARED_RESOURCE_REQUEST_FACTS_SIZE);
-
-/// The steps of a callback of a user that waits for the fetch, of C++ or of Rust.
-#[derive(Clone, Trace)]
-pub(crate) enum FetchSteps {
-    Cpp(CppSteps),
-    Rust(OnceSteps),
-}
-
-impl FetchSteps {
-    fn call(self, vm: &Vm) {
-        match self {
-            Self::Cpp(steps) => steps.call(),
-            // NB: The fetch ends once, and only one of the callbacks of a user runs then.
-            Self::Rust(steps) => steps.run(vm),
-        }
-    }
-}
+const _: () =
+    assert!(core::mem::offset_of!(SharedResourceRequestFacts, state) == SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET);
 
 /// What a user does with the pixels of the image that it waits for. A large still image is only decoded before its users
 /// learn that it loaded if one of them reads its pixels, which it may do right then. Otherwise, the image is decoded once
@@ -121,16 +162,22 @@ struct Callbacks {
     id: u64,
     pixel_use: PixelUse,
     delays_load_event: bool,
-    on_finish: Option<FetchSteps>,
-    on_fail: Option<FetchSteps>,
-    on_stop: Option<FetchSteps>,
+    on_finish: Option<OnceSteps>,
+    on_fail: Option<OnceSteps>,
+    on_stop: Option<OnceSteps>,
 }
 
 #[repr(C)]
 pub(crate) struct SharedResourceRequest {
-    // NB: The first field, at SHARED_RESOURCE_REQUEST_FACTS_OFFSET, so that C++ reads it.
+    // NB: The first field, at SHARED_RESOURCE_REQUEST_FACTS_OFFSET, so that libweb_rust reads it.
     facts: SharedResourceRequestFacts,
-    fetch_controller: GcRefCell<Option<CppCell>>,
+    document: CppDocument,
+    key: Rc<Key>,
+    /// The essence of the MIME type of the image, once it is known.
+    image_mime_type: RefCell<Option<String>>,
+    /// The serial of the last use of the request, which tells which request the document used least recently.
+    cache_touch_serial: Cell<u64>,
+    fetch_controller: GcRefCell<Option<CppFetchController>>,
     callbacks: GcRefCell<Vec<Callbacks>>,
     next_callbacks_id: Cell<u64>,
     /// Set once a user waits for the fetch without callbacks.
@@ -138,7 +185,7 @@ pub(crate) struct SharedResourceRequest {
     /// Released as the request is destroyed, after the collector cleared the weak pointer of the delayer to its
     /// document if the document died with the request. While the request is in the shared resource requests of
     /// its document, the document keeps it alive, so the document may be finalized already as the request is.
-    load_event_delayer: core::cell::RefCell<Option<DocumentLoadEventDelayer>>,
+    load_event_delayer: RefCell<Option<DocumentLoadEventDelayer>>,
 }
 
 // SAFETY: Visits every cell that the request keeps alive: its image data, its document, its fetch controller and the
@@ -146,22 +193,15 @@ pub(crate) struct SharedResourceRequest {
 unsafe impl Trace for SharedResourceRequest {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.facts.image_data.trace(visitor);
-        self.facts.document.trace(visitor);
+        self.document.trace(visitor);
         self.fetch_controller.trace(visitor);
         self.callbacks.trace(visitor);
     }
 }
 
-impl Drop for SharedResourceRequest {
-    fn drop(&mut self) {
-        // SAFETY: The request owns its resource, which nothing reads after this.
-        unsafe { web_html_shared_resource_request_destroy_resource(self.facts.resource) };
-    }
-}
-
 unsafe extern "C" fn finalize(cell: *mut c_void) {
     // SAFETY: LibGC passes a request that it found dead, while it is still intact.
-    unsafe { web_html_shared_resource_request_end_rendering_pending_operation(cell) };
+    unsafe { web_page_end_rendering_pending_operation(cell) };
 }
 
 static SHARED_RESOURCE_REQUEST_CLASS: EmbedderClass<SharedResourceRequest> =
@@ -173,20 +213,173 @@ impl EmbedderValue for SharedResourceRequest {
 
 pub(crate) type RequestRef = Gc<EmbedderCell<SharedResourceRequest>>;
 
-thread_local! {
-    static NEXT_MEMORY_CACHE_TOUCH_SERIAL: Cell<u64> = const { Cell::new(0) };
+/// The shared resource requests of a document, which the document holds.
+// NB: The page picks the URLs, so the hasher is seeded.
+#[derive(Default)]
+struct RequestsByKey(HashMap<Rc<Key>, RequestRef, foldhash::quality::RandomState>);
+
+// SAFETY: Visits every request. The keys hold no cells.
+unsafe impl Trace for RequestsByKey {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        for request in self.0.values() {
+            request.trace(visitor);
+        }
+    }
 }
 
-fn next_memory_cache_touch_serial() -> u64 {
-    NEXT_MEMORY_CACHE_TOUCH_SERIAL.with(|serial| {
-        serial.set(serial.get() + 1);
-        serial.get()
+#[derive(Trace)]
+struct SharedResourceRequests(GcRefCell<RequestsByKey>);
+
+static SHARED_RESOURCE_REQUESTS_CLASS: EmbedderClass<SharedResourceRequests> =
+    EmbedderClass::new("SharedResourceRequests");
+
+impl EmbedderValue for SharedResourceRequests {
+    const CLASS: &'static EmbedderClass<Self> = &SHARED_RESOURCE_REQUESTS_CLASS;
+}
+
+/// The requests of the document, unless it never had one.
+fn requests_of(document: &CppDocument) -> Option<Gc<EmbedderCell<SharedResourceRequests>>> {
+    // SAFETY: The cell is of the class.
+    unsafe { document.embedder_cell(DocumentCell::SharedResourceRequests) }
+}
+
+fn ensure_requests_of(vm: &Vm, document: &CppDocument) -> Gc<EmbedderCell<SharedResourceRequests>> {
+    requests_of(document).unwrap_or_else(|| {
+        let requests = SHARED_RESOURCE_REQUESTS_CLASS
+            .allocate(vm, |_| SharedResourceRequests(GcRefCell::new(RequestsByKey::default())));
+        // SAFETY: The cell is of the class.
+        unsafe { document.set_embedder_cell(DocumentCell::SharedResourceRequests, requests) };
+        requests
     })
 }
 
+/// Calls `callback` for each of the shared resource requests of the document, in no particular order. It must not add or
+/// remove requests.
+pub(crate) fn for_each_shared_resource_request_of(document: &CppDocument, mut callback: impl FnMut(RequestRef)) {
+    if let Some(requests) = requests_of(document) {
+        for &request in requests.0.borrow().0.values() {
+            callback(request);
+        }
+    }
+}
+
+/// The request of the document for the key, which is made if the document has none.
+fn get_or_create(vm: &Vm, document: &CppDocument, key: Key) -> RequestRef {
+    let requests = ensure_requests_of(vm, document);
+    if let Some(&request) = requests.0.borrow().0.get(&key) {
+        request.cache_touch_serial.set(next_cache_touch_serial());
+        return request;
+    }
+    let key = Rc::new(key);
+    let request = SharedResourceRequest::create(vm, document, key.clone());
+    requests.0.borrow_mut(vm).0.insert(key, request);
+    request
+}
+
+/// The request of the document for the resource that `request` fetches, which is made if the document has none.
+pub(crate) fn get_or_create_for_request(
+    vm: &Vm,
+    document: &CppDocument,
+    request: &InfrastructureRequest,
+) -> RequestRef {
+    let key = Key {
+        integrity_metadata: request.integrity_metadata.clone(),
+        referrer_policy: request.referrer_policy,
+        ..Key::new(request.url().clone(), request.mode, request.credentials_mode)
+    };
+    get_or_create(vm, document, key)
+}
+
+/// The request of the document for `url` with the crossorigin state `cors_setting`, which is made if the document has
+/// none.
+fn shared_resource_request_for_url(document: &NodeCell, url: &Url, cors_setting: u8) -> SharedResourceRequestRef {
+    let vm = Vm::of_this_thread();
+    let mode = if cors_setting == CORS_SETTING_NO_CORS {
+        Mode::NoCors
+    } else {
+        Mode::Cors
+    };
+    let credentials_mode = if cors_setting == CORS_SETTING_ANONYMOUS {
+        CredentialsMode::SameOrigin
+    } else {
+        CredentialsMode::Include
+    };
+    let key = Key::new(url.clone(), mode, credentials_mode);
+    ref_to_request(get_or_create(vm, &document_of(vm, document), key))
+}
+
+/// Whether the document still has `request` as the one for its key, which a request that decodes an image from the body
+/// of a response never is.
+fn is_shared_resource_request_of_document(document: &NodeCell, request: SharedResourceRequestRef) -> bool {
+    let request = request_from_ref(request);
+    requests_of(&document_of(Vm::of_this_thread(), document))
+        .is_some_and(|requests| requests.0.borrow().0.get(&request.key) == Some(&request))
+}
+
+/// Removes the least recently used images without clients from the shared resource requests of the document and from
+/// its list of available images, until what is left fits the limits.
+pub(crate) fn prune_image_caches(vm: &Vm, document: &CppDocument) {
+    if let Some(requests) = requests_of(document) {
+        // NB: The image data the CSS image resources show is collected once, for every request the prune asks about.
+        let shown_by_css = image_data_shown_by_css(document);
+        prune_images_to_limits(
+            &mut requests.0.borrow_mut(vm).0,
+            DECODED_IMAGE_CACHE_LIMIT,
+            DECODED_IMAGE_CACHE_COUNT_LIMIT,
+            |request| {
+                request
+                    .image_data()
+                    .filter(|image_data| !shown_by_css.contains(&image_data.cell()))
+            },
+            |request| request.cache_touch_serial.get(),
+        );
+    }
+    prune_available_images(
+        on_main_thread(vm),
+        document.cell(),
+        DECODED_IMAGE_CACHE_LIMIT,
+        DECODED_IMAGE_CACHE_COUNT_LIMIT,
+    );
+}
+
+fn prune_image_caches_of(document: &NodeCell) {
+    let vm = Vm::of_this_thread();
+    prune_image_caches(vm, &document_of(vm, document));
+}
+
 impl SharedResourceRequest {
+    fn create(vm: &Vm, document: &CppDocument, key: Rc<Key>) -> RequestRef {
+        SHARED_RESOURCE_REQUEST_CLASS.allocate(vm, |_| Self {
+            facts: SharedResourceRequestFacts {
+                image_data: ForeignCellSlot::empty(),
+                state: Cell::new(State::New),
+            },
+            document: document.clone(),
+            key,
+            image_mime_type: RefCell::new(None),
+            cache_touch_serial: Cell::new(next_cache_touch_serial()),
+            fetch_controller: GcRefCell::new(None),
+            callbacks: GcRefCell::new(Vec::new()),
+            next_callbacks_id: Cell::new(1),
+            fetch_has_user_without_callbacks: Cell::new(false),
+            load_event_delayer: RefCell::new(None),
+        })
+    }
+
+    pub(crate) fn url(&self) -> &Url {
+        &self.key.url
+    }
+
     fn state(&self) -> State {
         self.facts.state.get()
+    }
+
+    pub(crate) fn needs_fetching(&self) -> bool {
+        self.state() == State::New
+    }
+
+    pub(crate) fn is_fetching(&self) -> bool {
+        self.state() == State::Fetching
     }
 
     /// Whether the fetch of the request was stopped, so that it never loads the resource.
@@ -208,7 +401,7 @@ impl SharedResourceRequest {
         if delayer.is_none() {
             // SAFETY: The request keeps its document alive.
             let load_event_delayer =
-                unsafe { DocumentLoadEventDelayer::for_document_cell(self.facts.document.non_null().cast()) };
+                unsafe { DocumentLoadEventDelayer::for_document_cell(NonNull::from(self.document.cell()).cast()) };
             *delayer = Some(load_event_delayer);
         }
     }
@@ -221,9 +414,9 @@ impl SharedResourceRequest {
     fn add_callbacks(
         &self,
         vm: &Vm,
-        on_finish: Option<FetchSteps>,
-        on_fail: Option<FetchSteps>,
-        on_stop: Option<FetchSteps>,
+        on_finish: Option<OnceSteps>,
+        on_fail: Option<OnceSteps>,
+        on_stop: Option<OnceSteps>,
         pixel_use: PixelUse,
         delays_load_event: bool,
     ) -> u64 {
@@ -252,7 +445,7 @@ impl SharedResourceRequest {
             }
         };
         if let Some(steps) = steps {
-            steps.call(vm);
+            steps.run(vm);
         }
         0
     }
@@ -299,7 +492,8 @@ impl SharedResourceRequest {
             })
     }
 
-    fn wait_without_callbacks(&self) {
+    /// Records a user that waits for the fetch without callbacks, so that the fetch delays the load event for it.
+    pub(crate) fn wait_without_callbacks(&self) {
         self.fetch_has_user_without_callbacks.set(true);
         if self.state() == State::Fetching {
             self.delay_load_event();
@@ -307,6 +501,7 @@ impl SharedResourceRequest {
     }
 
     fn will_fetch(&self) {
+        assert!(self.state() == State::New, "only a new request is fetched");
         self.facts.state.set(State::Fetching);
         // NB: A user that waits for the fetch decides if the fetch delays the load event; a lazy image's callbacks
         //     don't.
@@ -320,15 +515,79 @@ impl SharedResourceRequest {
         }
     }
 
+    /// Fetches the resource of the new request with `fetch_request`.
+    pub(crate) fn fetch_resource(this: RequestRef, vm: &Vm, fetch_request: &CppRequest) {
+        // NB: A utility that parses a document without a resource loader has nothing to fetch with.
+        // SAFETY: This only reads whether the process has a resource loader.
+        if !unsafe { web_resource_loader_is_initialized() } {
+            Self::did_fail(this, vm);
+            return;
+        }
+
+        let settings = this.document.relevant_settings_object();
+        let weak_this = GcWeak::new(vm.heap(), this);
+        let process_response = ProcessImageResponse {
+            request: weak_this.clone(),
+            url: fetch_request.parsed_url(),
+        };
+        this.will_fetch();
+        let algorithms = FetchAlgorithms {
+            body_intent: BodyIntent::DeliverStreamToConsumerAgent,
+            process_response: Some(ProcessResponseSteps::new(vm, process_response)),
+            process_response_consume_body: None,
+        };
+        let controller = fetch(&settings, fetch_request, &algorithms, UseParallelQueue::No);
+        controller.set_stop_steps(vm, weak_this, |vm, request| {
+            if let Some(request) = request.get() {
+                Self::did_stop(request, vm);
+            }
+        });
+        // NB: A fetch that ended before fetch() returned keeps no controller.
+        if this.is_fetching() {
+            *this.fetch_controller.borrow_mut(vm) = Some(controller);
+        }
+    }
+
+    /// Decodes the image whose file, which was fetched from `url`, has the bytes, and ends the fetch with it.
+    fn did_fetch(this: RequestRef, vm: &Vm, url: &Url, is_svg_image: bool, data: &[u8], is_cors_cross_origin: bool) {
+        // SAFETY: The request and its document are live.
+        unsafe { web_page_begin_rendering_pending_image_decode(this.as_ptr().cast(), this.document.as_ptr()) };
+        // AD-HOC: At this point, things gets very ad-hoc.
+        // FIXME: Bring this closer to spec.
+
+        if is_svg_image {
+            *this.image_mime_type.borrow_mut() = Some("image/svg+xml".to_owned());
+            // SAFETY: The request and its document are live, and the URL and the bytes are lent for the call.
+            unsafe {
+                web_svg_decode_image_of_shared_resource_request(
+                    this.as_ptr().cast(),
+                    this.document.as_ptr(),
+                    &RustUrl::from_url(url),
+                    ak::Span::new(data),
+                    is_cors_cross_origin,
+                );
+            }
+            return;
+        }
+
+        // NB: The image's own bytes are a better source than the server's claim, which is often missing or wrong.
+        //     Formats that sniffing does not know keep the claimed type.
+        let sniffed_type = sniff(data, SniffingContext::Image, "", None, false);
+        if sniffed_type.essence().is_image() {
+            *this.image_mime_type.borrow_mut() = Some(sniffed_type.essence().to_string());
+        }
+
+        Self::decode_image(this, vm, share_encoded_data(data), is_cors_cross_origin);
+    }
+
     /// Has a raster image decoded from the encoded data, which a still image keeps, so that it can be decoded again.
     fn decode_image(this: RequestRef, vm: &Vm, encoded_data: AnonymousBuffer, is_cors_cross_origin: bool) {
-        // SAFETY: The document is live.
-        let document = unsafe { CppDocument::from_raw(this.facts.document.as_ptr()) };
+        let document = &this.document;
         // NB: The images of the document of an SVG image are decoded at full size, see create_from_decoded_image(). Others are
         //     decoded for the viewport at first, which a raster image is seldom drawn larger than. The draws of an image have it
         //     decoded at a larger size where they need one.
         let is_decoded_svg = document.is_decoded_svg();
-        let ideal_size = (!is_decoded_svg).then(|| viewport_size_of(&document)).flatten();
+        let ideal_size = (!is_decoded_svg).then(|| viewport_size_of(document)).flatten();
         // NB: A large still image that is only drawn is decoded once a recording draws it, as it does near the viewport. Nothing
         //     tells how the document of an SVG image draws its images, though.
         let leaves_out_large_frame = !is_decoded_svg && !this.has_user_that_reads_pixels(vm);
@@ -344,11 +603,9 @@ impl SharedResourceRequest {
                 Self::decode_image(this, vm, encoded_data, is_cors_cross_origin);
                 return;
             }
-            // SAFETY: The document is live.
-            let document = unsafe { CppDocument::from_raw(this.facts.document.as_ptr()) };
             let image_data = image
                 .ok()
-                .and_then(|image| create_from_decoded_image(vm, &document, image, encoded_data, ideal_size));
+                .and_then(|image| create_from_decoded_image(vm, &this.document, image, encoded_data, ideal_size));
             match image_data {
                 Some(image_data) => Self::did_load(this, vm, image_data, is_cors_cross_origin),
                 None => Self::did_fail(this, vm),
@@ -368,18 +625,34 @@ impl SharedResourceRequest {
         // SAFETY: The image data is live.
         unsafe { this.facts.image_data.set(Some(image_data.cell())) };
         Self::end_fetch(this, vm, State::Finished, |callbacks| callbacks.on_finish.as_ref());
-        // SAFETY: The document is live.
-        unsafe { web_html_shared_resource_request_prune_image_resource_caches(this.facts.document.as_ptr()) };
+        prune_image_caches(vm, &this.document);
     }
 
     fn did_fail(this: RequestRef, vm: &Vm) {
         Self::end_fetch(this, vm, State::Failed, |callbacks| callbacks.on_fail.as_ref());
     }
 
+    /// Ends a fetch that was stopped. Does nothing unless the request is fetching.
+    ///
+    /// NB: A stopped fetch never responds, so nothing waits on it anymore, and a later request for the URL fetches it
+    ///     again.
+    fn did_stop(this: RequestRef, vm: &Vm) {
+        if !this.is_fetching() {
+            return;
+        }
+        if let Some(requests) = requests_of(&this.document) {
+            let requests = &mut requests.0.borrow_mut(vm).0;
+            if requests.get(&this.key) == Some(&this) {
+                requests.remove(&this.key);
+            }
+        }
+        Self::end_fetch(this, vm, State::Stopped, |callbacks| callbacks.on_stop.as_ref());
+    }
+
     /// Ends the fetch in `state`, and calls the callbacks of the users that still wait for it that `select` picks.
-    fn end_fetch(this: RequestRef, vm: &Vm, state: State, select: fn(&Callbacks) -> Option<&FetchSteps>) {
+    fn end_fetch(this: RequestRef, vm: &Vm, state: State, select: fn(&Callbacks) -> Option<&OnceSteps>) {
         // SAFETY: The cell is a live request.
-        unsafe { web_html_shared_resource_request_end_rendering_pending_operation(this.as_ptr().cast()) };
+        unsafe { web_page_end_rendering_pending_operation(this.as_ptr().cast()) };
         this.facts.state.set(state);
         this.stop_delaying_load_event();
         this.fetch_controller.borrow_mut(vm).take();
@@ -392,10 +665,10 @@ impl SharedResourceRequest {
                 let Some(callbacks) = callbacks.get(index) else {
                     break;
                 };
-                (callbacks.id != 0).then(|| select(callbacks).cloned()).flatten()
+                (callbacks.id != 0).then(|| select(callbacks).copied()).flatten()
             };
             if let Some(steps) = steps {
-                steps.call(vm);
+                steps.run(vm);
             }
             index += 1;
         }
@@ -406,35 +679,250 @@ impl SharedResourceRequest {
 fn viewport_size_of(document: &CppDocument) -> Option<IntSize> {
     let mut size = IntSize::default();
     // SAFETY: The document is live.
-    let has_size = unsafe { web_html_shared_resource_request_viewport_size(document.as_ptr(), &mut size) };
+    let has_size = unsafe { web_html_document_viewport_size_in_device_pixels(document.as_ptr(), &mut size) };
     has_size.then_some(size)
 }
 
-/// A request that C++ lends for the length of a call, and the VM whose heap it lives in.
-fn lent(request: &EmbedderCell<SharedResourceRequest>) -> (&Vm, RequestRef) {
-    // SAFETY: The reference is to a live cell, which lives in the heap of its VM.
-    let vm = unsafe { crate::bindings::cpp_cell::vm_of_cell(core::ptr::from_ref(request).cast()) };
-    (vm, Gc::from_ref(request))
+/// What processes the response of the fetch of a request.
+#[derive(Trace)]
+struct ProcessImageResponse {
+    request: GcWeak<EmbedderCell<SharedResourceRequest>>,
+    /// The URL of the request that was fetched.
+    #[gc(untraced)]
+    url: Url,
 }
 
-/// Steps that C++ lends, a GC::Function<void()>, or none.
-fn steps(steps: Option<&LentCppCell<cpp_class::Steps>>) -> Option<FetchSteps> {
-    steps.map(|steps| FetchSteps::Cpp(CppSteps::from_lent(steps)))
+impl ProcessResponse for ProcessImageResponse {
+    fn process_response(&self, vm: &Vm, response: &CppResponseView) {
+        let Some(request) = self.request.get() else {
+            return;
+        };
+        let is_cors_cross_origin = response.describe_without_body().is_cors_cross_origin();
+
+        // FIXME: If the response is CORS cross-origin, we must use its internal response to query any of its data. See:
+        //        https://github.com/whatwg/html/issues/9355
+        let response = response.unsafe_response();
+        let Some(body) = response.body() else {
+            return SharedResourceRequest::did_fail(request, vm);
+        };
+        let steps = ProcessImageBody {
+            request: self.request.clone(),
+            request_url: self.url.clone(),
+            response: response.describe_without_body(),
+            is_cors_cross_origin,
+        };
+        let realm = request.document.relevant_settings_object().realm();
+        fully_read(vm, realm, &body, steps, realm);
+    }
 }
 
-/// The request whose cell C++ names as an HTML::SharedResourceRequest.
+/// What processes the body of the response of the fetch of a request.
+#[derive(Trace)]
+struct ProcessImageBody {
+    request: GcWeak<EmbedderCell<SharedResourceRequest>>,
+    #[gc(untraced)]
+    request_url: Url,
+    #[gc(untraced)]
+    response: ResponseFields,
+    is_cors_cross_origin: bool,
+}
+
+impl ProcessBody for ProcessImageBody {
+    fn process_body(&self, vm: &Vm, data: Vec<u8>) {
+        let Some(request) = self.request.get() else {
+            return;
+        };
+        let mime_type = extract_mime_type(&*self.response.header_list.borrow());
+        let is_svg_image = match &mime_type {
+            Some(mime_type) => mime_type.essence().is("image/svg+xml"),
+            None => file_name_ends_with(&self.request_url, b".svg"),
+        };
+        if let Some(mime_type) = mime_type {
+            *request.image_mime_type.borrow_mut() = Some(mime_type.essence().to_string());
+        }
+        let url = self.response.url().unwrap_or(&self.request_url);
+        SharedResourceRequest::did_fetch(request, vm, url, is_svg_image, &data, self.is_cors_cross_origin);
+    }
+
+    fn process_body_error(&self, vm: &Vm, _: Value) {
+        if let Some(request) = self.request.get() {
+            SharedResourceRequest::did_fail(request, vm);
+        }
+    }
+}
+
+fn file_name_ends_with(url: &Url, suffix: &[u8]) -> bool {
+    url.path_segments()
+        .last()
+        .is_some_and(|name| percent_decode_bytes(name.as_bytes()).ends_with(suffix))
+}
+
+/// What processes the body of a response that an element presents as an image without fetching it.
+#[derive(Trace)]
+struct ProcessImageResponseBody {
+    request: GcWeak<EmbedderCell<SharedResourceRequest>>,
+    is_cors_cross_origin: bool,
+    /// What runs once reading the body has ended, whether or not that succeeded.
+    on_body_read: Option<OnceSteps>,
+}
+
+impl ProcessBody for ProcessImageResponseBody {
+    fn process_body(&self, vm: &Vm, data: Vec<u8>) {
+        // NB: A document for an SVG image is an XML document, so this is never an SVG image.
+        if let Some(request) = self.request.get() {
+            SharedResourceRequest::did_fetch(request, vm, request.url(), false, &data, self.is_cors_cross_origin);
+        }
+        if let Some(steps) = self.on_body_read {
+            steps.run(vm);
+        }
+    }
+
+    fn process_body_error(&self, vm: &Vm, _: Value) {
+        if let Some(request) = self.request.get() {
+            SharedResourceRequest::did_fail(request, vm);
+        }
+        if let Some(steps) = self.on_body_read {
+            steps.run(vm);
+        }
+    }
+}
+
+/// A private request that decodes a raster image from the body of a response, instead of fetching it. No fetch checks
+/// this resource against the policies of the document, so it is only for the element that presents it, and
+/// get_or_create() never returns it.
+pub(crate) fn create_from_image_response_body(
+    vm: &Vm,
+    document: &CppDocument,
+    url: Url,
+    body: &CppBody,
+    is_cors_cross_origin: bool,
+    on_body_read: Option<OnceSteps>,
+) -> SharedResourceRequestRef {
+    let key = Rc::new(Key::new(url, Mode::NoCors, CredentialsMode::Include));
+    let request = SharedResourceRequest::create(vm, document, key);
+    // NB: The element that presents the image may start to wait for it only after the body has been read, so the
+    //     request delays the load event from the start.
+    request.facts.state.set(State::Fetching);
+    request.delay_load_event();
+
+    let steps = ProcessImageResponseBody {
+        request: GcWeak::new(vm.heap(), request),
+        is_cors_cross_origin,
+        on_body_read,
+    };
+    let realm = document.relevant_settings_object().realm();
+    fully_read(vm, realm, body, steps, realm);
+    ref_to_request(request)
+}
+
+/// A request that decodes the image that `embed` presents from the body of `response`.
 ///
 /// # Safety
 ///
-/// `request` must be a live HTML::SharedResourceRequest.
-pub(crate) unsafe fn request_from_cell(request: NonNull<c_void>) -> RequestRef {
+/// `response` must be the live Fetch::Infrastructure::ResponseView of a response with a URL and a body.
+unsafe fn create_request_from_embed_response(embed: &NodeCell, response: NonNull<c_void>) -> SharedResourceRequestRef {
+    let vm = Vm::of_this_thread();
+    let document = document_of(vm, embed);
     // SAFETY: Guaranteed by the caller.
-    unsafe { Gc::from_non_null(request.cast()) }
+    let response = unsafe { CppResponseView::from_raw(response.as_ptr()) };
+    let fields = response.describe_without_body();
+    let url = fields.url().expect("the response has a URL").clone();
+    let body = response.body().expect("the response has a body");
+    let is_cors_cross_origin = !document.origin().is_same_origin(&url.origin());
+    create_from_image_response_body(vm, &document, url, &body, is_cors_cross_origin, None)
+}
+
+/// Ends a request created from a response body whose fetch was stopped or is no longer wanted, as that body will never
+/// be read to its end. Does nothing once the request has finished.
+fn stop_response_body_fetch(request: SharedResourceRequestRef) {
+    SharedResourceRequest::did_stop(request_from_ref(request), Vm::of_this_thread());
+}
+
+/// Waits for the fetch of the image of `request` for `element`, which image_fetch_ended() then tells how it ended, and
+/// starts the fetch if nothing has yet.
+fn fetch_image(element: &NodeCell, request: SharedResourceRequestRef, fetch_id: u64) {
+    let vm = Vm::of_this_thread();
+    let request = request_from_ref(request);
+    let class = DomNode::from(element).class_id();
+    let is_video = class == NodeClassId::HTMLVideoElement;
+    let steps_for = |fetch_end: ImageElementFetchEnd| {
+        // NB: The request may outlive the interest of a video element in it, so its callbacks must not keep the element
+        //     alive.
+        let steps = if is_video {
+            let element = WeakCppCell::new(vm, &CppCell::of_node(element));
+            OnceSteps::new(
+                vm,
+                (element, (fetch_id, fetch_end)),
+                |vm, (element, (fetch_id, fetch_end))| {
+                    // SAFETY: A cell that the weak reference still has is the live element.
+                    let element = element
+                        .get()
+                        .and_then(|element| unsafe { DomNode::from_ptr(element.as_ptr()) });
+                    if let Some(element) = element {
+                        image_fetch_ended(on_main_thread(vm), element.cell(), fetch_id, fetch_end);
+                    }
+                },
+            )
+        } else {
+            let element = DomNode::from(element);
+            OnceSteps::new(
+                vm,
+                (element, (fetch_id, fetch_end)),
+                |vm, (element, (fetch_id, fetch_end))| {
+                    image_fetch_ended(on_main_thread(vm), element.cell(), fetch_id, fetch_end);
+                },
+            )
+        };
+        Some(steps)
+    };
+    let pixel_use = if class == NodeClassId::SVGFEImageElement {
+        PixelUse::Read
+    } else {
+        PixelUse::Drawn
+    };
+    // NB: A video element delays the load event itself, for as long as it waits for its poster frame.
+    let delays_load_event = !is_video;
+    add_callbacks(
+        vm,
+        request,
+        steps_for(ImageElementFetchEnd::Loaded),
+        steps_for(ImageElementFetchEnd::Failed),
+        steps_for(ImageElementFetchEnd::Stopped),
+        pixel_use,
+        delays_load_event,
+    );
+
+    if !request.needs_fetching() {
+        return;
+    }
+    let mut fetch_request =
+        create_a_potential_cors_request(request.url(), Some(Destination::Image), CORSSettingAttribute::NoCORS);
+    let settings = document_of(vm, element).relevant_settings_object();
+    fetch_request.client = Some(FetchClient::SettingsObject(settings));
+    match class {
+        NodeClassId::HTMLInputElement => fetch_request.initiator_type = Some(InitiatorType::Input),
+        NodeClassId::HTMLVideoElement => fetch_request.initiator_type = Some(InitiatorType::Video),
+        NodeClassId::HTMLObjectElement => {
+            // https://w3c.github.io/ServiceWorker/#handle-fetch
+            // 8. If request's destination is either "embed" or "object", then:
+            //    1. Return null.
+            // NB: This request stands in for the element's own request, whose destination is "object", so no service
+            //     worker handles it either.
+            fetch_request.service_workers_mode = ServiceWorkersMode::None;
+        }
+        _ => {}
+    }
+    SharedResourceRequest::fetch_resource(request, vm, &materialize(&fetch_request));
 }
 
 pub(crate) fn request_from_ref(request: SharedResourceRequestRef) -> RequestRef {
     // SAFETY: The reference is to a live request.
-    unsafe { request_from_cell(request.cell()) }
+    unsafe { Gc::from_non_null(request.cell().cast()) }
+}
+
+fn ref_to_request(request: RequestRef) -> SharedResourceRequestRef {
+    // SAFETY: The cell is a live request.
+    unsafe { SharedResourceRequestRef::from_cell(request.as_non_null().cast()) }
 }
 
 /// Removes the callbacks that add_callbacks() answered `id` for, after which the fetch no longer delays the load event
@@ -454,158 +942,59 @@ pub(crate) fn add_callbacks(
     pixel_use: PixelUse,
     delays_load_event: bool,
 ) -> u64 {
-    request.add_callbacks(
-        vm,
-        on_finish.map(FetchSteps::Rust),
-        on_fail.map(FetchSteps::Rust),
-        on_stop.map(FetchSteps::Rust),
-        pixel_use,
-        delays_load_event,
-    )
+    request.add_callbacks(vm, on_finish, on_fail, on_stop, pixel_use, delays_load_event)
 }
 
-/// A new request of `document` for `resource`, an HTML::SharedResourceRequest::Resource that it takes over, which is
-/// fetching already unless it can be shared.
+/// What the elements that show the image of a shared resource request ask of it.
+pub(crate) const HOOKS: SharedResourceRequestHooks = SharedResourceRequestHooks {
+    for_url: shared_resource_request_for_url,
+    is_of_document: is_shared_resource_request_of_document,
+    fetch_image,
+    remove_fetch_callbacks: remove_callbacks,
+    create_from_embed_response: create_request_from_embed_response,
+    stop_response_body_fetch,
+    prune_image_caches: prune_image_caches_of,
+};
+
+/// Ends the fetch of the request with the decoded SVG image, or as failed where `image_data` is none.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_shared_resource_request_svg_decoded(
+    request: &EmbedderCell<SharedResourceRequest>,
+    image_data: Option<DecodedImageDataRef>,
+    is_cors_cross_origin: bool,
+) {
+    let vm = Vm::of_this_thread();
+    let request = Gc::from_ref(request);
+    match image_data {
+        Some(image_data) => SharedResourceRequest::did_load(request, vm, image_data, is_cors_cross_origin),
+        None => SharedResourceRequest::did_fail(request, vm),
+    }
+}
+
+/// The number of shared resource requests that the document has.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_rust_shared_resource_requests_count(document: &LentCppCell<cpp_class::Document>) -> usize {
+    requests_of(&CppDocument::from_lent(document)).map_or(0, |requests| requests.0.borrow().0.len())
+}
+
+/// Calls `steps` with `context`, and the URL and the MIME type, or an empty one while it is not known, of the image of
+/// the current request of `image`, an img element, if it has one.
 ///
 /// # Safety
 ///
-/// `resource` must be a resource that nothing else owns.
+/// `steps` must take `context`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_shared_resource_request_create(
-    document: &LentCppCell<cpp_class::Document>,
-    resource: NonNull<c_void>,
-    can_be_shared: bool,
-) -> NonNull<c_void> {
-    let vm = document.vm();
-    let request = SHARED_RESOURCE_REQUEST_CLASS.allocate(vm, |_| SharedResourceRequest {
-        facts: SharedResourceRequestFacts {
-            image_data: ForeignCellSlot::empty(),
-            document: CppCell::from_lent(document),
-            resource,
-            cache_touch_serial: Cell::new(next_memory_cache_touch_serial()),
-            state: Cell::new(if can_be_shared { State::New } else { State::Fetching }),
-            can_be_shared,
-        },
-        fetch_controller: GcRefCell::new(None),
-        callbacks: GcRefCell::new(Vec::new()),
-        next_callbacks_id: Cell::new(1),
-        fetch_has_user_without_callbacks: Cell::new(false),
-        load_event_delayer: core::cell::RefCell::new(None),
-    });
-    // NB: The element that presents an image decoded from the body of a response may start to wait for it only after
-    //     the body has been read.
-    if !can_be_shared {
-        request.delay_load_event();
+pub unsafe extern "C" fn web_rust_lend_current_image_resource(
+    image: &LentCppCell<cpp_class::Element>,
+    context: *mut c_void,
+    steps: unsafe extern "C" fn(*mut c_void, &RustUrl, ak::Span<'_, u8>),
+) {
+    let image = CppElement::from_lent(image);
+    let facts = image_decode_facts(image.on_main_thread(), image.cell());
+    if let Some(request) = facts.shared_resource_request.map(request_from_ref) {
+        let mime_type = request.image_mime_type.borrow();
+        let mime_type = mime_type.as_deref().unwrap_or_default().as_bytes();
+        // SAFETY: Guaranteed by the caller.
+        unsafe { steps(context, &RustUrl::from_url(request.url()), ak::Span::new(mime_type)) };
     }
-    NonNull::new(request.as_ptr().cast()).expect("a cell is not null")
-}
-
-/// Counts a use of the request, which the document then prunes later than the requests it used before.
-///
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_touch(request: &EmbedderCell<SharedResourceRequest>) {
-    let (_, request) = lent(request);
-    request.facts.cache_touch_serial.set(next_memory_cache_touch_serial());
-}
-
-/// Adds the callbacks of a user that waits for the fetch, each a GC::Function<void()> or null. Where the fetch ended
-/// already, runs the callback for how it ended.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_add_callbacks(
-    request: &EmbedderCell<SharedResourceRequest>,
-    on_finish: Option<&LentCppCell<cpp_class::Steps>>,
-    on_fail: Option<&LentCppCell<cpp_class::Steps>>,
-    on_stop: Option<&LentCppCell<cpp_class::Steps>>,
-    reads_pixels: bool,
-    delays_load_event: bool,
-) {
-    let (vm, request) = lent(request);
-    let (on_finish, on_fail, on_stop) = (steps(on_finish), steps(on_fail), steps(on_stop));
-    let pixel_use = if reads_pixels { PixelUse::Read } else { PixelUse::Drawn };
-    request.add_callbacks(vm, on_finish, on_fail, on_stop, pixel_use, delays_load_event);
-}
-
-/// Records a user that waits for the fetch without callbacks, so that the fetch delays the load event for it.
-///
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_wait_without_callbacks(
-    request: &EmbedderCell<SharedResourceRequest>,
-) {
-    let (_, request) = lent(request);
-    request.wait_without_callbacks();
-}
-
-/// Notes that C++ starts to fetch the resource of the new request.
-///
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_will_fetch(request: &EmbedderCell<SharedResourceRequest>) {
-    let (_, request) = lent(request);
-    assert!(request.state() == State::New, "only a new request is fetched");
-    request.will_fetch();
-}
-
-/// Keeps the Fetch::Infrastructure::FetchController of the fetch alive until the fetch ends.
-///
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_set_fetch_controller(
-    request: &EmbedderCell<SharedResourceRequest>,
-    controller: &LentCppCell<cpp_class::FetchController>,
-) {
-    let (vm, request) = lent(request);
-    // NB: A fetch that ended before fetch() returned keeps no controller.
-    if request.state() != State::Fetching {
-        return;
-    }
-    *request.fetch_controller.borrow_mut(vm) = Some(CppCell::from_lent(controller));
-}
-
-/// Ends the fetch with `image_data`, the HTML::DecodedImageData of the resource, and calls the callbacks for a finished
-/// fetch.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_did_load(
-    request: &EmbedderCell<SharedResourceRequest>,
-    image_data: DecodedImageDataRef,
-    is_cors_cross_origin: bool,
-) {
-    let (vm, request) = lent(request);
-    SharedResourceRequest::did_load(request, vm, image_data, is_cors_cross_origin);
-}
-
-/// Has the raster image whose file has the bytes decoded, and ends the fetch with it.
-///
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_decode_image(
-    request: &EmbedderCell<SharedResourceRequest>,
-    bytes: ak::Span<'_, u8>,
-    is_cors_cross_origin: bool,
-) {
-    let (vm, request) = lent(request);
-    SharedResourceRequest::decode_image(request, vm, share_encoded_data(bytes.as_slice()), is_cors_cross_origin);
-}
-
-/// Ends the fetch as failed, and calls the callbacks for a failed fetch.
-///
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_did_fail(request: &EmbedderCell<SharedResourceRequest>) {
-    let (vm, request) = lent(request);
-    SharedResourceRequest::did_fail(request, vm);
-}
-
-/// Ends a fetch that was stopped, and calls the callbacks for a stopped fetch. Does nothing unless the request is
-/// fetching.
-///
-/// NB: A stopped fetch never responds, so nothing waits on it anymore, and a later request for the URL fetches it
-///     again.
-///
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_shared_resource_request_did_stop(request: &EmbedderCell<SharedResourceRequest>) {
-    let (vm, request) = lent(request);
-    if request.state() != State::Fetching {
-        return;
-    }
-    // SAFETY: The document and the request are live.
-    unsafe {
-        web_html_shared_resource_request_remove_from_document(request.facts.document.as_ptr(), request.as_ptr().cast());
-    }
-    SharedResourceRequest::end_fetch(request, vm, State::Stopped, |callbacks| callbacks.on_stop.as_ref());
 }

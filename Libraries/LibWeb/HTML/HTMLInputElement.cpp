@@ -15,7 +15,6 @@
  */
 
 #include <LibCore/MimeData.h>
-#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibUnicode/DateTimeFormat.h>
 #include <LibUnicode/Locale.h>
@@ -27,7 +26,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageState.h>
 #include <LibWeb/StyleEngineRustFFI.h>
@@ -211,48 +209,9 @@ void format_date_time_parts(u8 pattern_components, double const* epoch_milliseco
 // NB: What the steps of the input element, which libweb_rust runs, ask of C++.
 namespace Web::DOM::RustFFI {
 
-// https://html.spec.whatwg.org/multipage/input.html#attr-input-src
-static NonnullRefPtr<Fetch::Infrastructure::Request> create_image_button_request(Document& document, URL::URL const& url)
-{
-    // 3. Let request be a new request whose URL is url, client is the element's node document's relevant settings
-    //    object, destination is "image", initiator type is "input", credentials mode is "include", and whose
-    //    use-URL-credentials flag is set.
-    using Request = Fetch::Infrastructure::Request;
-    auto request = Request::create();
-    request->set_url(url);
-    request->set_client(document.relevant_settings_object().address());
-    request->set_destination(Request::Destination::Image);
-    request->set_initiator_type(Request::InitiatorType::Input);
-    request->set_credentials_mode(Request::CredentialsMode::Include);
-    request->set_use_url_credentials(true);
-    return request;
-}
-
 size_t web_html_to_casefold(size_t string)
 {
     return Utf16String::adopt_raw(string).to_casefold().into_raw();
-}
-
-void* web_html_input_element_image_request(Node* input, void const* raw_url)
-{
-    URL::URL url;
-    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
-    auto request = create_image_button_request(input->document(), url);
-    return HTML::SharedResourceRequest::get_or_create(input->document(), *request).ptr();
-}
-
-void web_html_input_element_fetch_image(Node* input, void* raw_image_request)
-{
-    auto& image_request = *static_cast<HTML::SharedResourceRequest*>(raw_image_request);
-    auto steps_for = [&](ImageElementFetchEnd fetch_end) {
-        return GC::create_function(GC::Heap::the(), GC::captures(*input, fetch_end), [](auto& input, auto fetch_end) {
-            rust_html_input_image_fetch_ended(&input, fetch_end);
-        });
-    };
-    image_request.add_callbacks(steps_for(ImageElementFetchEnd::Loaded), steps_for(ImageElementFetchEnd::Failed), steps_for(ImageElementFetchEnd::Stopped));
-
-    if (image_request.needs_fetching())
-        image_request.fetch_resource(create_image_button_request(input->document(), image_request.url()));
 }
 
 }

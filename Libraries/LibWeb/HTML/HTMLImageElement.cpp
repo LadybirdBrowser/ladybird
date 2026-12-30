@@ -6,8 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/Hex.h>
-#include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -19,7 +17,6 @@
 #include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
@@ -34,8 +31,6 @@ extern "C" {
 void web_html_image_element_when_fully_active(DOM::DocumentObserver&, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_queue_microtask(HTMLImageElement&, GC::Cell*, void (*steps)(void*));
 void web_html_image_element_queue_task(DOM::Document*, GC::Cell*, void (*steps)(void*));
-void web_html_image_element_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags, bool for_environment);
-GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElement&, SharedResourceRequest&, FlatPtr selected_source, u8 flags);
 }
 
 static void queue_image_task(GC::Ptr<DOM::Document const> document, GC::Ref<GC::Function<void()>> steps)
@@ -56,11 +51,6 @@ static GC::Ref<GC::Function<void()>> steps_with_cell(GC::Cell& cell, void (*step
 Utf16String image_current_src(HTMLImageElement const& image)
 {
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_image_current_src(&image));
-}
-
-GC::Ptr<SharedResourceRequest> image_current_shared_resource_request(HTMLImageElement const& image)
-{
-    return static_cast<SharedResourceRequest*>(DOM::RustFFI::rust_html_image_current_shared_resource_request(&image));
 }
 
 static CORSSettingAttribute cors_setting_of(HTMLImageElement const& image)
@@ -115,77 +105,6 @@ void web_html_image_element_queue_microtask(HTMLImageElement& image, GC::Cell* c
 void web_html_image_element_queue_task(DOM::Document* document, GC::Cell* cell, void (*steps)(void*))
 {
     queue_image_task(document, steps_with_cell(*cell, steps));
-}
-
-// https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
-// https://html.spec.whatwg.org/multipage/images.html#img-environment-changes
-static NonnullRefPtr<Fetch::Infrastructure::Request> create_image_fetch_request(HTMLImageElement const& image, Utf16String const& selected_source, u8 flags, bool for_environment)
-{
-    // AD-HOC: create_potential_CORS_request expects a url, but the following step passes a URL string.
-    auto url_record = image.document().encoding_parse_url(selected_source);
-    VERIFY(url_record.has_value());
-
-    // Let request be the result of creating a potential-CORS request given urlString, "image", and the current state of
-    // element's crossorigin content attribute.
-    auto request = create_potential_CORS_request(*url_record, Fetch::Infrastructure::Request::Destination::Image, cors_setting_of(image));
-
-    // Set request's client to element's node document's relevant settings object.
-    request->set_client(image.document().relevant_settings_object().address());
-
-    // Set request's initiator type to "img".
-    request->set_initiator_type(Fetch::Infrastructure::Request::InitiatorType::IMG);
-
-    // If element uses srcset or picture, set request's initiator to "imageset".
-    if (flags & DOM::RustFFI::IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET)
-        request->set_initiator(Fetch::Infrastructure::Request::Initiator::ImageSet);
-
-    // Set request's referrer policy to the current state of element's referrerpolicy attribute.
-    request->set_referrer_policy(referrer_policy_of(image));
-
-    // Set request's priority to the current state of element's fetchpriority attribute.
-    // FIXME: "React to changes in the environment" does not set the priority yet.
-    if (!for_environment)
-        request->set_priority(Fetch::Infrastructure::request_priority_from_string(image.attribute(HTML::AttributeNames::fetchpriority).value_or({})).value_or(Fetch::Infrastructure::Request::Priority::Auto));
-    return request;
-}
-
-void web_html_image_element_fetch(HTMLImageElement& image, SharedResourceRequest& shared_resource_request, FlatPtr selected_source, u8 flags, bool for_environment)
-{
-    if (shared_resource_request.needs_fetching())
-        shared_resource_request.fetch_resource(create_image_fetch_request(image, Utf16String::from_raw(selected_source), flags, for_environment));
-}
-
-GC::Function<void()>* web_html_image_element_create_deferred_fetch(HTMLImageElement& image, SharedResourceRequest& shared_resource_request, FlatPtr selected_source, u8 flags)
-{
-    auto request = create_image_fetch_request(image, Utf16String::from_raw(selected_source), flags, false);
-    return GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { shared_resource_request }, request), [](auto& shared_resource_request, auto& request) {
-        if (shared_resource_request->needs_fetching())
-            shared_resource_request->fetch_resource(request);
-    }).ptr();
-}
-
-size_t run_image_request_step(DOM::Node*, DOM::RustFFI::ImageRequestStep step, void* shared_resource_request, DOM::Node* document)
-{
-    using enum DOM::RustFFI::ImageRequestStep;
-    switch (step) {
-    case OriginOfDocument: {
-        // NB: Two origins serialize the same exactly where they are same origin, but for opaque origins, which are told
-        //     apart by their nonce.
-        auto const& origin = as<DOM::Document>(*document).origin();
-        if (origin.is_opaque())
-            return Utf16String::formatted("null {}", encode_hex(origin.opaque_data().nonce.span())).into_raw();
-        return Utf16String::from_utf8(origin.serialize()).into_raw();
-    }
-    case PruneImageResourceCaches:
-        as<DOM::Document>(*document).prune_image_resource_caches();
-        return 0;
-    case SharedResourceRequestIsTheDocumentsForItsKey: {
-        auto const& request = *static_cast<SharedResourceRequest*>(shared_resource_request);
-        auto request_for_key = as<DOM::Document>(*document).shared_resource_requests().get(request.key());
-        return request.can_be_shared() && request_for_key.has_value() && request_for_key.value().ptr() == &request;
-    }
-    }
-    VERIFY_NOT_REACHED();
 }
 
 double run_image_step(DOM::Node* node, DOM::RustFFI::ImageStep step, size_t string, double const* auto_width)

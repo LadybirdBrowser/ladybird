@@ -310,4 +310,20 @@ void Detail::end_rendering_pending_task()
     flush_rendering_pending();
 }
 
+// Called by Bindings/Rust/src/html/shared_resource_request.rs, whose requests are the tokens.
+extern "C" {
+void web_page_begin_rendering_pending_image_decode(GC::Cell const* request, DOM::Document const& document);
+void web_page_end_rendering_pending_operation(GC::Cell const* request);
+}
+
+void web_page_begin_rendering_pending_image_decode(GC::Cell const* request, DOM::Document const& document)
+{
+    begin_rendering_pending_operation(request, document, RenderingPendingReason::ImageDecodes);
+}
+
+void web_page_end_rendering_pending_operation(GC::Cell const* request)
+{
+    end_rendering_pending_operation(request);
+}
+
 }

@@ -1837,6 +1837,7 @@ void web_html_local_navigable_save_persisted_state(LocalNavigable*);
 void web_html_local_navigable_finalize_a_same_document_navigation(LocalNavigable*, SessionHistoryEntry* target_entry, SessionHistoryEntry* entry_to_replace, HistoryHandlingBehavior, u8 user_involvement, SessionHistoryEntry* previous_entry, SameDocumentNavigationKind);
 void web_html_local_navigable_apply_the_reload_history_step(LocalNavigable*, SessionHistoryEntry* reloading_entry, ReadonlyBytes const* navigation_api_state, u8 user_involvement);
 bool web_html_navigable_is_of_an_svg_page(LocalNavigable*);
+bool web_html_document_viewport_size_in_device_pixels(DOM::Document const&, Gfx::IntSize*);
 void web_html_snapshot_target_snapshot_params(LocalNavigable*, TargetSnapshotParams*);
 bool web_html_is_fetch_scheme(ReadonlyBytes);
 XHR::FormData* web_html_prepared_navigation_create_form_data(PreparedNavigation const*);
@@ -1886,6 +1887,16 @@ void web_html_local_navigable_apply_the_reload_history_step(LocalNavigable* navi
 bool web_html_navigable_is_of_an_svg_page(LocalNavigable* navigable)
 {
     return navigable->active_browsing_context()->page().client().is_svg_page_client();
+}
+
+bool web_html_document_viewport_size_in_device_pixels(DOM::Document const& document, Gfx::IntSize* size)
+{
+    auto navigable = document.navigable();
+    auto const* local_navigable = navigable ? as_if<LocalNavigable>(*navigable) : nullptr;
+    if (!local_navigable)
+        return false;
+    *size = local_navigable->viewport_size_in_device_pixels();
+    return !size->is_empty();
 }
 
 void web_html_snapshot_target_snapshot_params(LocalNavigable* navigable, TargetSnapshotParams* target_snapshot_params)

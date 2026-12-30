@@ -22,7 +22,8 @@ use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::box_kinds;
 use super::event_loop::task::{TaskSource, queue_an_element_task, queue_an_element_task_with_discard_steps};
-use super::image_provider::{ElementImage, SharedResourceRequestRef, absent_natural_size};
+use super::image_hooks::{self, ImageElementFetchEnd};
+use super::image_provider::{ElementImage, SharedResourceRequestRef, absent_natural_size, fetch_image};
 use super::link::code_points;
 use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
 use super::navigable_container::{
@@ -55,18 +56,6 @@ unsafe extern "C" {
     /// https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
     fn web_html_embed_element_cross_origin_resource_policy_allows(embed: RawNodeRef, response: NonNull<c_void>)
     -> bool;
-    /// Returns a HTML::SharedResourceRequest that decodes the image from the body of `response`.
-    fn web_html_embed_element_create_image_request(
-        embed: RawNodeRef,
-        response: NonNull<c_void>,
-    ) -> SharedResourceRequestRef;
-    /// Calls rust_html_embed_element_image_request_ended() once `image_request` has ended.
-    fn web_html_embed_element_observe_image_request(
-        embed: RawNodeRef,
-        image_request: SharedResourceRequestRef,
-        generation: u64,
-    );
-    fn web_html_embed_element_end_image_request(image_request: SharedResourceRequestRef);
     fn web_html_embed_element_update_layout(embed: RawNodeRef);
 }
 
@@ -132,7 +121,7 @@ fn embed_core(embed: &NodeRef) -> &EmbedCore {
     unsafe { embed.payload::<EmbedCore>() }
 }
 
-/// The C++ HTML::SharedResourceRequest of the image that `embed` shows, if it has one.
+/// The shared resource request of the image that `embed` shows, if it has one.
 pub(crate) fn resource_request(embed: NodeRef) -> Option<SharedResourceRequestRef> {
     embed_core(&embed).image.resource_request()
 }
@@ -246,8 +235,9 @@ fn stop_loading(main_thread: &mut MainThread<'_>, embed: NodeRef) {
 
     // NB: An image that is still being decoded from the response body delays the load event until it ends, so end it.
     if let Some(request) = core.image.resource_request() {
-        // SAFETY: The element keeps its resource request alive.
-        unsafe { web_html_embed_element_end_image_request(request) };
+        (image_hooks::hooks(main_thread)
+            .shared_resource_requests
+            .stop_response_body_fetch)(request);
     }
     core.image.set_resource_request(embed, None);
 
@@ -408,7 +398,7 @@ fn run_setup_steps(main_thread: &mut MainThread<'_>, embed: NodeRef, generation:
 /// `embed` must be a live embed element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_embed_element_fetch_stopped(embed: EntryNode<'_>, generation: u64) {
-    let (_, embed) = embed.enter();
+    let (mut main_thread, embed) = embed.enter();
     let core = embed_core(&embed);
 
     // AD-HOC: A stopped fetch, such as one of a document that was stopped, never processes its response. Stop delaying
@@ -421,8 +411,9 @@ pub unsafe extern "C" fn rust_html_embed_element_fetch_stopped(embed: EntryNode<
 
     // NB: An image that is being decoded from the response body won't get the rest of it either.
     if let Some(request) = core.image.resource_request() {
-        // SAFETY: The element keeps its resource request alive.
-        unsafe { web_html_embed_element_end_image_request(request) };
+        (image_hooks::hooks(&mut main_thread)
+            .shared_resource_requests
+            .stop_response_body_fetch)(request);
     }
 }
 
@@ -569,30 +560,35 @@ fn show_image(
     destroy_the_child_navigable(main_thread, embed);
     let core = embed_core(&embed);
     core.natural_size_of_content_document.set(absent_natural_size());
-    // SAFETY: As above.
-    let request = unsafe { web_html_embed_element_create_image_request(embed, response.response) };
+    let create_request = image_hooks::hooks(main_thread)
+        .shared_resource_requests
+        .create_from_embed_response;
+    // SAFETY: The caller keeps the response alive, which has a URL and a body.
+    let request = unsafe { create_request(embed.cell(), response.response) };
     core.image.set_resource_request(embed, Some(request));
-    // SAFETY: The element is live, and keeps its resource request alive.
-    unsafe { web_html_embed_element_observe_image_request(embed, request, generation) };
+    fetch_image(main_thread, embed, request, generation);
     update_representation(main_thread, embed);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_embed_element_image_request_ended(embed: EntryNode<'_>, generation: u64, loaded: bool) {
-    let (mut main_thread, embed) = embed.enter();
+pub(crate) fn image_fetch_ended(
+    main_thread: &mut MainThread<'_>,
+    embed: NodeRef,
+    generation: u64,
+    fetch_end: ImageElementFetchEnd,
+) {
     let core = embed_core(&embed);
     if core.setup_generation.get() != generation {
         return;
     }
-    if !loaded {
-        stop_loading(&mut main_thread, embed);
+    if !matches!(fetch_end, ImageElementFetchEnd::Loaded) {
+        stop_loading(main_thread, embed);
         return;
     }
     core.image.register_client(embed);
-    update_representation(&mut main_thread, embed);
+    update_representation(main_thread, embed);
     core.load_event_delayer.replace(None);
     core.fetch_controller.clear();
-    fire_an_event(&mut main_thread, embed, LOAD, 0);
+    fire_an_event(main_thread, embed, LOAD, 0);
 }
 
 #[unsafe(no_mangle)]

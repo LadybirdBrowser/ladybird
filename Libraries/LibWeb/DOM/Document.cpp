@@ -131,7 +131,6 @@
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
-#include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/VisibilityStateEntry.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTML/WindowOrWorkerGlobalScope.h>
@@ -213,12 +212,6 @@ void web_html_window_timers_document_audio_play_state_changed(HTML::Window&);
 
 // Defined in Bindings/Rust/src/web_rtc/agent.rs.
 void web_rust_rtc_close_peer_connections(HTML::EnvironmentSettingsObject&);
-
-// Defined in Bindings/Rust/src/css/image_resources.rs.
-struct ShownImageData;
-ShownImageData* web_rust_css_image_resources_shown_image_data(Document&);
-bool web_rust_css_image_resources_shows_image_data_of(ShownImageData const&, HTML::SharedResourceRequest const*);
-void web_rust_css_image_resources_destroy_shown_image_data(ShownImageData*);
 
 // Defined in Bindings/Rust/src/css/document_media_query_lists.rs.
 void web_media_query_lists_evaluate_and_report_changes(DOM::Document*);
@@ -647,7 +640,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_lazy_load_intersection_observer);
     visitor.visit(m_video_viewport_intersection_observer);
 
-    visitor.visit(m_shared_resource_requests);
     visitor.visit(m_svg_resource_documents);
     visitor.visit(m_svg_resource_document_owner);
 
@@ -3237,86 +3229,6 @@ void Document::set_deferred_parser_start(GC::Ref<GC::Function<void()>> callback)
 {
     VERIFY(!m_document_core.deferred_parser_start);
     m_document_core.deferred_parser_start = callback;
-}
-
-HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>>& Document::shared_resource_requests()
-{
-    return m_shared_resource_requests;
-}
-
-HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>> const& Document::shared_resource_requests() const
-{
-    return m_shared_resource_requests;
-}
-
-void Document::prune_image_resource_caches()
-{
-    static constexpr size_t decoded_image_resource_cache_limit = 8 * MiB;
-    static constexpr size_t decoded_image_resource_cache_count_limit = 96;
-
-    // NB: The image data the CSS image resources show is collected once, for every request the prune asks about.
-    auto* shown_image_data = web_rust_css_image_resources_shown_image_data(*this);
-    ScopeGuard destroy_shown_image_data = [&] {
-        if (shown_image_data)
-            web_rust_css_image_resources_destroy_shown_image_data(shown_image_data);
-    };
-    auto is_used_by_css_image_resource = [&](HTML::SharedResourceRequest const& request) {
-        return shown_image_data && web_rust_css_image_resources_shows_image_data_of(*shown_image_data, &request);
-    };
-
-    struct CacheSize {
-        size_t decoded_image_size { 0 };
-        size_t decoded_image_count { 0 };
-    };
-
-    auto cache_size = [&] {
-        CacheSize cache_size;
-        size_t size = 0;
-        size_t count = 0;
-        for (auto const& it : m_shared_resource_requests) {
-            auto const& request = *it.value;
-            if (!request.can_be_pruned_from_memory_cache())
-                continue;
-            if (is_used_by_css_image_resource(request))
-                continue;
-            ++count;
-            if (auto image_data = request.image_data())
-                size += image_data->external_memory_size();
-        }
-        cache_size.decoded_image_size = size;
-        cache_size.decoded_image_count = count;
-        return cache_size;
-    };
-
-    auto size = cache_size();
-    while (size.decoded_image_size > decoded_image_resource_cache_limit || size.decoded_image_count > decoded_image_resource_cache_count_limit) {
-        Optional<HTML::SharedResourceRequest::Key> least_recently_used_key;
-        u64 least_recently_used_serial = NumericLimits<u64>::max();
-
-        for (auto const& it : m_shared_resource_requests) {
-            auto const& request = *it.value;
-            if (!request.can_be_pruned_from_memory_cache())
-                continue;
-            if (is_used_by_css_image_resource(request))
-                continue;
-            if (request.cache_touch_serial() >= least_recently_used_serial)
-                continue;
-            least_recently_used_key = it.key;
-            least_recently_used_serial = request.cache_touch_serial();
-        }
-
-        if (!least_recently_used_key.has_value())
-            break;
-
-        m_shared_resource_requests.remove(least_recently_used_key.value());
-
-        auto new_size = cache_size();
-        if (new_size.decoded_image_size == size.decoded_image_size && new_size.decoded_image_count == size.decoded_image_count)
-            break;
-        size = new_size;
-    }
-
-    DOM::RustFFI::rust_html_available_images_prune(this, decoded_image_resource_cache_limit, decoded_image_resource_cache_count_limit);
 }
 
 // https://www.w3.org/TR/web-animations-1/#dom-document-timeline
