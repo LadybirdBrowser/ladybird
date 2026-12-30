@@ -14,8 +14,10 @@ use ak::Utf16String;
 use ak::Utf16StringUnits;
 use ak::Utf16View;
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
+use libweb_html_tokenizer::fragment::FragmentStringKind;
 use libweb_html_tokenizer::fragment::RustFfiHtmlFragmentOperationKind;
 use libweb_html_tokenizer::fragment::ScannedFragment;
+use libweb_html_tokenizer::tokenizer::decode_character_references_in_view;
 
 use crate::dom::attributes::ParserAttribute;
 use crate::dom::attributes::RepeatedAttributes;
@@ -241,12 +243,29 @@ fn build(
     let allocations = ParserAllocations::new(&document);
 
     let mut recent_long_strings = RecentLongStrings::default();
-    let mut find_or_make_string = |start: u32, length: u32, is_ascii: bool| match input {
-        Utf16View::Latin1(units) => recent_long_strings
-            .find_or_make(&units[start as usize..(start + length) as usize], || {
-                make_string(input, start, length, is_ascii)
-            }),
-        Utf16View::Utf16(_) => make_string(input, start, length, is_ascii),
+    let mut find_or_make_string = |start: u32, length: u32, kind: FragmentStringKind| {
+        let is_ascii = match kind {
+            FragmentStringKind::WithCharacterReferences(context) => {
+                let source = input.slice(start as usize..(start + length) as usize);
+                let decoded = decode_character_references_in_view(source, context)
+                    .expect("the scanner found an ampersand in this string");
+                return Utf16String::from_utf16(&decoded);
+            }
+            FragmentStringKind::NewlineThenSpaces
+                if length > 1 && (length as usize) < NEWLINE_THEN_SPACES_TABLE_SIZE =>
+            {
+                return newline_then_spaces_string(length as usize);
+            }
+            FragmentStringKind::Ascii | FragmentStringKind::NewlineThenSpaces => true,
+            FragmentStringKind::NonAscii => false,
+        };
+        match input {
+            Utf16View::Latin1(units) => recent_long_strings
+                .find_or_make(&units[start as usize..(start + length) as usize], || {
+                    make_string(input, start, length, is_ascii)
+                }),
+            Utf16View::Utf16(_) => make_string(input, start, length, is_ascii),
+        }
     };
 
     // OPTIMIZATION: Markup repeats a few attribute names, so the qualified name of each one is found once.
@@ -308,7 +327,7 @@ fn build(
                             let value = find_or_make_string(
                                 attribute.value_start,
                                 attribute.value_length,
-                                attribute.value_is_ascii,
+                                attribute.value_kind,
                             );
                             let name = (attribute.name_start, attribute.name_length);
                             let known = known_attribute_names
@@ -382,19 +401,8 @@ fn build(
                 parent = Some(element);
                 close_count += usize::from(is_void);
             }
-            RustFfiHtmlFragmentOperationKind::AppendText {
-                is_ascii,
-                is_newline_then_spaces,
-            } => {
-                // NB: The scanner marks a run of a newline followed by spaces, so the text is not compared with one here.
-                let data = if is_newline_then_spaces
-                    && operation.length > 1
-                    && (operation.length as usize) < NEWLINE_THEN_SPACES_TABLE_SIZE
-                {
-                    newline_then_spaces_string(operation.length as usize)
-                } else {
-                    find_or_make_string(operation.start, operation.length, is_ascii)
-                };
+            RustFfiHtmlFragmentOperationKind::AppendText(kind) => {
+                let data = find_or_make_string(operation.start, operation.length, kind);
                 // OPTIMIZATION: Text in an element is made and appended to it in one step.
                 match parent {
                     None => top_level_nodes.push(create_text_for_parser(main_thread, &allocations, data)),
@@ -545,6 +553,10 @@ fn try_parse_document(main_thread: &mut MainThread<'_>, document: NodeRef, input
     // NB: The tree builder drops whitespace before the html element, and leaves carriage returns to the scanner,
     //     which rejects them.
     let content = without_leading_whitespace(input);
+    // NB: A leading character reference could itself produce whitespace that the tree builder would drop.
+    if content.starts_with(Utf16View::Latin1(b"&")) {
+        return false;
+    }
     let Some(fragment) = ScannedFragment::scan(content) else {
         return false;
     };

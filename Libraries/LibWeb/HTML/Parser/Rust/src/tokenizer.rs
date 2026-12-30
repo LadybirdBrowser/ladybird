@@ -363,7 +363,7 @@ enum TextRunStops {
     MarkupAndCharacterReferences,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CharacterReferenceContext {
     Data,
     Attribute,
@@ -372,17 +372,28 @@ pub enum CharacterReferenceContext {
 /// Decode references in text supplied by another tokenizer. Only an ampersand enters the HTML state machine;
 /// literal code units, including line endings and unpaired surrogates, belong to the caller's input.
 pub fn decode_character_references(input: &[u16], context: CharacterReferenceContext) -> Cow<'_, [u16]> {
+    match decode_character_references_in_view(Utf16View::Utf16(input), context) {
+        Some(decoded) => Cow::Owned(decoded),
+        None => Cow::Borrowed(input),
+    }
+}
+
+/// Decodes the references in either width of input, returning nothing if it contains no ampersands.
+pub fn decode_character_references_in_view(
+    input: Utf16View<'_>,
+    context: CharacterReferenceContext,
+) -> Option<Vec<u16>> {
     let ampersand = u16::from(b'&');
-    let Some(mut start) = input.iter().position(|&unit| unit == ampersand) else {
-        return Cow::Borrowed(input);
-    };
-    let mut tokenizer = HtmlTokenizer::new(Utf16View::Utf16(input));
+    let first = input.find_code_unit(ampersand)?;
+    // OPTIMIZATION: Only the suffix starting at the first ampersand needs to go into the tokenizer's buffer.
+    let mut tokenizer = HtmlTokenizer::new(input.slice(first..input.len()));
     tokenizer.return_state = match context {
         CharacterReferenceContext::Data => State::Data,
         CharacterReferenceContext::Attribute => State::AttributeValueUnquoted,
     };
     let mut output = Vec::with_capacity(input.len());
-    output.extend_from_slice(&input[..start]);
+    input.slice(0..first).append_to(&mut output);
+    let mut start = 0;
     loop {
         tokenizer.current_offset = start + 1;
         tokenizer.state = State::CharacterReference;
@@ -398,12 +409,12 @@ pub fn decode_character_references(input: &[u16], context: CharacterReferenceCon
         output.extend(tokenizer.current_builder.as_slice().code_units());
         tokenizer.current_builder.clear();
 
-        let remaining = &input[tokenizer.current_offset..];
-        let Some(next) = remaining.iter().position(|&unit| unit == ampersand) else {
-            output.extend_from_slice(remaining);
-            return Cow::Owned(output);
+        let remaining = tokenizer.input.slice_from(tokenizer.current_offset);
+        let Some(next) = remaining.find_code_unit(ampersand) else {
+            remaining.append_to(&mut output);
+            return Some(output);
         };
-        output.extend_from_slice(&remaining[..next]);
+        remaining.slice(0..next).append_to(&mut output);
         start = tokenizer.current_offset + next;
     }
 }
