@@ -1,0 +1,10 @@
+future: resolved
+store: rejected
+unrelated: resolved
+before: registered, stored / registered, stored
+registrations: resolved
+after workers: gone, stored / registered, stored
+caches: resolved
+after caches: gone, stored / registered, gone
+both: resolved
+after both: gone, gone / gone, gone

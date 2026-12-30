@@ -1,0 +1,77 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
+<script>
+    // The Cache Storage API is independent of both service worker registrations and the HTTP cache.
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const eraser = await loadBrowsingDataExtension(nextMessage);
+        const server = httpTestServer();
+        // Give each site a top-level page. Resetting another file: test clears registrations
+        // in frames that share that test's top-level partition.
+        const pages = [];
+        const load = async host => {
+            const worker = new URL(await server.createEcho("GET", `/${host}/worker.js`, {
+                status: 200,
+                headers: { "Content-Type": "text/javascript" },
+                body: "// A worker for this origin",
+            }));
+            const url = new URL(await server.createEcho("GET", `/${host}/index.html`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!doctype html><script>
+                    (async () => {
+                        await navigator.serviceWorker.register("${worker.pathname}");
+                        const registration = await navigator.serviceWorker.ready;
+                        const cache = await caches.open("entries");
+                        await cache.put("/one", new Response("stored"));
+                        addEventListener("message", async () => {
+                            const registrations = await navigator.serviceWorker.getRegistrations();
+                            const found = await caches.match("/one");
+                            opener.postMessage({
+                                host: location.hostname,
+                                worker: registrations.some(item => item.scope === registration.scope),
+                                entry: found ? await found.text() : "gone",
+                            }, "*");
+                        });
+                        opener.postMessage({ ready: location.hostname }, "*");
+                    })().catch(error => opener.postMessage({ ready: location.hostname, error: String(error) }, "*"));
+                <\/script>`,
+            }));
+            url.hostname = host;
+            const page = window.open(url.href);
+            pages.push(page);
+            const { error } = await nextMessage(message => message.ready === host);
+            if (error) throw new Error(error);
+            return async () => {
+                page.postMessage("read", "*");
+                const { worker, entry } = await nextMessage(message => message.host === host);
+                return `${worker ? "registered" : "gone"}, ${entry}`;
+            };
+        };
+        try {
+            const domain = uniqueLocalhostHostname("workers");
+            const subdomain = `shop.${domain}`;
+            const a = await load(domain);
+            const b = await load(subdomain);
+            const report = async label => println(`${label}: ${await a()} / ${await b()}`);
+            const remove = async (label, call, ...args) => println(`${label}: ${await eraser.remove(call, ...args)}`);
+            const sites = { hostnames: [domain] };
+            const both = { serviceWorkers: true, cacheStorage: true };
+            await remove("future", "remove", { ...sites, since: Date.now() + 60000 }, both);
+            await remove("store", "removeServiceWorkers", { ...sites, cookieStoreId: "firefox-default" });
+            await remove("unrelated", "remove", { hostnames: ["example.org"] }, both);
+            await report("before");
+            await remove("registrations", "removeServiceWorkers", sites);
+            await report("after workers");
+            await remove("caches", "removeCacheStorage", { hostnames: [subdomain], since: 1 });
+            await report("after caches");
+            await remove("both", "remove", { hostnames: [domain, subdomain] }, both);
+            await report("after both");
+        } finally {
+            for (const page of pages) page.close();
+            await internals.unloadExtension(eraser.id);
+        }
+    });
+</script>

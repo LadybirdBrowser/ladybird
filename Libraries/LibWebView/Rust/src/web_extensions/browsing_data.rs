@@ -23,7 +23,7 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     for (name, value) in selected {
         if !matches!(
             name.as_str(),
-            "history" | "downloads" | "cookies" | "localStorage" | "indexedDB"
+            "history" | "downloads" | "cookies" | "localStorage" | "indexedDB" | "serviceWorkers" | "cacheStorage"
         ) || value != true
         {
             return Err(format!("Unsupported browsing data type: {name}"));
@@ -32,6 +32,8 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     let history = selected.contains_key("history");
     let downloads = selected.contains_key("downloads");
     let local_storage = selected.contains_key("localStorage");
+    let service_workers = selected.contains_key("serviceWorkers");
+    let cache_storage = selected.contains_key("cacheStorage");
     let mut since = 0;
     let mut clear = true;
     for (key, value) in options {
@@ -91,13 +93,18 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     if local_storage && since != 0 {
         return Err("Cannot clear Web Storage by time".to_owned());
     }
+    if (service_workers || cache_storage) && store.is_some() {
+        return Err("Cannot clear service workers or Cache Storage by cookie store".to_owned());
+    }
     Ok(Answer::RemoveBrowsingData(
         json!({
+            "cacheStorage": cache_storage,
             "cookies": selected.contains_key("cookies"),
             "indexedDB": selected.contains_key("indexedDB"),
             "localStorage": local_storage,
             "history": history,
             "downloads": downloads,
+            "serviceWorkers": service_workers,
             "since": since,
             "hostnames": hosts,
             "defaultStore": store != Some(PRIVATE_STORE_ID),
@@ -160,6 +167,14 @@ mod tests {
         }
         let hosts = json!({"hostnames": ["example.org:80", "[::1]:443", "example.com:1234"]});
         assert!(request(&[hosts, selection]).is_ok());
+    }
+
+    #[test]
+    fn reject_a_cookie_store_filter_before_clearing_workers_or_cookies() {
+        for name in ["serviceWorkers", "cacheStorage"] {
+            let filter = json!({"cookieStoreId": "firefox-default"});
+            assert!(request(&[filter, json!({"cookies": true, (name): true})]).is_err());
+        }
     }
 
     #[test]
