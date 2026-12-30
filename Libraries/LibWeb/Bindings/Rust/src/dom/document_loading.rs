@@ -523,71 +523,63 @@ impl ProcessBody for StopParsingMediaDocument {
     fn process_body_error(&self, _vm: &Vm, _error: Value) {}
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_dom_load_html_document(
-    document: &LentCppCell<cpp_class::Document>,
-    navigation_params: &LentCppCell<cpp_class::NavigationParams>,
-) {
-    load_html_document(
-        document.vm(),
-        &CppDocument::from_lent(document),
-        &CppNavigationParams::from_lent(navigation_params),
-    );
+/// How to load a document, as HTML::DocumentLoadingAlgorithm numbers the ways.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+#[expect(dead_code, reason = "C++ makes the values")]
+pub enum DocumentLoadingAlgorithm {
+    Html,
+    Xml,
+    Text,
+    Media,
+    Pdf,
 }
 
+/// https://html.spec.whatwg.org/multipage/browsing-the-web.html#loading-a-document
+///
 /// # Safety
 ///
 /// `type` must be the raw serialization of a MIME type that the caller hands over.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_load_xml_document(
+pub unsafe extern "C" fn web_dom_load_document(
     document: &LentCppCell<cpp_class::Document>,
     navigation_params: &LentCppCell<cpp_class::NavigationParams>,
+    algorithm: DocumentLoadingAlgorithm,
     r#type: usize,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mime_type = unsafe { mime_type_if_not_null(r#type) }.expect("the caller hands over a MIME type");
-    load_xml_document(
-        document.vm(),
-        &CppDocument::from_lent(document),
-        &CppNavigationParams::from_lent(navigation_params),
-        &mime_type,
-    );
-}
+    let vm = document.vm();
+    let document = &CppDocument::from_lent(document);
+    let navigation_params = &CppNavigationParams::from_lent(navigation_params);
 
-/// # Safety
-///
-/// `type` must be the raw serialization of a MIME type that the caller hands over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_load_text_document(
-    document: &LentCppCell<cpp_class::Document>,
-    navigation_params: &LentCppCell<cpp_class::NavigationParams>,
-    r#type: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let mime_type = unsafe { mime_type_if_not_null(r#type) }.expect("the caller hands over a MIME type");
-    load_text_document(
-        document.vm(),
-        &CppDocument::from_lent(document),
-        &CppNavigationParams::from_lent(navigation_params),
-        &mime_type,
-    );
-}
+    // To load a document given navigation params navigationParams, source snapshot params sourceSnapshotParams,
+    // and origin initiatorOrigin, perform the following steps. They return a Document or null.
 
-/// # Safety
-///
-/// `type` must be the raw serialization of a MIME type that the caller hands over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_dom_load_media_document(
-    document: &LentCppCell<cpp_class::Document>,
-    navigation_params: &LentCppCell<cpp_class::NavigationParams>,
-    r#type: usize,
-) {
+    // 1. Let type be the computed type of navigationParams's response.
+    // NB: The UI process computed it.
     // SAFETY: Guaranteed by the caller.
-    let mime_type = unsafe { mime_type_if_not_null(r#type) }.expect("the caller hands over a MIME type");
-    load_media_document(
-        document.vm(),
-        &CppDocument::from_lent(document),
-        &CppNavigationParams::from_lent(navigation_params),
-        &mime_type,
-    );
+    let mime_type = &unsafe { mime_type_if_not_null(r#type) }.expect("the caller hands over a MIME type");
+
+    // 2. If the user agent has been configured to process resources of the given type using some mechanism other than
+    //    rendering the content in a navigable, then skip this step.
+    //    Otherwise, if the type is one of the following types:
+    // NB: The UI process chose the algorithm, and handles the other types itself.
+    match algorithm {
+        // -> an HTML MIME type
+        //    Return the result of loading an HTML document, given navigationParams.
+        DocumentLoadingAlgorithm::Html => load_html_document(vm, document, navigation_params),
+        // -> an XML MIME type that is not an explicitly supported XML MIME type
+        //    Return the result of loading an XML document given navigationParams and type.
+        DocumentLoadingAlgorithm::Xml => load_xml_document(vm, document, navigation_params, mime_type),
+        // -> a JavaScript MIME type
+        // -> a JSON MIME type that is not an explicitly supported JSON MIME type
+        // -> "text/css"
+        // -> "text/plain"
+        // -> "text/vtt"
+        //    Return the result of loading a text document given navigationParams and type.
+        DocumentLoadingAlgorithm::Text => load_text_document(vm, document, navigation_params, mime_type),
+        // -> a supported image, video, or audio type
+        //    Return the result of loading a media document given navigationParams and type.
+        DocumentLoadingAlgorithm::Media => load_media_document(vm, document, navigation_params, mime_type),
+        DocumentLoadingAlgorithm::Pdf => unreachable!("C++ loads the PDF viewer"),
+    }
 }
