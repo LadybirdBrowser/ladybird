@@ -1422,8 +1422,8 @@ static void populate_navigation_error_document(GC::Ref<DOM::Document> document, 
         : error_page.release_value();
     document->set_deferred_parser_start(GC::create_function(document->heap(), GC::captures(document, move(error_html), offer_to_trust_certificate), [](auto& document_ref, auto& error_html, auto& offer_to_trust_certificate) {
         auto& document = *document_ref;
-        auto scripting_mode = document.is_scripting_enabled() ? HTML::ParserScriptingMode::Normal : HTML::ParserScriptingMode::Disabled;
-        auto parser = HTMLParser::create_from_byte_string(document, error_html, scripting_mode, "utf-8"sv);
+        document.set_encoding("UTF-8"_utf16);
+        auto parser = HTMLParser::create_with_uncertain_encoding(document, error_html.bytes());
         parser->run();
         add_go_back_listener(document);
 

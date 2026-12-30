@@ -293,7 +293,8 @@ static GC::Ref<Web::DOM::Document> parse_html(Web::Page& page, Web::DOM::Documen
     document->set_allow_declarative_shadow_roots(Web::HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
     document->set_custom_element_registry(Web::HTML::CustomElementRegistry::create_global(*document));
 
-    auto parser = Web::HTML::HTMLParser::create_from_byte_string(document, input, Web::HTML::ParserScriptingMode::Disabled, "UTF-8"sv);
+    document->set_encoding("UTF-8"_utf16);
+    auto parser = Web::HTML::HTMLParser::create_with_uncertain_encoding(document, input.bytes());
     parser->run_and_record_source();
     return document;
 }

@@ -18,7 +18,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/DocumentReadyState.h>
-#include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
@@ -42,7 +41,6 @@ void rust_html_the_end_schedule_progress_check(DOM::Document&);
 class WEB_API HTMLParser final : public GC::ForeignCell {
 public:
     static GC::Ref<HTMLParser> create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input);
-    static GC::Ref<HTMLParser> create_from_byte_string(DOM::Document&, StringView input, ParserScriptingMode, StringView encoding, EncodingConfidence = EncodingConfidence::Certain);
 
     void run();
     void run_and_record_source();
@@ -61,8 +59,6 @@ public:
 
     static WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View markup,
         AllowDeclarativeShadowRoots = AllowDeclarativeShadowRoots::No, ParserScriptingMode = ParserScriptingMode::Inert, FragmentFastPath = FragmentFastPath::Allow);
-
-    void set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots);
 
     enum class UpdateReadiness {
         No,

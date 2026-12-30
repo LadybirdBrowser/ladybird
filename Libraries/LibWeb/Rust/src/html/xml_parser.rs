@@ -7,13 +7,12 @@
 //! The XML parser's tree construction, https://html.spec.whatwg.org/multipage/xhtml.html#xml-parser
 //!
 //! libxml_rust parses a whole document into a tape of rows in document order, which this walks to build the nodes of a
-//! Document, resolving the namespaces of the names. C++ creates the elements, which can be custom elements, and runs
-//! the steps of media and script elements.
+//! Document, resolving the namespaces of the names.
 
 use crate::bindings_hooks::microtask_hooks;
-use crate::dom::entry_node::EntryNode;
 use core::ptr::NonNull;
 
+#[cfg(not(test))]
 use encoding_rs::UTF_8;
 use libweb_html_tokenizer::entities::named_character_reference_code_points;
 use libxml_rust::tape::kind;
@@ -51,6 +50,7 @@ use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::link;
 use crate::html::media_data;
 use crate::html::navigable_container::about_blank;
+#[cfg(not(test))]
 use crate::html::parser::set_document_source;
 use crate::html::script;
 use crate::html::script::with_parser_changing_children;
@@ -735,6 +735,7 @@ fn parse_xml_document(
 
 /// Parses `source`, which is UTF-8, into `document` with an XML parser, and records it as the source of the document.
 /// On failure, returns a description of the error.
+#[cfg(not(test))]
 pub(crate) fn parse_document(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
@@ -758,34 +759,6 @@ pub(crate) fn parse_document(
         XmlParseFailure::ParseError(message) => message,
         XmlParseFailure::NotNamespaceWellFormed => String::from("not namespace-well-formed"),
     })
-}
-
-/// Parses the `source` that C++ lends, which is UTF-8, into `document` with an XML parser, without scripting and
-/// comments. On failure, returns false and passes C++ a reference to a description of the error in `error`.
-///
-/// # Safety
-///
-/// `document` must be a live document and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_xml_parse_document(
-    document: EntryNode<'_>,
-    source: ak::Span<'_, u8>,
-    error: &mut usize,
-) -> bool {
-    let (mut main_thread, document) = document.enter();
-    match parse_document(
-        &mut main_thread,
-        document,
-        source.as_slice(),
-        XmlScriptingSupport::Disabled,
-        false,
-    ) {
-        Ok(()) => true,
-        Err(message) => {
-            *error = ak::Utf16String::from_utf8(&message).into_raw();
-            false
-        }
-    }
 }
 
 /// Appends the code units `units` to `feed` as UTF-8.
