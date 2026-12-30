@@ -13,6 +13,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
+use ak::thread_qos::ThreadQoS;
+
 use crate::jit_compile_pool::{CompilePool, Task};
 use crate::parser::FunctionRow;
 
@@ -72,7 +74,7 @@ const IDLE_DELAY: Duration = Duration::from_secs(20);
 pub(crate) fn run_ahead(task: Task) {
     static POOL: OnceLock<Arc<CompilePool>> = OnceLock::new();
     POOL.get_or_init(|| {
-        CompilePool::new(1, "LibJS Ahead", IDLE_DELAY, || {
+        CompilePool::new(1, "LibJS Ahead", ThreadQoS::Default, IDLE_DELAY, || {
             crate::compile::drop_uncalled_code();
             ak::release_idle_thread_memory();
             ak::release_unused_allocator_memory();
