@@ -4889,7 +4889,8 @@
             1,
             args => {
                 const { windowId } = queryObject(args, "sidebarAction.isOpen", ["windowId"], "details");
-                if (windowId != null && !NumberIsInteger(windowId)) throw new TypeErrorConstructor("Invalid window ID");
+                if (windowId != null && !NumberIsSafeInteger(windowId))
+                    throw new TypeErrorConstructor("Invalid window ID");
                 return [{ windowId }];
             },
             isChrome
