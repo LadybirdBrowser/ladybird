@@ -381,7 +381,7 @@ void clear_history(Extension const& extension, ExtensionAPIReply reply, Function
     if (s_pending_counts->get(extension.id()).value_or(0) >= max_pending_requests_per_extension)
         return reply("Too many pending history requests"_string, {});
     ++s_pending_counts->ensure(extension.id());
-    auto done = history_change_callback({ move(reply), extension.id() }, move(on_success));
+    auto done = history_change_callback({ move(reply), extension.id(), extension.load_serial() }, move(on_success));
     if (s_ui->clear_history) {
         s_ui->clear_history(move(done));
     } else if (is_test_mode()) {
