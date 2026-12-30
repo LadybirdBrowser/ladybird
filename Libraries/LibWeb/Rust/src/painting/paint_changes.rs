@@ -10,7 +10,7 @@
 use super::ffi::ScrollDirection;
 use super::host::{
     FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNaturalSize, FfiNavigableContainerPaintFacts,
-    FfiReplacedImagePaintFacts, FfiVideoPaintFacts,
+    FfiReplacedImagePaintFacts,
 };
 use super::image_map_areas::PublishedImageMapArea;
 use super::layer_image_paint_facts::LayerImagePaintFactsEntry;
@@ -31,6 +31,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::view_transition_tree::view_transition_image_paint_facts;
 use crate::html::decoded_image::DecodedImageDataRef;
+use crate::html::html_video_element;
 use crate::html::image_provider;
 use crate::layout::LayoutNodeArena;
 use crate::layout::generated_image::GeneratedImage;
@@ -584,12 +585,8 @@ pub unsafe extern "C" fn rust_image_data_natural_size(
 
 /// The facts of the poster frame of the video element `video`, if it has one.
 ///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub(crate) unsafe fn poster_frame_paint_facts(video: &NodeCell) -> Option<ImagePaintFacts> {
-    // SAFETY: Guaranteed by the caller.
-    let image_data = unsafe { image_provider::poster_frame_of(video) }?;
+pub(crate) fn poster_frame_paint_facts(video: NodeRef) -> Option<ImagePaintFacts> {
+    let image_data = html_video_element::poster_frame(video)?;
     Some(ImagePaintFacts {
         natural: SizeWithAspectRatio::from_ffi(&image_data.natural_size()),
         content: image_data.content(),
@@ -614,19 +611,9 @@ pub extern "C" fn rust_html_element_shown_image(
     image_data.map_or(core::ptr::null_mut(), |image_data| image_data.cell().as_ptr())
 }
 
-/// # Safety
-///
-/// `host` must be a live document host, on the document's thread, and the video element `facts` names, if any, must be
-/// live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_set_video_paint_facts(
-    host: &DocumentHost,
-    element: u32,
-    facts: FfiVideoPaintFacts,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let facts = unsafe { VideoPaintFacts::from_ffi(&facts) };
-    queue_element_paint_facts(host, element, ReplacedPaintFacts::Video(facts));
+/// The video with `element` paints by `facts` now.
+pub(crate) fn set_video_paint_facts(host: &DocumentHost, element: StyleNodeID, facts: VideoPaintFacts) {
+    queue_element_paint_facts(host, element.raw(), ReplacedPaintFacts::Video(facts));
 }
 
 /// Publishes `areas`, the areas of the image map the image `node` is associated with.

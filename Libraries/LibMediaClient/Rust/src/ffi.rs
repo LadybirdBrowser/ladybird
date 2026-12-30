@@ -36,7 +36,6 @@ use libmedia_rust::demuxer_registry::is_supported_file_container;
 use libmedia_rust::frame_flags::FrameFlags;
 use libmedia_rust::gfx::IntSize;
 use libmedia_rust::playback_mode::PlaybackMode;
-use libmedia_rust::video_sink_handle::VideoSinkHandle;
 use libmediadecoders_rust::ffmpeg::ffmpeg_audio_decoder::FFmpegAudioDecoder;
 use libmediadecoders_rust::ffmpeg::ffmpeg_decoder_shim::FFmpegLibrary;
 use std::rc::Rc;
@@ -333,50 +332,6 @@ pub fn release_playback_manager_of_facade(playback_manager: Rc<RemotePlaybackMan
 pub unsafe extern "C" fn media_client_playback_manager_destroy(playback_manager: *const RemotePlaybackManager) {
     // SAFETY: The facade gives up its reference.
     release_playback_manager_of_facade(unsafe { adopt_rc(playback_manager) });
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_reserve_video_sink_handle(
-    playback_manager: &RemotePlaybackManager,
-    track_identifier: u64,
-) -> u64 {
-    playback_manager.reserve_video_sink_handle(track_identifier).value()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_disable_video_sink_by_handle(
-    playback_manager: &RemotePlaybackManager,
-    handle: u64,
-) {
-    playback_manager.disable_video_sink_by_handle(VideoSinkHandle::new(handle));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn media_client_playback_manager_set_video_sink_ticking(
-    playback_manager: &RemotePlaybackManager,
-    handle: u64,
-    ticking: bool,
-) {
-    playback_manager.set_video_sink_ticking(VideoSinkHandle::new(handle), ticking);
-}
-
-// A null context clears the handler.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn media_client_playback_manager_set_video_resize_handler(
-    playback_manager: &RemotePlaybackManager,
-    handle: u64,
-    context: *mut c_void,
-    invoke: unsafe extern "C" fn(*mut c_void, u32, u32),
-    destroy: unsafe extern "C" fn(*mut c_void),
-) {
-    let handler = (!context.is_null()).then(|| {
-        let context = CppCallbackContext { context, destroy };
-        Rc::new(move |size: libmedia_rust::gfx::Size<u32>| {
-            // SAFETY: The context lives until the handler is dropped.
-            unsafe { invoke(context.get(), size.width(), size.height()) };
-        }) as Rc<dyn Fn(libmedia_rust::gfx::Size<u32>)>
-    });
-    playback_manager.set_video_resize_handler(VideoSinkHandle::new(handle), handler);
 }
 
 #[unsafe(no_mangle)]

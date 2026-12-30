@@ -1,0 +1,3 @@
+playing in the opener: opener: true, popup: false
+paused: true
+adopted into an inactive document of the popup: opener: false, popup: false

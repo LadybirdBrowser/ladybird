@@ -12,15 +12,12 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, Trace, Vm};
 
 use super::intersection_observer::IntersectionObserver;
 use super::intersection_observer_entry::IntersectionObserverEntry;
-use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrapped, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrapped, allocate};
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
@@ -37,11 +34,6 @@ use libweb_rust::dom::node_core::DocumentCell;
 fn document_node_cell(document: &CppDocument) -> &NodeCell {
     // SAFETY: The Document is a live node, kept alive for as long as the reference.
     unsafe { &*document.as_ptr().cast_const().cast::<NodeCell>() }
-}
-
-unsafe extern "C" {
-    /// The relevant settings object of the document's Window, or null if it has none.
-    fn web_intersection_observer_document_settings_object(document: *mut c_void) -> *mut c_void;
 }
 
 #[derive(Clone, Copy, Default)]
@@ -84,6 +76,13 @@ pub(crate) struct DocumentIntersectionObservers {
     #[gc(untraced)]
     intersection_observer_task_queued: Cell<bool>,
 
+    // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-load-intersection-observer
+    // Each Document has a lazy load intersection observer, initially set to null but can be set to an
+    // IntersectionObserver instance.
+    pub(super) lazy_load_intersection_observer: GcRefCell<Option<Ref<IntersectionObserver>>>,
+    /// Observes which videos are in or near the viewport.
+    pub(super) video_intersection_observer: GcRefCell<Option<Ref<IntersectionObserver>>>,
+
     // NB: The update reuses these lists, so that an update in which nothing changed allocates nothing. The observers
     //     and the targets of the observer whose geometry is computed are kept alive in them for the update.
     scratch_observers: GcRefCell<Vec<Ref<IntersectionObserver>>>,
@@ -101,17 +100,20 @@ impl EmbedderValue for DocumentIntersectionObservers {
 
 type DocumentIntersectionObserversRef = Gc<EmbedderCell<DocumentIntersectionObservers>>;
 
-fn intersection_observers_of(document: &CppDocument) -> Option<DocumentIntersectionObserversRef> {
+pub(super) fn intersection_observers_of(document: &CppDocument) -> Option<DocumentIntersectionObserversRef> {
     // SAFETY: The cell is of the class.
     unsafe { document.embedder_cell(DocumentCell::IntersectionObservers) }
 }
 
-pub(super) fn register_intersection_observer(vm: &Vm, document: &CppDocument, observer: Ref<IntersectionObserver>) {
-    let intersection_observers = intersection_observers_of(document).unwrap_or_else(|| {
+/// The intersection observers of the document, which has some from then on.
+pub(super) fn ensure_intersection_observers_of(vm: &Vm, document: &CppDocument) -> DocumentIntersectionObserversRef {
+    intersection_observers_of(document).unwrap_or_else(|| {
         let intersection_observers =
             DOCUMENT_INTERSECTION_OBSERVERS_CLASS.allocate(vm, |_| DocumentIntersectionObservers {
                 observers: RefCell::default(),
                 intersection_observer_task_queued: Cell::new(false),
+                lazy_load_intersection_observer: GcRefCell::default(),
+                video_intersection_observer: GcRefCell::default(),
                 scratch_observers: GcRefCell::default(),
                 scratch_targets: GcRefCell::default(),
                 scratch_geometry: RefCell::default(),
@@ -119,7 +121,11 @@ pub(super) fn register_intersection_observer(vm: &Vm, document: &CppDocument, ob
         // SAFETY: The cell is of the class.
         unsafe { document.set_embedder_cell(DocumentCell::IntersectionObservers, intersection_observers) };
         intersection_observers
-    });
+    })
+}
+
+pub(super) fn register_intersection_observer(vm: &Vm, document: &CppDocument, observer: Ref<IntersectionObserver>) {
+    let intersection_observers = ensure_intersection_observers_of(vm, document);
     let mut observers = intersection_observers.observers.borrow_mut();
     // NB: Drop the references to the observers that are gone, as a weak set does. Doing so only when the list is
     //     about to grow keeps registering an observer cheap.
@@ -168,13 +174,10 @@ impl DocumentIntersectionObservers {
 
     // https://www.w3.org/TR/intersection-observer/#queue-an-intersection-observer-task
     fn queue_intersection_observer_task(&self, vm: &Vm, document: &CppDocument) {
-        // SAFETY: The Document is live.
-        let settings_object = unsafe { web_intersection_observer_document_settings_object(document.as_ptr()) };
-        if settings_object.is_null() {
+        let Some(window) = document.window() else {
             return;
-        }
-        // SAFETY: The hook returns a live settings object.
-        let global = unsafe { CppEnvironmentSettingsObject::from_raw(settings_object) }.global_object();
+        };
+        let global = window.relevant_settings_object().global_object();
 
         // 1. If document’s IntersectionObserverTaskQueued flag is set to true, return.
         if self.intersection_observer_task_queued.get() {
@@ -540,72 +543,4 @@ pub extern "C" fn web_rust_document_intersection_observers_collect(observers: *m
             }
         }
     }
-}
-
-/// A new IntersectionObserver of the document with an implicit root and the margins, which the export takes, whose
-/// callback is the WebIDL::CallbackType.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_intersection_observer_create_internal(
-    document: &LentCppCell<cpp_class::Document>,
-    callback: *mut c_void,
-    root_margin: usize,
-    scroll_margin: usize,
-) -> *mut c_void {
-    let vm = document.vm();
-    let document = CppDocument::from_lent(document);
-    // SAFETY: C++ passes a live WebIDL::CallbackType, and the strings, which the export takes.
-    let (callback, root_margin, scroll_margin) = unsafe {
-        (
-            CallbackFunction::from_raw(callback),
-            Utf16String::from_raw_owned(root_margin),
-            Utf16String::from_raw_owned(scroll_margin),
-        )
-    };
-    cell_into_abi(IntersectionObserver::create_internal(
-        vm,
-        document,
-        callback,
-        root_margin,
-        scroll_margin,
-    ))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_intersection_observer_observe(
-    observer: &InterfaceCell,
-    target: &LentCppCell<cpp_class::Element>,
-) {
-    let vm = observer.vm();
-    IntersectionObserver::observe_element(
-        &observer.object::<IntersectionObserver>(),
-        vm,
-        &CppCell::from_lent(target),
-    );
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_intersection_observer_unobserve(
-    observer: &InterfaceCell,
-    target: &LentCppCell<cpp_class::Element>,
-) {
-    IntersectionObserver::unobserve_element(
-        &observer.object::<IntersectionObserver>(),
-        observer.vm(),
-        &CppCell::from_lent(target),
-    );
-}
-
-/// Whether an update of intersection observations has observed the target yet. `is_intersecting` is set to whether the
-/// last one found it intersecting.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_intersection_observer_target_is_intersecting(
-    observer: &InterfaceCell,
-    target: &LentCppCell<cpp_class::Element>,
-    is_intersecting: &mut bool,
-) -> bool {
-    let observed = observer
-        .implementation::<IntersectionObserver>()
-        .target_is_intersecting(CppCell::from_lent(target).as_ptr());
-    *is_intersecting = observed.unwrap_or(false);
-    observed.is_some()
 }

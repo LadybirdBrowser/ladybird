@@ -19,6 +19,7 @@ use crate::css::style_sheet::NativeStyleSheet;
 use crate::dom::dispatch::EventHooks;
 use crate::dom::document_highlights::HighlightRegistryOps;
 use crate::dom::hooks::InlineType;
+use crate::dom::intersection_observation::IntersectionObserverHooks;
 use crate::dom::mutation_observers::MutationObserverHooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_object_hooks::NodeObjectHooks;
@@ -154,6 +155,7 @@ pub struct BindingsHooks {
     pub form_submission: EntryListOps,
     pub highlight_registries: HighlightRegistryOps,
     pub images: ImageHooks,
+    pub intersection_observers: IntersectionObserverHooks,
     pub media_elements: MediaElementOps,
     pub microtasks: MicrotaskHooks,
     pub mutation_observers: MutationObserverHooks,

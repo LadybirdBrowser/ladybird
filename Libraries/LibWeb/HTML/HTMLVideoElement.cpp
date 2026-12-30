@@ -6,14 +6,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
-#include <LibGfx/DecodedImageFrame.h>
-#include <LibWeb/Compositor/CompositorRustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/PictureInPicture/PictureInPictureWindow.h>
@@ -28,11 +23,6 @@ void web_rust_html_video_element_request_picture_in_picture(DOM::Node*, WebIDL::
 // Declared in Bindings/Rust/src/html/html_video_element.rs.
 bool web_html_video_element_has_picture_in_picture_support(HTMLVideoElement*);
 void web_html_video_element_enqueue_picture_in_picture_request(HTMLVideoElement*, WebIDL::Promise*);
-}
-
-void set_intrinsic_video_dimensions(HTMLVideoElement& video, Gfx::Size<u32> dimensions)
-{
-    DOM::RustFFI::rust_html_video_element_set_intrinsic_video_dimensions(&video, dimensions.width(), dimensions.height());
 }
 
 u32 video_width(HTMLVideoElement const& video)
@@ -52,11 +42,6 @@ Optional<Gfx::Size<u32>> natural_video_media_size(HTMLVideoElement const& video)
     if (!DOM::RustFFI::rust_html_video_element_natural_media_size(&video, &width, &height))
         return {};
     return Gfx::Size<u32> { width, height };
-}
-
-DOM::RustFFI::VideoRepresentation current_video_representation(HTMLVideoElement const& video)
-{
-    return DOM::RustFFI::rust_html_video_element_current_representation(&video);
 }
 
 void request_picture_in_picture(HTMLVideoElement& video, GC::Ref<WebIDL::Promise> promise)
@@ -93,31 +78,9 @@ bool take_pending_picture_in_picture_promise(HTMLVideoElement& video, WebIDL::Pr
     return DOM::RustFFI::rust_html_video_element_take_pending_picture_in_picture_promise(&video, &promise);
 }
 
-GC::Ptr<HTMLVideoElement> video_visual_source(HTMLVideoElement const& video)
-{
-    return as_if<HTMLVideoElement>(DOM::RustFFI::rust_html_video_element_visual_source(&video));
-}
-
-void for_each_visual_clone(HTMLVideoElement const& video, Function<void(HTMLVideoElement&)> const& callback)
-{
-    DOM::RustFFI::rust_html_video_element_for_each_visual_clone(&video, const_cast<Function<void(HTMLVideoElement&)>*>(&callback), [](void* callback, DOM::Node* clone) {
-        (*static_cast<Function<void(HTMLVideoElement&)> const*>(callback))(as<HTMLVideoElement>(*clone));
-    });
-}
-
 void clear_visual_clones(HTMLVideoElement& video)
 {
     DOM::RustFFI::rust_html_video_element_clear_visual_clones(&video);
-}
-
-bool is_video_shown_elsewhere(HTMLVideoElement const& video)
-{
-    return DOM::RustFFI::rust_html_video_element_is_shown_elsewhere(&video);
-}
-
-bool has_video_frame_request_callbacks(HTMLVideoElement const& video)
-{
-    return DOM::RustFFI::rust_html_video_element_has_video_frame_request_callbacks(&video);
 }
 
 void run_the_video_frame_request_callbacks(HTMLVideoElement& video, double now)
@@ -142,42 +105,6 @@ namespace Web::DOM::RustFFI {
 u32 web_dom_document_increment_video_frame_request_callback_identifier(Node* document)
 {
     return as<Document>(*document).increment_video_frame_request_callback_identifier();
-}
-
-u64 web_html_video_element_presented_frame_count(Node* video)
-{
-    return HTML::video_frame_counts(as<HTML::HTMLVideoElement>(*video)).presented;
-}
-
-// https://wicg.github.io/video-rvfc/#dictdef-videoframecallbackmetadata
-bool web_html_video_element_hold_latest_presented_frame(Node* node, double now, VideoFrameCallbackMetadata* metadata)
-{
-    auto& video = as<HTML::HTMLVideoElement>(*node);
-    auto presented_frame = HTML::hold_presented_video_frame_for_callbacks(video);
-    if (!presented_frame.has_value())
-        return false;
-
-    auto presentation_time = HighResolutionTime::relative_high_resolution_time(presented_frame->presentation_time_in_seconds * 1000.0, HTML::relevant_settings_object(video));
-    *metadata = {
-        .presentation_time = max(0.0, presentation_time),
-        .expected_display_time = now + video.document().page().client().rendering_frame_interval_in_milliseconds(),
-        .width = presented_frame->width,
-        .height = presented_frame->height,
-        .media_time = presented_frame->media_time_in_seconds,
-        .presented_frames = presented_frame->presented_frames,
-    };
-    return true;
-}
-
-VideoPlaybackQualityValues web_html_video_element_playback_quality_values(Node* node)
-{
-    auto& video = as<HTML::HTMLVideoElement>(*node);
-    auto frame_counts = HTML::video_frame_counts_since_last_load(video);
-    return {
-        .current_time = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(video)),
-        .presented_frames = frame_counts.presented,
-        .dropped_frames = frame_counts.dropped,
-    };
 }
 
 }

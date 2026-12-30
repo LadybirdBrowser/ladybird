@@ -18,7 +18,6 @@ use libmedia_rust::limits::MAX_VIDEO_FRAME_DIMENSION;
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-#[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct VideoFrameCounts {
     pub presented: u64,
@@ -26,10 +25,17 @@ pub struct VideoFrameCounts {
 }
 
 impl VideoFrameCounts {
-    fn plus(self, other: Self) -> Self {
+    pub(crate) fn plus(self, other: Self) -> Self {
         Self {
             presented: self.presented.wrapping_add(other.presented),
             dropped: self.dropped.wrapping_add(other.dropped),
+        }
+    }
+
+    pub(crate) fn minus(self, other: Self) -> Self {
+        Self {
+            presented: self.presented.wrapping_sub(other.presented),
+            dropped: self.dropped.wrapping_sub(other.dropped),
         }
     }
 }
@@ -56,7 +62,7 @@ pub struct ActiveVideoSink {
 }
 
 impl ActiveVideoSink {
-    pub(super) fn new(handle: VideoSinkHandle) -> Self {
+    pub(crate) fn new(handle: VideoSinkHandle) -> Self {
         Self {
             handle,
             registration: RefCell::new(None),
@@ -65,11 +71,11 @@ impl ActiveVideoSink {
         }
     }
 
-    pub(super) fn handle(&self) -> VideoSinkHandle {
+    pub(crate) fn handle(&self) -> VideoSinkHandle {
         self.handle
     }
 
-    pub(super) fn register_with(&self, connection: Rc<CompositorConnection>) {
+    pub(crate) fn register_with(&self, connection: Rc<CompositorConnection>) {
         let is_registered = |registration: &Registration| Rc::ptr_eq(&registration.connection, &connection);
         if self.registration.borrow().as_ref().is_some_and(is_registered) {
             return;
@@ -110,7 +116,7 @@ impl ActiveVideoSink {
         });
     }
 
-    pub(super) fn unregister(&self) {
+    pub(crate) fn unregister(&self) {
         if let Some(registration) = self.registration.take() {
             registration.connection.post(RemoveVideoSink {
                 video_sink_handle: self.handle,
@@ -118,7 +124,7 @@ impl ActiveVideoSink {
         }
     }
 
-    pub(super) fn frame_is_up_to_date(&self) -> bool {
+    pub(crate) fn frame_is_up_to_date(&self) -> bool {
         self.registration.borrow().as_ref().is_none_or(|registration| {
             registration
                 .presented_frame()
@@ -127,7 +133,7 @@ impl ActiveVideoSink {
     }
 
     /// Waits for the compositor to say that the sink's frame follows its clock, until the deadline if there is one.
-    pub(super) fn bring_frame_up_to_date(&self, deadline: Option<MonotonicTime>) {
+    pub(crate) fn bring_frame_up_to_date(&self, deadline: Option<MonotonicTime>) {
         // NB: A compositor that is lost while this waits has the page unregister the sink.
         let connection = self
             .registration
@@ -168,7 +174,7 @@ impl ActiveVideoSink {
     }
 
     /// Answers the frame with the count of all frames that the sink has presented.
-    pub(super) fn hold_presented_frame_for_video_frame_callbacks(&self) -> Option<PresentedFrame> {
+    pub(crate) fn hold_presented_frame_for_video_frame_callbacks(&self) -> Option<PresentedFrame> {
         const MAX_ATTEMPTS_WHILE_FRAMES_ARE_PRESENTED: usize = 8;
         let mut registration = self.registration.borrow_mut();
         let registration = registration.as_mut()?;
@@ -195,13 +201,13 @@ impl ActiveVideoSink {
         None
     }
 
-    pub(super) fn release_frame_held_for_video_frame_callbacks(&self) {
+    pub(crate) fn release_frame_held_for_video_frame_callbacks(&self) {
         if let Some(registration) = self.registration.borrow_mut().as_mut() {
             registration.hold_for_video_frame_callbacks = None;
         }
     }
 
-    pub(super) fn frame_counts(&self) -> VideoFrameCounts {
+    pub(crate) fn frame_counts(&self) -> VideoFrameCounts {
         if let Some(registration) = self.registration.borrow().as_ref()
             && let Some(presented_frame) = registration.presented_frame()
         {

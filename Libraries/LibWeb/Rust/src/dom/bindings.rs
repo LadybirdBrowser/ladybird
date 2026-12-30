@@ -264,7 +264,7 @@ use crate::html::dialog;
 pub use crate::html::dialog::DialogException;
 use crate::html::document_activation;
 use crate::html::document_lifecycle::run_the_printing_steps;
-pub use crate::html::event_loop::task::TaskRetention;
+pub use crate::html::event_loop::task::{TaskRetention, UniqueTaskSource};
 use crate::html::file_input;
 pub use crate::html::file_input::FileListOps;
 use crate::html::focus as html_focus;
@@ -315,6 +315,7 @@ pub use crate::html::media_data::{
     MEDIA_ERR_SRC_NOT_SUPPORTED, MediaElementOps, MediaSourceFailureSteps, MediaTrackLists, RemoteFetchData,
     TimeMarchesOnReason,
 };
+use crate::html::media_presentation;
 use crate::html::named_properties;
 use crate::html::navigable::{
     self as html_navigable, ActivateTab, LocalNavigableRef, NavigableRef, NavigateParams, OngoingNavigation,
@@ -357,6 +358,7 @@ use crate::svg::reflected_objects;
 pub use crate::svg::reflected_objects::KeptObject;
 pub use crate::svg::reflected_objects::SynchronizeSteps as SvgSynchronizeSteps;
 pub use crate::svg::use_element::{ResourceDocumentHooks, resource_document_done};
+use libcompositing_rust::video_frame_hold::VideoFrameHold;
 use libweb_html_tokenizer::parser::RustFfiHtmlQuirksMode;
 
 /// https://dom.spec.whatwg.org/#event-target
@@ -6417,8 +6419,39 @@ pub enum MediaNumber {
 /// What getVideoPlaybackQuality() of `video` answers.
 /// https://w3c.github.io/media-playback-quality/#dom-htmlvideoelement-getvideoplaybackquality
 pub fn video_playback_quality_values(cx: impl OnMainThread, video: &NodeCell) -> VideoPlaybackQualityValues {
+    html_video_element::playback_quality_values(node(cx, video))
+}
+
+/// The frame that `video` shows, if it shows one.
+pub fn capture_video_frame(cx: impl OnMainThread, video: &NodeCell) -> Option<Rc<VideoFrameHold>> {
     let (mut main_thread, video) = main_thread_and_node(cx, video);
-    html_video_element::playback_quality_values(&mut main_thread, video)
+    media_presentation::capture_current_frame(&mut main_thread, video)
+}
+
+/// Has the element show the video track of its playback manager with `track_identifier`.
+pub fn attach_selected_video_track_sink(cx: impl OnMainThread, element: &NodeCell, track_identifier: u64) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    media_presentation::attach_selected_video_track_sink(&mut main_thread, element, track_identifier);
+}
+
+/// Lets go of the video sink that the element shows, and answers whether there was one.
+pub fn release_active_video_sink(cx: impl OnMainThread, element: &NodeCell) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    media_presentation::release_active_video_sink(&mut main_thread, element)
+}
+
+pub fn video_sink_is_ticking(cx: impl OnMainThread, element: &NodeCell) -> bool {
+    media_presentation::video_sink_is_ticking(node(cx, element))
+}
+
+pub fn update_media_audio_play_state(cx: impl OnMainThread, element: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    media_presentation::update_audio_play_state(&mut main_thread, element);
+}
+
+pub fn update_media_screen_wake_lock(cx: impl OnMainThread, element: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    media_presentation::update_screen_wake_lock(&mut main_thread, element);
 }
 
 /// Has the controls that play the media of `element` follow a change of its audio tracks.

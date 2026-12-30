@@ -786,15 +786,6 @@ public:
 
     void run_the_update_intersection_observations_steps(HighResolutionTime::DOMHighResTimeStamp time, u64 rendering_update_serial);
 
-    void start_intersection_observing_a_lazy_loading_element(Element&);
-    void stop_intersection_observing_a_lazy_loading_element(Element&);
-
-    void start_observing_video_viewport_intersection(HTML::HTMLVideoElement&);
-    void stop_observing_video_viewport_intersection(HTML::HTMLVideoElement&);
-    // Whether the last update of intersection observations found the video near enough to the viewport to be shown, or
-    // nothing if no update has observed it yet.
-    Optional<bool> video_intersects_viewport(HTML::HTMLVideoElement const&) const;
-
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#unload-counter
     u32 unload_counter() const { return m_document_core.unload_counter; }
 
@@ -1228,12 +1219,6 @@ private:
     // https://html.spec.whatwg.org/multipage/interaction.html#visibility-state
 
     // https://w3c.github.io/selection-api/#dfn-selection
-
-    // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-load-intersection-observer
-    // Each Document has a lazy load intersection observer, initially set to null but can be set to an IntersectionObserver instance.
-    GC::Ptr<IntersectionObserver::IntersectionObserver> m_lazy_load_intersection_observer;
-
-    GC::Ptr<IntersectionObserver::IntersectionObserver> m_video_viewport_intersection_observer;
 
     RefPtr<Core::Timer> m_compositor_animation_wakeup_timer;
     Optional<MonotonicTime> m_compositor_animation_wakeup_deadline;

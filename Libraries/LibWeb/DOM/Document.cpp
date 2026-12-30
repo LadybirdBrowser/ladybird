@@ -128,7 +128,6 @@
 #include <LibWeb/HighResolutionTime/Performance.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Infra/SerializedURL.h>
-#include <LibWeb/IntersectionObserver/IntersectionObserver.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
 #include <LibWeb/Layout/Node.h>
@@ -629,8 +628,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_style_computer);
 
     visitor.visit(m_font_computer);
-    visitor.visit(m_lazy_load_intersection_observer);
-    visitor.visit(m_video_viewport_intersection_observer);
 
     if (m_layout_node_arena)
         m_layout_node_arena->visit_edges(visitor);
@@ -2118,7 +2115,7 @@ void Document::run_the_video_frame_request_callbacks(double now)
 void Document::release_video_frames_held_for_callbacks()
 {
     for (auto& video_element : page().video_elements_of(*this))
-        HTML::release_presented_video_frame_held_for_callbacks(*video_element);
+        RustFFI::rust_html_media_release_video_frame_held_for_callbacks(video_element.ptr());
 }
 
 void Document::run_the_scroll_steps(double frame_timestamp)
@@ -2947,75 +2944,6 @@ void Document::run_the_update_intersection_observations_steps(HighResolutionTime
         m_document_core.intersection_observers = nullptr;
 }
 
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#start-intersection-observing-a-lazy-loading-element
-void Document::start_intersection_observing_a_lazy_loading_element(Element& element)
-{
-    VERIFY(is<HTML::HTMLImageElement>(element) || element.is_html_iframe_element());
-
-    // 1. Let doc be element's node document.
-    VERIFY(&element.document() == this);
-
-    // 2. If doc's lazy load intersection observer is null, set it to a new IntersectionObserver instance, initialized as follows:
-    if (!m_lazy_load_intersection_observer) {
-        // The callback is these steps, with arguments entries and observer:
-        auto wrapped_callback = IntersectionObserver::create_lazy_load_intersection_observer_callback(*this);
-        // The options is an IntersectionObserverInit dictionary with the following dictionary members: «[ "scrollMargin" → lazy load scroll margin ]»
-        m_lazy_load_intersection_observer = IntersectionObserver::IntersectionObserver::create_internal(*this, wrapped_callback, "0px"_utf16, "1250px 625px"_utf16);
-    }
-
-    // 3. Call doc's lazy load intersection observer's observe method with element as the argument.
-    VERIFY(m_lazy_load_intersection_observer);
-    m_lazy_load_intersection_observer->observe(element);
-}
-
-// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#stop-intersection-observing-a-lazy-loading-element
-void Document::stop_intersection_observing_a_lazy_loading_element(Element& element)
-{
-    // 1. Let doc be element's node document.
-    // NOTE: It's `this`.
-
-    // 2. Assert: doc's lazy load intersection observer is not null.
-    VERIFY(m_lazy_load_intersection_observer);
-
-    // 3. Call doc's lazy load intersection observer unobserve method with element as the argument.
-    m_lazy_load_intersection_observer->unobserve(element);
-}
-
-void RustFFI::web_dom_document_start_intersection_observing_a_lazy_loading_element(Node* document, Node* element)
-{
-    as<Document>(*document).start_intersection_observing_a_lazy_loading_element(as<Element>(*element));
-}
-
-void RustFFI::web_dom_document_stop_intersection_observing_a_lazy_loading_element(Node* document, Node* element)
-{
-    as<Document>(*document).stop_intersection_observing_a_lazy_loading_element(as<Element>(*element));
-}
-
-void Document::start_observing_video_viewport_intersection(HTML::HTMLVideoElement& video)
-{
-    VERIFY(&video.document() == this);
-    if (!m_video_viewport_intersection_observer) {
-        // The sinks read the observations themselves, in the rendering update that made them.
-        auto wrapped_callback = WebIDL::create_native_callback(relevant_settings_object(), GC::create_function(GC::Heap::the(), [](DOM::Event*) { }));
-        // Videos start decoding a little before they scroll into view, so that their frames are ready when they do.
-        m_video_viewport_intersection_observer = IntersectionObserver::IntersectionObserver::create_internal(*this, wrapped_callback, "250px"_utf16, "0px"_utf16);
-    }
-    m_video_viewport_intersection_observer->observe(video);
-}
-
-void Document::stop_observing_video_viewport_intersection(HTML::HTMLVideoElement& video)
-{
-    if (m_video_viewport_intersection_observer)
-        m_video_viewport_intersection_observer->unobserve(video);
-}
-
-Optional<bool> Document::video_intersects_viewport(HTML::HTMLVideoElement const& video) const
-{
-    if (!m_video_viewport_intersection_observer)
-        return false;
-    return m_video_viewport_intersection_observer->target_is_intersecting(const_cast<HTML::HTMLVideoElement&>(video));
-}
-
 bool Document::has_boxes_with_auto_content_visibility() const
 {
     return m_has_paint_state && Layout::RustFFI::document_host_has_boxes_with_auto_content_visibility(m_layout_node_arena->host());
@@ -3468,6 +3396,11 @@ bool Document::is_render_blocked() const
     return RustFFI::rust_dom_document_is_render_blocked(this);
 }
 
+double RustFFI::web_dom_document_rendering_frame_interval_in_milliseconds(Node* document)
+{
+    return document->document().page().client().rendering_frame_interval_in_milliseconds();
+}
+
 double RustFFI::web_dom_document_current_high_resolution_time(Node* document)
 {
     return HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*document));
@@ -3516,21 +3449,10 @@ void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
     if (element)
         CSS::StyleEngineFFI::style_engine_record_element_state_changed(element.ptr(), CSS::StyleEngineFFI::FfiStateFact::PictureInPicture, true);
 
-    // NB: A Picture-in-Picture video stays on screen while its document is hidden, so it may keep the screen awake.
-    if (auto* media_element = as_if<HTML::HTMLMediaElement>(old_element.ptr())) {
-        RustFFI::rust_html_media_update_controls(media_element);
-        HTML::update_screen_wake_lock(*media_element);
+    for (auto changed_element : { old_element, element }) {
+        if (is<HTML::HTMLMediaElement>(changed_element.ptr()))
+            RustFFI::rust_html_media_picture_in_picture_element_changed(changed_element.ptr());
     }
-    if (auto* media_element = as_if<HTML::HTMLMediaElement>(element.ptr())) {
-        RustFFI::rust_html_media_update_controls(media_element);
-        HTML::update_screen_wake_lock(*media_element);
-    }
-
-    // Being the Picture-in-Picture element is part of a video's paint facts, apart from anything its controls change.
-    if (auto* video_element = as_if<HTML::HTMLVideoElement>(old_element.ptr()))
-        Painting::push_video_paint_facts(*video_element);
-    if (auto* video_element = as_if<HTML::HTMLVideoElement>(element.ptr()))
-        Painting::push_video_paint_facts(*video_element);
 }
 
 // https://w3c.github.io/picture-in-picture/#dom-document-pictureinpictureenabled

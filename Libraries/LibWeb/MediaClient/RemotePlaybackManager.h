@@ -6,12 +6,9 @@
 
 #pragma once
 
-#include <AK/Function.h>
 #include <AK/SharedMemoryValue.h>
 #include <AK/Time.h>
 #include <LibAudio/PlaybackGroupId.h>
-#include <LibCompositing/Video/VideoSinkHandle.h>
-#include <LibGfx/Size.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/MediaClient/Forward.h>
 #include <LibWeb/MediaClient/RustFFI.h>
@@ -51,11 +48,6 @@ public:
         : m_playback_manager(&playback_manager)
     {
     }
-
-    Compositing::VideoSinkHandle reserve_video_sink_handle(u64 video_track_identifier) const;
-    void disable_video_sink_by_handle(Compositing::VideoSinkHandle) const;
-    void set_video_sink_ticking(Compositing::VideoSinkHandle, bool) const;
-    void set_video_resize_handler(Compositing::VideoSinkHandle, Function<void(Gfx::Size<u32>)>) const;
 
     void set_audio_group(Audio::PlaybackGroupId) const;
 

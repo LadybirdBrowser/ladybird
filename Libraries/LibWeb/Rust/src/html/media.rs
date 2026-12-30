@@ -13,6 +13,7 @@
 use crate::dom::entry_node::EntryNode;
 use crate::html::media_controls::{self, MediaControls};
 use core::cell::Cell;
+use core::cell::OnceCell;
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -46,6 +47,7 @@ use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::MediaStep;
+use crate::dom::layout_invalidation::set_needs_repaint;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
@@ -62,6 +64,7 @@ use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef, WrappableMemb
 use crate::editing::document_editing::WeakNode;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::TaskSource;
+use crate::html::event_loop::task::UniqueTaskSource;
 use crate::html::event_loop::task::queue_a_media_element_task;
 use crate::html::event_loop::task::queue_a_task_without_a_document;
 use crate::html::html_video_element;
@@ -81,6 +84,11 @@ use crate::html::media_data::remote_buffered_ranges_changed;
 use crate::html::media_data::stop_suspending_the_download_after_first_frame;
 use crate::html::media_data::update_download_suspension;
 use crate::html::media_data::update_ready_state;
+use crate::html::media_presentation;
+use crate::html::media_presentation::{
+    ElementTimer, Repeats, VideoSinkState, release_active_video_sink, release_screen_wake_lock,
+    reset_video_frame_counts, update_audio_play_state, update_screen_wake_lock,
+};
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -94,7 +102,7 @@ type InterfaceCellMember = InterfaceObjectMember;
 type MediaSourceMember = InterfaceObjectMember;
 type DocumentObserverMember = WrappableMember;
 
-fields_without_cells!(PlaybackManagerField, MediaProviderKind, MediaPresentationField);
+fields_without_cells!(PlaybackManagerField, MediaProviderKind, UniqueTaskSource);
 
 /// The state of a media element, which its payload starts with.
 #[derive(Trace)]
@@ -166,7 +174,8 @@ pub struct MediaCore {
     pub(crate) assigned_media_provider_object_kind: Cell<MediaProviderKind>,
     pub(crate) state: MediaElementStateField,
     pub(crate) document_observer: DocumentObserverMember,
-    pub(crate) presentation: MediaPresentationField,
+    /// https://html.spec.whatwg.org/multipage/media.html#media-element-event-task-source
+    pub(crate) event_task_source: UniqueTaskSource,
 }
 
 impl RustPayload for MediaCore {
@@ -207,7 +216,7 @@ impl RustPayload for MediaCore {
             assigned_media_provider_object_kind: Cell::new(MediaProviderKind::None),
             state: MediaElementStateField(Cell::new(core::ptr::null_mut())),
             document_observer: WrappableMember::null(),
-            presentation: MediaPresentationField(Cell::new(core::ptr::null_mut())),
+            event_task_source: UniqueTaskSource::new(),
         }
     }
 
@@ -223,18 +232,6 @@ unsafe extern "C" {
     fn web_html_media_element_creation_steps(element: RawNodeRef);
     fn web_html_media_element_finalize(element: RawNodeRef);
     fn web_html_media_element_adopting_steps(element: RawNodeRef, old_document: RawNodeRef);
-    fn web_html_media_element_destroy_presentation(presentation: *mut c_void);
-}
-
-/// The MediaPresentation that C++ allocates for a media element.
-#[repr(transparent)]
-pub(crate) struct MediaPresentationField(Cell<*mut c_void>);
-
-impl Drop for MediaPresentationField {
-    fn drop(&mut self) {
-        // SAFETY: Only this field holds the presentation, which nothing uses after this.
-        unsafe { web_html_media_element_destroy_presentation(self.0.get()) };
-    }
 }
 
 /// The state of a media element that only Rust reads.
@@ -263,6 +260,8 @@ pub(crate) struct MediaElementState {
     pub(super) timeline_update_document: RefCell<Option<WeakNode>>,
     /// The serial number of the latest request for that. The earlier ones do nothing.
     pub(super) timeline_update_serial: Cell<u64>,
+    pub(super) video_sink: VideoSinkState,
+    playback_position_update_timer: OnceCell<ElementTimer>,
 }
 
 /// The playback of the MediaStream that a media element plays, which the Rust bindings implement.
@@ -386,6 +385,8 @@ pub const MEDIA_MUTED_STATE_IS_SET: u32 = 1 << 23;
 /// Whether the controls of the element show the statistics, which describe how the media is decoded and played, for
 /// people diagnosing playback.
 pub const MEDIA_SHOWS_STATISTICS: u32 = 1 << 24;
+/// Whether the page of the element holds a screen wake lock for it.
+pub const MEDIA_HOLDS_SCREEN_WAKE_LOCK: u32 = 1 << 25;
 
 /// The flags of a media element as it is created.
 pub const MEDIA_INITIAL_FLAGS: u32 = MEDIA_SHOW_POSTER | MEDIA_PAUSED | MEDIA_CAN_AUTOPLAY;
@@ -638,6 +639,8 @@ pub(crate) fn creation_steps(_: &mut MainThread<'_>, element: NodeRef) {
 pub(crate) fn finalize(element: NodeRef) {
     let core = media_core(&element);
     stop_listening_to_playback_manager(core);
+    // SAFETY: The collector finalizes on the main thread.
+    media_presentation::finalize(&mut unsafe { main_thread() }, element);
     // SAFETY: The element stays intact until the collector destroys it.
     unsafe { web_html_media_element_finalize(element) };
     release_playback(core);
@@ -803,8 +806,13 @@ pub(crate) fn is_delaying_the_load_event(element: NodeRef) -> bool {
 }
 
 pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, element: NodeRef, old_document: NodeRef) {
+    // NB: The page of the old document counts the lock, and moving into a document that is not fully active pauses the
+    //     element below, which releases any lock it still holds from the page of the new one.
+    release_screen_wake_lock(element, old_document);
+
     // SAFETY: The element and the document are live.
     unsafe { web_html_media_element_adopting_steps(element, old_document) };
+    media_presentation::adopting_steps(main_thread, element, old_document);
 
     // https://html.spec.whatwg.org/multipage/media.html#delaying-the-load-event-flag
     // While the delaying-the-load-event flag is true, the element must delay the load event of its document.
@@ -821,7 +829,6 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, element: NodeRef,
         );
     }
 
-    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
     step(main_thread, element, MediaStep::UpdatePendingActivity);
 }
 
@@ -941,18 +948,29 @@ fn upon_current_playback_position_possibly_changed(main_thread: &mut MainThread<
 }
 
 fn start_or_stop_playback_position_update_timer(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    const PLAYBACK_POSITION_UPDATE_INTERVAL_MS: f64 = 20.0;
-    let interval = if playback_manager(main_thread, element).is_some_and(|manager| manager.is_playing()) {
-        PLAYBACK_POSITION_UPDATE_INTERVAL_MS
-    } else {
-        0.0
-    };
-    hooks::media_step(
-        main_thread,
-        element,
-        MediaStep::SetPlaybackPositionUpdateTimer,
-        interval,
-    );
+    const PLAYBACK_POSITION_UPDATE_INTERVAL_MS: i64 = 20;
+    let core = media_core(&element);
+    if !playback_manager(main_thread, element).is_some_and(|manager| manager.is_playing()) {
+        if let Some(timer) = core
+            .state
+            .get()
+            .and_then(|state| state.playback_position_update_timer.get())
+        {
+            timer.timer.stop();
+        }
+        return;
+    }
+    let timer = core.state.ensure().playback_position_update_timer.get_or_init(|| {
+        ElementTimer::new(
+            element,
+            PLAYBACK_POSITION_UPDATE_INTERVAL_MS,
+            Repeats::Yes,
+            upon_current_playback_position_possibly_changed,
+        )
+    });
+    if !timer.timer.is_active() {
+        timer.timer.start();
+    }
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#time-marches-on
@@ -1074,10 +1092,10 @@ pub(crate) fn set_paused(main_thread: &mut MainThread<'_>, element: NodeRef, pau
             playback_manager.pause();
         }
 
-        step(main_thread, element, MediaStep::UpdateAudioPlayState);
+        update_audio_play_state(main_thread, element);
     }
 
-    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+    update_screen_wake_lock(main_thread, element);
 
     update_representation(main_thread, element);
     invalidate_style(
@@ -1098,7 +1116,7 @@ fn set_ended(main_thread: &mut MainThread<'_>, element: NodeRef, ended: bool) {
     core.set(MEDIA_ENDED, ended);
     step(main_thread, element, MediaStep::MarkMediaSessionDirty);
 
-    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+    update_screen_wake_lock(main_thread, element);
     step(main_thread, element, MediaStep::UpdatePendingActivity);
 }
 
@@ -1296,9 +1314,9 @@ fn notify_about_playing(main_thread: &mut MainThread<'_>, element: NodeRef) {
     }
 
     media_core(&element).set(MEDIA_HAS_STARTED_PLAYBACK, true);
-    step(main_thread, element, MediaStep::UpdateAudioPlayState);
+    update_audio_play_state(main_thread, element);
 
-    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+    update_screen_wake_lock(main_thread, element);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#ready-states:media-element-3
@@ -1335,7 +1353,7 @@ pub(crate) fn set_ready_state(main_thread: &mut MainThread<'_>, element: NodeRef
     );
 
     upon_has_ended_playback_possibly_changed(main_thread, element);
-    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+    update_screen_wake_lock(main_thread, element);
     update_representation(main_thread, element);
     update_download_suspension(main_thread, element);
     step(main_thread, element, MediaStep::UpdatePendingActivity);
@@ -1778,7 +1796,7 @@ fn apply_audibility(main_thread: &mut MainThread<'_>, element: NodeRef) {
     if let Some(playback_manager) = playback_manager(main_thread, element) {
         playback_manager.set_volume(media_core(&element).effective_media_volume());
     }
-    step(main_thread, element, MediaStep::UpdateAudioPlayState);
+    update_audio_play_state(main_thread, element);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-volume
@@ -1952,7 +1970,7 @@ pub(crate) fn set_duration(
 
     upon_has_ended_playback_possibly_changed(main_thread, element);
 
-    step(main_thread, element, MediaStep::SetNeedsRepaint);
+    set_needs_repaint(main_thread, element);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#reaches-the-end
@@ -2052,6 +2070,7 @@ fn load_element(main_thread: &mut MainThread<'_>, element: NodeRef) -> MediaExce
     // NB: The resource selection algorithm in its children mode also resumes from changes to the element's children,
     //     so end it too.
     end_source_selection(element);
+    reset_video_frame_counts(element);
     step(main_thread, element, MediaStep::RemovePendingTasks);
     // AD-HOC: The task that performs automatic text track selection after a track element's text track is added is on
     //         the same task source, but nothing in the load algorithm queues it again. Queue it again, so that a track
@@ -2173,10 +2192,10 @@ pub(super) fn forget_media_resource_specific_tracks(main_thread: &mut MainThread
         playback_manager.set_on_seek_decided(None);
         playback_manager.set_on_playback_state_settled_change(None);
     }
-    step(main_thread, element, MediaStep::ReleaseActiveVideoSink);
+    release_active_video_sink(main_thread, element);
     media_core(&element).set(MEDIA_DATA_IS_CORS_CROSS_ORIGIN, false);
     (ops().remove_all_audio_and_video_tracks)(element.cell());
-    step(main_thread, element, MediaStep::UpdateAudioPlayState);
+    update_audio_play_state(main_thread, element);
     if let Some(media_stream_playback) = media_stream_playback(&element) {
         media_stream_playback.stop();
         media_core(&element).state.ensure().media_stream_playback.replace(None);
@@ -2186,7 +2205,7 @@ pub(super) fn forget_media_resource_specific_tracks(main_thread: &mut MainThread
     step(main_thread, element, MediaStep::UpdatePendingActivity);
     media_core(&element).last_known_current_playback_position.set(f64::NAN);
     start_or_stop_playback_position_update_timer(main_thread, element);
-    step(main_thread, element, MediaStep::UpdateScreenWakeLock);
+    update_screen_wake_lock(main_thread, element);
 
     // NB: At this point, we no longer have any selected tracks to derive the video dimensions from.
     if element.class_id() == NodeClassId::HTMLVideoElement {
@@ -3000,12 +3019,6 @@ pub extern "C" fn rust_html_media_play_element(element: EntryNode<'_>) {
     play_element(&mut main_thread, element);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_pause_element(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    pause_element(&mut main_thread, element);
-}
-
 /// https://html.spec.whatwg.org/multipage/media.html#dom-media-pause
 pub(crate) fn pause(main_thread: &mut MainThread<'_>, element: NodeRef) {
     // 1. If the media element's networkState attribute has the value NETWORK_EMPTY, invoke the media element's
@@ -3036,12 +3049,6 @@ pub extern "C" fn rust_html_media_set_playback_rate_from_user(element: EntryNode
 pub extern "C" fn rust_html_media_current_time(element: EntryNode<'_>) -> f64 {
     let (mut main_thread, element) = element.enter();
     current_time(&mut main_thread, element)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_upon_current_playback_position_possibly_changed(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    upon_current_playback_position_possibly_changed(&mut main_thread, element);
 }
 
 fn dispatch_time_update_event(main_thread: &mut MainThread<'_>, element: NodeRef) {

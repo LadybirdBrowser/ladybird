@@ -88,11 +88,6 @@ unsafe extern "C" {
         fetch_generation: u32,
     ) -> *mut c_void;
 
-    fn web_html_media_element_attach_selected_video_track_sink(element: *mut c_void, track_identifier: u64);
-
-    /// Lets go of the video sink that the element shows, and answers whether there was one.
-    fn web_html_media_element_release_active_video_sink(element: *mut c_void) -> bool;
-
     fn web_html_media_element_queue_task(
         element: *mut c_void,
         retention: TaskRetention,
@@ -118,6 +113,8 @@ pub(crate) const HOOKS: MediaElementOps = MediaElementOps {
     select_a_video_track_if_none_is_selected,
     has_audio_track: |element| !audio_track_list(&DomNode::from(element)).is_empty(),
     has_video_track,
+    has_enabled_audio_track: |element| audio_track_list(&DomNode::from(element)).has_enabled_track(),
+    has_selected_video_track: |element| video_track_list(&DomNode::from(element)).selected_index_value() >= 0,
     remove_all_audio_and_video_tracks,
     time_marches_on: |element, reason| text_track_list(element).time_marches_on(Vm::of_this_thread(), reason),
     set_blocked_on_parser: |element| text_track_list(element).set_blocked_on_parser(),
@@ -452,10 +449,6 @@ fn verify_a_media_response(
     Ok(())
 }
 
-fn media_step(this: &DomNode, step: MediaStep) -> bool {
-    dom_bindings::media_step(this.on_main_thread(), this.cell(), step)
-}
-
 pub(crate) fn update_representation(media_element: &CppCell) {
     // SAFETY: The cell is that of a live media element.
     let this = unsafe { DomNode::from_ptr(media_element.as_ptr()) }.expect("a CppCell holds a cell");
@@ -489,18 +482,8 @@ pub(super) fn has_video_track(element: &NodeCell) -> bool {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_media_element_has_enabled_audio_track(element: &NodeCell) -> bool {
-    audio_track_list(&DomNode::from(element)).has_enabled_track()
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_rust_html_media_element_has_video_track(element: &NodeCell) -> bool {
     has_video_track(element)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_html_media_element_has_selected_video_track(element: &NodeCell) -> bool {
-    video_track_list(&DomNode::from(element)).selected_index_value() >= 0
 }
 
 fn add_to_audio_track_list(vm: &Vm, this: &DomNode, audio_track: Ref<AudioTrack>) {
@@ -540,8 +523,8 @@ pub(crate) fn update_playback_of_audio_track(this: &DomNode, audio_track: &Audio
         dom_bindings::stop_suspending_media_download_after_a_track_change(this.on_main_thread(), this.cell());
     }
 
-    media_step(this, MediaStep::UpdateAudioPlayState);
-    media_step(this, MediaStep::UpdateScreenWakeLock);
+    dom_bindings::update_media_audio_play_state(this.on_main_thread(), this.cell());
+    dom_bindings::update_media_screen_wake_lock(this.on_main_thread(), this.cell());
 }
 
 pub(crate) fn add_video_track(vm: &Vm, this: &DomNode, video_track: Ref<VideoTrack>) {
@@ -590,22 +573,18 @@ pub(crate) fn select_video_track(this: &DomNode, video_track: Option<Ref<VideoTr
     dom_bindings::stop_suspending_media_download_after_a_track_change(this.on_main_thread(), this.cell());
     if let Some(video_track) = video_track {
         let track = video_track.base().track_in_playback_manager();
-        // SAFETY: The element is live.
-        unsafe {
-            web_html_media_element_attach_selected_video_track_sink(this.as_ptr(), track.identifier() as u64);
-        }
+        dom_bindings::attach_selected_video_track_sink(this.on_main_thread(), this.cell(), track.identifier() as u64);
         if track.video_data().pixel_width != 0 && track.video_data().pixel_height != 0 {
             set_intrinsic_video_dimensions(this, track);
         }
     } else {
-        // SAFETY: The element is live.
-        let had_video_sink = unsafe { web_html_media_element_release_active_video_sink(this.as_ptr()) };
+        let had_video_sink = dom_bindings::release_active_video_sink(this.on_main_thread(), this.cell());
         if had_video_sink {
             dom_bindings::set_intrinsic_video_dimensions(this.on_main_thread(), this.cell(), None);
         }
     }
 
-    media_step(this, MediaStep::UpdateScreenWakeLock);
+    dom_bindings::update_media_screen_wake_lock(this.on_main_thread(), this.cell());
 }
 
 #[allow(clippy::cast_possible_truncation)]

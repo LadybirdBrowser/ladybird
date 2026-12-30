@@ -26,6 +26,7 @@ use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::dispatch::RESIZE;
 use crate::dom::dispatch::fire_an_event;
+use crate::dom::document::current_high_resolution_time;
 use crate::dom::document::is_temporary_document_for_fragment_parsing;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
@@ -42,7 +43,6 @@ use crate::dom::node_core::NodeMember;
 use crate::dom::node_object_hooks::with_temporary_execution_context;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
-use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::promise::{self, PromiseMember, PromiseRef, PromiseRoots};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
@@ -70,10 +70,15 @@ use crate::html::media::media_core;
 use crate::html::media::step;
 use crate::html::media_controls;
 use crate::html::media_data::ops;
+use crate::html::media_presentation::{
+    hold_presented_video_frame_for_callbacks, push_video_paint_facts, release_presented_video_frame_held_for_callbacks,
+    sync_video_sink_ticking, video_frame_counts, video_frame_counts_since_last_load, video_sink_ticking_inputs_changed,
+};
 use crate::html::presentational_hints::attribute;
 use crate::layout::used_values::OptionalCssPixels;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::MainThread;
+use ak::time::MonotonicTime;
 
 #[derive(Trace)]
 #[repr(C)]
@@ -138,10 +143,8 @@ pub enum VideoRepresentation {
 }
 
 /// https://wicg.github.io/video-rvfc/#dictdef-videoframecallbackmetadata
-#[repr(C)]
-#[derive(Default)]
 pub struct VideoFrameCallbackMetadata {
-    pub presentation_time: f64,
+    pub presentation_time: MonotonicTime,
     pub expected_display_time: f64,
     pub width: u32,
     pub height: u32,
@@ -152,15 +155,7 @@ pub struct VideoFrameCallbackMetadata {
 unsafe extern "C" {
     fn web_dom_document_increment_video_frame_request_callback_identifier(document: RawNodeRef) -> u32;
 
-    fn web_html_video_element_presented_frame_count(video: RawNodeRef) -> u64;
-
-    /// Holds the latest presented frame of the video element for its callbacks, writes the metadata of the frame, and
-    /// answers whether there is one.
-    fn web_html_video_element_hold_latest_presented_frame(
-        video: RawNodeRef,
-        now: f64,
-        metadata: *mut VideoFrameCallbackMetadata,
-    ) -> bool;
+    fn web_dom_document_rendering_frame_interval_in_milliseconds(document: RawNodeRef) -> f64;
 }
 
 // SAFETY: Visits the members in place. The other fields hold no cells, as the delayer holds its document weakly.
@@ -240,11 +235,7 @@ pub(crate) fn adopting_steps(main_thread: &mut MainThread<'_>, video: NodeRef, o
         drop(core.load_event_delayer.replace(Some(delayer)));
     }
 
-    step(
-        main_thread,
-        video,
-        MediaStep::ReleasePresentedVideoFrameHeldForCallbacks,
-    );
+    release_presented_video_frame_held_for_callbacks(video);
 
     // NB: See determine_element_poster_frame().
     if is_temporary_document_for_fragment_parsing(old_document) {
@@ -281,6 +272,11 @@ pub(super) fn visual_source(video: &NodeRef) -> Option<NodeRef> {
     unsafe { NodeRef::from_member(&video_core(video).visual_source) }
 }
 
+pub(super) fn is_shown_elsewhere(video: &NodeRef) -> bool {
+    let clones = video_core(video).visual_clones.borrow();
+    clones.iter().any(|clone| clone.get().is_some())
+}
+
 /// The elements that show the frames of `element`, a media element, in place of their own.
 pub(super) fn visual_clones(element: &NodeRef) -> Vec<WeakNode> {
     if element.class_id() != NodeClassId::HTMLVideoElement {
@@ -301,16 +297,16 @@ pub(super) fn set_visual_source(main_thread: &mut MainThread<'_>, video: NodeRef
             .visual_clones
             .borrow_mut()
             .retain(|clone| clone.get().is_some_and(|clone| clone != video));
-        step(main_thread, previous_source, MediaStep::VideoSinkTickingInputsChanged);
+        video_sink_ticking_inputs_changed(main_thread, previous_source);
     }
     if let Some(source) = source {
         video_core(&source)
             .visual_clones
             .borrow_mut()
             .push(WeakNode::new(video));
-        step(main_thread, source, MediaStep::VideoSinkTickingInputsChanged);
+        video_sink_ticking_inputs_changed(main_thread, source);
     }
-    step(main_thread, video, MediaStep::PushVideoPaintFacts);
+    push_video_paint_facts(main_thread, video);
     media_controls::media_element_changed(main_thread, video);
 }
 
@@ -384,6 +380,10 @@ pub(crate) fn video_height(video: NodeRef) -> u32 {
         .map_or(0, |(_, height)| height)
 }
 
+pub(super) fn intrinsic_video_dimensions(video: NodeRef) -> Option<(u32, u32)> {
+    video_core(&video).intrinsic_video_dimensions.get()
+}
+
 pub(crate) fn update_representation(main_thread: &mut MainThread<'_>, video: NodeRef) {
     let representation = current_representation(main_thread, video);
     let core = video_core(&video);
@@ -447,7 +447,7 @@ pub(crate) fn update_representation(main_thread: &mut MainThread<'_>, video: Nod
         core.natural_size.set(natural_size);
         record_replaced_content_input(main_thread, video);
     }
-    step(main_thread, video, MediaStep::PushVideoPaintFacts);
+    push_video_paint_facts(main_thread, video);
 }
 
 /// https://html.spec.whatwg.org/multipage/media.html#attr-video-poster
@@ -666,7 +666,7 @@ fn run_disable_picture_in_picture_steps(main_thread: &mut MainThread<'_>, video:
     }
 }
 
-fn has_video_frame_request_callbacks(video: NodeRef) -> bool {
+pub(super) fn has_video_frame_request_callbacks(video: NodeRef) -> bool {
     !video_core(&video)
         .list_of_video_frame_request_callbacks
         .borrow()
@@ -691,9 +691,8 @@ pub(crate) fn request_video_frame_callback(
     //         the callback on a frame that was presented before the request, update the identifier here.
     let is_first_callback = !has_video_frame_request_callbacks(video);
     if is_first_callback {
-        // SAFETY: The element is live.
-        let presented_frames = unsafe { web_html_video_element_presented_frame_count(video) };
-        core.last_presented_frame_identifier.set(presented_frames);
+        core.last_presented_frame_identifier
+            .set(video_frame_counts(video).presented);
     }
 
     // 4. Append callback to video's list of video frame request callbacks, associated with callbackId.
@@ -708,7 +707,7 @@ pub(crate) fn request_video_frame_callback(
 
     // AD-HOC: A video that is not shown still presents frames while it has callbacks waiting for them.
     if is_first_callback {
-        step(main_thread, video, MediaStep::SyncVideoSinkTicking);
+        sync_video_sink_ticking(main_thread, video, true);
     }
 
     request_rendering_update_for_video_frame_callbacks(main_thread, video);
@@ -729,7 +728,7 @@ pub(crate) fn cancel_video_frame_callback(main_thread: &mut MainThread<'_>, vide
         .borrow_mut()
         .retain(|entry| entry.handle != handle);
     if !has_video_frame_request_callbacks(video) {
-        step(main_thread, video, MediaStep::VideoSinkTickingInputsChanged);
+        video_sink_ticking_inputs_changed(main_thread, video);
     }
     // NB: A canceled entry that is already being run keeps its place without its callback.
     for entry in &*core.running_video_frame_request_callbacks.borrow() {
@@ -759,22 +758,26 @@ fn run_the_video_frame_request_callbacks(main_thread: &mut MainThread<'_>, video
         // 2. Let metadata be the VideoFrameCallbackMetadata dictionary built from video's latest presented frame.
         // AD-HOC: The frame stays held until the rendering update has run its animation frame callbacks, so that the
         //         callbacks capture the frame that metadata describes.
-        let mut metadata = VideoFrameCallbackMetadata::default();
-        // SAFETY: The element is live, and the metadata outlives the call.
-        if !unsafe { web_html_video_element_hold_latest_presented_frame(video, now, &raw mut metadata) } {
+        let Some(frame) = hold_presented_video_frame_for_callbacks(video) else {
             break 'steps;
-        }
+        };
+        // SAFETY: The document is live.
+        let frame_interval = unsafe { web_dom_document_rendering_frame_interval_in_milliseconds(video.document()) };
+        let metadata = VideoFrameCallbackMetadata {
+            presentation_time: frame.presentation_time,
+            expected_display_time: now + frame_interval,
+            width: frame.width,
+            height: frame.height,
+            media_time: frame.media_time.to_seconds_f64(),
+            presented_frames: frame.presented_frame_count,
+        };
 
         // 3. Let presentedFrames be the value of metadata's presentedFrames field.
         let presented_frames = metadata.presented_frames;
 
         // 4. If the last presented frame identifier is equal to presentedFrames, abort these steps.
         if core.last_presented_frame_identifier.get() == presented_frames {
-            step(
-                main_thread,
-                video,
-                MediaStep::ReleasePresentedVideoFrameHeldForCallbacks,
-            );
+            release_presented_video_frame_held_for_callbacks(video);
             break 'steps;
         }
 
@@ -793,7 +796,7 @@ fn run_the_video_frame_request_callbacks(main_thread: &mut MainThread<'_>, video
 
         core.running_video_frame_request_callbacks.take();
         if !has_video_frame_request_callbacks(video) {
-            step(main_thread, video, MediaStep::VideoSinkTickingInputsChanged);
+            video_sink_ticking_inputs_changed(main_thread, video);
         }
     }
 
@@ -835,16 +838,6 @@ pub extern "C" fn rust_html_video_element_height(video: EntryNode<'_>) -> u32 {
     video_height(video)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_set_intrinsic_video_dimensions(
-    video: EntryNode<'_>,
-    width: u32,
-    height: u32,
-) {
-    let (mut main_thread, video) = video.enter();
-    set_intrinsic_video_dimensions(&mut main_thread, video, Some((width, height)));
-}
-
 /// Writes the natural size of the media of `video`, and answers whether it has one.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_video_element_natural_media_size(
@@ -858,12 +851,6 @@ pub extern "C" fn rust_html_video_element_natural_media_size(
     };
     (*width, *height) = dimensions;
     true
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_current_representation(video: EntryNode<'_>) -> VideoRepresentation {
-    let (mut main_thread, video) = video.enter();
-    current_representation(&mut main_thread, video)
 }
 
 #[unsafe(no_mangle)]
@@ -910,14 +897,7 @@ pub extern "C" fn rust_html_video_element_take_pending_picture_in_picture_promis
     index.map(|index| pending_promises.remove(index)).is_some()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_visual_source(video: EntryNode<'_>) -> RawNullableNodeRef {
-    let (_, video) = video.enter();
-    visual_source(&video).into()
-}
-
 /// What the media playback quality of a video element is made of.
-#[repr(C)]
 pub struct VideoPlaybackQualityValues {
     /// The current high resolution time of the relevant global object of the element.
     pub current_time: f64,
@@ -926,31 +906,12 @@ pub struct VideoPlaybackQualityValues {
     pub dropped_frames: u64,
 }
 
-unsafe extern "C" {
-    fn web_html_video_element_playback_quality_values(video: RawNodeRef) -> VideoPlaybackQualityValues;
-}
-
-pub(crate) fn playback_quality_values(_: &mut MainThread<'_>, video: NodeRef) -> VideoPlaybackQualityValues {
-    // SAFETY: The function is called on the main thread with a live video element.
-    unsafe { web_html_video_element_playback_quality_values(video) }
-}
-
-/// Calls `on_clone` with `context` and each element that shows the frames of `video` in place of its own.
-///
-/// # Safety
-///
-/// `on_clone` must take `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_video_element_for_each_visual_clone(
-    video: EntryNode<'_>,
-    context: *mut c_void,
-    on_clone: unsafe extern "C" fn(context: *mut c_void, clone: RawNodeRef),
-) {
-    let (_, video) = video.enter();
-    let clones = visual_clones(&video);
-    for clone in clones.iter().filter_map(WeakNode::get) {
-        // SAFETY: The clone is live, and the caller passes the context that the callback takes.
-        unsafe { on_clone(context, clone) };
+pub(crate) fn playback_quality_values(video: NodeRef) -> VideoPlaybackQualityValues {
+    let frame_counts = video_frame_counts_since_last_load(video);
+    VideoPlaybackQualityValues {
+        current_time: current_high_resolution_time(video.document()),
+        presented_frames: frame_counts.presented,
+        dropped_frames: frame_counts.dropped,
     }
 }
 
@@ -961,19 +922,6 @@ pub extern "C" fn rust_html_video_element_clear_visual_clones(video: EntryNode<'
     for clone in clones.iter().filter_map(WeakNode::get) {
         set_visual_source(&mut main_thread, clone, None);
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_is_shown_elsewhere(video: EntryNode<'_>) -> bool {
-    let (_, video) = video.enter();
-    let clones = video_core(&video).visual_clones.borrow();
-    clones.iter().any(|clone| clone.get().is_some())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_has_video_frame_request_callbacks(video: EntryNode<'_>) -> bool {
-    let (_, video) = video.enter();
-    has_video_frame_request_callbacks(video)
 }
 
 #[unsafe(no_mangle)]

@@ -15,13 +15,9 @@ use core::ptr::NonNull;
 use std::rc::Rc;
 
 use ak::float_format::format_f64;
-use ak::time::Duration;
 use ak::{Utf16FlyString, Utf16String};
 use libcompositing_rust::ipc_types::Web_UIEvents_KeyCode as KeyCode;
-use libcore_rust::core_event_loop::CoreEventLoop;
-use libcore_rust::event_loop_handle::{LoopBoundWeak, Timer};
 use libgc_api::Trace;
-use libgc_api::WeakImpl;
 use libmediaclient_rust::media_statistics::{MediaStatisticsRow, MediaStatisticsSection};
 
 use crate::css::property_metadata::property_id;
@@ -51,9 +47,10 @@ use crate::html::input_shadow_tree::replace_all_text;
 use crate::html::key_input::is_key;
 use crate::html::media::{
     self, MEDIA_ENDED, MEDIA_MUTED, MEDIA_SEEKING, MEDIA_SHOWS_STATISTICS, buffered_ranges, current_time,
-    has_content_attribute, media_core, seekable_range, set_muted, set_volume, step, weak_element, with_live_element,
+    has_content_attribute, media_core, seekable_range, set_muted, set_volume, step,
 };
 use crate::html::media_data::ops;
+use crate::html::media_presentation::{ElementTimer, Repeats};
 use crate::html::media_statistics;
 use crate::html::parser::{ParserScriptingMode, parse_html_fragment};
 use crate::html::window_hooks::request_animation_frame;
@@ -154,30 +151,6 @@ impl TimelineRange {
     }
 }
 
-/// A timer that runs its steps with a media element, unless that was collected.
-struct ElementTimer {
-    timer: Timer,
-    _element: Rc<WeakImpl>,
-}
-
-impl ElementTimer {
-    fn new(element: NodeRef, interval_in_milliseconds: i64, steps: fn(&mut MainThread<'_>, NodeRef)) -> Self {
-        let element = Rc::new(weak_element(element));
-        let event_loop = CoreEventLoop::current();
-        let weak = LoopBoundWeak::new(event_loop.clone(), Rc::downgrade(&element));
-        let interval = Duration::from_milliseconds(interval_in_milliseconds);
-        let timer = Timer::create_single_shot(event_loop, interval, move || {
-            if let Some(element) = weak.upgrade() {
-                with_live_element(&element, steps);
-            }
-        });
-        Self {
-            timer,
-            _element: element,
-        }
-    }
-}
-
 /// What the controls of a media element keep while they are there.
 #[derive(Trace)]
 pub(super) struct MediaControls {
@@ -272,7 +245,7 @@ fn should_expose_user_interface(main_thread: &mut MainThread<'_>, element: NodeR
         || hooks::scripting_is_disabled(main_thread, element)
 }
 
-fn is_picture_in_picture_element(element: NodeRef) -> bool {
+pub(super) fn is_picture_in_picture_element(element: NodeRef) -> bool {
     element.document().document_core().picture_in_picture_element() == Some(element)
 }
 
@@ -772,7 +745,7 @@ impl Controls {
         self.state
             .scrub_seek_preemption_timer
             .get_or_init(|| {
-                ElementTimer::new(self.host, PREEMPTION_TIMEOUT_MS, |main_thread, host| {
+                ElementTimer::new(self.host, PREEMPTION_TIMEOUT_MS, Repeats::No, |main_thread, host| {
                     if let Some(controls) = controls_of(host) {
                         controls.submit_pending_scrub_seek(main_thread);
                     }
@@ -1001,7 +974,7 @@ impl Controls {
         self.state
             .hover_timer
             .get_or_init(|| {
-                ElementTimer::new(self.host, HOVER_TIMEOUT_MS, |main_thread, host| {
+                ElementTimer::new(self.host, HOVER_TIMEOUT_MS, Repeats::No, |main_thread, host| {
                     if let Some(controls) = controls_of(host) {
                         controls.hide(main_thread);
                     }
@@ -1193,13 +1166,6 @@ fn set_showing_statistics(main_thread: &mut MainThread<'_>, host: NodeRef, shows
 pub extern "C" fn rust_html_media_set_showing_statistics(element: EntryNode<'_>, shows: bool) {
     let (mut main_thread, element) = element.enter();
     set_showing_statistics(&mut main_thread, element, shows);
-}
-
-/// See [`update`], for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_media_update_controls(element: EntryNode<'_>) {
-    let (mut main_thread, element) = element.enter();
-    update(&mut main_thread, element);
 }
 
 /// Notes whether the user uses the browser's controls over the Picture-in-Picture window whose player `player` is.

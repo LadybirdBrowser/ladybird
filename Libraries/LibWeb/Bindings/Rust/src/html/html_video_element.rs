@@ -24,10 +24,13 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::window_from_global_object;
-use crate::bindings::interface::{Ref, cell_from_abi, create_dictionary_object, realm_of_node_document};
+use crate::bindings::interface::{
+    Ref, cell_from_abi, create_dictionary_object, realm_of_node_document, settings_object_of_node_document,
+};
 use crate::bindings::promise::promise_from_abi;
 use crate::bindings::world::{BrandedCallContext, StoredPromise, with_call_context};
 use crate::dom::document::document_of;
+use crate::high_resolution_time::relative_high_resolution_time;
 use crate::html::html_media_element::has_video_track;
 use crate::html::video_playback_quality::VideoPlaybackQuality;
 use crate::permissions_policy::permissions_policy::PolicyControlledFeature;
@@ -207,10 +210,16 @@ pub(crate) fn get_video_playback_quality(
 pub(super) fn invoke_video_frame_request_callbacks(video: &NodeCell, now: f64, metadata: &VideoFrameCallbackMetadata) {
     let vm = Vm::of_this_thread();
     let video = DomNode::from(video);
+    let settings = settings_object_of_node_document(video.cell());
+    let presentation_time = relative_high_resolution_time(
+        metadata.presentation_time.to_seconds_f64() * 1000.0,
+        settings.time_origin(),
+        settings.cross_origin_isolated_capability(),
+    );
     let create_metadata_object = |realm: Gc<Realm>| {
         let metadata_object = with_call_context(vm, realm, create_dictionary_object);
         let members = [
-            ("presentationTime", Value::from_f64(metadata.presentation_time)),
+            ("presentationTime", Value::from_f64(presentation_time.max(0.0))),
             ("expectedDisplayTime", Value::from_f64(metadata.expected_display_time)),
             ("width", Value::from_f64(f64::from(metadata.width))),
             ("height", Value::from_f64(f64::from(metadata.height))),

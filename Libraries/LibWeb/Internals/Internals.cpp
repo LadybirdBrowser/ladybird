@@ -1257,7 +1257,6 @@ u32 web_internals_camera_capture_stream_count();
 u64 web_internals_picture_in_picture_window_page_id(HTML::Window&);
 u64 web_internals_audio_capture_stream_count();
 void web_internals_tab_audibility_transitions(HTML::Window&, void* transitions, void (*append)(void*, FlatPtr));
-bool web_internals_media_element_video_sink_is_ticking(GC::Cell& element);
 void web_internals_disconnect_media_server();
 void web_internals_disconnect_audio_server();
 FlatPtr web_internals_dump_layout_tree(GC::Cell& node);
@@ -1707,11 +1706,6 @@ void web_internals_tab_audibility_transitions(HTML::Window& window, void* transi
 {
     for (auto const& transition : tab_audibility_transitions(window))
         append(transitions, Utf16String::from_utf8(transition).into_raw());
-}
-
-bool web_internals_media_element_video_sink_is_ticking(GC::Cell& element)
-{
-    return HTML::video_sink_is_ticking_for_testing(as<HTML::HTMLMediaElement>(element));
 }
 
 void web_internals_disconnect_media_server()

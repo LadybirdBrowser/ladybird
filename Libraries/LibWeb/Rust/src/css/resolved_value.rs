@@ -535,7 +535,7 @@ pub(crate) fn node_style(host: &DocumentHost, node: NodeSlotId) -> ComputedValue
     ComputedValuesView::of_record_groups(unsafe { &*groups.cast::<StyleRecordGroups>() })
 }
 
-fn has_committed_box(host: &DocumentHost, node: NodeSlotId) -> bool {
+pub(crate) fn has_committed_box(host: &DocumentHost, node: NodeSlotId) -> bool {
     crate::painting::ffi::render_state_has_paintable_row(host, node)
 }
 

@@ -7,7 +7,6 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
-#include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
@@ -110,61 +109,9 @@ bool reconcile_navigable_container_paint_facts(Layout::BegunRead const& read, DO
     return has_composited_context;
 }
 
-static void queue_video_paint_facts(HTML::HTMLVideoElement const& element)
-{
-    // An element that shows another element's frames paints whatever that element would.
-    auto visual_source = HTML::video_visual_source(element);
-    auto const& video_element = visual_source ? *visual_source : element;
-
-    // https://w3c.github.io/picture-in-picture/#pip
-    // It is RECOMMENDED that video frames are not rendered in the page and in the Picture-in-Picture window at the
-    // same time but if they are, they MUST be kept in sync.
-    auto representation = element.is_picture_in_picture_element()
-        ? DOM::RustFFI::VideoRepresentation::TransparentBlack
-        : HTML::current_video_representation(video_element);
-
-    Layout::RustFFI::FfiVideoPaintFacts facts {};
-    switch (representation) {
-    case DOM::RustFFI::VideoRepresentation::FirstVideoFrame:
-    case DOM::RustFFI::VideoRepresentation::VideoFrame: {
-        facts.representation = Layout::RustFFI::FfiVideoRepresentation::VideoFrame;
-        auto sink_handle = HTML::video_sink_handle(video_element);
-        if (auto natural_size = HTML::natural_video_media_size(video_element); sink_handle.has_value() && natural_size.has_value()) {
-            facts.has_video_frame = true;
-            auto src_size = natural_size->to_type<int>();
-            facts.video_src_width = src_size.width();
-            facts.video_src_height = src_size.height();
-            facts.video_sink_handle = sink_handle->value();
-        }
-        break;
-    }
-    case DOM::RustFFI::VideoRepresentation::PosterFrame:
-        facts.representation = Layout::RustFFI::FfiVideoRepresentation::PosterFrame;
-        facts.poster_video = &video_element;
-        break;
-    case DOM::RustFFI::VideoRepresentation::TransparentBlack:
-        facts.representation = Layout::RustFFI::FfiVideoRepresentation::TransparentBlack;
-        break;
-    }
-    queue_element_paint_facts(element, [&](auto* host, u32 style_node) {
-        Layout::RustFFI::render_state_set_video_paint_facts(host, style_node, facts);
-    });
-}
-
 static void queue_box_image_paint_facts(Layout::Node const& layout_node, DOM::Node const* dom_node)
 {
     Layout::RustFFI::render_state_set_row_shown_image_paint_facts(layout_node.document_host(), Layout::Node::slot_id(&layout_node), as_if<DOM::Element>(dom_node));
-}
-
-void push_video_paint_facts(HTML::HTMLVideoElement const& video_element)
-{
-    HTML::for_each_visual_clone(video_element, [](HTML::HTMLVideoElement& clone) {
-        push_video_paint_facts(clone);
-    });
-    if (!video_element.has_layout_box())
-        return;
-    queue_video_paint_facts(video_element);
-    request_document_repaint(video_element.document(), InvalidateDisplayList::PaintCommands);
 }
 
 void push_paint_facts_after_style_attach(Layout::NodeWithStyle& layout_node, DOM::Node* dom_node)
@@ -195,7 +142,7 @@ void push_paint_facts_after_style_attach(Layout::NodeWithStyle& layout_node, DOM
     case Layout::RustFFI::NodeKind::VideoBox:
         if (!dom_node)
             break;
-        queue_video_paint_facts(as<HTML::HTMLVideoElement>(*dom_node));
+        DOM::RustFFI::rust_html_video_element_queue_paint_facts(dom_node);
         request_document_repaint(layout_node.document(), InvalidateDisplayList::PaintCommands);
         break;
     default:

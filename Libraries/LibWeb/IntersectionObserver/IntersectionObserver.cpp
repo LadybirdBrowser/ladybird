@@ -5,67 +5,25 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibGC/Heap.h>
 #include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Window.h>
 #include <LibWeb/IntersectionObserver/IntersectionObserver.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
-#include <LibWeb/WebIDL/CallbackType.h>
 
-// The C++ side of the Rust implementation of IntersectionObserver, in Bindings/Rust/src/intersection_observer: what the
-// observers that a document creates for itself are asked, and the hooks for what the observers read from CSS, layout
-// and the event loop, and for the cells that documents and elements hold for them.
+// The hooks of the Rust implementation of IntersectionObserver, in Bindings/Rust/src/intersection_observer, for what
+// the observers read from CSS, layout and the event loop.
 
 namespace Web::IntersectionObserver {
 
 extern "C" {
-// Defined in Bindings/Rust/src/intersection_observer.
-void* web_intersection_observer_create_internal(void* document, void* callback, size_t root_margin, size_t scroll_margin);
-void web_intersection_observer_observe(void* observer, void* target);
-void web_intersection_observer_unobserve(void* observer, void* target);
-bool web_intersection_observer_target_is_intersecting(void* observer, void* target, bool* is_intersecting);
-void* web_intersection_observer_create_lazy_load_callback(DOM::Document&, HTML::EnvironmentSettingsObject&);
-
 // Called by Bindings/Rust/src/intersection_observer.
 void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element* target);
 u64 web_intersection_observer_first_rendering_update(DOM::Document*);
 void web_intersection_observer_observe_layout_in_flight(DOM::Document*);
-HTML::EnvironmentSettingsObject* web_intersection_observer_document_settings_object(DOM::Document*);
-}
-
-GC::Ref<IntersectionObserver> IntersectionObserver::create_internal(DOM::Document& document, GC::Ref<WebIDL::CallbackType> callback, Utf16String root_margin, Utf16String scroll_margin)
-{
-    auto* observer = web_intersection_observer_create_internal(static_cast<GC::Cell*>(&document), callback.ptr(), move(root_margin).into_raw(), move(scroll_margin).into_raw());
-    return GC::Ref { *static_cast<IntersectionObserver*>(observer) };
-}
-
-void IntersectionObserver::observe(DOM::Element& target)
-{
-    web_intersection_observer_observe(this, static_cast<GC::Cell*>(&target));
-}
-
-void IntersectionObserver::unobserve(DOM::Element& target)
-{
-    web_intersection_observer_unobserve(this, static_cast<GC::Cell*>(&target));
-}
-
-Optional<bool> IntersectionObserver::target_is_intersecting(DOM::Element& target) const
-{
-    bool is_intersecting = false;
-    if (!web_intersection_observer_target_is_intersecting(const_cast<IntersectionObserver*>(this), static_cast<GC::Cell*>(&target), &is_intersecting))
-        return {};
-    return is_intersecting;
-}
-
-GC::Ref<WebIDL::CallbackType> create_lazy_load_intersection_observer_callback(DOM::Document& document)
-{
-    return *static_cast<WebIDL::CallbackType*>(web_intersection_observer_create_lazy_load_callback(document, document.relevant_settings_object()));
 }
 
 void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element* target)
@@ -88,14 +46,6 @@ void web_intersection_observer_observe_layout_in_flight(DOM::Document* document)
 {
     if (document)
         HTML::main_thread_event_loop().observe_intersections_in_layout_in_flight_of(*document);
-}
-
-HTML::EnvironmentSettingsObject* web_intersection_observer_document_settings_object(DOM::Document* document)
-{
-    auto window = document->window();
-    if (!window)
-        return nullptr;
-    return &HTML::relevant_settings_object(*window);
 }
 
 DOM::Node* intersection_observation_facts(DOM::Node* node, DOM::Node* observer_document, DOM::RustFFI::IntersectionObservationFacts* facts)

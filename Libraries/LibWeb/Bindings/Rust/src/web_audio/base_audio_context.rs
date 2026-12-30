@@ -22,6 +22,7 @@ use libjs_rust::api::{
     EmbedderCell, ErrorKind, ErrorType, Gc, GcRefCell, GcWeak, Realm, ThrowCompletionOr, Trace, Value, Visitor, Vm,
 };
 use libmediaclient_rust::client::{Client, DecodedAudioData};
+use libweb_rust::dom::bindings::UniqueTaskSource;
 use libweb_webaudio::control_message::ControlMessage;
 use libweb_webaudio::control_message_queue::ControlMessageQueue;
 use libweb_webaudio::rendering::audio_worklet_pipe::{AudioWorkletPipe, WorkletPipeState};
@@ -87,14 +88,6 @@ pub(crate) enum AudioContextState {
     Closed,
 }
 
-struct MediaElementTaskSource(NonNull<c_void>);
-
-impl Drop for MediaElementTaskSource {
-    fn drop(&mut self) {
-        unsafe { web_audio_context_destroy_task_source(self.0.as_ptr()) };
-    }
-}
-
 // https://webaudio.github.io/web-audio-api/#BaseAudioContext
 pub(crate) struct BaseAudioContext {
     event_target: CppEventTarget,
@@ -107,7 +100,7 @@ pub(crate) struct BaseAudioContext {
     state: Cell<AudioContextState>,
     control_thread_state: Cell<AudioContextState>,
     rendering_thread_state: Cell<AudioContextState>,
-    media_element_event_task_source: MediaElementTaskSource,
+    media_element_event_task_source: UniqueTaskSource,
     document_observer: GcRefCell<Option<CppCell>>,
     audio_worklet: RecordedCell<Option<Ref<AudioWorklet>>>,
     control_message_queue: Arc<ControlMessageQueue>,
@@ -168,8 +161,6 @@ impl Wrappable for BaseAudioContext {
 }
 
 unsafe extern "C" {
-    fn web_audio_context_create_task_source() -> *mut c_void;
-    fn web_audio_context_destroy_task_source(source: *mut c_void);
     fn web_audio_context_queue_task(
         source: *mut c_void,
         global: *mut c_void,
@@ -208,9 +199,7 @@ impl BaseAudioContext {
             state: Cell::new(AudioContextState::Suspended),
             control_thread_state: Cell::new(AudioContextState::Suspended),
             rendering_thread_state: Cell::new(AudioContextState::Suspended),
-            media_element_event_task_source: MediaElementTaskSource(
-                NonNull::new(unsafe { web_audio_context_create_task_source() }).unwrap(),
-            ),
+            media_element_event_task_source: UniqueTaskSource::new(),
             document_observer: GcRefCell::new(None),
             audio_worklet: RecordedCell::new(None),
             control_message_queue: Arc::new(ControlMessageQueue::default()),
@@ -375,7 +364,7 @@ impl BaseAudioContext {
         let cell = pending_steps(vm, captures, steps);
         unsafe {
             web_audio_context_queue_task(
-                self.media_element_event_task_source.0.as_ptr(),
+                self.media_element_event_task_source.as_ptr(),
                 self.global_object.as_ptr(),
                 cell,
                 run_pending_steps,

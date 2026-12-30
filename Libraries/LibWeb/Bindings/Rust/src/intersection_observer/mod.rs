@@ -21,3 +21,4 @@ mod element_registrations;
 )]
 pub(crate) mod intersection_observer;
 pub(crate) mod intersection_observer_entry;
+pub(crate) mod observers_of_documents;

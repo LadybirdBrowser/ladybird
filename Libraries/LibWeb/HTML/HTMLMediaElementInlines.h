@@ -14,7 +14,6 @@
 #include <AK/Optional.h>
 #include <AK/Time.h>
 #include <AK/Utf16String.h>
-#include <LibCompositing/Video/VideoSinkHandle.h>
 #include <LibGC/Function.h>
 #include <LibGC/Ptr.h>
 #include <LibURL/URL.h>
@@ -22,13 +21,6 @@
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/EventLoop/Task.h>
 #include <LibWebCommon/HTML/CORSSettingAttribute.h>
-
-namespace Web::Compositor::RustFFI {
-
-struct ActiveVideoSink;
-struct FfiPresentedVideoFrame;
-
-}
 
 namespace Web::HTML {
 
@@ -59,7 +51,6 @@ void fast_seek_media(HTMLMediaElement&, double);
 // FIXME: Handle unbounded media resources.
 double media_duration(HTMLMediaElement const&);
 bool is_media_paused(HTMLMediaElement const&);
-bool has_media_ended(HTMLMediaElement const&);
 bool is_media_potentially_playing(HTMLMediaElement const&);
 void play_media(HTMLMediaElement&, GC::Ref<WebIDL::Promise>);
 void play_media_from_user_interaction(HTMLMediaElement&);
@@ -76,42 +67,13 @@ bool is_media_playing_audio(HTMLMediaElement const&);
 
 // Defined in Bindings/Rust/src/html/html_media_element.rs.
 extern "C" {
-bool web_rust_html_media_element_has_enabled_audio_track(DOM::Node const&);
 bool web_rust_html_media_element_has_video_track(DOM::Node const&);
-bool web_rust_html_media_element_has_selected_video_track(DOM::Node const&);
 }
-
-void add_current_video_sink(HTMLMediaElement&);
-enum class DocumentWasLaidOut {
-    No,
-    Yes,
-};
-void sync_video_sink_ticking(HTMLMediaElement const&, DocumentWasLaidOut = DocumentWasLaidOut::Yes);
-void detach_video_sink_edge(HTMLMediaElement&);
-bool video_sink_is_ticking_for_testing(HTMLMediaElement const&);
-
-void update_screen_wake_lock(HTMLMediaElement&);
 
 bool is_media_showing_statistics(HTMLMediaElement const&);
 
-Optional<Compositing::VideoSinkHandle> video_sink_handle(HTMLMediaElement const&);
-Compositor::RustFFI::ActiveVideoSink const* video_sink_to_capture(HTMLMediaElement const&);
 CORSSettingAttribute media_cors_setting(HTMLMediaElement const&);
 bool media_data_is_cors_cross_origin(HTMLMediaElement const&);
-
-struct VideoFrameCounts {
-    u64 presented { 0 };
-    u64 dropped { 0 };
-
-    VideoFrameCounts operator+(VideoFrameCounts const& other) const { return { presented + other.presented, dropped + other.dropped }; }
-    VideoFrameCounts operator-(VideoFrameCounts const& other) const { return { presented - other.presented, dropped - other.dropped }; }
-    VideoFrameCounts& operator+=(VideoFrameCounts const& other) { return *this = *this + other; }
-};
-VideoFrameCounts video_frame_counts(HTMLMediaElement const&);
-VideoFrameCounts video_frame_counts_since_last_load(HTMLMediaElement const&);
-
-Optional<Compositor::RustFFI::FfiPresentedVideoFrame> hold_presented_video_frame_for_callbacks(HTMLMediaElement&);
-void release_presented_video_frame_held_for_callbacks(HTMLMediaElement&);
 
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.
 bool run_media_step(DOM::Node*, DOM::RustFFI::MediaStep, double argument);

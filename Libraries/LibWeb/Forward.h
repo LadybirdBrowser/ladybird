@@ -527,12 +527,6 @@ class Performance;
 
 }
 
-namespace Web::IntersectionObserver {
-
-class IntersectionObserver;
-
-}
-
 namespace Web::Layout::RustFFI {
 
 struct BegunRead;

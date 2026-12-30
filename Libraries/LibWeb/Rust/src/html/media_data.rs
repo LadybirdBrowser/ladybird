@@ -18,7 +18,9 @@
 use crate::bindings_hooks::bindings_hooks;
 use crate::dom::entry_node::EntryNode;
 use crate::html::media::fire_media_event;
+use crate::html::media::pause_element;
 use crate::html::media_controls;
+use crate::html::media_presentation::{register_video_sink, unregister_video_sink};
 use core::cell::Cell;
 use core::cell::RefCell;
 use core::ffi::c_void;
@@ -221,6 +223,8 @@ pub struct MediaElementOps {
     pub select_a_video_track_if_none_is_selected: fn(element: &NodeCell),
     pub has_audio_track: fn(element: &NodeCell) -> bool,
     pub has_video_track: fn(element: &NodeCell) -> bool,
+    pub has_enabled_audio_track: fn(element: &NodeCell) -> bool,
+    pub has_selected_video_track: fn(element: &NodeCell) -> bool,
     pub remove_all_audio_and_video_tracks: fn(element: &NodeCell),
     pub time_marches_on: fn(element: &NodeCell, reason: TimeMarchesOnReason),
     /// Sets the blocked-on-parser flag of the element, as an HTML or XML parser creates it.
@@ -1762,12 +1766,21 @@ pub(crate) fn stop_suspending_the_download_after_a_track_change(main_thread: &mu
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_media_document_became_inactive(element: EntryNode<'_>) {
-    let (_main_thread, element) = element.enter();
+    let (mut main_thread, element) = element.enter();
+
+    // https://html.spec.whatwg.org/multipage/media.html#playing-the-media-resource:media-element-82
+    // If the media element's node document stops being a fully active document, then the playback will stop until
+    // the document is active again.
+    pause_element(&mut main_thread, element);
+
     // AD-HOC: Let the fetch stop while the document is inactive.
     // FIXME: Add a heuristic to also go idle when enough data is buffered ahead.
     if let Some(fetch_data) = remote_fetch_data(&element) {
         fetch_data.stream.set_may_idle(true);
     }
+
+    unregister_video_sink(element);
+    step(&mut main_thread, element, MediaStep::UpdatePendingActivity);
 }
 
 /// Goes on with the load of `element` now that its node document is fully active.
@@ -1790,6 +1803,9 @@ pub extern "C" fn rust_html_media_document_became_active(element: EntryNode<'_>)
         TaskRetention::DroppedWithDocument,
         remote_buffered_ranges_changed,
     );
+
+    register_video_sink(&mut main_thread, element);
+    step(&mut main_thread, element, MediaStep::UpdatePendingActivity);
 }
 
 pub(super) fn preload_or_autoplay_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {

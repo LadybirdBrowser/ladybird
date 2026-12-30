@@ -4,14 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::dom::node::NodeCell;
 use crate::layout::replaced_sizing::SizeWithAspectRatio;
 use crate::painting::host::{
     FfiCanvasPaintFacts, FfiFormControlPaintFacts, FfiNavigableContainerPaintFacts, FfiReplacedImagePaintFacts,
-    FfiVideoPaintFacts, FfiVideoRepresentation,
 };
 use crate::painting::image_content::ImageContent;
-use crate::painting::paint_changes::poster_frame_paint_facts;
 use crate::painting::record::change_ticks::RowPaintChange;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,28 +28,6 @@ pub(crate) enum VideoPaintFacts {
 impl Default for VideoPaintFacts {
     fn default() -> Self {
         Self::VideoFrame(None)
-    }
-}
-
-impl VideoPaintFacts {
-    /// # Safety
-    ///
-    /// `facts.poster_video` must be null or point to a live video element, and the call must be made on the main thread.
-    pub(crate) unsafe fn from_ffi(facts: &FfiVideoPaintFacts) -> Self {
-        match facts.representation {
-            FfiVideoRepresentation::VideoFrame => Self::VideoFrame(facts.has_video_frame.then_some(VideoFrameFacts {
-                src_width: facts.video_src_width,
-                src_height: facts.video_src_height,
-                sink_handle: facts.video_sink_handle,
-            })),
-            FfiVideoRepresentation::PosterFrame => {
-                // SAFETY: Guaranteed by the caller.
-                let video = unsafe { facts.poster_video.cast::<NodeCell>().as_ref() };
-                // SAFETY: As above.
-                Self::PosterFrame(video.and_then(|video| unsafe { poster_frame_paint_facts(video) }))
-            }
-            FfiVideoRepresentation::TransparentBlack => Self::TransparentBlack,
-        }
     }
 }
 

@@ -257,16 +257,6 @@ pub struct FfiNaturalSize {
     pub aspect_ratio_denominator: crate::css::css_pixels::CssPixels,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u8)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum FfiVideoRepresentation {
-    #[default]
-    VideoFrame,
-    PosterFrame,
-    TransparentBlack,
-}
-
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct FfiReplacedImagePaintFacts {
@@ -275,18 +265,6 @@ pub struct FfiReplacedImagePaintFacts {
     pub frame: *const c_void,
     pub preserve_aspect_ratio_align: u8,
     pub preserve_aspect_ratio_meet_or_slice: u8,
-}
-
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiVideoPaintFacts {
-    pub representation: FfiVideoRepresentation,
-    pub has_video_frame: bool,
-    pub video_src_width: i32,
-    pub video_src_height: i32,
-    pub video_sink_handle: u64,
-    /// The video element whose poster frame is shown, or null.
-    pub poster_video: *const c_void,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
