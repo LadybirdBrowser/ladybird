@@ -5845,7 +5845,7 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_recently_closed_resul
 ) {
     abort_on_panic(|| {
         let answer = if closed_sessions_json.length > sessions::MAX_CLOSED_SESSIONS_JSON_LENGTH {
-            Err("The closed tabs are not available".to_owned())
+            Err("The closed sessions are not available".to_owned())
         } else {
             // SAFETY: The caller lends the bytes.
             let closed_sessions_json = unsafe { closed_sessions_json.to_string_lossy() };

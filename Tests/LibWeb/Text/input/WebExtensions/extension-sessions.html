@@ -1,10 +1,10 @@
 <!doctype html>
 <script src="../include.js"></script>
 <script>
-    // An extension with the sessions permission lists the 25 most recently closed tabs and hears of each change. It sees
-    // the URL of a closed tab only with host access to it. Nothing reopens a tab in the test runner.
+    // A window counts as one session. Host access determines which tabs can include page details.
+    // The test supplies the window reports Qt sends before replying to restore().
     promiseTest(async () => {
-        // NB: Each copy of this test loads an extension of its own, which sees only the tabs closed for it.
+        // NB: Each copy of this test loads an extension of its own, which sees only its own closed sessions.
         const { id: extension, uuid } = JSON.parse(await internals.loadTestExtension("sessions"));
         const token = uniqueID();
         const messages = [];
@@ -134,8 +134,97 @@
         const sourceView = replacement.tabs[0];
         const lastAccessed = (await call("tabs.get", sourceView)).result.lastAccessed;
         await internals.changeHistoryForTesting("sessions-keep-values", JSON.stringify({ source: sourceView }));
-        await call("tabs.remove", replacement.tabs[1]);
-        await call("tabs.remove", other.tabs[0]);
+        const closeWindow = async () => {
+            const answer = await internals.changeHistoryForTesting(
+                "sessions-close",
+                JSON.stringify({
+                    extension,
+                    time: 2500,
+                    maximized: true,
+                    restoreAs: replacement.window,
+                    tabs: [
+                        { url: "https://hidden.test/", pinned: true, sourceView },
+                        { url: "https://page.seen.sessions.test/", active: true },
+                    ],
+                })
+            );
+            if (answer !== "") throw new Error(answer);
+            await nextMessage(message => message.changed);
+        };
+        await closeWindow();
+        const latest = (await call("getRecentlyClosed", { maxResults: 1 })).result;
+        const closed = latest[0].window;
+        println(`closed window keeps access time: ${typeof lastAccessed === "number" && closed.tabs[0].lastAccessed === lastAccessed}`);
+        println(`closed window: ${latest.length} result, ${latest[0].lastModified}, ${closed.state}, ${closed.tabs.length} tabs`);
+        for (const tab of closed.tabs)
+            println(`tab ${tab.index}: ${tab.url} ${tab.title}, active ${tab.active}, pinned ${tab.pinned}`);
+        println(`forget window as tab: ${(await forget(windowId, closed.sessionId)).error}`);
+        println(`window as tab without source: ${(await forget(-1, closed.sessionId)).error}`);
+        await close("https://newer.seen.sessions.test/", 2800);
+        const mixed = (await call("getRecentlyClosed", { maxResults: 2 })).result;
+        println(`mixed: ${mixed[0].tab.title}, same window ID ${mixed[1].window.sessionId === closed.sessionId}`);
+        const restored = await call("restore", closed.sessionId);
+        if (!restored.error) await nextMessage(message => message.changed);
+        const win = restored.result.window;
+        println(`restored window: ${win.id === otherWindow}, tabs in order ${win.tabs.every((tab, i) => tab.id === replacement.tabs[i]) && win.tabs.length === 2}`);
+        const after = (await call("getRecentlyClosed")).result;
+        println(`entry gone: ${!after.some(entry => entry.window?.sessionId === closed.sessionId)}`);
+
+        // The tab details alone exceed the 4 MiB limit of the UI's reply.
+        // Keep the window restorable and the neighboring tab visible.
+        const tab = { url: "https://page.seen.sessions.test/" + "x".repeat(65536) };
+        const large = await internals.changeHistoryForTesting(
+            "sessions-close",
+            JSON.stringify({ extension, time: 2850, maximized: true, restoreAs: replacement.window, tabs: Array(64).fill(tab) })
+        );
+        if (large !== "") throw new Error(large);
+        await nextMessage(message => message.changed);
+        const [summary, neighbor] = (await call("getRecentlyClosed", { maxResults: 2 })).result;
+        println(`large window: ${summary.window.state}, tabs ${summary.window.tabs}, next ${neighbor.tab.title}`);
+        const reopened = await call("restore", summary.window.sessionId);
+        if (!reopened.error) await nextMessage(message => message.changed);
+        println(`restored large window: ${reopened.result?.window.id === otherWindow}`);
+
+        await closeWindow();
+        // A window exceeding the windows.create() limit mustn't hide the most recent restorable session.
+        const answer = await internals.changeHistoryForTesting(
+            "sessions-close",
+            JSON.stringify({ extension, time: 2900, tabs: Array(65).fill({ url: "about:blank" }) })
+        );
+        if (answer !== "") throw new Error(answer);
+        await nextMessage(message => message.changed);
+        const [available] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
+        println(`latest restorable window: ${available.window.tabs.length} tabs`);
+        const newest = await call("restore");
+        if (!newest.error) await nextMessage(message => message.changed);
+        println(`restored latest window: ${newest.result?.window.id === otherWindow}`);
+
+        // The selected tab can move or close between the UI committing the restore and its reply.
+        const restoreAfterChange = async () => {
+            const restored = await call("restore");
+            if (restored.error) throw new Error(restored.error);
+            await nextMessage(message => message.changed);
+            return restored.result;
+        };
+        const hasOriginalTab = win => win?.id === otherWindow && win.tabs.length === 1 && win.tabs[0].id === sourceView;
+        const report = async update => JSON.parse(await internals.reportWindowForTesting(JSON.stringify(update)));
+        await closeWindow();
+        await report({ window: windowKey, tabs: ["this", replacement.tabs[1]], current: 0 });
+        await report({ window: replacement.window, tabs: [sourceView], current: 0 });
+        println(`selected tab moved: ${hasOriginalTab((await restoreAfterChange()).window)}`);
+        await report({ window: replacement.window, tabs: replacement.tabs, current: 1 });
+        await report({ window: windowKey, tabs: ["this"], current: 0 });
+        await closeWindow();
+        await report({ window: replacement.window, tabs: [sourceView], current: 0, close: [replacement.tabs[1]] });
+        println(`selected tab closed: ${hasOriginalTab((await restoreAfterChange()).window)}`);
+
+        // Closing the entire window again still leaves the first restore committed.
+        await closeWindow();
+        const consumed = (await call("getRecentlyClosed", { maxResults: 1 })).result[0].window.sessionId;
+        await report({ window: replacement.window, tabs: [], closing: true, close: [sourceView] });
+        const gone = await restoreAfterChange();
+        println(`restored window already gone: ${typeof gone.lastModified === "number"}, ${gone.window}, ${gone.tab}`);
+        println(`consumed ID: ${!(await call("getRecentlyClosed")).result.some(item => item.window?.sessionId === consumed)}`);
         const closeIndividual = async () => {
             await close("https://hidden.test/", 2850, windowKey, sourceView);
             return (await call("getRecentlyClosed", { maxResults: 1 })).result[0].tab;

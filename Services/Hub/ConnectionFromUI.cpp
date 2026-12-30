@@ -49,7 +49,7 @@ ConnectionFromUI::ConnectionFromUI(FFI::Service const& service)
         .clear_history = [this](auto on_done) { FFI::async_extension_clear_history(m_service, m_extension_requests.track(move(on_done))); },
         .read_bookmarks = [this](auto on_done) { FFI::async_extension_bookmarks_read(m_service, m_extension_requests.track(move(on_done))); },
         .edit_bookmarks = [this](auto const& edit, auto on_done) { FFI::async_extension_bookmarks_edit(m_service, edit, m_extension_requests.track(move(on_done))); },
-        .read_closed_sessions = [this](auto on_done) { FFI::async_extension_read_closed_sessions(m_service, m_extension_requests.track(move(on_done))); },
+        .read_closed_sessions = [this](auto max_results, auto on_done) { FFI::async_extension_read_closed_sessions(m_service, max_results, m_extension_requests.track(move(on_done))); },
         .forget_closed_tab = [this](auto window_key, auto closed_session_id, auto on_done) { FFI::async_extension_forget_closed_tab(m_service, window_key, closed_session_id, m_extension_requests.track(move(on_done))); },
         .restore_closed_session = [this](auto closed_session_id, auto on_done) { FFI::async_extension_restore_closed_session(m_service, closed_session_id, m_extension_requests.track([on_done = move(on_done)](IPC::ReplyOr<Messages::HubClient::ExtensionRestoreClosedSessionResponse> reply) {
                                                                                      if (reply.is_error())
