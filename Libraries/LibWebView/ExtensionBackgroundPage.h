@@ -44,7 +44,6 @@ public:
     void browser_system_theme_did_change();
     // Whether the page loaded and ran its scripts since it last started.
     bool has_finished_loading() const { return m_load_finished_at.has_value(); }
-    bool is_stopped_for_good() const { return m_stopped_for_good_because.has_value(); }
     // Calls the callback once the page has finished loading, at once if it has, or with why it never will.
     void when_loaded(Function<void(Optional<String>)>);
     // A webRequest listener of the document may have been added or removed. Those of the page, once its scripts ran, are
