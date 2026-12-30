@@ -5963,6 +5963,16 @@ void TabWidget::update_vertical_tabs_overlay_geometry()
     m_vertical_tab_bar_column->raise();
 
 #if defined(AK_OS_MACOS)
+    // A newly shown page puts its native view above the sidebar's, and would take the sidebar's clicks. Raising the
+    // sidebar as a widget does nothing while it is already the topmost one, so its native view is raised too.
+    if (auto* handle = m_vertical_tab_bar_column->windowHandle()) {
+        handle->raise();
+
+        // This lets the address field's panel stay above the sidebar.
+        QEvent z_order_change(QEvent::ZOrderChange);
+        QCoreApplication::sendEvent(m_vertical_tab_bar_column, &z_order_change);
+    }
+
     ensure_appkit_window_is_exposed(*m_vertical_tab_bar_column);
 #endif
 }
