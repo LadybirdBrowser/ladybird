@@ -2145,6 +2145,11 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.masm
                     .branch32_imm(Condition::LessThan, self.input(node_id, 0), 0, exit);
             }
+            Op::CheckTypedArrayLength => {
+                let exit = self.exit_site(node_id);
+                self.masm
+                    .branch32_imm(Condition::LessThanOrEqual, self.input(node_id, 0), 0, exit);
+            }
             Op::LoadTypedArrayLength => self.emit_load_typed_array_length(node_id),
             Op::CheckTypedArrayStorage => {
                 let exit = self.exit_site(node_id);

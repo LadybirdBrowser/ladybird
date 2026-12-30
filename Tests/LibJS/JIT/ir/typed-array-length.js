@@ -31,7 +31,7 @@ if (polymorphicLengthOf(new Float64Array(2)) !== 2) throw new Error("wrong lengt
 // CHECK-COUNT-0: CheckAccessorFunction
 // CHECK: CheckTypedArray
 // CHECK-NEXT: LoadTypedArrayLength
-// CHECK-NEXT: BranchInt32GreaterThan
+// CHECK-NEXT: CheckTypedArrayLength
 
 // CHECK-FUNCTION: polymorphicLengthOf
 // CHECK-PASS: frame initialization
@@ -59,11 +59,11 @@ if (countEqual(new Uint8Array(0), right) !== 0) throw new Error("wrong count of 
 
 // CHECK-FUNCTION: countEqual
 // CHECK-PASS: graph building
-// CHECK: BranchInt32GreaterThan ({{v[0-9]+}}, #i32:0) -> {{b[0-9]+}}, [[COLD:b[0-9]+]]
-// CHECK: [[COLD]] <- {{b[0-9]+}} cold:
-// CHECK-NEXT: Exit SlowPath
+// CHECK: CheckTypedArrayLength
 // CHECK-NOT: CallSlowPath GetLength
 // CHECK-PASS: loop invariant code motion
 // CHECK: LoadTypedArrayLength
+// CHECK-NEXT: CheckTypedArrayLength
 // CHECK: loop:
 // CHECK-NOT: LoadTypedArrayLength
+// CHECK-NOT: CheckTypedArrayLength
