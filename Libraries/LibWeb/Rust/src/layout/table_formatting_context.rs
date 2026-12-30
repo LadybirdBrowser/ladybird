@@ -1990,6 +1990,44 @@ impl<'pass> TableFormattingContext<'pass> {
         cell_box
     }
 
+    /// The indices of the cells whose layout or measurement other threads should do, if there is enough of it.
+    /// `answers_from_cache` probes whether a clean cell is answered from what an earlier layout kept.
+    // OPTIMIZATION: Cells of a column are mostly laid out and measured alike, so only the first clean cell of each
+    //               column is probed, and stands for the others. A cell this gets wrong is still laid out right, but
+    //               on this thread. So one changed cell in a big table does not cost a probe of every other cell.
+    fn cells_to_fork(&self, mut answers_from_cache: impl FnMut(usize) -> bool) -> Vec<usize> {
+        let pass = &self.run.pass;
+        if !parallel_layout::can_fork_runs(pass) {
+            return Vec::new();
+        }
+        let mut column_answers_from_cache: Vec<Option<bool>> = vec![None; self.columns.len()];
+        let cells = (0..self.cells.len()).filter(|&index| {
+            let cell = self.cells[index];
+            let data = pass.node_data(cell.box_);
+            node_facts::has_flag(data, NodeFlag::NeedsLayoutUpdate)
+                || !node_facts::has_flag(data, NodeFlag::HasCommittedFragmentLink)
+                || !*column_answers_from_cache[cell.column_index].get_or_insert_with(|| answers_from_cache(index))
+        });
+        parallel_layout::fork_candidates(pass, cells, |index| self.cells[index].box_)
+    }
+
+    fn measure_content_inline_sizes_of_cells_ahead(&self) {
+        // NB: Fixed table layout reads no content sizes.
+        if self.fixed_layout {
+            return;
+        }
+        let sizing = self.sizing();
+        let measurement_of = |index| {
+            sizing.content_inline_size_measurement_ahead(self.sized_cell(index), self.participant_constraints, None)
+        };
+        let measurements = self
+            .cells_to_fork(|index| measurement_of(index).is_none())
+            .into_iter()
+            .filter_map(measurement_of)
+            .collect();
+        sizing.measure_content_inline_sizes_ahead(measurements);
+    }
+
     /// Measure cells and collect the column contributions needed before processing spanning cells.
     fn compute_cell_measures(&mut self) {
         // Implements https://www.w3.org/TR/css-tables-3/#computing-cell-measures.
@@ -1997,6 +2035,7 @@ impl<'pass> TableFormattingContext<'pass> {
         self.compute_constrainedness();
         self.initialize_track_percentages(TrackAxis::Column);
         let collapsed = self.style(self.run.box_).border_collapse() != BORDER_COLLAPSE_SEPARATE;
+        self.measure_content_inline_sizes_of_cells_ahead();
 
         for cell_index in 0..self.cells.len() {
             let cell = self.cells[cell_index];
@@ -3073,6 +3112,16 @@ impl<'pass> TableFormattingContext<'pass> {
         self.compute_table_measures(TrackAxis::Column);
     }
 
+    /// The input the contents of the cell at `cell_index` are laid out with, with `sizing`.
+    fn cell_layout_input(&self, cell_index: usize, sizing: RootSizingDirectives) -> LayoutInput {
+        LayoutInput {
+            available_space: self.cell_layouts[cell_index].inside_layout_input,
+            containing_block_constraints: ContainingBlockConstraints::default(),
+            sizing,
+            participation: ParticipationInParentFormattingContext::Item,
+        }
+    }
+
     /// Lays out the contents of the cell at `cell_index` with `sizing`, in the cells and with the input this table
     /// keeps of it, and keeps what its layout hands back.
     fn layout_inside_cell(
@@ -3081,26 +3130,90 @@ impl<'pass> TableFormattingContext<'pass> {
         cell_index: usize,
         sizing: RootSizingDirectives,
     ) {
-        let cell = self.cells[cell_index];
-        let layout = &self.cell_layouts[cell_index];
         let laid_out = formatting_context::layout_inside_child_with_input_cells(
             run,
             None,
             None,
-            cell.box_,
-            LayoutInput {
-                available_space: layout.inside_layout_input,
-                containing_block_constraints: ContainingBlockConstraints::default(),
-                sizing,
-                participation: ParticipationInParentFormattingContext::Item,
-            },
-            layout.box_cells,
+            self.cells[cell_index].box_,
+            self.cell_layout_input(cell_index, sizing),
+            self.cell_layouts[cell_index].box_cells,
             None,
             false,
             // NB: A table cell is a containing block of its own to the percentage block insets of its descendants.
             run.percentage_block_insets_of_root_children_have_definite_basis(&self.table_box_cells),
         );
-        laid_out.report_percentage_block_size_dependency_of(run, cell.box_);
+        self.take_in_cell_layout(run, cell_index, laid_out);
+    }
+
+    /// Lays out the contents of every cell with `sizing`, as layout_inside_cell() does, on more than one thread where
+    /// there is enough to lay out, and hands each cell to `laid_out_cell` once its layout is kept, in order.
+    fn layout_inside_every_cell(
+        &mut self,
+        run: &FormattingContextRun<'pass>,
+        sizing: RootSizingDirectives,
+        mut laid_out_cell: impl FnMut(&mut Self, usize),
+    ) {
+        let mut laid_out_ahead = self.lay_out_cells_ahead(run, sizing);
+        for cell_index in 0..self.cells.len() {
+            match laid_out_ahead.take(run, cell_index) {
+                Some(laid_out) => self.take_in_cell_layout(run, cell_index, laid_out),
+                None => self.layout_inside_cell(run, cell_index, sizing),
+            }
+            laid_out_cell(self, cell_index);
+        }
+    }
+
+    fn lay_out_cells_ahead(
+        &self,
+        run: &FormattingContextRun<'pass>,
+        sizing: RootSizingDirectives,
+    ) -> formatting_context::ChildRunsLaidOutAhead {
+        let percentage_block_insets_have_definite_basis =
+            run.percentage_block_insets_of_root_children_have_definite_basis(&self.table_box_cells);
+        let plan = |index: usize| {
+            formatting_context::plan_child_run(
+                run,
+                self.cells[index].box_,
+                self.cell_layout_input(index, sizing),
+                self.cell_layouts[index].box_cells,
+                percentage_block_insets_have_definite_basis,
+            )
+        };
+        let mut cells = self
+            .cells_to_fork(
+                |index| matches!(plan(index), formatting_context::PlannedChildRun::Job(job) if job.reuses_stored_run()),
+            )
+            .into_iter();
+        let first_miss = cells.find_map(|index| match plan(index) {
+            formatting_context::PlannedChildRun::Job(job) if !job.reuses_stored_run() => Some((index, job)),
+            _ => None,
+        });
+        let Some(first_miss) = first_miss else {
+            return formatting_context::ChildRunsLaidOutAhead::default();
+        };
+        formatting_context::ChildRunsLaidOutAhead::lay_out_from_first_miss(
+            run,
+            first_miss,
+            cells.map(|index| {
+                (
+                    index,
+                    self.cells[index].box_,
+                    self.cell_layouts[index].box_cells,
+                    self.cell_layout_input(index, sizing),
+                )
+            }),
+            percentage_block_insets_have_definite_basis,
+        )
+    }
+
+    /// Keeps what the layout of the contents of the cell at `cell_index` handed back.
+    fn take_in_cell_layout(
+        &mut self,
+        run: &FormattingContextRun<'pass>,
+        cell_index: usize,
+        laid_out: formatting_context::ChildLayout,
+    ) {
+        laid_out.report_percentage_block_size_dependency_of(run, self.cells[cell_index].box_);
         let layout = &mut self.cell_layouts[cell_index];
         layout.box_cells = laid_out.cells();
         layout.content_baselines = laid_out.baselines();
@@ -3177,6 +3290,8 @@ impl<'pass> TableFormattingContext<'pass> {
         let collapsed = self.style(self.run.box_).border_collapse() != BORDER_COLLAPSE_SEPARATE;
         let inline_spacing = self.border_spacing_inline();
         // First pass of cells layout:
+        // NB: Every cell is sized before the first is laid out, as the cells are laid out on more than one thread.
+        let mut specified_outer_block_sizes = Vec::with_capacity(self.cells.len());
         for cell_index in 0..self.cells.len() {
             let cell = self.cells[cell_index];
             let style = self.style(cell.box_);
@@ -3242,25 +3357,25 @@ impl<'pass> TableFormattingContext<'pass> {
             layout.inside_layout_input = inner;
             layout.pre_layout_content_block_size = cell_box.content_block_size;
             layout.box_cells = cell_box;
-            self.layout_inside_cell(
-                run,
-                cell_index,
-                RootSizingDirectives {
-                    content_block_size_after_run: geometry::ContentBlockSizeAfterRun::Automatic,
-                    ..RootSizingDirectives::default()
-                },
-            );
-            let cell_box = self.cell_layouts[cell_index].box_cells;
-            if self.needs_row_measurement {
+            specified_outer_block_sizes.push(specified_outer_block_size);
+        }
+        let sizing = RootSizingDirectives {
+            content_block_size_after_run: geometry::ContentBlockSizeAfterRun::Automatic,
+            ..RootSizingDirectives::default()
+        };
+        self.layout_inside_every_cell(run, sizing, |this, cell_index| {
+            let cell = this.cells[cell_index];
+            let cell_box = this.cell_layouts[cell_index].box_cells;
+            if this.needs_row_measurement {
                 // The outer min-content block size of a cell is the larger of its laid-out block size and its
                 // specified one.
                 let measured = cell_box
                     .border_box_block_size(collapsed)
-                    .max(specified_outer_block_size.unwrap_or_default());
-                self.cells[cell_index].outer_min_block_size = measured;
-                self.cells[cell_index].outer_max_block_size = measured;
+                    .max(specified_outer_block_sizes[cell_index].unwrap_or_default());
+                this.cells[cell_index].outer_min_block_size = measured;
+                this.cells[cell_index].outer_max_block_size = measured;
             }
-            self.cells[cell_index].baseline = self.cell_baseline(cell_index);
+            this.cells[cell_index].baseline = this.cell_baseline(cell_index);
             // Implements https://www.w3.org/TR/css-tables-3/#computing-the-table-height
 
             // The minimum block size of a row is the maximum of:
@@ -3268,19 +3383,20 @@ impl<'pass> TableFormattingContext<'pass> {
             // - the computed block size of each cell spanning the current row exclusively (if definite, percentages being treated as 0px), and
             // - the minimum block size (ROWMIN) required by the cells spanning the row.
             // Note that we've already applied the first rule at the top of the method.
-            if !self.rows[cell.row_index].is_collapsed {
+            if !this.rows[cell.row_index].is_collapsed {
                 if cell.row_span == 1 {
                     let size = cell_box.border_box_block_size(collapsed);
-                    self.rows[cell.row_index].base_block_size = self.rows[cell.row_index].base_block_size.max(size);
+                    this.rows[cell.row_index].base_block_size = this.rows[cell.row_index].base_block_size.max(size);
                 }
-                if !self.needs_row_measurement {
-                    self.rows[cell.row_index].base_block_size = self.rows[cell.row_index]
+                if !this.needs_row_measurement {
+                    this.rows[cell.row_index].base_block_size = this.rows[cell.row_index]
                         .base_block_size
-                        .max(self.rows[cell.row_index].min_size);
+                        .max(this.rows[cell.row_index].min_size);
                 }
-                self.note_cell_in_row_baseline(cell_index, &style);
+                let style = this.style(cell.box_);
+                this.note_cell_in_row_baseline(cell_index, &style);
             }
-        }
+        });
         self.grow_rows_to_aligned_cells(|row| &mut row.base_block_size);
 
         if self.needs_row_measurement {
