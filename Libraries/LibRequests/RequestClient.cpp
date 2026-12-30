@@ -297,6 +297,15 @@ RefPtr<WebSocket> RequestClient::websocket_connect(URL::URL const& url, Optional
     auto websocket_id = m_next_websocket_id++;
     IPCProxy::async_websocket_connect(websocket_id, url, network_isolation_key, origin, protocols, extensions, request_headers.headers(), originating_page_id, same_site_context, include_credentials, web_request_type, move(web_request_document_url), web_request_document_namespace_id, web_request_document_local_id);
     auto connection = WebSocket::create_from_id({}, *this, websocket_id, network_isolation_key.has_value() ? network_isolation_key->frame_site : Optional<Utf16String> {});
+    if (!is_open()) {
+        connection->detach_from_client({});
+        Core::deferred_invoke([connection] {
+            connection->set_ready_state(WebSocket::ReadyState::Closed);
+            connection->did_error({}, to_underlying(WebSocket::Error::CouldNotEstablishConnection));
+            connection->did_close({}, to_underlying(::WebSocket::CloseStatusCode::AbnormalClosure), {}, false);
+        });
+        return connection;
+    }
     m_websockets.set(websocket_id, connection);
     update_count_with_unfinished_websockets();
     return connection;
