@@ -76,6 +76,11 @@ addEventListener("message", async event => {
             parent.postMessage({ id, result: "forgotten" }, "*");
             return;
         }
+        if (name === "forgetWindowWithToJSON") {
+            await browser.sessions.forgetClosedWindow({ toJSON: () => args[0] });
+            parent.postMessage({ id, result: "forgotten" }, "*");
+            return;
+        }
         const method = name.startsWith("tabs.") ? browser.tabs[name.slice(5)] : browser.sessions[name];
         parent.postMessage({ id, result: await method(...args) }, "*");
     } catch (error) {

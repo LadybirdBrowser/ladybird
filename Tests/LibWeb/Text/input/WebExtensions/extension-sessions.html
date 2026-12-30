@@ -134,7 +134,7 @@
         const sourceView = replacement.tabs[0];
         const lastAccessed = (await call("tabs.get", sourceView)).result.lastAccessed;
         await internals.changeHistoryForTesting("sessions-keep-values", JSON.stringify({ source: sourceView }));
-        const closeWindow = async () => {
+        const closeWindow = async (tabCount = 2) => {
             const answer = await internals.changeHistoryForTesting(
                 "sessions-close",
                 JSON.stringify({
@@ -145,7 +145,7 @@
                     tabs: [
                         { url: "https://hidden.test/", pinned: true, sourceView },
                         { url: "https://page.seen.sessions.test/", active: true },
-                    ],
+                    ].slice(0, tabCount),
                 })
             );
             if (answer !== "") throw new Error(answer);
@@ -199,6 +199,25 @@
         if (!newest.error) await nextMessage(message => message.changed);
         println(`restored latest window: ${newest.result?.window.id === otherWindow}`);
 
+        await closeWindow(1);
+        const [toForget, keep] = (await call("getRecentlyClosed", { maxResults: 2 })).result;
+        const windowSession = toForget.window.sessionId;
+        const forgetWindow = (...args) => call("forgetClosedWindow", ...args);
+        println(`tab as window: ${(await forgetWindow(keep.tab.sessionId)).error}`);
+        println(`unknown window ID: ${(await forgetWindow("missing")).error}`);
+        println(`invalid window ID: ${(await forgetWindow(0)).error}`);
+        println(`extra window ID: ${(await forgetWindow(windowSession, {})).error}`);
+        println(`object window session ID: ${(await call("forgetWindowWithToJSON", windowSession)).error}`);
+        println(`one-tab window as tab: ${(await forget(-1, windowSession)).error}`);
+        println(`changes on failure: ${messages.filter(message => message.changed).length}`);
+        println(`double callback slot for window: ${(await withCallback("forgetClosedWindow", windowSession, null)).error}`);
+        const forgotWindow = await forgetWindow(windowSession);
+        if (!forgotWindow.error) await nextMessage(message => message.changed);
+        println(`forget window: ${forgotWindow.error ?? forgotWindow.result}`);
+        println(`forget window again: ${(await forgetWindow(windowSession)).error}`);
+        const kept = (await call("getRecentlyClosed", { maxResults: 1 })).result[0];
+        println(`kept individual tab: ${kept.tab.sessionId === keep.tab.sessionId}`);
+
         // The selected tab can move or close between the UI committing the restore and its reply.
         const restoreAfterChange = async () => {
             const restored = await call("restore");
@@ -245,6 +264,7 @@
         println(`same session: ${beforeClose.windowId === sourceId && orphan.sessionId === beforeClose.sessionId}`);
         println(`gone window: ${orphan.windowId}`);
         println(`other live window: ${(await forget(windowId, orphan.sessionId)).error}`);
+        println(`closed tab as window: ${(await forgetWindow(orphan.sessionId)).error}`);
         const removed = await forget(orphan.windowId, orphan.sessionId);
         if (!removed.error) await nextMessage(message => message.changed);
         println(`forget after window closed: ${removed.error ?? removed.result}`);

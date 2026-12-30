@@ -45,6 +45,17 @@ large window: maximized, tabs undefined, next https://newer.seen.sessions.test/
 restored large window: true
 latest restorable window: 2 tabs
 restored latest window: true
+tab as window: Could not find the closed window
+unknown window ID: Invalid sessionId: missing.
+invalid window ID: Incorrect argument types for sessions.forgetClosedWindow.
+extra window ID: Incorrect argument types for sessions.forgetClosedWindow.
+object window session ID: Incorrect argument types for sessions.forgetClosedWindow.
+one-tab window as tab: Could not find the closed tab in this window
+changes on failure: 0
+double callback slot for window: Incorrect argument types for sessions.forgetClosedWindow.
+forget window: undefined
+forget window again: Could not find the closed window
+kept individual tab: true
 selected tab moved: true
 selected tab closed: true
 restored window already gone: true, undefined, undefined
@@ -54,5 +65,6 @@ released tab: undefined
 same session: true
 gone window: -1
 other live window: Could not find the closed tab in this window
+closed tab as window: Could not find the closed window
 forget after window closed: undefined
 forgotten session gone: true
