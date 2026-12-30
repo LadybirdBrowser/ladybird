@@ -1520,6 +1520,23 @@ Optional<String> tab_json(Extension const& extension, ViewImplementation const& 
     return extension.tab_json(*tab);
 }
 
+static ExtensionTabsAction get_window(Extension const& extension, u64 window_id, bool populate)
+{
+    auto arguments = MUST(String::formatted("[{},{{\"populate\":{}}}]", window_id, populate));
+    return extension.handle_tabs_request("windows.get"sv, arguments, placed_tabs(), window_model(), {});
+}
+
+Optional<String> window_json_for_key(Extension const& extension, u64 window_key)
+{
+    auto id = FFI::web_extensions_window_model_window_with_key(&window_model(), window_key);
+    if (!id)
+        return {};
+    auto action = get_window(extension, id, true);
+    if (action.kind != ExtensionTabsAction::Kind::Result)
+        return {};
+    return move(action.string);
+}
+
 Optional<String> tab_json_of_page(Extension const& extension, WebContentPage const& page)
 {
     if (!page.has_traversable())
@@ -1816,8 +1833,7 @@ struct PendingCall : public RefCounted<PendingCall> {
     // Answers with the window, as windows.get() describes it, with its tabs if `populate`.
     void answer_with_window(u64 window_id, bool populate) const
     {
-        auto arguments = MUST(String::formatted("[{},{{\"populate\":{}}}]", window_id, populate));
-        auto action = extension->handle_tabs_request("windows.get"sv, arguments, placed_tabs(), window_model(), {});
+        auto action = get_window(*extension, window_id, populate);
         if (action.kind == ExtensionTabsAction::Kind::Result)
             respond({}, move(action.string));
         else

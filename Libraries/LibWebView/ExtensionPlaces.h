@@ -81,7 +81,7 @@ struct UI {
     Function<void(String const&, Function<void(IPC::ReplyOr<String>)>)> edit_bookmarks;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_closed_sessions;
     Function<void(Optional<u64> window_key, u64 closed_session_id, Function<void(IPC::ReplyOr<bool>)>)> forget_closed_tab;
-    Function<void(Optional<u64> closed_session_id, Function<void(Optional<String> error, u64 tab_id)>)> restore_closed_session;
+    Function<void(Optional<u64> closed_session_id, Function<void(Optional<String> error, u64 tab_id, Optional<u64> window_key)>)> restore_closed_session;
 };
 
 WEBVIEW_API void set_ui(UI);
@@ -89,7 +89,10 @@ WEBVIEW_API void set_ui(UI);
 // Include the stored favicon only when requested by topSites.get().
 WEBVIEW_API ExtensionHistoryPage history_page(HistoryEntry const&, bool with_favicon = false);
 
-// The tabs that were closed outside private windows changed, which fires sessions.onChanged.
+// A restore opens a window's tabs together, subject to the same limit as windows.create().
+WEBVIEW_API bool can_restore_closed_window(size_t tab_count);
+
+// The recently closed list changed, which fires sessions.onChanged.
 WEBVIEW_API void closed_sessions_changed();
 
 // Make one checked edit to the current tree. Return the item or an error as JSON.

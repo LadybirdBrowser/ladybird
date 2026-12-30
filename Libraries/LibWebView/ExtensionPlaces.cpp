@@ -25,6 +25,7 @@
 #include <LibWebView/StringFFI.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
+#include <RustFFI.h>
 
 namespace WebView {
 
@@ -66,6 +67,15 @@ void set_ui(UI ui)
 struct Request {
     ExtensionAPIReply reply;
     String extension_id;
+    u64 load_serial;
+
+    RefPtr<Extension> sessions_caller() const
+    {
+        auto extension = Application::extension_registry().find_by_id(extension_id);
+        if (!extension || extension->load_serial() != load_serial || !extension->has_api_permission("sessions"sv))
+            return {};
+        return extension;
+    }
 
     void did_receive_reply() const
     {
@@ -210,6 +220,12 @@ static void fire_sessions_changed(Extension const& extension)
     WebContentPage::for_each_extension_document(extension, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, "sessions.onChanged"_string, "[]"_string); }, WebContentPage::IncludeDocumentsToCommit::Yes);
 }
 
+bool can_restore_closed_window(size_t tab_count)
+{
+    static_assert(FFI::MAX_NEW_WINDOW_URLS <= WindowReport::max_view_count);
+    return tab_count > 0 && tab_count <= FFI::MAX_NEW_WINDOW_URLS;
+}
+
 static String read_closed_sessions_for_testing(String const& extension_id)
 {
     JsonArray array;
@@ -235,25 +251,34 @@ static void respond(Request const& request, ExtensionAPIAnswer const& answer)
         request.reply(answer.value, {});
 }
 
-static void closed_session_restored(Request request, Optional<String> const& error, u64 tab_id)
+static void reply_with_restored_session(Request const& request, StringView kind, Optional<String> const& json)
+{
+    auto last_modified = UnixDateTime::now().milliseconds_since_epoch();
+    // The UI committed the restore. If the user has already closed the tab or window again,
+    // the session ID is spent and there is no longer a live object to include in the result.
+    if (json.has_value())
+        request.reply({}, MUST(String::formatted("{{\"lastModified\":{},\"{}\":{}}}", last_modified, kind, *json)));
+    else
+        request.reply({}, MUST(String::formatted("{{\"lastModified\":{}}}", last_modified)));
+}
+
+static void closed_session_restored(Request request, Optional<String> const& error, u64 tab_id, Optional<u64> window_key)
 {
     request.did_receive_reply();
     if (error.has_value()) {
         request.reply(*error, {});
         return;
     }
-    // NB: The UI tells the Hub where the tab is after it answers, so the Session waits for that, and then shows the tab
-    //     as tabs.get() does. As in other browsers, the tab was restored even if it is gone by then.
+    if (window_key.has_value()) {
+        // As for windows.create(), the window report precedes the reply. Its selected tab
+        // could already have moved to another window or closed.
+        auto extension = request.sessions_caller();
+        reply_with_restored_session(request, "window"sv, extension ? ExtensionTabs::window_json_for_key(*extension, *window_key) : Optional<String> {});
+        return;
+    }
     ExtensionTabs::when_tab_placed(tab_id, [request = move(request)](ViewImplementation const* tab) {
-        auto last_modified = UnixDateTime::now().milliseconds_since_epoch();
-        auto extension = Application::extension_registry().find_by_id(request.extension_id);
-        Optional<String> tab_json;
-        if (extension && tab)
-            tab_json = ExtensionTabs::tab_json(*extension, *tab);
-        if (tab_json.has_value())
-            request.reply({}, MUST(String::formatted("{{\"lastModified\":{},\"tab\":{}}}", last_modified, *tab_json)));
-        else
-            request.reply({}, MUST(String::formatted("{{\"lastModified\":{}}}", last_modified)));
+        auto extension = request.sessions_caller();
+        reply_with_restored_session(request, "tab"sv, extension && tab ? ExtensionTabs::tab_json(*extension, *tab) : Optional<String> {});
     });
 }
 
@@ -365,7 +390,7 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
     }
     auto begin = [&] {
         ++s_pending_counts->ensure(extension.id());
-        return Request { move(reply), extension.id() };
+        return Request { move(reply), extension.id(), extension.load_serial() };
     };
     if (namespace_name == "bookmarks"sv) {
         auto edit = extension.bookmarks_request(function_name, arguments_json);
@@ -446,8 +471,8 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
         if (auto const* restore = value.get_pointer<Extension::RestoreClosedSession>()) {
             if (!s_ui->restore_closed_session)
                 return reject("The closed tabs are not available"_string);
-            s_ui->restore_closed_session(restore->closed_session_id, [request = begin()](auto error, u64 tab_id) mutable {
-                closed_session_restored(move(request), error, tab_id);
+            s_ui->restore_closed_session(restore->closed_session_id, [request = begin()](auto error, u64 tab_id, Optional<u64> window_key) mutable {
+                closed_session_restored(move(request), error, tab_id, window_key);
             });
             return;
         }
@@ -455,7 +480,7 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
             request.did_receive_reply();
             if (tabs.is_error())
                 return request.reply("The closed tabs are not available"_string, {});
-            auto extension = Application::extension_registry().find_by_id(request.extension_id);
+            auto extension = request.sessions_caller();
             if (!extension)
                 return request.reply("The extension is not loaded"_string, {});
             respond(request, extension->sessions_recently_closed_result(tabs.value(), max_results));

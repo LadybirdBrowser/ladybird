@@ -1974,13 +1974,17 @@ static BrowserWindow* source_window_for_closed_tab(Optional<SessionWindowId> sou
     return nullptr;
 }
 
-Optional<u64> Application::reopen_closed_session_for_extension(RecentlyClosedSessionUnit const& closed)
+Optional<Application::RestoredSession> Application::reopen_closed_session_for_extension(RecentlyClosedSessionUnit const& closed)
 {
-    auto* window = source_window_for_closed_tab(closed.source_window_id, WebView::IsPrivate::No);
-    if (!window)
-        window = non_private_window_if_any();
-    if (window && !window->isVisible())
-        return {};
+    // A window always reopens on its own. A tab prefers its old window if it's still open.
+    BrowserWindow* window = nullptr;
+    if (!closed.was_window) {
+        window = source_window_for_closed_tab(closed.source_window_id, WebView::IsPrivate::No);
+        if (!window)
+            window = non_private_window_if_any();
+        if (window && !window->isVisible())
+            return {};
+    }
 
     OwnPtr<BrowserWindow> pending;
     if (!window) {
@@ -1988,16 +1992,20 @@ Optional<u64> Application::reopen_closed_session_for_extension(RecentlyClosedSes
         window = pending.ptr();
     }
 
-    auto batch = window->batch_reports_to_hub();
-    auto restored = window->restore_closed_session_for_extension(closed);
+    auto restored = window->restore_closed_session_for_extension(closed, [&](auto const& geometry) {
+        if (pending) {
+            auto configuration = geometry.has_value() ? window_configuration_for(*geometry) : configuration_for_new_window();
+            present_window(*pending.leak_ptr(), configuration, ShowWindow::Yes);
+        }
+    });
     if (!restored.has_value()) {
         if (pending && window->session_window_id().has_value())
             window->session().window_detached(*window->session_window_id());
         return {};
     }
-    if (pending)
-        present_window(*pending.leak_ptr(), configuration_for_new_window(), ShowWindow::Yes);
-    return restored;
+    if (closed.was_window)
+        return RestoredSession { .window_key = window->hub_window_key() };
+    return RestoredSession { .tab_id = *restored };
 }
 
 Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> unit_id, ReopenClosedWindow reopen_closed_window)
