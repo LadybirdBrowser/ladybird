@@ -958,8 +958,6 @@ public:
     void update_view_transition_pseudo_element_styles();
     bool rendering_suppression_for_view_transitions() const { return m_rendering_suppression_for_view_transitions; }
     void set_rendering_suppression_for_view_transitions(bool);
-    CSS::StyleSheetState* dynamic_view_transition_style_sheet() const;
-    void ensure_dynamic_view_transition_style_sheet();
 
     void reset_cursor_blink_cycle();
 

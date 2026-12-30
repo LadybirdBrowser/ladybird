@@ -249,7 +249,7 @@ static StyleSheetState& user_agent_stylesheet(UserAgentStyleSheetKind kind)
     static auto& sheets = *new Array<RefPtr<StyleSheetState>, 4>;
     auto& sheet = sheets[to_underlying(kind)];
     if (!sheet)
-        sheet = StyleSheetState::create(RustRuleList { Parser::ValueParserFFI::rust_preparsed_user_agent_stylesheet(kind) }, nullptr, {}, {});
+        sheet = StyleSheetState::create(Parser::ValueParserFFI::rust_user_agent_style_sheet_create(kind), nullptr);
     return *sheet;
 }
 

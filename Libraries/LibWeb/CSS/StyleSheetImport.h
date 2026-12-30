@@ -9,9 +9,8 @@
 #include <AK/RefCounted.h>
 #include <LibGC/Cell.h>
 #include <LibGC/CellAllocator.h>
-#include <LibWeb/CSS/RustImportRule.h>
+#include <LibWeb/CSS/RustRule.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/CSS/URL.h>
 
 namespace Web::CSS {
 
@@ -25,12 +24,8 @@ public:
     static NonnullRefPtr<StyleSheetImport> create(RustRuleView const&, GC::Ptr<DOM::Document>);
 
     u64 identity() const { return m_identity; }
-    RustRule const& native_rule() const;
-    URL const& url() const;
-    Utf16String const& href() const { return url().url(); }
 
     StyleSheetState* parent_style_sheet() const { return m_parent_style_sheet.ptr(); }
-    Optional<::URL::URL> const& requested_url() const { return m_requested_url; }
     StyleSheetState* loaded_style_sheet() const { return m_style_sheet.ptr(); }
     void set_parent_style_sheet(StyleSheetState*);
 
@@ -41,23 +36,19 @@ public:
     StyleSheetState::LoadingState loading_state() const { return m_loading_state; }
     void set_loading_state(StyleSheetState::LoadingState);
 
-    void did_parse_style_sheet(StyleSheetState const& parent_style_sheet, RustRuleList, ::URL::URL, ReferrerPolicy::ReferrerPolicy, bool is_cors_same_origin);
+    void start_loading();
+    void set_style_sheet(Parser::ValueParserFFI::NativeStyleSheet const*);
     void finish_loading();
 
 private:
-    StyleSheetImport(u64 identity, RustImportRule, RustMediaList, GC::Ptr<DOM::Document>);
+    StyleSheetImport(u64 identity, RustRule, GC::Ptr<DOM::Document>);
     void fetch();
-    void set_style_sheet(NonnullRefPtr<StyleSheetState>);
 
     StyleSheetState::LoadingState m_loading_state { StyleSheetState::LoadingState::Unloaded };
     u64 m_identity;
-    mutable Optional<RustRule> m_native_rule;
-    RustImportRule m_rule;
-    mutable Optional<URL> m_cached_url;
-    Optional<::URL::URL> m_requested_url;
+    RustRule m_rule;
     GC::Ptr<DOM::Document> m_document;
     WeakPtr<StyleSheetState> m_parent_style_sheet;
-    RustMediaList m_media_list;
     RefPtr<StyleSheetState> m_style_sheet;
     mutable GC::Weak<Bindings::RustInterfaceCell> m_cssom_rule;
 };
@@ -69,23 +60,19 @@ class StyleSheetImportCell final : public GC::Cell {
     GC_DECLARE_ALLOCATOR(StyleSheetImportCell);
 
 public:
-    [[nodiscard]] static GC::Ref<StyleSheetImportCell> create(NonnullRefPtr<StyleSheetImport>, RefPtr<StyleSheetState> loading_parent_style_sheet = {});
+    [[nodiscard]] static GC::Ref<StyleSheetImportCell> create(NonnullRefPtr<StyleSheetImport>);
 
     StyleSheetImport& import() const { return *m_import; }
-    StyleSheetState const* loading_parent_style_sheet() const { return m_loading_parent_style_sheet; }
 
 private:
-    StyleSheetImportCell(NonnullRefPtr<StyleSheetImport> import, RefPtr<StyleSheetState> loading_parent_style_sheet)
+    explicit StyleSheetImportCell(NonnullRefPtr<StyleSheetImport> import)
         : m_import(move(import))
-        , m_loading_parent_style_sheet(move(loading_parent_style_sheet))
     {
     }
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
     NonnullRefPtr<StyleSheetImport> m_import;
-    // The style sheet that held the import as its fetch began, for the fetch only. The import may leave it meanwhile.
-    RefPtr<StyleSheetState> m_loading_parent_style_sheet;
 };
 
 }

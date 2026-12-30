@@ -11,7 +11,7 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::keyframes::KeyframeSelector;
-use crate::css::parser::query_parser::css_query_evaluate_supports;
+use crate::css::parser::query_parser::supports_query_matches;
 use crate::css::parser::syntax::{SyntaxNode, SyntaxType};
 use crate::css::rule::{NativeRuleList, NativeRuleType};
 use crate::css::selector_parser::StyleNestingParent;
@@ -431,20 +431,18 @@ fn value_graphs_are_shared_and_destroyed_without_worker_callbacks() {
 
 #[test]
 fn url_text_clones_share_native_storage_and_outlive_their_input() {
-    use crate::css::style_value::{RetainedString, rust_css_url_text_view};
+    use crate::css::style_value::RetainedString;
     std::thread::spawn(|| {
         for spelling in ["image.png", "café😀.png"] {
             let input = utf16(spelling);
             let text = RetainedString::from_utf16(&input).unwrap();
             let copy = text.clone();
-            let original_view = rust_css_url_text_view(&text);
-            let copied_view = rust_css_url_text_view(&copy);
-            let parts = |view: crate::css::ffi_support::FfiUtf16View<'_>| match view.units().unwrap() {
+            let parts = |text: &RetainedString| match text.units() {
                 TokenizerInput::Latin1(units) => (units.as_ptr().addr(), units.len(), true),
                 TokenizerInput::Utf16(units) => (units.as_ptr().addr(), units.len(), false),
             };
-            assert_eq!(parts(original_view), parts(copied_view));
-            assert_eq!(parts(original_view).2, spelling.is_ascii());
+            assert_eq!(parts(&text), parts(&copy));
+            assert_eq!(parts(&text).2, spelling.is_ascii());
             drop((input, text));
             let mut retained = Vec::new();
             copy.units().append_to(&mut retained);
@@ -525,9 +523,9 @@ fn import_preludes_outlive_the_worker_and_shared_sheet() {
     assert!(anonymous.layer.as_ref().unwrap().units().is_empty());
     assert!(unlayered.layer.is_none());
     assert!(unlayered.supports.is_none());
-    assert_eq!(css_query_evaluate_supports(named.supports.as_deref()), 1);
-    assert_eq!(css_query_evaluate_supports(anonymous.supports.as_deref()), 0);
-    assert_eq!(css_query_evaluate_supports(Some(&*supports)), 1);
+    assert!(supports_query_matches(named.supports.as_deref().unwrap()));
+    assert!(!supports_query_matches(anonymous.supports.as_deref().unwrap()));
+    assert!(supports_query_matches(&supports));
     assert_eq!(serialize_style_value_to_utf16(&named.url), utf16("url(\"a.css\")"));
 }
 
@@ -774,10 +772,7 @@ fn independent_workers_read_the_same_immutable_graph() {
             assert_eq!(serialize_style_value_to_utf16(&expected_value), utf16("13px"));
             assert_eq!(sheet.roots.len(), 4);
             assert_eq!(sheet.rule_selectors(sheet.root(0)).unwrap().selectors.len(), 1);
-            assert_eq!(
-                css_query_evaluate_supports(sheet.root(1).supports_condition().map(|value| &**value)),
-                1
-            );
+            assert!(supports_query_matches(sheet.root(1).supports_condition().unwrap()));
             let ParsedRuleChild::Rule(nested) = sheet.children_of(sheet.root(1))[0] else {
                 panic!()
             };

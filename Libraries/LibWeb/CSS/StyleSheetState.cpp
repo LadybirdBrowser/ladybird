@@ -15,12 +15,8 @@
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/RustFFI.h>
-#include <LibWeb/DOMURL/DOMURL.h>
-#include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/Infra/SerializedURL.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/StyleEngineRustFFI.h>
-#include <LibWeb/WebIDL/ExceptionOr.h>
 
 namespace Web::CSS {
 
@@ -32,9 +28,7 @@ void web_css_style_sheet_set_owners(void* sheet, void* parent_style_sheet, void*
 
 // NB: What the implementation of the sheets in Rust asks of the C++ code of LibWeb.
 extern "C" {
-void* web_css_create_constructed_style_sheet(void* document, Parser::ValueParserFFI::MediaList const* media, FlatPtr const* base_url);
 size_t web_css_sheet_state_external_memory_size(void const* companion);
-bool web_css_sheet_state_location(void const* companion, size_t* location);
 void* web_css_sheet_state_import_rule(void const* companion, u64 identity);
 void* web_css_sheet_state_cssom_sheet(void const* companion);
 }
@@ -44,44 +38,9 @@ static StyleSheetState const& state_from_companion(void const* companion)
     return *static_cast<StyleSheetState const*>(companion);
 }
 
-// Steps 1 to 3, 11 and 12 of https://drafts.csswg.org/cssom/#dom-cssstylesheet-cssstylesheet
-void* web_css_create_constructed_style_sheet(void* document_cell, Parser::ValueParserFFI::MediaList const* media, FlatPtr const* base_url)
-{
-    auto& document = *static_cast<DOM::Document*>(static_cast<GC::Cell*>(document_cell));
-
-    // 1. Construct a new CSSStyleSheet object sheet.
-    // 2. Set sheet’s location to the base URL of the associated Document for the current principal global object.
-    auto sheet = StyleSheetState::create(RustRuleList {}, &document, RustMediaList { Parser::ValueParserFFI::rust_media_list_retain(media) }, document.base_url());
-
-    // 3. Set sheet’s stylesheet base URL to the baseURL attribute value from options.
-    if (base_url) {
-        // AD-HOC: This isn't explicitly mentioned in the specification, but multiple modern browsers do this.
-        auto base_url_text = Utf16String::from_raw(*base_url);
-        auto url = DOMURL::parse(base_url_text.utf16_view(), sheet->location());
-        if (!url.has_value())
-            return nullptr;
-
-        sheet->set_base_url(url);
-    }
-
-    // 11. Set sheet’s Constructor document to the associated Document for the current global object.
-    sheet->set_constructor_document(&document);
-
-    return &sheet->cssom_sheet();
-}
-
 size_t web_css_sheet_state_external_memory_size(void const* companion)
 {
     return state_from_companion(companion).external_memory_size();
-}
-
-bool web_css_sheet_state_location(void const* companion, size_t* location)
-{
-    auto href = state_from_companion(companion).href_for_bindings();
-    if (!href.has_value())
-        return false;
-    *location = href.release_value().into_raw();
-    return true;
 }
 
 void* web_css_sheet_state_import_rule(void const* companion, u64 identity)
@@ -94,43 +53,24 @@ void* web_css_sheet_state_cssom_sheet(void const* companion)
     return &state_from_companion(companion).cssom_sheet();
 }
 
-NonnullRefPtr<StyleSheetState> StyleSheetState::create(RustRuleList rules, GC::Ptr<DOM::Document> document, RustMediaList media, Optional<::URL::URL> location, Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy, StyleSheetImport const* import)
+NonnullRefPtr<StyleSheetState> StyleSheetState::create(Parser::ValueParserFFI::NativeStyleSheet const* sheet, GC::Ptr<DOM::Document> document)
 {
-    return adopt_ref(*new StyleSheetState(move(rules), document, move(media), move(location), fetched_referrer_policy, import));
+    return adopt_ref(*new StyleSheetState(sheet, document));
 }
 
 NonnullRefPtr<StyleSheetState> StyleSheetState::parse(GC::Ptr<DOM::Document> document, Utf16View text, IsContentBlocker is_content_blocker)
 {
-    auto const* rules = StyleEngineFFI::rust_css_parse_style_sheet(document.ptr(), Parser::ffi_utf16_view(text), is_content_blocker == IsContentBlocker::Yes);
-    return create(RustRuleList { rules }, document, {}, {});
+    return create(StyleEngineFFI::rust_css_parse_style_sheet(document.ptr(), Parser::ffi_utf16_view(text), is_content_blocker == IsContentBlocker::Yes), document);
 }
 
-StyleSheetState::StyleSheetState(RustRuleList rules, GC::Ptr<DOM::Document> document, RustMediaList media, Optional<::URL::URL> location, Optional<ReferrerPolicy::ReferrerPolicy> fetched_referrer_policy, StyleSheetImport const* import)
-    : m_native_sheet(move(rules), move(media), this)
-    , m_parent_style_sheet(import ? import->parent_style_sheet() : nullptr)
-    , m_fetched_referrer_policy(fetched_referrer_policy)
+StyleSheetState::StyleSheetState(Parser::ValueParserFFI::NativeStyleSheet const* sheet, GC::Ptr<DOM::Document> document)
+    : m_native_sheet(sheet, this)
 {
     m_native_sheet.engine().parsing_document = document.ptr();
-    // The sheet takes its import's requested URL, but not the import itself: It would report its loading state to the
-    // import while its own imports are still being attached.
-    if (import)
-        m_requested_url = import->requested_url();
-    if (location.has_value())
-        set_location(move(location));
-
     recalculate_rule_caches();
 }
 
 StyleSheetState::~StyleSheetState() = default;
-
-Optional<Utf16String> StyleSheetState::source_text() const
-{
-    bool has_text = false;
-    auto text = Utf16String::adopt_raw(Parser::ValueParserFFI::rust_rule_list_source_text(m_native_sheet.rules().handle(), &has_text));
-    if (!has_text)
-        return {};
-    return text;
-}
 
 void StyleSheetState::set_owner_import(RefPtr<StyleSheetImport> import)
 {
@@ -212,17 +152,6 @@ GC::Ptr<DOM::Document> StyleSheetState::owning_document() const
         return element->document();
 
     return nullptr;
-}
-
-Optional<::URL::URL> StyleSheetState::style_resource_base_url() const
-{
-    if (auto url = base_url(); url.has_value())
-        return url;
-    if (auto url = location(); url.has_value())
-        return url;
-    if (auto document = owning_document())
-        return HTML::relevant_settings_object(*document).api_base_url();
-    return {};
 }
 
 void StyleSheetState::recalculate_rule_caches()
@@ -363,29 +292,10 @@ void StyleSheetState::set_media(Utf16View text)
     StyleEngineFFI::rust_sheet_media_changed(m_native_sheet.handle());
 }
 
-Optional<String> StyleSheetState::href() const
-{
-    if (m_location.has_value())
-        return m_location->to_string();
-    return {};
-}
-
-Optional<Utf16String> StyleSheetState::href_for_bindings() const
-{
-    if (auto href = this->href(); href.has_value())
-        return utf16_string_from_url_ascii(*href);
-    return {};
-}
-
 ReadonlySpan<GC::Member<DOM::Node>> StyleSheetState::owning_documents_or_shadow_roots() const
 {
     auto const& owners = m_native_sheet.engine().owners;
     return { owners.items, owners.size };
-}
-
-void StyleSheetState::set_constructor_document(GC::Ptr<DOM::Document const> document)
-{
-    m_native_sheet.engine().constructor_document = const_cast<DOM::Document*>(document.ptr());
 }
 
 SheetID StyleSheetState::style_engine_sheet_id() const
@@ -419,13 +329,6 @@ void StyleSheetState::set_parent_css_style_sheet(StyleSheetState* parent)
 namespace Web {
 
 // NB: What the style elements ask of C++, see Rust/src/html/style_element.rs.
-void* DOM::RustFFI::web_html_style_element_parse_a_style_sheet(DOM::Node* element, size_t text)
-{
-    auto source = Utf16String::from_raw(text);
-    auto sheet = CSS::StyleSheetState::parse(element->document(), source.utf16_view());
-    return const_cast<CSS::Parser::ValueParserFFI::NativeStyleSheet*>(sheet.leak_ref().native_sheet().handle());
-}
-
 u8 DOM::RustFFI::web_html_style_element_sheet_loading_state(void const* companion)
 {
     return to_underlying(static_cast<CSS::StyleSheetState const*>(companion)->loading_state());

@@ -2362,12 +2362,9 @@ fn preparsed_user_agent_stylesheet(kind: UserAgentStyleSheetKind) -> &'static Pa
     }
 }
 
-/// Returns a native rule list backed by the compile-time parsed UA style sheet for `kind`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_preparsed_user_agent_stylesheet(kind: UserAgentStyleSheetKind) -> *const NativeRuleList {
-    Rc::into_raw(NativeRuleList::from_parsed(SharedSheet::Static(
-        preparsed_user_agent_stylesheet(kind),
-    )))
+/// A native rule list backed by the compile-time parsed UA style sheet for `kind`.
+pub fn preparsed_user_agent_rules(kind: UserAgentStyleSheetKind) -> Rc<NativeRuleList> {
+    NativeRuleList::from_parsed(SharedSheet::Static(preparsed_user_agent_stylesheet(kind)))
 }
 
 /// Returns the text the compile-time parsed UA style sheet for `kind` was parsed from, as an owned

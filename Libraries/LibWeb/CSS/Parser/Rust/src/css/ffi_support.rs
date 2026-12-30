@@ -203,13 +203,6 @@ impl<'a> FfiUtf16View<'a> {
         }
     }
 
-    pub(crate) fn from_input(input: TokenizerInput<'a>) -> Self {
-        match input {
-            TokenizerInput::Latin1(units) => Self::from_latin1(units),
-            TokenizerInput::Utf16(units) => Self::from_utf16(units),
-        }
-    }
-
     pub fn is_empty(self) -> bool {
         self.length == 0
     }

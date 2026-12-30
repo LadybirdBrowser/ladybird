@@ -8,12 +8,18 @@ use crate::css::container_conditions::ContainerConditionsData;
 use crate::css::ffi_support::OwnedRc;
 use crate::css::media_list::MediaList;
 use crate::css::parser::query_parser::{FfiMediaEnvironment, MediaEnvironment};
+use crate::css::parser::syntax_parser::preparsed_user_agent_rules;
 use crate::css::rule::read::RuleRef;
 use crate::css::rule::{FfiRuleTraversalOrder, NativeRule, NativeRuleList, NativeRuleType};
+use crate::css::static_data::UserAgentStyleSheetKind;
 use crate::css::style::scope_sheets::ScopeSheet;
 use crate::css::style::shared_sheets::SharedCompiledSheet;
 use crate::css::style::sheet_owners::SheetEngineState;
 use crate::fast_hash::FastMap;
+use ak::Utf16String;
+use liburl_rust::Url;
+use liburl_rust::url::ExcludeFragment;
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -25,7 +31,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static NEXT_SHEET_IDENTITY: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy)]
-#[repr(u8)]
 pub enum NativeStyleSheetFlag {
     Disabled = 1,
     Alternate = 2,
@@ -34,6 +39,34 @@ pub enum NativeStyleSheetFlag {
     DisallowModification = 16,
     /// Whether the sheet was injected into its document from outside of it, as by a WebExtension.
     Injected = 32,
+}
+
+/// Where a style sheet came from.
+#[derive(Default)]
+pub struct StyleSheetSource {
+    /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-location
+    pub location: Option<Url>,
+    /// https://drafts.csswg.org/cssom/#concept-css-style-sheet-stylesheet-base-url
+    pub base_url: Option<Url>,
+    /// The URL the import that loaded this sheet requested, before any redirect.
+    pub requested_url: Option<Url>,
+    /// AD-HOC: The referrer policy of the response that this style sheet was fetched from, or none if it was not
+    ///         fetched.
+    pub fetched_referrer_policy: Option<ReferrerPolicy>,
+}
+
+impl StyleSheetSource {
+    /// https://drafts.csswg.org/cssom/#dom-stylesheet-href
+    pub fn href(&self) -> Option<Utf16String> {
+        self.location
+            .as_ref()
+            .map(|url| Utf16String::from_ascii(url.as_str().as_bytes()))
+    }
+
+    /// The style resource base URL of a sheet from here, unless that is the API base URL of its environment.
+    pub fn own_base_url(&self) -> Option<&Url> {
+        self.base_url.as_ref().or(self.location.as_ref())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -86,6 +119,7 @@ pub struct NativeStyleSheet {
     identity: u64,
     rules: Rc<NativeRuleList>,
     media: MediaList,
+    source: StyleSheetSource,
     imports: RefCell<FastMap<u64, Rc<NativeStyleSheet>>>,
     shared_compiled: Cell<Option<Rc<SharedCompiledSheet>>>,
     /// The position of each owner in the list of them, by its compressed pointer, once the sheet has many owners.
@@ -133,6 +167,10 @@ impl NativeStyleSheet {
         } else {
             self.flags.get() & !mask
         });
+    }
+
+    pub fn source(&self) -> &StyleSheetSource {
+        &self.source
     }
 
     pub(crate) fn media_state(&self) -> NativeStyleSheetMediaState {
@@ -190,6 +228,20 @@ impl NativeStyleSheet {
         let parent = self.parent.take();
         self.parent.set(parent.clone());
         parent.upgrade().filter(|parent| !parent.companion().is_null())
+    }
+
+    /// Whether this sheet, or one that imports it, came from `url`, which its fragment does not tell apart.
+    pub fn is_or_is_imported_by_a_sheet_from(&self, url: &Url) -> bool {
+        let is_from_url = |source: &StyleSheetSource| {
+            [&source.location, &source.base_url, &source.requested_url]
+                .into_iter()
+                .flatten()
+                .any(|other| other.serialize(ExcludeFragment::Yes) == url.serialize(ExcludeFragment::Yes))
+        };
+        is_from_url(&self.source)
+            || self
+                .parent()
+                .is_some_and(|parent| parent.is_or_is_imported_by_a_sheet_from(url))
     }
 
     pub(crate) fn identity(&self) -> u64 {
@@ -618,6 +670,10 @@ impl NativeStyleSheet {
     }
 
     pub(crate) fn new(rules: Rc<NativeRuleList>, media: MediaList) -> Rc<Self> {
+        Self::with_source(rules, media, StyleSheetSource::default())
+    }
+
+    pub fn with_source(rules: Rc<NativeRuleList>, media: MediaList, source: StyleSheetSource) -> Rc<Self> {
         let identity = NEXT_SHEET_IDENTITY
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| value.checked_add(1))
             .expect("stylesheet identity overflow");
@@ -625,6 +681,7 @@ impl NativeStyleSheet {
             identity,
             rules,
             media,
+            source,
             flags: Cell::new(NativeStyleSheetFlag::OriginClean as u8),
             media_state: Cell::new(NativeStyleSheetMediaState::Unevaluated),
             imports: RefCell::default(),
@@ -680,17 +737,19 @@ impl Drop for NativeStyleSheet {
     }
 }
 
-/// Makes the native sheet of `companion`, a CSS::StyleSheetState, and points `engine` at the state it keeps of how its
-/// documents hold it, a DOM::RustFFI::SheetEngineState.
+/// The native sheet of one of the user agent style sheets.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_create(
-    rules: crate::css::ffi_support::RcRef<'_, NativeRuleList>,
-    media: &MediaList,
-    companion: *const c_void,
-) -> *const NativeStyleSheet {
-    let sheet = NativeStyleSheet::new(rules.to_rc(), media.clone());
+pub extern "C" fn rust_user_agent_style_sheet_create(kind: UserAgentStyleSheetKind) -> *const NativeStyleSheet {
+    Rc::into_raw(NativeStyleSheet::new(
+        preparsed_user_agent_rules(kind),
+        MediaList::default(),
+    ))
+}
+
+/// Sets the CSS::StyleSheetState of the sheet.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_style_sheet_set_companion(sheet: &NativeStyleSheet, companion: *const c_void) {
     sheet.companion.set(companion);
-    Rc::into_raw(sheet)
 }
 
 /// Lets go of the sheet as its CSS::StyleSheetState dies.
@@ -1016,16 +1075,6 @@ pub(crate) fn publish_layer_order(
     has_layers
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_flag(sheet: &NativeStyleSheet, flag: NativeStyleSheetFlag) -> bool {
-    sheet.flag(flag)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_set_flag(sheet: &NativeStyleSheet, flag: NativeStyleSheetFlag, value: bool) {
-    sheet.set_flag(flag, value);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1256,7 +1305,7 @@ mod tests {
         let first = sheet(&parsed);
         set_media(&first, "screen");
         let second = NativeStyleSheet::new(NativeRuleList::from_parsed(parsed.clone()), first.media.share());
-        assert!(rust_style_sheet_flag(&first, NativeStyleSheetFlag::OriginClean));
+        assert!(first.flag(NativeStyleSheetFlag::OriginClean));
         for flag in [
             NativeStyleSheetFlag::Disabled,
             NativeStyleSheetFlag::Alternate,
@@ -1265,14 +1314,14 @@ mod tests {
         ] {
             let mask = flag as u8;
             assert_eq!(first.flags.get() & mask, 0);
-            rust_style_sheet_set_flag(&first, flag, true);
+            first.set_flag(flag, true);
             assert_ne!(first.flags.get() & mask, 0);
             assert_eq!(second.flags.get() & mask, 0);
         }
-        rust_style_sheet_set_flag(&first, NativeStyleSheetFlag::OriginClean, false);
-        rust_style_sheet_set_flag(&first, NativeStyleSheetFlag::Disabled, false);
-        assert!(rust_style_sheet_flag(&first, NativeStyleSheetFlag::Constructed));
-        assert!(rust_style_sheet_flag(&second, NativeStyleSheetFlag::OriginClean));
+        first.set_flag(NativeStyleSheetFlag::OriginClean, false);
+        first.set_flag(NativeStyleSheetFlag::Disabled, false);
+        assert!(first.flag(NativeStyleSheetFlag::Constructed));
+        assert!(second.flag(NativeStyleSheetFlag::OriginClean));
         first.rules.remove(0);
         set_media(&first, "print, screen");
         assert_eq!(second.rules.len(), 2);

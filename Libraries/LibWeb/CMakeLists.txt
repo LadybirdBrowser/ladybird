@@ -23,7 +23,6 @@ set(SOURCES
     CSS/RustDeclarationBlock.cpp
     CSS/CSSStyleProperties.cpp
     CSS/CustomPropertyData.cpp
-    CSS/Fetch.cpp
     CSS/Invalidation/ElementStateInvalidator.cpp
     CSS/MediaList.cpp
     CSS/Screen.cpp
@@ -37,8 +36,6 @@ set(SOURCES
     CSS/StyleSheetState.cpp
     CSS/StyleValues/CursorStyleValue.cpp
     CSS/StyleValues/RustStyleValueHandle.cpp
-    CSS/Supports.cpp
-    CSS/URL.cpp
     DOM/AbortController.cpp
     DOM/AbstractElement.cpp
     DOM/AbstractRange.cpp

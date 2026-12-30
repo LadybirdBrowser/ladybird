@@ -3442,60 +3442,15 @@ bool Document::has_skipped_resize_observations()
     return m_document_core.resize_observers && web_rust_document_resize_observers_has_skipped_observations(m_document_core.resize_observers.ptr());
 }
 
-CSS::StyleSheetState* Document::dynamic_view_transition_style_sheet() const
-{
-    return static_cast<CSS::StyleSheetState*>(const_cast<void*>(CSS::StyleEngineFFI::rust_style_scope_view_transition_sheet(this, nullptr)));
-}
-
-void Document::ensure_dynamic_view_transition_style_sheet()
-{
-    if (!dynamic_view_transition_style_sheet())
-        CSS::StyleEngineFFI::rust_style_scope_view_transition_sheet(this, CSS::StyleSheetState::create({}, nullptr, {}, {})->native_sheet().handle());
-}
-
-static Optional<CSS::StyleSheetState&> find_style_sheet_with_url(Utf16View url, CSS::StyleSheetState& style_sheet)
-{
-    if (style_sheet.href_for_bindings() == url)
-        return style_sheet;
-
-    for (auto& import_rule : style_sheet.import_rules()) {
-        if (import_rule->loaded_style_sheet()) {
-            if (auto match = find_style_sheet_with_url(url, *import_rule->loaded_style_sheet()); match.has_value())
-                return match;
-        }
-    }
-
-    return {};
-}
-
 Optional<Utf16String> Document::get_style_sheet_source(CSS::StyleSheetIdentifier const& identifier) const
 {
     switch (identifier.type) {
     case CSS::StyleSheetIdentifier::Type::StyleElement:
-        if (identifier.dom_element_unique_id.has_value()) {
-            if (auto* node = Node::from_unique_id(*identifier.dom_element_unique_id)) {
-                if (node->is_html_style_element() || node->is_svg_style_element()) {
-                    if (auto const* sheet = static_cast<CSS::StyleSheetState const*>(RustFFI::rust_html_style_element_associated_css_style_sheet(node)))
-                        return sheet->source_text();
-                }
-            }
-        }
-        return {};
     case CSS::StyleSheetIdentifier::Type::LinkElement:
     case CSS::StyleSheetIdentifier::Type::ImportRule: {
-        if (!identifier.url.has_value()) {
-            dbgln("Attempting to get link or imported style-sheet with no url; giving up");
-            return {};
-        }
-
-        Optional<Utf16String> result;
-        style_scope().for_each_css_and_adopted_style_sheet([&](auto& style_sheet) {
-            if (result.has_value())
-                return;
-            if (auto match = find_style_sheet_with_url(identifier.url.value(), style_sheet); match.has_value())
-                result = match->source_text();
-        });
-        return result;
+        auto const* element = identifier.dom_element_unique_id.has_value() ? Node::from_unique_id(*identifier.dom_element_unique_id) : nullptr;
+        auto source = CSS::StyleEngineFFI::rust_css_style_sheet_source(this, element, identifier.url.has_value() ? Utf16String { *identifier.url }.into_raw() : 0);
+        return source ? Utf16String::adopt_raw(source) : Optional<Utf16String> {};
     }
     case CSS::StyleSheetIdentifier::Type::UserAgent:
         return CSS::StyleComputer::user_agent_style_sheet_source(identifier.url->utf16_view());

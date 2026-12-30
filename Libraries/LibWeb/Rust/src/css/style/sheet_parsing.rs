@@ -9,6 +9,7 @@
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::ffi_support::FfiUtf16View;
 use crate::css::media_features::FfiViewportSize;
+use crate::css::media_list::MediaList;
 use crate::css::parser::syntax_parser::{ParsedStyleSheet, only_rule, parse_shared_rule, parse_shared_stylesheet};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::rule::{NativeRule, NativeRuleList, RuleInsertionResult};
@@ -128,23 +129,15 @@ impl NativeStyleSheet {
 }
 
 /// The rules of `text`, the text of a style sheet for `document`, or for no document.
-///
-/// # Safety
-///
-/// This runs on the document thread, on which no code holds a borrow of a node.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_css_parse_style_sheet(
-    document: Option<&NodeCell>,
-    text: FfiUtf16View,
+pub(crate) fn parse_the_rules_of_a_style_sheet(
+    document: Option<NodeRef>,
+    text: TokenizerInput<'_>,
     is_content_blocker: bool,
-) -> *const NativeRuleList {
-    // SAFETY: Guaranteed by the caller.
-    let cx = unsafe { OnMainThreadByContract::new() };
-    let Some(text) = text.units().filter(|text| !text.is_empty()) else {
-        return Rc::into_raw(NativeRuleList::new(Vec::new(), None));
-    };
-    let document = document.map(|document| DocumentContext::of(node(cx, document)));
-    let parse = document.unwrap_or_default().parse(|context| {
+) -> Rc<NativeRuleList> {
+    if text.is_empty() {
+        return NativeRuleList::new(Vec::new(), None);
+    }
+    let parse = document.map(DocumentContext::of).unwrap_or_default().parse(|context| {
         parse_shared_stylesheet(
             text,
             Some(&ParseContext {
@@ -154,7 +147,27 @@ pub unsafe extern "C" fn rust_css_parse_style_sheet(
         )
     });
     parse.report_errors();
-    Rc::into_raw(NativeRuleList::from_parsed(parse))
+    NativeRuleList::from_parsed(parse)
+}
+
+/// The native sheet of `text`, the text of a style sheet for `document`, or for no document.
+///
+/// # Safety
+///
+/// This runs on the document thread, on which no code holds a borrow of a node.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_css_parse_style_sheet(
+    document: Option<&NodeCell>,
+    text: FfiUtf16View,
+    is_content_blocker: bool,
+) -> *const NativeStyleSheet {
+    // SAFETY: Guaranteed by the caller.
+    let document = document.map(|document| node(unsafe { OnMainThreadByContract::new() }, document));
+    let text = text.units().unwrap_or(TokenizerInput::Latin1(&[]));
+    Rc::into_raw(NativeStyleSheet::new(
+        parse_the_rules_of_a_style_sheet(document, text, is_content_blocker),
+        MediaList::default(),
+    ))
 }
 
 /// Inserts the rule that `text` parses to, for a C++ test of what the edit does to a sheet that shares its rules.

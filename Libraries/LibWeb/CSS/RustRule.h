@@ -9,7 +9,6 @@
 #include <AK/Function.h>
 #include <AK/StdLibExtras.h>
 #include <AK/Vector.h>
-#include <LibWeb/CSS/RustImportRule.h>
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/ValueParserRustFFI.h>
 
@@ -19,12 +18,9 @@ class RustRule {
 public:
     using Type = Parser::ValueParserFFI::NativeRuleType;
 
+    // Adopt an owned reference returned by Rust.
     explicit RustRule(Parser::ValueParserFFI::NativeRule const* rule)
-        : m_rule(Parser::ValueParserFFI::rust_rule_retain(rule))
-    {
-    }
-    RustRule(RustRule const& other)
-        : RustRule(other.m_rule)
+        : m_rule(rule)
     {
     }
     RustRule(RustRule&& other)
@@ -48,8 +44,7 @@ public:
     }
     u64 identity() const { return Parser::ValueParserFFI::rust_rule_view_identity(&m_view); }
     RustRule::Type type() const { return Parser::ValueParserFFI::rust_rule_view_type(&m_view); }
-    RustImportRule import_rule() const { return RustImportRule { Parser::ValueParserFFI::rust_rule_view_import(&m_view) }; }
-    RustMediaList import_media() const { return RustMediaList { Parser::ValueParserFFI::rust_rule_view_import_media(&m_view) }; }
+    RustRule import_rule() const { return RustRule { Parser::ValueParserFFI::rust_rule_view_import(&m_view) }; }
 
 private:
     Parser::ValueParserFFI::NativeRuleView const& m_view;
@@ -64,10 +59,6 @@ public:
         Borrow,
     };
 
-    RustRuleList()
-        : m_list(Parser::ValueParserFFI::rust_rule_list_create())
-    {
-    }
     // Adopt an owned reference returned by Rust.
     explicit RustRuleList(Parser::ValueParserFFI::NativeRuleList const* list, Ownership ownership = Ownership::Adopt)
         : m_list(list)

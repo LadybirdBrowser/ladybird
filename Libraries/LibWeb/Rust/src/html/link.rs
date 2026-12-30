@@ -27,12 +27,13 @@ use std::sync::Arc;
 
 use ak::Utf16StringUnits;
 
+use crate::css::media_list::MediaList;
 use crate::css::parser::syntax_parser::ParsedStyleSheet;
 use crate::css::rule::NativeRuleList;
 use crate::css::style::scope_sheets::{self, RawSheet, ScopeSheet};
 use crate::css::style::sheet_input::{self, RecordInEngine};
 use crate::css::style::sheet_parsing::FetchedStyleSheet;
-use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
+use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag, StyleSheetSource};
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::bindings;
 use crate::dom::bindings::OnMainThread;
@@ -89,6 +90,7 @@ use liburl_rust::url::ExcludeFragment;
 use liburl_rust::url::percent_decode_bytes;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 
 unsafe extern "C" {
     /// Stops the fetch of `controller`, a Fetch::Infrastructure::FetchController.
@@ -105,20 +107,6 @@ unsafe extern "C" {
         mime_type: ak::Span<'_, u8>,
         fetch_generation: u64,
     );
-    /// The NativeStyleSheet of a new CSS style sheet of `document` with `rules`, a NativeRuleList which this takes a
-    /// reference to. A reference to the state of the sheet passes to the caller.
-    fn web_html_link_element_create_style_sheet(
-        document: RawNodeRef,
-        rules: *const c_void,
-        location: &RustUrl,
-        base_url: &RustUrl,
-        referrer_policy: u8,
-    ) -> NonNull<c_void>;
-    /// As for web_html_link_element_create_style_sheet(), for a sheet without rules.
-    fn web_html_link_element_create_empty_style_sheet(
-        document: RawNodeRef,
-        location: Option<&RustUrl>,
-    ) -> NonNull<c_void>;
 }
 
 // The link types that apply to a link element, as LinkCore keeps them.
@@ -1364,8 +1352,7 @@ pub struct LinkedResource<'a> {
     pub mime_type: Option<MimeType>,
     pub is_cors_same_origin: bool,
     pub is_same_origin_with_document: bool,
-    /// A ReferrerPolicy::ReferrerPolicy.
-    pub referrer_policy: u8,
+    pub referrer_policy: ReferrerPolicy,
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#process-the-linked-resource
@@ -1405,10 +1392,8 @@ fn process_the_linked_icon_resource(link: NodeRef, resource: &LinkedResource<'_>
 
 struct ParsedStyleSheetSteps {
     fetch_generation: u64,
-    location: Url,
-    base_url: Url,
+    source: StyleSheetSource,
     origin_clean: bool,
-    referrer_policy: u8,
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-stylesheet:process-the-linked-resource
@@ -1488,10 +1473,13 @@ fn process_the_linked_stylesheet_resource(
         };
         let steps = ParsedStyleSheetSteps {
             fetch_generation,
-            location: location.clone(),
-            base_url: base_url.clone(),
+            source: StyleSheetSource {
+                location: Some(location.clone()),
+                base_url: Some(base_url.clone()),
+                requested_url: None,
+                fetched_referrer_policy: Some(resource.referrer_policy),
+            },
             origin_clean: resource.is_cors_same_origin,
-            referrer_policy: resource.referrer_policy,
         };
         core.set(LINK_STYLE_SHEET_PROCESSING_PENDING, true);
         // SAFETY: The steps run on the main thread.
@@ -1542,13 +1530,12 @@ fn associate_an_empty_style_sheet(main_thread: &mut MainThread<'_>, link: NodeRe
         let href = attribute_value(main_thread, link, ak::fly_string_raw!("href"));
         document.document_object().encoding_parse_url(href.as_units())
     });
-    let location = location.as_ref().map(RustUrl::from_url);
-    // SAFETY: The document is live, the URL is lent for the call, and C++ returns a live sheet with a reference to its
-    //         state, which the link takes over.
-    let sheet = unsafe {
-        let sheet = web_html_link_element_create_empty_style_sheet(document, location.as_ref());
-        ScopeSheet::adopt(sheet.cast::<NativeStyleSheet>().as_ref())
+    let source = StyleSheetSource {
+        location,
+        ..StyleSheetSource::default()
     };
+    let rules = NativeRuleList::new(Vec::new(), None);
+    let sheet = ScopeSheet::create(Some(document), rules, MediaList::default(), source);
     associate_style_sheet(link, sheet, resource.is_cors_same_origin);
 }
 
@@ -1596,22 +1583,11 @@ fn style_sheet_parsed(
         }
 
         // 1. Create a CSS style sheet with the following properties:
-        // NB: process_the_linked_stylesheet_resource() has the properties. The sheet records its referrer policy as it
-        //     is created, before its imports start to load.
+        // NB: process_the_linked_stylesheet_resource() has the properties. The sheet has its source as it is created,
+        //     before its imports start to load, which resolve against it.
         parse.report_errors();
         let rules = NativeRuleList::from_parsed(parse);
-        // SAFETY: The document is live, C++ takes the reference to the rules, the URLs are lent for the call, and C++
-        //         returns a live sheet with a reference to its state, which the link takes over.
-        let sheet = unsafe {
-            let sheet = web_html_link_element_create_style_sheet(
-                document,
-                Rc::into_raw(rules).cast(),
-                &RustUrl::from_url(&steps.location),
-                &RustUrl::from_url(&steps.base_url),
-                steps.referrer_policy,
-            );
-            ScopeSheet::adopt(sheet.cast::<NativeStyleSheet>().as_ref())
-        };
+        let sheet = ScopeSheet::create(Some(document), rules, MediaList::default(), steps.source);
         let sheet_ref = sheet.retained();
         associate_style_sheet(link, sheet, steps.origin_clean);
 

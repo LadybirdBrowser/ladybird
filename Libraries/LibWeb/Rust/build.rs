@@ -1170,7 +1170,6 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
         "NativeCompilationPurpose".to_string(),
         "FontFeatureValuesRuleKind".to_string(),
         "FfiUtf16View".to_string(),
-        "FfiQueryHandle".to_string(),
         "FfiMediaEnvironment".to_string(),
         "MediaFeatureEnvironment".to_string(),
         "FfiSteadyViewport".to_string(),

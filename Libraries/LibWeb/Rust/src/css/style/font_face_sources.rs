@@ -10,10 +10,11 @@ use super::font_face_descriptors::string_from_style_value;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::image_resource_key::ImageResourceKey;
 use crate::css::parser::fonts_parser::font_format_is_supported;
-use crate::css::style_value::{FontSourcePayload, RetainedStyleValueData, StyleValueData};
+use crate::css::style_value::{FontSourcePayload, RetainedRequestUrlModifier, RetainedStyleValueData, StyleValueData};
 use ak::Utf16FlyString;
+use liburl_rust::url::UrlInput;
 use liburl_rust::{BasicParseOptions, basic_parse};
-use std::ffi::c_void;
+use libwebcommon_rust::referrer_policy::ReferrerPolicy;
 use std::rc::Rc;
 
 /// A source of a src descriptor that a font can load from.
@@ -35,9 +36,10 @@ impl LoadableFontSource {
             .then(|| string_from_style_value(source.local_name.data()))
     }
 
-    /// The style value of the source.
-    pub fn as_ptr(&self) -> *const c_void {
-        self.0.pointer().cast()
+    /// The URL of a source that is not local(), with its request modifiers.
+    pub fn url(&self) -> (UrlInput<'_>, &[RetainedRequestUrlModifier]) {
+        let source = self.payload();
+        (source.url.url_input(), source.url_modifiers.as_slice())
     }
 }
 
@@ -82,14 +84,14 @@ enum FontSourceKey {
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
 pub struct FontLoadKey {
     /// The base URL and the referrer policy of the style sheet that a URL among the sources is fetched for.
-    sheet: Option<(Box<str>, u8)>,
+    sheet: Option<(Box<str>, ReferrerPolicy)>,
     sources: Box<[FontSourceKey]>,
 }
 
 impl FontLoadKey {
     /// The key of a load of `sources`, whose URLs resolve against `base_url`, for a style sheet with a referrer policy
     /// or for none.
-    pub fn new(sources: &[LoadableFontSource], base_url: &str, sheet_referrer_policy: Option<u8>) -> Self {
+    pub fn new(sources: &[LoadableFontSource], base_url: &str, sheet_referrer_policy: Option<ReferrerPolicy>) -> Self {
         let parsed_base_url = basic_parse(base_url, BasicParseOptions::new());
         let source_key = |source: &LoadableFontSource| {
             let payload = source.payload();

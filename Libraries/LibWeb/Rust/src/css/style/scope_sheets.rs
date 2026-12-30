@@ -14,13 +14,14 @@ use super::rule_cache::{
 use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine, node};
 use crate::css::counter_representation::RegisteredCounterStyles;
 use crate::css::counter_style::CounterStyleRules;
+use crate::css::media_list::MediaList;
 use crate::css::parser::syntax_parser::parse_shared_stylesheet;
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
 use crate::css::rule::NativeRuleList;
 use crate::css::selector_parser::{SelectorParsingMode, SelectorType, StyleNestingParent, parse_selector_list};
 use crate::css::selector_serialization::serialize_a_group_of_selectors;
 use crate::css::style_compute::FfiLengthResolutionContext;
-use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
+use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag, StyleSheetSource};
 use crate::dom::bindings::OnMainThread;
 use crate::dom::document_shadow_roots::{self, ShadowRootList, shadow_roots};
 use crate::dom::element::as_element;
@@ -41,6 +42,10 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 unsafe extern "C" {
+    /// Makes the CSS::StyleSheetState of `sheet`, a sheet parsed for `document` whose reference it takes over, and
+    /// starts to load the imports of the sheet. The caller takes over a reference to the state.
+    #[expect(improper_ctypes, reason = "C++ holds the NativeStyleSheet opaque, by pointer")]
+    fn web_css_sheet_state_create(sheet: *const NativeStyleSheet, document: Option<&NodeCell>);
     fn web_css_sheet_state_ref(companion: *const c_void);
     fn web_css_sheet_state_unref(companion: *const c_void);
     fn web_css_sheet_state_visit_edges(companion: *const c_void, visitor: *mut c_void);
@@ -96,6 +101,24 @@ impl RawSheet for ScopeSheet {
 }
 
 impl ScopeSheet {
+    /// A new sheet of `document`, or of no document, whose imports start to load.
+    pub(crate) fn create(
+        document: Option<NodeRef>,
+        rules: Rc<NativeRuleList>,
+        media: MediaList,
+        source: StyleSheetSource,
+    ) -> Self {
+        let sheet = NativeStyleSheet::with_source(rules, media, source);
+        // SAFETY: The document is live, and the sheet takes over the reference to the state.
+        unsafe {
+            web_css_sheet_state_create(
+                Rc::into_raw(sheet.clone()),
+                document.as_ref().map(|document| document.cell()),
+            );
+        }
+        Self(sheet)
+    }
+
     pub fn new(sheet: &NativeStyleSheet) -> Self {
         let companion = sheet.companion();
         if !companion.is_null() {
@@ -105,18 +128,22 @@ impl ScopeSheet {
         Self(sheet.retained())
     }
 
+    /// A new sheet without rules that script constructs, whose constructor document is `document`.
+    pub fn create_constructed(
+        cx: impl OnMainThread,
+        document: &NodeCell,
+        media: MediaList,
+        source: StyleSheetSource,
+    ) -> Self {
+        let document = crate::dom::bindings::node(cx, document);
+        let sheet = Self::create(Some(document), NativeRuleList::new(Vec::new(), None), media, source);
+        sheet.engine.constructor_document.set(Some(document.pointer()));
+        sheet
+    }
+
     /// The CSS::StyleSheetState of the sheet.
     pub fn state(&self) -> *const c_void {
         self.0.companion()
-    }
-
-    /// Takes over a reference to the state of `sheet` that the caller holds.
-    ///
-    /// # Safety
-    ///
-    /// The caller must hold a reference to the state of the sheet, which it gives up.
-    pub(crate) unsafe fn adopt(sheet: &NativeStyleSheet) -> Self {
-        Self(sheet.retained())
     }
 
     /// Gives the reference to the state the scope held to the caller.
@@ -126,6 +153,12 @@ impl ScopeSheet {
         // SAFETY: `this` is never dropped, so the Rc is read out of it exactly once.
         drop(unsafe { std::ptr::read(&raw const this.0) });
         companion
+    }
+}
+
+impl Clone for ScopeSheet {
+    fn clone(&self) -> Self {
+        Self::new(self)
     }
 }
 
@@ -879,40 +912,21 @@ pub fn replace_view_transition_sheet_rules(cx: impl OnMainThread, document: &Nod
     sheet_input::rules_replaced(cx, &sheet);
 }
 
-/// The view transition sheet of `document`, which becomes `sheet` where it has none and `sheet` is not null. The sheet
-/// cascades in the user agent origin, after the user agent sheets.
+/// Gives `document` its view transition sheet, empty at first, unless it has one. The sheet cascades in the user agent
+/// origin, after the user agent sheets.
 /// https://drafts.csswg.org/css-view-transitions-1/#document-dynamic-view-transition-style-sheet
-///
-/// # Safety
-///
-/// The document must be live, the sheet a sheet of a live state, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_view_transition_sheet(
-    document: &NodeCell,
-    sheet: Option<&NativeStyleSheet>,
-) -> *const c_void {
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { node(document) };
-    let field = field_of(document);
-    let Some(data) = (if sheet.is_some() {
-        Some(field.ensure())
-    } else {
-        field.get()
-    }) else {
-        return std::ptr::null();
-    };
-    if let Some(sheet) = sheet
-        && data.view_transition_sheet.borrow().is_none()
-    {
-        *data.view_transition_sheet.borrow_mut() = Some(ScopeSheet::new(sheet));
-        // NB: The document owns the sheet, so that a change to its rules reaches the document.
-        sheet_input::add_owner(sheet, document);
-        sheet_input::record_view_transition_sheet_attached(sheet, document);
+pub fn ensure_dynamic_view_transition_style_sheet(cx: impl OnMainThread, document: &NodeCell) {
+    let document = crate::dom::bindings::node(cx, document);
+    let data = field_of(document).ensure();
+    if data.view_transition_sheet.borrow().is_some() {
+        return;
     }
-    data.view_transition_sheet
-        .borrow()
-        .as_ref()
-        .map_or(std::ptr::null(), |sheet| sheet.0.companion())
+    let rules = NativeRuleList::new(Vec::new(), None);
+    let sheet = ScopeSheet::create(None, rules, MediaList::default(), StyleSheetSource::default());
+    *data.view_transition_sheet.borrow_mut() = Some(sheet.clone());
+    // NB: The document owns the sheet, so that a change to its rules reaches the document.
+    sheet_input::add_owner(&sheet, document);
+    sheet_input::record_view_transition_sheet_attached(&sheet, document);
 }
 
 /// Adds `sheet`, parsed from `text`, to the injected sheets of `document` with `handle` and `origin`. A sheet of the
@@ -1179,9 +1193,13 @@ fn has_active_author_sheets(scope: NodeRef) -> bool {
 }
 
 fn add_rules_from_sheet(cache: &mut StyleRuleCache, sheet: &NativeStyleSheet, origin: u8) {
-    sheet_input::with_base_url(sheet, None, &mut |base_url| {
-        cache.add_rules_from_sheet(sheet, origin, base_url, sheet.flag(NativeStyleSheetFlag::OriginClean));
-    });
+    let base_url = sheet_input::style_resource_base_url(sheet, None);
+    cache.add_rules_from_sheet(
+        sheet,
+        origin,
+        base_url.as_bytes(),
+        sheet.flag(NativeStyleSheetFlag::OriginClean),
+    );
 }
 
 /// What the rules of `sheet`, a constructed or user agent sheet, define, collected once for every scope that takes it.

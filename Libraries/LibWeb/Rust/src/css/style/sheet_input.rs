@@ -30,11 +30,13 @@ use crate::css::style_sheet::{
 };
 use crate::dom::bindings::OnMainThread;
 use crate::dom::cssom_view::forced_read;
+use crate::dom::dispatch::document_with_api_base_url;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::fast_hash::{FastMap, FastSet};
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
+use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::{Rc, Weak};
@@ -67,14 +69,6 @@ unsafe extern "C" {
     /// Whether the render owner takes the rules of a sheet in beside the host as `document` parses: until its first
     /// style update, while it has a navigable.
     fn web_css_streams_rule_writes(document: &NodeCell) -> bool;
-    /// Lends the base URL the resources of the sheet whose state is `companion` resolve against, as UTF-8, to `call`,
-    /// which it makes with `context`. That of a sheet with none is the base URL of `document`, or empty where null.
-    fn web_css_sheet_lend_base_url(
-        companion: *const c_void,
-        document: Option<&NodeCell>,
-        context: *mut c_void,
-        call: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
-    );
     fn web_css_sheet_recalculate_rule_caches(companion: *const c_void);
 }
 
@@ -528,41 +522,34 @@ fn share_compiled_style_sheet(
         return 0;
     }
     let mut declares_transitions = false;
-    let mut sheet_id = 0;
-    let mut share = |base_url: &[u8]| {
-        sheet_id = super::shared_sheets::share_compiled(
-            host,
-            sheet,
-            tree_scope,
-            base_url,
-            &mut |compile| with_media_environment(document, MediaEnvironmentReaders::MediaRules, compile),
-            &mut declares_transitions,
-        );
-    };
-    with_base_url(sheet, Some(document), &mut share);
+    let sheet_id = super::shared_sheets::share_compiled(
+        host,
+        sheet,
+        tree_scope,
+        &style_resource_base_url(sheet, Some(document)),
+        &mut |compile| with_media_environment(document, MediaEnvironmentReaders::MediaRules, compile),
+        &mut declares_transitions,
+    );
     if declares_transitions {
         note_css_transitions_may_observe_style_changes(document);
     }
     sheet_id
 }
 
-/// Lends the base URL the resources of `sheet` resolve against to `visit`, see web_css_sheet_lend_base_url().
-pub(super) fn with_base_url(sheet: &NativeStyleSheet, document: Option<NodeRef>, visit: &mut dyn FnMut(&[u8])) {
-    unsafe extern "C" fn call(visit: *mut c_void, base_url: ak::Span<'_, u8>) {
-        // SAFETY: The context is the visit below, for the duration of the call.
-        let visit = unsafe { &mut *visit.cast::<&mut dyn FnMut(&[u8])>() };
-        visit(base_url.as_slice());
+/// The base URL that the resources of `sheet` resolve against. That of a sheet with none is the base URL of `document`,
+/// or empty where there is no document.
+/// https://drafts.csswg.org/css-values-4/#style-resource-base-url
+pub(super) fn style_resource_base_url(sheet: &NativeStyleSheet, document: Option<NodeRef>) -> Cow<'_, str> {
+    if let Some(url) = sheet.source().own_base_url() {
+        return url.as_str().into();
     }
-    let mut visit = visit;
-    // SAFETY: The state of the sheet is live, as is the document.
-    unsafe {
-        web_css_sheet_lend_base_url(
-            sheet.companion(),
-            document.as_ref().map(|document| document.cell()),
-            (&raw mut visit).cast(),
-            call,
-        );
-    }
+    sheet
+        .owning_document()
+        .map(document_with_api_base_url)
+        .or(document)
+        .map(|document| document.document_object().base_url().as_str().to_owned())
+        .unwrap_or_default()
+        .into()
 }
 
 fn stop_sharing_compiled_style_sheet(main_thread: &mut crate::stage::MainThread<'_>, sheet: &NativeStyleSheet) -> bool {
@@ -1550,13 +1537,7 @@ mod ffi_test_stubs {
         false
     }
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_sheet_lend_base_url(
-        _: *const c_void,
-        _: Option<&NodeCell>,
-        _: *mut c_void,
-        _: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
-    ) {
-    }
+    extern "C" fn web_css_sheet_state_create(_: *const NativeStyleSheet, _: Option<&NodeCell>) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_sheet_recalculate_rule_caches(_: *const c_void) {}
     #[unsafe(no_mangle)]

@@ -35,7 +35,7 @@ use crate::css::selector_serialization::{serialize_a_group_of_selectors, seriali
 use crate::css::serialize::{
     SerializationMode, StringUnits, TextSink, serialize_a_string, serialize_an_identifier, serialize_style_value,
 };
-use crate::css::style_value::StyleValueData;
+use crate::css::style_value::{StyleValueData, UrlPayload};
 use crate::css::style_value_arc::StyleValueArc;
 
 fn rule_context_for_rule(rule_type: NativeRuleType) -> RuleContext {
@@ -741,6 +741,14 @@ impl NativeRule {
             .map(|supports| serialized_query_condition(supports))
     }
 
+    /// Whether the supports condition of an `@import` rule matches, if it has one.
+    pub fn import_supports_condition_holds(&self) -> bool {
+        let RulePayload::Import { data, .. } = &self.payload else {
+            unreachable!("expected an @import rule")
+        };
+        data.supports.as_deref().is_none_or(supports_query_matches)
+    }
+
     fn import_url(&self) -> &StyleValueData {
         let RulePayload::Import { data, .. } = &self.payload else {
             unreachable!("expected an @import rule")
@@ -748,11 +756,16 @@ impl NativeRule {
         &data.url
     }
 
-    pub fn import_href(&self) -> Utf16String {
+    /// The url() of an `@import` rule.
+    pub fn import_url_payload(&self) -> &UrlPayload {
         let StyleValueData::Url(url) = self.import_url() else {
             unreachable!("an @import rule imports a URL")
         };
-        match url.url.units() {
+        url
+    }
+
+    pub fn import_href(&self) -> Utf16String {
+        match self.import_url_payload().url.units() {
             TokenizerInput::Latin1(units) => Utf16String::from_latin1(units),
             TokenizerInput::Utf16(units) => Utf16String::from_utf16(units),
         }

@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../include.js"></script>
+<p id="target">text</p>
+<script>
+    // An @import of a style sheet that was redirected resolves against the URL the redirect ended at, one whose URL does
+    // not parse does not hold up the load event, and one whose integrity() does not match does not apply.
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const css = (path, body) =>
+            server.createEcho("GET", path, {
+                status: 200,
+                headers: { "Content-Type": "text/css", "Access-Control-Allow-Origin": "*" },
+                body,
+            });
+        await css("/import-in-redirected-style-sheet/moved/child.css", `#target { color: rgb(0, 128, 0); }`);
+        await css("/import-in-redirected-style-sheet/moved/altered.css", `#target { color: rgb(255, 0, 0); }`);
+        const movedURL = await css(
+            "/import-in-redirected-style-sheet/moved/root.css",
+            `@import url("child.css" cross-origin(anonymous) integrity("sha256-ri3tOm0eveyNwtJAW8IzJ5SnJwhKLJi2OJBoBPs+GWo="));
+             @import url("https://:invalid:/");
+             @import url("altered.css" cross-origin(anonymous) integrity("sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="));`
+        );
+        const redirectURL = await server.createEcho("GET", "/import-in-redirected-style-sheet/root.css", {
+            status: 302,
+            headers: { Location: movedURL },
+        });
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = redirectURL;
+        link.onload = link.onerror = event => {
+            println(event.type);
+            println(getComputedStyle(target).color);
+            done();
+        };
+        document.head.appendChild(link);
+    });
+</script>

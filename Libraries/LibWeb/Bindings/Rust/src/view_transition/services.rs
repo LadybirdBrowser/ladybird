@@ -14,7 +14,6 @@ use crate::dom::element::CppElement;
 use crate::html::navigable::CppNavigable;
 
 unsafe extern "C" {
-    fn web_dom_document_ensure_dynamic_view_transition_style_sheet(document: *mut c_void);
     fn web_dom_document_set_rendering_suppression_for_view_transitions(document: *mut c_void, value: bool);
     fn web_view_transition_document_set_captured_classes(
         document: *mut c_void,
@@ -47,8 +46,10 @@ pub(super) struct Size {
 
 impl CppDocument {
     pub(super) fn ensure_dynamic_view_transition_style_sheet(&self) {
-        // SAFETY: The Document is live.
-        unsafe { web_dom_document_ensure_dynamic_view_transition_style_sheet(self.as_ptr()) };
+        libweb_rust::scope_sheets::ensure_dynamic_view_transition_style_sheet(
+            self.node().on_main_thread(),
+            self.cell(),
+        );
     }
 
     /// https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions

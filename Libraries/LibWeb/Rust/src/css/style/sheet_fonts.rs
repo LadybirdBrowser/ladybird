@@ -189,11 +189,7 @@ impl NativeStyleSheet {
 
     /// The base URL that the resources of the sheet resolve against, or an empty one where it has none of its own.
     pub fn style_resource_base_url(&self, _: impl OnMainThread) -> String {
-        let mut base_url = String::new();
-        super::sheet_input::with_base_url(self, None, &mut |url| {
-            base_url = String::from_utf8_lossy(url).into_owned();
-        });
-        base_url
+        super::sheet_input::style_resource_base_url(self, None).into_owned()
     }
 
     pub fn is_owned_by_a_document(&self, _: impl OnMainThread) -> bool {

@@ -63,6 +63,13 @@ pub struct MediaList {
     owner: Rc<RefCell<MediaListState>>,
 }
 
+impl Default for MediaList {
+    /// A list without media queries.
+    fn default() -> Self {
+        Self::new(StaticArc::default())
+    }
+}
+
 impl MediaList {
     pub fn data(&self) -> StaticArc<MediaListData> {
         self.owner.borrow().data.clone()
@@ -70,7 +77,7 @@ impl MediaList {
 
     /// https://drafts.csswg.org/mediaqueries-4/#parse-a-media-query-list
     pub fn parse(text: Utf16StringUnits<'_>) -> Self {
-        let list = Self::new(StaticArc::default());
+        let list = Self::default();
         list.set_media_text(text);
         list
     }
@@ -196,7 +203,7 @@ impl MediaList {
 
     /// https://drafts.csswg.org/cssom/#create-a-medialist-object
     pub fn from_text(text: Utf16StringUnits<'_>) -> Self {
-        let list = Self::new(StaticArc::default());
+        let list = Self::default();
         list.set_media_text(text);
         list
     }
@@ -268,12 +275,7 @@ fn parse_medium(source: TokenizerInput<'_>) -> Option<StaticArc<FfiQueryHandle>>
 
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_media_list_create() -> *mut MediaList {
-    Box::into_raw(Box::new(MediaList::new(StaticArc::default())))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_media_list_retain(list: &MediaList) -> *mut MediaList {
-    Box::into_raw(Box::new(list.clone()))
+    Box::into_raw(Box::default())
 }
 
 #[unsafe(no_mangle)]

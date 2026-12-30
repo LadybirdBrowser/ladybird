@@ -197,12 +197,6 @@ bool StyleEngine::has_recorded_input() const
     return StyleEngineFFI::style_engine_has_recorded_input(host());
 }
 
-void StyleEngineFFI::web_css_lend_api_base_url(DOM::Node const* document, void* context, void (*call)(void*, ReadonlySpan<u8>))
-{
-    auto serialized_api_base_url = HTML::relevant_settings_object(*document).api_base_url().serialize();
-    call(context, serialized_api_base_url.bytes());
-}
-
 void StyleEngineFFI::web_css_fill_document_computation_inputs(DOM::Node const* document_node, FfiDocumentStyleComputationInputs* inputs)
 {
     auto const& document = as<DOM::Document>(*document_node);
