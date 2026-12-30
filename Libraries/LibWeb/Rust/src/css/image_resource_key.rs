@@ -7,9 +7,6 @@
 //! The key of the CSS image resource of a document that a url() image names, see the bindings crate's
 //! css::image_resources.
 
-use core::ffi::c_void;
-use core::ptr::NonNull;
-
 use liburl_rust::{BasicParseOptions, Url, basic_parse};
 
 use crate::css::style_value::{ImagePayload, RetainedRequestUrlModifier, RetainedString, StyleValueData};
@@ -26,12 +23,8 @@ pub struct ImageResourceSource {
 }
 
 impl ImageResourceSource {
-    /// # Safety
-    ///
-    /// `image` must point at a live style value.
-    pub unsafe fn matches(&self, image: NonNull<c_void>) -> bool {
-        // SAFETY: Guaranteed by the caller.
-        let StyleValueData::Image(image) = (unsafe { image.cast::<StyleValueData>().as_ref() }) else {
+    pub fn matches(&self, image: &StyleValueData) -> bool {
+        let StyleValueData::Image(image) = image else {
             return false;
         };
         // NB: Style value equality deliberately ignores the resource context.
@@ -86,17 +79,12 @@ impl ImageResourceKey {
 /// The key of the resource that the url() image `image` names: its URL resolved against the base URL of its style
 /// sheet, or `document_base_url` for a value without one, or against `document_url` where it is a local URL. None for
 /// any other value, and for a URL that does not parse.
-///
-/// # Safety
-///
-/// `image` must point at a live style value.
-pub unsafe fn image_resource_key(
-    image: NonNull<c_void>,
+pub fn image_resource_key(
+    image: &StyleValueData,
     document_url: impl FnOnce() -> Url,
     document_base_url: impl FnOnce() -> Url,
 ) -> Option<ResolvedImage> {
-    // SAFETY: Guaranteed by the caller.
-    let StyleValueData::Image(image) = (unsafe { image.cast::<StyleValueData>().as_ref() }) else {
+    let StyleValueData::Image(image) = image else {
         return None;
     };
     let ImagePayload {
@@ -153,8 +141,7 @@ mod tests {
 
     fn resolve(value: &StyleValueData) -> ResolvedImage {
         let document = || basic_parse("https://example.com/", BasicParseOptions::new()).unwrap();
-        // SAFETY: The value lives through the call.
-        unsafe { image_resource_key(NonNull::from(value).cast(), document, document) }.unwrap()
+        image_resource_key(value, document, document).unwrap()
     }
 
     #[test]
@@ -176,8 +163,7 @@ mod tests {
     fn only_reuse_image_resolution_for_matching_fixed_inputs() {
         let base = "https://example.com/a/";
         let source = resolve(&image("icon.svg", base, vec![])).source.unwrap();
-        // SAFETY: The value lives through the call.
-        let matches = |value: &StyleValueData| unsafe { source.matches(NonNull::from(value).cast()) };
+        let matches = |value: &StyleValueData| source.matches(value);
         assert!(matches(&image("icon.svg", base, vec![])));
         assert!(!matches(&image("other.svg", base, vec![])));
         assert!(!matches(&image("icon.svg", "https://example.com/b/", vec![])));

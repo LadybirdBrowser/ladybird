@@ -30,7 +30,8 @@ use std::rc::Rc;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, Trace, Visitor, Vm};
 use libweb_rust::html::decoded_image::DecodedImageDataRef;
-use libweb_rust::image_resource_key::{ImageResourceKey, ImageResourceSource, ResolvedImage};
+use libweb_rust::html::image_hooks::{ImageClient, ImageUpdate, StyleValueData};
+use libweb_rust::image_resource_key::{ImageResourceKey, ImageResourceSource, ResolvedImage, image_resource_key};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
@@ -50,22 +51,6 @@ unsafe extern "C" {
         url_length: usize,
     ) -> NonNull<c_void>;
 }
-
-/// Tells the owner of a client set that the image of its entry `entry` loaded or changed, where `flags` has
-/// CLIENT_DID_UPDATE set, or became available to report to paint timing, where it has CLIENT_REPORT_TO_PAINT_TIMING
-/// set. The image shows `image_data`, an HTML::DecodedImageData, or nothing where it could not be decoded, and its URL
-/// is `url_length` UTF-8 bytes at `url`, which live for the call.
-type ClientSetHandler = unsafe extern "C" fn(
-    owner: NonNull<c_void>,
-    entry: u32,
-    image_data: *mut c_void,
-    url: *const u8,
-    url_length: usize,
-    flags: u8,
-);
-
-pub const CLIENT_DID_UPDATE: u8 = 1 << 0;
-pub const CLIENT_REPORT_TO_PAINT_TIMING: u8 = 1 << 1;
 
 /// How many resources without clients wait for a new client before the first of them go.
 const UNUSED_RESOURCE_LIMIT: usize = 32;
@@ -135,8 +120,7 @@ struct ClientEntry {
 
 /// The images that one owner shows, see the module documentation.
 struct ClientSet {
-    owner: NonNull<c_void>,
-    handler: ClientSetHandler,
+    client: NonNull<dyn ImageClient>,
     entries: SmallVec<[ClientEntry; 1]>,
 }
 
@@ -350,34 +334,38 @@ impl CssImageResources {
                 (client, resource.request.image_data())
             };
             if let Some(client) = client {
-                self.tell_client(id, client, image_data, CLIENT_DID_UPDATE);
+                self.tell_client(id, client, image_data, true);
             }
             client_index += 1;
         }
     }
 
-    /// Tells the client `client` of the resource `id`, whose image shows `image_data`, what `flags` says, and that the
-    /// image became available to report to paint timing, if it did.
-    fn tell_client(&self, id: ResourceId, client: ClientRef, image_data: Option<DecodedImageDataRef>, mut flags: u8) {
-        let (owner, handler) = {
+    /// Tells the client `client` of the resource `id`, whose image shows `image_data`, that the image loaded or
+    /// changed, where `did_update`, and that it became available to report to paint timing, if it did.
+    fn tell_client(
+        &self,
+        id: ResourceId,
+        client: ClientRef,
+        image_data: Option<DecodedImageDataRef>,
+        did_update: bool,
+    ) {
+        let (image_client, reports_to_paint_timing) = {
             let mut sets = self.client_sets.borrow_mut();
-            // NB: A set whose entries are still registering, see web_rust_css_image_resources_create_client_set(),
-            //     learns of its image data once they all are.
+            // NB: A set whose entries are still registering, see create_client_set(), learns of its image data once
+            //     they all are.
             let Some(set) = sets[client.set as usize].set.as_mut() else {
                 return;
             };
             let entry = &mut set.entries[client.entry as usize];
-            if image_data.is_some() && entry.reports_to_paint_timing && !entry.reported_to_paint_timing {
-                entry.reported_to_paint_timing = true;
-                flags |= CLIENT_REPORT_TO_PAINT_TIMING;
-            }
-            (set.owner, set.handler)
+            let reports = image_data.is_some() && entry.reports_to_paint_timing && !entry.reported_to_paint_timing;
+            entry.reported_to_paint_timing |= reports;
+            (set.client, reports)
         };
-        if flags == 0 {
+        if !did_update && !reports_to_paint_timing {
             return;
         }
-        // A handler can drop a client set. Hold the key until it returns, without borrowing the slots.
-        let key = (flags & CLIENT_REPORT_TO_PAINT_TIMING != 0).then(|| {
+        // A client can drop its set. Hold the key until it returns, without borrowing the slots.
+        let key = reports_to_paint_timing.then(|| {
             let slots = self.slots.borrow();
             let resource = slots[id.index as usize]
                 .resource
@@ -385,10 +373,14 @@ impl CssImageResources {
                 .expect("the resource is live");
             resource.key.clone()
         });
-        let url = key.as_ref().map_or(&[][..], |key| key.url.as_bytes());
-        let image_data = image_data.map_or(core::ptr::null_mut(), |image_data| image_data.cell().as_ptr());
-        // SAFETY: The owner of a live set is live, and the image data, if any, is kept alive by the request.
-        unsafe { handler(owner, client.entry, image_data, url.as_ptr(), url.len(), flags) };
+        let update = ImageUpdate {
+            entry: client.entry as usize,
+            image_data,
+            did_update,
+            url_for_paint_timing: key.as_ref().map(|key| key.url.as_str()),
+        };
+        // SAFETY: The client of a live set is live.
+        unsafe { image_client.as_ref() }.image_did_update(update);
     }
 
     /// Register the entry with the live resource and return its client index and the current image data.
@@ -469,29 +461,33 @@ impl CssImageResources {
     }
 
     /// Reuse a live resource or start fetching the image if its URL resolves.
-    fn resource_for_image(this: ResourcesRef, vm: &Vm, image: NonNull<c_void>) -> Option<ResourceId> {
+    fn resource_for_image(this: ResourcesRef, vm: &Vm, image: &StyleValueData) -> Option<ResourceId> {
         // A rule shared by many boxes can name the same image over and over. Avoid parsing both
         // URLs and hashing the serialized key again, especially for large data URLs.
-        let cached = this.last_image.borrow().as_ref().and_then(|(source, id)| {
-            // SAFETY: The caller lends a live style value.
-            unsafe { source.matches(image) }.then_some(*id)
-        });
+        let cached = this
+            .last_image
+            .borrow()
+            .as_ref()
+            .and_then(|(source, id)| source.matches(image).then_some(*id));
         if let Some(id) = cached.and_then(|id| this.for_new_user(vm, id)) {
             return Some(id);
         }
         // SAFETY: The resources hold their document, which is live.
         let document = unsafe { CppDocument::from_raw(this.document.as_ptr()) };
-        // SAFETY: The caller lends a live style value.
-        let ResolvedImage { key, source } = unsafe {
-            libweb_rust::image_resource_key::image_resource_key(image, || document.url(), || document.base_url())
-        }?;
+        let ResolvedImage { key, source } = image_resource_key(image, || document.url(), || document.base_url())?;
         if let Some(id) = this.find(&key).and_then(|id| this.for_new_user(vm, id)) {
             *this.last_image.borrow_mut() = source.map(|source| (source, id));
             return Some(id);
         }
-        // SAFETY: The document and the style value are live, and the URL is that many bytes.
-        let request =
-            unsafe { web_css_fetch_style_image(this.document.as_ptr(), image, key.url.as_ptr(), key.url.len()) };
+        // SAFETY: The document is live, and the URL is that many bytes.
+        let request = unsafe {
+            web_css_fetch_style_image(
+                this.document.as_ptr(),
+                NonNull::from(image).cast(),
+                key.url.as_ptr(),
+                key.url.len(),
+            )
+        };
         // SAFETY: The fetch answers a live request.
         let request = unsafe { request_from_cell(request) };
         let id = this.add(vm, key, request);
@@ -538,33 +534,22 @@ pub extern "C" fn web_rust_css_image_resources_create(document: &LentCppCell<cpp
     NonNull::new(resources.as_ptr().cast()).expect("a cell is not null")
 }
 
-/// A new client set of `owner`, whose handler is `handler`, with one entry for each of the `count` url() images at
-/// `images`, a style value whose resource the entry takes, or for no resource where an image is null, and answers what
-/// names it. Paint timing is told of the images of the first
-/// `paint_timing_count` entries once they are available, but not of those whose resources an entry of the set
-/// `previous`, if it is live, already told it of. `image_data` is given the image data of each entry,
-/// an HTML::DecodedImageData, or null where it has none yet.
+/// See CreateImageClientSet.
 ///
 /// # Safety
 ///
-/// `images` and `image_data` must point at `count` values, the images null or live style values, and `owner` must stay
-/// live until the set is dropped.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_css_image_resources_create_client_set(
-    resources: &EmbedderCell<CssImageResources>,
-    owner: NonNull<c_void>,
-    handler: ClientSetHandler,
-    previous: u64,
-    images: *const *const c_void,
-    count: usize,
+/// As for CreateImageClientSet.
+pub(crate) unsafe fn create_client_set(
+    resources: NonNull<c_void>,
+    client: NonNull<dyn ImageClient>,
+    previous: Option<u64>,
+    images: &[Option<&StyleValueData>],
     paint_timing_count: usize,
-    image_data: *mut *mut c_void,
+    image_data: &mut [Option<DecodedImageDataRef>],
 ) -> u64 {
-    let (vm, resources) = lent(resources);
+    let vm = Vm::of_this_thread();
     // SAFETY: Guaranteed by the caller.
-    let images = unsafe { ak::slice_from_raw_parts(images, count) };
-    // SAFETY: Guaranteed by the caller.
-    let image_data = unsafe { ak::slice_from_raw_parts_mut(image_data, count) };
+    let resources: ResourcesRef = unsafe { Gc::from_non_null(resources.cast()) };
     let set_index = resources.free_client_sets.borrow_mut().pop().unwrap_or_else(|| {
         let mut sets = resources.client_sets.borrow_mut();
         sets.push(ClientSetSlot {
@@ -573,11 +558,10 @@ pub unsafe extern "C" fn web_rust_css_image_resources_create_client_set(
         });
         u32::try_from(sets.len() - 1).expect("a document has fewer than 2^32 client sets")
     });
-    let previous = resources.live_client_set(previous);
-    let mut entries = SmallVec::with_capacity(count);
+    let previous = previous.and_then(|previous| resources.live_client_set(previous));
+    let mut entries = SmallVec::with_capacity(images.len());
     for (entry_index, &image) in images.iter().enumerate() {
-        let id = NonNull::new(image.cast_mut())
-            .and_then(|image| CssImageResources::resource_for_image(resources, vm, image));
+        let id = image.and_then(|image| CssImageResources::resource_for_image(resources, vm, image));
         let reports_to_paint_timing = entry_index < paint_timing_count;
         let reported_to_paint_timing = reports_to_paint_timing
             && id.is_some()
@@ -603,7 +587,7 @@ pub unsafe extern "C" fn web_rust_css_image_resources_create_client_set(
         } else {
             (None, None)
         };
-        image_data[entry_index] = data.map_or(core::ptr::null_mut(), |image_data| image_data.cell().as_ptr());
+        image_data[entry_index] = data;
         entries.push(ClientEntry {
             registration,
             reports_to_paint_timing,
@@ -613,38 +597,36 @@ pub unsafe extern "C" fn web_rust_css_image_resources_create_client_set(
     let generation = {
         let mut sets = resources.client_sets.borrow_mut();
         let slot = &mut sets[set_index as usize];
-        // NB: A generation is never zero, so neither is the name of a set.
-        slot.generation = slot.generation.wrapping_add(1).max(1);
-        slot.set = Some(ClientSet {
-            owner,
-            handler,
-            entries,
-        });
+        slot.generation = slot.generation.wrapping_add(1);
+        slot.set = Some(ClientSet { client, entries });
         slot.generation
     };
     // Paint timing is told of the images that are available already.
-    for (entry_index, image_data) in image_data.iter().enumerate().take(paint_timing_count) {
+    for (entry_index, &image_data) in image_data.iter().enumerate().take(paint_timing_count) {
         let registration = {
             let sets = resources.client_sets.borrow();
             sets[set_index as usize].set.as_ref().expect("the set is live").entries[entry_index].registration
         };
-        if let (Some((id, _)), Some(image_data)) = (registration, NonNull::new(*image_data)) {
+        if let Some((id, _)) = registration {
             let client = ClientRef {
                 set: set_index,
                 entry: entry_index as u32,
             };
-            // SAFETY: The request of the resource keeps its image data alive.
-            let image_data = unsafe { DecodedImageDataRef::from_cell(image_data) };
-            resources.tell_client(id, client, Some(image_data), 0);
+            resources.tell_client(id, client, image_data, false);
         }
     }
     (u64::from(generation) << 32) | u64::from(set_index)
 }
 
-/// Drops the client set `id` names, which unregisters its entries from their resources.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_css_image_resources_drop_client_set(resources: &EmbedderCell<CssImageResources>, id: u64) {
-    let (vm, resources) = lent(resources);
+/// Drops the client set that `id` names, which unregisters its entries from their resources.
+///
+/// # Safety
+///
+/// `resources` must be live CSS image resources.
+pub(crate) unsafe fn drop_client_set(resources: NonNull<c_void>, id: u64) {
+    let vm = Vm::of_this_thread();
+    // SAFETY: Guaranteed by the caller.
+    let resources: ResourcesRef = unsafe { Gc::from_non_null(resources.cast()) };
     let Some(index) = resources.live_client_set(id) else {
         return;
     };

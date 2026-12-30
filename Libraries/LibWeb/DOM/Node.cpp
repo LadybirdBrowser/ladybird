@@ -1673,8 +1673,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .image_request_step = HTML::run_image_request_step,
         .inline_behavior_is_blocked = web_rust_content_security_policy_inline_behavior_is_blocked,
         .trusted_type_compliant_script_text = web_rust_trusted_types_get_trusted_type_compliant_script_text,
-        .create_image_client_set = web_rust_css_image_resources_create_client_set,
-        .drop_image_client_set = web_rust_css_image_resources_drop_client_set,
         .rendered_text_box = HTML::read_rendered_text_box,
         .offset_parent_step = HTML::run_offset_parent_step,
         .intersection_observation_facts = IntersectionObserver::intersection_observation_facts,
