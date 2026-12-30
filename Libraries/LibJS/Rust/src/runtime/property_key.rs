@@ -52,18 +52,34 @@ impl PropertyKey {
         self.0.get()
     }
 
-    pub fn from_value(vm: &Vm, value: Value) -> ThrowCompletionOr<PropertyKey> {
-        assert!(!value.is_empty());
+    /// Strings, symbols and numeric array indices need no user code or number formatting.
+    #[inline]
+    pub(crate) fn from_value_without_coercion(vm: &Vm, value: Value) -> Option<Self> {
+        if value.is_non_negative_int32() {
+            return Some(Self::from_array_index(value.as_i32().cast_unsigned()));
+        }
         if value.is_string() {
-            return Ok(value.as_string().property_key(vm));
+            return Some(value.as_string().property_key(vm));
         }
         if value.is_symbol() {
-            return Ok(PropertyKey::from_symbol(value.as_symbol()));
+            return Some(Self::from_symbol(value.as_symbol()));
         }
-        if value.is_integral_number() && value.as_f64() >= 0.0 && value.as_f64() < f64::from(u32::MAX) {
-            return Ok(PropertyKey::from_number(value.as_f64() as u64));
+        if value.is_double() {
+            let number = value.as_f64();
+            let index = number as u32;
+            if index != u32::MAX && f64::from(index) == number {
+                return Some(Self::from_array_index(index));
+            }
         }
-        Ok(PropertyKey::from_utf16_string(&value.to_utf16_string(vm)?))
+        None
+    }
+
+    pub fn from_value(vm: &Vm, value: Value) -> ThrowCompletionOr<PropertyKey> {
+        assert!(!value.is_empty());
+        if let Some(key) = Self::from_value_without_coercion(vm, value) {
+            return Ok(key);
+        }
+        Ok(Self::from_utf16_string(&value.to_utf16_string(vm)?))
     }
 
     pub fn is_string(&self) -> bool {

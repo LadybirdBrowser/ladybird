@@ -333,6 +333,39 @@ describe("index type coercion", () => {
         expect(Object.keys(array)).toEqual(["-0", "00", "1.5", "2e0", "4294967295", "Infinity"]);
     });
 
+    test("property tests stop at integer-indexed objects and consult proxies only on misses", () => {
+        let calls = 0;
+        const proxy = new Proxy(
+            {},
+            {
+                has() {
+                    ++calls;
+                    return true;
+                },
+            }
+        );
+        const array = [1];
+        Object.setPrototypeOf(array, proxy);
+        const typed = new BigInt64Array(1);
+        Object.setPrototypeOf(typed, proxy);
+        const child = Object.create(typed);
+        const string = new String("a");
+        function has(object, key) {
+            return key in object;
+        }
+        for (let i = 0; i < 1000; ++i) {
+            expect(has(array, 0)).toBeTrue();
+            expect(has(array, 4294967294)).toBeTrue();
+            expect(has(child, 0)).toBeTrue();
+            expect(has(child, "1")).toBeFalse();
+            expect(has(child, "-0")).toBeFalse();
+            expect(has(typed, 4294967294)).toBeFalse();
+            expect(Object.hasOwn(typed, 0)).toBeTrue();
+            expect(Object.hasOwn(string, "0")).toBeTrue();
+        }
+        expect(calls).toBe(1000);
+    });
+
     test("inherited indices and own holes stay distinct", () => {
         const prototype = [];
         prototype[1] = "one";

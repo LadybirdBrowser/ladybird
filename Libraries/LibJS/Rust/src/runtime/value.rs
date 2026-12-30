@@ -726,18 +726,10 @@ impl Value {
     }
 
     // 7.1.19 ToPropertyKey ( argument ), https://tc39.es/ecma262/#sec-topropertykey
+    #[inline]
     pub fn to_property_key(self, vm: &Vm) -> ThrowCompletionOr<PropertyKey> {
-        // OPTIMIZATION: Return the value as a numeric PropertyKey, if possible.
-        if self.is_non_negative_int32() {
-            return Ok(PropertyKey::from_number(self.as_i32() as u64));
-        }
-
-        // OPTIMIZATION: If this is already a string, we can skip all the ceremony.
-        if self.is_string() {
-            return Ok(self.as_string().property_key(vm));
-        }
-        if self.is_symbol() {
-            return Ok(PropertyKey::from_symbol(self.as_symbol()));
+        if let Some(key) = PropertyKey::from_value_without_coercion(vm, self) {
+            return Ok(key);
         }
         self.to_property_key_slow_case(vm)
     }
