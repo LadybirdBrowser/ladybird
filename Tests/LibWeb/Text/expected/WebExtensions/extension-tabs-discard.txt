@@ -26,3 +26,4 @@ activate during forward: Load 3, discarded: false,false,false
 browser result: undefined, discarded: true
 back: Load 4, first,7
 Chrome callback: true, true, true
+fresh session storage after clear: true

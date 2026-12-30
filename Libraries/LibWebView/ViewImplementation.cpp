@@ -6054,7 +6054,7 @@ bool ViewImplementation::copy_session_history_from(ViewImplementation const& sou
 namespace {
 
 struct DiscardedTabState {
-    IsPrivate is_private;
+    u64 session_id;
     // NB: sessionStorage lasts as long as the tab, so a page must find it again when the tab is loaded again.
     NonnullOwnPtr<StorageJar> session_storage;
     Web::HTML::MuteState mute_state { Web::HTML::MuteState::Unmuted };
@@ -6068,6 +6068,20 @@ static HashMap<u64, DiscardedTabState>& discarded_tab_states()
 {
     static NeverDestroyed<HashMap<u64, DiscardedTabState>> states;
     return *states;
+}
+
+void ViewImplementation::for_each_session_storage(BrowsingSession const& session, Function<void(StorageJar&)> const& callback)
+{
+    for_each_view([&](ViewImplementation& view) {
+        if (&view.session() == &session && view.has_traversable())
+            callback(view.traversable().session_storage());
+        return IterationDecision::Continue;
+    });
+    // The copy kept for a discarded tab would otherwise bring the data back on activation.
+    for (auto& [_, state] : discarded_tab_states()) {
+        if (state.session_id == session.id())
+            callback(*state.session_storage);
+    }
 }
 
 // Both the UI's Duplicate Tab and tabs.duplicate() copy the source's state before loading its history.
@@ -6086,7 +6100,7 @@ void ViewImplementation::copy_tab_state_from(u64 source_id, bool discarded)
     };
     if (discarded) {
         auto state = discarded_tab_states().get(source_id);
-        if (!state.has_value() || state->is_private != is_private())
+        if (!state.has_value() || state->session_id != session().id())
             return;
         traversable().session_storage().clone_from(*state->session_storage);
         copy(state->mute_state, state->last_mute_extension_id);
@@ -6167,7 +6181,7 @@ Optional<u64> ViewImplementation::commit_discard()
     auto session_storage = StorageJar::create();
     session_storage->clone_from(traversable().session_storage());
     DiscardedTabState state {
-        .is_private = is_private(),
+        .session_id = session().id(),
         .session_storage = move(session_storage),
         .mute_state = m_mute_state,
         .last_mute_extension_id = m_last_mute_extension_id,

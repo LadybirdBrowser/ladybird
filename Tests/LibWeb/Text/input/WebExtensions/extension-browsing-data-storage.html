@@ -1,0 +1,67 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const eraser = await loadBrowsingDataExtension(nextMessage);
+        const server = httpTestServer();
+        const domain = uniqueLocalhostHostname("storage");
+        const subdomain = `shop.${domain}`;
+        const load = async host => {
+            const url = new URL(await server.createEcho("GET", `/${host}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!doctype html><script>
+                    localStorage.setItem("one", "local");
+                    sessionStorage.setItem("two", "session");
+                    addEventListener("message", () => {
+                        parent.postMessage({
+                            host: location.hostname,
+                            local: localStorage.getItem("one"),
+                            session: sessionStorage.getItem("two"),
+                        }, "*");
+                    });
+                    parent.postMessage({ ready: location.hostname }, "*");
+                <\/script>`,
+            }));
+            url.hostname = host;
+            const frame = document.createElement("iframe");
+            frame.src = url.href;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready === host);
+            return async () => {
+                frame.contentWindow.postMessage("read", "*");
+                const { local, session } = await nextMessage(message => message.host === host);
+                return `${local} / ${session}`;
+            };
+        };
+        try {
+            const parentStorage = await load(domain);
+            const childStorage = await load(subdomain);
+            const report = async label => println(`${label}: ${await parentStorage()}, ${await childStorage()}`);
+            println(`keep extension storage: ${await eraser.remove("checkExtensionStorage")}`);
+            await report("before");
+            // The test server runs on a non-default port. Firefox checks host:port for local
+            // storage, but just the hostname for session storage.
+            const port = new URL(server.baseURL).port;
+            const hosts = { hostnames: [domain, `${domain}:${port}`] };
+            println(`private: ${await eraser.remove("removeLocalStorage", { ...hosts, cookieStoreId: "firefox-private" })}`);
+            println(`time filter: ${await eraser.remove("removeLocalStorage", { ...hosts, since: 500 })}`);
+            println(`empty: ${await eraser.remove("removeLocalStorage", { hostnames: [] })}`);
+            // The filter has no scheme. Both 80 and 443 can be non-default ports.
+            println(`explicit ports: ${await eraser.remove("removeLocalStorage", { hostnames: [`${domain}:80`, `${domain}:443`, "[::1]:80"] })}`);
+            println(`invalid port: ${await eraser.remove("removeLocalStorage", { hostnames: [domain, `${domain}:65536`] })}`);
+            await report("unchanged");
+            println(`port: ${await eraser.remove("removeLocalStorage", { hostnames: [`${domain}:${port}`] })}`);
+            await report("after host and port");
+            println(`parent: ${await eraser.remove("removeLocalStorage", { hostnames: [domain], cookieStoreId: "firefox-default" })}`);
+            await report("after parent");
+            println(`child: ${await eraser.remove("remove", { hostnames: [subdomain, `${subdomain}:${port}`], since: 0 }, { localStorage: true })}`);
+            await report("after child");
+        } finally {
+            await internals.unloadExtension(eraser.id);
+        }
+    });
+</script>
