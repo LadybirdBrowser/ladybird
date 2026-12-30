@@ -502,6 +502,7 @@ private:
     bool m_rendering_opportunity_for_current_update { false };
     bool m_manual_rendering_opportunities { false };
     Optional<Gfx::IntSize> m_last_reported_preferred_size;
+    Optional<Gfx::Color> m_last_reported_background_color;
     bool m_has_reported_first_paint { false };
     bool m_has_reported_first_contentful_paint { false };
     Optional<double> m_granted_rendering_opportunity_time;

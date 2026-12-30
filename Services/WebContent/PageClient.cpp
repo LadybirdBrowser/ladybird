@@ -553,6 +553,8 @@ Gfx::Palette PageClient::palette() const
 void PageClient::set_palette_impl(Gfx::PaletteImpl& impl)
 {
     m_palette_impl = impl;
+    // NB: The UI process falls back to the color of the system canvas when its theme changes.
+    m_last_reported_background_color.clear();
     page().invalidate_style_for_preference_change();
     // NB: Painting reads the palette's selection colors, which no style depends on.
     for (auto const& navigable : page().hosted_navigables()) {
@@ -564,6 +566,8 @@ void PageClient::set_palette_impl(Gfx::PaletteImpl& impl)
 
 void PageClient::set_preferred_color_scheme(Web::CSS::PreferredColorScheme color_scheme)
 {
+    // NB: The UI process falls back to the color of the system canvas when it sends this.
+    m_last_reported_background_color.clear();
     if (m_preferred_color_scheme == color_scheme)
         return;
     m_preferred_color_scheme = color_scheme;
@@ -2601,6 +2605,10 @@ void PageClient::page_did_change_theme_color(Gfx::Color color)
 
 void PageClient::page_did_change_background_color(Gfx::Color color)
 {
+    // NB: Every recording of a display list reports the color, also those of an animation that never changes it.
+    if (m_last_reported_background_color == color)
+        return;
+    m_last_reported_background_color = color;
     client().async_did_change_background_color(m_id, color);
 }
 
