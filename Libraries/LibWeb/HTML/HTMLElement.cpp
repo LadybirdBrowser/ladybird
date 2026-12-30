@@ -54,56 +54,6 @@ bool uses_button_layout(HTMLElement const& element)
     return element.is_html_button_element();
 }
 
-// https://drafts.csswg.org/css-ui/#devolvable
-static bool input_element_is_devolvable_widget(HTMLInputElement const& input)
-{
-    switch (input_type_state(input)) {
-    // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-text-entry-widget
-    // An input element whose type attribute is in the Text, Telephone, URL, or Email state, is a devolvable widget.
-    case InputTypeState::Text:
-    case InputTypeState::Telephone:
-    case InputTypeState::URL:
-    case InputTypeState::Email:
-    // An input element whose type attribute is in the Search state is a devolvable widget.
-    case InputTypeState::Search:
-    // An input element whose type attribute is in the Password state is a devolvable widget.
-    case InputTypeState::Password:
-    // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-domain-specific-widgets
-    // An input element whose type attribute is in the Date state is a devolvable widget [...]
-    // An input element whose type attribute is in the Month state is a devolvable widget [...]
-    // An input element whose type attribute is in the Week state is a devolvable widget [...]
-    // An input element whose type attribute is in the Time state is a devolvable widget [...]
-    // An input element whose type attribute is in the Local Date and Time state is a devolvable widget [...]
-    // An input element whose type attribute is in the Number state is a devolvable widget [...]
-    case InputTypeState::Date:
-    case InputTypeState::Month:
-    case InputTypeState::Week:
-    case InputTypeState::Time:
-    case InputTypeState::LocalDateAndTime:
-    case InputTypeState::Number:
-        return true;
-    // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-file-upload-control
-    // NB: Only the button of a file upload control uses button layout, so the control itself is not a devolvable
-    //     widget.
-    case InputTypeState::FileUpload:
-        return false;
-    default:
-        // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
-        // When an element uses button layout, it is a devolvable widget [...]
-        return uses_button_layout(input);
-    }
-}
-
-// https://drafts.csswg.org/css-ui/#devolvable
-bool is_devolvable_widget(HTMLElement const& element)
-{
-    if (auto const* input = as_if<HTMLInputElement>(element))
-        return input_element_is_devolvable_widget(*input);
-    if (!has_category(element, DOM::RustFFI::HTML_ELEMENT_IS_DEVOLVABLE_WIDGET))
-        return false;
-    return !element.is_html_button_element() || element.associated_shadow_host_pseudo_element() != CSS::PseudoElement::WebkitSearchCancelButton;
-}
-
 static bool is_table_row_box(Layout::Node const& node)
 {
     auto const* box = as_if<Layout::NodeWithStyle>(node);
@@ -303,17 +253,9 @@ bool run_offset_parent_step(void const* read, DOM::Node* node, DOM::RustFFI::Off
     VERIFY_NOT_REACHED();
 }
 
-void run_inertness_step(DOM::Node* node, DOM::RustFFI::InertnessStep step)
+void keyboard_scroll_editability_changed(DOM::Node* document)
 {
-    switch (step) {
-    case DOM::RustFFI::InertnessStep::PublishDomPaintFacts:
-        node->publish_dom_paint_facts();
-        return;
-    case DOM::RustFFI::InertnessStep::KeyboardScrollEditabilityChanged:
-        node->document().page().keyboard_scroll_editability_changed(as<DOM::Document>(*node));
-        return;
-    }
-    VERIFY_NOT_REACHED();
+    document->document().page().keyboard_scroll_editability_changed(as<DOM::Document>(*document));
 }
 
 // NB: Reports the problems with the constraints of the element to the user, as the report validity steps and the

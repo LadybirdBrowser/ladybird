@@ -889,33 +889,6 @@ void Node::set_needs_repaint(InvalidateDisplayList should_invalidate_display_lis
     mark_box(Painting::repaint_marks(should_invalidate_display_list));
 }
 
-// The facts are published under the node's identity in the style mirror, for the rows the build has yet to stamp,
-// and journalled for the box the node already has. Neither half needs the node to have a box: the build reads the
-// published answer for a node that gains one.
-void Node::publish_dom_paint_facts()
-{
-    // NB: A node the style mirror has not named has nowhere to publish them, and publishes them as it arrives.
-    auto style_node = style_node_id();
-    if (style_node == 0 && !is_document())
-        return;
-    auto& document = this->document();
-    auto facts = Layout::Node::dom_paint_facts_of(this);
-    // A document where nothing is ever inert, editable or inside a wheel handler publishes nothing, which keeps a
-    // node's arrival free there. The flag is set before the first fact is published, so a later drop back to none is
-    // still published.
-    if (facts == 0 && !document.may_have_dom_paint_facts())
-        return;
-    if (facts != 0)
-        document.set_may_have_dom_paint_facts();
-    // A shadow root has an identity for its tree, but never owns a box.
-    if (style_node != 0 && !is_shadow_root())
-        CSS::StyleEngineFFI::style_engine_set_node_dom_paint_facts(document.style_computer().style_engine().host(), style_node, facts);
-    Layout::RustFFI::FfiBoxMarks marks {};
-    marks.has_dom_paint_facts = true;
-    marks.dom_paint_facts = facts;
-    mark_box(marks);
-}
-
 void RustFFI::web_dom_run_content_scripts_whose_time_came(Node* document)
 {
     WebExtensions::run_content_scripts_whose_time_came(as<Document>(*document));
@@ -1395,7 +1368,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
-        .inertness_step = HTML::run_inertness_step,
+        .keyboard_scroll_editability_changed = HTML::keyboard_scroll_editability_changed,
         .marquee_step = RustDOMHooks::marquee_step,
         .remove_task = RustDOMHooks::remove_task,
         .main_thread_task_generation = [] { return HTML::main_thread_event_loop().task_generation(); },

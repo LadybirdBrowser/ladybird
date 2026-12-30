@@ -167,11 +167,14 @@ pub(crate) fn set_associated_shadow_host_pseudo_element(
     record_element_facts(main_thread, element, ELEMENT_FACTS_ALL);
 }
 
-/// One more than the number of the element-reference pseudo-element of its shadow host that `element` is, or 0.
+/// The element-reference pseudo-element of its shadow host that `element` is, if it is one.
+pub(crate) fn associated_shadow_host_pseudo_element(element: NodeRef) -> Option<PseudoElementType> {
+    pseudo_elements(element)?.associated_shadow_host_pseudo_element.get()
+}
+
+/// One more than the number of [`associated_shadow_host_pseudo_element`], or 0.
 pub(crate) fn associated_shadow_host_pseudo_element_plus_one(element: NodeRef) -> u8 {
-    pseudo_elements(element)
-        .and_then(|elements| elements.associated_shadow_host_pseudo_element.get())
-        .map_or(0, |pseudo_element| pseudo_element as u8 + 1)
+    associated_shadow_host_pseudo_element(element).map_or(0, |pseudo_element| pseudo_element as u8 + 1)
 }
 
 /// Has the element-reference pseudo-elements of `element` stand for no elements.

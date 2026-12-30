@@ -682,6 +682,9 @@ pub(crate) struct EngineMemo {
     /// Whether what waited for the drain of a style update that flew waits for the writes set aside, too.
     pub(super) changes_wait_for_writes_set_aside: std::cell::Cell<bool>,
     pub(crate) nodes_with_deferred_validity_states: std::cell::RefCell<FastSet<StyleNodeID>>,
+    /// Whether a node of the document ever published a DOM paint fact. This never goes back to false: a node that lost
+    /// its last fact still has to publish that it did.
+    pub(crate) has_published_dom_paint_facts: std::cell::Cell<bool>,
     /// Whether the engine did not hear of some link whether it is a local link, as no selector tested `:local-link`.
     pub(crate) local_link_state_is_withheld: std::cell::Cell<bool>,
     /// Whether the engine did not hear of the validity of some control, as no selector tested that.
@@ -814,6 +817,7 @@ impl Default for EngineMemo {
             parents_whose_children_changed_beside_flown_transaction: Default::default(),
             changes_wait_for_writes_set_aside: Default::default(),
             nodes_with_deferred_validity_states: Default::default(),
+            has_published_dom_paint_facts: Default::default(),
             local_link_state_is_withheld: Default::default(),
             validity_state_is_withheld: Default::default(),
             css_transitions_may_observe_style_changes: Default::default(),

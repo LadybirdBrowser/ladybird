@@ -142,8 +142,7 @@ void swap_content_navigable_to_remote(Badge<Page>, NavigableContainer& container
     }
     set_content_navigable(container, remote_navigable);
     remote_navigable->give_natural_size_to_container();
-    container.publish_dom_paint_facts();
-    container.set_needs_repaint();
+    DOM::RustFFI::rust_html_content_navigable_changed(&container);
 
     local_navigable.set_container(nullptr);
     local_navigable.set_delaying_load_events(false);
@@ -160,8 +159,7 @@ void swap_content_navigable_to_local(Badge<Page>, NavigableContainer& container,
     VERIFY(remote_navigable.provisional_navigable().ptr() == &navigable);
 
     set_content_navigable(container, navigable);
-    container.publish_dom_paint_facts();
-    container.set_needs_repaint();
+    DOM::RustFFI::rust_html_content_navigable_changed(&container);
 
     remote_navigable.set_container(nullptr);
 }
@@ -440,12 +438,6 @@ HTML::LocalNavigable* web_html_create_and_initialize_a_child_navigable(Node* nod
     navigable->initialize_navigable(document_state, document.page().client().allocate_cross_process_id(), *parent, document, parent->active_document()->visibility_state());
     navigable->inherit_page_state_from(*parent);
     return navigable.ptr();
-}
-
-void web_html_navigable_container_content_navigable_changed(Node* container)
-{
-    container->publish_dom_paint_facts();
-    container->set_needs_repaint();
 }
 
 void web_html_append_the_steps_for_creating_a_child_navigable(Node* node, HTML::LocalNavigable* raw_navigable)

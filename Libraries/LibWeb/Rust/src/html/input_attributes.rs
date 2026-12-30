@@ -39,6 +39,7 @@ use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
 use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::LayoutUpdateReason;
+use crate::dom::layout_invalidation::publish_dom_paint_facts;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
 use crate::dom::layout_invalidation::set_needs_layout_update;
 use crate::dom::node_ref::NodeRef;
@@ -465,7 +466,8 @@ fn update_rendering_and_behavior_to_type_state(
     //     leaving it changes the element's hints without any attribute changing.
     let presentational_hints_changed =
         (old_state == INPUT_TYPE_STATE_IMAGE_BUTTON) != (new_state == INPUT_TYPE_STATE_IMAGE_BUTTON);
-    hooks::input_step(main_thread, input, InputStep::TypeStateChanged, false);
+    // NB: Whether the element is a devolvable widget depends on its state.
+    publish_dom_paint_facts(main_thread, input);
     if presentational_hints_changed {
         republish_presentational_hints(main_thread, input);
     }

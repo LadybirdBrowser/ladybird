@@ -152,10 +152,6 @@ bool run_input_step(HTMLInputElement& input, DOM::RustFFI::InputStep step, bool 
     case DOM::RustFFI::InputStep::InputMethodContextChanged:
         input.document().page().client().page_did_change_input_method_context();
         return false;
-    case DOM::RustFFI::InputStep::TypeStateChanged:
-        // NB: Whether the element is a devolvable widget depends on its state.
-        input.publish_dom_paint_facts();
-        return false;
     }
     VERIFY_NOT_REACHED();
 }

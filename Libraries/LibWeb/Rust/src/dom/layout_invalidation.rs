@@ -11,24 +11,32 @@
 
 //! Marking the layout and the painting of nodes as out of date.
 
+use crate::css::selector::PseudoElementType;
+use crate::css::style::boundary::StyleChange;
 use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::tree::StyleNodeID;
+use crate::dom::blocking_wheel_handlers::is_inside_blocking_wheel_event_handler;
+use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::element::Element;
 use crate::dom::element_style::host_with_layout_arena;
 use crate::dom::entry_node::EntryNode;
-use crate::dom::hooks::{self, InertnessStep};
 use crate::dom::language::parent_or_shadow_host_element;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::node_ref::RawNodeRef;
+use crate::dom::pseudo_element::associated_shadow_host_pseudo_element;
 use crate::dom::queries::flat_tree_parent;
-use crate::html::navigable_container::node_navigable;
+use crate::html::focus::is_inert;
+use crate::html::html_element::is_devolvable_widget;
+use crate::html::navigable_container::{content_navigable, node_navigable};
+use crate::layout::node_data::DomPaintFact;
 use crate::layout::tree_update_marks::{
     FfiBoxMarks, LayoutTreeUpdateMark, layout_tree_update_reuse_reason, render_state_apply_layout_tree_update_mark,
     render_state_mark_node_box, render_state_merge_layout_tree_update_mark, render_state_needs_layout_tree_update,
 };
+use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
 use crate::svg::svg_element::rebuild_resource_boxes;
 
@@ -331,13 +339,71 @@ pub(super) fn mark_box_editing_facts(
     mark_box(main_thread, node, marks);
 }
 
-/// Publishes the facts about `node` that a box built for it paints.
+/// The facts about `node` that a box built for it paints, as DomPaintFact bits.
+pub(crate) fn dom_paint_facts(main_thread: &MainThread<'_>, node: NodeRef) -> u8 {
+    let fact = |fact: DomPaintFact, holds: bool| if holds { fact as u8 } else { 0 };
+    let class = node.class_id();
+    let mut facts = fact(DomPaintFact::Inert, is_inert(node))
+        | fact(
+            DomPaintFact::EditableOrEditingHost,
+            is_editable_or_editing_host(main_thread, node),
+        )
+        | fact(
+            DomPaintFact::InsideBlockingWheelEventHandler,
+            is_inside_blocking_wheel_event_handler(node),
+        );
+    if class.is_a(NodeClassId::HTMLElement) {
+        facts |= fact(
+            DomPaintFact::NestedNavigableContainer,
+            class.is_a(NodeClassId::NavigableContainer) && content_navigable(node).is_some(),
+        ) | fact(DomPaintFact::DevolvableWidget, is_devolvable_widget(node))
+            | fact(
+                DomPaintFact::Placeholder,
+                associated_shadow_host_pseudo_element(node) == Some(PseudoElementType::Placeholder),
+            );
+    }
+    facts
+}
+
+/// Tells the style engine of the [`dom_paint_facts`] of the node that `style_node` names.
+pub(crate) fn record_dom_paint_facts(host: &DocumentHost, style_node: StyleNodeID, facts: u8) {
+    host.engine_memo().has_published_dom_paint_facts.set(true);
+    let change = StyleChange::SetNodeDomPaintFacts {
+        node: style_node,
+        facts,
+    };
+    host.queue_change(ArenaChange::Style(change));
+}
+
+/// Publishes the facts about `node` that a box built for it paints, under the node's identity for the rows the build
+/// has yet to stamp, and as a mark for the box the node already has.
 pub(crate) fn publish_dom_paint_facts(main_thread: &mut MainThread<'_>, node: NodeRef) {
     // NB: A node without an identity has nowhere to publish them, and publishes them as it arrives.
-    if node.style_node_id().is_none() && node.node_type() != NodeType::DOCUMENT_NODE {
+    let style_node = node.style_node_id();
+    if style_node.is_none() && node.node_type() != NodeType::DOCUMENT_NODE {
         return;
     }
-    hooks::inertness_step(main_thread, node, InertnessStep::PublishDomPaintFacts);
+    let Some(host) = node.document_core().style_engine_host() else {
+        return;
+    };
+    let facts = dom_paint_facts(main_thread, node);
+    // A document where nothing is ever inert, editable or inside a wheel handler publishes nothing, which keeps a
+    // node's arrival free there.
+    if facts == 0 && !host.engine_memo().has_published_dom_paint_facts.get() {
+        return;
+    }
+    // A shadow root has an identity for its tree, but never owns a box.
+    if let Some(style_node) = style_node
+        && !node.is_shadow_root()
+    {
+        record_dom_paint_facts(host, style_node, facts);
+    }
+    let marks = FfiBoxMarks {
+        has_dom_paint_facts: true,
+        dom_paint_facts: facts,
+        ..Default::default()
+    };
+    mark_box(main_thread, node, marks);
 }
 
 pub(crate) fn set_needs_repaint(main_thread: &mut MainThread<'_>, node: NodeRef) {

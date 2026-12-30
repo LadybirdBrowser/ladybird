@@ -910,11 +910,6 @@ public:
     u64 wheel_event_listener_state_generation() const { return m_wheel_event_listener_state_generation; }
     void set_wheel_event_listener_state_generation(u64 generation) { m_wheel_event_listener_state_generation = generation; }
 
-    // Whether a node in this document has ever published a paint fact. It never goes back to false:
-    // a node that lost its last fact still has to publish that it did.
-    void set_may_have_dom_paint_facts() { m_may_have_dom_paint_facts = true; }
-    [[nodiscard]] bool may_have_dom_paint_facts() const { return m_may_have_dom_paint_facts; }
-
     [[nodiscard]] Vector<Compositing::RustFFI::NodeSlotId> collect_scroll_snap_containers(Layout::BegunRead const& read);
 
     void gather_active_resize_observations_at_depth(size_t depth, u64 rendering_update_serial);
@@ -1342,7 +1337,6 @@ private:
     bool m_requested_wanted_font_faces { false };
     bool m_may_have_scroll_snap_areas { false };
     u64 m_wheel_event_listener_state_generation { 0 };
-    bool m_may_have_dom_paint_facts { false };
 
     // The hit-test items of the frame the document adopted last: their generation as the frame landed, and the
     // structural epoch of the visual context tree the frame was recorded against. None once something that can be hit

@@ -21,7 +21,7 @@ use super::tree::for_each_shadow_including_inclusive_descendant;
 use crate::html::body::{body_element, is_body_or_frameset};
 use crate::stage::MainThread;
 
-fn is_inside_blocking_wheel_event_handler(node: NodeRef) -> bool {
+pub(super) fn is_inside_blocking_wheel_event_handler(node: NodeRef) -> bool {
     node.cpp_flags().has(CPP_NODE_INSIDE_BLOCKING_WHEEL_EVENT_HANDLER)
 }
 

@@ -220,7 +220,7 @@ pub struct ElementStepHooks {
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
     pub fullscreen_step: extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
-    pub inertness_step: extern "C" fn(node: RawNodeRef, step: InertnessStep),
+    pub keyboard_scroll_editability_changed: extern "C" fn(document: RawNodeRef),
     pub marquee_step: extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, generation: u64),
     pub remove_task: extern "C" fn(task_id: u64),
     pub main_thread_task_generation: extern "C" fn() -> u64,
@@ -342,8 +342,6 @@ pub enum InputStep {
     ListenForPickerIndicatorClick,
     /// Tells the page that the target, the focused area, takes other text from input methods.
     InputMethodContextChanged,
-    /// Publishes what the type attribute state of the target, which just changed, decides for its painting.
-    TypeStateChanged,
 }
 
 /// What a part of a date and time that the formatter of the user's locale writes holds, as C++ hands it to Rust: a
@@ -774,22 +772,12 @@ pub(crate) fn set_media_error(main_thread: &mut MainThread<'_>, element: NodeRef
     unsafe { (hooks(main_thread).element_steps.set_media_error)(element, code, message) }
 }
 
-/// A step that C++ takes as the inertness of nodes changes, see [`inertness_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InertnessStep {
-    /// Publishes the facts about the node that a box built for it paints, as DOM::Node::publish_dom_paint_facts() does.
-    PublishDomPaintFacts,
-    /// Tells the page that the editability of the node, a document, may have changed for keyboard scrolling.
-    KeyboardScrollEditabilityChanged,
-}
-
-/// Runs `step` for `node`.
+/// Tells the page that the editability of `document` may have changed for keyboard scrolling.
 ///
 /// Can allocate. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn inertness_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: InertnessStep) {
-    (hooks(main_thread).element_steps.inertness_step)(node, step);
+pub(crate) fn keyboard_scroll_editability_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    (hooks(main_thread).element_steps.keyboard_scroll_editability_changed)(document);
 }
 
 /// A step that C++ takes for a select element, whose rendering Rust keeps, see [`select_step`].
