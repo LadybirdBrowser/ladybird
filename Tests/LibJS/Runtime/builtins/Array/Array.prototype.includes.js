@@ -26,3 +26,16 @@ test("is unscopable", () => {
         }).toThrowWithMessage(ReferenceError, "'includes' is not defined");
     }
 });
+
+test("holes read as undefined unless an index is inherited", () => {
+    const array = [1, 2, 3];
+    array.length = 100;
+    expect(array.includes(undefined, 50)).toBeTrue();
+    expect(array.indexOf(undefined, 50)).toBe(-1);
+    expect(array.includes(3, 50)).toBeFalse();
+
+    Object.setPrototypeOf(array, Object.create(Array.prototype, { 99: { value: 42 } }));
+    expect(array.includes(undefined, 99)).toBeFalse();
+    expect(array.includes(42, 99)).toBeTrue();
+    expect(array.indexOf(42, 99)).toBe(99);
+});

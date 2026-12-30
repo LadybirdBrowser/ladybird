@@ -101,3 +101,22 @@ test("fromIndex side effects can make prototype indexed properties observable", 
 test("out-of-range fromIndex is not converted to an integer type", () => {
     expect([1].indexOf(1, 1e300)).toBe(-1);
 });
+
+test("searches find the first match across groups, tails and holes", () => {
+    const object = {};
+    const array = new Array(26).fill(1);
+    array[8] = array[18] = array[25] = object;
+    array[9] = -0;
+    array[10] = NaN;
+    delete array[11];
+    array[12] = undefined;
+
+    expect(array.indexOf(object)).toBe(8);
+    expect(array.indexOf(object, 9)).toBe(18);
+    expect(array.indexOf(object, 19)).toBe(25);
+    expect(array.indexOf(0)).toBe(9);
+    expect(array.indexOf(NaN)).toBe(-1);
+    expect(array.includes(NaN)).toBeTrue();
+    expect(array.indexOf(undefined)).toBe(12);
+    expect(array.includes(undefined)).toBeTrue();
+});
