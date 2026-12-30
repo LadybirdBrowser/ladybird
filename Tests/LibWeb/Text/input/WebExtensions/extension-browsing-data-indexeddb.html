@@ -1,0 +1,75 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="browsing-data-helpers.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const eraser = await loadBrowsingDataExtension(nextMessage);
+        const server = httpTestServer();
+        const load = async hostname => {
+            const url = new URL(await server.createEcho("GET", `/${hostname}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!doctype html><script>
+                    const open = indexedDB.open("shop", 1);
+                    open.onupgradeneeded = () => open.result.createObjectStore("items");
+                    open.onsuccess = () => {
+                        const db = open.result;
+                        db.onclose = () => parent.postMessage({ closed: location.host }, "*");
+                        localStorage.setItem("theme", "blue");
+                        addEventListener("message", async () => {
+                            const databases = await indexedDB.databases();
+                            parent.postMessage({
+                                host: location.host,
+                                exists: databases.some(database => database.name === "shop"),
+                                theme: localStorage.getItem("theme"),
+                            }, "*");
+                        });
+                        parent.postMessage({ ready: location.host }, "*");
+                    };
+                <\/script>`,
+            }));
+            url.hostname = hostname;
+            const frame = document.createElement("iframe");
+            frame.src = url.href;
+            document.body.appendChild(frame);
+            await nextMessage(message => message.ready === url.host);
+            const read = async () => {
+                frame.contentWindow.postMessage("read", "*");
+                const { exists, theme } = await nextMessage(message => message.host === url.host);
+                return `${exists ? "open" : "gone"}, ${theme}`;
+            };
+            return { host: url.host, read };
+        };
+        try {
+            const domain = uniqueLocalhostHostname("idb");
+            const a = await load(domain);
+            const b = await load(`shop.${domain}`);
+            const report = async label => println(`${label}: ${await a.read()} / ${await b.read()}`);
+            const remove = async (label, options, generic = false) => {
+                const result = generic
+                    ? await eraser.remove("remove", options, { indexedDB: true })
+                    : await eraser.remove("removeIndexedDB", options);
+                println(`${label}: ${result}`);
+                return result === "resolved";
+            };
+            await remove("future", { hostnames: [a.host], since: Date.now() + 60000 });
+            await remove("other store", { hostnames: [a.host], cookieStoreId: "firefox-private" });
+            await remove("without port", { hostnames: [domain] });
+            await report("before");
+            if (await remove("parent", { hostnames: [a.host], cookieStoreId: "firefox-default" }, true)) {
+                await nextMessage(message => message.closed === a.host);
+                println("parent connection closed");
+            }
+            await report("after parent");
+            if (await remove("child", { hostnames: [b.host], since: 1 })) {
+                await nextMessage(message => message.closed === b.host);
+                println("child connection closed");
+            }
+            await report("after child");
+        } finally {
+            await internals.unloadExtension(eraser.id);
+        }
+    });
+</script>

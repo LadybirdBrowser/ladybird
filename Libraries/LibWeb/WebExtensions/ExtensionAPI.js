@@ -4503,6 +4503,7 @@
                 removeCookies: removal("removeCookies", "cookies"),
                 removeDownloads: removal("removeDownloads", "downloads"),
                 removeHistory: removal("removeHistory", "history"),
+                removeIndexedDB: removal("removeIndexedDB", "indexedDB"),
                 removeLocalStorage: removal("removeLocalStorage", "localStorage"),
             };
         }

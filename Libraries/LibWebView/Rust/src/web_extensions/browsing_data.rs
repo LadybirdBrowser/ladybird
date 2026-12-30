@@ -21,7 +21,11 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
         return Err("Expected browsing data removal options and types".to_owned());
     };
     for (name, value) in selected {
-        if !matches!(name.as_str(), "history" | "downloads" | "cookies" | "localStorage") || value != true {
+        if !matches!(
+            name.as_str(),
+            "history" | "downloads" | "cookies" | "localStorage" | "indexedDB"
+        ) || value != true
+        {
             return Err(format!("Unsupported browsing data type: {name}"));
         }
     }
@@ -90,6 +94,7 @@ pub(super) fn request(arguments: &[Value]) -> Result<Answer, String> {
     Ok(Answer::RemoveBrowsingData(
         json!({
             "cookies": selected.contains_key("cookies"),
+            "indexedDB": selected.contains_key("indexedDB"),
             "localStorage": local_storage,
             "history": history,
             "downloads": downloads,
