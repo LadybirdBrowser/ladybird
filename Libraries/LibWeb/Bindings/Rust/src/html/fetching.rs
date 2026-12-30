@@ -870,7 +870,7 @@ pub unsafe extern "C" fn web_html_resolve_a_module_integrity_metadata(
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#create-a-potential-cors-request
-/// NB: No caller of the bindings sets the same-origin fallback flag.
+/// NB: The only caller that sets the same-origin fallback flag is the track element, which takes step 2 itself.
 pub(crate) fn create_a_potential_cors_request(
     url: &Url,
     destination: Option<Destination>,

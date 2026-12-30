@@ -72,10 +72,6 @@ fn as_media_element(node: Option<NodeRef>) -> Option<NodeRef> {
     node.filter(|node| node.class_id().is_a(NodeClassId::HTMLMediaElement))
 }
 
-pub(crate) fn parent_is_media_element(track: NodeRef) -> bool {
-    as_media_element(track.parent()).is_some()
-}
-
 fn text_tracks_of_media_element(node: Option<NodeRef>) -> Option<InterfaceObjectRef> {
     as_media_element(node).and_then(|media_element| media_core(&media_element).text_tracks.get())
 }
