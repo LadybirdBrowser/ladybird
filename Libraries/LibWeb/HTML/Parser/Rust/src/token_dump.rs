@@ -474,7 +474,7 @@ mod tests {
         assert_eq!((tokens[0].start.line, tokens[0].start.column), (0, 1));
     }
 
-    fn assert_insertion_point_inside_fast_path(first: &str, second: &str, check: impl FnOnce(&Token)) {
+    fn token_after_inserting_x(first: &str, second: &str) -> Token {
         let mut tokenizer = HtmlTokenizer::new(CodeUnits::new());
         tokenizer.set_input_stream_closed(false);
         tokenizer.update_insertion_point();
@@ -489,9 +489,45 @@ mod tests {
         tokenizer.undefine_insertion_point();
         tokenizer.set_input_stream_closed(true);
 
-        let token = tokenizer.next_token(false, false).expect("a token");
+        tokenizer.next_token(false, false).expect("a token")
+    }
+
+    fn assert_insertion_point_inside_fast_path(first: &str, second: &str, check: impl FnOnce(&Token)) {
+        let token = token_after_inserting_x(first, second);
         assert_eq!(token.token_type, TokenType::StartTag);
         check(&token);
+    }
+
+    #[test]
+    fn insertion_point_inside_comment() {
+        let token = token_after_inserting_x("<!--0123456789abcdefgh", "end-->");
+        let TokenPayload::Comment(data) = &token.payload else {
+            panic!("expected a comment token");
+        };
+        assert_eq!(text(data.as_slice()), "0123456789abcdefghxend");
+    }
+
+    #[test]
+    fn comment_runs_leave_delimiters_and_input_preprocessing_to_the_tokenizer() {
+        let input: Vec<u16> = "<!--0123456789abcdef-&amp;<b>水😀\r\nmore\0text-->"
+            .encode_utf16()
+            .collect();
+        for split in 0..input.len() {
+            let mut tokenizer = HtmlTokenizer::new(Utf16View::Utf16(&input[..split]));
+            tokenizer.set_input_stream_closed(false);
+            assert!(tokenizer.next_token(false, false).is_none());
+            tokenizer.append_input(Utf16View::Utf16(&input[split..]));
+            tokenizer.set_input_stream_closed(true);
+            let token = tokenizer.next_token(false, false).unwrap();
+            let TokenPayload::Comment(data) = &token.payload else {
+                panic!("expected a comment token");
+            };
+            assert_eq!(
+                text(data.as_slice()),
+                "0123456789abcdef-&amp;<b>水😀\nmore\u{fffd}text",
+                "split at {split}"
+            );
+        }
     }
 
     #[test]
