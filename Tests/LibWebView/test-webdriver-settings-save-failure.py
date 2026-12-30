@@ -278,6 +278,17 @@ def run_test(webdriver_binary):
             assert clear_data("cached-files") == success
             assert not site.exists()
 
+            @contextlib.contextmanager
+            def block_directory(path):
+                # Prevent enumeration even when the tests run with elevated privileges.
+                saved = path.rename(path.with_suffix(".saved"))
+                path.touch()
+                try:
+                    yield
+                finally:
+                    path.unlink()
+                    saved.rename(path)
+
             # A headless browser has no Qt history store to wait for. It still clears
             # websites saved with crash reports and leaves the reports themselves alone.
             reports = Path(directory) / "data" / "CrashReports"
@@ -286,14 +297,8 @@ def run_test(webdriver_binary):
             report.write_text("A report")
             website = report.with_suffix(".txt.website")
             website.write_text("https://example.test/")
-            # Force an error even when the profile is writable by a privileged test process.
-            saved = reports.rename(reports.with_name("saved-reports"))
-            reports.touch()
-            try:
+            with block_directory(reports):
                 assert clear_data("history", "cached-files") == failure
-            finally:
-                reports.unlink()
-                saved.rename(reports)
             cleared = clear_data("history", "cached-files")
             assert cleared == success, cleared
             assert not website.exists()
@@ -360,6 +365,81 @@ def run_test(webdriver_binary):
                     items = db.execute("SELECT bottle_key, bottle_value FROM WebStorage").fetchall()
                     assert items == [("new", "earlier")], items
 
+            @contextlib.contextmanager
+            def block_unlink(path):
+                # Block unlink even when the tests run with elevated privileges.
+                saved = path.rename(path.with_suffix(".saved"))
+                path.mkdir()
+                try:
+                    yield
+                finally:
+                    path.rmdir()
+                    saved.rename(path)
+
+            def check_file_system(url):
+                command("url", {"url": url})
+                script("""
+                    return (async () => {
+                        const root = await navigator.storage.getDirectory();
+                        for (const name of ['file', 'removed', 'replaced', 'source']) {
+                            const file = await root.getFileHandle(name, {create: true});
+                            const stream = await file.createWritable();
+                            await stream.write('saved');
+                            await stream.close();
+                        }
+                    })();
+                """)
+                open_settings()
+                data = Path(directory) / "data" / "FileSystem"
+                with contextlib.closing(sqlite3.connect(data / "Index.db")) as db:
+                    rows = db.execute("SELECT name, id FROM FileSystemEntries WHERE kind = 0")
+                    files = {name: data / "files" / str(file_id) for name, file_id in rows}
+                    later = time.time() + 7200
+                    os.utime(files["file"], (later, later))
+                    fail_site_clear(db, "FileSystemEntries")
+
+                    # An unreadable directory must not make all files look like missing files.
+                    with block_directory(data / "files"):
+                        assert clear_data("site-data", "cached-files") == failure
+                        assert db.execute("SELECT COUNT(*) FROM FileSystemEntries WHERE kind = 0").fetchone()[0] == 4
+
+                    # A write after a clock rollback must leave the file in range for the retry.
+                    with site_tab(url):
+                        assert (
+                            script("""
+                            return (async () => {
+                                const root = await navigator.storage.getDirectory();
+                                const file = await root.getFileHandle('file');
+                                const stream = await file.createWritable({keepExistingData: true});
+                                await stream.close();
+                                return (await file.getFile()).text();
+                            })();
+                        """)
+                            == "saved"
+                        )
+                        assert files["file"].stat().st_mtime < time.time() + 3600
+
+                        # Drop two rows while their files cannot be unlinked.
+                        with block_unlink(files["removed"]), block_unlink(files["replaced"]):
+                            script("""
+                                return (async () => {
+                                    const root = await navigator.storage.getDirectory();
+                                    await root.removeEntry('removed');
+                                    const source = await root.getFileHandle('source');
+                                    await source.move('replaced');
+                                })();
+                            """)
+                    assert db.execute("SELECT COUNT(*) FROM PendingFileRemovals").fetchone()[0] == 2
+
+                    # A failed unlink after commit must still report failure on the next clear.
+                    with block_unlink(files["file"]):
+                        for _ in range(2):
+                            assert clear_data("site-data", "cached-files") == failure
+                            assert db.execute("SELECT COUNT(*) FROM FileSystemEntries").fetchone()[0] == 0
+                    assert clear_data("site-data", "cached-files") == success
+                    assert db.execute("SELECT COUNT(*) FROM PendingFileRemovals").fetchone()[0] == 0
+                    assert not any(file.exists() for file in files.values()), files
+
             def check_saved_cookies(url):
                 # Start with saved cookies and a policy. Settings must wait for these deletes
                 # even though updates normally reach the database on a timer.
@@ -410,6 +490,7 @@ def run_test(webdriver_binary):
                 try:
                     url = f"http://127.0.0.1:{server.server_port}/"
                     check_web_storage(url)
+                    check_file_system(url)
                     check_saved_cookies(url)
                 finally:
                     server.shutdown()

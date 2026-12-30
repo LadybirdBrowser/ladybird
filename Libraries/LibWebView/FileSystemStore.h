@@ -11,6 +11,7 @@
 #include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/NonnullRefPtr.h>
+#include <AK/NumericLimits.h>
 #include <AK/OwnPtr.h>
 #include <AK/String.h>
 #include <AK/Time.h>
@@ -21,6 +22,7 @@
 #include <LibWebCommon/FileSystem/FileSystemRequest.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebView/Forward.h>
+#include <LibWebView/PendingFileRemovals.h>
 
 namespace WebView {
 
@@ -54,11 +56,11 @@ public:
     // The bytes that the storage key is charged for its entries: those of the binary data of its file entries, and a
     // cost for each entry and the bytes of its name, as the entries themselves take room.
     u64 usage(String const& storage_key);
-    void clear_storage_key(String const& storage_key);
+    bool clear_storage_key(String const& storage_key);
     Vector<String> storage_keys_in_range(String const& first, String const& end) const;
 
     // Removes the file systems of the storage keys that have a file that was written since the time.
-    void remove_storage_keys_modified_since(UnixDateTime since);
+    bool remove_storage_keys_modified_since(UnixDateTime since);
     Requests::CacheSizes estimate_storage_size_modified_since(UnixDateTime since);
 
 private:
@@ -66,6 +68,7 @@ private:
     static constexpr EntryID ROOT = 0;
 
     struct Statements {
+        PendingFileRemovals pending_file_removals;
         Database::StatementID find_child { 0 };
         Database::StatementID insert_child { 0 };
         Database::StatementID first_child { 0 };
@@ -125,6 +128,10 @@ private:
     // Removes the files that no entry has, and the file entries that have no file, which a process that did not get
     // to finish what it was doing leaves behind.
     void remove_orphans();
+    ErrorOr<void> remove_entry_in_transaction(String const&, Entry const&, Vector<EntryID>& files_to_remove);
+    void remove_files_after_commit(Vector<EntryID>);
+    bool remove_entries_of_storage_key(String const&, UnixDateTime last_write);
+    bool remove_pending_files(UnixDateTime since, Function<bool(String const&)> const& matches = {});
     Web::FileSystem::Response close(Owner, Web::FileSystem::Request const&);
     Web::FileSystem::Response remove_entry(String const& storage_key, Web::FileSystem::Request const&);
     Web::FileSystem::Response move_entry(String const& storage_key, Web::FileSystem::Request const&);
@@ -140,9 +147,11 @@ private:
 
     struct StorageKeySizes {
         u64 size { 0 };
+        EntryID oldest_file_id { NumericLimits<EntryID>::max() };
+        EntryID newest_file_id { ROOT };
         Optional<UnixDateTime> last_modified;
     };
-    HashMap<String, StorageKeySizes> sizes_of_storage_keys();
+    ErrorOr<HashMap<String, StorageKeySizes>> sizes_of_storage_keys();
     Web::FileSystem::Response request_capacity(Owner, Web::FileSystem::Request const&);
 
     // The file that the owner of the handle holds, which is the swap file if there is one.
@@ -162,6 +171,12 @@ private:
 
     // The file whose lock this process holds while it has a store that is kept, which no two processes have at once.
     OwnPtr<Core::File> m_lock_file;
+
+    struct FailedClear {
+        EntryID newest_file_id;
+        UnixDateTime last_modified;
+    };
+    HashMap<String, FailedClear> m_failed_clears;
 
     HashMap<EntryID, Lock> m_locks;
     HashMap<u64, OpenHandle> m_handles;
