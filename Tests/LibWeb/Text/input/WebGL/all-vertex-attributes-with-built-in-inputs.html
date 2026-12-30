@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // gl_VertexID and gl_InstanceID do not use up any of the MAX_VERTEX_ATTRIBS attribute locations.
+    const fragmentSource = `#version 300 es
+        precision highp float;
+        flat in vec4 vertexColor;
+        out vec4 color;
+        void main() {
+            color = vertexColor;
+        }`;
+
+    test(() => {
+        const canvas = document.createElement("canvas");
+        canvas.width = 2;
+        canvas.height = 1;
+        const gl = canvas.getContext("webgl2");
+        const attributeCount = gl.getParameter(gl.MAX_VERTEX_ATTRIBS);
+        const indices = Array.from({ length: attributeCount }, (_, index) => index);
+
+        // Every attribute has its own value in each of the two instances.
+        const expectedValue = (index, instance) => index + 1 + instance * 100;
+        gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+        gl.bufferData(
+            gl.ARRAY_BUFFER,
+            new Float32Array([0, 1].flatMap(instance => indices.flatMap(index => Array(2).fill(expectedValue(index, instance))))),
+            gl.STATIC_DRAW
+        );
+
+        for (const explicitLocations of [true, false]) {
+            const declarations = indices.map(index =>
+                `${explicitLocations ? `layout(location = ${index}) ` : ""}in vec2 attribute${index};`);
+            const checks = indices.map(index =>
+                `matches = matches && attribute${index} == vec2(float(${index + 1} + gl_InstanceID * 100));`);
+            // Each instance covers one of the two pixels.
+            const vertexSource = `#version 300 es
+                ${declarations.join("\n")}
+                flat out vec4 vertexColor;
+                void main() {
+                    bool matches = true;
+                    ${checks.join("\n")}
+                    vertexColor = matches ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0);
+                    vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+                    gl_Position = vec4(corner.x + float(gl_InstanceID) - 1.0, corner.y * 2.0 - 1.0, 0.0, 1.0);
+                }`;
+
+            const program = gl.createProgram();
+            for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
+                const shader = gl.createShader(type);
+                gl.shaderSource(shader, source);
+                gl.compileShader(shader);
+                gl.attachShader(program, shader);
+            }
+            gl.linkProgram(program);
+            println(`${explicitLocations ? "Explicit" : "Automatic"} locations: linked ${gl.getProgramParameter(program, gl.LINK_STATUS)}`);
+            if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+                continue;
+
+            const locations = indices.map(index => gl.getAttribLocation(program, `attribute${index}`));
+            println(`Every location used once: ${new Set(locations).size === attributeCount && !locations.includes(-1)}`);
+            println(`Built-in locations: ${gl.getAttribLocation(program, "gl_VertexID")} ${gl.getAttribLocation(program, "gl_InstanceID")}`);
+
+            for (const index of indices) {
+                gl.enableVertexAttribArray(locations[index]);
+                gl.vertexAttribPointer(locations[index], 2, gl.FLOAT, false, attributeCount * 8, index * 8);
+                gl.vertexAttribDivisor(locations[index], 1);
+            }
+            gl.clear(gl.COLOR_BUFFER_BIT);
+            gl.useProgram(program);
+            gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 2);
+            const pixels = new Uint8Array(8);
+            gl.readPixels(0, 0, 2, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+            println(`Pixels: ${pixels}, error ${gl.getError()}`);
+        }
+    });
+</script>
