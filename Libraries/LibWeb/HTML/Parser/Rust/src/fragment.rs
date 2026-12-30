@@ -7,18 +7,27 @@
 //! The scanner of the fragment fast path.
 //!
 //! Markup given to innerHTML is very often a small subset of what goes in a body: a few kinds of elements, properly
-//! nested, with simple attributes and no character references. The scanner reads such markup once and writes
-//! down what the tree builder would have made of it as a flat list of operations, which the host then builds nodes
-//! from without a tokenizer or a tree builder. Anything else is turned down before the host has made a single node,
-//! and goes to the general parser.
+//! nested, with simple attributes. The scanner writes down what the tree builder would have made of it as a flat
+//! list of operations. The host builds nodes directly from those operations, decoding character references only in
+//! the strings that contain an ampersand. Anything else goes to the general parser before the host makes any nodes.
 
 use crate::known_names::known_attribute_name;
 use crate::known_names::tag_id;
 use crate::scan;
 use crate::scan::CodeUnit;
 use crate::token::TagId;
+use crate::tokenizer::CharacterReferenceContext;
 use ak::Utf16View;
 use std::cell::Cell;
+
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FragmentStringKind {
+    Ascii,
+    NonAscii,
+    NewlineThenSpaces,
+    WithCharacterReferences(CharacterReferenceContext),
+}
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -27,10 +36,7 @@ pub enum RustFfiHtmlFragmentOperationKind {
     /// of the attribute list. A void element cannot become a parent.
     AppendElement { tag_slot: u8, is_void: bool },
     /// Append the text at `start..start + length` of the input.
-    AppendText {
-        is_ascii: bool,
-        is_newline_then_spaces: bool,
-    },
+    AppendText(FragmentStringKind),
 }
 
 #[repr(C)]
@@ -53,7 +59,7 @@ pub struct RustFfiHtmlFragmentAttribute {
     pub name_length: u32,
     pub value_start: u32,
     pub value_length: u32,
-    pub value_is_ascii: bool,
+    pub value_kind: FragmentStringKind,
 }
 
 #[derive(Default)]
@@ -310,6 +316,29 @@ struct Scanner<'a, T> {
     tape: &'a mut RustHtmlFragmentTape,
 }
 
+/// Scans one text node or attribute value. A character reference cannot change where the string ends, since the
+/// tokenizer emits its result without interpreting it as markup.
+#[inline(always)]
+fn scan_string<T: CodeUnit>(
+    input: &[T],
+    context: CharacterReferenceContext,
+    scan_run: impl Fn(&[T]) -> scan::Run,
+) -> (usize, FragmentStringKind) {
+    let run = scan_run(input);
+    let mut length = run.length;
+    let mut kind = if run.is_ascii {
+        FragmentStringKind::Ascii
+    } else {
+        FragmentStringKind::NonAscii
+    };
+    while input.get(length) == Some(&T::from(b'&')) {
+        kind = FragmentStringKind::WithCharacterReferences(context);
+        length += 1;
+        length += scan_run(&input[length..]).length;
+    }
+    (length, kind)
+}
+
 impl<'a, T: CodeUnit> Scanner<'a, T> {
     fn scan(&mut self) -> bool {
         while self.offset < self.input.len() {
@@ -341,30 +370,27 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         if input[start].into() == u16::from(b'\n') {
             spaces_end += 1 + scan::space_run(&input[start + 1..]);
             if spaces_end == input.len() || input[spaces_end].into() == u16::from(b'<') {
-                self.push_text(start, spaces_end, true, true);
+                self.push_text(start, spaces_end, FragmentStringKind::NewlineThenSpaces);
                 return true;
             }
         }
 
-        // NB: Leave character references, input preprocessing and unpaired surrogates to the general parser.
+        // NB: Leave input preprocessing and unpaired surrogates to the general parser.
         //     The run must end at a tag or at the end of the input. The newline and spaces before spaces_end
         //     are none of those, so the run goes on from there.
-        let run = scan::data_run(&input[spaces_end..]);
-        let end = spaces_end + run.length;
+        let (length, kind) = scan_string(&input[spaces_end..], CharacterReferenceContext::Data, scan::data_run);
+        let end = spaces_end + length;
         if end < input.len() && input[end].into() != u16::from(b'<') {
             return false;
         }
-        self.push_text(start, end, run.is_ascii, false);
+        self.push_text(start, end, kind);
         true
     }
 
     /// Appends the text at `start..end` of the input, and moves the offset past it.
-    fn push_text(&mut self, start: usize, end: usize, is_ascii: bool, is_newline_then_spaces: bool) {
+    fn push_text(&mut self, start: usize, end: usize, kind: FragmentStringKind) {
         self.tape.operations.push(RustFfiHtmlFragmentOperation {
-            kind: RustFfiHtmlFragmentOperationKind::AppendText {
-                is_ascii,
-                is_newline_then_spaces,
-            },
+            kind: RustFfiHtmlFragmentOperationKind::AppendText(kind),
             close_count: 0,
             start: start as u32,
             length: (end - start) as u32,
@@ -572,10 +598,7 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         let input = self.input;
         let name_start = name_range.start;
         let name = &input[name_range];
-        let mut value = scan::Run {
-            length: 0,
-            is_ascii: true,
-        };
+        let (mut value_length, mut value_kind) = (0, FragmentStringKind::Ascii);
         let mut value_start = self.offset;
         if has_value {
             self.skip_whitespace();
@@ -583,23 +606,30 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             if quote == u16::from(b'\'') || quote == u16::from(b'"') {
                 self.offset += 1;
                 value_start = self.offset;
-                value = scan::quoted_attribute_value_run(&input[value_start..], quote as u8);
-                self.offset += value.length;
+                (value_length, value_kind) =
+                    scan_string(&input[value_start..], CharacterReferenceContext::Attribute, |units| {
+                        scan::quoted_attribute_value_run(units, quote as u8)
+                    });
+                self.offset += value_length;
                 if !self.consume(quote as u8) {
                     return false;
                 }
             } else {
                 value_start = self.offset;
-                value = scan::unquoted_attribute_value_run(&input[value_start..]);
-                self.offset += value.length;
-                if value.length == 0 || !(is_tag_whitespace(self.peek()) || self.peek() == u16::from(b'>')) {
+                (value_length, value_kind) = scan_string(
+                    &input[value_start..],
+                    CharacterReferenceContext::Attribute,
+                    scan::unquoted_attribute_value_run,
+                );
+                self.offset += value_length;
+                if value_length == 0 || !(is_tag_whitespace(self.peek()) || self.peek() == u16::from(b'>')) {
                     return false;
                 }
             }
         }
 
         // NB: Other input types have insertion steps or children the fast path doesn't cover.
-        let value_code_units = &input[value_start..value_start + value.length];
+        let value_code_units = &input[value_start..value_start + value_length];
         if tag == tag_id!("input")
             && equals_ascii(name, b"type")
             && !equals_ascii(value_code_units, b"text")
@@ -613,8 +643,8 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             name_start: name_start as u32,
             name_length: name.len() as u32,
             value_start: value_start as u32,
-            value_length: value.length as u32,
-            value_is_ascii: value.is_ascii,
+            value_length: value_length as u32,
+            value_kind,
         });
         true
     }
@@ -712,11 +742,14 @@ mod tests {
         if !scan(input, &mut tape) {
             return None;
         }
-        let text_of = |start: u32, length: u32| {
-            let code_units: Vec<u16> = input[start as usize..(start + length) as usize]
-                .iter()
-                .map(|&code_unit| code_unit.into())
-                .collect();
+        let text_of = |start: u32, length: u32, kind: FragmentStringKind| {
+            let view = T::view(&input[start as usize..(start + length) as usize]);
+            let code_units = match kind {
+                FragmentStringKind::WithCharacterReferences(context) => {
+                    crate::tokenizer::decode_character_references_in_view(view, context).unwrap()
+                }
+                _ => view.to_utf16(),
+            };
             String::from_utf16(&code_units).unwrap()
         };
         let mut text = String::new();
@@ -729,17 +762,21 @@ mod tests {
                     for attribute in attributes {
                         text.push_str(&format!(
                             " {}{}={:?}{}",
-                            text_of(attribute.name_start, attribute.name_length),
+                            text_of(attribute.name_start, attribute.name_length, FragmentStringKind::Ascii),
                             if attribute.known_name != 0 { "!" } else { "" },
-                            text_of(attribute.value_start, attribute.value_length),
-                            if attribute.value_is_ascii { "" } else { "~" },
+                            text_of(attribute.value_start, attribute.value_length, attribute.value_kind),
+                            if attribute.value_kind == FragmentStringKind::NonAscii {
+                                "~"
+                            } else {
+                                ""
+                            },
                         ));
                     }
                 }
-                AppendText { is_ascii, .. } => text.push_str(&format!(
+                AppendText(kind) => text.push_str(&format!(
                     "text {:?}{}",
-                    text_of(operation.start, operation.length),
-                    if is_ascii { "" } else { "~" }
+                    text_of(operation.start, operation.length, kind),
+                    if kind == FragmentStringKind::NonAscii { "~" } else { "" }
                 )),
             }
             text.push('\n');
@@ -806,7 +843,7 @@ mod tests {
                 .iter()
                 .filter_map(|operation| match operation.kind {
                     AppendElement { tag_slot, .. } => Some(tag_slot),
-                    AppendText { .. } => None,
+                    AppendText(_) => None,
                 })
                 .collect::<Vec<_>>()
         };
@@ -857,6 +894,7 @@ mod tests {
             "<input type='text'>",
             "<input type='text' classes='b' class='c'>",
             "<input type='text' class = 'd' hidden>",
+            "<input type='text' class='a&amp;b'>",
         ] {
             assert_eq!(
                 scan_str(&format!("{first}{second}")).unwrap(),
@@ -867,7 +905,7 @@ mod tests {
             "<input type='file'>",
             "<input type='checkbox' class='a' type='text'>",
             "<input type='text' class='a' id='b' id='c'>",
-            "<input type='text' class='a&amp;b'>",
+            "<input type='t&#101;xt' class='a'>",
             "<input type='text' class='a' is='custom-input'>",
             "<input type='text' class='a' data-id=",
         ] {
@@ -883,9 +921,7 @@ mod tests {
             tape.operations
                 .iter()
                 .filter_map(|operation| match operation.kind {
-                    AppendText {
-                        is_newline_then_spaces, ..
-                    } => Some((operation.length, is_newline_then_spaces)),
+                    AppendText(kind) => Some((operation.length, kind == FragmentStringKind::NewlineThenSpaces)),
                     AppendElement { .. } => None,
                 })
                 .collect::<Vec<_>>()
@@ -926,7 +962,7 @@ mod tests {
     #[test]
     fn markup_for_the_general_parser_is_turned_down() {
         for input in [
-            "a &amp; b",
+            "a &amp;\rb",
             "a\rb",
             "a\0b",
             "<p>x</p>",
@@ -945,7 +981,7 @@ mod tests {
             "<div class=></div>",
             "<div Class='a'></div>",
             "<div class='a' class='b'></div>",
-            "<div class='a&amp;b'></div>",
+            "<div class='a&amp;\0b'></div>",
             "<div class='a\rb'></div>",
             "<div is='x'></div>",
             "<a><b><a></a></b></a>",
@@ -961,6 +997,18 @@ mod tests {
         let too_deep = "<div>".repeat(MAX_OPEN_ELEMENTS + 1) + &"</div>".repeat(MAX_OPEN_ELEMENTS + 1);
         assert!(!accepts(&too_deep));
         assert!(accepts(&too_deep["<div>".len()..too_deep.len() - "</div>".len()]));
+    }
+
+    #[test]
+    fn character_references_keep_their_context_and_text_node() {
+        let div = tag_id!("div").index();
+        assert_eq!(
+            scan_str("<div title='&notit;' data-id=&#65;>a &notit; &lt;b&gt;&#x1f600;&amp;z</div>").unwrap(),
+            format!("open #{div} title!=\"&notit;\" data-id=\"A\"\ntext \"a ¬it; <b>😀&z\"\nclose\n")
+        );
+        assert_eq!(scan_str("a &amp; b&#65;").unwrap(), "text \"a & bA\"\n");
+        assert_eq!(scan_str("水 &bogus; &").unwrap(), "text \"水 &bogus; &\"\n");
+        assert_eq!(scan_str("\n   &lt;").unwrap(), "text \"\\n   <\"\n");
     }
 
     #[test]
