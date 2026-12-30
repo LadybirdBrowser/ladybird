@@ -46,6 +46,11 @@
 
 async function testDispatch(send) {
     const current = await browser.tabs.getCurrent();
+    addEventListener("message", async ({ data }) => {
+        if (data !== "disable" && data !== "enable") return;
+        await browser.action[data](current.id);
+        send({ actionEnabled: data === "enable" });
+    });
     const key = String.fromCharCode(65 + (current.id % 26));
     const events = [];
     const commandsForClick = async () => {

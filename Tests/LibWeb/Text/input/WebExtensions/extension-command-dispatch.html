@@ -32,6 +32,15 @@
             await inapplicableTyped;
             println(`inapplicable action types: ${editor.textContent === key}`);
             editor.textContent = "";
+            frame.contentWindow.postMessage("disable", "*");
+            await nextMessage(message => message.actionEnabled === false);
+            const disabledTyped = new Promise(resolve => editor.addEventListener("input", resolve, { once: true }));
+            internals.sendTextThroughUIProcess(key, internals.MOD_ALT | internals.MOD_SHIFT);
+            await disabledTyped;
+            println(`disabled action types: ${editor.textContent === key}`);
+            editor.textContent = "";
+            frame.contentWindow.postMessage("enable", "*");
+            await nextMessage(message => message.actionEnabled === true);
             const typed = new Promise(resolve => editor.addEventListener("input", () => resolve({ clicked: false })));
             const action = nextMessage(message => message.clicked !== undefined);
             internals.sendTextThroughUIProcess(key, internals.MOD_ALT | internals.MOD_SHIFT);

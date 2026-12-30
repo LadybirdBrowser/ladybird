@@ -2,6 +2,7 @@ URL before: false
 command request: true
 user gesture: true
 inapplicable action types: true
+disabled action types: true
 editor unchanged: true
 clicked: true
 commands: [["toggle",true,true,true]]

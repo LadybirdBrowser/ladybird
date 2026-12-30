@@ -377,6 +377,9 @@ bool dispatch_command(ViewImplementation& source, StringView shortcut, CommandDi
                                                                                                      : "pageAction"sv;
         if (extension->action_namespace() != action)
             return false;
+        auto state = extension->action_state(tab->view_id());
+        if (!state.has_value() || (!state->opens_sidebar && !state->enabled))
+            return false;
     }
     if (dispatch == CommandDispatch::CheckOnly)
         return true;
