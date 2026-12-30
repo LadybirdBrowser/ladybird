@@ -494,11 +494,6 @@ public:
     CSS::NamespaceStyleSheets namespace_style_sheets() const { return m_namespace_style_sheets; }
     void require_namespace_style_sheet(CSS::NamespaceStyleSheets);
 
-    // Whether a form or fieldset element has ever connected. It is not cleared, so a document that never
-    // held one can skip the removal-time bookkeeping that only such an element makes necessary.
-    // NB: The flag is in the document's core, where libweb_rust reads it.
-    bool has_form_or_fieldset_element() const { return m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_HAS_FORM_OR_FIELDSET_ELEMENT; }
-
     // https://dom.spec.whatwg.org/#concept-document-type
     Type document_type() const { return (m_document_core.flags & RustFFI::DOCUMENT_IS_HTML_DOCUMENT) ? Type::HTML : Type::XML; }
     void set_document_type(Type type)
@@ -511,9 +506,6 @@ public:
 
     // https://dom.spec.whatwg.org/#html-document
     bool is_html_document() const { return document_type() == Type::HTML; }
-
-    // https://dom.spec.whatwg.org/#xml-document
-    bool is_xml_document() const { return document_type() == Type::XML; }
 
     // https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
     GC::Ptr<Node> focused_area() { return m_document_core.focused_area; }
@@ -552,7 +544,6 @@ public:
     void set_content_type(Utf16FlyString content_type) { m_document_core.content_type = move(content_type); }
 
     Optional<Utf16String> const& encoding() const { return m_document_core.encoding; }
-    Utf16String encoding_or_default() const { return m_document_core.encoding.value_or("UTF-8"_utf16); }
     void set_encoding(Optional<Utf16String> encoding) { m_document_core.encoding = move(encoding); }
 
     bool ready_for_post_load_tasks() const { return m_document_core.ready_for_post_load_tasks; }
@@ -1129,7 +1120,6 @@ private:
     void create_style_computer();
 
     bool has_open_flag(u8 flag) const { return m_document_core.open_flags & flag; }
-    void set_open_flag(u8 flag, bool value) { m_document_core.open_flags = static_cast<u8>(value ? (m_document_core.open_flags | flag) : (m_document_core.open_flags & ~flag)); }
 
     bool has_lifecycle_flag(RustFFI::DocumentLifecycleFlag flag) const { return m_document_core.lifecycle_flags & to_underlying(flag); }
 

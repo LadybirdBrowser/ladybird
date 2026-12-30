@@ -138,15 +138,11 @@ ComputedStyleRecordView::ComputedStyleRecordView(InstalledStyle style)
     }
 
     auto dependency_flags = static_cast<StyleRecordDependencyFlag>(view.dependency_flags);
-    m_values->m_depends_on_viewport_metrics = has_flag(dependency_flags, StyleRecordDependencyFlag::DependsOnViewportMetrics);
-    m_values->m_font_metrics_depend_on_viewport_metrics = has_flag(dependency_flags, StyleRecordDependencyFlag::FontMetricsDependOnViewportMetrics);
     m_values->m_in_display_none_subtree = has_flag(dependency_flags, StyleRecordDependencyFlag::InDisplayNoneSubtree);
     m_values->m_record = StyleRecordRef { view.longhand_table_record };
     if (view.animated_overlay)
         m_values->m_animated_properties = adopt_ref(*new AnimatedProperties(static_cast<ComputedValuesFFI::AnimatedOverlay const*>(view.animated_overlay)));
     if (view.animated_overlay) {
-        m_base_values->m_depends_on_viewport_metrics = m_values->m_depends_on_viewport_metrics;
-        m_base_values->m_font_metrics_depend_on_viewport_metrics = m_values->m_font_metrics_depend_on_viewport_metrics;
         m_base_values->m_in_display_none_subtree = m_values->m_in_display_none_subtree;
         m_base_values->m_record = m_values->m_record;
     }
@@ -278,8 +274,6 @@ NonnullRefPtr<ComputedValues const> ComputedValues::clone() const
     else
         copy->m_base_values = m_base_values;
     copy->m_animated_properties = m_animated_properties;
-    copy->m_depends_on_viewport_metrics = m_depends_on_viewport_metrics;
-    copy->m_font_metrics_depend_on_viewport_metrics = m_font_metrics_depend_on_viewport_metrics;
     copy->m_in_display_none_subtree = m_in_display_none_subtree;
     return copy;
 }

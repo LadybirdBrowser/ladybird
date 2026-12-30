@@ -47,8 +47,8 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_TIME;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::element_core::INPUT_TYPE_STATE_WEEK;
+use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_SUBMITTABLE;
-use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
@@ -244,7 +244,7 @@ fn is_image_button(element: NodeRef) -> bool {
 /// Whether `element` is submittable.
 /// https://html.spec.whatwg.org/multipage/forms.html#category-submit
 fn is_submittable(element: NodeRef) -> bool {
-    ladybird_html_element_categories[element.class_id().index()] & HTML_ELEMENT_IS_SUBMITTABLE != 0
+    HTML_ELEMENT_CATEGORIES[element.class_id().index()] & HTML_ELEMENT_IS_SUBMITTABLE != 0
         || is_form_associated_custom_element(element)
 }
 

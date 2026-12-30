@@ -25,24 +25,10 @@ namespace Web::HTML {
 
 // NB: libweb_rust runs the steps of HTML elements, see Rust/src/html/html_element.rs.
 
-// https://html.spec.whatwg.org/multipage/interaction.html#dom-click
-void click_element(HTMLElement& element)
-{
-    DOM::RustFFI::rust_html_element_click(&element);
-}
-
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable
 bool is_mutable(HTMLElement const& element)
 {
     return DOM::RustFFI::rust_html_is_mutable(&element);
-}
-
-// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
-Utf16String form_value(HTMLElement const& element)
-{
-    if (auto raw = DOM::RustFFI::rust_html_optional_value(&element))
-        return Utf16String::adopt_raw(raw);
-    return {};
 }
 
 // https://html.spec.whatwg.org/multipage/rendering.html#button-layout

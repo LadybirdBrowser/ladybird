@@ -42,7 +42,6 @@ public:
     Element const& element() const { return m_element; }
     Optional<CSS::PseudoElement> pseudo_element() const { return m_pseudo_element; }
     Utf16FlyString const& name_argument() const { return m_name_argument; }
-    bool is_custom_highlight() const { return m_pseudo_element == CSS::PseudoElement::Highlight && !m_name_argument.is_empty(); }
 
     Layout::NodeWithStyle* layout_node(Layout::BegunRead const& read);
     Layout::NodeWithStyle const* layout_node(Layout::BegunRead const& read) const { return const_cast<AbstractElement*>(this)->layout_node(read); }

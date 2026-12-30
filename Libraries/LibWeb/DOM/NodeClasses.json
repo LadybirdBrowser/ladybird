@@ -67,7 +67,7 @@
                     "HTML::HTMLProgressElement": "shell",
                     "HTML::HTMLQuoteElement": "shell",
                     "HTML::HTMLScriptElement": "shell",
-                    "HTML::HTMLSelectElement": ["shell", "inlines"],
+                    "HTML::HTMLSelectElement": "shell",
                     "HTML::HTMLSelectedContentElement": "shell",
                     "HTML::HTMLSlotElement": ["shell", "inlines"],
                     "HTML::HTMLSourceElement": "shell",

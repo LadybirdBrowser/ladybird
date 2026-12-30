@@ -835,14 +835,8 @@ pub fn generate_ffi_headers(manifest_dir: &Path, out_dir: &Path) -> Result<(), B
             .rename
             .insert(rust_name.to_string(), cpp_name.to_string());
     }
-    // NB: C++ declares the table of the categories of HTML elements itself, whose length names the count of classes
-    //     that cbindgen does not see.
-    dom_config
-        .export
-        .exclude
-        .push("ladybird_html_element_categories".to_string());
-    // NB: C++ declares the table of what applies to the type attribute states of an input element itself, as it does
-    //     the table above.
+    // NB: C++ declares the table of what applies to the type attribute states of an input element itself, whose
+    //     length names the count of states that cbindgen does not see.
     dom_config.export.exclude.push("ladybird_input_type_facts".to_string());
     expose_css_pixel_types_as_web_types(&mut dom_config);
     declare_style_record_groups_of_computed_values_header(&mut dom_config);

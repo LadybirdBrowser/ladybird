@@ -23,8 +23,8 @@ use crate::dom::element_core::BUTTON_TYPE_STATE_SUBMIT;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::{INPUT_TYPE_STATE_CHECKBOX, INPUT_TYPE_STATE_RADIO_BUTTON};
+use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_RESETTABLE;
-use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::element_steps;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -61,7 +61,7 @@ pub(crate) fn non_negative_attribute(element: Element<'_>, name: usize) -> i64 {
 /// Whether the interface itself makes an HTML element resettable.
 #[inline]
 pub(crate) fn is_resettable_html_element_class(class: NodeClassId) -> bool {
-    ladybird_html_element_categories[class.index()] & HTML_ELEMENT_IS_RESETTABLE != 0
+    HTML_ELEMENT_CATEGORIES[class.index()] & HTML_ELEMENT_IS_RESETTABLE != 0
 }
 
 /// Whether `element`, a form-associated element, is resettable.
@@ -111,17 +111,6 @@ pub(crate) fn reset_resettable_elements(main_thread: &mut MainThread<'_>, form: 
             }
         });
     }
-}
-
-/// The raw word of a reference to the optional value of `element`, a form-associated element whose class has its value
-/// in Rust, which passes to the caller, or 0 where the optional value is null or the class has none in Rust, for C++.
-/// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_optional_value(element: EntryNode<'_>) -> usize {
-    let (mut main_thread, element) = element.enter();
-    element_steps::form_value(element.class_id())
-        .and_then(|form_value| form_value(&mut main_thread, element))
-        .map_or(0, ak::Utf16String::into_raw)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-mutable

@@ -13,9 +13,9 @@ use crate::dom::collection::CollectionFilter;
 use crate::dom::collection::cached_collection;
 use crate::dom::dispatch::{click_labeled_control, mouse_event_facts};
 use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
+use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES;
 use crate::dom::element_kind_facts::HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_LABELABLE;
-use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::event::EventRef;
 use crate::dom::hooks::event_handler_of_document;
 use crate::dom::id_map::get_an_element_by_id;
@@ -37,7 +37,7 @@ const LABEL_CLICK_IN_PROGRESS: u8 = 1 << 0;
 /// Whether `element` is labelable.
 /// https://html.spec.whatwg.org/multipage/forms.html#category-label
 pub(crate) fn is_labelable(element: NodeRef) -> bool {
-    let categories = ladybird_html_element_categories[element.class_id().index()];
+    let categories = HTML_ELEMENT_CATEGORIES[element.class_id().index()];
     if categories & HTML_ELEMENT_IS_LABELABLE != 0 {
         return true;
     }
