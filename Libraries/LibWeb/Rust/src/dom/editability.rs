@@ -8,7 +8,7 @@
 //! contenteditable and designMode that answers them.
 
 use super::entry_node::EntryNode;
-use super::hooks::{self, InertnessStep};
+use super::hooks;
 use super::layout_invalidation::{
     LayoutTreeUpdateReason, mark_box_editing_facts, publish_dom_paint_facts, set_needs_layout_tree_update,
     set_needs_repaint_and_hit_test,
@@ -233,7 +233,7 @@ fn recompute_editable_subtree_flags_and_repaint(main_thread: &mut MainThread<'_>
         }
     }
     let document = root.document();
-    hooks::inertness_step(main_thread, document, InertnessStep::KeyboardScrollEditabilityChanged);
+    hooks::keyboard_scroll_editability_changed(main_thread, document);
     invalidate_after_focused_element_keyboard_input_change(main_thread, document);
 }
 

@@ -41,6 +41,7 @@ use crate::dom::element_core::{
 };
 use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::language;
+use crate::dom::layout_invalidation::{dom_paint_facts, record_dom_paint_facts};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{
@@ -54,6 +55,8 @@ use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::tree::shadow_including_inclusive_descendants;
 use crate::dom::{slots, top_layer};
 use crate::html::custom_states::with_custom_states;
+use crate::html::focus::publish_is_in_focused_text_control;
+use crate::html::text_control::is_text_control;
 use crate::html::{
     directionality, frameset, html_element, html_image_element, input_shadow_tree, select, select_rendering, table,
 };
@@ -64,8 +67,6 @@ unsafe extern "C" {
     /// Publishes what is published of `element` beside its row: its inline style, and the hints and replaced content
     /// input `publishes` names.
     fn web_css_publish_element_beside_row(element: &NodeCell, publishes: u8);
-    /// Publishes the DOM paint facts of each of `nodes`, which arrived in tree order.
-    fn web_css_publish_dom_paint_facts_of_arrivals(document: &NodeCell, nodes: *const NodeRef, count: usize);
     /// Marks each of `roots` for the layout tree build.
     fn web_css_finish_subtree_arrivals(roots: *const NodeRef, root_count: usize);
 }
@@ -348,6 +349,33 @@ fn prefetch_publication_ahead(index: usize, count: usize, node_at: impl Fn(usize
         && let Some(core) = ahead.element_core()
     {
         prefetch(core.attributes().as_ptr());
+    }
+}
+
+/// Publishes what the boxes of `nodes`, which arrived in `document`, paint that the DOM decides.
+fn publish_painting_facts_of_arrivals(
+    main_thread: &MainThread<'_>,
+    host: &DocumentHost,
+    document: NodeRef,
+    nodes: &[NodeRef],
+) {
+    let focused_text_control = document.document_core().focused_area().filter(is_text_control);
+    for (index, &node) in nodes.iter().enumerate() {
+        if let Some(&ahead) = nodes.get(index + NODES_AHEAD) {
+            prefetch_node(ahead);
+        }
+        // A node arriving with a fresh identity has no paint facts yet and no box to mark. Publish
+        // only non-default facts for the layout tree builder to pick up when it creates a box.
+        let facts = dom_paint_facts(main_thread, node);
+        if facts != 0
+            && let Some(style_node) = node.style_node_id()
+        {
+            record_dom_paint_facts(host, style_node, facts);
+        }
+        // The node may also be in the shadow tree of the focused text control.
+        if focused_text_control.is_some_and(|control| node.root().host() == Some(control)) {
+            publish_is_in_focused_text_control(main_thread, node, true);
+        }
     }
 }
 
@@ -1056,10 +1084,7 @@ fn record_subtree_arrivals_with(
                 republish_assigned_slots_of(main_thread, dom_order);
 
                 // What the insertion steps publish about a node under its identity waited for the identity.
-                // SAFETY: The document is live, and the list roots the nodes.
-                unsafe {
-                    web_css_publish_dom_paint_facts_of_arrivals(document.cell(), dom_order.as_ptr(), dom_order.len());
-                }
+                publish_painting_facts_of_arrivals(main_thread, host, document, dom_order);
 
                 // The top layer is published whole, naming only the members that have arrived.
                 if top_layer::top_layer_len(document) != 0

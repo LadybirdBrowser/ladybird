@@ -3303,13 +3303,6 @@ pub extern "C" fn rust_html_run_focus_fixup_rule(document: EntryNode<'_>) {
 ///
 /// The answer moves only when the focused area does, or when a node arrives in the focused control's shadow tree, and a
 /// node in no user agent shadow tree never holds it, so the published set holds one control's shadow tree at a time.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_publish_is_in_focused_text_control(node: EntryNode<'_>, is_in_focused_text_control: bool) {
-    let (main_thread, node) = node.enter();
-    publish_is_in_focused_text_control(&main_thread, node, is_in_focused_text_control);
-}
-
-/// See [`rust_html_publish_is_in_focused_text_control`].
 pub(crate) fn publish_is_in_focused_text_control(
     main_thread: &MainThread<'_>,
     node: NodeRef,

@@ -54,7 +54,6 @@ WEB_API void click_element(HTMLElement&);
 WEB_API bool is_mutable(HTMLElement const&);
 WEB_API Utf16String form_value(HTMLElement const&);
 bool uses_button_layout(HTMLElement const&);
-bool is_devolvable_widget(HTMLElement const&);
 WEB_API Utf16String get_the_text_steps(HTMLElement&);
 GC::Ptr<DOM::Element> scroll_parent(HTMLElement const&);
 
@@ -62,7 +61,7 @@ GC::Ptr<DOM::Element> scroll_parent(HTMLElement const&);
 bool show_validation_message(HTMLElement&);
 void read_rendered_text_box(void const* read, DOM::Node*, DOM::RustFFI::RenderedTextBox*);
 bool run_offset_parent_step(void const* read, DOM::Node*, DOM::RustFFI::OffsetParentStep);
-void run_inertness_step(DOM::Node*, DOM::RustFFI::InertnessStep);
+void keyboard_scroll_editability_changed(DOM::Node* document);
 
 WEB_API GC::Ref<DOM::DocumentFragment> template_contents(HTMLTemplateElement const&);
 

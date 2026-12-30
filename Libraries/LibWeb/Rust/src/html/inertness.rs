@@ -14,7 +14,7 @@ use crate::dom::document_highlights;
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_IS_INERT;
 use crate::dom::hooks;
-use crate::dom::hooks::InertnessStep;
+use crate::dom::layout_invalidation::publish_dom_paint_facts;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
@@ -166,7 +166,7 @@ fn update_inertness_where_stale(
 ) {
     // NB: Text takes the inertness of its flat tree parent when asked, but the paint facts it published keep it.
     if matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE) {
-        hooks::inertness_step(main_thread, node, InertnessStep::PublishDomPaintFacts);
+        publish_dom_paint_facts(main_thread, node);
         return;
     }
     if !node.is_element() {
@@ -189,7 +189,7 @@ fn update_inertness(main_thread: &mut MainThread<'_>, root: NodeRef, blocking_mo
         let mut seen_shadow_roots = HashSet::new();
         for_each_shadow_including_inclusive_descendant(root, &mut |node| {
             if !is_html_element(node) {
-                hooks::inertness_step(main_thread, node, InertnessStep::PublishDomPaintFacts);
+                publish_dom_paint_facts(main_thread, node);
                 return;
             }
             if node.class_id().is_a(NodeClassId::HTMLSlotElement) {
@@ -209,7 +209,7 @@ fn update_inertness(main_thread: &mut MainThread<'_>, root: NodeRef, blocking_mo
                     .expect("an HTML element is an element")
                     .set_flag(ELEMENT_IS_INERT, is_inert_now);
                 any_changed = true;
-                hooks::inertness_step(main_thread, node, InertnessStep::PublishDomPaintFacts);
+                publish_dom_paint_facts(main_thread, node);
             }
         });
         if any_changed {
@@ -226,7 +226,7 @@ fn update_inertness(main_thread: &mut MainThread<'_>, root: NodeRef, blocking_mo
         }
     });
     let document = root.document();
-    hooks::inertness_step(main_thread, document, InertnessStep::KeyboardScrollEditabilityChanged);
+    hooks::keyboard_scroll_editability_changed(main_thread, document);
 }
 
 pub(crate) fn inertness_may_have_changed(main_thread: &mut MainThread<'_>, element: NodeRef, update: InertnessUpdate) {

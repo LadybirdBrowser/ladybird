@@ -29,28 +29,6 @@
 
 namespace Web::Layout {
 
-u8 Node::dom_paint_facts_of(DOM::Node const* node)
-{
-    if (!node)
-        return 0;
-    u8 facts = 0;
-    if (node->is_inert())
-        facts |= static_cast<u8>(RustFFI::DomPaintFact::Inert);
-    if (node->is_editable_or_editing_host())
-        facts |= static_cast<u8>(RustFFI::DomPaintFact::EditableOrEditingHost);
-    if (node->inside_blocking_wheel_event_handler())
-        facts |= static_cast<u8>(RustFFI::DomPaintFact::InsideBlockingWheelEventHandler);
-    if (auto const* navigable_container = as_if<HTML::NavigableContainer>(*node); navigable_container && HTML::content_navigable(*navigable_container))
-        facts |= static_cast<u8>(RustFFI::DomPaintFact::NestedNavigableContainer);
-    if (auto const* html_element = as_if<HTML::HTMLElement>(*node)) {
-        if (HTML::is_devolvable_widget(*html_element))
-            facts |= static_cast<u8>(RustFFI::DomPaintFact::DevolvableWidget);
-        if (html_element->associated_shadow_host_pseudo_element() == CSS::PseudoElement::Placeholder)
-            facts |= static_cast<u8>(RustFFI::DomPaintFact::Placeholder);
-    }
-    return facts;
-}
-
 // The build stamps a row out of its node's identity, binds it to the node, and makes the layout node for it here. A row
 // stamped for no node at all is an anonymous box.
 Node::Node(DOM::Document& document, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId slot, RustFFI::NodeKind kind)

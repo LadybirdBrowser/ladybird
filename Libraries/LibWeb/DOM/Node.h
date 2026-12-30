@@ -275,8 +275,6 @@ public:
     // Queues `marks` for the node's box, which the render state finds as it applies them: the marks may be made beside a
     // frame in flight, which holds the boxes.
     void mark_box(Layout::RustFFI::FfiBoxMarks);
-    // The facts about this node that a box built for it paints (inertness, editability, and so on) may have changed.
-    void publish_dom_paint_facts();
     void set_needs_layout_update(RustFFI::LayoutUpdateReason);
 
     // Does what a removal does to the layout nodes of this subtree that stay until the parent's layout is rebuilt,

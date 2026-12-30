@@ -180,8 +180,6 @@ public:
     NodeWithStyle* parent();
     NodeWithStyle const* parent() const;
 
-    static u8 dom_paint_facts_of(DOM::Node const*);
-
     Node(DOM::Document&, BindToPreparedArenaSlot, Compositing::RustFFI::NodeSlotId, RustFFI::NodeKind);
 
 protected:

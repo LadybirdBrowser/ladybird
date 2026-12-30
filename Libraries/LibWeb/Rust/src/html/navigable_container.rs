@@ -38,6 +38,7 @@ use crate::crypto::crypto::generate_random_uuid;
 use crate::dom::bindings::main_thread_and_node as main_thread_and_node_of_call;
 use crate::dom::dispatch::{LOAD, fire_an_event};
 use crate::dom::element::as_element;
+use crate::dom::layout_invalidation::{publish_dom_paint_facts, set_needs_repaint_and_hit_test};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLifecycleFlag;
@@ -59,8 +60,6 @@ unsafe extern "C" {
         target_name: usize,
         parent: RawLocalNavigableRef,
     ) -> RawLocalNavigableRef;
-    /// Updates what `container` paints, for a change of its content navigable.
-    fn web_html_navigable_container_content_navigable_changed(container: RawNodeRef);
     /// Has the UI process append the session history traversal steps for the creation of `navigable`, the content
     /// navigable of `container`.
     fn web_html_append_the_steps_for_creating_a_child_navigable(container: RawNodeRef, navigable: RawLocalNavigableRef);
@@ -196,6 +195,19 @@ pub(crate) fn content_navigable(container: NodeRef) -> Option<NavigableRef> {
     state(container)?.content_navigable.get()
 }
 
+/// Updates what `container` paints, for a change of its content navigable or of what stands for its document.
+fn content_navigable_changed(main_thread: &mut MainThread<'_>, container: NodeRef) {
+    publish_dom_paint_facts(main_thread, container);
+    set_needs_repaint_and_hit_test(main_thread, container);
+}
+
+/// See [`content_navigable_changed`], for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_content_navigable_changed(container: EntryNode<'_>) {
+    let (mut main_thread, container) = container.enter();
+    content_navigable_changed(&mut main_thread, container);
+}
+
 /// https://html.spec.whatwg.org/multipage/document-sequences.html#node-navigable
 pub(crate) fn node_navigable(node: NodeRef) -> Option<LocalNavigableRef> {
     node.document_core().node_navigable().get()
@@ -264,8 +276,7 @@ pub(super) fn create_new_child_navigable(main_thread: &mut MainThread<'_>, eleme
     state.content_navigable.set(Some(*navigable));
     forget_reports(element);
     navigable.set_container(Some(element));
-    // SAFETY: The element is live.
-    unsafe { web_html_navigable_container_content_navigable_changed(element) };
+    content_navigable_changed(main_thread, element);
 
     // AD-HOC: In a document created for a history traversal, completing this navigable's creation can restore its
     //         session history, and the document's load event waits until then.
@@ -302,11 +313,9 @@ pub(super) fn destroy_the_child_navigable(main_thread: &mut MainThread<'_>, cont
     }
     forget_reports(container);
     navigable.set_container(None);
-    // SAFETY: The document and the container are live.
-    unsafe {
-        web_dom_document_schedule_html_parser_end_check(container.document().cell().into());
-        web_html_navigable_container_content_navigable_changed(container);
-    }
+    // SAFETY: The document is live.
+    unsafe { web_dom_document_schedule_html_parser_end_check(container.document().cell().into()) };
+    content_navigable_changed(main_thread, container);
 
     let local_navigable = navigable.as_local();
     if let Some(local_navigable) = local_navigable {
