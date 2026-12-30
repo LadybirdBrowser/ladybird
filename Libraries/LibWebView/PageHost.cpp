@@ -148,6 +148,12 @@ void PageHost::display_page_of_view_changed(Badge<ViewImplementation>, ViewImple
         show_display_page_of_shown_view(Compositing::RemoteLayerWaitForFrame::UntilItComes);
 }
 
+void PageHost::display_page_of_view_without_host_changed(Badge<ViewImplementation>, WebContentPage& page)
+{
+    // The view may have left its host since the page was prepared.
+    Application::the().set_remote_layer_of_context(page.compositor_context_id(), {});
+}
+
 void PageHost::fit_of_view_changed(Badge<ViewImplementation>, ViewImplementation& view)
 {
     if (m_shown_view == &view)

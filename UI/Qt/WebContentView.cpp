@@ -1577,7 +1577,7 @@ void WebContentView::schedule_repaint()
 #else
 #    ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
     if (m_page_host)
-        m_page_host->overlays_of_view_may_have_changed(*this);
+        m_page_host->update_view_in_hub(*this);
 #    endif
     update();
 #endif
@@ -2232,9 +2232,14 @@ void WebContentView::close_transient_overlay(QWidget& overlay, QPointer<QWidget>
         focus_to_restore->setFocus(Qt::OtherFocusReason);
 }
 
-Array<QWidget*, 4> WebContentView::overlays() const
+PageOverlays WebContentView::overlays() const
 {
-    return { m_crash_overlay, m_web_compat_report_overlay, m_screenshot_selection_overlay, m_screenshot_viewer };
+    return {
+        .until_first_frame = m_crash_overlay,
+        .web_compat_report = m_web_compat_report_overlay,
+        .screenshot_selection = m_screenshot_selection_overlay,
+        .screenshot_viewer = m_screenshot_viewer,
+    };
 }
 
 namespace {
@@ -2313,16 +2318,6 @@ bool WebContentView::presents_from_cpu_memory_while_covered() const
     });
 }
 
-// Overlays are painted by Qt, underneath whatever presents the page on some platforms, which has to step aside for them.
-bool WebContentView::is_page_covered_by_overlay() const
-{
-    for (auto* overlay : overlays()) {
-        if (overlay && !overlay->isHidden() && !(overlay == m_screenshot_selection_overlay && m_screenshot_selection_overlay->reveals_page()))
-            return true;
-    }
-    return false;
-}
-
 void WebContentView::show_crash_report_review()
 {
     if (!m_crash_report_container || m_crash_report_review)
@@ -2372,7 +2367,7 @@ void WebContentView::resizeEvent(QResizeEvent* event)
     }
 #endif
 
-    for (auto* overlay : overlays()) {
+    for (auto* overlay : overlays().widgets()) {
         if (overlay)
             overlay->setGeometry(rect());
     }
@@ -2499,7 +2494,7 @@ void WebContentView::did_open_view()
         set_window_size({ top_level->width(), top_level->height() });
     }
     if (m_page_host)
-        m_page_host->view_was_opened_in_hub(*this);
+        m_page_host->update_view_in_hub(*this);
     update_viewport_size();
     set_system_visibility_state(isVisible() ? Web::HTML::VisibilityState::Visible : Web::HTML::VisibilityState::Hidden);
     set_has_system_focus(hasFocus());
