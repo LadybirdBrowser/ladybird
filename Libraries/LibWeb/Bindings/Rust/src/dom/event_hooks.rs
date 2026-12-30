@@ -15,6 +15,7 @@ use crate::dom::event_handlers::add_event_handler_listener;
 use crate::dom::event_listener_invocation::{listener_is_of_world_of_event, run_listener};
 use crate::event_timing::event_timing::{finalize_event_timing_of_dispatch, initialize_event_timing_of_dispatch};
 use crate::gamepad::navigator_gamepad::notify_page_that_window_listens_for_gamepad_events;
+use crate::html::before_unload_event::{beforeunload_return_value_is_empty, create_beforeunload_event};
 use crate::html::command_event::create_command_event;
 use crate::html::form_data_event::create_formdata_event;
 use crate::html::page_transition_event::create_page_transition_event;
@@ -50,6 +51,8 @@ pub(crate) const HOOKS: EventHooks = EventHooks {
     create_formdata_event,
     create_submit_event,
     create_toggle_event,
+    create_beforeunload_event,
+    beforeunload_return_value_is_empty,
     create_page_transition_event,
     create_content_visibility_auto_state_change_event,
     fire_a_synthetic_pointer_event,
