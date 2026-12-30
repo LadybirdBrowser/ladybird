@@ -48,6 +48,10 @@ void CommitMessages::append(Layout::BegunRead const& read, Layout::RustFFI::FfiC
         ? NodeIdentity::of_document()
         : NodeIdentity::of_style_node(CSS::StyleNodeID { message.style_node });
     switch (message.kind) {
+    case Layout::RustFFI::FfiCommitMessageKind::BackgroundGeometryChanged:
+        if (auto navigable = m_document->navigable())
+            navigable->invalidate_cached_background_darkness();
+        return;
     case Layout::RustFFI::FfiCommitMessageKind::ContentSizeChangedForContainerQueries:
         m_messages.append({ .identity = identity, .kind = Kind::ContentSizeChangedForContainerQueries });
         return;

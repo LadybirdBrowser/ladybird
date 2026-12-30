@@ -1570,6 +1570,7 @@ pub(crate) struct LayoutNodeArena {
     /// once it is over, or `None` while none runs.
     queued_box_presence: Option<Vec<BoundNode>>,
     pub(crate) suppresses_viewport_scrolling: bool,
+    pub(crate) force_dark_enabled: bool,
     /// Depth of synchronous layout passes, including their commits, on the stack.
     active_layout_pass_depth: u32,
     /// The viewport the last layout tree build placed, invalid once that box is freed.
@@ -1851,6 +1852,7 @@ impl LayoutNodeArena {
             box_presence_host: None,
             queued_box_presence: None,
             suppresses_viewport_scrolling: false,
+            force_dark_enabled: false,
             active_layout_pass_depth: 0,
             layout_root: (NodeSlotId::INVALID),
             pending_rebuilt_subtree_roots: Vec::new(),

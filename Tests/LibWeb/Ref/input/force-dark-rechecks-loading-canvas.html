@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-a-light-page-declaring-dark-ref.html">
+<script>
+    internals.setForceDarkEnabled(true);
+    window.onload = () => {
+        const link = document.querySelector("link");
+        document.open();
+        document.write("<!DOCTYPE html><body>");
+        const root = document.createElement("div");
+        root.className = "reftest-wait";
+        const pane = document.createElement("div");
+        pane.style.cssText = "position: fixed; inset: 0; background: white; transform: translateX(0)";
+        root.append(link, pane);
+        document.replaceChild(root, document.documentElement);
+        matchMedia("(prefers-color-scheme: dark)");
+        document.elementFromPoint(1, 1);
+        document.close();
+        requestAnimationFrame(() => root.classList.remove("reftest-wait"));
+    };
+</script>

@@ -58,6 +58,7 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
                 .document_in_limited_quirks_mode = document.in_limited_quirks_mode(),
                 .document_svg_fills_viewport = document.is_decoded_svg() || (document_is_active && is_shown_by_embed_or_object(*navigable)),
                 .suppresses_viewport_scrolling = document_is_active && navigable->container_suppresses_viewport_scrolling(),
+                .force_dark_enabled = document_is_active && navigable->force_dark_enabled(),
                 .viewport_inline_size_raw = viewport_rect.width().raw_value(),
                 .viewport_block_size_raw = viewport_rect.height().raw_value(),
                 // NB: The popup of an extension is as big as its content, which its layout measures.
@@ -80,6 +81,8 @@ Layout::RustFFI::FfiLayoutUpdateHostCallbacks Document::layout_update_host_callb
             return document_style_record.value(); },
         .finish_layout_tree_build = [](void* context, bool replaced_tree) {
             auto& document = *static_cast<Document*>(context);
+            if (auto navigable = document.navigable())
+                navigable->invalidate_cached_background_darkness();
             Animations::RustFFI::animations_document_note_layout_tree_build(&document);
             if (replaced_tree)
                 document.m_has_paint_state = true; },

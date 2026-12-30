@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html>
+<style>
+    body { margin: 0; background: black; }
+    iframe { display: block; border: 0; }
+</style>
+<script>internals.setForceDarkEnabled(true);</script>
+<iframe width="128" height="128" srcdoc="<!DOCTYPE html>
+    <style>
+        html { color-scheme: light; background: black; }
+        body { margin: 0; }
+        table { border-collapse: collapse; }
+        td { padding: 0; }
+        td:first-child { border-right: 48px solid black; }
+        td:last-child { border-left: 44px solid black; border-radius: 42px 0 0 42px; overflow: hidden; }
+        div { width: 64px; height: 128px; background: white; }
+    </style>
+    <table><tr><td></td><td><div></div></td></tr></table>"></iframe>

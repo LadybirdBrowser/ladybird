@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-rechecks-native-button-corners-ref.html">
+<style>
+    body { margin: 0; background: black; }
+    iframe { display: block; border: 0; }
+</style>
+<script>internals.setForceDarkEnabled(true);</script>
+<iframe width="64" height="32" srcdoc="<!DOCTYPE html>
+    <style>
+        html { color-scheme: dark; background: black; }
+        body { margin: 0; }
+        button { display: block; color-scheme: light; width: 32px; height: 32px; }
+    </style>
+    <button></button>"></iframe>
+<script>
+    window.onload = async () => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        await frame();
+        await frame();
+        frames[0].document.querySelector("button").style.borderTopColor = "red";
+        await frame();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
