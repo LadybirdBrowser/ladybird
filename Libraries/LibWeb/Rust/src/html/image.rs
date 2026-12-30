@@ -30,11 +30,11 @@ use ak::Utf16StringUnits;
 use libgc_api::{Trace, Visitor};
 use liburl_rust::Url;
 
-use crate::css::css_pixels::{CssPixelSize, CssPixels};
+use crate::css::css_pixels::{CssPixelRect, CssPixelSize, CssPixels};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::bindings::main_thread_and_node;
-use crate::dom::cssom_view::{forced_read, host_of, layout_node};
+use crate::dom::cssom_view::{bounding_client_rect_as_last_laid_out, forced_read, host_of, layout_node, viewport_rect};
 use crate::dom::document::{UpdateLayoutReason, is_fully_active, serialized_url, update_layout_if_needed_for_node};
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
@@ -1545,6 +1545,36 @@ fn environment_fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_
 
     // 18.6.3. Queue an element task on the DOM manipulation task source given the img element and finishUpdate.
     image.queue(main_thread, ImageContinuation::EnvironmentImageTask, state.clone());
+}
+
+/// The image data that is about to take the place of what `img` shows, for the continuation EnvironmentImageTask with
+/// `state`, if it is to be decoded first: until a large image is decoded, there is nothing to paint for it, so the img
+/// element would go blank for a frame or more. An image far from the viewport takes its place without being decoded.
+/// NB: This reads the last layout rather than updating it, which each image that is replaced would otherwise do. The
+///     margin around the viewport is large enough for a place that is a frame old.
+pub fn replacement_to_decode_before_it_is_shown(
+    cx: impl OnMainThread,
+    img: &NodeCell,
+    state: &ImageContinuationState,
+) -> Option<DecodedImageDataRef> {
+    let (main_thread, img) = main_thread_and_node(cx, img);
+    let image_data = image_core(&img)
+        .pending_request()
+        .filter(|pending_request| pending_request.serial() == state.image_request)?
+        .image_data()?;
+    image_data.bitmap_image()?.still_image()?;
+
+    let viewport = viewport_rect(img.document());
+    let near_viewport = CssPixelRect::new(
+        CssPixels::default(),
+        CssPixels::default(),
+        viewport.width,
+        viewport.height,
+    )
+    .inflated(viewport.height, viewport.width, viewport.height, viewport.width);
+    near_viewport
+        .intersects(bounding_client_rect_as_last_laid_out(&main_thread, img))
+        .then_some(image_data)
 }
 
 /// The finishUpdate steps of "react to changes in the environment".

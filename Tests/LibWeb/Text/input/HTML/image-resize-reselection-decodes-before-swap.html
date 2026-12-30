@@ -1,0 +1,61 @@
+<!doctype html>
+<script src="../include.js"></script>
+<body>
+    <script>
+        // An image that another one replaces as the viewport is resized stays until the other one is decoded, so that there
+        // is always something to paint. One far from the viewport is replaced without being decoded.
+        async function imageURL(type, width, height) {
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const context = canvas.getContext("2d");
+            context.fillStyle = "rgb(0, 128, 0)";
+            context.fillRect(0, 0, width, height);
+            const blob = await new Promise(resolve => canvas.toBlob(resolve, type, 1));
+            return URL.createObjectURL(blob);
+        }
+
+        function loaded(image) {
+            return new Promise((resolve, reject) => {
+                image.addEventListener("load", resolve, { once: true });
+                image.addEventListener("error", () => reject(new Error("Failed to load image")), { once: true });
+            });
+        }
+
+        // Resizes the viewport of an image so that it selects the larger of its two sources, and tells what it shows then.
+        async function swapImage(type, width, height, marginTop) {
+            const smallURL = await imageURL(type, width, height);
+            const largeURL = await imageURL(type, width * 2, height * 2);
+
+            const iframe = document.createElement("iframe");
+            iframe.style.width = "400px";
+            iframe.style.height = "300px";
+            document.body.appendChild(iframe);
+
+            const image = iframe.contentDocument.createElement("img");
+            image.style.display = "block";
+            image.style.width = "100%";
+            image.style.marginTop = marginTop;
+            image.sizes = "(min-width: 500px) 2000px, 1000px";
+            image.srcset = `${smallURL} 1000w, ${largeURL} 2000w`;
+            iframe.contentDocument.body.appendChild(image);
+            await loaded(image);
+            const showedSmallImage = image.currentSrc === smallURL;
+
+            const swapped = loaded(image);
+            iframe.style.width = "600px";
+            await swapped;
+            const showsLargeImage = image.currentSrc === largeURL;
+            const hasPixels = internals.decodedImageFrameSize(image) !== "";
+            iframe.remove();
+            return `small image, then large image: ${showedSmallImage && showsLargeImage}, large image has pixels as it is swapped in: ${hasPixels}`;
+        }
+
+        promiseTest(async () => {
+            for (const type of ["image/jpeg", "image/png"]) {
+                println(`${type} in view: ${await swapImage(type, 1024, 768, "0")}`);
+                println(`${type} far from the viewport: ${await swapImage(type, 1000, 750, "10000px")}`);
+            }
+        });
+    </script>
+</body>

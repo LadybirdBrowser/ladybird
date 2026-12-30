@@ -1,0 +1,4 @@
+image/jpeg in view: small image, then large image: true, large image has pixels as it is swapped in: true
+image/jpeg far from the viewport: small image, then large image: true, large image has pixels as it is swapped in: false
+image/png in view: small image, then large image: true, large image has pixels as it is swapped in: true
+image/png far from the viewport: small image, then large image: true, large image has pixels as it is swapped in: false
