@@ -48,7 +48,7 @@ libwebcommon_rust = { path = "../../../LibWebCommon/Rust" }
 libwebrtcclient_rust = { path = "../../../LibWebRTCClient/Rust" }
 rustc-demangle = "0.1"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
-smallvec = { version = "1.16.5", features = ["const_generics", "union"] }
+smallvec = { version = "1.16.7", features = ["const_generics", "union"] }
 
 # The bindings' unit tests leave out the runtime. These crates have their own unit tests, and only
 # the bindings would also build them as ordinary libraries in the workspace test build.

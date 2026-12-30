@@ -17,7 +17,7 @@ libgfx_rust = { path = "../../../../LibGfx/Rust", default-features = false }
 liburl_rust = { path = "../../../../LibURL/Rust", default-features = false }
 libweb_css_syntax = { path = "../../Syntax/Rust" }
 libwebcommon_rust = { path = "../../../../LibWebCommon/Rust" }
-smallvec = { version = "1.16.5", features = ["const_generics", "union"] }
+smallvec = { version = "1.16.7", features = ["const_generics", "union"] }
 
 [build-dependencies]
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

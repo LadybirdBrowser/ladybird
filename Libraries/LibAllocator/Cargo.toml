@@ -13,7 +13,7 @@ native-heap = ["dep:libc"]
 ffi = ["std", "native-heap"]
 
 [dependencies]
-allocator-api2 = { version = "0.2.21", optional = true }
+allocator-api2 = { version = "0.4.0", optional = true }
 allocator_derive = { path = "Derive", optional = true }
 arrayvec = { version = "0.7.6", default-features = false, optional = true }
 libc = { version = "0.2", default-features = false, optional = true }
