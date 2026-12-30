@@ -922,7 +922,7 @@ QString Tab::title() const
 {
     auto title = m_fixed_title.value_or(m_title);
     // A blank page is what a new tab shows, so it is called a new tab.
-    if (!m_fixed_title.has_value() && is_loaded() && view().url() == URL::about_blank() && (title.isEmpty() || title == QStringLiteral("about:blank")))
+    if (!m_fixed_title.has_value() && (title.isEmpty() || title == QStringLiteral("about:blank")) && url() == URL::about_blank())
         title = "New Tab";
     if (!is_loaded() || !Application::settings().config_variable_as_bool(WebView::ConfigVariableID::ShowWebContentProcessIDInTabTitle))
         return title;
