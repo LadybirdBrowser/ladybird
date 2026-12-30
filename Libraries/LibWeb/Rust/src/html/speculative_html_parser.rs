@@ -136,7 +136,7 @@ fn speculative_fetch(
     //    the empty string, then do nothing.
     let selected_source;
     let source = match entry.action {
-        PreloadScannerAction::Fetch if !link_applies(main_thread, document, entry) => None,
+        PreloadScannerAction::Fetch if !link_applies(document, entry) => None,
         PreloadScannerAction::Image | PreloadScannerAction::Fetch
             if entry.destination == PreloadScannerDestination::Image =>
         {
@@ -179,7 +179,7 @@ fn speculative_fetch(
         | PreloadScannerAction::ClassicScript
         | PreloadScannerAction::ModuleScript => {}
         PreloadScannerAction::ModulePreload => {
-            if !media_matches_the_environment(main_thread, document, &entry.media.into()) {
+            if !media_matches_the_environment(document, &entry.media.into()) {
                 return;
             }
         }
@@ -225,12 +225,12 @@ fn selected_image_source(
 /// Whether the style sheet or preload link that `entry` describes is worth fetching now. The element fetches no preload
 /// whose media or type doesn't match, nor a style sheet of another type. It does fetch a style sheet whose media doesn't
 /// match, but nothing waits for that one.
-fn link_applies(main_thread: &mut MainThread<'_>, document: NodeRef, entry: &PreloadScannerEntry<'_>) -> bool {
+fn link_applies(document: NodeRef, entry: &PreloadScannerEntry<'_>) -> bool {
     let mime_type: ak::Utf16String = entry.mime_type.map_or_else(Default::default, Into::into);
     type_matches_destination(
         mime_type.as_units(),
         destination_from_preload_scanner(entry.destination),
-    ) && (entry.media.is_empty() || media_matches_the_environment(main_thread, document, &entry.media.into()))
+    ) && (entry.media.is_empty() || media_matches_the_environment(document, &entry.media.into()))
 }
 
 pub fn destination_from_preload_scanner(destination: PreloadScannerDestination) -> Option<RequestDestination> {

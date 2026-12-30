@@ -28,7 +28,4 @@ ResourceRequestSettings image_request_settings(HTMLImageElement const&);
 // Repaints the img elements that use the image map the area element `area` belongs to.
 void repaint_images_associated_with_area(HTMLElement const& area);
 
-// NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.
-double run_image_step(DOM::Node*, DOM::RustFFI::ImageStep, size_t string, double const* auto_width);
-
 }

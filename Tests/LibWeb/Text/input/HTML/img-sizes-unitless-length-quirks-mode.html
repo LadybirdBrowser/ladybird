@@ -1,0 +1,14 @@
+<!DOCTYPE quirks>
+<script src="../include.js"></script>
+<img srcset="data:,small 50w, data:,large 51w" />
+<img srcset="data:,small 50w, data:,large 51w" sizes="1px" />
+<img srcset="data:,small 50w, data:,large 51w" sizes="1" />
+<script>
+    asyncTest(async done => {
+        // NB: The unitless length quirk is only for some properties, so a number is no source size, and 100vw is taken.
+        println(document.compatMode);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        for (const image of document.images) println(`sizes=${image.getAttribute("sizes")}: ${image.currentSrc}`);
+        done();
+    });
+</script>

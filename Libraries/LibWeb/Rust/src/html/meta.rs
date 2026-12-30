@@ -165,7 +165,7 @@ pub(crate) fn theme_color(main_thread: &mut MainThread<'_>, document: NodeRef) -
         //    environment, then continue.
         let media = attribute(as_element(main_thread, element), ak::fly_string_raw!("media"));
         if let Some(media) = media.map(StringField::to_utf16_string)
-            && !media_matches_the_environment(main_thread, document, &media)
+            && !media_matches_the_environment(document, &media)
         {
             continue;
         }

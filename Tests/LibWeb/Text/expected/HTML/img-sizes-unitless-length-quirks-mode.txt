@@ -1,0 +1,4 @@
+BackCompat
+sizes=null: data:,large
+sizes=1px: data:,small
+sizes=1: data:,large

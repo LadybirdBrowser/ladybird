@@ -18,6 +18,7 @@ use libgc_api::{Trace, Visitor};
 use crate::css::css_enums::user_select;
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelRect};
 use crate::css::style::bridge::ElementBoxKind;
+use crate::css::style::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::bindings::{OnMainThread, main_thread_and_node};
 use crate::dom::box_description::{describe_box, describe_node};
@@ -30,7 +31,7 @@ use crate::dom::document::{self, UpdateLayoutReason, update_layout_that_sizes_vi
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::element_steps::element_box_kind;
 use crate::dom::flat_tree::{BoundaryPlace, Document, FlatRange};
-use crate::dom::hooks::{self, ImageStep};
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeMember};
@@ -1318,13 +1319,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
     }
 
     fn request_repaint(&mut self) {
-        hooks::image_step(
-            self.main_thread,
-            self.document,
-            ImageStep::RequestDocumentRepaint,
-            0,
-            None,
-        );
+        request_document_repaint(self.main_thread, self.document, DisplayListInvalidation::PaintCommands);
     }
 
     fn press_may_start_selection(&mut self, hit_node: NodeRef) -> bool {

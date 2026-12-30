@@ -8,7 +8,7 @@ use crate::css::css_enums::keyword_from_ascii_case_insensitive;
 use crate::css::css_pixels::CssPixels;
 use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::{ParserString, ParserTokenKind, TextDetacher, TokenizerInput, tokenize_for_parser};
-use crate::css::ffi_support::{FfiUtf16View, OwnedArc};
+use crate::css::ffi_support::OwnedArc;
 use crate::css::media_features::{MediaFeatureEnvironment, query_media_feature};
 use crate::css::parser::arbitrary_substitution::environment_variable;
 use crate::css::parser::component_value::{
@@ -3122,19 +3122,19 @@ fn parse_sizes_attribute(
 /// The source size that parsing a sizes attribute selects, in CSS pixels.
 /// https://html.spec.whatwg.org/multipage/images.html#parse-a-sizes-attribute
 ///
-/// # Safety
-/// The source, context, media environment, and optional auto width must remain readable for the
-/// duration of the call. The media environment's nested pointers must be valid for their lengths.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_source_size_in_pixels(
-    source: FfiUtf16View,
-    context: &ParseContext,
-    media_environment: &FfiMediaEnvironment<'_>,
-    img_auto_width: Option<&f64>,
+/// `img_auto_width` is what the auto keyword stands for, if the image has such a width.
+pub fn source_size_in_pixels(
+    source: TokenizerInput<'_>,
+    media_environment: MediaEnvironment<'_>,
+    img_auto_width: Option<f64>,
 ) -> f64 {
-    let source = source.units().expect("the sizes attribute has a text");
-    let media_environment = media_environment.borrow();
-    let source_size = parse_sizes_attribute(context, source, Some(media_environment), img_auto_width.copied());
+    // NB: The attribute is parsed alike in quirks mode, as the unitless length quirk is only for some properties.
+    let source_size = parse_sizes_attribute(
+        &ParseContext::default(),
+        source,
+        Some(media_environment),
+        img_auto_width,
+    );
 
     // https://html.spec.whatwg.org/multipage/images.html#source-size-2
     // When a source size has a unit relative to the viewport, it must be interpreted relative to the img element's

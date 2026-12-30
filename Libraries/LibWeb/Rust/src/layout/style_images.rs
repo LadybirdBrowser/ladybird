@@ -23,9 +23,9 @@ use super::node_data::NodeSlotId;
 use crate::css::absolutize::number_from_value;
 use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
+use crate::css::style::reaction_application::{self, DisplayListInvalidation};
 use crate::css::style_value::{StyleValueData, image_set_select_option};
 use crate::dom::bindings::OnMainThreadByContract;
-use crate::dom::hooks::{self, ImageStep};
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::html::decoded_image::{DecodedImageDataRef, WeakDecodedImageData};
@@ -257,7 +257,7 @@ pub(super) fn node_of(node: &WeakImpl, main_thread: &MainThread<'_>) -> Option<N
 /// Records the display list of the document `document`, a weak reference to it, again, unless it is gone.
 pub(super) fn request_document_repaint(main_thread: &mut MainThread<'_>, document: &WeakImpl) {
     if let Some(document) = node_of(document, main_thread) {
-        hooks::image_step(main_thread, document, ImageStep::RequestDocumentRepaint, 0, None);
+        reaction_application::request_document_repaint(main_thread, document, DisplayListInvalidation::PaintCommands);
     }
 }
 

@@ -38,12 +38,10 @@ use crate::dom::cssom_view::{bounding_client_rect_as_last_laid_out, forced_read,
 use crate::dom::document::{UpdateLayoutReason, is_fully_active, serialized_url, update_layout_if_needed_for_node};
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
-use crate::dom::hooks;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_BROKEN;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_PARTIALLY_AVAILABLE;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_UNAVAILABLE;
-use crate::dom::hooks::ImageStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
@@ -644,7 +642,7 @@ fn loading_attribute_is_eager(main_thread: &MainThread<'_>, img: NodeRef) -> boo
 
 /// https://html.spec.whatwg.org/multipage/images.html#select-an-image-source
 fn select_an_image_source(main_thread: &mut MainThread<'_>, img: NodeRef) -> Option<(ak::Utf16String, f64)> {
-    let device_pixel_ratio = hooks::image_step(main_thread, img, ImageStep::DevicePixelRatio, 0, None);
+    let device_pixel_ratio = source_set::device_pixel_ratio(img.document());
     source_set::select_an_image_source(main_thread, img, device_pixel_ratio)
 }
 
