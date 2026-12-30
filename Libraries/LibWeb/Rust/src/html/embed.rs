@@ -6,8 +6,6 @@
  */
 
 //! The embed element, https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-embed-element
-//!
-//! C++ fetches the resource of the element, see HTML/HTMLEmbedElement.cpp.
 
 use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::entry_node::EntryNode;
@@ -17,7 +15,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libgc_api::Trace;
-use liburl_rust::{RustUrl, Url};
+use liburl_rust::Url;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use super::box_kinds;
@@ -28,48 +26,37 @@ use super::link::code_points;
 use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
 use super::navigable_container::{
     self, can_load_document_with_type, content_navigable, create_new_child_navigable, destroy_the_child_navigable,
-    navigate_content_navigable, observe_document_activity, retarget_document_observer,
+    embedded_content_hooks, navigate_content_navigable, observe_document_activity, retarget_document_observer,
 };
 use super::object;
 use super::presentational_hints::{attribute, has_attribute};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
+use crate::dom::bindings::main_thread_and_node;
 use crate::dom::dispatch::{LOAD, fire_an_event};
-use crate::dom::document::is_fully_active;
+use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
 use crate::dom::hooks::IsSubtreeRoot;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
 use crate::painting::host::FfiNaturalSize;
-use crate::stage::MainThread;
-
-unsafe extern "C" {
-    /// Fetches `url`, a URL::FFI::RustUrl, for the setup steps of `embed`, and returns the fetch controller. Calls
-    /// rust_html_embed_element_process_response() with the response, or rust_html_embed_element_fetch_stopped().
-    fn web_html_embed_element_fetch(embed: RawNodeRef, url: *const c_void, generation: u64) -> NonNull<c_void>;
-    fn web_html_embed_element_abort_fetch(embed: RawNodeRef, fetch_controller: NonNull<c_void>);
-    /// https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
-    fn web_html_embed_element_cross_origin_resource_policy_allows(embed: RawNodeRef, response: NonNull<c_void>)
-    -> bool;
-    fn web_html_embed_element_update_layout(embed: RawNodeRef);
-}
+use crate::stage::{MainThread, OnMainThread};
 
 /// The response to the fetch of the setup steps of an embed element.
-#[repr(C)]
-pub struct EmbedResponse<'a> {
-    /// The C++ Fetch::Infrastructure::ResponseView.
+pub struct EmbedResponse {
+    /// The live C++ Fetch::Infrastructure::ResponseView.
     pub response: NonNull<c_void>,
     pub is_network_error: bool,
     pub has_body: bool,
-    /// The URL::FFI::RustUrl of the response's URL, or null.
-    pub url: *const c_void,
-    /// The serialization of the MIME type extracted from the response's header list, or empty on failure.
-    pub content_type: ak::Span<'a, u8>,
+    pub url: Option<Url>,
+    /// The MIME type extracted from the response's header list, or none on failure.
+    pub content_type: Option<MimeType>,
 }
 
 /// The state of an embed element.
@@ -210,11 +197,11 @@ pub(crate) fn attribute_change_steps(
     }
 }
 
-fn abort_fetch(embed: NodeRef) {
+fn abort_fetch(main_thread: &mut MainThread<'_>, embed: NodeRef) {
     let core = embed_core(&embed);
     if let Some(fetch_controller) = core.fetch_controller.get() {
-        // SAFETY: The element is live, and keeps its fetch controller alive.
-        unsafe { web_html_embed_element_abort_fetch(embed, fetch_controller) };
+        // SAFETY: The element keeps its fetch controller, which fetch() answered, alive.
+        unsafe { (embedded_content_hooks(main_thread).abort_fetch)(embed.cell(), fetch_controller) };
     }
     core.fetch_controller.clear();
 }
@@ -227,7 +214,7 @@ fn stop_loading(main_thread: &mut MainThread<'_>, embed: NodeRef) {
     //     and its content navigable.
     let core = embed_core(&embed);
     core.setup_generation.set(core.setup_generation.get() + 1);
-    abort_fetch(embed);
+    abort_fetch(main_thread, embed);
     core.load_event_delayer.replace(None);
     if core.image.resource_request().is_none() && content_navigable(embed).is_none() {
         return;
@@ -333,8 +320,7 @@ fn is_potentially_active(main_thread: &mut MainThread<'_>, embed: NodeRef) -> bo
     // NB: This is checked ahead of the ancestor conditions, so that the rendering state that
     //     rust_html_embed_element_rendering_changed() compares against is current, even when an ancestor keeps the
     //     element from being potentially active.
-    // SAFETY: The element is live.
-    unsafe { web_html_embed_element_update_layout(embed) };
+    update_layout(main_thread, embed.document(), UpdateLayoutReason::HTMLEmbedElement);
     let is_rendered = embed.cpp_flags().has_layout_box();
     embed_core(&embed).was_rendered.set(is_rendered);
     if !is_rendered {
@@ -381,24 +367,17 @@ fn run_setup_steps(main_thread: &mut MainThread<'_>, embed: NodeRef, generation:
     //    destination is "embed", credentials mode is "include", mode is "navigate", initiator type is "embed", and
     //    whose use-URL-credentials flag is set.
     // 4. Fetch request, with processResponse set to the following steps given response (a response):
-    // NB: C++ makes the request, and the steps are those of rust_html_embed_element_process_response().
+    // NB: The bindings make the request, and the steps are those of process_response().
     // NB: A fetch from an earlier run of these steps is no longer wanted, so abort it.
-    abort_fetch(embed);
-    let url = RustUrl::from_url(&url);
-    // SAFETY: The element is live, and the URL lives for the call.
-    let fetch_controller = unsafe { web_html_embed_element_fetch(embed, (&raw const url).cast(), generation) };
+    abort_fetch(main_thread, embed);
+    let fetch_controller = (embedded_content_hooks(main_thread).fetch)(embed.cell(), &url, generation);
     embed_core(&embed).fetch_controller.set(fetch_controller);
 
     // Fetching the resource must delay the load event of element's node document.
     // NB: The delay that queue_setup_steps() started lasts until the response has been handled.
 }
 
-/// # Safety
-///
-/// `embed` must be a live embed element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_embed_element_fetch_stopped(embed: EntryNode<'_>, generation: u64) {
-    let (mut main_thread, embed) = embed.enter();
+pub(super) fn fetch_stopped(main_thread: &mut MainThread<'_>, embed: NodeRef, generation: u64) {
     let core = embed_core(&embed);
 
     // AD-HOC: A stopped fetch, such as one of a document that was stopped, never processes its response. Stop delaying
@@ -411,7 +390,7 @@ pub unsafe extern "C" fn rust_html_embed_element_fetch_stopped(embed: EntryNode<
 
     // NB: An image that is being decoded from the response body won't get the rest of it either.
     if let Some(request) = core.image.resource_request() {
-        (image_hooks::hooks(&mut main_thread)
+        (image_hooks::hooks(main_thread)
             .shared_resource_requests
             .stop_response_body_fetch)(request);
     }
@@ -422,14 +401,9 @@ pub unsafe extern "C" fn rust_html_embed_element_fetch_stopped(embed: EntryNode<
 ///
 /// # Safety
 ///
-/// As for [`rust_html_embed_element_fetch_stopped`], and the caller must keep the response and its URL alive.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_embed_element_process_response(
-    embed: EntryNode<'_>,
-    generation: u64,
-    response: &EmbedResponse<'_>,
-) {
-    let (mut main_thread, embed) = embed.enter();
+/// The response must be a live Fetch::Infrastructure::ResponseView.
+pub unsafe fn process_response(cx: impl OnMainThread, embed: &NodeCell, generation: u64, response: &EmbedResponse) {
+    let (mut main_thread, embed) = main_thread_and_node(cx, embed);
     let main_thread = &mut main_thread;
     let core = embed_core(&embed);
 
@@ -440,9 +414,7 @@ pub unsafe extern "C" fn rust_html_embed_element_process_response(
 
     // 2. If response is a network error, then fire an event named load at element, and return.
     // NB: A response without a URL has nothing to navigate to, so it's handled as a network error.
-    // SAFETY: Guaranteed by the caller.
-    let response_url = unsafe { response.url.cast::<RustUrl>().as_ref().map(|url| url.to_url()) };
-    let Some(response_url) = response_url.filter(|_| !response.is_network_error) else {
+    let Some(response_url) = response.url.as_ref().filter(|_| !response.is_network_error) else {
         handle_network_error(main_thread, embed);
         return;
     };
@@ -462,15 +434,17 @@ pub unsafe extern "C" fn rust_html_embed_element_process_response(
     //         show a raster image as the element's own image:
     //         https://github.com/whatwg/html/issues/7939
     if type_.essence().is_image() && !type_.essence().is_xml() && response.has_body {
-        show_image(main_thread, embed, response, &response_url, generation);
+        show_image(main_thread, embed, response, generation);
         return;
     }
 
     // NB: A type that names neither an image nor a type of document that can be loaded is null, as above.
     //     The navigation below goes by the type of the response, whatever type the element declares, and an XML document
     //     that is not displayed would be downloaded.
-    let response_is_undisplayed_xml = navigable_container::parse_lent_mime_type(response.content_type)
-        .is_some_and(|type_| type_.essence().is_xml() && !can_load_document_with_type(&type_));
+    let response_is_undisplayed_xml = response
+        .content_type
+        .as_ref()
+        .is_some_and(|type_| type_.essence().is_xml() && !can_load_document_with_type(type_));
     if response_is_undisplayed_xml || !can_load_document_with_type(&type_) {
         stop_loading(main_thread, embed);
         return;
@@ -479,7 +453,7 @@ pub unsafe extern "C" fn rust_html_embed_element_process_response(
     // AD-HOC: The spec does not stop an embed from embedding the document that contains it, so the nesting never ends
     //         and the load event never fires. As for an object element, allow one level of self-reference, and display
     //         no plugin at the second.
-    if inclusive_ancestor_navigables_with_url(embed, &response_url) >= 2 {
+    if inclusive_ancestor_navigables_with_url(embed, response_url) >= 2 {
         stop_loading(main_thread, embed);
         return;
     }
@@ -500,7 +474,7 @@ pub unsafe extern "C" fn rust_html_embed_element_process_response(
         navigate_content_navigable(
             main_thread,
             embed,
-            &response_url,
+            response_url,
             &NavigateParams {
                 history_handling: NavigationHistoryBehavior::Replace,
                 ..NavigateParams::default()
@@ -511,7 +485,7 @@ pub unsafe extern "C" fn rust_html_embed_element_process_response(
     // NB: The content navigable delays the load event while it loads the document, so the element no longer needs to.
     //     And the navigation fetches the document itself, so this fetch can stop.
     core.load_event_delayer.replace(None);
-    abort_fetch(embed);
+    abort_fetch(main_thread, embed);
 
     //        3. element now represents its content navigable.
     update_representation(main_thread, embed);
@@ -527,7 +501,7 @@ fn handle_network_error(main_thread: &mut MainThread<'_>, embed: NodeRef) {
 fn determine_the_type_of_content(
     main_thread: &MainThread<'_>,
     embed: NodeRef,
-    response: &EmbedResponse<'_>,
+    response: &EmbedResponse,
 ) -> Option<MimeType> {
     // AD-HOC: The spec determines the type of the content only for a plugin, and otherwise returns null, so that the
     //         element displays no plugin for an HTML or SVG document, or for an image. Instead, take the type from the
@@ -537,34 +511,21 @@ fn determine_the_type_of_content(
     attribute(as_element(main_thread, embed), ak::fly_string_raw!("type"))
         .and_then(|declared| MimeType::parse(&code_points(declared.units())))
         .filter(|declared| declared.essence().is_image() || can_load_document_with_type(declared))
-        .or_else(|| navigable_container::parse_lent_mime_type(response.content_type))
+        .or_else(|| response.content_type.clone())
 }
 
-fn show_image(
-    main_thread: &mut MainThread<'_>,
-    embed: NodeRef,
-    response: &EmbedResponse<'_>,
-    response_url: &Url,
-    generation: u64,
-) {
-    // NB: The setup fetch uses navigation mode, but the raster response is consumed as an image subresource, so it
-    //     gets the cross-origin resource policy check of one.
-    // https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
-    if matches!(response_url.scheme(), "http" | "https")
-        // SAFETY: The element is live, and the caller keeps the response alive.
-        && !unsafe { web_html_embed_element_cross_origin_resource_policy_allows(embed, response.response) }
-    {
-        handle_network_error(main_thread, embed);
-        return;
-    }
-    destroy_the_child_navigable(main_thread, embed);
-    let core = embed_core(&embed);
-    core.natural_size_of_content_document.set(absent_natural_size());
+fn show_image(main_thread: &mut MainThread<'_>, embed: NodeRef, response: &EmbedResponse, generation: u64) {
     let create_request = image_hooks::hooks(main_thread)
         .shared_resource_requests
         .create_from_embed_response;
     // SAFETY: The caller keeps the response alive, which has a URL and a body.
-    let request = unsafe { create_request(embed.cell(), response.response) };
+    let Some(request) = (unsafe { create_request(embed.cell(), response.response) }) else {
+        handle_network_error(main_thread, embed);
+        return;
+    };
+    destroy_the_child_navigable(main_thread, embed);
+    let core = embed_core(&embed);
+    core.natural_size_of_content_document.set(absent_natural_size());
     core.image.set_resource_request(embed, Some(request));
     fetch_image(main_thread, embed, request, generation);
     update_representation(main_thread, embed);

@@ -5,11 +5,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibFetch/Fetch/Fetching/Checks.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/ServiceWorker/FetchEventTypes.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Response.h>
 #include <LibWeb/Fetch/RustFFI.h>
+#include <LibWeb/HTML/Scripting/Environments.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 
 // The responses of Bindings/Rust/src/fetch/response.rs are records of libfetch_rust. These build the responses of the
 // C++ fetch engine from them, and read them back from those responses.
@@ -28,6 +31,7 @@ ResponseView* web_fetch_response_materialize(FFI::FfiResponse const*, Infrastruc
 void web_fetch_response_describe(ResponseView*, void* response, void (*on_response)(void*, FFI::FfiResponse const*, Infrastructure::Body*));
 Infrastructure::Body* web_fetch_response_body(ResponseView*);
 bool web_fetch_response_body_length(ResponseView*, u64* out_length);
+bool web_fetch_response_is_blocked_by_cross_origin_resource_policy(ResponseView const*, HTML::EnvironmentSettingsObject const*);
 bool web_fetch_response_body_source(ResponseView*, void* bytes, void (*on_bytes)(void* bytes, ReadonlyBytes));
 
 // Declared in Bindings/Rust/src/fetch/infrastructure/http/responses.rs.
@@ -198,6 +202,12 @@ bool web_fetch_response_body_source(ResponseView* response, void* bytes, void (*
         return false;
     on_bytes(bytes, source->bytes());
     return true;
+}
+
+// https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
+bool web_fetch_response_is_blocked_by_cross_origin_resource_policy(ResponseView const* response, HTML::EnvironmentSettingsObject const* settings_object)
+{
+    return Fetching::cross_origin_resource_policy_check(settings_object->origin(), settings_object->policy_container()->embedder_policy, *response->record()) == Infrastructure::RequestOrResponseBlocking::Blocked;
 }
 
 Infrastructure::Response* web_fetch_response_record_clone(ResponseView const* response)

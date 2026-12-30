@@ -815,21 +815,36 @@ pub(crate) fn create_from_image_response_body(
     ref_to_request(request)
 }
 
-/// A request that decodes the image that `embed` presents from the body of `response`.
+/// A request that decodes the image that `embed` presents from the body of `response`, or none if the cross-origin
+/// resource policy of the response blocks it.
 ///
 /// # Safety
 ///
 /// `response` must be the live Fetch::Infrastructure::ResponseView of a response with a URL and a body.
-unsafe fn create_request_from_embed_response(embed: &NodeCell, response: NonNull<c_void>) -> SharedResourceRequestRef {
+unsafe fn create_request_from_embed_response(
+    embed: &NodeCell,
+    response: NonNull<c_void>,
+) -> Option<SharedResourceRequestRef> {
     let vm = Vm::of_this_thread();
     let document = document_of(vm, embed);
     // SAFETY: Guaranteed by the caller.
     let response = unsafe { CppResponseView::from_raw(response.as_ptr()) };
     let fields = response.describe_without_body();
     let url = fields.url().expect("the response has a URL").clone();
+
+    // NB: The setup fetch uses navigation mode, but the raster response is consumed as an image subresource, so it
+    //     gets the cross-origin resource policy check of one.
+    // https://fetch.spec.whatwg.org/#cross-origin-resource-policy-check
+    if matches!(url.scheme(), "http" | "https")
+        && response.is_blocked_by_cross_origin_resource_policy(&document.relevant_settings_object())
+    {
+        return None;
+    }
+
     let body = response.body().expect("the response has a body");
     let is_cors_cross_origin = !document.origin().is_same_origin(&url.origin());
-    create_from_image_response_body(vm, &document, url, &body, is_cors_cross_origin, None)
+    let request = create_from_image_response_body(vm, &document, url, &body, is_cors_cross_origin, None);
+    Some(request)
 }
 
 /// Ends a request created from a response body whose fetch was stopped or is no longer wanted, as that body will never

@@ -11,7 +11,6 @@
 #include <LibGC/Heap.h>
 #include <LibURL/Origin.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/DocumentLoading.h>
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/HTML/DocumentState.h>
@@ -36,7 +35,6 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/WebDriver/BiDi/BiDi.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
-#include <LibWebCommon/MimeSniff/MimeType.h>
 
 namespace Web::HTML {
 

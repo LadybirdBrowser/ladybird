@@ -6,18 +6,14 @@
  */
 
 //! The object element, https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element
-//!
-//! C++ fetches the resource of the element, see HTML/HTMLObjectElement.cpp.
 
 use crate::css::style::replaced_content::record_replaced_content_input;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::{LayoutTreeUpdateReason, set_needs_layout_tree_update};
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 use std::collections::HashSet;
 
 use libgc_api::Trace;
-use liburl_rust::{RustUrl, Url};
+use liburl_rust::Url;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 use libwebcommon_rust::mime_sniff::resource::{SniffingContext, sniff};
 
@@ -32,33 +28,29 @@ use super::link::code_points;
 use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
 use super::navigable_container::{
     self, can_load_document_with_type, content_navigable, content_navigable_completely_finished_loading,
-    create_new_child_navigable, destroy_the_child_navigable, navigate_content_navigable, observe_document_activity,
-    url_matches_about_blank,
+    create_new_child_navigable, destroy_the_child_navigable, embedded_content_hooks, navigate_content_navigable,
+    observe_document_activity, url_matches_about_blank,
 };
 use super::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::css::style::bridge::ElementBoxKind;
 use crate::css::style::element_facts::{ELEMENT_FACTS_BOX_KIND, record_element_facts};
+use crate::dom::bindings::main_thread_and_node;
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
 use crate::dom::document::is_fully_active;
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_objects::{PayloadClass, RustPayload, payload_class};
 use crate::dom::hooks::IsSubtreeRoot;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
 use crate::html::image_hooks::ImageElementFetchEnd;
 use crate::painting::host::FfiNaturalSize;
-use crate::stage::MainThread;
-
-unsafe extern "C" {
-    /// Fetches `url`, a URL::FFI::RustUrl, for `object`. Calls rust_html_object_element_resource_did_load(),
-    /// rust_html_object_element_resource_did_fail() or rust_html_object_element_fetch_stopped() with `fetch_id`.
-    fn web_html_object_element_fetch(object: RawNodeRef, url: *const c_void, fetch_id: u64);
-}
+use crate::stage::{MainThread, OnMainThread};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Representation {
@@ -354,7 +346,7 @@ fn run_object_representation_steps(main_thread: &mut MainThread<'_>, object: Nod
         // 4. Let request be a new request whose URL is url, client is the element's node document's relevant settings
         //    object, destination is "object", credentials mode is "include", mode is "navigate", initiator type is
         //    "object", and whose use-URL-credentials flag is set.
-        // NB: C++ makes the request.
+        // NB: The bindings make the request.
 
         // NB: Each fetch releases its load event delay once, when its response is handled or when it's stopped,
         //     whichever comes first. Anything that arrives for it after that is ignored.
@@ -364,9 +356,7 @@ fn run_object_representation_steps(main_thread: &mut MainThread<'_>, object: Nod
         core.pending_resource_fetches.borrow_mut().insert(fetch_id);
 
         // 5. Fetch request.
-        let url = RustUrl::from_url(&url);
-        // SAFETY: The element is live, and the URL lives for the call.
-        unsafe { web_html_object_element_fetch(object, (&raw const url).cast(), fetch_id) };
+        (embedded_content_hooks(main_thread).fetch)(object.cell(), &url, fetch_id);
 
         //    Fetching the resource must delay the load event of the element's node document until the task that is
         //    queued by the networking task source once the resource has been fetched (defined next) has been run.
@@ -400,10 +390,7 @@ fn take_pending_fetch(object: NodeRef, fetch_id: u64) -> bool {
         .remove(&fetch_id)
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_object_element_fetch_stopped(object: EntryNode<'_>, fetch_id: u64) {
-    let (_, object) = object.enter();
-
+pub(super) fn fetch_stopped(object: NodeRef, fetch_id: u64) {
     // AD-HOC: A stopped fetch, such as one of a document that was stopped, never processes its response. Stop
     //         delaying the load event on it then, as if the user agent had given up on loading it.
     if take_pending_fetch(object, fetch_id) {
@@ -412,9 +399,8 @@ pub extern "C" fn rust_html_object_element_fetch_stopped(object: EntryNode<'_>, 
 }
 
 /// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element:concept-event-fire-2
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_object_element_resource_did_fail(object: EntryNode<'_>, fetch_id: u64) {
-    let (mut main_thread, object) = object.enter();
+pub fn resource_did_fail(cx: impl OnMainThread, object: &NodeCell, fetch_id: u64) {
+    let (mut main_thread, object) = main_thread_and_node(cx, object);
     if !take_pending_fetch(object, fetch_id) {
         return;
     }
@@ -428,37 +414,23 @@ pub extern "C" fn rust_html_object_element_resource_did_fail(object: EntryNode<'
 }
 
 /// Runs the steps of `object` for the resource `data` of the fetch `fetch_id`, whose response has the URL
-/// `response_url`, a URL::FFI::RustUrl or null, and `content_type`, the serialization of the MIME type extracted from
-/// its header list, or empty on failure.
-///
-/// # Safety
-///
-/// As for [`rust_html_object_element_fetch_stopped`], and the caller must keep the URL alive.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_object_element_resource_did_load(
-    object: EntryNode<'_>,
+/// `response_url`, and `content_type`, the MIME type extracted from its header list, or none on failure.
+pub fn resource_did_load(
+    cx: impl OnMainThread,
+    object: &NodeCell,
     fetch_id: u64,
-    response_url: *const c_void,
-    content_type: ak::Span<'_, u8>,
-    data: ak::Span<'_, u8>,
+    response_url: Option<&Url>,
+    content_type: Option<MimeType>,
+    data: &[u8],
 ) {
-    let (mut main_thread, object) = object.enter();
+    let (mut main_thread, object) = main_thread_and_node(cx, object);
     if !take_pending_fetch(object, fetch_id) {
         return;
     }
 
-    let content_type = navigable_container::parse_lent_mime_type(content_type);
-    match determine_the_resource_type(&main_thread, object, content_type, data.as_slice()) {
+    match determine_the_resource_type(&main_thread, object, content_type, data) {
         Some(resource_type) => {
-            // SAFETY: Guaranteed by the caller.
-            let response_url = unsafe { response_url.cast::<RustUrl>().as_ref().map(|url| url.to_url()) };
-            run_object_representation_handler_steps(
-                &mut main_thread,
-                object,
-                response_url.as_ref(),
-                &resource_type,
-                data.as_slice(),
-            );
+            run_object_representation_handler_steps(&mut main_thread, object, response_url, &resource_type, data);
         }
         None => run_object_representation_fallback_steps(&mut main_thread, object),
     }
