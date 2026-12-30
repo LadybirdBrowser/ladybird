@@ -4111,22 +4111,19 @@ Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& 
     return Painting::serialize_painting_dump(read, *this, options);
 }
 
-Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
+Layout::Node const* Document::prepare_to_record_element(Layout::BegunRead const& read, Element& element)
 {
-    Layout::ForcedReadScope read { *this };
-    update_layout(UpdateLayoutReason::RasterizeElement);
-
     if (!has_committed_viewport_box() || !page().has_compositor_host())
-        return {};
+        return nullptr;
 
     auto const* layout_node = element.layout_node(read);
     if (!layout_node || !Painting::has_committed_box(*layout_node))
-        return {};
+        return nullptr;
 
     update_highlight_states_if_needed(read);
-    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), read);
+    DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
     // Reading the epoch brings the visual context tree up to date, which the recording freezes.
-    (void)Layout::RustFFI::render_state_visual_context_tree_structural_epoch(layout_node_arena().host(), read);
+    (void)Layout::RustFFI::render_state_visual_context_tree_structural_epoch(layout_node_arena().host(), &read);
 
     element.for_each_shadow_including_inclusive_descendant([](Node& node) {
         if (auto* canvas = as_if<HTML::HTMLCanvasElement>(node); canvas && HTML::canvas_context_mode(*canvas) == HTML::CanvasContextMode::TwoD)
@@ -4134,8 +4131,25 @@ Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element,
         return TraversalDecision::Continue;
     });
     page().compositor_host().flush_canvas_2d_stream();
+    return layout_node;
+}
 
+Optional<Painting::ElementSnapshot> Document::snapshot_element(Element& element, Optional<CSSPixelSize> maximum_size, Optional<CSSPixelPoint> point_in_viewport)
+{
+    Layout::ForcedReadScope read { *this };
+    update_layout(UpdateLayoutReason::RasterizeElement);
+
+    auto const* layout_node = prepare_to_record_element(read, element);
+    if (!layout_node)
+        return {};
     return Painting::snapshot_element(read, *this, *layout_node, maximum_size, point_in_viewport);
+}
+
+void Document::capture_view_transition_image(Element& element, bool is_document_element, void* image)
+{
+    Layout::ForcedReadScope read { *this };
+    if (auto const* layout_node = prepare_to_record_element(read, element))
+        Painting::capture_view_transition_image(read, *this, *layout_node, is_document_element, image);
 }
 
 void Document::ensure_cookie_version_index(URL::URL const& new_url, URL::URL const& old_url)

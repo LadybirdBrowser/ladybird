@@ -753,6 +753,198 @@ pub unsafe extern "C" fn render_state_record_display_list(
     FfiRecordingStart::Recorded
 }
 
+/// A recording of a box alone, which is not published, and where it lands inside the context around the box.
+struct IsolatedRecording {
+    output: crate::painting::record::RecordingOutput,
+    tree: std::sync::Arc<libcompositing_rust::visual_context::VisualContextTree>,
+    scroll_offsets: Vec<libgfx_rust::FloatPoint>,
+    /// The context around the box, which leaves out the transforms, effects and clips around it.
+    context: libcompositing_rust::display_list::commands::ContextRef,
+    /// The space the box is drawn in.
+    space: libcompositing_rust::display_list::commands::SpatialNodeIndex,
+    device_pixels_per_css_pixel: f64,
+    /// The border box and all that is drawn, in device pixels in the coordinates of the context's spatial node.
+    border_box: libgfx_rust::FloatRect,
+    bounds: libgfx_rust::FloatRect,
+    /// The viewport in the same coordinates, or none where nothing of it lies in the context's plane.
+    /// The viewport in the coordinates of the raster, or only its size where it does not map back onto the plane of the
+    /// element.
+    viewport_in_context: libgfx_rust::FloatRect,
+    /// How many times as large as in its own coordinates the element shows in the viewport, across and down.
+    scale_in_viewport: libgfx_rust::FloatSize,
+}
+
+/// The longest side, in pixels, that a captured image can have.
+// NB: One less than what fits, as the image is grown to whole pixels.
+const LARGEST_CAPTURED_IMAGE_LENGTH: f32 =
+    (libcompositing_rust::display_list::raster_inside_context::MAXIMUM_SNAPSHOT_LENGTH - 1) as f32;
+
+/// The longest side of the area of an element that is captured, where `viewport` is the viewport, both in the
+/// coordinates of the element. It is more than an image can have pixels where a transform makes the element that much
+/// smaller.
+fn longest_captured_length(viewport: libgfx_rust::FloatRect) -> f32 {
+    let viewport_length = viewport.width.max(viewport.height);
+    (2.0 * viewport_length).clamp(1.0, LARGEST_CAPTURED_IMAGE_LENGTH.max(viewport_length))
+}
+
+/// How many times as large as in its own coordinates to rasterize the image of an element that shows
+/// `scale_in_viewport` times as large and of which `bounds` is captured, so that the image is as sharp as the element.
+/// `previous` is the scale of the image captured before, if any, which stays while it is close: an element that a
+/// transform scales in every frame is not rasterized in every frame.
+fn capture_scale(
+    scale_in_viewport: libgfx_rust::FloatSize,
+    bounds: libgfx_rust::FloatRect,
+    viewport: libgfx_rust::FloatRect,
+    previous: Option<libgfx_rust::FloatSize>,
+) -> libgfx_rust::FloatSize {
+    let limit = longest_captured_length(viewport).min(LARGEST_CAPTURED_IMAGE_LENGTH);
+    let scale = |shown: f32, length: f32, previous: Option<f32>| {
+        let largest = limit / length.max(1.0);
+        let wanted = if shown.is_finite() { shown.max(1.0) } else { 1.0 }.min(largest);
+        previous
+            .filter(|&previous| previous <= largest && previous >= wanted / 1.5 && previous <= wanted * 1.5)
+            .unwrap_or(wanted)
+    };
+    libgfx_rust::FloatSize {
+        width: scale(scale_in_viewport.width, bounds.width, previous.map(|scale| scale.width)),
+        height: scale(
+            scale_in_viewport.height,
+            bounds.height,
+            previous.map(|scale| scale.height),
+        ),
+    }
+}
+
+/// The part of `bounds`, all that an element draws, that the captured image of the element holds, where `viewport` is
+/// the viewport in the same coordinates: What is in the viewport, and what is around that up to a limit.
+/// https://drafts.csswg.org/css-view-transitions-1/#capture-rendering-characteristics
+/// Implementations may clip the rendered contents if the ink overflow rectangle exceeds some implementation-defined
+/// maximum. However, the captured image should include, at the very least, the contents of element that intersect with
+/// the snapshot containing block.
+fn area_to_capture(bounds: libgfx_rust::FloatRect, viewport: libgfx_rust::FloatRect) -> libgfx_rust::FloatRect {
+    let limit = longest_captured_length(viewport);
+    let captured_span = |start: f32, length: f32, viewport_start: f32, viewport_length: f32| {
+        if length <= limit {
+            return (start, length);
+        }
+        let start_around_viewport = viewport_start - (limit - viewport_length) / 2.0;
+        (start_around_viewport.max(start).min(start + length - limit), limit)
+    };
+    let (x, width) = captured_span(bounds.x, bounds.width, viewport.x, viewport.width);
+    let (y, height) = captured_span(bounds.y, bounds.height, viewport.y, viewport.height);
+    libgfx_rust::FloatRect { x, y, width, height }
+}
+
+/// Records the box `subtree` of `host`'s document alone, with `inputs` and the viewport `viewport`, without the
+/// transforms around it, and without its own where `ignores_own_transform`. The frames nested in it show `shown_frames`.
+/// None where the box draws nothing and is empty.
+///
+/// # Safety
+///
+/// As for [`render_state_record_display_list`].
+#[allow(clippy::too_many_arguments)]
+unsafe fn record_isolated(
+    main_thread: &mut crate::stage::MainThread<'_>,
+    host: &crate::render_state::DocumentHost,
+    document: &crate::dom::node::NodeCell,
+    read: &crate::render_state::BegunRead,
+    viewport: NodeSlotId,
+    inputs: crate::painting::host::FfiRecordingInputs,
+    subtree: NodeSlotId,
+    ignores_own_transform: bool,
+    shown_frames: std::sync::Arc<crate::painting::record::inputs::ShownFrames>,
+) -> Option<IsolatedRecording> {
+    use crate::painting::rasterize::context_around_subtree;
+    use libcompositing_rust::display_list::raster_inside_context::{
+        bounds_of_runs_inside_context, geometry_inside_context,
+    };
+    use libcompositing_rust::display_list::reach::Reach;
+
+    let document_facts = crate::dom::highlight_states::document_recording_facts(main_thread, document, host, read);
+    let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
+    let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
+    // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
+    let inputs = unsafe { inputs.recording_inputs(document_facts) };
+    let frozen = read_arena(
+        host,
+        read,
+        frame_inputs,
+        crate::painting::recording_slot::freeze_recording_frame,
+    )?;
+    let scroll_offsets = host.scroll_state().device_offsets().to_vec();
+    let device_pixels_per_css_pixel = frozen.tree_inputs.device_pixels_per_css_pixel;
+    let to_device_pixels = |value: CssPixels| (value.to_double() * device_pixels_per_css_pixel) as f32;
+    let (tree, context, space, border_box) = {
+        let page_rects = core::cell::RefCell::default();
+        let source = crate::painting::paint_read::PaintSource::new(&frozen.frame, &page_rects);
+        if !source.paintable_row_is_populated(subtree) {
+            return None;
+        }
+        let tree = source.frame().paint_state().visual_context_tree.clone()?;
+        let mut context = context_around_subtree(&source, &tree, subtree);
+        let space = source.paintable_data(subtree).accumulated_visual_context.spatial;
+        if ignores_own_transform {
+            context.spatial = space;
+        }
+        let principal_box = crate::dom::cssom_view::principal_box(&source, subtree);
+        let border_box = crate::painting::paintable_geometry::page_border_box_rect(&source, principal_box)
+            .in_space(Space::inside(&source, subtree));
+        let border_box = libgfx_rust::FloatRect {
+            x: to_device_pixels(border_box.x),
+            y: to_device_pixels(border_box.y),
+            width: to_device_pixels(border_box.width),
+            height: to_device_pixels(border_box.height),
+        };
+        (tree, context, space, border_box)
+    };
+    let mut inputs = inputs.for_frame(frozen.tree_inputs, frozen.root_background_source);
+    inputs.isolated_subtree = Some(subtree);
+    inputs.shown_frames = Some(shown_frames);
+    let viewport_rect = inputs.bitmap_rect().to_float();
+    let frame = frozen.frame;
+    let (pending, recorder) = crate::paint_stage::paint_thread().run(move || {
+        let (pending, _) = crate::painting::recording_slot::record_frame(frame, &mut recorder, viewport, false, inputs);
+        (pending, recorder)
+    });
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, main_thread);
+    let output =
+        crate::painting::record::publish::publish_to_host(pending, &recorder, main_thread, document, host, read);
+
+    let geometry = geometry_inside_context(&tree, &scroll_offsets, context);
+    let border_box = geometry.world.bounds_in_root_of_rect_drawn_in(space, border_box);
+    let world = libcompositing_rust::visual_context::WorldTransforms::new(&tree, &scroll_offsets, None);
+    let viewport_in_context = world
+        .bounds_in_space_of_root_rect(context.spatial, viewport_rect)
+        .unwrap_or(viewport_rect);
+    let scale_in_viewport = world.accumulated_2d_scale(
+        context.spatial,
+        libcompositing_rust::visual_context::IncludeVisualViewportTransform::No,
+    );
+    drop(world);
+    let border_box_in_raster = border_box
+        .filter(|rect| !rect.is_empty())
+        .map_or(Reach::Nothing, Reach::Within);
+    let Reach::Within(bounds) =
+        bounds_of_runs_inside_context(&tree, &output.display_list().command_runs, context, &geometry)
+            .united(border_box_in_raster)
+    else {
+        return None;
+    };
+    drop(geometry);
+    Some(IsolatedRecording {
+        output,
+        tree,
+        scroll_offsets,
+        context,
+        space,
+        device_pixels_per_css_pixel,
+        border_box: border_box.unwrap_or(bounds),
+        bounds,
+        viewport_in_context,
+        scale_in_viewport,
+    })
+}
+
 /// Records the box `subtree` of `host`'s document alone, with `inputs` and the viewport `viewport`, and has the
 /// compositor keep a snapshot of it, without the transforms, effects and clips around the box. Answers the token that
 /// names it, or 0 if there is none. The snapshot covers the box and what it draws, scaled down to fit in
@@ -778,85 +970,38 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     out_point: &mut crate::layout::used_values::FfiCssPixelPoint,
 ) -> u64 {
     let (mut main_thread, host) = host.enter();
-    use crate::painting::rasterize::{context_around_subtree, point_in_space_of_viewport_point};
+    use crate::painting::rasterize::point_in_space_of_viewport_point;
     use libcompositing_rust::display_list::raster_inside_context::{
-        MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext, bounds_of_runs_inside_context, geometry_inside_context,
+        MAXIMUM_SNAPSHOT_LENGTH, RasterInsideContext, geometry_inside_context,
     };
-    use libcompositing_rust::display_list::reach::Reach;
 
-    let document_facts = crate::dom::highlight_states::document_recording_facts(&mut main_thread, document, host, read);
-    let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
-    let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
-    // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
-    let inputs = unsafe { inputs.recording_inputs(document_facts) };
-    let Some(frozen) = read_arena(
-        host,
-        read,
-        frame_inputs,
-        crate::painting::recording_slot::freeze_recording_frame,
-    ) else {
+    // SAFETY: Guaranteed by the caller.
+    let Some(recording) = (unsafe {
+        record_isolated(
+            &mut main_thread,
+            host,
+            document,
+            read,
+            viewport,
+            inputs,
+            subtree,
+            false,
+            std::sync::Arc::default(),
+        )
+    }) else {
         return 0;
     };
-    let scroll_offsets = host.scroll_state().device_offsets().to_vec();
-    let device_pixels_per_css_pixel = frozen.tree_inputs.device_pixels_per_css_pixel;
+    let IsolatedRecording {
+        output,
+        tree,
+        scroll_offsets,
+        context,
+        space,
+        device_pixels_per_css_pixel,
+        bounds,
+        ..
+    } = recording;
     let to_device_pixels = |value: CssPixels| (value.to_double() * device_pixels_per_css_pixel) as f32;
-    let (tree, context, space, border_box, point_in_space) = {
-        let page_rects = core::cell::RefCell::default();
-        let source = crate::painting::paint_read::PaintSource::new(&frozen.frame, &page_rects);
-        if !source.paintable_row_is_populated(subtree) {
-            return 0;
-        }
-        let Some(tree) = source.frame().paint_state().visual_context_tree.clone() else {
-            return 0;
-        };
-        let context = context_around_subtree(&source, &tree, subtree);
-        let space = source.paintable_data(subtree).accumulated_visual_context.spatial;
-        let border_box = crate::painting::paintable_geometry::page_border_box_rect(&source, subtree)
-            .in_space(Space::inside(&source, subtree));
-        let border_box = libgfx_rust::FloatRect {
-            x: to_device_pixels(border_box.x),
-            y: to_device_pixels(border_box.y),
-            width: to_device_pixels(border_box.width),
-            height: to_device_pixels(border_box.height),
-        };
-        let point_in_space = match point_in_viewport {
-            Some(point) => {
-                let point = libgfx_rust::FloatPoint {
-                    x: to_device_pixels(point.x),
-                    y: to_device_pixels(point.y),
-                };
-                let Some(point) = point_in_space_of_viewport_point(&tree, &scroll_offsets, space, point) else {
-                    return 0;
-                };
-                Some(point)
-            }
-            None => None,
-        };
-        (tree, context, space, border_box, point_in_space)
-    };
-    let mut inputs = inputs.for_frame(frozen.tree_inputs, frozen.root_background_source);
-    inputs.isolated_subtree = Some(subtree);
-    let frame = frozen.frame;
-    let (pending, recorder) = crate::paint_stage::paint_thread().run(move || {
-        let (pending, _) = crate::painting::recording_slot::record_frame(frame, &mut recorder, viewport, false, inputs);
-        (pending, recorder)
-    });
-    let document = crate::dom::node_ref::NodeRef::from_cell(document, &main_thread);
-    let output =
-        crate::painting::record::publish::publish_to_host(pending, &recorder, &mut main_thread, document, host, read);
-    let display_list = output.display_list();
-
-    let geometry = geometry_inside_context(&tree, &scroll_offsets, context);
-    let border_box_in_raster = geometry
-        .world
-        .bounds_in_root_of_rect_drawn_in(space, border_box)
-        .filter(|rect| !rect.is_empty())
-        .map_or(Reach::Nothing, Reach::Within);
-    let Reach::Within(bounds) = bounds_of_runs_inside_context(&tree, &display_list.command_runs, context, &geometry)
-        .united(border_box_in_raster)
-    else {
-        return 0;
-    };
     let in_css_pixels = |value: f32| CssPixels::nearest_value_for(f64::from(value) / device_pixels_per_css_pixel);
     let rect = CssPixelRect {
         x: in_css_pixels(bounds.x),
@@ -867,20 +1012,25 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     if rect.is_empty() {
         return 0;
     }
-    let point_in_rect = match point_in_space {
+    let point_in_rect = match point_in_viewport {
         Some(point) => {
-            let Some(point) = geometry
-                .world
-                .bounds_in_root_of_rect_drawn_in(space, libgfx_rust::FloatRect::new(point.x, point.y, 0.0, 0.0))
-                .map(libgfx_rust::FloatRect::top_left)
-            else {
+            let point = libgfx_rust::FloatPoint {
+                x: to_device_pixels(point.x),
+                y: to_device_pixels(point.y),
+            };
+            let point = point_in_space_of_viewport_point(&tree, &scroll_offsets, space, point).and_then(|point| {
+                geometry_inside_context(&tree, &scroll_offsets, context)
+                    .world
+                    .bounds_in_root_of_rect_drawn_in(space, libgfx_rust::FloatRect::new(point.x, point.y, 0.0, 0.0))
+                    .map(libgfx_rust::FloatRect::top_left)
+            });
+            let Some(point) = point else {
                 return 0;
             };
             Some((in_css_pixels(point.x - bounds.x), in_css_pixels(point.y - bounds.y)))
         }
         None => None,
     };
-    drop(geometry);
 
     let (width, height) = (rect.width.to_double(), rect.height.to_double());
     let scale = maximum_size.map_or(1.0, |maximum_size| {
@@ -906,7 +1056,7 @@ pub unsafe extern "C" fn render_state_snapshot_element(
     let token = connection.next_snapshot_token();
     let is_rasterized = crate::painting::rasterize::rasterize(
         connection,
-        &display_list,
+        &output.display_list(),
         tree,
         scroll_offsets,
         libgfx_rust::Color::TRANSPARENT,
@@ -924,6 +1074,225 @@ pub unsafe extern "C" fn render_state_snapshot_element(
         };
     }
     if is_rasterized { token } else { 0 }
+}
+
+/// Adds to `capture`, a `ViewTransitionCapture`, one of what the frame that has the compositor context `context_id`
+/// shows, and gives that capture.
+///
+/// # Safety
+///
+/// `capture` must be valid for reads and writes, and no other capture of it in use.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn view_transition_capture_add_frame(
+    capture: *mut core::ffi::c_void,
+    context_id: u64,
+) -> *mut core::ffi::c_void {
+    // SAFETY: Guaranteed by the caller.
+    let capture = unsafe { &mut *capture.cast::<crate::painting::view_transition_image::ViewTransitionCapture>() };
+    core::ptr::from_mut(capture.add_frame(context_id)).cast()
+}
+
+/// Captures the image of an element for a view transition: that of the box `subtree` of `host`'s document alone, or of
+/// the viewport where `subtree` is the box of the document element. Has the compositor rasterize it into a bitmap that
+/// holds it for what is sent to the compositor after this, and leaves it in `capture`, a `ViewTransitionCapture`, or the
+/// image captured before where the element still looks the same. The recording is not published.
+/// https://drafts.csswg.org/css-view-transitions-1/#capture-the-image
+///
+/// # Safety
+///
+/// As for [`render_state_record_display_list`], and `capture` must be valid for reads and writes.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn render_state_capture_view_transition_image(
+    connection: &crate::compositor::connection::CompositorConnection,
+    document: &crate::dom::node::NodeCell,
+    host: EntryHost<'_>,
+    read: &crate::render_state::BegunRead,
+    viewport: NodeSlotId,
+    inputs: crate::painting::host::FfiRecordingInputs,
+    subtree: NodeSlotId,
+    is_document_element: bool,
+    capture: *mut core::ffi::c_void,
+) {
+    use crate::painting::view_transition_image::{
+        CapturedRecording, CapturedStillImages, ViewTransitionCapture, ViewTransitionImage,
+    };
+    let (mut main_thread, host) = host.enter();
+    // SAFETY: Guaranteed by the caller.
+    let capture = unsafe { &mut *capture.cast::<ViewTransitionCapture>() };
+    let frames_inside = capture.take_frames();
+    let shown_frames = frames_inside
+        .iter()
+        .map(|frame| (frame.context_id, frame.image.frame.clone()))
+        .collect();
+    let shown_frames = std::sync::Arc::new(shown_frames);
+    // SAFETY: Guaranteed by the caller.
+    let recording = unsafe {
+        if is_document_element {
+            let shows_view_transition = capture.is_of_nested_frame();
+            record_document_element(
+                &mut main_thread,
+                host,
+                document,
+                read,
+                viewport,
+                inputs,
+                shows_view_transition,
+                shown_frames,
+            )
+        } else {
+            record_isolated(
+                &mut main_thread,
+                host,
+                document,
+                read,
+                viewport,
+                inputs,
+                subtree,
+                true,
+                shown_frames,
+            )
+        }
+    };
+    let previous_image = capture.take_previous_image();
+    capture.image = recording.and_then(|recording| {
+        let IsolatedRecording {
+            output,
+            tree,
+            scroll_offsets,
+            context,
+            device_pixels_per_css_pixel,
+            border_box,
+            bounds,
+            viewport_in_context,
+            scale_in_viewport,
+            ..
+        } = recording;
+        // NB: The image starts on a whole device pixel of what the element is drawn into, so that its own pixels stay as
+        //     they are where the image is shown at the place and in the size of the element.
+        let bounds = area_to_capture(bounds, viewport_in_context);
+        let scale = capture_scale(
+            scale_in_viewport,
+            bounds,
+            viewport_in_context,
+            previous_image.as_ref().map(|image| image.raster_scale),
+        );
+        let (left, top) = ((bounds.x * scale.width).floor(), (bounds.y * scale.height).floor());
+        // NB: Far from the origin, the edges are rounded to more than a pixel.
+        let largest = libcompositing_rust::display_list::raster_inside_context::MAXIMUM_SNAPSHOT_LENGTH;
+        let size = libgfx_rust::IntSize {
+            width: ((bounds.right() * scale.width - left).ceil() as i32).clamp(1, largest),
+            height: ((bounds.bottom() * scale.height - top).ceil() as i32).clamp(1, largest),
+        };
+        let origin = libgfx_rust::FloatPoint {
+            x: left / scale.width,
+            y: top / scale.height,
+        };
+        let in_css_pixels = |value: f32| CssPixels::nearest_value_for(f64::from(value) / device_pixels_per_css_pixel);
+        let painted_area = CssPixelRect {
+            x: in_css_pixels(origin.x - border_box.x),
+            y: in_css_pixels(origin.y - border_box.y),
+            width: in_css_pixels(size.width as f32 / scale.width),
+            height: in_css_pixels(size.height as f32 / scale.height),
+        };
+        let tree = tree.without_surroundings_of(context, &scroll_offsets, origin, scale, size)?;
+        let recording = CapturedRecording {
+            display_list: output.display_list(),
+            tree: std::sync::Arc::new(tree),
+            scroll_offsets,
+            root_group_color: output.root_group_color,
+            size,
+        };
+        // OPTIMIZATION: The image of an element is captured in every frame of the transition, and most elements look
+        //               the same in all of them. Another image would also have to be painted, in yet another frame.
+        let mut still_images = None;
+        if let Some(previous) = previous_image
+            && previous.painted_area == painted_area
+            && recording.draws_the_same_as(&previous.recording)
+        {
+            if !previous.still_images.take_were_decoded() {
+                return Some(previous);
+            }
+            still_images = Some(previous.still_images);
+        }
+        let frame = crate::painting::rasterize::rasterize_into_image_frame(
+            connection,
+            &recording.display_list,
+            recording.tree.clone(),
+            recording.scroll_offsets.clone(),
+            recording.root_group_color,
+            &output.resources,
+            size,
+        )?;
+        Some(ViewTransitionImage {
+            frame,
+            painted_area,
+            raster_scale: scale,
+            recording: std::sync::Arc::new(recording),
+            frames_inside: std::sync::Arc::new(frames_inside),
+            still_images: still_images.unwrap_or_else(|| CapturedStillImages::request(connection, &output.resources)),
+        })
+    });
+}
+
+/// Records what the viewport of `host`'s document shows, with `inputs` and the viewport `viewport`: up to the
+/// ::view-transition, or with that where `shows_view_transition`. The frames nested in it show `shown_frames`.
+///
+/// # Safety
+///
+/// As for [`render_state_record_display_list`].
+#[allow(clippy::too_many_arguments)]
+unsafe fn record_document_element(
+    main_thread: &mut crate::stage::MainThread<'_>,
+    host: &crate::render_state::DocumentHost,
+    document: &crate::dom::node::NodeCell,
+    read: &crate::render_state::BegunRead,
+    viewport: NodeSlotId,
+    inputs: crate::painting::host::FfiRecordingInputs,
+    shows_view_transition: bool,
+    shown_frames: std::sync::Arc<crate::painting::record::inputs::ShownFrames>,
+) -> Option<IsolatedRecording> {
+    let document_facts = crate::dom::highlight_states::document_recording_facts(main_thread, document, host, read);
+    let mut recorder = crate::painting::record::recorder_state::RecorderState::default();
+    let frame_inputs = frame_inputs(viewport, &inputs, &recorder);
+    // SAFETY: The host lends the input arrays and buffers for this call, and the inputs copy what they read of them.
+    let inputs = unsafe { inputs.recording_inputs(document_facts) };
+    let frozen = read_arena(
+        host,
+        read,
+        frame_inputs,
+        crate::painting::recording_slot::freeze_recording_frame,
+    )?;
+    let scroll_offsets = host.scroll_state().device_offsets().to_vec();
+    let device_pixels_per_css_pixel = frozen.tree_inputs.device_pixels_per_css_pixel;
+    let tree = frozen.frame.paint_state().visual_context_tree.clone()?;
+    let mut inputs = inputs.for_frame(frozen.tree_inputs, frozen.root_background_source);
+    inputs.captures_document_element = !shows_view_transition;
+    inputs.shown_frames = Some(shown_frames);
+    let bounds = inputs.bitmap_rect().to_float();
+    let frame = frozen.frame;
+    let (pending, recorder) = crate::paint_stage::paint_thread().run(move || {
+        let (pending, _) = crate::painting::recording_slot::record_frame(frame, &mut recorder, viewport, false, inputs);
+        (pending, recorder)
+    });
+    let document = crate::dom::node_ref::NodeRef::from_cell(document, main_thread);
+    let output =
+        crate::painting::record::publish::publish_to_host(pending, &recorder, main_thread, document, host, read);
+    Some(IsolatedRecording {
+        output,
+        tree,
+        scroll_offsets,
+        context: libcompositing_rust::display_list::commands::ContextRef::default(),
+        space: libcompositing_rust::display_list::commands::VISUAL_VIEWPORT_NODE_INDEX,
+        device_pixels_per_css_pixel,
+        border_box: bounds,
+        bounds,
+        viewport_in_context: bounds,
+        scale_in_viewport: libgfx_rust::FloatSize {
+            width: 1.0,
+            height: 1.0,
+        },
+    })
 }
 
 /// Commits the frame of `host`'s document as the rendering update leaves it to the render owner, with `recorder`, which

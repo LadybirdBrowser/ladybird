@@ -159,6 +159,10 @@ impl EncodedImageHandle {
         drop(old_frame);
     }
 
+    pub(crate) fn is_animated(&self) -> bool {
+        lock(&self.0.animation).is_some()
+    }
+
     pub(crate) fn frame_count_and_loop_count(&self) -> (usize, u32) {
         lock(&self.0.animation).as_ref().map_or((0, 0), |animation| {
             (animation.frame_durations_in_milliseconds.len(), animation.loop_count)

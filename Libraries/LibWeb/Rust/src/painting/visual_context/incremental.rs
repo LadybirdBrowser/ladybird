@@ -415,7 +415,7 @@ fn mark_enclosing_backdrop_root(
         }
         if layout_arena
             .node_style_if_live(slot)
-            .is_some_and(crate::painting::style_queries::is_backdrop_root)
+            .is_some_and(|style| crate::painting::style_queries::is_backdrop_root(layout_arena, slot, style))
         {
             if slot != stacking_context {
                 work.entry(slot)

@@ -652,16 +652,11 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         } else {
             0
         };
-        // NB: A ::view-transition-old() or a ::view-transition-new() is a replaced element showing its captured image.
         let associated_pseudo_kind_plus_one = element_facts::associated_pseudo_kind_plus_one(element);
         let is_view_transition_image = associated_pseudo_kind_plus_one
             .checked_sub(1)
             .is_some_and(super::publication::pseudo_kind::is_view_transition_image);
-        let box_kind = if is_view_transition_image {
-            super::bridge::ElementBoxKind::Image
-        } else {
-            element_facts::box_kind_for_layout(main_thread, element)
-        };
+        let box_kind = element_facts::box_kind_for_layout(main_thread, element);
         let adjustment_facts =
             element_facts::open_style_adjustment_facts(main_thread, element, associated_pseudo_kind_plus_one);
         let construction_facts = element_facts::open_construction_facts(main_thread, element);

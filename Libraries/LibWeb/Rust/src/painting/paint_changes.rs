@@ -29,6 +29,7 @@ use crate::css::style::tree::StyleNodeID;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::view_transition_tree::view_transition_image_paint_facts;
 use crate::html::decoded_image::DecodedImageDataRef;
 use crate::html::image_provider;
 use crate::layout::LayoutNodeArena;
@@ -495,9 +496,17 @@ pub unsafe extern "C" fn render_state_set_element_image_paint_facts(
     queue_element_paint_facts(host, element, ReplacedPaintFacts::Image(facts));
 }
 
+/// The element with `element` shows the image that `facts` describes in its image box now.
+pub(crate) fn set_element_image_paint_facts(host: &DocumentHost, element: StyleNodeID, facts: ImagePaintFacts) {
+    queue_replaced_paint_facts(host, MarkedBox::Node(Some(element)), ReplacedPaintFacts::Image(facts));
+}
+
 /// The facts of the image the element `element` shows in its image box, or none for an element that shows no image
 /// there.
 fn shown_image_paint_facts(element: NodeRef) -> Option<ImagePaintFacts> {
+    if let Some(facts) = view_transition_image_paint_facts(element) {
+        return Some(facts);
+    }
     let (image_data, natural_size) = image_provider::shown_image(element)?;
     let (preserve_aspect_ratio_align, preserve_aspect_ratio_meet_or_slice) =
         image_provider::shown_image_preserve_aspect_ratio(element);

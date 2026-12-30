@@ -293,4 +293,10 @@ Optional<Snapshot> CompositorHost::snapshot_element(DOM::Document const& documen
     return Snapshot { *connection, token };
 }
 
+void CompositorHost::capture_view_transition_image(DOM::Document const& document, Layout::RustFFI::DocumentHost const& document_host, Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId viewport, Layout::RustFFI::FfiRecordingInputs const& inputs, Compositing::RustFFI::NodeSlotId element, bool is_document_element, void* image) const
+{
+    if (auto* connection = compositor_connection())
+        Layout::RustFFI::render_state_capture_view_transition_image(connection, &document, &document_host, &read, viewport, inputs, element, is_document_element, image);
+}
+
 }

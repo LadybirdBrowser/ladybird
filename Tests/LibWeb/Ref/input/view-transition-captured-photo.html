@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/view-transition-captured-photo-ref.html">
+<style>
+    body { margin: 0; }
+    #box { width: 200px; height: 200px; background: red; view-transition-name: box; }
+    img { display: none; }
+    .shown img { display: block; }
+    ::view-transition-group(*) { animation-play-state: paused; }
+    ::view-transition-old(*) { display: none; }
+    ::view-transition-new(*) { animation: none; }
+</style>
+<div id="box"><img id="photo"></div>
+<script>
+    // The image shows in the captured element once it is decoded, though nothing but the captured element draws it.
+    onload = async () => {
+        const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 200;
+        const context = canvas.getContext("2d");
+        context.fillStyle = "green";
+        context.fillRect(0, 0, 200, 200);
+        photo.src = canvas.toDataURL();
+        await new Promise(resolve => photo.onload = resolve);
+
+        const transition = document.startViewTransition(() => {
+            internals.discardDecodedImageFrames();
+            box.className = "shown";
+        });
+        await transition.ready;
+        while (internals.decodedImageFrameSize(photo) !== "200x200")
+            await frame();
+        await frame();
+        await frame();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
+</html>

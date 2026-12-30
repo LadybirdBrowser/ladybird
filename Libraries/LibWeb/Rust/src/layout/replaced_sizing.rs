@@ -62,6 +62,16 @@ pub(crate) struct SizeWithAspectRatio {
 }
 
 impl SizeWithAspectRatio {
+    /// The natural size of an image of `width` and `height`, with the aspect ratio of the two.
+    pub(crate) fn of_size(width: CssPixels, height: CssPixels) -> Self {
+        Self {
+            width: Some(width),
+            height: Some(height),
+            aspect_ratio: (width > CssPixels::default() && height > CssPixels::default())
+                .then(|| Fraction::of(width, height)),
+        }
+    }
+
     pub(crate) fn from_ffi(natural: &crate::painting::host::FfiNaturalSize) -> Self {
         Self {
             width: natural.width.has_value.then_some(natural.width.value),

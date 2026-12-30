@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/view-transition-overflow-of-empty-boxes-ref.html">
+<style>
+    @keyframes hold-flat { from, to { transform: translate(200px, 100px); } }
+    @keyframes hold-thin { from, to { transform: translate(300px, 100px); } }
+    body { margin: 0; }
+    #flat, #thin { position: absolute; left: 10px; top: 10px; }
+    #flat { width: 100px; view-transition-name: flat; }
+    #thin { width: 0; height: 100px; view-transition-name: thin; }
+    #flat div, #thin div { position: absolute; left: 20px; top: 30px; width: 50px; height: 50px; background: green; }
+    #thin div { background: blue; }
+    ::view-transition-group(flat) { animation: hold-flat 1000s; }
+    ::view-transition-group(thin) { animation: hold-thin 1000s; }
+    ::view-transition-old(*) { display: none; }
+    ::view-transition-new(*) { animation: none; }
+</style>
+<div id="flat"><div></div></div>
+<div id="thin"><div></div></div>
+<script>
+    onload = async () => {
+        await document.startViewTransition().ready;
+        requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+    };
+</script>
+</html>

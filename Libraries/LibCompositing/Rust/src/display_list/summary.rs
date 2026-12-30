@@ -102,6 +102,19 @@ struct ReferencedIds {
     composited_contexts: HashSet<u64>,
 }
 
+/// Whether a command of the tape `bytes` draws content that changes on its own, beside the tape: that of a canvas, a
+/// video or another compositor context.
+pub fn draws_content_that_changes_beside_tape(bytes: &[u8]) -> bool {
+    let mut draws = false;
+    super::nested_records::for_each_command_including_nested(bytes, &mut |command_type, _, payload| {
+        draws |= matches!(
+            live_content_of(command_type, payload),
+            Some(LiveContent::Canvas(_) | LiveContent::VideoFrame(_) | LiveContent::CompositedContext(_))
+        );
+    });
+    draws
+}
+
 pub(crate) fn live_content_of(command_type: DisplayListCommandType, payload: &[u8]) -> Option<LiveContent> {
     use DisplayListCommandType as T;
     match command_type {

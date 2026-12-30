@@ -69,6 +69,9 @@ WEB_API Optional<DisplayListRecording> start_rust_display_list_recording(Layout:
 // Has the compositor keep a snapshot of the box `layout_node` of the document alone, scaled down to fit in
 // `maximum_size`, if given. Returns the snapshot, its size after that scale, and where `point_in_viewport` lands in it.
 WEB_API Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const&, DOM::Document&, Layout::Node const&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
+// Captures the image of an element with a box for a view transition into `image`, which Rust lends, see
+// render_state_capture_view_transition_image().
+void capture_view_transition_image(Layout::BegunRead const&, DOM::Document&, Layout::Node const&, bool is_document_element, void* image);
 // Commits the navigable's next frame, which keeps the display list the compositor has, to the render owner, which
 // presents it with `presentation` beside the event loop.
 WEB_API void commit_unrecorded_frame(Layout::BegunRead const&, DOM::Document&, Compositor::FlightPresentation presentation);

@@ -9,7 +9,7 @@ use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_geometry;
 use crate::painting::record::trace::Observer;
 
-use crate::css::css_enums::{image_rendering, object_fit};
+use crate::css::css_enums::{image_rendering, object_fit, overflow};
 use crate::css::css_pixels::CssPixelSize;
 use crate::css::css_pixels::CssPixels;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
@@ -19,10 +19,13 @@ use crate::painting::display_list::builder::PendingInlineClip;
 use crate::painting::display_list::commands::{
     Blend, CanvasId, CompositorContextId, CompositorNestedContextWheelRegion, VideoSinkHandle,
 };
+use crate::painting::drawn_image::DrawnImage;
 use crate::painting::force_dark::ForceDarkRole;
+use crate::painting::image_content::ImageContent;
 use crate::painting::record::PaintRecorder;
-use crate::painting::record::paint::background::{paint_image_content, to_gfx_scaling_mode};
+use crate::painting::record::paint::background::{paint_drawn_image, paint_image_content, to_gfx_scaling_mode};
 use crate::painting::replaced_paint_facts::{ImagePaintFacts, ReplacedPaintFacts, VideoPaintFacts};
+use crate::painting::view_transition_image::ViewTransitionImage;
 use libgfx_rust::{Color, CornerRadii, CornerRadius, FloatRect, IntRect, ScalingMode};
 
 /// The content box of a replaced box in device pixels: the inner edges of its border as the border painter draws them,
@@ -220,6 +223,11 @@ fn paint_fitted_image<O: Observer>(
         run_default_sizing_algorithm(None, None, natural_size, image_rect.size())
     };
 
+    if let ImageContent::Captured(image) = &facts.content {
+        paint_captured_image(recorder, paintable, facts, image, concrete_object_size, image_rendering);
+        return;
+    }
+
     let draw_rect = get_replaced_box_painting_area(recorder, paintable, object_fit, concrete_object_size);
     if !draw_rect.is_empty() {
         let (content_rect, corner_radii) = replaced_content_clip_geometry(recorder, paintable);
@@ -242,6 +250,85 @@ fn paint_fitted_image<O: Observer>(
             );
         });
     }
+}
+
+/// Paints the image `facts` describes, whose content is the captured image `image`, scaled
+/// as object-fit scales it to `concrete_object_size` and moved as object-position moves it.
+/// https://drafts.csswg.org/css-view-transitions-1/#capture-the-image
+fn paint_captured_image<O: Observer>(
+    recorder: &mut PaintRecorder<'_, O>,
+    paintable: NodeSlotId,
+    facts: &ImagePaintFacts,
+    image: &ViewTransitionImage,
+    concrete_object_size: CssPixelSize,
+    image_rendering: u8,
+) {
+    let (Some(natural_width), Some(natural_height)) = (facts.natural.width, facts.natural.height) else {
+        return;
+    };
+    let content_box = recorder.content_box_rect(paintable);
+    // NB: An element whose box is empty in an axis still shows what overflows it, such as floats. There is nothing to
+    //     fit in that axis, where the image keeps its scale.
+    let object_rect = if concrete_object_size.is_empty() {
+        content_box
+    } else {
+        paintable_geometry::fitted_object_rect(
+            recorder.source.node_style_if_live(paintable),
+            content_box,
+            replaced_style(recorder, paintable).0,
+            concrete_object_size,
+        )
+    };
+    let scale = |fitted: CssPixels, natural: CssPixels| {
+        if natural > CssPixels::default() {
+            fitted.to_double() / natural.to_double()
+        } else {
+            1.0
+        }
+    };
+    let painted_area = image.painted_area;
+    let device_scale = recorder.converter.device_pixels_per_css_pixel();
+    let scale_x = scale(object_rect.width, natural_width);
+    let scale_y = scale(object_rect.height, natural_height);
+    let dest_rect = FloatRect::new(
+        ((object_rect.x.to_double() + painted_area.x.to_double() * scale_x) * device_scale) as f32,
+        ((object_rect.y.to_double() + painted_area.y.to_double() * scale_y) * device_scale) as f32,
+        (painted_area.width.to_double() * scale_x * device_scale) as f32,
+        (painted_area.height.to_double() * scale_y * device_scale) as f32,
+    );
+    if dest_rect.is_empty() {
+        return;
+    }
+    // The image of an element holds its ink overflow too, which only overflow: visible shows outside the box.
+    let mut inline_clips = Vec::new();
+    let (clips_x, clips_y) = recorder
+        .source
+        .node_style_if_live(paintable)
+        .map_or((false, false), |style| {
+            (
+                style.overflow_x() != overflow::VISIBLE,
+                style.overflow_y() != overflow::VISIBLE,
+            )
+        });
+    if clips_x || clips_y {
+        let (content_rect, corner_radii) = replaced_content_clip_geometry(recorder, paintable);
+        let mut clip_rect = content_rect;
+        if !clips_x {
+            (clip_rect.x, clip_rect.width) = (dest_rect.x, dest_rect.width);
+        }
+        if !clips_y {
+            (clip_rect.y, clip_rect.height) = (dest_rect.y, dest_rect.height);
+        }
+        inline_clips.push(PendingInlineClip::intersecting_float_rect(clip_rect));
+        // https://drafts.csswg.org/css-overflow-3/#corner-clipping
+        // NB: Rounded corners clip only where both axes do.
+        if let Some(corner_radii) = corner_radii.filter(|_| clips_x && clips_y) {
+            inline_clips.push(PendingInlineClip::intersecting_rounded_rect(content_rect, corner_radii));
+        }
+    }
+    recorder.record_with_inline_clips(&inline_clips, |recorder| {
+        paint_replaced_image_content(recorder, paintable, &facts.content, dest_rect, None, image_rendering);
+    });
 }
 
 pub(crate) fn paint_image_foreground<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: NodeSlotId) {
@@ -482,6 +569,22 @@ pub(crate) fn paint_navigable_container_foreground<O: Observer>(
         (absolute_rect.width.to_double() * scale) as f32,
         (absolute_rect.height.to_double() * scale) as f32,
     );
+    if let Some(shown_frames) = recorder.inputs.shown_frames.clone() {
+        if let Some(frame) = shown_frames.get(&facts.composited_context_id) {
+            let image = DrawnImage::Frame(frame.clone());
+            recorder.record_with_inline_clips(&inline_clips, |recorder| {
+                paint_drawn_image(
+                    recorder,
+                    &image,
+                    destination_rect,
+                    image_rendering::AUTO,
+                    Blend::NORMAL,
+                    ForceDarkRole::None,
+                );
+            });
+        }
+        return;
+    }
     let child_context_id = CompositorContextId(facts.composited_context_id);
     recorder.record_with_inline_clips(&inline_clips, |recorder| {
         recorder

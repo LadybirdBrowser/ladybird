@@ -11,6 +11,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/HTML/LocalNavigable.h>
+#include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
@@ -34,9 +35,9 @@ void web_view_transition_update_layout_for_pseudo_element_styles(DOM::Document*)
 void web_view_transition_snapshot_containing_block_size(HTML::LocalNavigable*, ViewTransitionSize*);
 bool web_view_transition_element_is_rendered(DOM::Element*);
 bool web_view_transition_element_has_more_than_one_box_fragment(DOM::Element*);
-void web_view_transition_element_border_box_size(DOM::Element*, ViewTransitionSize*);
 bool web_view_transition_element_document_scoped_view_transition_name(DOM::Element*, FlatPtr* name);
 void web_view_transition_element_view_transition_classes(DOM::Element*, void* classes, void (*append)(void*, FlatPtr));
+void web_view_transition_element_capture_image(DOM::Element*, bool is_document_element, void* capture);
 DOM::Element* web_view_transition_element_flat_tree_parent_element(DOM::Element*);
 }
 
@@ -102,15 +103,6 @@ bool web_view_transition_element_has_more_than_one_box_fragment(DOM::Element* el
     return layout_node && Painting::has_committed_box(*layout_node) && Layout::RustFFI::layout_script_paintable_box_fragment_count(layout_node->document_host(), Layout::Node::slot_id(layout_node)) > 1;
 }
 
-void web_view_transition_element_border_box_size(DOM::Element* element, ViewTransitionSize* size)
-{
-    Layout::ForcedReadScope read { element->document() };
-    auto const* layout_node = element->layout_node(read);
-    VERIFY(layout_node && Painting::has_committed_box(*layout_node));
-    auto border_box = Painting::absolute_border_box_rect(*layout_node);
-    *size = { border_box.width().to_double(), border_box.height().to_double() };
-}
-
 // Hands over the name, if the element has one.
 bool web_view_transition_element_document_scoped_view_transition_name(DOM::Element* element, FlatPtr* name)
 {
@@ -142,6 +134,35 @@ void web_view_transition_element_view_transition_classes(DOM::Element* element, 
     auto const& class_names = value->value_list.values;
     for (size_t i = 0; i < class_names.length(); ++i)
         append_class(*static_cast<StyleValueData const*>(class_names.pointer[i].pointer));
+}
+
+// `capture` is a ViewTransitionCapture, of LibWeb/Rust/src/painting/view_transition_image.rs.
+void web_view_transition_element_capture_image(DOM::Element* element, bool is_document_element, void* capture)
+{
+    auto& document = element->document();
+    // Only a frame of the compositor draws what the compositor contexts of nested frames show, so an image of an
+    // element holds an image of each frame inside it.
+    // FIXME: This leaves out the frames that other processes show. Only the compositor can draw those, into an image
+    //        that this process cannot read.
+    for (auto& child_navigable : document.navigable()->child_navigables()) {
+        auto container = child_navigable->container();
+        auto child_document = child_navigable->active_document();
+        if (!container || !child_document || !child_navigable->has_compositor_context())
+            continue;
+        auto* child_document_element = child_document->document_element();
+        if (!child_document_element)
+            continue;
+        // NB: The element paints the content slotted into the shadow trees inside it too.
+        DOM::Element const* ancestor = container.ptr();
+        while (ancestor && ancestor != element)
+            ancestor = ancestor->flat_tree_parent_element();
+        if (!ancestor)
+            continue;
+        child_document->update_layout(DOM::UpdateLayoutReason::ViewTransitionCapture);
+        auto* frame_capture = Layout::RustFFI::view_transition_capture_add_frame(capture, child_navigable->compositor_context().id().value());
+        web_view_transition_element_capture_image(child_document_element, true, frame_capture);
+    }
+    document.capture_view_transition_image(*element, is_document_element, capture);
 }
 
 DOM::Element* web_view_transition_element_flat_tree_parent_element(DOM::Element* element)

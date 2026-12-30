@@ -995,7 +995,7 @@ fn stacking_context_needs_isolation(
     if !paints_own_filter_layer
         && arena.node_style_if_live(slot).is_some_and(|style| {
             let effects = style.effects();
-            style_queries::is_backdrop_root(style)
+            style_queries::is_backdrop_root(arena, slot, style)
                 && effects.opacity == 1.0
                 && effects.mix_blend_mode == crate::css::css_enums::mix_blend_mode::NORMAL
         })
@@ -1042,7 +1042,7 @@ fn has_backdrop_filter_below_backdrop_root(arena: &impl PaintRead, root: NodeSlo
             found = true;
             return false;
         }
-        !style_queries::is_backdrop_root(style)
+        !style_queries::is_backdrop_root(arena, descendant, style)
     });
     found
 }

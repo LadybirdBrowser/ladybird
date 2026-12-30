@@ -276,6 +276,59 @@ pub(crate) fn rasterize(
     }
 }
 
+/// Has the compositor rasterize the display list into a new bitmap of `size`, as [`rasterize`] does. The frame over it
+/// holds the raster for what is sent to the compositor after it.
+pub(crate) fn rasterize_into_image_frame(
+    connection: &CompositorConnection,
+    display_list: &RecordedDisplayList,
+    tree: Arc<VisualContextTree>,
+    scroll_offsets: Vec<FloatPoint>,
+    root_group_color: libgfx_rust::Color,
+    resources: &DisplayListResources,
+    size: IntSize,
+) -> Option<ImageFrameHandle> {
+    use libimagedecoderclient_rust::frame::{DecodedImageFrame, FrameMemory, FramePixels};
+    use libimagedecoderclient_rust::image::{AlphaType, BitmapFormat, ColorSpace};
+
+    if size.width > MAXIMUM_SNAPSHOT_LENGTH || size.height > MAXIMUM_SNAPSHOT_LENGTH {
+        return None;
+    }
+    let size_in_bytes = usize::try_from(size.width).ok()? * usize::try_from(size.height).ok()? * 4;
+    let pixels = AnonymousBuffer::create(size_in_bytes).ok()?;
+    let target = SharedBitmap {
+        pixels: pixels.share().shared_memory?.1.into(),
+        size,
+        format: BitmapFormat::BGRA8888 as u32,
+        alpha_type: AlphaType::Premultiplied as u32,
+    };
+    let frame = ImageFrameHandle::receive(DecodedImageFrame {
+        pixels: FramePixels {
+            memory: FrameMemory::SharedMemory {
+                file: Arc::new(pixels.shared_memory?.1.into()),
+                offset_of_pixels: 0,
+            },
+            size: libimagedecoderclient_rust::image::IntSize {
+                width: size.width,
+                height: size.height,
+            },
+            format: BitmapFormat::BGRA8888 as u32,
+            alpha_type: AlphaType::Premultiplied as u32,
+            color_space: ColorSpace::Srgb,
+        },
+        gain_map: None,
+    })?;
+    rasterize(
+        connection,
+        display_list,
+        tree,
+        scroll_offsets,
+        root_group_color,
+        resources,
+        RasterTarget::BitmapForCompositor(Some(target)),
+    )
+    .then_some(frame)
+}
+
 /// Has the compositor rasterize `image` into `target_bitmap`, and waits for it to.
 ///
 /// # Safety

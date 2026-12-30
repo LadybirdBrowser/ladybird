@@ -436,6 +436,20 @@ Optional<ElementSnapshot> snapshot_element(Layout::BegunRead const& read, DOM::D
     };
 }
 
+void capture_view_transition_image(Layout::BegunRead const& read, DOM::Document& document, Layout::Node const& layout_node, bool is_document_element, void* image)
+{
+    auto navigable = document.navigable();
+    HTML::PaintConfig unstamped_paint_config { .records_whole_document = !is_document_element };
+    // INTEROP: The image of the document element shows the color that the canvas is filled with below the background of
+    //          the document, as in other engines, though the specification has it drawn on a transparent canvas.
+    if (is_document_element && navigable->is_top_level_traversable())
+        unstamped_paint_config.canvas_fill_rect = Gfx::IntRect { {}, navigable->viewport_size_in_device_pixels() };
+    auto paint_config = navigable->stamp_paint_config(unstamped_paint_config);
+    RecordingInputsStorage storage;
+    fill_recording_inputs(storage, read, document, {}, PaintCommandCacheMode::ReadOnly, paint_config, {});
+    document.page().compositor_host().capture_view_transition_image(document, *document_host(document), read, viewport_row_slot(read, document), storage.inputs, committed_row_slot(layout_node), is_document_element, image);
+}
+
 void render_vector_images(Layout::BegunRead const& read, DOM::Document& document)
 {
     Layout::RustFFI::render_state_render_vector_images(&document, document_host(document), &read);

@@ -747,6 +747,11 @@ pub(crate) fn paint_image_content<O: Observer>(
         ImageContent::Raster(image) => {
             paint_drawn_image(recorder, image, dest_rect, image_rendering, blend, force_dark_role);
         }
+        ImageContent::Captured(image) => {
+            let image = crate::painting::drawn_image::DrawnImage::Frame(image.frame.clone());
+            // NB: What was captured is dark already where the page is forced to be.
+            paint_drawn_image(recorder, &image, dest_rect, image_rendering, blend, ForceDarkRole::None);
+        }
         ImageContent::Vector {
             image,
             has_active_view_box,

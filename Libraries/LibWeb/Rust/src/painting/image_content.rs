@@ -6,6 +6,7 @@
 
 use crate::painting::drawn_image::DrawnImage;
 use crate::painting::vector_image_cache::VectorImage;
+use crate::painting::view_transition_image::ViewTransitionImage;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -15,6 +16,8 @@ pub(crate) enum ImageContent {
     #[default]
     None,
     Raster(DrawnImage),
+    /// The captured image of an element, which a view transition pseudo-element shows.
+    Captured(Arc<ViewTransitionImage>),
     Vector {
         image: Arc<VectorImage>,
         has_active_view_box: bool,

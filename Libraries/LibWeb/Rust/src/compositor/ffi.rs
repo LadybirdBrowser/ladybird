@@ -9,7 +9,6 @@
 
 use super::active_video_sink::{ActiveVideoSink, VideoFrameCounts};
 use super::connection::CompositorConnection;
-use super::registered_resources::register_encoded_image;
 use crate::paint_stage;
 use crate::painting::drawn_image::{EncodedImage, EncodedImageHandle};
 use ak::Span;
@@ -477,18 +476,5 @@ pub unsafe extern "C" fn compositor_connection_decode_still_image(
 ) {
     // SAFETY: Guaranteed by the caller.
     let image = unsafe { EncodedImageHandle::retain(image.cast::<EncodedImage>()) };
-    // NB: A compositor that is lost says nothing of the image, which the next one decodes once it is drawn.
-    if !connection
-        .poster()
-        .is_some_and(|poster| register_encoded_image(&poster, &image))
-    {
-        return receiver.answer(true);
-    }
-    let request = DecodeStillImage {
-        image_id: image.resource_id(),
-        reduction_denominator,
-    };
-    connection.call(request, |response| {
-        receiver.answer(response.is_none_or(|response| response.is_decoded));
-    });
+    connection.decode_still_image(&image, reduction_denominator, |is_decoded| receiver.answer(is_decoded));
 }

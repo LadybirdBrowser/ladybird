@@ -7,7 +7,9 @@
 use core::ffi::c_void;
 
 use ak::Utf16FlyString;
+use libweb_rust::dom::cssom_view::border_box_size;
 use libweb_rust::dom::element_visibility;
+use libweb_rust::dom::view_transition_tree::{ViewTransitionCapture, ViewTransitionImage};
 
 use crate::dom::document::CppDocument;
 use crate::dom::element::CppElement;
@@ -28,7 +30,6 @@ unsafe extern "C" {
     fn web_view_transition_snapshot_containing_block_size(navigable: *mut c_void, size: *mut Size);
     fn web_view_transition_element_is_rendered(element: *mut c_void) -> bool;
     fn web_view_transition_element_has_more_than_one_box_fragment(element: *mut c_void) -> bool;
-    fn web_view_transition_element_border_box_size(element: *mut c_void, size: *mut Size);
     fn web_view_transition_element_document_scoped_view_transition_name(element: *mut c_void, name: *mut usize)
     -> bool;
     fn web_view_transition_element_view_transition_classes(
@@ -36,6 +37,8 @@ unsafe extern "C" {
         classes: *mut c_void,
         append: unsafe extern "C" fn(*mut c_void, usize),
     );
+    /// `capture` is a `ViewTransitionCapture`.
+    fn web_view_transition_element_capture_image(element: *mut c_void, is_document_element: bool, capture: *mut c_void);
     fn web_view_transition_element_flat_tree_parent_element(element: *mut c_void) -> *mut c_void;
 }
 
@@ -108,16 +111,33 @@ impl CppElement {
         unsafe { web_view_transition_element_is_rendered(self.as_ptr()) }
     }
 
+    /// Has the element painted into an image, or nothing if it paints nothing. That is `previous_image`, one captured
+    /// before, where the element still looks the same.
+    /// https://drafts.csswg.org/css-view-transitions-1/#capture-the-image
+    pub(super) fn capture_view_transition_image(
+        &self,
+        is_document_element: bool,
+        previous_image: Option<ViewTransitionImage>,
+    ) -> Option<ViewTransitionImage> {
+        let mut capture = ViewTransitionCapture::of_element(previous_image);
+        // SAFETY: The element is live, and LibWeb takes the capture for what it is.
+        unsafe {
+            web_view_transition_element_capture_image(self.as_ptr(), is_document_element, (&raw mut capture).cast());
+        }
+        capture.into_image()
+    }
+
     pub(super) fn has_more_than_one_box_fragment(&self) -> bool {
         // SAFETY: The element is live.
         unsafe { web_view_transition_element_has_more_than_one_box_fragment(self.as_ptr()) }
     }
 
     pub(super) fn border_box_size(&self) -> Size {
-        let mut size = Size::default();
-        // SAFETY: The element is live, and LibWeb writes the size.
-        unsafe { web_view_transition_element_border_box_size(self.as_ptr(), &raw mut size) };
-        size
+        let size = border_box_size(self.on_main_thread(), self.cell());
+        Size {
+            width: size.width.to_double(),
+            height: size.height.to_double(),
+        }
     }
 
     /// https://drafts.csswg.org/css-view-transitions-1/#document-scoped-view-transition-name

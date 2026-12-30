@@ -998,6 +998,10 @@ public:
     void exit_picture_in_picture(GC::Ref<WebIDL::Promise>);
 
     Utf16String dump_display_list(Painting::DisplayListDumpOptions const&);
+    // Captures the image of an element for a view transition into `image`, an `Option<ViewTransitionImage>` of Rust's.
+    // The layout must be up to date.
+    // https://drafts.csswg.org/css-view-transitions-1/#capture-the-image
+    void capture_view_transition_image(Element&, bool is_document_element, void* image);
     Optional<Painting::ElementSnapshot> snapshot_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
 
     CSS::StyleScope style_scope() const { return CSS::StyleScope { const_cast<Document&>(*this) }; }
@@ -1045,6 +1049,9 @@ protected:
     }
 
 private:
+    // Brings what a recording of the element alone reads up to date. Null for an element without a box to record.
+    Layout::Node const* prepare_to_record_element(Layout::BegunRead const&, Element&);
+
     void set_extra_flag(u8 flag, bool value)
     {
         m_document_core.extra_flags = static_cast<u8>(value ? (m_document_core.extra_flags | flag) : (m_document_core.extra_flags & ~flag));
