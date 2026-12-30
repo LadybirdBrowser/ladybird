@@ -2635,6 +2635,10 @@ pub fn set_document_was_created_via_cross_origin_redirects(cx: impl OnMainThread
         .set_was_created_via_cross_origin_redirects(value);
 }
 
+pub fn document_http_status(cx: impl OnMainThread, this: &NodeCell) -> u16 {
+    node(cx, this).document_core().http_status.get()
+}
+
 /// https://html.spec.whatwg.org/multipage/dom.html#the-document's-referrer
 pub fn document_referrer(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
     node(cx, this).document_core().referrer().to_utf16_string()

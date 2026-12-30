@@ -161,6 +161,7 @@ struct DocumentInitialization {
 
     Optional<URL::URL> referrer;
     Optional<HTTP::CacheMode> navigation_cache_mode;
+    u16 http_status { 0 };
     bool text_directive_user_activation { false };
     bool browsing_context_group_has_multiple_contexts { false };
     u16 redirect_count { 0 };

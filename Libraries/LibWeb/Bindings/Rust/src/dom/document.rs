@@ -583,6 +583,10 @@ impl CppDocument {
         dom_bindings::encoding_parse_url(unsafe { OnMainThreadByContract::new() }, self.cell(), url.as_units())
     }
 
+    pub(crate) fn http_status(&self) -> u16 {
+        dom_bindings::document_http_status(on_main_thread(Vm::of_this_thread()), self.cell())
+    }
+
     /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
     pub(crate) fn referrer(&self) -> Utf16String {
         // SAFETY: A Document is only used on the main thread.

@@ -1758,6 +1758,7 @@ GC::Ptr<PendingDocument> LocalNavigable::evaluate_javascript_url(URL::URL const&
         .popup_sandboxing_flags = active_browsing_context()->popup_sandboxing_flag_set(),
         .referrer = {},
         .navigation_cache_mode = {},
+        .http_status = displayed_document->http_status(),
     };
     auto navigation_params = heap().allocate<NavigationParams>(
         navigation_id,

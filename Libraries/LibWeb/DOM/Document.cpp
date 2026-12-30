@@ -389,6 +389,7 @@ void Document::initialize_from_navigation_params(HTML::NavigationParams const& n
     set_policy_container(*navigation_params.policy_container);
     set_opener_policy(initialization.opener_policy);
     set_permissions_policy(initialization.permissions_policy);
+    m_document_core.http_status = initialization.http_status;
     m_document_core.navigation_id = navigation_params.id;
 
     // INTEROP: A document that a reload or a traversal populates has no navigation ID, and other engines give its load

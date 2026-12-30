@@ -81,6 +81,10 @@ struct SourceLocation {
 pub(crate) struct Violation {
     // NB: This is none for a global object that is null or a WorkletGlobalScope.
     global: Option<ViolationGlobal>,
+    /// https://w3c.github.io/webappsec-csp/#violation-status
+    /// Each violation has a status which is a non-negative integer representing the HTTP status code of the resource
+    /// for which the global object was instantiated.
+    status: u16,
     /// https://w3c.github.io/webappsec-csp/#violation-element
     /// Each violation has a element, which is either null or an element.
     element: Option<CppElement>,
@@ -114,13 +118,6 @@ pub(crate) struct Violation {
     #[gc(untraced)]
     report_uri: Vec<Utf16String>,
 }
-
-/// https://w3c.github.io/webappsec-csp/#violation-status
-/// Each violation has a status which is a non-negative integer representing the HTTP status code of the resource for
-/// which the global object was instantiated.
-// FIXME: 4. Set violation’s status to the HTTP status code for the resource associated with violation’s global object.
-// SPEC ISSUE 2: How, exactly, do we get the status code? We don’t actually store it anywhere.
-const STATUS: u16 = 0;
 
 /// https://w3c.github.io/webappsec-csp/#strip-url-for-use-in-reports
 fn strip_url_for_use_in_reports(url: &Url) -> String {
@@ -200,6 +197,13 @@ impl Violation {
             _ => None,
         };
 
+        // 4. Set violation's status to the HTTP status code for the resource associated with violation's global object.
+        let status = match &global {
+            Some(ViolationGlobal::Window(window)) => window.associated_document().http_status(),
+            // AD-HOC: The spec requires the status of a worker's script here, but for web compatibility, it's 0.
+            Some(ViolationGlobal::WorkerGlobalScope(_)) | None => 0,
+        };
+
         // 5. Return violation.
         let report_uri = match policy.directive(DirectiveKind::ReportUri) {
             Some(directive) if policy.directive(DirectiveKind::ReportTo).is_none() => directive.value().to_vec(),
@@ -207,6 +211,7 @@ impl Violation {
         };
         Self {
             global,
+            status,
             element: None,
             resource,
             referrer,
@@ -297,7 +302,7 @@ impl Violation {
             ),
             // "status-code"
             //    violation's status
-            ("status-code", number(u32::from(STATUS))),
+            ("status-code", number(u32::from(self.status))),
             // "script-sample"
             //    violation's sample
             // Spec Note: The name script-sample was chosen for compatibility with an earlier iteration of this feature
@@ -458,7 +463,7 @@ impl Violation {
             source_file: stripped_url(source_location.map(|location| &location.file)),
             // statusCode
             //    violation's status
-            status_code: STATUS,
+            status_code: self.status,
             // lineNumber
             //    violation’s line number
             line_number: source_location.map_or(0, |location| location.line_number),

@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        async function reportStatus(endpoint) {
+            let response;
+            while (!(response = await fetch(server.recordedRequestBodyURL(endpoint))).ok)
+                await timeout(10);
+            return (await response.json())["csp-report"]["status-code"];
+        }
+
+        function nextMessage(target) {
+            return new Promise(resolve => target.addEventListener("message", event => resolve(event.data), { once: true }));
+        }
+
+        const body = `<script>
+            addEventListener("securitypolicyviolation", event => parent.postMessage(event.statusCode, "*"));
+            try { eval("1"); } catch {}
+        <\/script>`;
+        for (const status of [200, 404]) {
+            const report = await server.createEcho("POST", `/report-${status}`, { status: 204 });
+            const page = await server.createEcho("GET", `/page-${status}`, {
+                status,
+                headers: {
+                    "Content-Type": "text/html",
+                    "Content-Security-Policy": `script-src 'unsafe-inline'; report-uri ${report}`,
+                },
+                body: `<!DOCTYPE html>${body}`,
+            });
+
+            const frame = document.createElement("iframe");
+            const eventStatus = nextMessage(window);
+            frame.src = page;
+            document.body.append(frame);
+            println(`Page ${status}: event ${await eventStatus}, report ${await reportStatus(report)}`);
+            if (status === 404) {
+                const rewritten = nextMessage(window);
+                const doc = frame.contentDocument;
+                doc.open();
+                doc.write(body);
+                doc.close();
+                println(`After document.open(): event ${await rewritten}`);
+
+                const replaced = nextMessage(window);
+                frame.contentWindow.location = `javascript:${encodeURIComponent(JSON.stringify(body))}`;
+                println(`After a javascript: URL: event ${await replaced}`);
+            }
+            frame.remove();
+        }
+
+        const frame = document.createElement("iframe");
+        const srcdocStatus = nextMessage(window);
+        frame.srcdoc = `<!DOCTYPE html><meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline'">${body}`;
+        document.body.append(frame);
+        println(`srcdoc: event ${await srcdocStatus}`);
+        frame.remove();
+    });
+</script>

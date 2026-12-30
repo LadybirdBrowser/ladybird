@@ -1,0 +1,5 @@
+Page 200: event 200, report 200
+Page 404: event 404, report 404
+After document.open(): event 404
+After a javascript: URL: event 404
+srcdoc: event 0
