@@ -818,18 +818,6 @@ void Element::record_style_environment_change()
     document().style_computer().style_engine().record_derived_element_style_input_change(style_node_id(), CSS::StyleEngine::PublishedStyle | CSS::StyleEngine::RecomputeStyle);
 }
 
-void Element::set_style_node_id(CSS::StyleNodeID style_node_id)
-{
-    if (m_core.style_node_id == style_node_id)
-        return;
-    // An element gives its identity up as it leaves the document, before it can take another one.
-    VERIFY(m_core.style_node_id == 0 || style_node_id == 0);
-    forget_published_effect_descriptions();
-    m_core.style_node_id = style_node_id;
-    // NB: A newly minted identity holds no style on the render side, whatever the element and its pseudo-elements
-    //     still hold: the render side styles the element as it arrives, and swaps in what it computed.
-}
-
 Layout::NodeWithStyle* Element::pseudo_element_layout_node(Layout::BegunRead const& read, CSS::PseudoElement pseudo_element) const
 {
     if (CSS::is_synthetic_pseudo_element(pseudo_element))

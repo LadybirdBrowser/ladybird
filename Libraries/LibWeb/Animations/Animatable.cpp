@@ -60,12 +60,6 @@ RustFFI::ElementAnimations& Animatable::ensure_animations()
     return *m_animations;
 }
 
-void Animatable::forget_published_effect_descriptions()
-{
-    if (m_animations)
-        RustFFI::animations_element_animations_forget_published_effect_descriptions(m_animations);
-}
-
 ElementAnimationList Animatable::associated_animations_in_composite_order()
 {
     if (m_animations)

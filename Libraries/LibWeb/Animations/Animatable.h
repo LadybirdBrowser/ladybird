@@ -74,9 +74,6 @@ public:
     // The element's lists of its animations, created where it holds none yet, which also follow what the element
     // published of the effects that target it to the style engine.
     RustFFI::ElementAnimations& ensure_animations();
-    // Forgets what the element published to the style engine of the effects that target it, as its identity there
-    // changes.
-    void forget_published_effect_descriptions();
 
     void associate_with_animation(AnimationRef const&);
     // Disassociates the animation from the element, which `effect`, the animation's associated effect, targeted.

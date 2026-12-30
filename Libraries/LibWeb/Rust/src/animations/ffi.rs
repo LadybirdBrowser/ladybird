@@ -2601,15 +2601,6 @@ fn cancel_taken_animations(
     }
 }
 
-/// Forgets the descriptions of the effects of the element `animations` belongs to that the host published to the style
-/// engine, as the element's identity in the engine changes.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_element_animations_forget_published_effect_descriptions(
-    animations: &mut ElementAnimations,
-) {
-    animations.forget_published_effect_descriptions();
-}
-
 /// What the host samples of one element's effects: the description of each effect, in composite order, and the
 /// effects it samples, each with the timing it samples it with.
 pub(crate) struct SampledEffectDescriptions {
