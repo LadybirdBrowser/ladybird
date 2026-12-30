@@ -151,7 +151,6 @@ pub struct DomHooks {
         new_range: Option<NonNull<RangeCell>>,
     ),
     pub selection_moved_by_user: extern "C" fn(document: RawNodeRef, reset_cursor_blink_cycle: bool),
-    pub window_inner_height: extern "C" fn(document: RawNodeRef) -> i32,
     pub style_engine_staged_first_input: extern "C" fn(document: RawNodeRef),
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
     pub drop_hook_exception: extern "C" fn(exception: &mut HookException),
@@ -230,7 +229,6 @@ pub struct ElementStepHooks {
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
     pub fullscreen_step: extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
     pub inertness_step: extern "C" fn(node: RawNodeRef, step: InertnessStep),
-    pub top_layer_step: extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
     pub marquee_step: extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, generation: u64),
     pub remove_task: extern "C" fn(task_id: u64),
     pub main_thread_task_generation: extern "C" fn() -> u64,
@@ -604,9 +602,6 @@ pub enum FocusStep {
     /// Makes the navigable of the node, a focused area, the focused navigable of its page: the content navigable of a
     /// navigable container another process hosts, and the node navigable of the node otherwise.
     SetFocusedNavigable,
-    /// Answers whether a listener for blur or focusout events can run as they are dispatched at the node, an element:
-    /// whether there is one on its flat tree inclusive ancestors, its node document, or its relevant global object.
-    AHandlerMayReadStyleDuringBlur,
     /// Answers whether the node navigable of the node, a document, has a local root other than its top-level
     /// traversable, and gives the currently focused area that the focused navigable of the page shows below that
     /// local root.
@@ -693,23 +688,6 @@ pub enum MarqueeStep {
 #[inline]
 pub(crate) fn marquee_step(main_thread: &mut MainThread<'_>, marquee: NodeRef, step: MarqueeStep, generation: u64) {
     (hooks(main_thread).element_steps.marquee_step)(marquee, step, generation);
-}
-
-/// A step that C++ takes for the top layer algorithms in Rust, see [`top_layer_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TopLayerStep {
-    /// Answers whether the element is rendered.
-    /// https://html.spec.whatwg.org/multipage/rendering.html#being-rendered
-    IsRendered,
-}
-
-/// Runs `step` for `node`, an element, and answers what the step answers, or false.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn top_layer_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: TopLayerStep) -> bool {
-    (hooks(main_thread).element_steps.top_layer_step)(node, step)
 }
 
 /// A step that C++ takes for a media element, see [`media_step`].
@@ -1188,14 +1166,6 @@ pub(crate) fn selection_moved_by_user(
     reset_cursor_blink_cycle: bool,
 ) {
     (hooks(main_thread).selection_moved_by_user)(document, reset_cursor_blink_cycle);
-}
-
-/// The innerHeight of the window of `document`, or zero where it has none.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn window_inner_height(main_thread: &mut MainThread<'_>, document: NodeRef) -> i32 {
-    (hooks(main_thread).window_inner_height)(document)
 }
 
 /// Has C++ allocate the rare data of `node`, which holds its registered observer list.

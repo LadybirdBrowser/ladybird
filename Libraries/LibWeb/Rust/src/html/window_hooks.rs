@@ -30,6 +30,8 @@ pub struct WindowHooks {
     /// The Window owns the manager.
     /// https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
     pub close_watcher_manager: fn(&EventTargetCell) -> NonNull<CloseWatcherManager>,
+    /// https://drafts.csswg.org/cssom-view/#dom-window-innerheight
+    pub inner_height: fn(&EventTargetCell) -> i32,
 }
 
 pub(crate) fn hooks(_main_thread: &mut MainThread<'_>) -> &'static WindowHooks {
@@ -48,6 +50,13 @@ pub(crate) fn has_transient_activation(main_thread: &mut MainThread<'_>, node: N
 pub(crate) fn consume_user_activation(main_thread: &mut MainThread<'_>, node: NodeRef) {
     let window = relevant_window_of(main_thread, node);
     (hooks(main_thread).consume_user_activation)(window.cell());
+}
+
+/// The innerHeight of the window of `document`, or zero where it has none.
+pub(crate) fn window_inner_height(main_thread: &mut MainThread<'_>, document: NodeRef) -> i32 {
+    document
+        .window()
+        .map_or(0, |window| (hooks(main_thread).inner_height)(window.cell()))
 }
 
 /// Whether the origin of the relevant settings object of `node`, that of a Window, is same origin with its top-level

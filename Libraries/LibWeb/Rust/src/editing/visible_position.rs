@@ -8,9 +8,9 @@
 //! replacement, the clipboard serialization and the movement of the selection reason about.
 
 use crate::css::css_pixels::CssPixels;
-use crate::dom::hooks;
 use crate::dom::node_ref::NodeRef;
 use crate::editing::algorithms::{BoundaryPoint, block_node_of_node, offset_u32};
+use crate::html::window_hooks::window_inner_height;
 use crate::selection::caret_navigation::{
     AdjacentContent, EditingCaretLocation, SelectionAlteration, SelectionDirection, SelectionGranularity,
     adjacent_content_for_editing, canonical_location_for_extension_for_editing, deep_equivalent_location_for_editing,
@@ -110,7 +110,7 @@ impl VisiblePosition {
     ) -> Option<Self> {
         // NB: A move by page is at most as tall as the viewport.
         let viewport_height = if granularity == SelectionGranularity::Page {
-            hooks::window_inner_height(main_thread, self.document)
+            window_inner_height(main_thread, self.document)
         } else {
             0
         };

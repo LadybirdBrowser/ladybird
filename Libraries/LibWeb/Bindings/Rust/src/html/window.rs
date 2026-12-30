@@ -891,6 +891,7 @@ pub(crate) const HOOKS: WindowHooks = WindowHooks {
             .consume_history_action_user_activation(Vm::of_this_thread());
     },
     close_watcher_manager: |window| NonNull::from(&window_of(window).state().close_watcher_manager),
+    inner_height: |window| window_of(window).state().inner_height(),
 };
 
 #[unsafe(no_mangle)]

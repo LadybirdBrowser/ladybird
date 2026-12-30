@@ -1162,15 +1162,6 @@ public:
         return HTML::plan_form_navigation(as<HTML::HTMLFormElement>(*form), *navigation, as<HTML::HTMLElement>(*submitter));
     }
 
-    static bool top_layer_step(Node* node, RustFFI::TopLayerStep step)
-    {
-        switch (step) {
-        case RustFFI::TopLayerStep::IsRendered:
-            return node->is_rendered();
-        }
-        VERIFY_NOT_REACHED();
-    }
-
     // The top-level traversable whose currently focused area the focus algorithms compare against.
     static GC::Ptr<HTML::Navigable> focus_root(Document& document)
     {
@@ -1226,16 +1217,6 @@ public:
             if (auto navigable = navigable_of_focused_area(*node))
                 navigable->page().set_focused_navigable(*navigable);
             return false;
-        case RustFFI::FocusStep::AHandlerMayReadStyleDuringBlur: {
-            auto listens = [](EventTarget const& target) {
-                return target.has_event_listener(HTML::EventNames::blur) || target.has_event_listener(HTML::EventNames::focusout);
-            };
-            for (Node* ancestor = node; ancestor; ancestor = ancestor->flat_tree_parent()) {
-                if (listens(*ancestor))
-                    return true;
-            }
-            return listens(node->document()) || listens(HTML::relevant_window(*node));
-        }
         case RustFFI::FocusStep::FocusedAreaBelowLocalRoot: {
             auto* local_navigable = as_if<HTML::LocalNavigable>(node->navigable().ptr());
             if (!local_navigable)
@@ -1430,7 +1411,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .trusted_types_compliant_attribute_value = RustAttributeHooks::trusted_types_compliant_attribute_value,
     .selection_range_changed = Selection::RustSelectionHooks::selection_range_changed,
     .selection_moved_by_user = Selection::RustSelectionHooks::selection_moved_by_user,
-    .window_inner_height = Selection::RustSelectionHooks::window_inner_height,
     .style_engine_staged_first_input = RustDOMHooks::style_engine_staged_first_input,
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },
     .append_presentational_hints = RustDOMHooks::append_presentational_hints,
@@ -1455,7 +1435,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .focus_action = RustDOMHooks::focus_action,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .inertness_step = HTML::run_inertness_step,
-        .top_layer_step = RustDOMHooks::top_layer_step,
         .marquee_step = RustDOMHooks::marquee_step,
         .remove_task = RustDOMHooks::remove_task,
         .main_thread_task_generation = [] { return HTML::main_thread_event_loop().task_generation(); },
