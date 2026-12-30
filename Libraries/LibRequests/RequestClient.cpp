@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
 #include <AK/Atomic.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Promise.h>
@@ -27,6 +28,17 @@ RequestClient::~RequestClient()
         --s_count_with_unfinished_websockets;
 }
 
+bool RequestClient::has_unfinished_requests() const
+{
+    return any_of(m_requests, [](auto const& entry) { return entry.value && !entry.value->is_finished(); });
+}
+
+void RequestClient::did_end_request()
+{
+    if (on_request_ended)
+        on_request_ended();
+}
+
 void RequestClient::die()
 {
     auto requests = move(m_requests);
@@ -34,6 +46,7 @@ void RequestClient::die()
         if (request)
             request->did_finish({}, {}, {}, NetworkError::RequestServerDied);
     }
+    did_end_request();
 
     auto websockets = move(m_websockets);
 
@@ -90,8 +103,10 @@ NonnullRefPtr<Request> RequestClient::register_request(u64 request_id, Optional<
     // die() has already ended the requests of a client that has lost its RequestServer, so this one has to end by itself.
     if (!is_open()) {
         Core::deferred_invoke([self = NonnullRefPtr { *this }, request_id] {
-            if (auto request = self->m_requests.take(request_id); request.has_value())
+            if (auto request = self->m_requests.take(request_id); request.has_value()) {
                 (*request)->did_finish({}, {}, {}, NetworkError::RequestServerDied);
+                self->did_end_request();
+            }
         });
     }
     return request;
@@ -103,6 +118,7 @@ ErrorOr<ExportedRequest> RequestClient::export_request(Request& request)
     if (!exported.has_value())
         return Error::from_string_literal("RequestServer refused to export the request");
     m_requests.remove(request.id());
+    did_end_request();
     return exported.release_value();
 }
 
@@ -124,6 +140,7 @@ bool RequestClient::stop_request(Badge<Request>, Request& request, StopReason re
         return false;
 
     async_stop_request(request.id(), reason == StopReason::RedirectIsFollowed);
+    did_end_request();
     return true;
 }
 
@@ -272,6 +289,7 @@ void RequestClient::request_finished(u64 request_id, u64 total_size, RequestTimi
     // request until the one notification telling it to let go — and nothing tears it down before that notification.
     if (!request->has_transfer_lease())
         m_requests.remove(request_id);
+    did_end_request();
 }
 
 void RequestClient::headers_became_available(u64 request_id, URL::URL url, Vector<HTTP::Header> response_headers, Optional<u32> status_code, Optional<String> reason_phrase, CacheState cache_state, ByteString http_version, bool redirected_by_extension)
@@ -290,6 +308,7 @@ void RequestClient::request_transferred(u64 request_id)
         return;
 
     (*request)->did_transfer({});
+    did_end_request();
 }
 
 RefPtr<WebSocket> RequestClient::websocket_connect(URL::URL const& url, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, ByteString const& origin, Vector<ByteString> const& protocols, Vector<ByteString> const& extensions, HTTP::HeaderList const& request_headers, u64 originating_page_id, HTTP::Cookie::SameSiteContext same_site_context, HTTP::Cookie::IncludeCredentials include_credentials, StringView web_request_type, Optional<URL::URL> web_request_document_url, Optional<u64> web_request_document_namespace_id, Optional<u64> web_request_document_local_id)

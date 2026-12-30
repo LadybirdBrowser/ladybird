@@ -96,11 +96,15 @@ public:
 
     // Stores the data in the HTTP cache, and returns it mapped read-only from the cache's file, or nothing when it wasn't stored.
 
+    bool has_unfinished_requests() const;
+
     Function<void()> on_request_server_died;
+    Function<void()> on_request_ended;
 
 private:
     virtual void die() override;
 
+    void did_end_request();
     void update_count_with_unfinished_websockets();
 
     // RequestServer has no room for more than this from the WebSockets of a client that finishes.
