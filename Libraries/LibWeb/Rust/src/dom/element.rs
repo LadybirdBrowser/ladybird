@@ -22,6 +22,7 @@ use hashbrown::HashMap;
 use super::anchor_name_map;
 use super::attributes::fly_string_of;
 use super::bindings::main_thread_and_node;
+use super::cssom_view;
 use super::cssom_view::element_scroll_offset;
 use super::cssom_view::publish_element_scroll_offset;
 use super::document;
@@ -37,8 +38,8 @@ use super::element_core::ELEMENT_STYLE_IS_INTERSECTION_OBSERVER_ROOT;
 use super::element_core::ElementCore;
 use super::element_core::ElementRareCore;
 use super::element_style::{
-    clear_styles, invalidate_style_after_children_changed, play_or_cancel_animations_after_display_property_change,
-    record_partial_relayout_escape,
+    clear_styles, host_with_layout_arena, invalidate_style_after_children_changed,
+    play_or_cancel_animations_after_display_property_change, record_partial_relayout_escape,
 };
 use super::fullscreen;
 use super::hooks;
@@ -82,7 +83,7 @@ use crate::css::state_invalidation::invalidate_after_custom_element_state_change
 use crate::css::style::arrivals::ElementInputChange;
 use crate::css::style::arrivals::record_element_input_changed;
 use crate::css::style::arrivals::record_waiting_element_classes_changed;
-use crate::css::style::arrivals::web_css_record_element_id_changed;
+use crate::css::style::arrivals::record_waiting_element_id_changed;
 use crate::css::style::boundary::StyleChange;
 use crate::css::style::bridge::style_engine_record_identity;
 use crate::css::style::document_style::mark_style_attribute_dirty;
@@ -94,6 +95,7 @@ use crate::css::style::random_bases::ParkedBaseValues;
 use crate::css::style::scope_sheets::layout_node_arena_host;
 use crate::css::style::scope_sheets::note_counter_style_scope_to_settle;
 use crate::css::style::sheet_input::flush_deferred_style_change_event;
+use crate::css::style::style_computer::record_published_style_to_recompute;
 use crate::css::style::tree::StyleNodeID;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::hooks::InlineType;
@@ -135,8 +137,6 @@ unsafe extern "C" {
 
     fn web_dom_element_invalidate_content_blocker_style_if_needed(element: RawNodeRef);
     fn web_dom_document_queue_content_blocker_removals(document: RawNodeRef);
-
-    fn web_layout_restamp_table_spans(element: RawNodeRef);
 
     fn web_dom_element_require_namespace_style_sheet(element: RawNodeRef);
 }
@@ -345,8 +345,12 @@ fn attribute_change_steps(
             if element.is_connected() {
                 document::element_id_changed(main_thread, element.document(), element, old_id);
             }
-            // SAFETY: The element is live.
-            unsafe { web_css_record_element_id_changed(element.cell()) };
+            if element.style_node_id().is_none() {
+                record_waiting_element_id_changed(element);
+            } else if element.class_id().is_a(NodeClassId::SVGGeometryElement) {
+                // NB: The element's new ID was staged with the engine by handle_attribute_changes_of().
+                record_published_style_to_recompute(main_thread, element);
+            }
         }
     } else if local_name == ak::fly_string_raw!("class") {
         // NB: The element already has its new classes, see handle_attribute_changes_of().
@@ -487,8 +491,11 @@ pub(super) fn run_attribute_change_steps(
     .contains(&local_name)
     {
         table::publish_spans(main_thread, element);
-        // SAFETY: The element is live.
-        unsafe { web_layout_restamp_table_spans(element) };
+        if let Some(host) = host_with_layout_arena(main_thread, element)
+            && let Some(node) = cssom_view::layout_node(main_thread, host, element)
+        {
+            layout_changes::render_state_restamp_table_spans(host, node);
+        }
 
         // NB: The spans decide which cells of the table's grid are missing, which its boxes fill.
         let effective_span = |value: Option<BorrowedString<'_>>| {

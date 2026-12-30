@@ -414,21 +414,6 @@ void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const*
     style_engine.record_derived_element_style_input_change(element.style_node_id(), StyleEngine::RecomputeStyle);
 }
 
-void StyleEngineFFI::web_css_mark_boxes_after_language_change(DOM::Node const* node)
-{
-    Layout::RustFFI::FfiBoxMarks marks {};
-    marks.language_changed = true;
-    if (auto const* document = as_if<DOM::Document>(*node)) {
-        Painting::request_document_repaint(*document, Painting::display_list_invalidation_of(marks));
-        return;
-    }
-    auto const& element = as<DOM::Element>(*node);
-    auto const* arena = element.document().layout_node_arena_if_created();
-    element.for_each_synthetic_pseudo_element([&](PseudoElement pseudo_element) {
-        Layout::RustFFI::render_state_mark_pseudo_element_box(arena->host(), element.style_node_id().value(), Layout::Node::encode_generated_for(pseudo_element), marks);
-    });
-}
-
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element& element)
 {
     auto* style_engine = style_engine_for_identified(element);
@@ -780,27 +765,12 @@ void defer_validity_states(DOM::Element& element)
         style_engine->defer_element_validity_states(element);
 }
 
-void StyleEngineFFI::web_css_record_element_id_changed(DOM::Node const* node)
-{
-    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
-    auto* style_engine = style_engine_for_identified(element);
-    if (!style_engine) {
-        if (element.id().has_value())
-            StyleEngineFFI::style_engine_record_waiting_element_name_changed(&element, element.id()->raw_identity(), false);
-        return;
-    }
-
-    // NB: libweb_rust has staged the element's new ID with the engine, see Rust/src/dom/attributes.rs.
-    if (element.is_svg_geometry_element())
-        style_engine->record_derived_element_style_input_change(element.style_node_id(), StyleEngine::PublishedStyle | StyleEngine::RecomputeStyle);
-}
-
 void record_element_attribute_changed(DOM::Element& element, Utf16FlyString const& name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value)
 {
     auto* style_engine = style_engine_for_identified(element);
     if (!style_engine) {
         if (!old_value.has_value() && new_value.has_value())
-            StyleEngineFFI::style_engine_record_waiting_element_name_changed(&element, name.raw_identity(), true);
+            StyleEngineFFI::style_engine_record_waiting_element_attribute_added(&element, name.raw_identity());
         return;
     }
     if (!old_value.has_value() && !new_value.has_value())

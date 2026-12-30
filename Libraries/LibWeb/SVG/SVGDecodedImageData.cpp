@@ -286,7 +286,6 @@ void web_svg_image_sizing(SVGSVGElement& root, DOM::RustFFI::VectorSizing* sizin
 Layout::RustFFI::DocumentHost const* web_svg_image_kept_rendering(SVGSVGElement& root, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme);
 Layout::RustFFI::DocumentHost const* web_svg_image_render(SVGSVGElement& root, i32 css_width, i32 css_height, float raster_scale, u8 color_scheme, bool color_scheme_changed);
 Gfx::DecodedImageFrame* web_svg_image_rasterize(SVGSVGElement& root, Layout::RustFFI::DocumentHost const* host, i32 css_width, i32 css_height, u8 color_scheme, i32 width, i32 height);
-void web_svg_image_forget_renderings(SVGSVGElement& root);
 void web_svg_image_continue_animations(SVGSVGElement& root);
 void web_svg_image_tear_down(SVGSVGElement& root);
 }
@@ -420,12 +419,6 @@ Gfx::DecodedImageFrame* web_svg_image_rasterize(SVGSVGElement& root, Layout::Rus
     if (frame.is_error())
         return nullptr;
     return new Gfx::DecodedImageFrame { frame.release_value() };
-}
-
-void web_svg_image_forget_renderings(SVGSVGElement& root)
-{
-    if (auto* arena = root.document().layout_node_arena_if_created())
-        Layout::RustFFI::render_state_forget_vector_images(arena->host());
 }
 
 void web_svg_image_continue_animations(SVGSVGElement& root)

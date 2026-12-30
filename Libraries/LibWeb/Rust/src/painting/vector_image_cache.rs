@@ -344,12 +344,6 @@ pub unsafe extern "C" fn render_state_keep_image_frame_as_vector_image(
     );
 }
 
-/// Has the SVG image document of `host` forget its renderings: what it shows changed.
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_forget_vector_images(host: &DocumentHost) {
-    host.forget_shown_vector_image();
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

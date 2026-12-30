@@ -217,9 +217,13 @@ fn synthetic_pseudo_element_bits(element: NodeRef) -> u32 {
     })
 }
 
-pub(super) fn synthetic_pseudo_elements(element: NodeRef) -> impl Iterator<Item = u8> {
-    let bits = synthetic_pseudo_element_bits(element);
-    (0..GENERATED_FOR_LAST_SYNTHETIC).filter(move |pseudo_element| bits & 1 << pseudo_element != 0)
+pub(crate) fn synthetic_pseudo_elements(element: NodeRef) -> impl Iterator<Item = u8> {
+    let mut bits = synthetic_pseudo_element_bits(element);
+    core::iter::from_fn(move || {
+        let pseudo_element = bits.trailing_zeros() as u8;
+        bits &= bits.checked_sub(1)?;
+        Some(pseudo_element)
+    })
 }
 
 #[unsafe(no_mangle)]

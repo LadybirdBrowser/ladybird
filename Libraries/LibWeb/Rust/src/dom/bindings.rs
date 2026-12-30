@@ -3390,6 +3390,13 @@ pub fn svg_element_view_box_size(cx: impl OnMainThread, svg: &NodeCell) -> Optio
         .map(|view_box| (view_box.width, view_box.height))
 }
 
+/// Has the document of `root`, the root element of an SVG image, forget its renderings: what it shows changed.
+pub fn svg_image_forget_renderings(cx: impl OnMainThread, root: &NodeCell) {
+    if let Some(host) = node(cx, root).document_core().style_engine_host() {
+        host.forget_shown_vector_image();
+    }
+}
+
 /// Whether the svg element `svg` has a view box that its active SVG view, or else its ‘viewBox’, gives.
 #[inline(always)]
 pub fn svg_element_has_active_view_box(cx: impl OnMainThread, svg: &NodeCell) -> bool {

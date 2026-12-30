@@ -15,22 +15,17 @@ use super::arrival_walk::intern_language_atom;
 use super::dom_inputs::record_element_directionality;
 use super::host_atoms;
 use super::index::StyleAtomID;
+use super::reaction_application::{DisplayListInvalidation, request_document_repaint};
 use crate::css::ffi_support::FfiUtf16View;
-use crate::dom::element_core::{ELEMENT_INITIAL_STYLE_FEATURES_PENDING, ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS};
+use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
 use crate::dom::language;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodePointer;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::pseudo_element::synthetic_pseudo_elements;
 use crate::html::directionality::has_auto_directionality;
-use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_node_box};
+use crate::layout::tree_update_marks::{FfiBoxMarks, render_state_mark_node_box, render_state_mark_pseudo_element_box};
 use crate::stage::MainThread;
-
-unsafe extern "C" {
-    /// Marks the boxes of the synthetic pseudo-elements of `node`, an element, as their language changed, or for a
-    /// document, has it render a frame for the text boxes the change marked.
-    fn web_css_mark_boxes_after_language_change(node: &NodeCell);
-}
 
 /// Visit a shadow-including subtree in tree order, passing the atom each element published to
 /// its children. Children of a shadow root inherit the value its host published. Where the style
@@ -110,13 +105,10 @@ pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThrea
         if node.is_element() {
             language::invalidate(main_thread, node);
             let language = record_element_language(main_thread, node, parent);
-            if host.is_some()
-                && node
-                    .element_core()
-                    .is_some_and(|core| core.flags() & ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS != 0)
-            {
-                // SAFETY: The element is live.
-                unsafe { web_css_mark_boxes_after_language_change(node.cell()) };
+            if let (Some(host), Some(style_node)) = (host, node.style_node_id()) {
+                for pseudo_element in synthetic_pseudo_elements(node) {
+                    render_state_mark_pseudo_element_box(host, style_node.raw(), pseudo_element + 1, marks);
+                }
             }
             return language;
         }
@@ -131,8 +123,7 @@ pub(crate) fn invalidate_style_after_language_change(main_thread: &mut MainThrea
         parent
     });
     if marked_text {
-        // SAFETY: The document is live.
-        unsafe { web_css_mark_boxes_after_language_change(element.document().cell()) };
+        request_document_repaint(main_thread, element.document(), DisplayListInvalidation::No);
     }
 }
 
