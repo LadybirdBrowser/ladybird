@@ -19,10 +19,11 @@ There is currently one supported UI port:
 
 ### Platform Ports
 
-There are currently two supported platform ports:
+There are currently three supported platform ports:
 
 - GNU/Linux: The Linux platform port that may work on other POSIX platforms
 - macOS: The macOS platform port
+- Windows: The native Windows platform port
 
 Many other POSIX desktop platforms are known to work, or have worked in the past, but are not officially supported.
 Among others, these include Alpine Linux, FreeBSD, OpenBSD, and Haiku. Support for these systems is community-driven,
@@ -65,14 +66,13 @@ so  any platform that supports Unix domain sockets should be able to use the IPC
 
 ### Windows
 
-Over the years excitement about a native Windows port has waxed and waned. The main issue is that Ladybird is built on
-top of LibCore, which is a POSIX abstraction. Windows is not POSIX, and so a Windows port requires a significant amount
-of effort to implement.
+Ladybird is built on top of LibCore, which is a POSIX abstraction. Windows is not POSIX, and so the Windows port needs
+its own implementation of much of the platform-specific code.
 
-To limit the scope of the work, we have decided that a Windows port will need the following properties:
+To limit the scope of the work, we have decided that the Windows port will have the following properties:
 
 - Target x86_64-windows-msvc and arm64-windows-msvc only. We are not interested in accepting patches to make MinGW or MSYS2 work.
-- The port must use `clang-cl.exe` as the compiler. We are not interested in accepting patches to make MSVC work.
+- The port uses `clang-cl.exe` as the compiler. We are not interested in accepting patches to make MSVC work.
 - Platform `#ifdef`s must stay within AK and LibCore, with a few exceptions in LibWebView.
 - Prefer separate cpp files with the same interface to `#ifdef`s within a single file.
 - Avoid `#ifdef`s in headers, as much as possible.
