@@ -3,7 +3,7 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
     BlockContainer <body> at [8,8] [8+0+0 784 0+0+8] [8+0+0 132 0+0+8] children: inline
       frag 0 from BlockContainer start: 0, length: 0, rect: [9,10 69.84375x128] baseline: 129
       BlockContainer <select> at [9,10] inline-block [0+1+0 69.84375 0+1+0] [0+1+1 128 1+1+0] [BFC] children: not-inline
-        BlockContainer <div> at [9,10] [0+0+0 69.84375 0+0+0] [0+0+0 128 0+0+0] [BFC] children: not-inline
+        BlockContainer <div> at [9,10] [0+0+0 69.84375 0+0+0] [0+0+0 64 0+0+0] children: not-inline
           BlockContainer <optgroup#relabeled> at [9,10] [0+0+0 69.84375 0+0+0] [0+0+0 32 0+0+0] children: not-inline
             BlockContainer <(anonymous)> at [13,10] [0+0+4 61.84375 4+0+0] [0+0+0 16 0+0+0] children: inline
               frag 0 from GeneratedTextNode start: 0, length: 9, rect: [13,11 61.84375x14] baseline: 11

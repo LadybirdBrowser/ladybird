@@ -2936,10 +2936,11 @@ fn sizes_and_box_sides(cells: used_values::RootInputCells) -> used_values::RootI
 }
 
 /// The size of the contents of a box with size containment in its block axis, which it takes as if it had no content.
+/// The options of a list box do not decide its size in that axis either.
 /// https://drafts.csswg.org/css-contain-2/#containment-size
 pub(crate) fn size_containment_content_block_size(facts: &NodeFacts<'_>) -> Option<CssPixels> {
     if !facts.node_has_size_containment() {
-        return None;
+        return facts.list_box_rows_height();
     }
     let style = facts.style();
     // Giving an element size containment makes its principal box a size containment box and has the following effects:

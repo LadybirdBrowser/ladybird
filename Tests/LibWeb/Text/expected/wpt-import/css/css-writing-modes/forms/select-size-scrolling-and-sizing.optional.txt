@@ -1,0 +1,15 @@
+Harness status: OK
+
+Found 10 tests
+
+10 Pass
+Pass	select[size][style="writing-mode: horizontal-tb"] scrolls correctly
+Pass	select[size][style="writing-mode: horizontal-tb"] sizing works correctly
+Pass	select[size][style="writing-mode: vertical-lr"] scrolls correctly
+Pass	select[size][style="writing-mode: vertical-lr"] sizing works correctly
+Pass	select[size][style="writing-mode: vertical-rl"] scrolls correctly
+Pass	select[size][style="writing-mode: vertical-rl"] sizing works correctly
+Pass	select[size][style="writing-mode: sideways-lr"] scrolls correctly
+Pass	select[size][style="writing-mode: sideways-lr"] sizing works correctly
+Pass	select[size][style="writing-mode: sideways-rl"] scrolls correctly
+Pass	select[size][style="writing-mode: sideways-rl"] sizing works correctly

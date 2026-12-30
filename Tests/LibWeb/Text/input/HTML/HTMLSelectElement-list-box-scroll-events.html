@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<select id="select" multiple size="4"></select>
+<script>
+    asyncTest(done => {
+        for (let i = 0; i < 9; ++i)
+            select.add(new Option(`option ${i}`));
+        select.addEventListener("scroll", event => println(`scroll event at: ${event.target.localName}`), { once: true });
+        select.addEventListener("scrollend", event => {
+            println(`scrollend event at: ${event.target.localName}`);
+            select.remove();
+            done();
+        });
+        select.scrollTop = 60;
+    });
+</script>

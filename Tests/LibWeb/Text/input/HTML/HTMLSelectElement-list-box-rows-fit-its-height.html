@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #container { align-items: start }
+    select { width: 100px; font: 16px monospace }
+</style>
+<div id="container"></div>
+<script>
+    test(() => {
+        const isOptionAt = offset => {
+            const { left, bottom } = container.firstChild.getBoundingClientRect();
+            return document.elementFromPoint(left + 20, bottom + offset)?.localName === "option";
+        };
+        for (const [display, style] of [
+            ["block", "height: 40px"],
+            ["block", "height: 150px"],
+            ["block", "min-height: 150px"],
+            ["block", "max-height: 40px"],
+            ["block", "height: 40px; appearance: none"],
+            ["block", "height: 60px; padding: 20px 0; box-sizing: border-box"],
+            ["flex", "max-height: 40px"],
+            ["grid", "max-height: 40px"],
+        ]) {
+            container.style.display = display;
+            container.innerHTML = `<select multiple style="${style}">${"<option>option</option>".repeat(9)}</select>`;
+            println(`${style} (${display}): option above the bottom edge: ${isOptionAt(-8)}, below it: ${isOptionAt(8)}`);
+        }
+
+        container.style.display = "block";
+        for (const attributes of ["multiple", "size=2", "size=6"]) {
+            const heights = [0, 1, 9].map(count => {
+                container.innerHTML = `<select ${attributes}>${"<option>option</option>".repeat(count)}</select>`;
+                return container.firstChild.clientHeight;
+            });
+            println(`${attributes}: same height with 0, 1 and 9 options: ${new Set(heights).size === 1}`);
+        }
+        container.remove();
+    });
+</script>

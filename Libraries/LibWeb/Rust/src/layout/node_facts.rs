@@ -1734,6 +1734,20 @@ impl<'pass> NodeFacts<'pass> {
         self.fieldset_content_wrapper().is_some()
     }
 
+    /// https://html.spec.whatwg.org/multipage/rendering.html#the-select-element-2
+    /// The height of the rows that the display size of a list box asks for, whatever options it holds.
+    pub(crate) fn list_box_rows_height(&self) -> Option<CssPixels> {
+        if !self.is_select_box() || self.is_drop_down_select_box() {
+            return None;
+        }
+        // NB: The box that the options are in has this height as its explicit intrinsic inner size.
+        let options_box = self
+            .pass
+            .children(self.node)
+            .find(|&child| self.pass.node_data(child).generated_for.get() == 0)?;
+        NodeFacts::new(self.pass, options_box).explicit_intrinsic_inner_height()
+    }
+
     pub(crate) fn fieldset_content_wrapper(&self) -> Option<Node> {
         if !self.is_fieldset_box() {
             return None;
