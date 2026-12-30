@@ -33,11 +33,14 @@
 #include <AK/Windows.h>
 #include <audioclient.h>
 #include <avrt.h>
-#include <mmdeviceapi.h>
 #include <timeapi.h>
+
+#include <initguid.h>
+#include <mmdeviceapi.h>
 
 // NOTE: Not using the newer winrt that supersedes wrl as that uses exceptions for error handling
 #include <wrl/client.h>
+#include <wrl/implements.h>
 
 namespace Audio {
 
@@ -90,8 +93,6 @@ struct PlaybackStreamWASAPI::AudioState : public AtomicRefCounted<PlaybackStream
     AudioState();
     ~AudioState();
 
-    ComPtr<IMMDeviceEnumerator> enumerator;
-    ComPtr<IMMDevice> device;
     ComPtr<IAudioClient> audio_client;
     ComPtr<IAudioRenderClient> render_client;
     ComPtr<IAudioStreamVolume> audio_stream_volume;
@@ -182,6 +183,44 @@ static void print_audio_format(WAVEFORMATEXTENSIBLE& format)
         Span<u8> { reinterpret_cast<char*>(&format.SubFormat), 16 });
 }
 
+class ActivationCompletionHandler final : public RuntimeClass<RuntimeClassFlags<ClassicCom>, FtmBase, IActivateAudioInterfaceCompletionHandler> {
+public:
+    ActivationCompletionHandler() { VERIFY(m_completed_event); }
+    virtual ~ActivationCompletionHandler() override { CloseHandle(m_completed_event); }
+
+    void wait_for_completion() { VERIFY(WaitForSingleObject(m_completed_event, INFINITE) == WAIT_OBJECT_0); }
+
+    virtual HRESULT STDMETHODCALLTYPE ActivateCompleted(IActivateAudioInterfaceAsyncOperation*) override
+    {
+        SetEvent(m_completed_event);
+        return S_OK;
+    }
+
+private:
+    HANDLE m_completed_event { CreateEvent(nullptr, TRUE, FALSE, nullptr) };
+};
+
+// https://learn.microsoft.com/en-us/windows/win32/coreaudio/automatic-stream-routing
+static HRESULT activate_audio_client_following_default_device(ComPtr<IAudioClient>& audio_client)
+{
+    wchar_t device_interface[39];
+    VERIFY(StringFromGUID2(DEVINTERFACE_AUDIO_RENDER, device_interface, array_size(device_interface)) != 0);
+
+    auto completion_handler = Make<ActivationCompletionHandler>();
+    ComPtr<IActivateAudioInterfaceAsyncOperation> operation;
+    if (auto result = ActivateAudioInterfaceAsync(device_interface, __uuidof(IAudioClient), nullptr, completion_handler.Get(), &operation); FAILED(result))
+        return result;
+    completion_handler->wait_for_completion();
+
+    HRESULT activation_result = E_FAIL;
+    ComPtr<IUnknown> activated_interface;
+    if (auto result = operation->GetActivateResult(&activation_result, &activated_interface); FAILED(result))
+        return result;
+    if (FAILED(activation_result))
+        return activation_result;
+    return activated_interface.As(&audio_client);
+}
+
 NonnullRefPtr<PlaybackStream::CreatePromise> PlaybackStreamWASAPI::create(OutputState initial_output_state, u32, AudioDataRequestCallback&& data_request_callback)
 {
     auto promise = CreatePromise::construct();
@@ -203,9 +242,7 @@ NonnullRefPtr<PlaybackStream::CreatePromise> PlaybackStreamWASAPI::create(Output
 
     auto state = make_ref_counted<PlaybackStreamWASAPI::AudioState>();
 
-    TRY_HR(CoCreateInstance(__uuidof(MMDeviceEnumerator), NULL, CLSCTX_ALL, IID_PPV_ARGS(&state->enumerator)));
-    TRY_HR(state->enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &state->device));
-    TRY_HR(state->device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &state->audio_client));
+    TRY_HR(activate_audio_client_following_default_device(state->audio_client));
 
     state->data_request_callback = move(data_request_callback);
 
