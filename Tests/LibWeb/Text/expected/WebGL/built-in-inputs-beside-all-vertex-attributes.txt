@@ -1,0 +1,6 @@
+gl_VertexID: linked: true
+gl_VertexID: drew: 255,0,0,255, error: 0
+gl_InstanceID: linked: true
+gl_InstanceID: drew: 255,0,0,255, error: 0
+gl_VertexID + gl_InstanceID: linked: true
+gl_VertexID + gl_InstanceID: drew: 255,0,0,255, error: 0

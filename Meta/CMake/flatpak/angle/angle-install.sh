@@ -46,7 +46,7 @@ cat > "$FLATPAK_DEST/lib/pkgconfig/angle.pc" <<EOF
     Name: angle
     Description: A conformant OpenGL ES implementation for Windows, Mac, Linux, iOS and Android.
     URL: https://angleproject.org/
-    Version: 7258
+    Version: 8154
     Libs: -L\${libdir} -lEGL -lGLESv2
     Cflags: -I\${includedir}/angle
 EOF

@@ -569,7 +569,7 @@
         ]
     },
     {
-        "name": "glCompressedTexImage2DRobustANGLE",
+        "name": "glCompressedTexImage2D",
         "args": [
             {
                 "type": "GLenum",
@@ -600,18 +600,14 @@
                 "name": "imageSize"
             },
             {
-                "type": "GLsizei",
-                "name": "bufSize"
-            },
-            {
                 "type": "void const*",
                 "name": "data",
-                "payload": "bufSize"
+                "payload": "imageSize"
             }
         ]
     },
     {
-        "name": "glCompressedTexImage3DRobustANGLE",
+        "name": "glCompressedTexImage3D",
         "args": [
             {
                 "type": "GLenum",
@@ -646,18 +642,14 @@
                 "name": "imageSize"
             },
             {
-                "type": "GLsizei",
-                "name": "bufSize"
-            },
-            {
                 "type": "void const*",
                 "name": "data",
-                "payload": "bufSize"
+                "payload": "imageSize"
             }
         ]
     },
     {
-        "name": "glCompressedTexSubImage2DRobustANGLE",
+        "name": "glCompressedTexSubImage2D",
         "args": [
             {
                 "type": "GLenum",
@@ -692,18 +684,14 @@
                 "name": "imageSize"
             },
             {
-                "type": "GLsizei",
-                "name": "bufSize"
-            },
-            {
                 "type": "void const*",
                 "name": "data",
-                "payload": "bufSize"
+                "payload": "imageSize"
             }
         ]
     },
     {
-        "name": "glCompressedTexSubImage3DRobustANGLE",
+        "name": "glCompressedTexSubImage3D",
         "args": [
             {
                 "type": "GLenum",
@@ -746,13 +734,9 @@
                 "name": "imageSize"
             },
             {
-                "type": "GLsizei",
-                "name": "bufSize"
-            },
-            {
                 "type": "void const*",
                 "name": "data",
-                "payload": "bufSize"
+                "payload": "imageSize"
             }
         ]
     },
