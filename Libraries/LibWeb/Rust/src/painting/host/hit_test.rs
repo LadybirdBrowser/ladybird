@@ -25,6 +25,8 @@ pub struct FfiHitTestQuery {
     pub visual_animation_sample_time_ns: i64,
     /// The StyleNodeID of the document's root element, or 0, which a hit on the viewport names instead of the document.
     pub root_element: u32,
+    /// Whether every hit is one of the root element, whatever the box under the point is.
+    pub targets_only_root_element: bool,
 }
 
 /// What a query of a hit test list reads besides the list, as an entry point put it together.

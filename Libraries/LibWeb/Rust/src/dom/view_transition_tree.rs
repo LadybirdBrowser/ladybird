@@ -92,6 +92,8 @@ struct ViewTransitionExtras {
     /// The custom states of the document element of a document that stand for the active types of its active view
     /// transition, while it has one.
     active_type_states: RefCell<Option<Vec<Utf16FlyString>>>,
+    /// The rendering suppression for view transitions of a document.
+    rendering_is_suppressed: Cell<bool>,
     /// The element whose pseudo-element an element of a view transition tree stands for.
     originating_element: NodeMember,
     pseudo_element: Option<ViewTransitionPseudoElement>,
@@ -167,6 +169,7 @@ fn ensure_document_view_transition_extras<'a>(
             Box::new(ViewTransitionExtras {
                 tree_root: NodeMember::null(),
                 active_type_states: RefCell::new(None),
+                rendering_is_suppressed: Cell::new(false),
                 originating_element: NodeMember::null(),
                 pseudo_element: None,
                 name: None,
@@ -354,6 +357,7 @@ fn append_element(
         .set(Box::new(ViewTransitionExtras {
             tree_root: NodeMember::null(),
             active_type_states: RefCell::new(None),
+            rendering_is_suppressed: Cell::new(false),
             originating_element: NodeMember::new(originating_element.pointer()),
             pseudo_element: Some(pseudo_element),
             name: name.cloned(),
@@ -415,6 +419,20 @@ pub(crate) fn shows_captured_image(element: NodeRef) -> bool {
             Some(ViewTransitionPseudoElement::Old | ViewTransitionPseudoElement::New)
         )
     })
+}
+
+/// https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions
+pub fn set_rendering_suppression_for_view_transitions(cx: impl OnMainThread, document: &NodeCell, is_suppressed: bool) {
+    let (mut main_thread, document) = super::bindings::main_thread_and_node(cx, document);
+    ensure_document_view_transition_extras(&mut main_thread, document)
+        .rendering_is_suppressed
+        .set(is_suppressed);
+}
+
+/// https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions
+#[must_use]
+pub(crate) fn rendering_is_suppressed_for_view_transitions(document: NodeRef) -> bool {
+    view_transition_extras(document).is_some_and(|extras| extras.rendering_is_suppressed.get())
 }
 
 /// The natural width and height in CSS pixels of the replaced content of `element`, where it stands for a

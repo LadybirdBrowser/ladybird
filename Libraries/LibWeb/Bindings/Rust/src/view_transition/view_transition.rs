@@ -361,7 +361,7 @@ impl ViewTransition {
         }
 
         // 4. Set document’s rendering suppression for view transitions to true.
-        document.set_rendering_suppression_for_view_transitions(true);
+        document.set_rendering_suppression_for_view_transitions(vm, true);
 
         // 5. Queue a global task on the DOM manipulation task source, given transition’s relevant global object, to
         //    perform the following steps:
@@ -404,7 +404,7 @@ impl ViewTransition {
 
         // 2. Set transition’s relevant global object’s associated document’s rendering suppression for view transitions to
         //    false.
-        this.document.set_rendering_suppression_for_view_transitions(false);
+        this.document.set_rendering_suppression_for_view_transitions(vm, false);
 
         // 3. If transition’s initial snapshot containing block size is not equal to the snapshot containing block size, then
         //    skip transition with an "InvalidStateError" DOMException in transition’s relevant Realm, and return.
@@ -979,7 +979,7 @@ impl ViewTransition {
         }
 
         // 4. Set rendering suppression for view transitions to false.
-        document.set_rendering_suppression_for_view_transitions(false);
+        document.set_rendering_suppression_for_view_transitions(vm, false);
 
         // 5. If document’s active view transition is transition, Clear view transition transition.
         if document.active_view_transition() == Some(*this) {

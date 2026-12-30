@@ -39,7 +39,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::range::{RangeCell, RangeMember, range_boundary_points};
 use crate::dom::user_select::box_user_select_used_value;
-use crate::dom::view_transition_tree::view_transition_tree_root;
+use crate::dom::view_transition_tree::{rendering_is_suppressed_for_view_transitions, view_transition_tree_root};
 use crate::editing::spelling::spelling_marker_containing;
 use crate::html::focus::{
     FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, focus_candidate_inclusive_ancestor, focused_area,
@@ -371,6 +371,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             has_visual_animation_sample_time: visual_animation_sample_time_ns.is_some(),
             visual_animation_sample_time_ns: visual_animation_sample_time_ns.unwrap_or(0),
             root_element,
+            targets_only_root_element: rendering_is_suppressed_for_view_transitions(document),
         })
     }
 
@@ -431,6 +432,11 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
     /// The caret position at `point`, constrained to the subtree of the layout node of `scope`, if any.
     fn caret_position_from_point(&mut self, point: CssPixelPoint, scope: Option<NodeRef>) -> Option<Caret> {
+        // https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions
+        // NB: Every point is in the root element alone while the page shows a held frame.
+        if rendering_is_suppressed_for_view_transitions(self.document) {
+            return None;
+        }
         let query = self.hit_test_query(None)?;
         let scope = match scope {
             Some(scope) => self.bound_row(scope).unwrap_or(NodeSlotId::INVALID),
