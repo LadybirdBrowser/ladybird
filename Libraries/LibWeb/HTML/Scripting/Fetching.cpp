@@ -40,7 +40,6 @@ extern "C" {
 FlatPtr web_html_resolve_a_module_integrity_metadata(URL::FFI::RustUrl const&, EnvironmentSettingsObject const&);
 void web_html_fetch_a_classic_script(URL::FFI::RustUrl const&, EnvironmentSettingsObject&, RawScriptFetchOptions, u8 cors_setting, FlatPtr character_encoding, GC::Cell& on_complete);
 void web_html_fetch_a_classic_worker_script(URL::FFI::RustUrl const&, RawFetchClient, u8 destination, EnvironmentSettingsObject&, GC::Cell* perform_fetch, GC::Cell& on_complete);
-bool web_html_classic_worker_imported_script_has_response(GC::Cell& fetch);
 void web_html_fetch_a_worklet_module_worker_script_graph(URL::FFI::RustUrl const&, RawFetchClient, u8 destination, u8 credentials_mode, EnvironmentSettingsObject&, GC::Cell* perform_fetch, GC::Cell& on_complete);
 void web_html_fetch_an_external_module_script_graph(URL::FFI::RustUrl const&, EnvironmentSettingsObject&, RawScriptFetchOptions, GC::Cell& on_complete);
 void web_html_fetch_an_inline_module_script_graph(FlatPtr filename, FlatPtr source_text, URL::FFI::RustUrl const& base_url, EnvironmentSettingsObject&, RawScriptFetchOptions, size_t source_line_number, bool from_document_source, GC::Cell& on_complete);
@@ -51,7 +50,7 @@ void web_html_script_base_url(Script&, void* base_url, void (*on_url)(void*, URL
 void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>&, Script*);
 void web_html_run_perform_fetch(PerformTheFetchHookFunction&, Fetch::Infrastructure::Request&, bool is_top_level, GC::Cell& process_response_consume_body);
 bool web_html_settings_object_fails_stopped_script_fetches(EnvironmentSettingsObject&);
-void web_html_wait_for_classic_worker_imported_script(EnvironmentSettingsObject&, bool spin, GC::Cell& fetch);
+void web_html_wait_until(EnvironmentSettingsObject&, bool spin, GC::Cell&, bool (*condition)(GC::Cell*));
 PolicyContainer* web_html_world_realm_module_script_policy_container(EnvironmentSettingsObject&);
 bool web_html_compiled_script_cache_partition(Fetch::Infrastructure::Request const&, Fetch::Infrastructure::ResponseView const&, FlatPtr* partition);
 
@@ -136,18 +135,21 @@ void web_html_run_perform_fetch(PerformTheFetchHookFunction& perform_fetch, Fetc
     perform_fetch.function()(request, is_top_level ? TopLevelModule::Yes : TopLevelModule::No, Fetch::Fetching::create_process_response_consume_body(process_response_consume_body));
 }
 
-void web_html_wait_for_classic_worker_imported_script(EnvironmentSettingsObject& settings_object, bool spin, GC::Cell& fetch)
+void web_html_wait_until(EnvironmentSettingsObject& settings_object, bool spin, GC::Cell& cell, bool (*condition)(GC::Cell*))
 {
     auto& event_loop = settings_object.responsible_event_loop();
-    auto response_is_not_null = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { fetch }), [](GC::Ref<GC::Cell>& fetch) -> bool {
-        return web_html_classic_worker_imported_script_has_response(fetch);
+    // NB: The function's captures, which the collector traces, keep the cell alive during the wait.
+    auto goal_condition = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { cell }, condition), [](auto& cell, auto& condition) -> bool {
+        return condition(cell.ptr());
     });
     if (spin) {
-        event_loop.spin_until(response_is_not_null);
+        event_loop.spin_until(goal_condition);
         return;
     }
+    // AD-HOC: We don't update the rendering when pausing: That runs author callbacks (e.g., rAF callbacks),
+    //         which must not run inside a blocked send() — itself possibly invoked from within a microtask.
     auto pause_handle = event_loop.pause(EventLoop::UpdateTheRendering::No);
-    Platform::EventLoopPlugin::the().spin_until(response_is_not_null);
+    Platform::EventLoopPlugin::the().spin_until(goal_condition);
 }
 
 PolicyContainer* web_html_world_realm_module_script_policy_container(EnvironmentSettingsObject& settings_object)

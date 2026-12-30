@@ -84,11 +84,13 @@ extern "C" {
 
 // Defined in Bindings/Rust/src/fetch/fetching.rs.
 void* web_fetch_response_body_stream_for_consumer(Streams::ReadableStream* stream, GC::Function<void()>* process_response_end_of_body);
+void web_fetch_process_request_body_chunk_length(GC::Cell& process_request_body, u64 bytes_length);
+void web_fetch_process_request_end_of_body(GC::Cell& process_request_body);
 void web_fetch_process_response(GC::Cell& process_response, Infrastructure::ResponseView&);
 void web_fetch_process_response_consume_body(GC::Cell& process_response_consume_body, Infrastructure::ResponseView&, bool is_failure, Core::ImmutableBytes const* body_bytes);
 
 // Called by Bindings/Rust/src/fetch/fetching.rs.
-Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Engine::BodyIntent, GC::Cell* process_response, GC::Cell* process_response_consume_body, bool use_parallel_queue);
+Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Engine::BodyIntent, GC::Cell* process_request_body, GC::Cell* process_response, GC::Cell* process_response_consume_body, bool use_parallel_queue);
 
 // Defined in Bindings/Rust/src/html/preload_entry.rs.
 bool web_html_consume_a_preloaded_resource(DOM::Document&, Infrastructure::Request*, GC::Cell& on_response_available, bool consumer_is_sync_xhr, bool& preload_reports_timing);
@@ -191,9 +193,17 @@ GC::Ref<ProcessResponseConsumeBodyFunction> create_process_response_consume_body
     });
 }
 
-Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, Engine::BodyIntent body_intent, GC::Cell* process_response, GC::Cell* process_response_consume_body, bool use_parallel_queue)
+Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject& settings_object, Infrastructure::Request& request, Engine::BodyIntent body_intent, GC::Cell* process_request_body, GC::Cell* process_response, GC::Cell* process_response_consume_body, bool use_parallel_queue)
 {
     Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { body_intent };
+    if (process_request_body) {
+        fetch_algorithms_input.process_request_body_chunk_length = GC::create_function<void(u64)>(GC::Heap::the(), GC::captures(GC::Ref { *process_request_body }), [](GC::Ref<GC::Cell>& steps, u64 bytes_length) {
+            web_fetch_process_request_body_chunk_length(steps, bytes_length);
+        });
+        fetch_algorithms_input.process_request_end_of_body = GC::create_function<void()>(GC::Heap::the(), GC::captures(GC::Ref { *process_request_body }), [](GC::Ref<GC::Cell>& steps) {
+            web_fetch_process_request_end_of_body(steps);
+        });
+    }
     if (process_response) {
         fetch_algorithms_input.process_response = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *process_response }), [](GC::Ref<GC::Cell>& steps, GC::Ref<Infrastructure::ResponseView> response) {
             web_fetch_process_response(steps, response);

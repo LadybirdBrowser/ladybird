@@ -8,18 +8,13 @@
 //! The C ABI through which LibWeb's C++ creates FormData objects and reads their entry lists.
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Vm};
+use libjs_rust::api::Vm;
 
 use super::form_data::{Entry, FormData, FormDataEntryValue};
-use super::xml_http_request::{NullOrFailureOrBytes, SyncSendRef, XMLHttpRequest};
 use crate::bindings::conversions::UsvString;
-use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
-use crate::bindings::interface::{InterfaceCell, allocate, cell_from_abi, cell_into_abi};
-use crate::fetch::infrastructure::fetch_controller::CppFetchController;
-use crate::fetch::infrastructure::http::response_view::CppResponseView;
+use crate::bindings::interface::{allocate, cell_from_abi, cell_into_abi};
 
 #[repr(C)]
 pub(crate) struct EntryValueAbi {
@@ -96,101 +91,4 @@ pub unsafe extern "C" fn web_form_data_create(entries: ak::Span<'_, EntryAbi>) -
             .collect();
         FormData::new(defer_gc, entry_list)
     }))
-}
-
-/// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_process_request_body_chunk_length(
-    xhr: &InterfaceCell,
-    request: *mut c_void,
-    request_body_length: u64,
-    bytes_length: u64,
-) {
-    let vm = xhr.vm();
-    let xhr = xhr.object::<XMLHttpRequest>();
-    if xhr.is_fetching(request) {
-        xhr.process_request_body_chunk_length(vm, request_body_length, bytes_length);
-    }
-}
-
-/// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_process_request_end_of_body(
-    xhr: &InterfaceCell,
-    request: *mut c_void,
-    request_body_length: u64,
-) {
-    let vm = xhr.vm();
-    let xhr = xhr.object::<XMLHttpRequest>();
-    if xhr.is_fetching(request) {
-        xhr.process_request_end_of_body(vm, request_body_length);
-    }
-}
-
-/// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_process_response(
-    xhr: &InterfaceCell,
-    request: *mut c_void,
-    response: &LentCppCell<cpp_class::ResponseView>,
-) {
-    let vm = xhr.vm();
-    let (xhr, response) = (xhr.object::<XMLHttpRequest>(), CppResponseView::from_lent(response));
-    if xhr.is_fetching(request) {
-        XMLHttpRequest::process_response(xhr, vm, request, response);
-    }
-}
-
-/// https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
-///
-/// # Safety
-///
-/// `sync_send` must be the live flags of the send() of the XMLHttpRequest.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_xhr_process_response_consume_body(
-    xhr: &InterfaceCell,
-    sync_send: *mut c_void,
-    response: &LentCppCell<cpp_class::ResponseView>,
-    kind: u8,
-    bytes: ak::Span<'_, u8>,
-) {
-    let (xhr, response) = (xhr.object::<XMLHttpRequest>(), CppResponseView::from_lent(response));
-    // SAFETY: The caller passes the live flags of its send().
-    let sync_send = unsafe { sync_send_from_abi(sync_send) };
-    let null_or_failure_or_bytes = match kind {
-        0 => NullOrFailureOrBytes::Null,
-        1 => NullOrFailureOrBytes::Failure,
-        _ => NullOrFailureOrBytes::Bytes(bytes.as_slice()),
-    };
-    xhr.process_response_consume_body(&sync_send, response, null_or_failure_or_bytes);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_xhr_fetch_stopped(
-    xhr: &InterfaceCell,
-    fetch_controller: &LentCppCell<cpp_class::FetchController>,
-) {
-    let vm = xhr.vm();
-    let (xhr, fetch_controller) = (
-        xhr.object::<XMLHttpRequest>(),
-        CppFetchController::from_lent(fetch_controller),
-    );
-    XMLHttpRequest::fetch_stopped(xhr, vm, fetch_controller);
-}
-
-/// # Safety
-///
-/// `sync_send` must be the live flags of a send().
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_xhr_sync_send_is_over(sync_send: *mut c_void) -> bool {
-    // SAFETY: The caller passes the live flags of a send().
-    unsafe { sync_send_from_abi(sync_send) }.is_over()
-}
-
-/// # Safety
-///
-/// `sync_send` must be the live flags of a send().
-unsafe fn sync_send_from_abi(sync_send: *mut c_void) -> SyncSendRef {
-    // SAFETY: The caller passes the live flags of a send().
-    unsafe { Gc::from_non_null(NonNull::new(sync_send.cast()).expect("C++ passes the flags of a send()")) }
 }

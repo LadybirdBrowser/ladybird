@@ -358,7 +358,6 @@ set(SOURCES
     WebRTC/TransformedAudioSink.cpp
     WebSockets/WebSocket.cpp
     XHR/FormData.cpp
-    XHR/XMLHttpRequest.cpp
     XML/XMLParser.cpp
 )
 

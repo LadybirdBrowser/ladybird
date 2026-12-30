@@ -770,9 +770,8 @@ impl TextTrack {
                 src_generation: self.src_generation.get(),
             };
             let algorithms = FetchAlgorithms {
-                body_intent: BodyIntent::ConsumeForCallback,
-                process_response: None,
                 process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(vm, process_response)),
+                ..FetchAlgorithms::new(BodyIntent::ConsumeForCallback)
             };
             let fetch_controller = fetch(
                 &settings_object,

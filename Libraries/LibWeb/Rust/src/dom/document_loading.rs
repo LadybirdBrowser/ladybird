@@ -139,16 +139,14 @@ pub fn decode_xml(data: &[u8], encoding: &str) -> Option<String> {
 
 /// Parses `data`, whose encoding the transport layer may give as `content_encoding`, into `document`, and returns
 /// whether it is well-formed.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_dom_build_xml_document(
-    document: EntryNode<'_>,
-    data: ak::Span<'_, u8>,
-    content_encoding: ak::Span<'_, u8>,
+pub fn build_xml_document(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    data: &[u8],
+    content_encoding: Option<&str>,
 ) -> bool {
-    let (mut main_thread, document) = document.enter();
-    let data = data.as_slice();
-    // NB: No encoding has the empty string as a label.
-    let encoding = determine_xml_encoding(data, Some(content_encoding.as_slice()));
+    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    let encoding = determine_xml_encoding(data, content_encoding.map(str::as_bytes));
     parser::set_document_encoding(document, encoding);
     let Some(source) = decode_xml(data, encoding) else {
         convert_to_xml_error_document(
@@ -291,6 +289,15 @@ pub fn wrap_lines_of_text_document(cx: impl OnMainThread, document: &NodeCell) {
         let style = "word-wrap: break-word; white-space: pre-wrap;";
         set_inline_style_without_an_attribute(&mut main_thread, pre, style);
     }
+}
+
+/// Parses `data`, whose character encoding is known to be `encoding`, into `document` with an HTML parser.
+pub fn parse_html_document(cx: impl OnMainThread, document: &NodeCell, data: &[u8], encoding: &str) {
+    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    parser::set_document_encoding(document, encoding);
+    let parser = parser::create_parser_with_uncertain_encoding(&mut main_thread, document, data, None);
+    // SAFETY: The document keeps its parser alive.
+    unsafe { parser.as_ref() }.run_and_record_source();
 }
 
 /// Parses `source` into `document`. On failure, returns a description of the error.

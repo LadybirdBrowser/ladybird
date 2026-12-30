@@ -139,9 +139,9 @@ fn start_speculative_fetch(
         &document.relevant_settings_object(),
         &request,
         &FetchAlgorithms {
-            body_intent: BodyIntent::ConsumeForCallback,
             process_response: Some(ProcessResponseSteps::new(vm, steps.clone())),
             process_response_consume_body: Some(ProcessResponseConsumeBodySteps::new(vm, steps)),
+            ..FetchAlgorithms::new(BodyIntent::ConsumeForCallback)
         },
         UseParallelQueue::No,
     );

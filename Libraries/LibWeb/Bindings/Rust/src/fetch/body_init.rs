@@ -122,14 +122,16 @@ pub(crate) fn extract_body(realm: Gc<Realm>, object: &BodyInit, keepalive: bool)
 }
 
 /// https://fetch.spec.whatwg.org/#byte-sequence-as-a-body
-/// The body of the result of safely extracting the bytes that C++ lends for the call into the stream, which LibWeb
-/// takes over.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_fetch_byte_sequence_as_body(stream: &InterfaceCell, bytes: ak::Span<'_, u8>) -> *mut c_void {
-    extract_into_stream(stream.object(), Extractable::ByteSequence(bytes.as_slice()), false)
+pub(crate) fn byte_sequence_as_body(stream: Ref<ReadableStream>, bytes: &[u8]) -> CppBody {
+    extract_into_stream(stream, Extractable::ByteSequence(bytes), false)
         .must()
         .body
-        .as_ptr()
+}
+
+/// The body of the bytes that C++ lends for the call, which LibWeb takes over.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_fetch_byte_sequence_as_body(stream: &InterfaceCell, bytes: ak::Span<'_, u8>) -> *mut c_void {
+    byte_sequence_as_body(stream.object(), bytes.as_slice()).as_ptr()
 }
 
 /// https://fetch.spec.whatwg.org/#concept-bodyinit-extract
