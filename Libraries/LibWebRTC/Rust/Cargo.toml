@@ -18,7 +18,7 @@ anyhow = "1"
 async-trait = "0.1"
 env_logger = "0.11"
 log = "0.4"
-cpal = { version = "0.15", optional = true }
+cpal = { version = "0.18", optional = true }
 audiopus = { version = "0.2", optional = true }
 bytes = "1"
 ak = { path = "../../../AK/Rust", optional = true }
