@@ -2461,8 +2461,11 @@ void Application::complete_webdriver_screenshot_command_if_answered(u64 command_
 void Application::reset_private_browsing_session()
 {
     m_file_downloader.discard_private_downloads();
-    if (auto session = m_private_session.strong_ref())
+    if (auto session = m_private_session.strong_ref()) {
+        // Old views can still have site data while their replacements are already open.
+        m_replaced_private_sessions.append(m_private_session);
         ExtensionDownloads::private_session_did_end(session->id());
+    }
 
     // RequestServer answers our own private client with the cookies of the session it was created for, so the next
     // private request made by the UI process needs a client of the new session.
@@ -2480,6 +2483,8 @@ void Application::private_browsing_did_end(BrowsingSession& session)
     if (m_private_session.ptr() == &session) {
         m_private_session.clear();
         settings().forget_private_host_settings();
+    } else {
+        m_replaced_private_sessions.remove_all_matching([&](auto const& previous) { return !previous || previous.ptr() == &session; });
     }
     ExtensionDownloads::private_session_did_end(session.id());
     m_file_downloader.discard_private_downloads(&session);
@@ -4519,24 +4524,22 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     }
 
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
-        m_default_session->cookie_jar->expire_cookies_accessed_since(options.since);
-        m_default_session->storage_jar->remove_items_accessed_since(options.since);
-        m_default_session->hsts_store->remove_policies_observed_since(options.since);
-        m_default_session->authentication_store.remove_entries_created_since(options.since);
-        if (auto& store = m_default_session->file_system_store)
-            store->remove_storage_keys_modified_since(options.since);
-        IndexedDBRegistry::the().clear_site_data_since(*m_default_session, options.since);
-        m_default_session->service_worker_registry->clear_site_data_since(options.since);
-
-        if (auto private_session = m_private_session.strong_ref()) {
-            private_session->cookie_jar->expire_cookies_accessed_since(options.since);
-            private_session->storage_jar->remove_items_accessed_since(options.since);
-            private_session->hsts_store->remove_policies_observed_since(options.since);
-            private_session->authentication_store.remove_entries_created_since(options.since);
-            if (auto& store = private_session->file_system_store)
+        auto clear_site_data = [&](BrowsingSession& session) {
+            session.cookie_jar->expire_cookies_accessed_since(options.since);
+            session.storage_jar->remove_items_accessed_since(options.since);
+            session.hsts_store->remove_policies_observed_since(options.since);
+            session.authentication_store.remove_entries_created_since(options.since);
+            if (auto& store = session.file_system_store)
                 store->remove_storage_keys_modified_since(options.since);
-            IndexedDBRegistry::the().clear_site_data_since(*private_session, options.since);
-            private_session->service_worker_registry->clear_site_data_since(options.since);
+            IndexedDBRegistry::the().clear_site_data_since(session, options.since);
+            session.service_worker_registry->clear_site_data_since(options.since);
+        };
+        clear_site_data(*m_default_session);
+        auto private_sessions = m_replaced_private_sessions;
+        private_sessions.append(m_private_session);
+        for (auto const& weak_session : private_sessions) {
+            if (auto session = weak_session.strong_ref())
+                clear_site_data(*session);
         }
     }
 

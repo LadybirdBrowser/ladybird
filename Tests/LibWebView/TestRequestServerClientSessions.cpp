@@ -455,6 +455,7 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
     Core::EventLoop::current().spin_until([] { return !WebView::Application::private_session_if_open(); });
     auto old_view = visit("/read"sv);
     EXPECT_EQ(old_view->title(), "result:empty"sv);
+    EXPECT_EQ(visit("/write"sv)->title(), "result:stored"sv);
 
     // Resetting private browsing can leave the old views alive while the next session opens.
     // A clear for the new session should leave the response in the old view's cache.
@@ -499,6 +500,13 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
     new_view->stop_listening_for_host_cookie_changes();
     EXPECT_EQ(old_removals, 0u);
     EXPECT_EQ(new_removals, 1u);
+
+    // Settings clears all site data, including the previous session while its views are closing.
+    auto& old_cookies = *old_view->session().cookie_jar;
+    EXPECT_EQ(old_cookies.get_all_cookies().size(), 1u);
+    using Delete = WebView::Application::ClearBrowsingDataOptions::Delete;
+    TRY_OR_FAIL(app->clear_browsing_data({ .delete_site_data = Delete::Yes })->await());
+    EXPECT(old_cookies.get_all_cookies().is_empty());
 }
 
 // RequestServer asks the UI process for the cookies of a request by the ID of the client that made it. The UI process
