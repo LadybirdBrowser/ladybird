@@ -1,0 +1,5 @@
+discarded after selecting: false
+before request: 250
+before approval: 750
+discarded after approval: true
+after reload: 750
