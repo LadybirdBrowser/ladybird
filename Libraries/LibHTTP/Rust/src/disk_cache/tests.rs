@@ -1528,6 +1528,27 @@ mod disk_cache {
     }
 
     #[test]
+    fn opening_waits_for_a_locked_index() {
+        let root = TemporaryDirectory::new("open_with_locked_index");
+        let open = || DiskCache::create(Mode::Normal, &root.path, |_| {}).map(Option::unwrap);
+        let cache_directory = open().unwrap().cache_directory().to_owned();
+
+        let (report_locked, locked) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let database = Database::create(&cache_directory, INDEX_DATABASE).unwrap();
+            database
+                .execute_raw("PRAGMA locking_mode=EXCLUSIVE; BEGIN IMMEDIATE; COMMIT;")
+                .unwrap();
+            report_locked.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        });
+        locked.recv().unwrap();
+
+        assert!(open().is_ok());
+        holder.join().unwrap();
+    }
+
+    #[test]
     fn clearing_the_cache_removes_responses_still_being_written() {
         let disk_cache = TestDiskCache::new("clearing_the_cache_removes_responses_still_being_written");
         let (_, request) = create_request();
