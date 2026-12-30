@@ -153,7 +153,6 @@ public:
 
     // The element's StyleEngine identity, or 0 while it has none. Disconnected and never-styled
     // elements keep 0, which is what makes them free.
-    void set_style_node_id(CSS::StyleNodeID);
 
     // Tells the hover of the render clock what link this element is, as its href or style node changed.
     void record_style_environment_change();

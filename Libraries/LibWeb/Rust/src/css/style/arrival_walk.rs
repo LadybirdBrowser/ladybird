@@ -61,8 +61,6 @@ use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Gives `element` the style node identity `style_node`, or none where it is zero.
-    fn web_css_set_element_style_node_id(element: &NodeCell, style_node: u32);
     /// Publishes what is published of `element` beside its row: its inline style, and the hints and replaced content
     /// input `publishes` names.
     fn web_css_publish_element_beside_row(element: &NodeCell, publishes: u8);
@@ -175,8 +173,15 @@ fn set_element_style_node_id(main_thread: &mut MainThread<'_>, element: NodeRef,
     if old_style_node == style_node {
         return;
     }
-    // SAFETY: The element is live.
-    unsafe { web_css_set_element_style_node_id(element.cell(), style_node.map_or(0, StyleNodeID::raw)) };
+    // An element gives its identity up as it leaves the document, before it can take another one.
+    assert!(old_style_node.is_none() || style_node.is_none());
+    if let Some(animations) = element.element_animations_pointer() {
+        // SAFETY: The element is live, and nothing else holds a reference to its lists.
+        unsafe { &mut *animations.as_ptr() }.forget_published_effect_descriptions();
+    }
+    // NB: A newly minted identity holds no style on the render side, whatever the element and its pseudo-elements
+    //     still hold: the render side styles the element as it arrives, and swaps in what it computed.
+    element.set_style_node_id(style_node);
     element::style_node_changed(main_thread, element, old_style_node);
 }
 

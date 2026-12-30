@@ -222,11 +222,6 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
         set_replaced_content_input(style_engine, node, Kind::Canvas, 0, DOM::RustFFI::rust_html_canvas_width(canvas), DOM::RustFFI::rust_html_canvas_height(canvas));
 }
 
-void StyleEngineFFI::web_css_set_element_style_node_id(DOM::Node const* node, u32 style_node)
-{
-    const_cast<DOM::Element&>(as<DOM::Element>(*node)).set_style_node_id(StyleNodeID { style_node });
-}
-
 void StyleEngineFFI::web_css_publish_element_beside_row(DOM::Node const* element_node, u8 publishes)
 {
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
