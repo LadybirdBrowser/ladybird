@@ -1197,7 +1197,41 @@ struct SubgridBlockSizeKey {
 /// Block sizes measured for column subgrids during one run of an independent grid, shared by every subgrid context
 /// nested under it — so a nest of subgrids measures each one once per key, rather than once per request at
 /// every level of the nest, which grows exponentially with its depth.
-type SubgridBlockSizeMemo = std::rc::Rc<std::cell::RefCell<HashMap<SubgridBlockSizeKey, CssPixels>>>;
+// NB: A grid measures its column subgrids ahead on other threads, whose nested subgrids share the memo too. No thread
+//     holds the lock while it measures.
+#[derive(Clone, Default)]
+struct SubgridBlockSizeMemo(std::sync::Arc<std::sync::Mutex<HashMap<SubgridBlockSizeKey, MeasuredSubgridBlockSize>>>);
+
+struct MeasuredSubgridBlockSize {
+    size: CssPixels,
+    /// What a measurement made ahead found out for the host, which the first run that asks for the size takes in, as it
+    /// would have if it had measured the size itself.
+    unreported_host_findings: Option<Box<run_state::HostFindings>>,
+}
+
+impl SubgridBlockSizeMemo {
+    fn measurements(&self) -> std::sync::MutexGuard<'_, HashMap<SubgridBlockSizeKey, MeasuredSubgridBlockSize>> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn holds(&self, key: &SubgridBlockSizeKey) -> bool {
+        self.measurements().contains_key(key)
+    }
+
+    fn get(&self, key: &SubgridBlockSizeKey, pass: &LayoutPass<'_>) -> Option<CssPixels> {
+        let (size, host_findings) = {
+            let mut measurements = self.measurements();
+            let measured = measurements.get_mut(key)?;
+            (measured.size, measured.unreported_host_findings.take())
+        };
+        pass.receive_host_findings(host_findings);
+        Some(size)
+    }
+
+    fn keep(&self, key: SubgridBlockSizeKey, measured: MeasuredSubgridBlockSize) {
+        self.measurements().insert(key, measured);
+    }
+}
 
 pub(crate) struct GridFormattingContext<'pass> {
     run: FormattingContextRun<'pass>,
@@ -1457,6 +1491,77 @@ impl SubgridParent<'_> {
         }
         parent
     }
+}
+
+/// What measuring the content block size of a column subgrid takes from its parent grid. It borrows nothing of the
+/// parent grid that is not Sync, so any thread can measure the subgrid while the parent grid waits.
+struct ColumnSubgridMeasurement<'grid> {
+    subgrid: Node,
+    parent: Option<SubgridParent<'grid>>,
+    cells: used_values::RootInputCells,
+    inline_size: AvailableSize,
+    constraints: ContainingBlockConstraints,
+    /// The run that lays out the subgrid where it is a fieldset with a rendered legend.
+    run_of_fieldset_with_legend: Option<formatting_context::RunRequest>,
+}
+
+const _: () = {
+    const fn assert_send<T: Send>() {}
+    assert_send::<ColumnSubgridMeasurement<'static>>();
+};
+
+impl ColumnSubgridMeasurement<'_> {
+    fn measure(self, pass: LayoutPass<'_>) -> CssPixels {
+        if let Some(request) = self.run_of_fieldset_with_legend {
+            let side = formatting_context::RunSideInputs {
+                subgrid_parent: self.parent.as_ref(),
+                ..Default::default()
+            };
+            return formatting_context::run_formatting_context(pass, request, side)
+                .result()
+                .expect("the fieldset establishes a block formatting context")
+                .automatic_content_block_size;
+        }
+        measure_subgrid_of_parent(pass, self.subgrid, self.cells, self.parent.as_ref(), |context, _| {
+            // The parent grid's columns are already sized, so the subgrid's content is laid out in those final widths.
+            context.inherits_resolved_parent_columns = true;
+            context.measure_content_block_size(self.inline_size, self.constraints)
+        })
+    }
+}
+
+/// Runs `measure` on a scratch grid context for `subgrid`, an item with the input cells `cells`, that has the grid of
+/// `parent` as its parent grid.
+fn measure_subgrid_of_parent<R>(
+    pass: LayoutPass<'_>,
+    subgrid: Node,
+    cells: used_values::RootInputCells,
+    parent: Option<&SubgridParent<'_>>,
+    measure: impl for<'a> FnOnce(&mut GridFormattingContext<'a>, &FormattingContextRun<'a>) -> R,
+) -> R {
+    let scratch_root = used_values::RootInputCells {
+        has_definite_block_size_only_for_button_content_alignment: false,
+        uses_collapsing_borders_model: false,
+        is_collapsed_borders_table_box: false,
+        ..cells
+    };
+    let container = NodeFacts::new(&pass, subgrid)
+        .fieldset_content_wrapper()
+        .unwrap_or(subgrid);
+    let containing_block = pass.in_flow_containing_block(container);
+    RunState::with_root(pass, container, containing_block, None, |state, pass| {
+        let scratch_run = FormattingContextRun::new(
+            state,
+            container,
+            pass,
+            formatting_context::RunMode::Measure,
+            false,
+            None,
+        );
+        let mut context = GridFormattingContext::new(&scratch_run, scratch_root, parent);
+        context.subgrid_tracks_act_empty = true;
+        measure(&mut context, &scratch_run)
+    })
 }
 
 /// Conservative superset of is_subgridded() for callers outside a live grid run
@@ -4311,32 +4416,14 @@ impl<'pass> GridFormattingContext<'pass> {
         subgrid: GridItem,
         measure: impl for<'a> FnOnce(&mut GridFormattingContext<'a>, &FormattingContextRun<'a>) -> R,
     ) -> R {
-        let live = self.cells_of(subgrid);
-        let scratch_root = used_values::RootInputCells {
-            has_definite_block_size_only_for_button_content_alignment: false,
-            uses_collapsing_borders_model: false,
-            is_collapsed_borders_table_box: false,
-            ..live
-        };
-        let container = self
-            .facts(subgrid.box_)
-            .fieldset_content_wrapper()
-            .unwrap_or(subgrid.box_);
-        let containing_block = self.run.pass.in_flow_containing_block(container);
-        RunState::with_root(self.run.pass, container, containing_block, None, |state, pass| {
-            let scratch_run = FormattingContextRun::new(
-                state,
-                container,
-                pass,
-                formatting_context::RunMode::Measure,
-                false,
-                None,
-            );
-            let subgrid_parent = self.subgrid_parent_of(subgrid.box_);
-            let mut context = GridFormattingContext::new(&scratch_run, scratch_root, subgrid_parent.as_ref());
-            context.subgrid_tracks_act_empty = true;
-            measure(&mut context, &scratch_run)
-        })
+        let parent = self.subgrid_parent_of(subgrid.box_);
+        measure_subgrid_of_parent(
+            self.run.pass,
+            subgrid.box_,
+            self.cells_of(subgrid),
+            parent.as_ref(),
+            measure,
+        )
     }
 
     /// The min-content and max-content inline sizes of an item that's a subgrid in the row axis only. Its columns are
@@ -4414,11 +4501,26 @@ impl<'pass> GridFormattingContext<'pass> {
     /// Gecko (UsedTrackSizes::ResolveTrackSizesForAxis() copies the parent's sizes into a subgrid's measuring
     /// reflow), and WebKit (GridTrackSizingAlgorithm::copyUsedTrackSizesForSubgrid()).
     fn column_subgrid_content_block_size(&self, subgrid: GridItem) -> CssPixels {
-        let inline_size = self.item_available_space(subgrid).inline_size;
+        let key = self.column_subgrid_block_size_key(subgrid);
+        if let Some(size) = self.subgrid_block_size_memo().get(&key, &self.run.pass) {
+            return size;
+        }
+        let size = self.column_subgrid_measurement(subgrid).measure(self.run.pass);
+        self.subgrid_block_size_memo().keep(
+            key,
+            MeasuredSubgridBlockSize {
+                size,
+                unreported_host_findings: None,
+            },
+        );
+        size
+    }
+
+    fn column_subgrid_block_size_key(&self, subgrid: GridItem) -> SubgridBlockSizeKey {
         let constraints = self.track_sizing_constraints();
-        let key = SubgridBlockSizeKey {
+        SubgridBlockSizeKey {
             subgrid: subgrid.box_,
-            inline_size: match inline_size {
+            inline_size: match self.item_available_space(subgrid).inline_size {
                 AvailableSize::Definite(size) => Some(size.raw_value()),
                 _ => None,
             },
@@ -4440,30 +4542,67 @@ impl<'pass> GridFormattingContext<'pass> {
                 subgrid.extra_margin_bottom.raw_value(),
                 subgrid.extra_margin_left.raw_value(),
             ],
-        };
-        if let Some(size) = self.subgrid_block_size_memo().borrow().get(&key) {
-            return *size;
         }
-        let size = if self.facts(subgrid.box_).rendered_legend().is_invalid() {
-            self.measure_subgrid(subgrid, |context, _| {
-                // This grid's columns are already sized, so the subgrid's content is laid out in those final widths.
-                context.inherits_resolved_parent_columns = true;
-                context.measure_content_block_size(inline_size, constraints)
+    }
+
+    fn column_subgrid_measurement(&self, subgrid: GridItem) -> ColumnSubgridMeasurement<'_> {
+        let has_rendered_legend = !self.facts(subgrid.box_).rendered_legend().is_invalid();
+        ColumnSubgridMeasurement {
+            subgrid: subgrid.box_,
+            parent: self.subgrid_parent_of(subgrid.box_),
+            cells: self.cells_of(subgrid),
+            inline_size: self.item_available_space(subgrid).inline_size,
+            constraints: self.track_sizing_constraints(),
+            run_of_fieldset_with_legend: has_rendered_legend
+                .then(|| formatting_context::RunRequest::of_shape(self.item_run_shape(subgrid))),
+        }
+    }
+
+    /// Measures the content block sizes of those column subgrids among the items at `candidates` that sizing the rows
+    /// asks for, and keeps them where column_subgrid_content_block_size() finds them.
+    fn measure_column_subgrids_ahead(&self, candidates: &[usize]) {
+        let unmeasured: Vec<(GridItem, SubgridBlockSizeKey)> = candidates
+            .iter()
+            .map(|&index| self.items[index])
+            .filter(|&item| {
+                self.grid_item_is_column_only_subgrid(item)
+                    && self.item_contributes_to_track_sizing(item, Axis::Row)
+                    && (self.preferred_size(item, Axis::Row).is_intrinsic_sizing_constraint()
+                        || self.preferred_behaves_as_auto(item, Axis::Row))
             })
-        } else {
-            let request = formatting_context::RunRequest::of_shape(self.item_run_shape(subgrid));
-            let parent = self.subgrid_parent_of(subgrid.box_);
-            let side = formatting_context::RunSideInputs {
-                subgrid_parent: parent.as_ref(),
-                ..Default::default()
-            };
-            formatting_context::run_formatting_context(self.run.pass, request, side)
-                .result()
-                .expect("the fieldset establishes a block formatting context")
-                .automatic_content_block_size
-        };
-        self.subgrid_block_size_memo().borrow_mut().insert(key, size);
-        size
+            .map(|item| (item, self.column_subgrid_block_size_key(item)))
+            .filter(|(_, key)| !self.subgrid_block_size_memo().holds(key))
+            .collect();
+        // NB: The candidates have enough work for a fork together, but these may be only a few small ones of them.
+        if unmeasured.is_empty()
+            || parallel_layout::fork_candidates(&self.run.pass, 0..unmeasured.len(), |index| unmeasured[index].0.box_)
+                .is_empty()
+        {
+            return;
+        }
+        let jobs: Vec<(SubgridBlockSizeKey, ColumnSubgridMeasurement<'_>)> = unmeasured
+            .into_iter()
+            .map(|(item, key)| (key, self.column_subgrid_measurement(item)))
+            .collect();
+        let measured = parallel_layout::lay_out_in_parallel(
+            &self.run.pass,
+            jobs,
+            |(_, measurement)| measurement.subgrid,
+            |pass, (key, measurement)| {
+                let host_findings = run_state::HostFindingsSink::default();
+                let size = measurement.measure(pass.noting_host_findings_in(&host_findings));
+                let host_findings = host_findings.take();
+                let measured = MeasuredSubgridBlockSize {
+                    size,
+                    unreported_host_findings: (!host_findings.is_empty()).then(|| Box::new(host_findings)),
+                };
+                (key, measured)
+            },
+        );
+        // NB: Where the jobs could not be handed out, the sizing step measures each subgrid as it asks for it.
+        for (key, measured) in measured.unwrap_or_default() {
+            self.subgrid_block_size_memo().keep(key, measured);
+        }
     }
 
     /// The block size of a column-only subgrid whose height is sized by its content: min-content, max-content, or
@@ -5151,6 +5290,9 @@ impl<'pass> GridFormattingContext<'pass> {
         let candidates = self.fork_candidates();
         if candidates.is_empty() {
             return;
+        }
+        if !axis.is_column() {
+            self.measure_column_subgrids_ahead(&candidates);
         }
         let sizing = self.sizing();
         let items = candidates.into_iter().map(|index| self.items[index]).filter(|&item| {
