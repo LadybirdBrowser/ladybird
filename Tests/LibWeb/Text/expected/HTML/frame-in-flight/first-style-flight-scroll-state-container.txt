@@ -1,0 +1,4 @@
+in-flight, holds tasks: true
+transitionrun on inner
+frame 1: transition of width
+width: 50px

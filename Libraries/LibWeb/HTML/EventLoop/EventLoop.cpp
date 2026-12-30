@@ -923,6 +923,10 @@ static HeldTasks tasks_rendering_update_holds(Vector<GC::Root<DOM::Document>> co
     if (any_of(docs.span().slice(0, docs.size() - 1), [&](auto const& document) { return lanes_wait(*document); }))
         return HeldTasks::All;
     auto& document = *docs.last();
+    // Style that follows scroll containers, through scroll timelines or scroll-state() queries, settles only once the
+    // update has laid the doc out, and script of any doc may read it.
+    if (style_taken_in == StyleTakenIn::No && document.style_computer().style_engine().style_may_follow_scrolling())
+        return HeldTasks::All;
     // NB: Only an update that holds no tasks is observed before script changes what it observes, and script of any doc may.
     auto held_tasks = document.has_intersection_observation_targets() ? HeldTasks::All : HeldTasks::OfLastDocument;
     if (document.has_resize_observers() || EventTiming::has_pending_event_timing_entries(document))

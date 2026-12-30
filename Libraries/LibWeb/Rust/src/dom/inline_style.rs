@@ -33,6 +33,7 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::{CssomDeclarationContext, DeclarationBlock, SharedDeclarationBlock};
 use crate::css::parser::syntax_parser::{Nested, ParsedStyleSheet, RuleContext, parse_shared_block};
 use crate::css::parser::value_parser::{ParseContext, RandomFunctionIndex};
+use crate::css::style::arrivals::note_unpublished_inline_style_that_may_follow_scrolling;
 use crate::css::style::bridge::{FfiElementDeclarationDelta, set_element_inline_style_properties};
 use crate::css::style::document_style::mark_style_attribute_dirty;
 use crate::css::style::dom_inputs::published_host;
@@ -158,6 +159,7 @@ pub(crate) fn record_inline_style_changed(
         return;
     }
     let Some((host, style_node)) = published_host(&element) else {
+        note_unpublished_inline_style_that_may_follow_scrolling(main_thread, element);
         return;
     };
 

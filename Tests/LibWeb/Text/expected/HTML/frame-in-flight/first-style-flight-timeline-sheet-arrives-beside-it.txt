@@ -1,0 +1,7 @@
+first update: in-flight, holds tasks: false
+once the sheet is there: in-flight, holds tasks: false
+after the first update: idle, holds tasks: false
+next update: in-flight, holds tasks: true
+after the next update: idle, holds tasks: false
+frame 2: ScrollTimeline
+frame 3: 100px

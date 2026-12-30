@@ -14,8 +14,9 @@ function haveParserWait() {
 }
 
 // Runs `during` in a task beside the held style update of the page's first rendering. `during` gets a function that
-// releases the update and settles it, and one that runs a rendering update. Resolves with what `during` returns.
-function besideFirstStyleUpdate(during) {
+// releases the update and settles it, and one that runs a rendering update. Resolves with what `during` returns. Where
+// `hold` is "", the style update isn't held, and `during` runs once the event loop lets a task of the document run.
+function besideFirstStyleUpdate(during, hold = "style") {
     internals.setManualRenderingOpportunities(true);
     const letParserGoOn = haveParserWait();
     let now = performance.now();
@@ -24,13 +25,13 @@ function besideFirstStyleUpdate(during) {
         do await nextTask();
         while (internals.frameSchedulerState() !== "idle");
     };
-    const frame = async callback => {
+    const frame = async (callback, time = (now += 16)) => {
         await new Promise(resolve => {
             requestAnimationFrame(() => {
                 callback?.();
                 resolve();
             });
-            internals.injectRenderingOpportunity((now += 16));
+            internals.injectRenderingOpportunity(time);
         });
         await settle();
     };
@@ -38,7 +39,7 @@ function besideFirstStyleUpdate(during) {
         let began = false;
         requestAnimationFrame(() => {
             began = true;
-            internals.holdNextFrame("style");
+            if (hold) internals.holdNextFrame(hold);
             setTimeout(async () => {
                 try {
                     resolve(await during(settle, frame));
