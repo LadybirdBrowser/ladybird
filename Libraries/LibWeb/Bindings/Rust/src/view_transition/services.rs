@@ -7,11 +7,13 @@
 use core::ffi::c_void;
 
 use ak::Utf16FlyString;
+use libjs_rust::api::Vm;
 use libweb_rust::dom::cssom_view::border_box_size;
 use libweb_rust::dom::element_visibility;
 use libweb_rust::dom::view_transition_tree::{self, ViewTransitionCapture, ViewTransitionImage};
 use libweb_rust::property_id;
 
+use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::dom::element::CppElement;
 use crate::html::navigable::CppNavigable;
@@ -57,7 +59,8 @@ impl CppDocument {
     }
 
     /// https://drafts.csswg.org/css-view-transitions-1/#document-rendering-suppression-for-view-transitions
-    pub(super) fn set_rendering_suppression_for_view_transitions(&self, value: bool) {
+    pub(super) fn set_rendering_suppression_for_view_transitions(&self, vm: &Vm, value: bool) {
+        view_transition_tree::set_rendering_suppression_for_view_transitions(on_main_thread(vm), self.cell(), value);
         // SAFETY: The Document is live.
         unsafe { web_dom_document_set_rendering_suppression_for_view_transitions(self.as_ptr(), value) };
     }

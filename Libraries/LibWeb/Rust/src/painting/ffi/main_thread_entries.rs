@@ -1588,7 +1588,7 @@ fn ffi_point_hit(
     rows: &crate::layout::row_reads::RowSnapshot,
     source: &crate::painting::paint_read::PaintSource<'_>,
     hit: &crate::painting::hit_test::walk::PointHit,
-    root_element: u32,
+    query: &crate::painting::host::FfiHitTestQuery,
 ) -> crate::painting::host::FfiPointHit {
     use crate::layout::node_data::{FfiNodeIdentity, NodeKind};
     use crate::painting::paint_read::GeometryRead;
@@ -1596,10 +1596,35 @@ fn ffi_point_hit(
         source.paintable_row_is_populated(hit.item.paintable),
         "a hit names a paintable that has a row"
     );
+    let root_element = query.root_element;
     let resolved = crate::painting::hit_test::resolve::resolve_hit(source, &hit.item, hit.page_point);
     let mut hit_node = hit.item.hit_node;
     let mut node = FfiNodeIdentity::default();
     let paintable_kind = rows.shell_facts(hit.item.paintable).map(|facts| facts.kind);
+
+    if query.targets_only_root_element && root_element != 0 {
+        let root = FfiNodeIdentity {
+            style_node: root_element,
+            is_document: false,
+        };
+        // NB: A root element without a box, e.g. one that is display: none, is hit through the box of the viewport.
+        let row = crate::css::style::tree::StyleNodeID::from_raw(root_element)
+            .and_then(|root_element| rows.bound_row(root_element))
+            .filter(|&row| rows.shell_facts(row).is_some() && source.paintable_row_is_populated(row))
+            .unwrap_or(hit.item.paintable);
+        return crate::painting::host::FfiPointHit {
+            paintable: row,
+            hit_node: row,
+            node: root,
+            chrome_widget_kind: crate::painting::hit_test::CHROME_WIDGET_NONE,
+            local: hit.page_point.on_page().into(),
+            resolved: crate::painting::host::FfiResolvedHit {
+                dispatch: root,
+                fallback_dispatch: root,
+                ..Default::default()
+            },
+        };
+    }
 
     // https://drafts.csswg.org/cssom-view/#dom-document-elementfrompoint
     // 2. If there is a box in the viewport that would be a target for hit testing at coordinates x,y, when applying
@@ -1668,7 +1693,7 @@ pub(crate) fn topmost_point_hit(
 ) -> Option<crate::painting::host::FfiPointHit> {
     with_point_query(host, read, query, point, None, |rows, source, point_query| {
         crate::painting::hit_test::walk::topmost_hit(source, point_query)
-            .map(|hit| ffi_point_hit(rows, source, &hit, query.root_element))
+            .map(|hit| ffi_point_hit(rows, source, &hit, query))
     })
 }
 
@@ -1696,9 +1721,11 @@ pub(crate) fn all_point_hits(
     point: FfiCssPixelPoint,
 ) -> Vec<crate::painting::host::FfiPointHit> {
     with_point_query(host, read, query, point, Vec::new(), |rows, source, point_query| {
-        crate::painting::hit_test::walk::all_hits(source, point_query)
-            .iter()
-            .map(|hit| ffi_point_hit(rows, source, hit, query.root_element))
+        let hits = crate::painting::hit_test::walk::all_hits(source, point_query);
+        let hit_count = if query.targets_only_root_element { 1 } else { hits.len() };
+        hits.iter()
+            .take(hit_count)
+            .map(|hit| ffi_point_hit(rows, source, hit, query))
             .collect()
     })
 }
