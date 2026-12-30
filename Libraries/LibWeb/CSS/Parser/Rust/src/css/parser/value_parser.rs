@@ -6851,7 +6851,7 @@ pub fn parse_attribute_as_css_value(
 
 /// A single property outside any rule. Relative URLs stay relative here. The
 /// declaration's resource context resolves them when computing its style.
-pub(crate) fn parse_standalone_property_value(
+pub fn parse_standalone_property_value(
     in_quirks_mode: bool,
     is_svg_presentation_attribute: bool,
     property_id: u16,

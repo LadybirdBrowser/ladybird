@@ -2201,6 +2201,13 @@ pub fn document_abort_pending_navigation_parser_for_open(cx: impl OnMainThread, 
     crate::dom::document::abort_pending_navigation_parser_for_open(&mut main_thread, document);
 }
 
+/// Lets `this`, a document that says nothing about color schemes, be light or dark.
+pub fn document_support_light_and_dark_color_schemes(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    let schemes = vec![ak::fly_string!("light"), ak::fly_string!("dark")];
+    crate::css::style::document_style::set_supported_color_schemes(&mut main_thread, document, Some(schemes), false);
+}
+
 /// https://html.spec.whatwg.org/multipage/parsing.html#ready-for-post-load-tasks
 pub fn document_set_ready_for_post_load_tasks(cx: impl OnMainThread, this: &NodeCell, ready: bool) {
     crate::dom::document::set_ready_for_post_load_tasks(node(cx, this), ready);

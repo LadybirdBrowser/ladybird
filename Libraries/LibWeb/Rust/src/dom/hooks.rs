@@ -30,6 +30,7 @@ use super::node_ref::RawNodeRef;
 use super::node_ref::RawNullableNodeRef;
 use super::qualified_name::QualifiedNameImpl;
 use super::range::RangeCell;
+use crate::css::color_resolution::Rgba;
 use crate::css::display::FfiDisplay;
 use crate::css::property_metadata::property_id;
 use crate::css::style::computed_style_read;
@@ -207,8 +208,8 @@ pub struct ElementStepHooks {
     pub document_title_changed: extern "C" fn(document: RawNodeRef),
     pub click_labeled_control: extern "C" fn(label: RawNodeRef, event: RawEventRef, control: RawNodeRef) -> bool,
     pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
-    pub obtain_theme_color: extern "C" fn(document: RawNodeRef),
-    pub obtain_supported_color_schemes: extern "C" fn(document: RawNodeRef),
+    pub theme_color_changed: extern "C" fn(document: RawNodeRef, color: u32),
+    pub supported_color_schemes_changed: extern "C" fn(document: RawNodeRef),
     pub set_referrer_policy_from_meta_content: unsafe extern "C" fn(document: RawNodeRef, content: usize),
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
     pub appropriate_template_contents_owner_document: extern "C" fn(document: RawNodeRef) -> RawNodeRef,
@@ -1109,22 +1110,22 @@ pub(crate) fn set_link_color(
     (hooks(main_thread).element_steps.set_link_color)(document, kind, color.is_some(), value);
 }
 
-/// Tells the page of the theme color of `document`, which the meta elements named theme-color give.
-/// https://html.spec.whatwg.org/multipage/semantics.html#meta-theme-color
+/// Tells the page of `document` that its theme color is `color` now.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn obtain_theme_color(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    (hooks(main_thread).element_steps.obtain_theme_color)(document);
+pub(crate) fn theme_color_changed(main_thread: &mut MainThread<'_>, document: NodeRef, color: Rgba) {
+    // NB: C++ reads the color as a Gfx::Color, whose value has the alpha, red, green and blue from its top byte down.
+    let value = u32::from_be_bytes([color.a, color.r, color.g, color.b]);
+    (hooks(main_thread).element_steps.theme_color_changed)(document, value);
 }
 
-/// Has `document` take in the color schemes that the meta elements named color-scheme give.
-/// https://html.spec.whatwg.org/multipage/semantics.html#meta-color-scheme
+/// Restyles what depends on the color schemes `document` supports, which changed.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn obtain_supported_color_schemes(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    (hooks(main_thread).element_steps.obtain_supported_color_schemes)(document);
+pub(crate) fn supported_color_schemes_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    (hooks(main_thread).element_steps.supported_color_schemes_changed)(document);
 }
 
 /// Steps 4 to 6 of updating the referrer policy of `document` from the content attribute of a meta element named

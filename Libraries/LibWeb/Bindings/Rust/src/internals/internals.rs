@@ -330,8 +330,6 @@ unsafe extern "C" {
     fn web_internals_drag_image_rect(window: *mut c_void) -> usize;
     /// The color of the pixel of the drag image, an AK::Utf16String that the callee gives up, or 0 for none.
     fn web_internals_drag_image_pixel(window: *mut c_void, x: i32, y: i32) -> usize;
-    /// The theme color, an AK::Utf16String that the callee gives up.
-    fn web_internals_theme_color(window: *mut c_void) -> usize;
     /// The text a copy would place on the clipboard, an AK::Utf16String that the callee gives up.
     fn web_internals_selected_text_for_clipboard(window: *mut c_void) -> usize;
     fn web_internals_find_in_page(
@@ -2911,9 +2909,8 @@ impl Internals {
         Ok(unsafe { nullable_string(web_internals_drag_image_pixel(self.window.as_ptr(), x, y)) })
     }
 
-    pub(crate) fn theme_color(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-        // SAFETY: The window is live, and the callee gives up the color.
-        Ok(unsafe { Utf16String::from_raw_owned(web_internals_theme_color(self.window.as_ptr())) })
+    pub(crate) fn theme_color(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        Ok(render_state_testing::theme_color(cx, associated_document(cx)))
     }
 
     pub(crate) fn selected_text_for_clipboard(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {

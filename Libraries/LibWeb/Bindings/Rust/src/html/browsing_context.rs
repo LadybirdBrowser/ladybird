@@ -30,7 +30,6 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::{CppDocument, document_from, document_of};
-use crate::dom::document_loading::support_light_and_dark_color_schemes;
 use crate::html::custom_element_registry::CustomElementRegistry;
 use crate::html::environments::create_a_new_javascript_realm;
 use crate::html::scripts::about_blank;
@@ -435,7 +434,7 @@ unsafe fn create_a_new_browsing_context_and_document(
     // 25. Populate with html/head/body given document.
     populate(main_thread, cell);
     if embedder.is_none() {
-        support_light_and_dark_color_schemes(&document);
+        dom_bindings::document_support_light_and_dark_color_schemes(main_thread, cell);
     }
 
     // 26. Make active document.

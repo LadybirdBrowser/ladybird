@@ -1265,7 +1265,6 @@ FlatPtr web_internals_current_cursor(HTML::Window&);
 FlatPtr web_internals_current_cursor_pixel(HTML::Window&, i32 x, i32 y);
 FlatPtr web_internals_drag_image_rect(HTML::Window&);
 FlatPtr web_internals_drag_image_pixel(HTML::Window&, i32 x, i32 y);
-FlatPtr web_internals_theme_color(HTML::Window&);
 FlatPtr web_internals_selected_text_for_clipboard(HTML::Window&);
 void web_internals_find_in_page(HTML::Window&, FlatPtr query, bool highlight_all, bool case_sensitive, bool dim_page);
 void web_internals_find_in_page_next_match(HTML::Window&);
@@ -1497,13 +1496,6 @@ FlatPtr web_internals_drag_image_rect(HTML::Window& window)
 FlatPtr web_internals_drag_image_pixel(HTML::Window& window, i32 x, i32 y)
 {
     return raw_nullable_string(drag_image_pixel(window, x, y));
-}
-
-FlatPtr web_internals_theme_color(HTML::Window& window)
-{
-    auto& document = window.associated_document();
-    Layout::ForcedReadScope read { document };
-    return Utf16String::from_utf8(document.theme_color(read).to_string()).into_raw();
 }
 
 FlatPtr web_internals_selected_text_for_clipboard(HTML::Window& window)
