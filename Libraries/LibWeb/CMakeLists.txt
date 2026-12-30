@@ -27,7 +27,6 @@ set(SOURCES
     CSS/CustomPropertyData.cpp
     CSS/Fetch.cpp
     CSS/FontLoading.cpp
-    CSS/Invalidation/AttributeInvalidator.cpp
     CSS/Invalidation/EmbeddedContentInvalidator.cpp
     CSS/Invalidation/ElementStateInvalidator.cpp
     CSS/Invalidation/MediaQueryInvalidator.cpp

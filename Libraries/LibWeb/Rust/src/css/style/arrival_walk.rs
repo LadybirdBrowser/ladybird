@@ -185,6 +185,12 @@ fn set_element_style_node_id(main_thread: &mut MainThread<'_>, element: NodeRef,
     element::style_node_changed(main_thread, element, old_style_node);
 }
 
+/// Publishes what the natural size of the replaced content of `element`, which has an identity, is worked out from.
+pub(super) fn publish_replaced_content_input(element: NodeRef) {
+    // SAFETY: The element is live.
+    unsafe { web_css_publish_element_beside_row(element.cell(), BESIDE_ROW_REPLACED_CONTENT) };
+}
+
 /// Takes the identity off `element`, if it has one.
 pub(super) fn clear_element_style_node_id(main_thread: &mut MainThread<'_>, element: NodeRef) {
     set_element_style_node_id(main_thread, element, None);

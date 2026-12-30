@@ -1295,12 +1295,6 @@ impl DeclarationBlock {
     }
 }
 
-/// The block serialized, as a raw AK::Utf16String the caller adopts.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_declaration_block_serialize(block: &DeclarationBlock) -> usize {
-    crate::css::serialize::sink_into_raw(crate::css::serialize::serialize_a_css_declaration_block(&block.data()))
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_declaration_block_is_empty(block: &DeclarationBlock) -> bool {
     block.is_empty()

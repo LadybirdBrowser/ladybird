@@ -377,7 +377,7 @@ pub(crate) fn synchronize_dirty_style_attributes(main_thread: &mut MainThread<'_
     }
     elements.extend(style.elements_with_unreported_style_attributes.take());
     visit_connected_elements(main_thread, document, elements, &mut |main_thread, element| {
-        hooks::synchronize_style_attribute(main_thread, element);
+        crate::dom::attributes::synchronize_style_attribute(main_thread, element);
     });
 }
 

@@ -30,6 +30,7 @@ use super::element_core::ELEMENT_EXTRA_HAS_REFLECTED_TOKEN_LISTS;
 use super::element_core::ELEMENT_EXTRA_HAS_SVG_REFLECTED_OBJECTS;
 use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
+use super::element_core::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY;
 use super::element_core::ElementCore;
 use super::element_core::SharedElementData;
 use super::element_steps;
@@ -74,7 +75,9 @@ use super::strings::units_equal_ascii_lowercased;
 use super::strings::{is_short_raw, is_unique_raw};
 use super::tree_version::bump_dom_tree_version;
 use crate::css::declaration_block::DeclarationBlock;
+use crate::css::serialize::{serialize_a_css_declaration_block, sink_into_string};
 use crate::css::style::dom_inputs;
+use crate::css::style::dom_inputs::record_element_attribute_changed;
 use crate::dom::element::as_element;
 use crate::editing::history;
 use crate::html::attr_associated::aria_attribute_change_steps;
@@ -182,8 +185,51 @@ pub(crate) fn synchronize_attribute(
 ) {
     let core = element.element_core().expect("only an element has attributes");
     if core.style_attribute_is_dirty() && is_style_attribute() {
-        hooks::synchronize_style_attribute(main_thread, element);
+        synchronize_style_attribute(main_thread, element);
     }
+}
+
+/// Writes the declarations of the inline style of `element` to its style attribute, where script changed them since,
+/// and has the style engine hear of its value.
+pub(crate) fn synchronize_style_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let core = element.element_core().expect("only an element has attributes");
+    if !core.style_attribute_is_dirty() {
+        return;
+    }
+    core.set_state_flag(ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY, false);
+
+    let style = const { BorrowedString::constant("style") };
+    let index = core.attributes().iter().position(|attribute| {
+        let name = attribute.name();
+        name.namespace().is_none() && name.local_name().raw_identity() == style.raw()
+    });
+    let declarations = element::inline_style_declarations(main_thread, element)
+        .expect("an element with a dirty style attribute has an inline style");
+    let value = sink_into_string(serialize_a_css_declaration_block(&declarations));
+    match index {
+        // SAFETY: Nothing borrows the attribute's value.
+        Some(index) => drop(unsafe { core.data().replace_value(index, value.clone()) }),
+        None => {
+            // SAFETY: A constant fly string is always live.
+            let name = unsafe { qualified_name::ensure(main_thread, style.raw(), 0, 0) };
+            append_to_attribute_list(element, name, value.clone());
+        }
+    }
+    record_element_attribute_changed(
+        main_thread,
+        element,
+        style,
+        None,
+        index.is_some(),
+        Some(BorrowedString::of(&value)),
+    );
+}
+
+/// See [`synchronize_style_attribute`], for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_dom_element_synchronize_style_attribute(element: EntryNode<'_>) {
+    let (mut main_thread, element) = element.enter();
+    synchronize_style_attribute(&mut main_thread, element);
 }
 
 /// The index of the first attribute in the element's attribute list whose qualified name is `name`.
@@ -807,7 +853,13 @@ fn handle_attribute_changes_of(
             value_changed,
         );
     } else if value_changed && style_engine_hears {
-        element::tell_style_engine_of_attribute_change(element, parts, borrowed_old_value, borrowed_new_value);
+        element::tell_style_engine_of_attribute_change(
+            main_thread,
+            element,
+            parts,
+            borrowed_old_value,
+            borrowed_new_value,
+        );
     }
     // OPTIMIZATION: Only a class with attribute change steps of its own can have some in Rust, as every form-associated
     //               class does, and a form-associated custom element.
@@ -893,7 +945,7 @@ fn run_core_attribute_change_steps(element: NodeRef, name_facts: u16) -> bool {
 
 /// The interned string with the code units of the string `string`.
 #[inline(always)]
-pub(super) fn fly_string_of(string: BorrowedString) -> ak::Utf16FlyString {
+pub(crate) fn fly_string_of(string: BorrowedString) -> ak::Utf16FlyString {
     if is_unique_raw(string.raw()) {
         // SAFETY: A short string and a static string are their own interned strings, and own no storage.
         return unsafe { ak::Utf16FlyString::from_raw_owned(string.raw()) };
@@ -1968,40 +2020,6 @@ pub unsafe extern "C" fn rust_dom_element_replace_inline_declarations(
         .data();
     // SAFETY: Guaranteed by the caller.
     unsafe { data.replace_inline_declarations(source) };
-}
-
-/// Sets the value of `element`'s attribute without a namespace whose local name is `local_name`, an interned string,
-/// to the string `value` gives a reference to, which passes to the call, appending the attribute where the element has
-/// none, without handling the change. C++ writes the declarations of an element's inline style to its style attribute
-/// this way, and tells the style engine of it itself.
-///
-/// # Safety
-///
-/// The element must be live, `local_name` the raw word of a live interned string, `value` a reference to a string, and
-/// the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_write_attribute_value_without_change_steps(
-    element: EntryNode<'_>,
-    local_name: usize,
-    value: usize,
-) {
-    let (mut main_thread, element) = element.enter();
-    // SAFETY: The caller passes its reference to the value.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    let core = element.element_core().expect("only an element has attributes");
-    let index = core.attributes().iter().position(|attribute| {
-        let name = attribute.name();
-        name.namespace().is_none() && name.local_name().raw_identity() == local_name
-    });
-    match index {
-        // SAFETY: Nothing borrows the attribute's value.
-        Some(index) => drop(unsafe { core.data().replace_value(index, value) }),
-        None => {
-            // SAFETY: The caller lends the local name for the call.
-            let name = unsafe { qualified_name::ensure(&mut main_thread, local_name, 0, 0) };
-            append_to_attribute_list(element, name, value);
-        }
-    }
 }
 
 // NB: The functions below are entry points for libweb_bindings_rust, which links libweb_rust and calls them as Rust

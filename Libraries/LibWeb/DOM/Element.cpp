@@ -30,7 +30,6 @@
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/CustomPropertyData.h>
-#include <LibWeb/CSS/Invalidation/AttributeInvalidator.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -228,11 +227,6 @@ void Element::synchronize_all_attributes() const
     synchronize_style_attribute();
 }
 
-void RustAttributeHooks::synchronize_style_attribute(Node* node)
-{
-    static_cast<Element&>(*node).synchronize_style_attribute();
-}
-
 // Defined in Bindings/Rust/src/trusted_types/trusted_type_policy.rs.
 extern "C" u8 web_rust_trusted_types_get_trusted_types_compliant_attribute_value(Node* element, size_t attribute_name, size_t attribute_ns, size_t value, size_t* string);
 
@@ -371,11 +365,6 @@ bool Element::has_attribute(Utf16FlyString const& name) const
     return find_attribute_index(name).has_value();
 }
 
-bool Element::attribute_is_presentational_hint(Utf16FlyString const& name) const
-{
-    return RustFFI::rust_dom_element_is_presentational_hint(this, name.raw_identity());
-}
-
 bool RustFFI::web_dom_content_blocker_has_cosmetic_rules()
 {
     return ContentBlocker::the().has_cosmetic_rules();
@@ -389,24 +378,6 @@ void RustFFI::web_dom_document_queue_content_blocker_removals(Node* document)
 void RustFFI::web_dom_element_invalidate_content_blocker_style_if_needed(Node* element)
 {
     invalidate_content_blocker_style_if_needed(as<Element>(*element));
-}
-
-static Optional<Utf16String> optional_string_from_raw(FlatPtr raw)
-{
-    return raw ? Optional<Utf16String> { Utf16String::from_raw(raw) } : OptionalNone {};
-}
-
-void RustFFI::web_dom_element_tell_style_engine_of_attribute_change(Node* element, QualifiedName::Impl* name_parts, size_t old_value, size_t value)
-{
-    QualifiedName name { *name_parts };
-    as<Element>(*element).tell_style_engine_of_attribute_change(name.local_name(), optional_string_from_raw(old_value), optional_string_from_raw(value), name.namespace_());
-}
-
-void Element::tell_style_engine_of_attribute_change(Utf16FlyString const& local_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
-{
-    CSS::record_element_attribute_changed(*this, local_name, namespace_, old_value, value);
-    if (!document().suppresses_attribute_style_invalidation())
-        CSS::Invalidation::invalidate_style_after_attribute_change(*this, local_name, old_value, value);
 }
 
 // https://drafts.csswg.org/css-overflow-3/#overflow-propagation
@@ -582,31 +553,13 @@ void Element::did_update_inline_style()
     };
     RustFFI::rust_dom_queue_an_attribute_mutation_record(this, &facts);
 
-    if (!document().suppresses_attribute_style_invalidation())
-        CSS::record_element_inline_style_changed(*this, had_style_attribute, true);
+    CSS::record_element_inline_style_changed(*this, had_style_attribute, true);
     bump_dom_tree_version();
 }
 
 void Element::synchronize_style_attribute() const
 {
-    if (!has_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY))
-        return;
-
-    auto& element = const_cast<Element&>(*this);
-    element.set_element_state_flag(RustFFI::ELEMENT_STATE_STYLE_ATTRIBUTE_IS_DIRTY, false);
-
-    Optional<Utf16String> old_value;
-    for (auto const& attribute : element.m_element_core.data.span()) {
-        if (!attribute.name.namespace_().has_value() && attribute.name.local_name() == HTML::AttributeNames::style) {
-            old_value = attribute.value;
-            break;
-        }
-    }
-
-    auto new_value = Utf16String::adopt_raw(CSS::Parser::ValueParserFFI::rust_declaration_block_serialize(element.m_element_core.inline_style->declarations()));
-    RustFFI::rust_dom_write_attribute_value_without_change_steps(&element, HTML::AttributeNames::style.raw_identity(), Utf16String { new_value }.into_raw());
-
-    CSS::record_element_attribute_changed(element, HTML::AttributeNames::style, {}, old_value, new_value);
+    RustFFI::rust_dom_element_synchronize_style_attribute(this);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#queue-an-element-task

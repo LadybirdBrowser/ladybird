@@ -80,6 +80,7 @@ use crate::css::declaration_block::DeclarationBlock;
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::selector::PseudoElementType;
 use crate::css::state_invalidation::invalidate_after_custom_element_state_change;
+use crate::css::state_invalidation::invalidate_style_after_attribute_change;
 use crate::css::style::arrivals::ElementInputChange;
 use crate::css::style::arrivals::record_element_input_changed;
 use crate::css::style::arrivals::record_waiting_element_classes_changed;
@@ -87,6 +88,7 @@ use crate::css::style::arrivals::record_waiting_element_id_changed;
 use crate::css::style::boundary::StyleChange;
 use crate::css::style::bridge::style_engine_record_identity;
 use crate::css::style::document_style::mark_style_attribute_dirty;
+use crate::css::style::dom_inputs::record_element_attribute_changed;
 use crate::css::style::engine_calls::park_element_random_base_values;
 use crate::css::style::engine_calls::unpark_element_random_base_values;
 use crate::css::style::index::StyleAtomID;
@@ -126,14 +128,6 @@ unsafe extern "C" {
 
     /// Whether the CSP list of the relevant settings object of the document of `element` has a policy.
     fn web_dom_element_is_subject_to_content_security_policies(element: RawNodeRef) -> bool;
-
-    /// `old_value` and `value` are raw words, or 0 for none.
-    fn web_dom_element_tell_style_engine_of_attribute_change(
-        element: RawNodeRef,
-        name: NonNull<QualifiedNameImpl>,
-        old_value: usize,
-        value: usize,
-    );
 
     fn web_dom_element_invalidate_content_blocker_style_if_needed(element: RawNodeRef);
     fn web_dom_document_queue_content_blocker_removals(document: RawNodeRef);
@@ -428,20 +422,17 @@ fn style_attribute_is_blocked(main_thread: &mut MainThread<'_>, element: NodeRef
 }
 
 pub(super) fn tell_style_engine_of_attribute_change(
+    main_thread: &mut MainThread<'_>,
     element: NodeRef,
     name: &QualifiedNameImpl,
     old_value: Option<BorrowedString<'_>>,
     value: Option<BorrowedString<'_>>,
 ) {
-    // SAFETY: The element is live, and the caller holds references to the name and the values.
-    unsafe {
-        web_dom_element_tell_style_engine_of_attribute_change(
-            element,
-            name.into(),
-            old_value.map_or(0, BorrowedString::raw),
-            value.map_or(0, BorrowedString::raw),
-        );
-    }
+    let local_name = BorrowedString::of(name.local_name());
+    let namespace = name.namespace().map(BorrowedString::of);
+    let had_old_value = old_value.is_some();
+    record_element_attribute_changed(main_thread, element, local_name, namespace, had_old_value, value);
+    invalidate_style_after_attribute_change(main_thread, element, local_name.raw(), had_old_value, value.is_some());
 }
 
 pub(super) fn run_attribute_change_steps(
@@ -459,7 +450,7 @@ pub(super) fn run_attribute_change_steps(
     }
 
     // NB: The style engine also hears of the changes that attribute_change_steps() returns early for.
-    tell_style_engine_of_attribute_change(element, name, old_value, value);
+    tell_style_engine_of_attribute_change(main_thread, element, name, old_value, value);
 
     let document = element.document();
     let local_name = name.local_name().raw_identity();

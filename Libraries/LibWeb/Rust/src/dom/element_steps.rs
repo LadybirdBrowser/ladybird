@@ -13,7 +13,6 @@
 //! of the class it derives from, but for those that it lists here itself.
 
 use crate::css::declaration_block::DeclaredProperty;
-use crate::dom::entry_node::EntryNode;
 
 use smallvec::SmallVec;
 
@@ -1546,16 +1545,6 @@ pub(crate) fn presentational_hints(
 }
 
 /// Whether an attribute of `element` whose qualified name is `name` is a presentational hint for it.
-///
-/// # Safety
-///
-/// The element must be live, `name` the raw word of a live string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_is_presentational_hint(element: EntryNode<'_>, name: usize) -> bool {
-    let (main_thread, element) = element.enter();
-    attribute_is_presentational_hint(&main_thread, element, name)
-}
-
 pub(crate) fn attribute_is_presentational_hint(main_thread: &MainThread<'_>, element: NodeRef, name: usize) -> bool {
     element_steps(element.class_id())
         .is_presentational_hint

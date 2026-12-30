@@ -130,8 +130,6 @@ pub struct DomHooks {
         added_nodes: ak::Span<'_, NodeRef>,
         removed_nodes: ak::Span<'_, NodeRef>,
     ),
-    /// Writes the declarations of the element's inline style to its style attribute. Runs no script.
-    pub synchronize_style_attribute: extern "C" fn(element: RawNodeRef),
     /// Makes the element's NamedNodeMap, where it has none. Allocates, but runs no script.
     pub ensure_attribute_map: extern "C" fn(element: RawNodeRef),
     /// Gets the Trusted Types-compliant attribute value for the attribute named `name` of the element, given the string
@@ -1167,11 +1165,6 @@ pub(crate) fn throw_not_supported_error(
     message: &str,
 ) {
     (hooks(main_thread).throw_not_supported_error)(exception, ak::Span::new(message.as_bytes()));
-}
-
-#[inline]
-pub(crate) fn synchronize_style_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    (hooks(main_thread).synchronize_style_attribute)(element);
 }
 
 /// Makes `element`'s NamedNodeMap, which holds the Attr nodes of its attributes, where it has none.

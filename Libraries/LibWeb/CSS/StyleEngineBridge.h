@@ -106,11 +106,6 @@ public:
     // A name both a selector and the DOM produce as text, with no interned identity on either side:
     // a language subtag and a `:dir()` keyword. Matched ASCII case-insensitively.
 
-    // The value of one of an identified element's attributes changed: the engine stages it as a fact where
-    // `is_published` says the element's initial features are, which they say what it is until. An attribute name
-    // nothing reads is withheld instead.
-    // NB: libweb_rust stages a change of an element's ID or classes itself, see Rust/src/dom/attributes.rs.
-    void record_element_attribute_change(DOM::Element const&, bool is_published, Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& value);
     // Requests a frame for the first input libweb_rust staged since the last barrier, unless an arrival does.
     void note_staged_first_input();
     // The hover moves to `target`, or off the document for none, as the events of a mouse move hover it, once the rest
