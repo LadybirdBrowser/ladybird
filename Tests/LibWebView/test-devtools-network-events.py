@@ -158,13 +158,10 @@ class NetworkEventClient(devtools["DevToolsClient"]):
     def __init__(self, port):
         self.network_events = {}
         self.network_event_updates = {}
-        self.target_url = None
         super().__init__(port)
 
     def receive(self):
         packet = super().receive()
-        if packet.get("type") == "target-available-form":
-            self.target_url = packet["target"]["url"]
         if packet.get("type") in ["resources-available-array", "resources-updated-array"]:
             for resource_type, resources in packet["array"]:
                 if resource_type != "network-event":
@@ -332,20 +329,16 @@ def check_stopped_fetch(client, origin, server):
 
 
 def wait_for_document_load(client, url):
-    # The next check's script must run in the document at url. evaluate() runs a script again if a target switch drops
-    # its result, so a script that navigates or adds a frame would run twice if the document's load switched the target
-    # while it ran. The server switches the target in a task it queues once the load ends, so wait for the new target.
-    devtools["wait_until"](
-        f"{url} loads",
-        lambda: client.evaluate("document.readyState") == "complete" and client.target_url == url,
-    )
+    while client.target["url"] != url:
+        client.follow_frame_target()
+    assert client.evaluate("document.readyState") == "complete"
 
 
 def check_document_navigation(client, origin):
     redirect_url = f"{origin}/redirect-document"
     document_url = f"{origin}/document"
     subresource_url = f"{origin}/subresource"
-    client.evaluate("location.href = '/redirect-document'; 0")
+    client.submit("location.href = '/redirect-document'; 0")
     subresource_id = client.wait_for_update(subresource_url, "responseContentAvailable")
     requests = [
         event["url"]
@@ -369,7 +362,7 @@ def check_document_navigation(client, origin):
 def check_streamed_document(client, origin, server):
     # The rest of the body follows the headers' report, which the UI process sends before the page takes the body over.
     url = f"{origin}/streamed-document"
-    client.evaluate("location.href = '/streamed-document'; 0")
+    client.submit("location.href = '/streamed-document'; 0")
     client.wait_for_update(url, "responseHeadersAvailable")
     server.release_streamed_document.set()
     resource_id = client.wait_for_update(url, "responseContentAvailable")
