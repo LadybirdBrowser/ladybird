@@ -11,6 +11,10 @@ chrome.omnibox.onInputEntered.addListener((text, disposition) => {
 });
 title().then(initialTitle => parent.postMessage({ initialTitle }, "*"));
 addEventListener("message", async event => {
+    if (event.data === "leave background origin") {
+        localStorage.setItem("leave-origin", "yes");
+        parent.postMessage({ redirectReady: true }, "*");
+    }
     if (event.data === "read background input")
         parent.postMessage({ backgroundInput: await browser.runtime.sendMessage("entered") }, "*");
 });

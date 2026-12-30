@@ -104,6 +104,7 @@ private:
     u32 m_restarts_in_total { 0 };
     // When the load of the page finished last, if it did since the page started.
     Optional<MonotonicTime> m_load_finished_at;
+    Optional<String> m_load_failed_because;
     // The document of the page whose scripts ran, once one did since the page last started. The listeners of a later
     // document, as after a reload, are kept once its scripts ran too.
     Optional<Web::HTML::CrossProcessId> m_started_document_id;

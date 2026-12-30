@@ -15,4 +15,10 @@ second queued input: true
 start: ""
 loaded: ""
 background input: [["startup","currentTab"],["next","currentTab"]]
+restart for redirect: ""
+queued before redirect: true
+redirected background: "The background page left the extension origin"
+delivered after redirect: ["fallback","currentTab"]
+second input after redirect: true
+delivered after failed load: ["later","currentTab"]
 Unclaimed after unload: true
