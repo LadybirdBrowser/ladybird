@@ -1962,6 +1962,44 @@ void Application::focus_location_editor()
         tab->focus_location_editor();
 }
 
+static BrowserWindow* source_window_for_closed_tab(Optional<SessionWindowId> source_window_id, WebView::IsPrivate is_private)
+{
+    if (!source_window_id.has_value())
+        return nullptr;
+    for (auto* widget : QApplication::topLevelWidgets()) {
+        auto* window = as_if<BrowserWindow>(widget);
+        if (window && window->is_private() == is_private && window->session_window_id() == source_window_id)
+            return window;
+    }
+    return nullptr;
+}
+
+Optional<u64> Application::reopen_closed_tab_for_extension(RecentlyClosedSessionUnit const& closed)
+{
+    auto* window = source_window_for_closed_tab(closed.source_window_id, WebView::IsPrivate::No);
+    if (!window)
+        window = non_private_window_if_any();
+    if (window && !window->isVisible())
+        return {};
+
+    OwnPtr<BrowserWindow> pending;
+    if (!window) {
+        pending = make<BrowserWindow>(Vector<URL::URL> {});
+        window = pending.ptr();
+    }
+
+    auto batch = window->batch_reports_to_hub();
+    auto restored = window->restore_closed_tab_for_extension(closed);
+    if (!restored.has_value()) {
+        if (pending && window->session_window_id().has_value())
+            window->session().window_detached(*window->session_window_id());
+        return {};
+    }
+    if (pending)
+        present_window(*pending.leak_ptr(), configuration_for_new_window(), ShowWindow::Yes);
+    return restored;
+}
+
 Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optional<SessionWindowId> unit_id, ReopenClosedWindow reopen_closed_window)
 {
     auto is_private = target_window ? target_window->is_private() : WebView::IsPrivate::No;
@@ -1976,18 +2014,9 @@ Tab* Application::reopen_recently_closed_tab(BrowserWindow* target_window, Optio
 
     auto unit = closed_unit.value().release_value();
 
-    auto* window = target_window;
-    bool restoring_to_source_window = false;
-    if (!unit.was_window && unit.source_window_id.has_value()) {
-        for (auto* widget : QApplication::topLevelWidgets()) {
-            auto* candidate = as_if<BrowserWindow>(widget);
-            if (!candidate || candidate->is_private() != is_private || candidate->session_window_id() != unit.source_window_id)
-                continue;
-            window = candidate;
-            restoring_to_source_window = true;
-            break;
-        }
-    }
+    auto* source = unit.was_window ? nullptr : source_window_for_closed_tab(unit.source_window_id, is_private);
+    auto* window = source ? source : target_window;
+    bool restoring_to_source_window = source != nullptr;
     if ((unit.was_window && reopen_closed_window == ReopenClosedWindow::InNewWindow) || !window) {
         auto configuration = unit.geometry.has_value() ? window_configuration_for(*unit.geometry) : configuration_for_new_window();
         window = &new_window({}, configuration, BrowserWindow::IsPopupWindow::No, is_private);

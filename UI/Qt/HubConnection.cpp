@@ -508,16 +508,15 @@ void HubConnection::extension_restore_closed_tab(Optional<u64> closed_tab_id, IP
         reply("Could not restore object using sessionId."_string, 0);
         return;
     }
-    // NB: As in other browsers, the tab opens in the window it was closed from, or else in the active window.
-    auto* window = Application::the().non_private_window_if_any();
-    if (auto* active_window = Application::the().active_window_if_any(); active_window && active_window->is_private() == WebView::IsPrivate::No)
-        window = active_window;
-    auto* tab = Application::the().reopen_recently_closed_tab(window, closed_tab->id, Application::ReopenClosedWindow::InNewWindow);
-    if (!tab) {
+    auto& application = Application::the();
+    auto restored = application.reopen_closed_tab_for_extension(*closed_tab);
+    if (!restored.has_value()) {
         reply("The tab could not be reopened"_string, 0);
         return;
     }
-    reply({}, tab->view().view_id());
+    application.update_reopen_recently_closed_actions();
+    async_closed_tabs_changed();
+    reply({}, *restored);
 }
 
 // NB: Extensions see no favicons of bookmarks, so the items go without them.
