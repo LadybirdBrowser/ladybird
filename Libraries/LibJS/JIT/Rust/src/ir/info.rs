@@ -427,6 +427,7 @@ impl Op<'_> {
             Op::LoadDateValue => OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::DATES)),
             Op::CheckPropertyAbsenceCacheable => OpInfo::check(ExitKind::BadShape, I::TAGGED),
             Op::CheckNonNegativeInt32 => OpInfo::check(ExitKind::Overflow, I::INT32),
+            Op::CheckTypedArrayLength => OpInfo::check(ExitKind::SlowPath, I::INT32),
             Op::CheckUint32IsInt32 => OpInfo::check(ExitKind::NotInt32, I::INT32),
             Op::LoadTypedArrayLength | Op::LoadTypedArrayDataOffset => {
                 OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::TYPED_ARRAY_STORAGE))

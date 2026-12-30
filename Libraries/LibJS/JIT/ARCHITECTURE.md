@@ -203,6 +203,7 @@ names every op.
 | CheckArray | Exits unless the object has an array's magical length property, independent of its elements storage kind. The value is the object, refined. |
 | CheckDate | Exits unless input 0 is a Date object, of any realm. The value is input 0, refined. |
 | CheckNonNegativeInt32 | Exits unless the int32 input is nonnegative, guarding unsigned lengths above i32::MAX before boxing. The value is the input, refined. |
+| CheckTypedArrayLength | Exits unless the cached length is a positive int32. A zero can mean that the length has to be computed. |
 | CheckUint32IsInt32 | Exits unless the int32 input, the bits of a uint32, is an int32 too: what a `CheckFloat64Int32` of the double of the uint32 checks. The value is the input, refined. |
 | CheckPropertyAbsenceCacheable | Exits unless the object has no other properties than those of its shape, for the names a `GetMissingProperty` cache entry can be for, like the interpreter checks before it relies on such an entry. The value is the object, refined. |
 | CheckNoAlias | Exits if two tagged values have the same bits. Loop invariant code motion uses it to keep a store from changing a hoisted load. |
