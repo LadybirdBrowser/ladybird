@@ -15,13 +15,11 @@
 use super::ReplacedContentInput;
 use super::StyleEngine;
 use super::TransitionBaselines;
-use super::bridge::{ElementBoxKind, borrow};
-use super::bridge::{FfiFrameSetBorder, FfiFrameSetDimension};
+use super::bridge::{FfiFrameSetBorder, FfiFrameSetDimension, borrow};
 use super::index::StyleAtomID;
-use super::pipeline::rule_store::{CascadeLayerID, SheetID};
+use super::pipeline::rule_store::SheetID;
 use super::tree::{FrameSetLayout, StyleNodeID, TableSpans, TreeScopeID};
 use crate::abort_on_panic;
-use crate::css::css_string::CssString;
 use crate::render_state::{ArenaChange, DocumentHost};
 
 /// An array the host lends an entry for the call, as C++ passes an AK `Span`.
@@ -70,63 +68,22 @@ macro_rules! carried {
 carried! {
     bool: bool as "bool" = |value| value;
     u8: u8 as "u8" = |value| value;
-    u32: u32 as "u32" = |value| value;
-    u64: u64 as "u64" = |value| value;
     i64: u64 as "u64" = |value| value as i64;
-    usize: usize as "size_t" = |value| value;
-    StyleAtomID: u32 as "StyleAtomID" = |atom| StyleAtomID(atom);
-    TreeScopeID: u32 as "TreeScopeID" = |tree_scope| TreeScopeID(tree_scope);
-    CascadeLayerID: u32 as "u32" = |layer| CascadeLayerID(layer);
-    ElementBoxKind: ElementBoxKind as "u8" = |box_kind| box_kind;
     Option<StyleNodeID>: u32 as "StyleNodeID" = |node| StyleNodeID::from_raw(node);
-    Option<SheetID>: u32 as "SheetID" = |sheet| sheet.checked_sub(1).map(SheetID);
     [u32; 4]: *const [u32; 4] as "u32 const*" = |values| unsafe { *values };
-    Box<[u16]>: FfiSpan<u16> as "ReadonlySpan<u16>" = |span| unsafe { borrow(span.data, span.size) }.into();
-    // The names of fly strings the host lends, as their raw identities, which a change copies.
-    Box<[CssString]>: FfiSpan<usize> as "ReadonlySpan<FlatPtr>" =
-        |span| unsafe { borrow(span.data, span.size) }.iter().map(|&raw| unsafe { CssString::from_borrowed_raw(raw) }).collect();
-    Box<[u32]>: FfiSpan<u32> as "ReadonlySpan<u32>" = |span| unsafe { borrow(span.data, span.size) }.into();
-    Box<[u64]>: FfiSpan<u64> as "ReadonlySpan<u64>" = |span| unsafe { borrow(span.data, span.size) }.into();
     Box<[StyleAtomID]>: FfiSpan<u32> as "ReadonlySpan<StyleAtomID>" =
         |span| unsafe { borrow(span.data, span.size) }.iter().copied().map(StyleAtomID).collect();
-    Box<[StyleNodeID]>: FfiSpan<u32> as "ReadonlySpan<StyleNodeID>" =
-        |span| unsafe { borrow(span.data, span.size) }.iter().copied().filter_map(StyleNodeID::from_raw).collect();
-    FfiSpan<u32>: FfiSpan<u32> as "ReadonlySpan<StyleNodeID>" = |span| span;
 }
 
-// A change whose style node or sheet the host names as none has nothing to apply.
-macro_rules! required {
-    ($($type:ty),+) => {
-        $(impl Carried for $type {
-            type Ffi = u32;
-            type Held = Option<Self>;
-            #[cfg(test)]
-            const CPP: &'static str = <Option<Self>>::CPP;
-
-            unsafe fn carry(value: u32) -> Option<Self> {
-                // SAFETY: An identity borrows nothing.
-                unsafe { <Option<Self>>::carry(value) }
-            }
-
-            fn applied(held: Option<Self>) -> Option<Self> {
-                held
-            }
-        })+
-    };
-}
-
-required!(StyleNodeID, SheetID);
-
-/// A record the host holds, which the change holds a reference to of its own. A change naming none has nothing to apply.
-impl Carried for std::sync::Arc<super::pipeline::Record> {
-    type Ffi = *const std::ffi::c_void;
+// A change whose style node the host names as none has nothing to apply.
+impl Carried for StyleNodeID {
+    type Ffi = u32;
     type Held = Option<Self>;
     #[cfg(test)]
-    const CPP: &'static str = "void const*";
+    const CPP: &'static str = "StyleNodeID";
 
-    unsafe fn carry(record: *const std::ffi::c_void) -> Option<Self> {
-        // SAFETY: The host holds a reference to the record for the call.
-        unsafe { super::bridge::retain_host_record(record) }
+    unsafe fn carry(value: u32) -> Option<Self> {
+        Self::from_raw(value)
     }
 
     fn applied(held: Option<Self>) -> Option<Self> {
@@ -149,22 +106,6 @@ impl From<Option<std::sync::Arc<super::pipeline::Record>>> for HeldHostRecord {
     }
 }
 
-impl Carried for HeldHostRecord {
-    type Ffi = *const std::ffi::c_void;
-    type Held = Self;
-    #[cfg(test)]
-    const CPP: &'static str = "void const*";
-
-    unsafe fn carry(record: *const std::ffi::c_void) -> Self {
-        // SAFETY: The host holds a reference to the record for the call.
-        Self(unsafe { super::bridge::retain_host_record(record) })
-    }
-
-    fn applied(held: Self) -> Option<Self> {
-        Some(held)
-    }
-}
-
 /// The record a host's pseudo-element let go of as it installed another, or none, which the change holds a reference
 /// to until it applies: what the render side reads of the pseudo-element by its identity until then, as the layout
 /// node's move, stays the record it names.
@@ -175,22 +116,6 @@ pub(crate) struct ReleasedHostRecord(
 impl From<Option<std::sync::Arc<super::pipeline::Record>>> for ReleasedHostRecord {
     fn from(record: Option<std::sync::Arc<super::pipeline::Record>>) -> Self {
         Self(record)
-    }
-}
-
-impl Carried for ReleasedHostRecord {
-    type Ffi = *const std::ffi::c_void;
-    type Held = Self;
-    #[cfg(test)]
-    const CPP: &'static str = "void const*";
-
-    unsafe fn carry(record: *const std::ffi::c_void) -> Self {
-        // SAFETY: The host holds a reference to the record for the call.
-        Self(unsafe { super::bridge::retain_host_record(record) })
-    }
-
-    fn applied(held: Self) -> Option<Self> {
-        Some(held)
     }
 }
 
