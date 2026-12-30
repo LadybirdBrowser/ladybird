@@ -758,7 +758,8 @@ TEST_CASE(persisted_history_survives_reopen)
         auto database = TRY_OR_FAIL(Database::Database::create(database_directory, "HistoryStore"sv));
         auto store = create_persisted_store(*database);
 
-        auto entry = store->entry_for_url(parse_url("https://persist.example.com/"sv));
+        auto url = parse_url("https://persist.example.com/"sv);
+        auto entry = store->entry_for_url(url);
         VERIFY(entry.has_value());
 
         EXPECT_EQ(entry->title, Optional<String> { "Persisted title"_string });
@@ -766,6 +767,16 @@ TEST_CASE(persisted_history_survives_reopen)
         EXPECT_EQ(entry->last_visited_time, UnixDateTime::from_seconds_since_epoch(77));
         VERIFY(entry->favicon_png.has_value());
         EXPECT(entry->favicon_png->bytes() == "foo"sv.bytes());
+
+        // Break the lookup's favicon join while leaving the history upsert usable.
+        TRY_OR_FAIL(database->execute_raw("ALTER TABLE Favicons RENAME COLUMN png_data TO unavailable;"sv));
+        EXPECT(!store->record_visit(url, "Changed title"_string, UnixDateTime::from_seconds_since_epoch(78)).entry.has_value());
+        TRY_OR_FAIL(database->execute_raw("ALTER TABLE Favicons RENAME COLUMN unavailable TO png_data;"sv));
+
+        auto retry = store->record_visit(url, {}, UnixDateTime::from_seconds_since_epoch(79));
+        VERIFY(retry.entry.has_value());
+        EXPECT_EQ(retry.entry->visit_count, 2u);
+        EXPECT_EQ(retry.entry->title, Optional<String> { "Persisted title"_string });
     }
 }
 
@@ -1009,6 +1020,18 @@ TEST_CASE(persisted_history_page_entries_are_paginated_and_searchable)
     auto store = create_persisted_store(*database);
 
     expect_history_page_entries_are_paginated_and_searchable(*store);
+
+    // A failed scan or page lookup must not return an empty or partial result.
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE History RENAME COLUMN visit_count TO unavailable;"sv));
+    EXPECT(store->most_visited_pages(4, false, false).is_error());
+    EXPECT(store->try_list_entries({}, 0, 4, {}).is_error());
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE History RENAME COLUMN unavailable TO visit_count;"sv));
+
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE Favicons RENAME COLUMN png_data TO unavailable;"sv));
+    EXPECT(store->most_visited_pages(4, false, true).is_error());
+    TRY_OR_FAIL(database->execute_raw("ALTER TABLE Favicons RENAME COLUMN unavailable TO png_data;"sv));
+    EXPECT_EQ(TRY_OR_FAIL(store->most_visited_pages(4, false, true)).size(), 4uz);
+    EXPECT_EQ(TRY_OR_FAIL(store->try_list_entries({}, 0, 4, {})).size(), 4uz);
 }
 
 TEST_CASE(persisted_history_entries_can_be_removed)
