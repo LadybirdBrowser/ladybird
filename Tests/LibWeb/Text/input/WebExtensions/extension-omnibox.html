@@ -10,6 +10,7 @@
         const { id, uuid } = JSON.parse(await internals.loadTestExtension("omnibox"));
         const { nextMessage } = messageQueue();
         const input = (action, text) => internals.extensionOmniboxForTesting(action, text);
+        let unloaded = false;
         try {
             const frame = document.createElement("iframe");
             frame.src = `moz-extension://${uuid}/page.html`;
@@ -63,8 +64,21 @@
             const later = await nextMessage(m => m.entered && m.entered[0] === "later");
             println(`delivered after failed load: ${JSON.stringify(later.entered)}`);
             fallbackFrame.remove();
+
+            println(`restart for unload: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+            const unloadFrame = document.createElement("iframe");
+            unloadFrame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(unloadFrame);
+            await nextMessage(m => m.initialTitle);
+            println(`queued before unload: ${(await input("currentTab", "books abandoned")) === id}`);
+            println(`unload: "${await internals.unloadExtension(id)}"`);
+            unloaded = true;
+            unloadFrame.contentWindow.postMessage("read page input", "*");
+            const { pageInput } = await nextMessage(m => m.pageInput);
+            println(`pending input after unload: ${pageInput.length}`);
+            unloadFrame.remove();
         } finally {
-            await internals.unloadExtension(id);
+            if (!unloaded) await internals.unloadExtension(id);
         }
         println(`Unclaimed after unload: ${(await input("currentTab", "books more")) === ""}`);
     }

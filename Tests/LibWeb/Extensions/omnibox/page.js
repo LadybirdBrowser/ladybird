@@ -2,7 +2,9 @@ const title = async () => (await browser.tabs.getCurrent()).title ?? "unavailabl
 
 browser.omnibox.setDefaultSuggestion({ description: "Search the\n   library" });
 
+const enteredOnPage = [];
 browser.omnibox.onInputEntered.addListener(async (text, disposition) => {
+    enteredOnPage.push([text, disposition]);
     chrome.omnibox.setDefaultSuggestion({ description: `Last search: ${text}` });
     parent.postMessage({ entered: [text, disposition], title: await title() }, "*");
 });
@@ -17,4 +19,5 @@ addEventListener("message", async event => {
     }
     if (event.data === "read background input")
         parent.postMessage({ backgroundInput: await browser.runtime.sendMessage("entered") }, "*");
+    if (event.data === "read page input") parent.postMessage({ pageInput: enteredOnPage }, "*");
 });
