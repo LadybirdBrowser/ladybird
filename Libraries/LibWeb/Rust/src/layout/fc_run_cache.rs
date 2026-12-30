@@ -859,16 +859,17 @@ impl FcRunCacheStore {
         stored
     }
 
-    /// Releases stale entries after their last chance to supply reusable inline line data. Keeps the entry whose
+    /// Takes out stale entries after their last chance to supply reusable inline line data. Keeps the entry whose
     /// fragments the box committed, which `is_committed` finds, beside the latest one, and drops the entries holding
     /// fragments the box did not commit once they went unused for a while, except the latest entry of a box that
-    /// committed none.
+    /// committed none. Answers the entries it dropped, for the caller to free.
     pub(super) fn sweep_pending_entries(
         &mut self,
         mut keep: impl FnMut(u32, FcRunCacheValidity) -> bool,
         mut is_committed: impl FnMut(Node, &FcRunCacheEntry) -> bool,
         layout_pass_count: u64,
-    ) {
+    ) -> Vec<std::sync::Arc<FcRunCacheEntry>> {
+        let mut dropped = Vec::new();
         let Self {
             slots,
             child_list_changes,
@@ -880,27 +881,31 @@ impl FcRunCacheStore {
                 return false;
             };
             let mut earlier = std::mem::take(&mut entries.earlier);
-            entries.committed.take_if(|committed| !keep(slot, committed.validity));
-            entries.latest.take_if(|latest| !keep(slot, latest.validity));
-            earlier.retain(|earlier| keep(slot, earlier.validity));
+            dropped.extend(entries.committed.take_if(|committed| !keep(slot, committed.validity)));
+            dropped.extend(entries.latest.take_if(|latest| !keep(slot, latest.validity)));
+            take_entries(&mut earlier, &mut dropped, |earlier| !keep(slot, earlier.validity));
             let mut is_committed =
                 |entry: &FcRunCacheEntry| is_committed(Node::new(slot, entry.validity.slot_generation), entry);
             if entries.latest.as_deref().is_some_and(&mut is_committed) {
-                entries.committed = None;
+                dropped.extend(entries.committed.take());
             } else if let Some(index) = earlier.iter().position(|earlier| {
                 // NB: An earlier entry was not committed when a later store moved it aside, so only a replay since
                 //     can have committed its fragments.
                 earlier.was_used_by_the_last_layout(layout_pass_count) && is_committed(earlier)
             }) {
-                entries.committed = Some(earlier.remove(index));
+                dropped.extend(entries.committed.replace(earlier.remove(index)));
             } else {
-                entries.committed.take_if(|committed| !is_committed(committed));
+                dropped.extend(entries.committed.take_if(|committed| !is_committed(committed)));
             }
-            earlier.retain(|earlier| !earlier.holds_fragments_unused_too_long(layout_pass_count));
+            take_entries(&mut earlier, &mut dropped, |earlier| {
+                earlier.holds_fragments_unused_too_long(layout_pass_count)
+            });
             if entries.committed.is_some() {
-                entries
-                    .latest
-                    .take_if(|latest| latest.holds_fragments_unused_too_long(layout_pass_count));
+                dropped.extend(
+                    entries
+                        .latest
+                        .take_if(|latest| latest.holds_fragments_unused_too_long(layout_pass_count)),
+                );
             }
             if entries.latest.is_none() && !earlier.is_empty() {
                 entries.latest = Some(earlier.remove(0));
@@ -918,7 +923,23 @@ impl FcRunCacheStore {
             }
             may_go_unused
         });
+        dropped
     }
+}
+
+/// Moves the entries of `entries` that `drops` picks to `dropped`.
+fn take_entries(
+    entries: &mut EarlierEntriesOfBox,
+    dropped: &mut Vec<std::sync::Arc<FcRunCacheEntry>>,
+    mut drops: impl FnMut(&FcRunCacheEntry) -> bool,
+) {
+    entries.retain(|entry| {
+        let keeps = !drops(entry);
+        if !keeps {
+            dropped.push(entry.clone());
+        }
+        keeps
+    });
 }
 
 fn shared_entry_in_allocation_of(

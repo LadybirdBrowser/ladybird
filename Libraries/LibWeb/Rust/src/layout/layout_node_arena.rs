@@ -1059,6 +1059,9 @@ impl FreedSubtree {
     }
 }
 
+/// How many entries of the run cache a sweep drops at least before the pool frees them.
+const MINIMUM_ENTRIES_DROPPED_ON_ANOTHER_THREAD: usize = 32;
+
 const MAXIMUM_PRE_ORDER_LABEL_STRIDE: u64 = 1 << 32;
 
 /// How many bound rows a chunk of a published bound row column holds.
@@ -2011,7 +2014,7 @@ impl LayoutNodeArena {
     /// previous sweep, or can still age out. Stale entries survive until commit so inline layout can reuse their
     /// undamaged line prefixes.
     pub(crate) fn sweep_stale_fc_run_cache_entries(&self, store: &mut super::fc_run_cache::FcRunCacheStore) {
-        store.sweep_pending_entries(
+        let dropped = store.sweep_pending_entries(
             |slot, validity| {
                 let Some(metadata) = self.slot_metadata.get(slot as usize) else {
                     return false;
@@ -2025,6 +2028,12 @@ impl LayoutNodeArena {
             |box_, entry| entry.holds_committed_fragments(self, box_),
             self.layout_pass_count(),
         );
+        // OPTIMIZATION: Freeing the entries takes longer than finding them, and nothing waits for their memory.
+        if dropped.len() >= MINIMUM_ENTRIES_DROPPED_ON_ANOTHER_THREAD
+            && let Some(pool) = self.with_style_store(crate::css::style::RetainedState::started_style_layout_pool)
+        {
+            pool.spawn(move || drop(dropped));
+        }
     }
 
     /// Checks that the calling thread may reach the arena: the Render thread, which the arena's render state lives
