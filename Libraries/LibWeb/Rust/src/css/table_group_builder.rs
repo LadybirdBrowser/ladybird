@@ -17,7 +17,7 @@ use crate::css::style_value::{
     GridTrackSizeListPayload, PositionPayload, RatioPayload, RectPayload, ScrollbarColorPayload, ShadowPayload,
     TransformationPayload,
 };
-use libgfx_rust::trigonometry;
+use libgfx_rust::{FloatMatrix4x4, trigonometry};
 pub(crate) use libweb_css_parser::css::table_group_builder::*;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -47,6 +47,8 @@ use crate::css::computed_values::{
 };
 use crate::css::css_enums::keyword;
 use crate::css::css_pixels::CssPixels;
+use crate::css::css_tokenizer::TokenizerInput;
+use crate::css::parser::value_parser::{SpecialContext, parse_property_value_in_special_context};
 use crate::css::property_metadata::property_id;
 use crate::css::retained_fly_string::{RetainedUtf16FlyString, RetainedUtf16FlyStringList};
 use crate::css::style_value::{GridTrackEntryKind, RetainedGridTrackEntry, RetainedStyleValueData, StyleValueData};
@@ -1171,25 +1173,51 @@ pub(crate) fn transformation_to_matrix(
 }
 
 /// The matrix of a <transform-function> value, row by row, if it has one without a layout.
-pub fn transform_matrix(value: &crate::css::typed_om::RetainedStyleValue) -> Option<[f32; 16]> {
-    let mut matrix = [0.0_f32; 16];
-    let mut is_2d = true;
-    rust_transform_list_to_abstract_matrix(value.data(), ak::SpanMut::new(matrix.as_mut_slice()), &mut is_2d)
-        .then_some(matrix)
+pub fn transform_matrix(value: &crate::css::typed_om::RetainedStyleValue) -> Option<FloatMatrix4x4> {
+    transform_list_to_abstract_matrix(value.data()).map(|(matrix, _)| matrix)
+}
+
+/// https://drafts.fxtf.org/geometry/#parse-a-string-into-an-abstract-matrix
+/// The matrix and 2dTransform, or None for failure.
+pub fn parse_a_string_into_an_abstract_matrix(transform_list: &ak::Utf16String) -> Option<(FloatMatrix4x4, bool)> {
+    // 1. If transformList is the empty string, set it to the string "matrix(1, 0, 0, 1, 0, 0)".
+    let transform_list = if transform_list.is_empty() {
+        TokenizerInput::Latin1(b"matrix(1, 0, 0, 1, 0, 0)")
+    } else {
+        transform_list.as_units().into()
+    };
+
+    // 2. Parse transformList into parsedValue given the grammar for the CSS transform property. The result will be a
+    //    <transform-list>, the keyword none, or failure. If parsedValue is failure, or any <transform-function> has
+    //    <length> values without absolute length units, or any keyword other than none is used, then return failure.
+    //    [CSS3-SYNTAX] [CSS3-TRANSFORMS]
+    let parsed_value = parse_property_value_in_special_context(
+        SpecialContext::DOMMatrixInitString,
+        property_id::TRANSFORM,
+        transform_list,
+    )?;
+    match &*parsed_value {
+        StyleValueData::Keyword { keyword } if *keyword != keyword::NONE => return None,
+        StyleValueData::Unresolved(_) => return None,
+        _ => {}
+    }
+
+    // 3. If parsedValue is none, set parsedValue to a <transform-list> containing a single identity matrix.
+    // 4. Let 2dTransform track the 2D/3D dimension status of parsedValue.
+    // 5. Transform all <transform-function>s to 4x4 abstract matrices by following the “Mathematical Description of
+    //    Transform Functions”. [CSS3-TRANSFORMS]
+    // 6. Let matrix be a 4x4 abstract matrix as shown in the initial figure of this section. Post-multiply all
+    //    matrices from left to right and set matrix to this product.
+    // 7. Return matrix and 2dTransform.
+    // NB: A <length> without an absolute unit is a failure as well, as its function does not resolve.
+    transform_list_to_abstract_matrix(&parsed_value)
 }
 
 /// The abstract matrix of a parsed `transform` value or of one transform function, as DOMMatrix
-/// parses a string into one: the product of the functions' matrices, and whether every function is
-/// two-dimensional. False when a function needs a box or a font to resolve: a relative length, a
-/// percentage of a length, a calculation that does not simplify, or a tree-counting function.
-/// https://drafts.fxtf.org/geometry/#parse-a-string-into-an-abstract-matrix
-/// The matrix is written to the 16 floats of `out_matrix`, row by row.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_transform_list_to_abstract_matrix(
-    value: &StyleValueData,
-    out_matrix: ak::SpanMut<'_, f32>,
-    out_is_2d: &mut bool,
-) -> bool {
+/// parses a string into one: the product of the functions' matrices, and whether every
+/// function is two-dimensional. None when a function needs a box or a font to resolve: a relative
+/// length, a percentage of a length, a calculation that does not simplify, or a tree-counting function.
+fn transform_list_to_abstract_matrix(value: &StyleValueData) -> Option<(FloatMatrix4x4, bool)> {
     use crate::css::serialize::transform_function as functions;
 
     // The keyword none is no function at all.
@@ -1198,7 +1226,7 @@ pub extern "C" fn rust_transform_list_to_abstract_matrix(
         _ => &[],
     };
     let single_function = matches!(value, StyleValueData::Transformation { .. }).then_some(value);
-    let mut matrix = libgfx_rust::FloatMatrix4x4::identity();
+    let mut matrix = FloatMatrix4x4::identity();
     let mut is_2d = true;
     for function in transform_list
         .iter()
@@ -1206,7 +1234,7 @@ pub extern "C" fn rust_transform_list_to_abstract_matrix(
         .chain(single_function)
     {
         let StyleValueData::Transformation(transformation_payload) = function else {
-            return false;
+            return None;
         };
         let TransformationPayload {
             transform_function,
@@ -1225,7 +1253,7 @@ pub extern "C" fn rust_transform_list_to_abstract_matrix(
             .zip(parameters)
             .all(|(value, &parameter)| resolves_without_a_box(parameter, value.data()))
         {
-            return false;
+            return None;
         }
         // https://drafts.csswg.org/css-transforms-1/#two-d-transform-functions
         is_2d &= matches!(
@@ -1243,13 +1271,11 @@ pub extern "C" fn rust_transform_list_to_abstract_matrix(
                 | functions::SKEW_Y
         );
         let function_matrix = transformation_to_matrix(*transform_function, values);
-        matrix = matrix.multiplied(libgfx_rust::FloatMatrix4x4 {
+        matrix = matrix.multiplied(FloatMatrix4x4 {
             elements: std::array::from_fn(|row| std::array::from_fn(|column| function_matrix[row * 4 + column])),
         });
     }
-    out_matrix.into_slice().copy_from_slice(matrix.elements.as_flattened());
-    *out_is_2d = is_2d;
-    true
+    Some((matrix, is_2d))
 }
 
 fn resolves_without_a_box(parameter: u8, value: &StyleValueData) -> bool {
