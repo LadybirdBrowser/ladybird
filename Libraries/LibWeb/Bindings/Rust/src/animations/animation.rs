@@ -54,8 +54,6 @@ use crate::dom::event_target::dispatch;
 
 unsafe extern "C" {
     fn web_animation_perform_host_effect(effect: *const c_void);
-    /// The WindowProxy of the relevant Window of the node, which it writes to `window` if that is not null.
-    fn web_html_relevant_window_proxy(node: *mut c_void, window: *mut *mut c_void) -> *mut c_void;
     fn web_animation_update_style_of_element(
         node: *mut c_void,
         has_pseudo_element: bool,
@@ -1141,7 +1139,7 @@ fn dispatch_pending_css_event(vm: &Vm, animation: &AnimationRecordRef, event: &P
 /// Creates the time event of the animation of an SVG animation element the pending animation event queue held, and
 /// dispatches it at the element.
 fn dispatch_pending_time_event(vm: &Vm, animation: &AnimationRecordRef, event: &PendingAnimationEvent) {
-    use crate::dom::document::CppDocument;
+    use crate::dom::document::{CppDocument, relevant_window_proxy};
     use crate::svg::time_event::TimeEvent;
 
     let element = animation
@@ -1165,9 +1163,7 @@ fn dispatch_pending_time_event(vm: &Vm, animation: &AnimationRecordRef, event: &
     .is_some();
     // SAFETY: As above.
     let view = has_window
-        .then(|| unsafe {
-            window_proxy_object(web_html_relevant_window_proxy(element.as_ptr(), core::ptr::null_mut()))
-        })
+        .then(|| unsafe { window_proxy_object(relevant_window_proxy(element.cast().as_ref())) })
         .flatten();
     let time_event = TimeEvent::create(vm, event.unsafe_creation_time, &r#type, view, event.detail);
     // SAFETY: The animation keeps its animation element alive.

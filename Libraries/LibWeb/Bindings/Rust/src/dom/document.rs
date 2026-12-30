@@ -76,6 +76,7 @@ use crate::bindings::dom_node::{
 };
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
+use crate::bindings::interface::realm_of_node_document;
 use crate::bindings::interface::{Ref, cell_from_abi};
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
@@ -197,6 +198,14 @@ fn storage_holder_cell(storage_type: StorageType) -> DocumentCell {
         StorageType::Local => DocumentCell::LocalStorageHolder,
         StorageType::Session => DocumentCell::SessionStorageHolder,
     }
+}
+
+/// The WindowProxy, an HTML::WindowProxy, of the Window that is the relevant global object of `node`.
+pub(crate) fn relevant_window_proxy(node: &NodeCell) -> *mut c_void {
+    window_from_global_object(realm_of_node_document(node).global_object())
+        .expect("the relevant global object of a node with a view is a Window")
+        .state()
+        .window()
 }
 
 /// The node document of the node.

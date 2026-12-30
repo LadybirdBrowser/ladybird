@@ -11,8 +11,8 @@
 //! hit test the input and compute the coordinates of the DND events, see page/pointers/dragging.rs; this runs the steps.
 
 use crate::bindings::world::on_main_thread;
+use crate::dom::document::relevant_window_proxy;
 use core::cell::{Cell, RefCell};
-use core::ffi::c_void;
 use libweb_rust::dom::bindings::OnMainThread;
 use std::rc::Rc;
 
@@ -34,11 +34,6 @@ use crate::dom::event_target;
 use crate::ui_events::mouse_event::MouseEvent;
 use crate::ui_events::platform_event::PlatformPointerInput;
 use crate::ui_events::ui_event::{UIEvent, UIEventData};
-
-unsafe extern "C" {
-    /// The WindowProxy of the relevant Window of the node, which it writes to `window` if that is not null.
-    fn web_html_relevant_window_proxy(node: *mut c_void, window: *mut *mut c_void) -> *mut c_void;
-}
 
 /// The state of the input devices that the DND events of one iteration of the drag-and-drop operation report, with their
 /// coordinates.
@@ -177,10 +172,7 @@ impl DragAndDropOperation {
 
         // 3. Let window be the relevant global object of the Document object of the specified target element.
         // NB: The view is the WindowProxy of that Window, and none where there is no target.
-        // SAFETY: The target is a live node.
-        let view = target.map_or(core::ptr::null_mut(), |target| unsafe {
-            web_html_relevant_window_proxy(target.as_ptr(), core::ptr::null_mut())
-        });
+        let view = target.map_or(core::ptr::null_mut(), |target| relevant_window_proxy(target.cell()));
 
         // 9. Let event be the result of creating an event using DragEvent.
         // 10. Initialize event's type attribute to e, its bubbles attribute to true, its view attribute to window, its

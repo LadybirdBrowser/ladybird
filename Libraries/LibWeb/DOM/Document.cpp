@@ -16,6 +16,7 @@
 #include <AK/InsertionSort.h>
 #include <AK/JsonObjectSerializer.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/Random.h>
 #include <AK/ScopeGuard.h>
 #include <AK/StringBuilder.h>
 #include <AK/TemporaryChange.h>
@@ -55,7 +56,6 @@
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/ContentSecurityPolicy/BlockingAlgorithms.h>
-#include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/CommitMessages.h>
 #include <LibWeb/DOM/CustomEvent.h>
@@ -382,7 +382,7 @@ void Document::initialize_from_navigation_params(HTML::NavigationParams const& n
     // INTEROP: A document that a reload or a traversal populates has no navigation ID, and other engines give its load
     //          one for WebDriver BiDi.
     if (!m_document_core.navigation_id.has_value() && WebDriver::BiDi::is_active())
-        m_document_core.navigation_id = Utf16String::from_utf8(Crypto::generate_random_uuid());
+        m_document_core.navigation_id = Utf16String::from_utf8(generate_random_uuid());
     set_id(initialization.document_id);
 
     set_container_document_origins(initialization.container_document_origins);
@@ -4355,7 +4355,7 @@ void web_dom_document_set_page_showing(Document* document, bool value)
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document* document)
 {
     if (WebDriver::BiDi::is_active())
-        document->set_during_loading_navigation_id_for_webdriver_bidi(Utf16String::from_utf8(Crypto::generate_random_uuid()));
+        document->set_during_loading_navigation_id_for_webdriver_bidi(Utf16String::from_utf8(generate_random_uuid()));
 }
 
 }

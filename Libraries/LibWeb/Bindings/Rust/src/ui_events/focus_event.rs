@@ -6,8 +6,6 @@
 
 //! FocusEvent, https://w3c.github.io/uievents/#interface-focusevent
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::dom::bindings::event_target_of_node;
@@ -21,15 +19,11 @@ use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::wrap_wrappable;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::document::relevant_window_proxy;
 use crate::dom::event::AnyEvent;
 use crate::dom::event::EventInterface;
 use crate::dom::event::inherits_event;
 use libweb_rust::dom::bindings::EventRef;
-
-unsafe extern "C" {
-    /// The WindowProxy of the relevant Window of the node, which it writes to `window` if that is not null.
-    fn web_html_relevant_window_proxy(node: *mut c_void, window: *mut *mut c_void) -> *mut c_void;
-}
 
 /// The dictionary FocusEventInit of UIEvents/FocusEvent.idl.
 pub(crate) struct FocusEventInit {
@@ -97,9 +91,7 @@ pub(crate) fn create_focus_event(
 ) -> EventRef {
     // NB: The view of a focus event is the relevant global object of target's node document either way, and the
     //     event's view attribute is initialized to its WindowProxy.
-    // SAFETY: The target is live, and LibWeb returns the live relevant WindowProxy of its node document.
-    let view =
-        unsafe { web_html_relevant_window_proxy(core::ptr::from_ref(target).cast_mut().cast(), core::ptr::null_mut()) };
+    let view = relevant_window_proxy(target);
     let (r#type, bubbles) = match event_type {
         FocusEventType::Focus => (FOCUS, false),
         FocusEventType::Blur => (BLUR, false),

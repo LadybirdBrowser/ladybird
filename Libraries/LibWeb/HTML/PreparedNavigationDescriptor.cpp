@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/Crypto/Crypto.h>
+#include <AK/Random.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/NavigateParams.h>
 #include <LibWeb/HTML/NavigationSourceSnapshot.h>
@@ -17,7 +17,7 @@ namespace Web::HTML {
 // Step 7, which generates navigationId.
 static Utf16String generate_a_navigation_id()
 {
-    auto uuid = Crypto::generate_random_uuid();
+    auto uuid = generate_random_uuid();
     return Utf16String::from_ascii_without_validation(uuid.bytes());
 }
 
