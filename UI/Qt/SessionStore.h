@@ -111,6 +111,16 @@ struct RecentlyClosedSessionUnit {
     Optional<i64> source_tab_index;
     bool pinned { false };
     Optional<u64> source_view_id;
+
+    // Only the extension list needs details of each tab in a closed window.
+    struct Tab {
+        URL::URL url;
+        bool active;
+        bool pinned;
+        Optional<u64> source_view_id;
+    };
+    Vector<Tab> tabs {};
+    bool maximized { false };
 };
 
 // What startup recovery does with the windows the last run left open.
@@ -257,6 +267,7 @@ public:
     // The closed units, most recently closed first.
     enum class ClosedUnitsFor {
         Browser,
+        ExtensionList,
         ExtensionRestore,
     };
     Vector<RecentlyClosedSessionUnit> recently_closed_units(size_t limit, ClosedUnitsFor = ClosedUnitsFor::Browser) const;

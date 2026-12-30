@@ -2508,7 +2508,7 @@ bool SessionStore::ClosedUnit::is_available_to_extensions() const
         return false;
     if (kind == UnitKind::ClosedTab)
         return tabs.size() == 1;
-    return WebView::ExtensionPlaces::can_restore_closed_window(tabs.size());
+    return kind == UnitKind::ClosedWindow && WebView::ExtensionPlaces::can_restore_closed_window(tabs.size());
 }
 
 Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t limit, ClosedUnitsFor target) const
@@ -2533,6 +2533,15 @@ Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t lim
             .pinned = active_tab.pinned,
             .source_view_id = active_tab.extension_values ? Optional<u64> { active_tab.extension_values->source() } : Optional<u64> {},
         });
+        if (target == ClosedUnitsFor::ExtensionList && unit.kind == UnitKind::ClosedWindow) {
+            auto& window = units.last();
+            window.maximized = unit.geometry.has_value() && unit.geometry->maximized;
+            window.tabs.ensure_capacity(unit.tabs.size());
+            for (size_t j = 0; j < unit.tabs.size(); ++j) {
+                auto const& tab = unit.tabs[j];
+                window.tabs.unchecked_append({ tab.active_url, index_as_i64(j) == active_tab_index, tab.pinned, tab.extension_values ? Optional<u64> { tab.extension_values->source() } : Optional<u64> {} });
+            }
+        }
     }
     return units;
 }

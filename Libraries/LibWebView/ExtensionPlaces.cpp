@@ -10,6 +10,7 @@
 #include <AK/JsonObject.h>
 #include <AK/JsonValue.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/StringBuilder.h>
 #include <LibDatabase/Database.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
@@ -127,6 +128,7 @@ struct TestBookmarks {
     } observer;
 };
 
+static NeverDestroyed<HashMap<u64, Vector<JsonObject>>> s_test_closed_sessions;
 static NeverDestroyed<HashMap<u64, NonnullOwnPtr<TestBookmarks>>> s_test_bookmarks;
 
 static BookmarkStore& bookmarks_for_testing(Extension const& extension)
@@ -145,27 +147,11 @@ static NeverDestroyed<HashMap<u64, TestHistoryClear>> s_test_history_clears;
 
 void extension_did_unload(Extension const& extension)
 {
+    s_test_closed_sessions->remove(extension.load_serial());
     s_test_bookmarks->remove(extension.load_serial());
     s_test_histories->remove(extension.load_serial());
     if (auto clear = s_test_history_clears->take(extension.load_serial()); clear.has_value() && clear->reply)
         clear->reply(false);
-}
-
-// The closed tabs of the tests, most recently closed first, as the UI tells of them, for each extension, so that copies
-// of a test that run at the same time do not see each other's. A normal browser never has them.
-static constexpr size_t max_closed_sessions_for_testing = 25;
-struct ClosedSessionForTesting {
-    u64 id { 0 };
-    String url;
-    i64 closed_at { 0 };
-    Optional<u64> window_key;
-    Optional<u64> source_view_id;
-};
-static Vector<ClosedSessionForTesting>& closed_sessions_for_testing(String const& extension_id)
-{
-    VERIFY(is_test_mode());
-    static NeverDestroyed<HashMap<String, Vector<ClosedSessionForTesting>>> closed_tabs;
-    return closed_tabs->ensure(extension_id);
 }
 
 static JsonObject page_json(ExtensionHistoryPage const& page)
@@ -226,21 +212,65 @@ bool can_restore_closed_window(size_t tab_count)
     return tab_count > 0 && tab_count <= FFI::MAX_NEW_WINDOW_URLS;
 }
 
-static String read_closed_sessions_for_testing(String const& extension_id)
+// A window has one session ID, however many tabs it contains. Reserve room for all
+// IDs before adding any tab details, so one large window can't hide the other entries.
+String serialize_closed_sessions(ReadonlySpan<JsonObject> entries)
 {
-    JsonArray array;
-    for (auto const& closed_tab : closed_sessions_for_testing(extension_id)) {
-        JsonObject object;
-        object.set("id"sv, closed_tab.id);
-        object.set("url"sv, closed_tab.url);
-        if (closed_tab.source_view_id.has_value())
-            object.set("sourceView"sv, *closed_tab.source_view_id);
-        object.set("closedAt"sv, closed_tab.closed_at);
-        if (closed_tab.window_key.has_value())
-            object.set("window"sv, *closed_tab.window_key);
-        array.must_append(move(object));
+    entries = entries.trim(FFI::MAX_SESSION_RESULTS);
+    Vector<String> records;
+    size_t size = 2; // The surrounding brackets.
+    for (auto const& entry : entries) {
+        JsonObject summary;
+        entry.for_each_member([&](auto const& key, auto const& value) {
+            if (key == "tabs"sv)
+                summary.set(key, JsonValue {});
+            else if (key != "url"sv)
+                summary.set(key, value);
+        });
+        if (!records.is_empty())
+            ++size; // The comma between entries.
+        records.append(summary.serialized());
+        size += records.last().byte_count();
     }
-    return array.serialized();
+
+    if (size > FFI::MAX_CLOSED_SESSIONS_JSON_LENGTH)
+        return {};
+
+    for (size_t i = 0; i < entries.size(); ++i) {
+        auto const& entry = entries[i];
+        // Don't serialize a large window if the unescaped text alone is too big.
+        auto available = FFI::MAX_CLOSED_SESSIONS_JSON_LENGTH - size + records[i].byte_count();
+        size_t text_bytes = 0;
+        auto too_large = [&](JsonObject const& tab) {
+            if (auto url = tab.get_string("url"sv); url.has_value())
+                text_bytes += url->byte_count();
+            return text_bytes > available;
+        };
+        if (auto tabs = entry.get_array("tabs"sv); tabs.has_value()) {
+            if (any_of(tabs->values(), [&](auto const& tab) { return tab.is_object() && too_large(tab.as_object()); }))
+                continue;
+        } else if (too_large(entry)) {
+            continue;
+        }
+
+        auto record = entry.serialized();
+        if (record.byte_count() <= available) {
+            size = size - records[i].byte_count() + record.byte_count();
+            records[i] = move(record);
+        }
+    }
+
+    StringBuilder builder;
+    builder.append('[');
+    builder.join(","sv, records);
+    builder.append(']');
+    return MUST(builder.to_string());
+}
+
+static String read_closed_sessions_for_testing(Extension const& extension, u64 max_results)
+{
+    auto& entries = s_test_closed_sessions->ensure(extension.load_serial());
+    return serialize_closed_sessions(entries.span().trim(max_results));
 }
 
 static void respond(Request const& request, ExtensionAPIAnswer const& answer)
@@ -444,7 +474,7 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
             auto done = [request = begin()](IPC::ReplyOr<bool> forgotten) {
                 request.did_receive_reply();
                 if (forgotten.is_error())
-                    return request.reply("The closed tabs are not available"_string, {});
+                    return request.reply("The closed sessions are not available"_string, {});
                 if (!forgotten.value())
                     return request.reply("Could not find the closed tab in this window"_string, {});
                 request.reply({}, "null"_string);
@@ -452,10 +482,10 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
             if (s_ui->forget_closed_tab) {
                 s_ui->forget_closed_tab(key, forget->closed_session_id, move(done));
             } else if (is_test_mode()) {
-                bool removed = closed_sessions_for_testing(extension.id()).remove_first_matching([&](auto const& tab) {
-                    if (tab.id != forget->closed_session_id)
+                bool removed = s_test_closed_sessions->ensure(extension.load_serial()).remove_first_matching([&](auto const& entry) {
+                    if (entry.has("tabs"sv) || entry.get_u64("id"sv) != forget->closed_session_id)
                         return false;
-                    auto source = tab.window_key;
+                    auto source = entry.get_u64("window"sv);
                     if (source.has_value() && !FFI::web_extensions_window_model_window_with_key(&ExtensionTabs::window_model(), *source))
                         source.clear();
                     return source == key;
@@ -469,26 +499,42 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
             return;
         }
         if (auto const* restore = value.get_pointer<Extension::RestoreClosedSession>()) {
-            if (!s_ui->restore_closed_session)
-                return reject("The closed tabs are not available"_string);
-            s_ui->restore_closed_session(restore->closed_session_id, [request = begin()](auto error, u64 tab_id, Optional<u64> window_key) mutable {
-                closed_session_restored(move(request), error, tab_id, window_key);
-            });
-            return;
+            if (s_ui->restore_closed_session) {
+                s_ui->restore_closed_session(restore->closed_session_id, [request = begin()](auto error, u64 tab_id, Optional<u64> window_key) mutable {
+                    closed_session_restored(move(request), error, tab_id, window_key);
+                });
+                return;
+            }
+            if (is_test_mode()) {
+                // A test acting as the UI can report a replacement tab or window before asking to restore an entry.
+                auto& entries = s_test_closed_sessions->ensure(extension.load_serial());
+                auto entry = entries.find_if([&](auto const& item) { return !restore->closed_session_id.has_value() || item.get_u64("id"sv) == restore->closed_session_id; });
+                if (entry != entries.end()) {
+                    if (auto id = entry->get_u64("restoreAs"sv); id.has_value()) {
+                        auto was_window = entry->has("tabs"sv);
+                        entries.remove(entry.index());
+                        fire_sessions_changed(extension);
+                        closed_session_restored(begin(), {}, was_window ? 0 : *id, was_window ? id : Optional<u64> {});
+                        return;
+                    }
+                }
+            }
+            return reject("The closed sessions are not available"_string);
         }
-        auto done = [request = begin(), max_results = value.get<Extension::GetRecentlyClosed>().max_results](IPC::ReplyOr<String> tabs) {
+        auto max_results = value.get<Extension::GetRecentlyClosed>().max_results;
+        auto done = [request = begin(), max_results](IPC::ReplyOr<String> sessions) {
             request.did_receive_reply();
-            if (tabs.is_error())
-                return request.reply("The closed tabs are not available"_string, {});
+            if (sessions.is_error())
+                return request.reply("The closed sessions are not available"_string, {});
             auto extension = request.sessions_caller();
             if (!extension)
                 return request.reply("The extension is not loaded"_string, {});
-            respond(request, extension->sessions_recently_closed_result(tabs.value(), max_results));
+            respond(request, extension->sessions_recently_closed_result(sessions.value(), max_results));
         };
         if (s_ui->read_closed_sessions)
-            s_ui->read_closed_sessions(move(done));
+            s_ui->read_closed_sessions(max_results, move(done));
         else if (is_test_mode())
-            done(read_closed_sessions_for_testing(extension.id()));
+            done(read_closed_sessions_for_testing(extension, max_results));
         else
             done(IPC::ReplyError::PeerDisconnected);
         return;
@@ -694,28 +740,30 @@ String play_ui_for_testing(StringView action, StringView json)
             return "Unknown bookmark"_string;
         return MUST(String::formatted("{}", item->last_modified.milliseconds_since_epoch()));
     }
-    auto url = URL::Parser::basic_parse(object.get_string("url"sv).value_or({}));
-    if (!url.has_value())
-        return "Invalid URL"_string;
     if (action == "sessions-close"sv) {
         static u64 s_next_closed_session_id = 1;
         auto extension = Application::extension_registry().find_by_id(object.get_string("extension"sv).value_or({}));
         if (!extension)
             return "Unknown extension"_string;
-        auto& closed_tabs = closed_sessions_for_testing(extension->id());
-        closed_tabs.prepend({
-            .id = s_next_closed_session_id++,
-            .url = url->serialize(),
-            .closed_at = object.get_i64("time"sv).value_or(0),
-            .window_key = object.get_u64("window"sv),
-            .source_view_id = object.get_u64("sourceView"sv),
-        });
-        // NB: As the UI does, only so many closed tabs are kept.
-        if (closed_tabs.size() > max_closed_sessions_for_testing)
-            closed_tabs.take_last();
+        if (!object.has("tabs"sv) && !object.has("url"sv))
+            return "Expected a tab or window"_string;
+        if (auto tabs = object.get_array("tabs"sv); tabs.has_value() && !can_restore_closed_window(tabs->size())) {
+            fire_sessions_changed(*extension);
+            return {};
+        }
+        auto entry = object;
+        entry.set("id"sv, s_next_closed_session_id++);
+        entry.set("closedAt"sv, object.get_i64("time"sv).value_or(0));
+        auto& entries = s_test_closed_sessions->ensure(extension->load_serial());
+        entries.prepend(move(entry));
+        if (entries.size() > FFI::MAX_SESSION_RESULTS)
+            entries.take_last();
         fire_sessions_changed(*extension);
         return {};
     }
+    auto url = URL::Parser::basic_parse(object.get_string("url"sv).value_or({}));
+    if (!url.has_value())
+        return "Invalid URL"_string;
     if (action == "history-visit"sv) {
         auto time = object.get_i64("time"sv).value_or(0);
         auto title = object.get_string("title"sv).copy();

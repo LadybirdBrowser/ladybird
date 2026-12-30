@@ -8,6 +8,7 @@
 
 #include <AK/Function.h>
 #include <AK/Optional.h>
+#include <AK/Span.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
 #include <AK/Time.h>
@@ -79,7 +80,7 @@ struct UI {
     Function<void(Function<void(IPC::ReplyOr<bool>)>)> clear_history;
     Function<void(Function<void(IPC::ReplyOr<String>)>)> read_bookmarks;
     Function<void(String const&, Function<void(IPC::ReplyOr<String>)>)> edit_bookmarks;
-    Function<void(Function<void(IPC::ReplyOr<String>)>)> read_closed_sessions;
+    Function<void(u64 max_results, Function<void(IPC::ReplyOr<String>)>)> read_closed_sessions;
     Function<void(Optional<u64> window_key, u64 closed_session_id, Function<void(IPC::ReplyOr<bool>)>)> forget_closed_tab;
     Function<void(Optional<u64> closed_session_id, Function<void(Optional<String> error, u64 tab_id, Optional<u64> window_key)>)> restore_closed_session;
 };
@@ -91,6 +92,9 @@ WEBVIEW_API ExtensionHistoryPage history_page(HistoryEntry const&, bool with_fav
 
 // A restore opens a window's tabs together, subject to the same limit as windows.create().
 WEBVIEW_API bool can_restore_closed_window(size_t tab_count);
+
+// Reserve room for every session ID in the UI reply before adding tab details.
+WEBVIEW_API String serialize_closed_sessions(ReadonlySpan<JsonObject>);
 
 // The recently closed list changed, which fires sessions.onChanged.
 WEBVIEW_API void closed_sessions_changed();
