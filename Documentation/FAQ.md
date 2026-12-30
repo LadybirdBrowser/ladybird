@@ -78,23 +78,6 @@ Here’s a short timeline:
 - Using project Discord server for communication [discord.gg/nvfjVJ4Svh](https://discord.gg/nvfjVJ4Svh).
 - Using [one GitHub repo](https://github.com/LadybirdBrowser/ladybird) for issues, CI, and test automation.
 
-## Do you have some general details about the code and basic architecture?
-
-- Some use of third-party libraries (e.g., Harfbuzz, Skia, [simdutf](https://github.com/simdutf/simdutf), libcurl).
-- Performance optimizing is not yet a super-high priority (but performance-boosting changes are regularly getting made).
-- Code size:
-  - Roughly same size (number of lines of code) as Servo.
-  - About 1/15th as many lines of C++ code as WebKit.
-  - About 1/20th as many lines as C++ code Gecko.
-  - About 1/50th as many lines as C++ code Chromium.
-- Level of standards support: [wpt.fyi/results?product=ladybird](https://wpt.fyi/results/?product=ladybird) has current test results for all WPT tests.
-- [LadybirdBrowser/ladybird#features](https://github.com/LadybirdBrowser/ladybird/#features):
-  - UI process, WebContent renderer processes, and helper processes for tasks such as networking, image decoding, compositing and media.
-  - LibWeb: core web-rendering engine (HTML, CSS, Events, DOM, APIs).
-  - LibJS: JavaScript engine written from scratch (currently JIT-less).
-  - LibWasm: WebAssembly implementation written from scratch.
-  - [AK](https://github.com/LadybirdBrowser/ladybird/tree/master/AK): Ladybird standard library/abstractions: asserts, smart pointers, strings, numbers (e.g., [fast_float](https://github.com/fastfloat/fast_float) impl.), more…
-
 ## What about funding?
 
 - Funded _entirely_ through donations and sponsorships.
