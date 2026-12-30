@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-filters-a-light-page-declaring-dark-ref.html">
+<style>
+    html { color-scheme: dark; }
+    body { margin: 0; }
+    main { transform-style: preserve-3d; will-change: isolation; isolation: isolate; }
+    div { height: 100vh; }
+    div:first-child { background: white; backface-visibility: hidden; }
+    div:last-child { background: black; margin-top: -100vh; }
+</style>
+<main><div></div><div></div></main>
+<script>
+    internals.setForceDarkEnabled(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        document.querySelector("main").style.isolation = "auto";
+        requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+    }));
+</script>

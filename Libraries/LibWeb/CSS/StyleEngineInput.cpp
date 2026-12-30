@@ -249,13 +249,12 @@ void StyleEngineFFI::web_css_apply_document_style_invalidation(DOM::Node const* 
     auto const invalidation = decode_style_invalidation(packed_invalidation);
     if (invalidation.cursor_changed)
         document.set_cursor_may_be_stale();
-    if (!invalidation.needs_repaint()) {
-        if (invalidation.background_visibility_changed) {
-            if (auto navigable = document.navigable())
-                navigable->invalidate_cached_background_darkness();
-        }
-        return;
+    if (invalidation.background_visibility_changed) {
+        if (auto navigable = document.navigable())
+            navigable->invalidate_cached_background_darkness();
     }
+    if (!invalidation.needs_repaint())
+        return;
     if (invalidation.invalidates_hit_test_display_list())
         document.set_needs_to_record_display_list();
     else
