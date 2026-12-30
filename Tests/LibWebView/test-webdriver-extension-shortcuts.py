@@ -180,6 +180,72 @@ def check_shortcuts(driver, profile):
             "Alt+Shift+Y",
         ], result
 
+        check_reload_during_press(command, identifier)
+
+
+def check_reload_during_press(command, identifier):
+    def point(*actions):
+        mouse = {"type": "pointer", "id": "mouse", "parameters": {"pointerType": "mouse"}, "actions": actions}
+        command("actions", actions=[mouse])
+
+    x, y = command(
+        "execute/async",
+        script="""
+            const [id, done] = arguments;
+            ladybird.sendMessage("setEnabled", { id, enabled: false });
+            (function disabled() {
+                if (document.querySelector(".extension-shortcuts input")) return requestAnimationFrame(disabled);
+                const box = document.querySelector(".extension-enabled");
+                box.scrollIntoView({ block: "center" });
+                const { x, y, width, height } = box.getBoundingClientRect();
+                done([Math.round(x + width / 2), Math.round(y + height / 2)]);
+            })();
+        """,
+        args=[identifier],
+    )
+    point({"type": "pointerMove", "x": x, "y": y}, {"type": "pointerDown", "button": 0})
+    result = command(
+        "execute/async",
+        script="""
+            const [id, done] = arguments;
+            // Keep the old row under the pointer while a new load requests focus and changes a binding.
+            document.addEventListener("WebUIMessage", function enabled({ detail }) {
+                if (detail.name !== "loadExtensions") return;
+                const extension = detail.data.find(item => item.id === id && item.commands?.length);
+                if (!extension) return;
+                document.removeEventListener("WebUIMessage", enabled);
+                document.dispatchEvent(new CustomEvent("WebUIMessage", {
+                    detail: { name: "focusShortcuts", data: location.href },
+                }));
+                ladybird.sendMessage("setShortcut", {
+                    id, loadSerial: extension.loadSerial, name: "first", shortcut: "Alt+Shift+U", requestId: 100,
+                });
+            });
+            document.addEventListener("WebUIMessage", function saved({ detail }) {
+                if (detail.name !== "shortcutResult") return;
+                document.removeEventListener("WebUIMessage", saved);
+                done(detail.data.error ?? !document.querySelector(".extension-shortcuts input"));
+            });
+            ladybird.sendMessage("setEnabled", { id, enabled: true });
+        """,
+        args=[identifier],
+    )
+    assert result is True, result
+    point({"type": "pointerMove", "x": 1, "y": 1}, {"type": "pointerUp", "button": 0})
+    result = command(
+        "execute/async",
+        script="""
+            const done = arguments[0];
+            (function rendered() {
+                const input = document.querySelector('form[data-name="first"] input');
+                if (!input) return requestAnimationFrame(rendered);
+                done([input.value, document.activeElement === input]);
+            })();
+        """,
+        args=[],
+    )
+    assert result == ["Alt+Shift+U", True], result
+
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:

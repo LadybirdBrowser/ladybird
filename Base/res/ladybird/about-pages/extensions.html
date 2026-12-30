@@ -437,29 +437,40 @@
                 remove.classList.toggle("hidden", !!extension.fromFolder);
             }
 
+            let pendingExtensions = null;
+            let requestedShortcutURL = location.href;
+
             function showRequestedShortcuts() {
+                if (pendingExtensions || requestedShortcutURL !== location.href) return false;
                 const row = [...rows.values()].find(
                     row => row.shortcutForms.size && location.hash === shortcutHash(row.extension)
                 );
-                if (!row) return;
+                if (!row) return false;
+                requestedShortcutURL = null;
                 const details = row.querySelector(".extension-shortcuts");
                 details.open = true;
                 row.scrollIntoView({ block: "nearest" });
                 details.querySelector("input").focus();
+                return true;
             }
 
-            window.addEventListener("hashchange", showRequestedShortcuts);
-            let firstLoad = true;
+            function requestShortcutFocus() {
+                requestedShortcutURL = location.href;
+                showRequestedShortcuts();
+            }
+
+            window.addEventListener("hashchange", requestShortcutFocus);
             let renderTimer = null;
 
-            function render(extensions) {
+            function render() {
                 // The list waits for the end of a press, so that the click does what the user saw.
-                clearTimeout(renderTimer);
                 if (extensionsElement.querySelector(":active")) {
-                    renderTimer = setTimeout(() => render(extensions), 50);
+                    renderTimer = setTimeout(render, 50);
                     return;
                 }
 
+                const extensions = pendingExtensions;
+                pendingExtensions = null;
                 const focused = document.activeElement;
                 const focusedRow = focused?.closest(".extension");
                 emptyElement.classList.toggle("hidden", extensions.length !== 0);
@@ -484,10 +495,7 @@
                     else extensionsElement.insertBefore(row, next);
                 }
 
-                if (firstLoad) {
-                    firstLoad = false;
-                    showRequestedShortcuts();
-                }
+                if (showRequestedShortcuts()) return;
 
                 // NB: A row whose controls are all disabled or hidden, as one removed while it runs, gives the focus to
                 //     Install.
@@ -507,14 +515,20 @@
             document.addEventListener("WebUIMessage", event => {
                 const { name, data } = event.detail;
                 if (name === "loadExtensions") {
-                    render(data);
+                    pendingExtensions = data;
+                    clearTimeout(renderTimer);
+                    render();
                     return;
                 }
                 if (name === "focusShortcuts") {
-                    if (location.href === data) showRequestedShortcuts();
+                    if (location.href === data) requestShortcutFocus();
                     return;
                 }
-                if (name !== "commandsChanged" && name !== "shortcutResult") return;
+                if (name === "commandsChanged") {
+                    // A newly enabled extension can update its shortcuts before its row is ready.
+                    const pending = pendingExtensions?.find(extension => extension.loadSerial === data.loadSerial);
+                    if (pending) pending.commands = data.commands;
+                } else if (name !== "shortcutResult") return;
                 const row = [...rows.values()].find(row => row.extension.loadSerial === data.loadSerial);
                 if (!row) return;
                 if (name === "commandsChanged") {
