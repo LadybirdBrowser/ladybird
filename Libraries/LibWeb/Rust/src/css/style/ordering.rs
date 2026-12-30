@@ -70,7 +70,7 @@ impl RetainedState {
         let tree_scope = self.projection.tree_scope(node);
         let (origin, element_attachment) = match kind {
             ElementDeclarationKind::InlineStyle => (CascadeOrigin::Author, ElementAttachment::InlineStyle),
-            ElementDeclarationKind::PresentationalHint | ElementDeclarationKind::SvgPresentationAttribute => (
+            ElementDeclarationKind::PresentationalHint => (
                 CascadeOrigin::AuthorPresentationalHint,
                 ElementAttachment::PresentationalHint,
             ),

@@ -1700,29 +1700,24 @@ impl RetainedState {
         self.scope_roots.get(tree_scope.0 as usize).copied().flatten()
     }
 
-    /// Record that a rule sits in a cascade layer.
-    ///
-    /// Said as the rule is compiled rather than as an input: which layer a rule is in is part of what
-    /// the rule is, and a rule that moves between layers is recompiled.
-    /// Record which longhand properties an element's presentation attributes cover, each with the value it was written
+    /// Record which longhand properties an element's presentational hints cover, each with the value it was written
     /// with.
     ///
     /// An element-attached declaration is a cascade component above layers: a style attribute beats
     /// every layered and unlayered rule in its context, whatever layer they are in.
-    pub fn set_element_declared_properties(
+    pub fn set_presentational_hints(
         &mut self,
         node: StyleNodeID,
-        kind: ElementDeclarationKind,
         declarations: Vec<(DeclarationEntry, RetainedStyleValueData)>,
     ) {
-        let current = self.element_declarations.declarations(node, kind).unwrap_or_default();
+        let current = self.element_declarations.hints(node);
         if current
             .iter()
             .eq(declarations.iter().map(|(declared, written)| (declared, written)))
         {
             return;
         }
-        self.element_declarations.set(node, kind, declarations);
+        self.element_declarations.set_hints(node, declarations);
     }
 }
 

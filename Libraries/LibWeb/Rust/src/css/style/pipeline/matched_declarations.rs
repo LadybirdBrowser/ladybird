@@ -161,7 +161,7 @@ fn can_reuse_geometry(
 ) -> bool {
     use crate::css::property_metadata::property_id as prop;
     let id = declared.property();
-    if kind != ElementDeclarationKind::SvgPresentationAttribute
+    if kind != ElementDeclarationKind::PresentationalHint
         || declared.operator() != CascadeOperator::Declared
         || winners.is_empty()
         || !is_reusable_svg_geometry(id, written)
@@ -291,7 +291,7 @@ impl<'a> MatchedKey<'a> {
                 declared.hash(&mut hasher);
                 // Changing a pixel length or a path cannot change which declaration
                 // wins. Check the actual geometry when taking the record.
-                if kind == ElementDeclarationKind::SvgPresentationAttribute
+                if kind == ElementDeclarationKind::PresentationalHint
                     && is_reusable_svg_geometry(declared.property(), written)
                 {
                     continue;
@@ -960,9 +960,8 @@ mod tests {
             let rules = super::super::test_support::parse_rules(&format!(
                 "rect {{ x: {index}px; width: {index}px; fill: red; }}"
             ));
-            engine.set_element_declared_properties(
+            engine.set_presentational_hints(
                 node,
-                ElementDeclarationKind::SvgPresentationAttribute,
                 super::super::super::specified_value::element_declared_properties(
                     rules[0].declarations.properties().iter(),
                 ),
