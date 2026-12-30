@@ -13,13 +13,15 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ForeignCellSlot, Gc, ImportedModulePayload,
-    ImportedModuleReferrer, Module, ModuleRequest, Object, OwnedExecutionContext, Realm, RecordedCell, ScriptOrModule,
-    Throw, ThrowCompletionOr, Trace, Utf16View, Value, Vm, finish_loading_imported_module, utf16_formatted,
+    ImportedModuleReferrer, Module, ModuleRequest, Object, OwnedExecutionContext, Realm, RecordedCell, Throw,
+    ThrowCompletionOr, Trace, Utf16View, Value, Vm, finish_loading_imported_module, utf16_formatted,
 };
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, current_settings_object};
+use crate::bindings::environment_settings_object::{
+    CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
+};
 use crate::bindings::global_object::{is_service_worker_global_scope, is_worklet_global_scope};
 use crate::bindings::interface::with_temporary_execution_context;
 use crate::bindings::promise::{ReactionSteps, react_to_promise};
@@ -411,7 +413,6 @@ pub(crate) fn host_load_imported_module(
 /// https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule
 pub(crate) fn on_single_fetch_complete(vm: &Vm, load: &ImportedModuleLoad, module_script: Option<NonNull<c_void>>) {
     let realm = load.world_realm.unwrap_or_else(|| load.settings_object.realm());
-    let mut module = None;
 
     // 1. Let completion be null.
     let completion: ThrowCompletionOr<Gc<Module>> = match module_script {
@@ -441,29 +442,26 @@ pub(crate) fn on_single_fetch_complete(vm: &Vm, load: &ImportedModuleLoad, modul
                 let record = module_script_state
                     .module_record()
                     .expect("a module script without a parse error has a record");
-                module = Some(record);
                 Ok(record)
             }
         }
     };
 
     // 5. Perform FinishLoadingImportedModule(referrer, moduleRequest, payload, completion).
-    // AD-HOC: To ensure that LibJS can find the module on the stack, we push a new execution context.
-    let module_execution_context = OwnedExecutionContext::create(0, 0, 0);
-    module_execution_context.set_realm(Some(realm));
-    if let Some(module) = module {
-        module_execution_context.set_script_or_module(ScriptOrModule::Module(module));
-    }
-    vm.push_execution_context(module_execution_context.as_non_null());
+    // AD-HOC: What this leads to needs a current realm, and an incumbent settings object for the promise jobs it queues,
+    //         so it runs in an execution context of the realm, prepared to run a callback. That context has no
+    //         ScriptOrModule, since no script or module runs here: Each job is run with the active script or module of
+    //         the time it was queued, so the loaded module would become that of the page's reactions to the import.
+    let settings = settings_object_of_realm(vm, realm);
+    let execution_context = OwnedExecutionContext::create(0, 0, 0);
+    execution_context.set_realm(Some(realm));
+    prepare_to_run_a_callback(vm, &settings);
+    vm.push_execution_context(execution_context.as_non_null());
 
     finish_loading_imported_module(vm, load.referrer, &load.module_request, load.payload, completion);
 
-    assert_eq!(
-        vm.running_execution_context(),
-        Some(module_execution_context.as_non_null()),
-        "the execution context of the module is running"
-    );
-    vm.pop_execution_context();
+    assert_eq!(vm.pop_execution_context(), execution_context.as_non_null());
+    clean_up_after_running_a_callback(vm, &settings);
 }
 
 /// What the reactions to the promise of loading the descendants of a module script are given.

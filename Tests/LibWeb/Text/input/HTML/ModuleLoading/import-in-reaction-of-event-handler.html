@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script>
+    const cases = [
+        "JavaScript module in another directory, onerror",
+        "JavaScript module in another directory, script",
+        "JavaScript module in another directory, onclick from click()",
+        "JavaScript module in another directory, string timer",
+    ];
+    const results = new Map();
+    let finish;
+    const finished = new Promise(resolve => (finish = resolve));
+
+    function report(name) {
+        const record = text => {
+            results.set(name, text);
+            if (results.size === cases.length)
+                finish();
+        };
+        return [module => record(module.which), error => record(error.name)];
+    }
+
+    asyncTest(async done => {
+        await finished;
+        for (const name of cases)
+            println(`${name}: ${results.get(name)}`);
+        done();
+    });
+</script>
+<img src="missing.png" onerror="import('./referrer-of-reaction/first.js').then(() => import('./referrer-target-module.js')).then(...report('JavaScript module in another directory, onerror'))">
+<img src="missing.png" onerror="import('./referrer-of-reaction/first.js').then(() => setTimeout(&quot;import('./referrer-target-timer.js').then(...report('JavaScript module in another directory, string timer'))&quot;))">
+<button id="button" onclick="import('./referrer-of-reaction/first.js').then(() => import('./referrer-target-click.js')).then(...report('JavaScript module in another directory, onclick from click()'))"></button>
+<script>
+    import("./referrer-of-reaction/first.js")
+        .then(() => import("./referrer-target-script.js"))
+        .then(...report("JavaScript module in another directory, script"));
+    document.getElementById("button").click();
+</script>
