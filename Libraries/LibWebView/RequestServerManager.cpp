@@ -513,9 +513,11 @@ bool RequestServerManager::is_live_cache_path(ByteString const& path) const
 Vector<ByteString> RequestServerManager::dormant_site_cache_paths(Optional<Error>* error)
 {
     Vector<ByteString> paths;
-    Core::DirIterator iterator(sites_directory(), Core::DirIterator::SkipParentAndBaseDir);
+    auto directory = sites_directory();
+    Core::DirIterator iterator(directory, Core::DirIterator::SkipParentAndBaseDir);
     while (iterator.has_next()) {
-        auto path = iterator.next_full_path();
+        // Compare with the same separators as cache_path_for_site(), including on Windows.
+        auto path = LexicalPath::join(directory, iterator.next_path()).string();
         if (!is_live_cache_path(path))
             paths.append(move(path));
     }
@@ -525,50 +527,59 @@ Vector<ByteString> RequestServerManager::dormant_site_cache_paths(Optional<Error
 }
 
 // NB: A RequestServer can plant links in its cache directory, so they are neither followed nor counted.
-static void for_each_file_under(ByteString const& directory, Function<void(struct stat const&)> const& callback)
+static ErrorOr<void> for_each_file_under(ByteString const& directory, FileSystem::UnreadableEntries unreadable_entries, Function<void(struct stat const&)> const& callback)
 {
+    if (FileSystem::is_link(directory))
+        return {};
+    if (FileSystem::is_regular_file(directory)) {
+        callback(TRY(Core::File::stat(directory)));
+        return {};
+    }
 #ifdef AK_OS_WINDOWS
     // FIXME: Walk with directory handles, so that an entry swapped for a reparse point mid-walk is not followed.
-    if (FileSystem::is_link(directory))
-        return;
     Core::DirIterator iterator(directory, Core::DirIterator::SkipParentAndBaseDir);
     while (iterator.has_next()) {
         auto path = iterator.next_full_path();
         if (FileSystem::is_link(path))
             continue;
         auto stat = Core::File::stat(path);
-        if (stat.is_error())
+        if (stat.is_error()) {
+            if (unreadable_entries == FileSystem::UnreadableEntries::Fail)
+                return stat.release_error();
             continue;
+        }
         if (S_ISDIR(stat.value().st_mode))
-            for_each_file_under(path, callback);
+            TRY(for_each_file_under(path, unreadable_entries, callback));
         else if (S_ISREG(stat.value().st_mode))
             callback(stat.value());
     }
+    if (iterator.has_error() && unreadable_entries == FileSystem::UnreadableEntries::Fail)
+        return iterator.error();
+    return {};
 #else
-    // NB: The totals are kept and used again without another walk, so one entry that cannot be read must not cut them
-    //     short.
     FileSystem::EntryCallback visit = [&](int, StringView, struct stat const& stat) -> ErrorOr<void> {
         if (S_ISREG(stat.st_mode))
             callback(stat);
         return {};
     };
-    (void)FileSystem::for_each_entry_without_following_links(directory, visit, FileSystem::UnreadableEntries::Skip);
+    return FileSystem::for_each_entry_without_following_links(directory, visit, unreadable_entries);
 #endif
 }
 
-static UnixDateTime last_use_of_site_cache(ByteString const& path)
+static ErrorOr<UnixDateTime> last_use_of_site_cache(ByteString const& path)
 {
     UnixDateTime last_use;
-    for_each_file_under(path, [&](struct stat const& stat) {
+    TRY(for_each_file_under(path, FileSystem::UnreadableEntries::Fail, [&](struct stat const& stat) {
         last_use = max(last_use, UnixDateTime::from_seconds_since_epoch(stat.st_mtime));
-    });
+    }));
     return last_use;
 }
 
 RequestServerManager::DormantSiteCache RequestServerManager::measure_site_cache(ByteString const& path)
 {
     DormantSiteCache cache;
-    for_each_file_under(path, [&](struct stat const& stat) {
+    // Keep counting the rest of the cache even when a file cannot be read.
+    (void)for_each_file_under(path, FileSystem::UnreadableEntries::Skip, [&](struct stat const& stat) {
         cache.last_use = max(cache.last_use, UnixDateTime::from_seconds_since_epoch(stat.st_mtime));
         cache.size += stat.st_size;
     });
@@ -585,7 +596,7 @@ NonnullRefPtr<Core::Promise<Requests::CacheSizes>> RequestServerManager::estimat
     auto estimation = adopt_ref(*new Estimation);
 
     for (auto const& path : dormant_site_cache_paths()) {
-        for_each_file_under(path, [&](struct stat const& stat) {
+        (void)for_each_file_under(path, FileSystem::UnreadableEntries::Skip, [&](struct stat const& stat) {
             estimation->sizes.total += stat.st_size;
             if (UnixDateTime::from_seconds_since_epoch(stat.st_mtime) >= since)
                 estimation->sizes.since_requested_time += stat.st_size;
@@ -622,8 +633,16 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
 
     // Dormant sites lose their whole cache if any file was used since the cutoff.
     for (auto const& path : dormant_site_cache_paths(&clearing->error)) {
-        if (since != UnixDateTime::earliest() && last_use_of_site_cache(path) < since)
-            continue;
+        if (since != UnixDateTime::earliest()) {
+            auto last_use = last_use_of_site_cache(path);
+            if (last_use.is_error()) {
+                if (!clearing->error.has_value())
+                    clearing->error = last_use.release_error();
+                continue;
+            }
+            if (last_use.value() < since)
+                continue;
+        }
         auto result = FileSystem::remove(path, FileSystem::RecursionMode::Allowed);
         if (result.is_error() && !clearing->error.has_value())
             clearing->error = result.release_error();
