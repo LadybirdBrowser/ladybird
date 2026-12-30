@@ -19,14 +19,20 @@ pub fn descriptor_longhands(at_rule: u8, descriptor_id: u8) -> &'static [Descrip
 #[cfg(test)]
 mod tests {
     use super::{
-        CUSTOM_DESCRIPTOR_ID, DescriptorSyntax, DescriptorValueType, descriptor_longhands, descriptor_metadata,
+        CUSTOM_DESCRIPTOR_ID, DescriptorSyntax, DescriptorValueType, at_rule_id, descriptor_longhands,
+        descriptor_metadata,
     };
     use crate::css::property_metadata::property_id;
 
     #[test]
     fn generates_descriptor_names_aliases_and_syntax() {
-        let font_width = descriptor_metadata(0, &"font-width".encode_utf16().collect::<Vec<_>>()).unwrap();
-        let font_stretch = descriptor_metadata(0, &"FoNt-StReTcH".encode_utf16().collect::<Vec<_>>()).unwrap();
+        let font_width =
+            descriptor_metadata(at_rule_id::FONT_FACE, &"font-width".encode_utf16().collect::<Vec<_>>()).unwrap();
+        let font_stretch = descriptor_metadata(
+            at_rule_id::FONT_FACE,
+            &"FoNt-StReTcH".encode_utf16().collect::<Vec<_>>(),
+        )
+        .unwrap();
         assert_eq!(font_stretch.id, font_width.id);
         assert_eq!(font_stretch.syntax, font_width.syntax);
         assert_eq!(
@@ -42,19 +48,19 @@ mod tests {
             ]
         ));
 
-        let source = descriptor_metadata(0, &"src".encode_utf16().collect::<Vec<_>>()).unwrap();
+        let source = descriptor_metadata(at_rule_id::FONT_FACE, &"src".encode_utf16().collect::<Vec<_>>()).unwrap();
         assert_eq!(
             source.syntax,
             [DescriptorSyntax::ValueType(DescriptorValueType::FontSrcList)]
         );
 
-        let custom = descriptor_metadata(4, &"--result".encode_utf16().collect::<Vec<_>>()).unwrap();
+        let custom = descriptor_metadata(at_rule_id::FUNCTION, &"--result".encode_utf16().collect::<Vec<_>>()).unwrap();
         assert_eq!(custom.id, CUSTOM_DESCRIPTOR_ID);
         assert!(custom.allow_arbitrary_substitution_functions);
         assert!(custom.allow_css_wide_keywords);
-        assert!(descriptor_metadata(1, &"unknown".encode_utf16().collect::<Vec<_>>()).is_none());
+        assert!(descriptor_metadata(at_rule_id::PAGE, &"unknown".encode_utf16().collect::<Vec<_>>()).is_none());
 
-        let margin = descriptor_metadata(1, &"margin".encode_utf16().collect::<Vec<_>>()).unwrap();
+        let margin = descriptor_metadata(at_rule_id::PAGE, &"margin".encode_utf16().collect::<Vec<_>>()).unwrap();
         let longhands = descriptor_longhands(1, margin.id);
         assert_eq!(longhands.len(), 4);
         assert_eq!(longhands[0].property_id, property_id::MARGIN_TOP);

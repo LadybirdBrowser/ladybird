@@ -7,11 +7,11 @@
 //! What the fonts of a document take from the rules of a style sheet, and how its font faces reach the document. The
 //! font faces themselves are objects of the bindings crate.
 
-use super::font_face_descriptors::{FONT_FACE_AT_RULE, FontFaceDescriptor, FontFaceValues};
+use super::font_face_descriptors::{FontFaceDescriptor, FontFaceValues};
 use super::font_face_sources::{LoadableFontSource, loadable_font_sources};
 use super::scope_sheets::{FfiScopeSheets, for_each_sheet};
 use crate::css::descriptor_block::DescriptorBlockData;
-use crate::css::descriptor_metadata::descriptor_metadata;
+use crate::css::descriptor_metadata::{at_rule_id, descriptor_metadata};
 use crate::css::font_palette_values::font_palette_values_families;
 use crate::css::rule::read::RuleRef;
 use crate::css::rule::{FfiRuleTraversalOrder, NativeRule, NativeRuleList, NativeRuleType, RulePayload};
@@ -51,12 +51,13 @@ impl FontFaceRuleDescriptors {
     /// must not be considered when performing the font matching algorithm.
     /// https://drafts.csswg.org/css-fonts-4/#font-face-rule
     pub fn are_valid(&self) -> bool {
-        self.0.value(FONT_FACE_AT_RULE, "font-family").is_some() && self.0.value(FONT_FACE_AT_RULE, "src").is_some()
+        self.0.value(at_rule_id::FONT_FACE, "font-family").is_some()
+            && self.0.value(at_rule_id::FONT_FACE, "src").is_some()
     }
 
     /// The sources of the src descriptor a font can load from.
     pub fn sources(&self) -> Rc<[LoadableFontSource]> {
-        self.0.value(FONT_FACE_AT_RULE, "src").map_or_else(
+        self.0.value(at_rule_id::FONT_FACE, "src").map_or_else(
             || Rc::from(Vec::new()),
             |src| loadable_font_sources(&RetainedStyleValueData::from_arc(src.clone())),
         )
@@ -248,7 +249,7 @@ pub fn set_font_face_rule_descriptor(
         unreachable!("the rule is an @font-face rule");
     };
     let name: Vec<u16> = descriptor.name().encode_utf16().collect();
-    let id = descriptor_metadata(FONT_FACE_AT_RULE, &name)
+    let id = descriptor_metadata(at_rule_id::FONT_FACE, &name)
         .expect("a FontFace attribute reflects a descriptor")
         .id;
     block.set_value(id, &name, value.clone().into_arc());

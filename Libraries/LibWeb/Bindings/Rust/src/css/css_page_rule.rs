@@ -15,11 +15,8 @@ use crate::bindings::interface::{Ref, allocate, inherits};
 use crate::bindings::world::BrandedCallContext;
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
-use libweb_rust::NativeRule;
+use libweb_rust::{NativeRule, at_rule_id};
 use std::rc::Rc;
-
-/// AtRuleID::Page.
-const PAGE_AT_RULE: u8 = 1;
 
 #[derive(Trace)]
 #[repr(C)]
@@ -55,7 +52,9 @@ impl CSSPageRule {
 
     // https://drafts.csswg.org/cssom/#dom-csspagerule-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSPageDescriptors>> {
-        Ok(self.declarations_object(cx.vm(), |vm, rule| CSSPageDescriptors::create(vm, rule, PAGE_AT_RULE)))
+        Ok(self.declarations_object(cx.vm(), |vm, rule| {
+            CSSPageDescriptors::create(vm, rule, at_rule_id::PAGE)
+        }))
     }
 
     // https://drafts.csswg.org/cssom/#ref-for-csspagerule

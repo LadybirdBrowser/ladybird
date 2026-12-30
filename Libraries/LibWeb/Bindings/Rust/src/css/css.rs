@@ -11,6 +11,7 @@
 use core::ffi::c_void;
 
 use ak::Utf16String;
+use libweb_rust::at_rule_id;
 use libweb_rust::custom_property_registration;
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::typed_om::{self, RegisteredSyntax};
@@ -23,9 +24,6 @@ use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::Ref;
 use crate::bindings::world::{BrandedCallContext, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
-
-// The Web::CSS::AtRuleID of @property.
-const PROPERTY_AT_RULE: u8 = 2;
 
 // https://drafts.css-houdini.org/css-properties-values-api-1/#dictdef-propertydefinition
 pub(crate) struct PropertyDefinition {
@@ -186,7 +184,8 @@ impl CSS {
             (true, Some(initial_value)) => {
                 // AD-HOC: Parse this as the equivalent descriptor value in order to disallow arbitrary substitution
                 //         functions.
-                let parsed = typed_om::parse_value_for_descriptor(PROPERTY_AT_RULE, "initial-value", &initial_value);
+                let parsed =
+                    typed_om::parse_value_for_descriptor(at_rule_id::PROPERTY, "initial-value", &initial_value);
 
                 // If this fails, throw a SyntaxError and exit this algorithm.
                 // Otherwise, let parsed initial value be the parsed result.

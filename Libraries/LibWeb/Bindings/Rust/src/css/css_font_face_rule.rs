@@ -17,11 +17,8 @@ use crate::css::font_computer::{font_computer_of_sheet, synchronize_fonts_after_
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::fonts::FontFaceRuleDescriptors;
-use libweb_rust::{NativeRule, NativeStyleSheet};
+use libweb_rust::{NativeRule, NativeStyleSheet, at_rule_id};
 use std::rc::Rc;
-
-/// AtRuleID::FontFace.
-const FONT_FACE_AT_RULE: u8 = 0;
 
 #[derive(Trace)]
 #[repr(C)]
@@ -43,12 +40,12 @@ impl CSSFontFaceRule {
     // https://drafts.csswg.org/css-fonts/#dom-cssfontfacerule-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSFontFaceDescriptors>> {
         Ok(self.declarations_object(cx.vm(), |vm, rule| {
-            CSSFontFaceDescriptors::create(vm, rule, FONT_FACE_AT_RULE)
+            CSSFontFaceDescriptors::create(vm, rule, at_rule_id::FONT_FACE)
         }))
     }
 
     fn descriptor(&self, name: &str) -> Option<Utf16String> {
-        self.native_rule().descriptor_text(FONT_FACE_AT_RULE, name)
+        self.native_rule().descriptor_text(at_rule_id::FONT_FACE, name)
     }
 
     // https://drafts.csswg.org/cssom/#ref-for-cssfontfacerule

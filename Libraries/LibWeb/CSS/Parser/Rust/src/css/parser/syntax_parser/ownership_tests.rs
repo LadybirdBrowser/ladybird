@@ -1143,7 +1143,7 @@ fn function_descriptor_blocks_retain_worker_parsed_values() {
 #[test]
 fn descriptor_mutation_forks_worker_parsed_data() {
     use crate::css::descriptor_block::{DescriptorData, FfiDescriptorBlock};
-    use crate::css::descriptor_metadata::descriptor_metadata;
+    use crate::css::descriptor_metadata::{at_rule_id, descriptor_metadata};
     let sheet = parse_shared_on_worker(
         "@page { margin-top: 13px; margin-left: 29px; margin-top: 17px } @font-face { font-family: 色; src: local(色) }",
     );
@@ -1156,11 +1156,11 @@ fn descriptor_mutation_forks_worker_parsed_data() {
     assert_eq!(data.descriptors.len(), 2);
     assert_eq!(
         data.descriptors[0].id,
-        descriptor_metadata(1, &utf16("margin-left")).unwrap().id
+        descriptor_metadata(at_rule_id::PAGE, &utf16("margin-left")).unwrap().id
     );
     assert_eq!(
         data.descriptors[1].id,
-        descriptor_metadata(1, &utf16("margin-top")).unwrap().id
+        descriptor_metadata(at_rule_id::PAGE, &utf16("margin-top")).unwrap().id
     );
     let original = data.descriptors[1].value.clone();
     assert!(page.set(DescriptorData {

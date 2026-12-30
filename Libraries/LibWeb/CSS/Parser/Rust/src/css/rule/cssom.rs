@@ -17,7 +17,8 @@ use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::descriptor_block::{DescriptorData, FfiDescriptorBlock, serialize_descriptors};
 use crate::css::descriptor_metadata::{
-    CUSTOM_DESCRIPTOR_ID, descriptor_longhands, descriptor_metadata, descriptor_shorthand, descriptor_shorthands,
+    CUSTOM_DESCRIPTOR_ID, at_rule_id, descriptor_longhands, descriptor_metadata, descriptor_shorthand,
+    descriptor_shorthands,
 };
 use crate::css::font_feature_values::FontFeatureValuesRuleKind;
 use crate::css::parser::descriptor_parser::{parse_descriptor_for_set_property, parse_descriptor_text};
@@ -156,9 +157,6 @@ pub fn parse_a_nested_rule_to_insert(
         None,
     ))
 }
-
-/// The at-rule id of @counter-style, as the descriptors of the generated metadata know it.
-const COUNTER_STYLE_AT_RULE: u8 = 3;
 
 fn utf16(units: &[u16]) -> Utf16String {
     Utf16String::from_utf16(units)
@@ -858,7 +856,7 @@ impl NativeRule {
 
     /// The descriptor of a @font-palette-values rule, serialized, or the empty string if the rule does not have it.
     pub fn font_palette_values_descriptor(&self, name: &str) -> Utf16String {
-        self.descriptor_text(crate::css::font_palette_values::FONT_PALETTE_VALUES_AT_RULE, name)
+        self.descriptor_text(at_rule_id::FONT_PALETTE_VALUES, name)
             .unwrap_or_else(|| utf16(&[]))
     }
 
@@ -873,7 +871,7 @@ impl NativeRule {
 
     /// The descriptor of a @counter-style rule, serialized, or the empty string if the rule does not have it.
     pub fn counter_style_descriptor(&self, name: &str) -> Utf16String {
-        self.descriptor_text(COUNTER_STYLE_AT_RULE, name)
+        self.descriptor_text(at_rule_id::COUNTER_STYLE, name)
             .unwrap_or_else(|| utf16(&[]))
     }
 
@@ -882,7 +880,7 @@ impl NativeRule {
     pub fn set_counter_style_descriptor(&self, name: &str, text: &Utf16String) -> bool {
         // 1. parse the given value as the descriptor associated with the attribute.
         let name_units: Vec<u16> = name.encode_utf16().collect();
-        let Some(value) = parse_descriptor_text(COUNTER_STYLE_AT_RULE, &name_units, &text.to_utf16()) else {
+        let Some(value) = parse_descriptor_text(at_rule_id::COUNTER_STYLE, &name_units, &text.to_utf16()) else {
             // 2. If the result is invalid according to the given descriptor’s grammar, or would cause the
             //    @counter-style rule to not define a counter style, do nothing and abort these steps. (For example,
             //    some systems require the symbols descriptor to contain two values.)

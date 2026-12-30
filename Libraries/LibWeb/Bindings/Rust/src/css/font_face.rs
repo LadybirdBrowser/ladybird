@@ -23,13 +23,13 @@ use libgfx_rust::typeface::Typeface;
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, MarkedVec, Realm, RecordedCell, Trace, Value, Vm,
 };
-use libweb_rust::NativeStyleSheet;
 use libweb_rust::fonts::{
     FfiLengthResolutionContext, FfiViewportSize, FontDisplay, FontFaceDescriptor, FontFaceGroup, FontFaceKey,
     FontFaceRuleDescriptors, FontFaceRuleId, FontFaceValues, LoadableFontSource, PublishedFontFace, ScopeSheet,
     length_resolution_context_of_document, loadable_font_sources, set_font_face_rule_descriptor,
 };
 use libweb_rust::typed_om::parse_value_for_descriptor;
+use libweb_rust::{NativeStyleSheet, at_rule_id};
 
 use super::css_font_face_rule::handle_descriptor_change;
 use super::font_computer::{
@@ -47,9 +47,6 @@ use crate::bindings::promise::{TaskSource, queue_a_global_task};
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, on_main_thread};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::platform::timer::CppTimer;
-
-/// AtRuleID::FontFace.
-const FONT_FACE_AT_RULE: u8 = 0;
 
 /// https://drafts.csswg.org/css-font-loading/#enumdef-fontfaceloadstatus
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -803,7 +800,7 @@ impl FontFace {
         let invalid = |name: &str| Exception::dom("SyntaxError", &format!("FontFace constructor: Invalid {name}"));
         let length = font_face.length_resolution_context(vm);
         let try_set_descriptor = |descriptor: FontFaceDescriptor, string: &Utf16String| match parse_value_for_descriptor(
-            FONT_FACE_AT_RULE,
+            at_rule_id::FONT_FACE,
             descriptor.name(),
             string,
         ) {
@@ -827,7 +824,7 @@ impl FontFace {
         try_set_descriptor(FontFaceDescriptor::SizeAdjust, &descriptors.size_adjust);
         let mut parsed_source = None;
         if let DOMStringOrBufferSource::DOMString(source) = &source {
-            parsed_source = parse_value_for_descriptor(FONT_FACE_AT_RULE, "src", source);
+            parsed_source = parse_value_for_descriptor(at_rule_id::FONT_FACE, "src", source);
             if parsed_source.is_none() {
                 font_face.reject_status_promise(vm, invalid("src"));
             }
@@ -903,7 +900,7 @@ impl FontFace {
         // On setting, parse the string according to the grammar for the corresponding @font-face descriptor.
         // If it does not match the grammar, throw a SyntaxError; otherwise, set the attribute to the serialization of
         // the parsed value.
-        let Some(value) = parse_value_for_descriptor(FONT_FACE_AT_RULE, descriptor.name(), string) else {
+        let Some(value) = parse_value_for_descriptor(at_rule_id::FONT_FACE, descriptor.name(), string) else {
             return Err(Exception::dom(
                 "SyntaxError",
                 &format!(

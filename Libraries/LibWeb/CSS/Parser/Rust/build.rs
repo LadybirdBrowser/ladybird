@@ -439,6 +439,12 @@ fn generate_descriptor_metadata(manifest_dir: &Path, out_dir: &Path) -> Result<(
         }
     }
     output.push_str("        _ => &[],\n    }\n}\n");
+    output.push_str("\n/// The IDs of the at-rules that have descriptors.\npub mod at_rule_id {\n");
+    for (index, name) in at_rules.keys().enumerate() {
+        let constant = name.replace('-', "_").to_ascii_uppercase();
+        writeln!(output, "    pub const {constant}: u8 = {index};")?;
+    }
+    output.push_str("}\n");
     std::fs::write(out_dir.join("descriptor_metadata_generated.rs"), output)?;
     Ok(())
 }

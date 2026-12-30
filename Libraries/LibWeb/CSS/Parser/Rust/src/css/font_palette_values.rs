@@ -18,10 +18,8 @@ use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::sync::Arc;
 
+use crate::css::descriptor_metadata::at_rule_id;
 use crate::css::static_data::StaticArc;
-
-/// The id of @font-palette-values among the at-rules with descriptors, AtRuleID::FontPaletteValues.
-pub(crate) const FONT_PALETTE_VALUES_AT_RULE: u8 = 5;
 
 pub struct FontPaletteValuesData {
     pub name: CssString,
@@ -67,7 +65,7 @@ pub struct DeclaredFontPaletteValues {
 }
 
 fn descriptor_value<'a>(descriptors: &'a DescriptorBlockData, name: &str) -> Option<&'a StyleValueData> {
-    Some(&**descriptors.value(FONT_PALETTE_VALUES_AT_RULE, name)?)
+    Some(&**descriptors.value(at_rule_id::FONT_PALETTE_VALUES, name)?)
 }
 
 /// The items of a comma-separated list, which a list of one collapses to.
