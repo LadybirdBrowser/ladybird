@@ -696,6 +696,9 @@ impl NewElements {
     pub(crate) fn packed(vm: &Vm, _defer_gc: &DeferGc<'_>, parts: &[&[Value]]) -> Self {
         debug_assert!(parts.iter().all(|part| !part.contains(&Value::EMPTY)));
         let elements = Self::allocate(vm, parts.iter().map(|part| part.len()).sum());
+        if elements.count == 0 {
+            return elements;
+        }
         let mut end = elements.values;
         for part in parts {
             // SAFETY: The new storage has room for all parts and is separate from them.
@@ -1438,29 +1441,40 @@ impl Object {
         self.has_ordinary_named_property_lookup() && self.methods().internal_set.is_none()
     }
 
-    /// Whether [[OwnPropertyKeys]] of this object is the ordinary one, which lists its array indices and then the keys
-    /// of its shape.
+    /// Whether [[OwnPropertyKeys]] lists the indices, an array's length if present, and the keys of the shape.
     pub fn has_ordinary_own_property_keys(&self) -> bool {
         self.methods().internal_own_property_keys.is_none()
     }
 
-    /// Whether [[OwnPropertyKeys]] and [[GetOwnProperty]] of this object are the ordinary ones and it has no indexed
-    /// properties, so that its own property keys are the keys its shape has.
-    pub fn own_property_keys_are_those_of_its_shape(&self) -> bool {
+    /// Whether own keys and their descriptors can be read from indexed storage and the shape.
+    fn has_ordinary_own_properties(&self) -> bool {
         let methods = self.methods();
         !self.has_unimplemented_properties()
-            && self.indexed_storage_kind() == IndexedStorageKind::None
             && methods.internal_own_property_keys.is_none()
             && methods.internal_get_own_property.is_none()
     }
 
-    /// Whether enumerating the properties of the shape and reading their slots gives all own
-    /// properties without running code. Dictionary slots are dense even after deletions.
-    pub(crate) fn can_read_own_properties_directly(&self) -> bool {
-        if !self.own_property_keys_are_those_of_its_shape()
-            || self.methods().internal_get.is_some()
-            || self.has_intrinsic_accessors()
-        {
+    /// Whether all the own keys of this object are in its shape.
+    pub fn own_property_keys_are_those_of_its_shape(&self) -> bool {
+        self.indexed_storage_kind() == IndexedStorageKind::None && self.has_ordinary_own_properties()
+    }
+
+    /// Whether storage lists all enumerable keys with their attributes.
+    pub(crate) fn enumerable_own_properties_are_in_storage(&self) -> bool {
+        // NB: The only additional own key of an array is "length", which is not enumerable.
+        self.has_ordinary_own_properties() || core::ptr::eq(self.methods(), &raw const ARRAY_OBJECT_METHODS)
+    }
+
+    /// Reading an enumerable property must not run a getter or create a lazy property.
+    pub(crate) fn can_read_enumerable_own_properties_directly(&self) -> bool {
+        self.enumerable_own_properties_are_in_storage()
+            && (self.indexed_storage_kind() != IndexedStorageKind::Dictionary
+                || self.indexed_dictionary().all_have_default_attributes())
+            && self.can_read_named_values_directly()
+    }
+
+    fn can_read_named_values_directly(&self) -> bool {
+        if self.methods().internal_get.is_some() || self.has_intrinsic_accessors() {
             return false;
         }
         let count = self.shape().property_count();
@@ -1978,7 +1992,8 @@ impl Object {
             || self.has_unimplemented_properties()
             || self.has_intrinsic_accessors()
             || self.has_global_object_flag()
-            || !from.can_read_own_properties_directly()
+            || !from.own_property_keys_are_those_of_its_shape()
+            || !from.can_read_named_values_directly()
         {
             return false;
         }
@@ -3706,24 +3721,27 @@ impl Object {
     // 10.1.11 [[OwnPropertyKeys]] ( ), https://tc39.es/ecma262/#sec-ordinary-object-internal-methods-and-internal-slots-ownpropertykeys
     pub fn ordinary_own_property_keys<'vm>(&self, vm: &'vm Vm) -> ThrowCompletionOr<MarkedVec<'vm, Value>> {
         // 1. Let keys be a new empty List.
-        let keys = MarkedVec::new(vm);
+        let keys = MarkedVec::with_capacity(
+            vm,
+            self.indexed_real_size()
+                + self.shape().property_count() as usize
+                + usize::from(self.has_magical_length_property()),
+        );
 
         // 2. For each own property key P of O such that P is an array index, in ascending numeric index order, do
-        {
-            let indices = self.indexed_indices();
-            for index in indices {
-                // a. Add P as the last element of keys.
-                keys.push(Value::from_string(PrimitiveString::create_from_unsigned_integer(
-                    vm,
-                    u64::from(index),
-                )));
-            }
-        }
+        self.for_each_indexed_property(|index, _| {
+            // a. Add P as the last element of keys.
+            keys.push(PropertyKey::from(index).to_value(vm));
+        });
 
         // 3. For each own property key P of O such that Type(P) is String and P is not an array index, in ascending chronological order of property creation, do
         //     a. Add P as the last element of keys.
         // 4. For each own property key P of O such that Type(P) is Symbol, in ascending chronological order of property creation, do
         //     a. Add P as the last element of keys.
+        // NB: An array's first string property is its unstored length.
+        if self.has_magical_length_property() {
+            keys.push(NAMES.length.to_value(vm));
+        }
         self.push_named_property_keys(vm, &keys);
 
         // 5. Return keys.
@@ -3986,18 +4004,9 @@ impl Object {
                     + usize::from(self.has_magical_length_property()),
             );
 
-            {
-                let indices = self.indexed_indices();
-                for index in indices {
-                    let mut enumerable = true;
-                    if self.indexed_storage_kind() == IndexedStorageKind::Dictionary
-                        && let Some(result) = self.indexed_dictionary().get(index)
-                    {
-                        enumerable = result.attributes.is_enumerable();
-                    }
-                    keys.push((NonSymbolPropertyKey::from(index), enumerable));
-                }
-            }
+            self.for_each_indexed_property(|index, property| {
+                keys.push((NonSymbolPropertyKey::from(index), property.attributes.is_enumerable()));
+            });
 
             if self.has_magical_length_property() {
                 keys.push((NonSymbolPropertyKey::from(NAMES.length.as_string().clone()), false));
@@ -5209,16 +5218,10 @@ impl Object {
             let size = self.indexed_real_size() + usize::from(!self.indexed_has(index));
             let dictionary = IndexedDictionary::create(self.vm(), size);
 
-            let kind = self.indexed_storage_kind();
-            if kind == IndexedStorageKind::Packed || kind == IndexedStorageKind::Holey {
-                // Transfer existing elements
-                let count = self.indexed_packed_element_count();
-                for index in 0..count {
-                    let value = self.indexed_element(index);
-                    if !value.is_empty() {
-                        dictionary.insert_new(index, value, DEFAULT_ATTRIBUTES);
-                    }
-                }
+            if self.indexed_storage_kind() != IndexedStorageKind::None {
+                self.for_each_indexed_property(|index, element| {
+                    dictionary.insert_new(index, element.value, element.attributes);
+                });
                 self.drop_indexed_storage();
             }
 
@@ -5615,6 +5618,24 @@ impl Object {
                 .filter(|index| !self.indexed_element(*index).is_empty())
                 .count(),
             IndexedStorageKind::Dictionary => self.indexed_dictionary().size(),
+        }
+    }
+
+    /// Visit own indices in ascending order without running user code. Only dictionaries need sorting.
+    pub(crate) fn for_each_indexed_property(&self, mut visit: impl FnMut(u32, ValueAndAttributes)) {
+        if self.indexed_storage_kind() == IndexedStorageKind::Dictionary {
+            let dictionary = self.indexed_dictionary();
+            for index in self.indexed_indices() {
+                visit(index, dictionary.get(index).expect("only present indices are listed"));
+            }
+            return;
+        }
+
+        for index in 0..self.indexed_packed_element_count() {
+            let value = self.indexed_element(index);
+            if !value.is_empty() {
+                visit(index, ValueAndAttributes::new(value, DEFAULT_ATTRIBUTES));
+            }
         }
     }
 

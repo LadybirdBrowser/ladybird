@@ -598,20 +598,10 @@ extern "C" fn number_constructor(vm: &Vm, _receiver: u64, argument: u64) -> Valu
     ValueResult(argument.to_number(vm).must().0)
 }
 
-/// Object.keys(argument) when enumeration only needs the shape. The builder checks
-/// that the builtin belongs to the calling realm, which supplies the array prototype.
+/// `Object.keys(argument)`, or the empty value (see `own_property_keys()`).
 #[jit_abi]
 extern "C" fn object_keys(vm: &Vm, _receiver: u64, argument: u64) -> ValueResult {
-    let argument = Value::from_bits(argument);
-    if !argument.is_object() {
-        return ValueResult::DECLINED;
-    }
-    let realm = vm.current_realm().expect("JIT code runs in a realm");
-    ValueResult(
-        crate::runtime::object_constructor::try_keys_from_shape(vm, realm, argument.as_object())
-            .unwrap_or(Value::EMPTY)
-            .0,
-    )
+    ValueResult(own_property_keys(vm, argument, OwnPropertyKeyTypes::EnumerableString))
 }
 
 /// `Object.values(argument)` or `Object.entries(argument)` (by `kind`) of an object whose shape and storage hold its
@@ -621,7 +611,7 @@ fn object_values_or_entries(vm: &Vm, argument: u64, kind: PropertyKind) -> u64 {
     if !argument.is_object() {
         return Value::EMPTY.0;
     }
-    crate::runtime::object_constructor::try_values_from_shape(vm, argument.as_object(), kind)
+    crate::runtime::object_constructor::try_values_from_storage(vm, argument.as_object(), kind)
         .unwrap_or(Value::EMPTY)
         .0
 }
