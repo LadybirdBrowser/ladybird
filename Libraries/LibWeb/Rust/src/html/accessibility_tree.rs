@@ -28,7 +28,6 @@ use crate::dom::element_core::{
 };
 use crate::dom::entry_node::EntryNode;
 use crate::dom::event_listeners::has_event_listener_of_type_in;
-use crate::dom::hooks::{self, FocusStep};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_directory::unique_id;
 use crate::dom::node_ref::NodeRef;
@@ -52,7 +51,7 @@ use crate::html::document_accessibility::{AccessibleText, DocumentAccessibility,
 use crate::html::form_controls::is_actually_disabled;
 use crate::html::input_state::{INPUT_FACT_SELECTION_APPLIES, facts, type_state};
 use crate::html::microsyntaxes::{table_cell_column_span, table_cell_row_span};
-use crate::html::navigable_container::node_navigable;
+use crate::html::navigable_container::{content_navigable, node_navigable};
 use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group::{is_checked, is_indeterminate};
 use crate::html::text_control::{relevant_value, relevant_value_length, text_control_core, text_node};
@@ -583,9 +582,7 @@ impl<'a, 'b> Build<'a, 'b> {
         //     (AXNodeObject::NativeRoleIgnoringAria() gives a frame Role::kIframe) expose it: the node the child
         //     document hangs off once the tree descends into iframes, and until then, the one that carries the focus
         //     when it moves into the iframe. An object or embed element showing anything but a document stays out.
-        if element.class_id().is_a(NodeClassId::NavigableContainer)
-            && hooks::focus_step(self.main_thread, element, FocusStep::ContentNavigableActiveDocument).0
-        {
+        if element.class_id().is_a(NodeClassId::NavigableContainer) && content_navigable(element).is_some() {
             return true;
         }
 

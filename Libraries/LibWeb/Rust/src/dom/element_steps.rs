@@ -88,6 +88,7 @@ use crate::html::marquee;
 use crate::html::media;
 use crate::html::meta;
 use crate::html::navigable_container;
+use crate::html::navigable_container::container_of_node_navigable;
 use crate::html::object;
 use crate::html::option;
 use crate::html::output;
@@ -1529,7 +1530,7 @@ fn presentational_hints_for_cxx(
                 }
                 HintValue::NavigableContainerPixelLength(attribute) => {
                     let container =
-                        *navigable_container.get_or_insert_with(|| hooks::navigable_container(main_thread, element));
+                        *navigable_container.get_or_insert_with(|| container_of_node_navigable(element.document()));
                     html::pixel_length_value(container?.read(main_thread).as_element()?, attribute)?
                 }
             };

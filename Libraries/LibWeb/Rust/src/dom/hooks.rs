@@ -212,7 +212,6 @@ pub struct ElementStepHooks {
     pub obtain_supported_color_schemes: extern "C" fn(document: RawNodeRef),
     pub set_referrer_policy_from_meta_content: unsafe extern "C" fn(document: RawNodeRef, content: usize),
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
-    pub navigable_container: extern "C" fn(node: RawNodeRef) -> RawNullableNodeRef,
     pub appropriate_template_contents_owner_document: extern "C" fn(document: RawNodeRef) -> RawNodeRef,
     pub accessibility_tree_changed: extern "C" fn(node: RawNodeRef),
     pub set_link_color: extern "C" fn(document: RawNodeRef, kind: LinkColor, has_color: bool, color: u32),
@@ -228,13 +227,12 @@ pub struct ElementStepHooks {
         on_part: unsafe extern "C" fn(context: *mut c_void, sample: usize, kind: DateTimePartKind, value: usize),
     ),
     pub text_control_step: extern "C" fn(text_control: RawNodeRef, step: TextControlStep) -> bool,
-    pub form_step: extern "C" fn(target: RawNodeRef, step: FormStep) -> bool,
+    pub show_validation_message: extern "C" fn(control: RawNodeRef) -> bool,
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
     pub fullscreen_step: extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
-    pub fullscreen_node: extern "C" fn(node: RawNodeRef, which: FullscreenNode) -> RawNullableNodeRef,
     pub inertness_step: extern "C" fn(node: RawNodeRef, step: InertnessStep),
     pub top_layer_step: extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
     pub marquee_step: extern "C" fn(marquee: RawNodeRef, step: MarqueeStep, generation: u64),
@@ -496,24 +494,10 @@ pub(crate) fn text_control_step(
     (hooks(main_thread).element_steps.text_control_step)(text_control, step)
 }
 
-/// A step that C++ takes for a form element or one of its controls, whose events, constraints and rendering C++ keeps,
-/// see [`form_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FormStep {
-    /// Reports the problems with the constraints of the target to the user, and answers whether it did.
-    ShowValidationMessage,
-    /// Answers whether the active sandboxing flag set of the target, a document, has its sandboxed forms browsing
-    /// context flag set.
-    IsSandboxedForms,
-    /// Answers whether the target, a document, has completely loaded.
-    IsCompletelyLoaded,
-}
-
-/// Runs `step` for `target`.
+/// Reports the problems with the constraints of `control` to the user, and answers whether it did.
 #[inline]
-pub(crate) fn form_step(main_thread: &mut MainThread<'_>, target: NodeRef, step: FormStep) -> bool {
-    (hooks(main_thread).element_steps.form_step)(target, step)
+pub(crate) fn show_validation_message(main_thread: &mut MainThread<'_>, control: NodeRef) -> bool {
+    (hooks(main_thread).element_steps.show_validation_message)(control)
 }
 
 /// The request content-types of a POST resource, as HTML::POSTResource::RequestContentType numbers them.
@@ -625,29 +609,12 @@ pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, element: NodeRe
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusStep {
-    /// Answers whether the viewport of the node, a document, is a focusable area: whether the document has a browsing
-    /// context and is not inert.
-    HasFocusableViewport,
-    /// Answers whether the allow focus steps given the node, a document, return true.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#allow-focus-steps
-    AllowFocus,
     /// Gives the currently focused area of the top-level traversable of the node, a document, or the area that would
     /// be focused with system focus, or null.
     CurrentlyFocusedAreaOfFocusRoot,
-    /// Gives the active document of the top-level traversable of the node, where that has the same origin as the node's
-    /// node document, or null.
-    SameOriginTopDocument,
-    /// Answers whether the node, a navigable container, has a content navigable, and gives that navigable's active
-    /// document, or null, where the navigable is in this process, and the container where another process hosts it.
-    ContentNavigableActiveDocument,
     /// Answers whether the node, a document, has a browsing context and a node navigable, whose top-level traversable
     /// the focus algorithms compare against, and gives the currently focused area of that top-level traversable.
     CurrentlyFocusedAreaOfTopLevelTraversable,
-    /// Answers whether the node navigable of the node, a document, has a parent, and gives that navigable's container
-    /// where it is in this process.
-    ParentNavigableContainer,
-    /// Answers whether the node, a document, has a node navigable without a parent.
-    IsTopLevelDocument,
     /// Answers whether the page of the node has system focus.
     PageHasSystemFocus,
     /// Answers whether the node navigable of the node, a document, has system focus.
@@ -726,30 +693,6 @@ pub(crate) fn fullscreen_step(
     flag: bool,
 ) -> bool {
     (hooks(main_thread).element_steps.fullscreen_step)(node, step, flag)
-}
-
-/// A node that C++ finds for the fullscreen algorithms in Rust, see [`fullscreen_node`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FullscreenNode {
-    /// The container of the node navigable of the document, or null.
-    /// https://html.spec.whatwg.org/multipage/document-sequences.html#nav-container
-    ContainerOfNodeNavigable,
-    /// The active document of the top-level traversable of the node navigable of the document, where this process
-    /// holds it, or null.
-    TopLevelDocument,
-}
-
-/// The node that `which` names for `node`, or none.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn fullscreen_node(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    which: FullscreenNode,
-) -> Option<NodeRef> {
-    (hooks(main_thread).element_steps.fullscreen_node)(node, which).into()
 }
 
 /// A step that C++ takes for a marquee element, whose animation frames the rendering updates of its document run, see
@@ -1125,15 +1068,6 @@ pub(crate) fn hyperlink_activation_facts(
 /// Runs no script, and leaves the tree as it is.
 pub(crate) fn repaint_images_associated_with_area(main_thread: &mut MainThread<'_>, area: NodeRef) {
     (hooks(main_thread).element_steps.repaint_images_associated_with_area)(area);
-}
-
-/// The container of the node navigable of the node document of `node`, if it has one.
-/// https://html.spec.whatwg.org/multipage/document-sequences.html#navigable-container
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn navigable_container(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
-    (hooks(main_thread).element_steps.navigable_container)(node).into()
 }
 
 /// The appropriate template contents owner document of `document`, which this makes, and keeps, the first time it is

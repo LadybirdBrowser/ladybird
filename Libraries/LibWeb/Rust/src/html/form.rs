@@ -19,6 +19,7 @@ use std::time::Instant;
 
 use libgc_api::Trace;
 use libgc_api::WeakImpl;
+use libwebcommon_rust::html::sandboxing_flag_set::SandboxingFlagSet;
 
 use crate::css::state_invalidation::invalidate_after_default_state_change;
 use crate::dom::attributes::set_an_attribute_value;
@@ -54,7 +55,6 @@ use crate::dom::element_objects::payload_class;
 use crate::dom::element_steps;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
-use crate::dom::hooks::FormStep;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_object_hooks;
@@ -544,7 +544,11 @@ pub(crate) fn submit_form(
     let form_document = form.document();
 
     // 4. If form document's active sandboxing flag set has its sandboxed forms browsing context flag set, then return.
-    if hooks::form_step(main_thread, form_document, FormStep::IsSandboxedForms) {
+    if form_document
+        .document_core()
+        .active_sandboxing_flag_set()
+        .contains(SandboxingFlagSet::SANDBOXED_FORMS)
+    {
         return;
     }
 
@@ -853,7 +857,7 @@ fn interactively_validate_constraints(main_thread: &mut MainThread<'_>, form: No
             //      agents may report a script error.
             for index in 0..unhandled_invalid_controls.len() {
                 let control = unhandled_invalid_controls.get(index);
-                if hooks::form_step(main_thread, control, FormStep::ShowValidationMessage) {
+                if hooks::show_validation_message(main_thread, control) {
                     break;
                 }
             }

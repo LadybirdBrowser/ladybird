@@ -34,7 +34,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_kind_facts::HTML_ELEMENT_IS_SUBMITTABLE;
 use crate::dom::element_kind_facts::ladybird_html_element_categories;
 use crate::dom::hooks;
-use crate::dom::hooks::FormStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -541,7 +540,7 @@ pub(crate) fn report_validity_steps(main_thread: &mut MainThread<'_>, element: N
         //    element to the user's attention. User agents may report more than one constraint violation, if element
         //    suffers from multiple problems at once.
         if report {
-            hooks::form_step(main_thread, element, FormStep::ShowValidationMessage);
+            hooks::show_validation_message(main_thread, element);
         }
 
         // 3. Return false.

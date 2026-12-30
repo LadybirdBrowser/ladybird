@@ -48,7 +48,7 @@ use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
 use crate::dom::scroll_hooks::{self, ScrollBehavior};
 use crate::html::input_shadow_tree;
 pub use crate::html::key_input::KeyScroll;
-use crate::html::navigable_container::node_navigable;
+use crate::html::navigable_container::{container_of_node_navigable, node_navigable};
 use crate::html::scroll_into_view::ScrollIntoViewAlignment;
 use crate::layout::FfiCssPixelRect;
 use crate::layout::layout_changes::set_element_scroll_offset;
@@ -2797,8 +2797,8 @@ pub fn node_document(cx: impl OnMainThread, node: &NodeCell) -> NonNull<NodeCell
 
 /// The container of the node navigable of `document`, if it has one.
 pub fn navigable_container_of(cx: impl OnMainThread, document: &NodeCell) -> Option<NonNull<NodeCell>> {
-    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
-    hooks::navigable_container(&mut main_thread, document).map(|container| NonNull::from(container.cell()))
+    let (_, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    container_of_node_navigable(document).map(|container| NonNull::from(container.cell()))
 }
 
 /// How a scroll of a box of a document brings its layout up to date.

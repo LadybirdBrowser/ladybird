@@ -30,7 +30,7 @@ use crate::dom::document::{UpdateLayoutReason, is_fully_active, update_layout};
 use crate::dom::element::as_element;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::find_in_page::FoundRange;
-use crate::dom::hooks::{self, FocusStep};
+use crate::dom::hooks;
 use crate::dom::id_map::get_an_element_by_id;
 use crate::dom::layout_invalidation::set_needs_repaint;
 use crate::dom::node::NodeCell;
@@ -51,7 +51,7 @@ use crate::html::event_loop::task::{TaskSource, queue_a_global_task};
 use crate::html::focus::{FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, run_focusing_steps};
 use crate::html::html_element::set_attribute_value;
 use crate::html::navigable::UserNavigationInvolvement;
-use crate::html::navigable_container::node_navigable;
+use crate::html::navigable_container::{is_top_level_document, node_navigable};
 use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, has_attribute};
 use crate::html::scroll_into_view::{
     ScrollIntoViewAlignment, ScrollIntoViewMode, ScrollIntoViewTarget, scroll_element_into_view,
@@ -243,7 +243,6 @@ fn has_text_directive_allowing_mime_type(document: NodeRef) -> bool {
 
 /// https://wicg.github.io/scroll-to-text-fragment/#check-if-a-text-directive-can-be-scrolled
 pub(crate) fn check_if_a_text_directive_can_be_scrolled(
-    main_thread: &mut MainThread<'_>,
     document: NodeRef,
     initiator_origin: Option<&Origin>,
     user_involvement: Option<UserNavigationInvolvement>,
@@ -279,7 +278,7 @@ pub(crate) fn check_if_a_text_directive_can_be_scrolled(
     }
 
     // 7. If document's node navigable has a parent, return false.
-    if !hooks::focus_step(main_thread, document, FocusStep::IsTopLevelDocument).0 {
+    if !is_top_level_document(document) {
         return false;
     }
 
