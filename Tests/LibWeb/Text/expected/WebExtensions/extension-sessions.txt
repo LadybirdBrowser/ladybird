@@ -1,9 +1,11 @@
 closed tab icon: true
-different page: undefined
-released icon: undefined
+closed tab title: Website
+different page: undefined, URL as title: true
+released icon: undefined, URL as title: true
 count: 25
 source window: true
 hidden: false
+hidden title: undefined
 2000: (no url) id=string active=false
 1025: https://t<token>.seen.sessions.test/25 id=string active=false
 none: []

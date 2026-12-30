@@ -504,13 +504,16 @@ void keep_session_values(u64 source, bool is_window, ViewImplementation const* t
 {
     if (!is_window) {
         String page_url;
+        String title;
         ByteString icon_url;
         if (tab && tab->is_private() == IsPrivate::No) {
+            page_url = tab->url().serialize();
+            // The extension can see up to 4096 characters, each at most two UTF-16 code units.
+            auto const& text = tab->title();
+            title = MUST(text.substring_view(0, min(text.length_in_code_units(), 8192uz)).to_utf8());
             icon_url = tab->favicon_url_for_extensions();
-            if (!icon_url.is_empty())
-                page_url = tab->url().serialize();
         }
-        FFI::web_extensions_window_model_keep_closed_tab(&ExtensionTabs::window_model(), source, ffi_bytes(page_url), ffi_bytes(icon_url));
+        FFI::web_extensions_window_model_keep_closed_tab(&ExtensionTabs::window_model(), source, ffi_bytes(page_url), ffi_bytes(title), ffi_bytes(icon_url));
     }
     for (auto const& extension : Application::extension_registry().extensions())
         extension->keep_session_values(source, is_window);

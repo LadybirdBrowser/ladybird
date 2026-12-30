@@ -266,7 +266,7 @@ pub fn request(function: &str, arguments: &[Value], ids: &SessionIds) -> Result<
 
 /// The answer of sessions.getRecentlyClosed() from the JSON of the closed tabs that the UI gave, most recently closed
 /// first. The UI gives the key of the window a tab was closed from if it is still open. As for an open tab,
-/// `sees_url` tells whether the extension sees the URL.
+/// `sees_url` tells whether the extension sees the URL, title and icon.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sessions/Session
 pub fn recently_closed_result(
     closed_tabs_json: &str,
@@ -323,8 +323,16 @@ pub fn recently_closed_result(
             && sees_url(url)
         {
             tab.insert("url".to_owned(), json!(url));
-            if let Some(icon) = source.and_then(|view| model.closed_tab_icon(view, url)) {
-                tab.insert("favIconUrl".to_owned(), json!(icon));
+            let page = source.and_then(|view| model.closed_page(view, url));
+            let title = page
+                .map(|page| page.title.as_str())
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| tabs::bounded_title(url));
+            tab.insert("title".to_owned(), json!(title));
+            if let Some(page) = page
+                && !page.icon.is_empty()
+            {
+                tab.insert("favIconUrl".to_owned(), json!(page.icon));
             }
         }
         sessions.push(json!({
@@ -421,6 +429,44 @@ mod tests {
         // The same closed tab keeps its ID.
         let again = recently_closed_result(CLOSED_TABS, 25, &mut ids, &WindowModel::default(), |_| true).unwrap();
         assert_eq!(again[0]["tab"]["sessionId"], sessions[0]["tab"]["sessionId"]);
+    }
+
+    #[test]
+    fn closed_page_details_follow_the_view_and_visible_url() {
+        let mut ids = SessionIds::default();
+        let mut model = WindowModel::default();
+        let url = "https://a.example/";
+        let list = json!([
+            { "id": 1, "sourceView": 5, "url": url },
+            { "id": 2, "sourceView": 6, "url": url },
+            { "id": 3, "sourceView": 5, "url": "https://b.example/" }
+        ])
+        .to_string();
+        model.keep_closed_tab(5, url.as_bytes(), b"First", b"icon");
+        model.keep_closed_tab(6, url.as_bytes(), b"Second", b"");
+        let visible = recently_closed_result(&list, 25, &mut ids, &model, |_| true).unwrap();
+        assert_eq!(visible[0]["tab"]["title"], "First");
+        assert_eq!(visible[0]["tab"]["favIconUrl"], "icon");
+        assert_eq!(visible[1]["tab"]["title"], "Second");
+        assert!(visible[1]["tab"].get("favIconUrl").is_none());
+        assert_eq!(visible[2]["tab"]["title"], "https://b.example/");
+        assert!(visible[2]["tab"].get("favIconUrl").is_none());
+        let hidden = recently_closed_result(&list, 25, &mut ids, &model, |_| false).unwrap();
+        assert!(hidden[0]["tab"].get("title").is_none());
+        assert!(hidden[0]["tab"].get("favIconUrl").is_none());
+        // An oversized data URL should not cost the tab its title. The last UTF-16 code
+        // unit of a truncated title may also be an unpaired surrogate.
+        let long = "x".repeat(tabs::MAX_TITLE_LENGTH + 1);
+        let mut title = long.as_bytes().to_vec();
+        title.extend_from_slice(&[0xed, 0xa0, 0x80]);
+        model.keep_closed_tab(5, url.as_bytes(), &title, &vec![b'a'; 4 * 1024 * 1024]);
+        let bounded = recently_closed_result(&list, 1, &mut ids, &model, |_| true).unwrap();
+        assert_eq!(bounded[0]["tab"]["title"], tabs::bounded_title(&long));
+        assert!(bounded[0]["tab"].get("favIconUrl").is_none());
+        model.release_closed_tab(5);
+        let released = recently_closed_result(&list, 25, &mut ids, &model, |_| true).unwrap();
+        assert_eq!(released[0]["tab"]["title"], url);
+        assert!(released[0]["tab"].get("favIconUrl").is_none());
     }
 
     #[test]
