@@ -224,11 +224,6 @@ pub(super) fn invoke_export(
         Exception::Dom("InvalidStateError", Utf16String::from_utf8("An exception was thrown"))
             .throw_in_current_realm(vm)
     })?;
-    if result.is_object()
-        && let Some(wrapper) = same_platform_object_in_realm(vm, membrane.user_script_realm, result.as_object())
-    {
-        return Ok(Value::from_object(wrapper));
-    }
     membrane.into_page(vm, result)
 }
 
