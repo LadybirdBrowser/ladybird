@@ -110,6 +110,7 @@ Vector<ProcessSnapshot> process_snapshots(ProcessManager& manager)
             .page = {},
             .tabs = process_tabs.get(process.child_id()).value_or({}),
             .frames = process_frames.get(process.child_id()).value_or({}),
+            .extension = {},
         };
         if (auto page = process_pages.get(process.child_id()); page.has_value()) {
             snapshot.site_url = page->url;

@@ -30,8 +30,14 @@ public:
     explicit ExtensionToolbarIcons(Function<void()> on_icon_decoded);
     ~ExtensionToolbarIcons();
 
+    // Whether to try again to decode an icon that failed because the process that rendered it did.
+    enum class RetryFailedIcon : u8 {
+        No,
+        Yes,
+    };
+
     // The icon of the toolbar button of the extension, if it is decoded. One that is not yet starts decoding.
-    Optional<Gfx::ShareableBitmap> icon_of(Extension const&, Web::CSS::PreferredColorScheme, bool sidebar = false);
+    Optional<Gfx::ShareableBitmap> icon_of(Extension const&, Web::CSS::PreferredColorScheme, bool sidebar = false, RetryFailedIcon = RetryFailedIcon::Yes);
 
     // Forgets the icons of the loads of extensions that are not in the list.
     void keep_only(Vector<u64> const& load_serials);

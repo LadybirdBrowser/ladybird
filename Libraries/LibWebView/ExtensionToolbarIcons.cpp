@@ -37,13 +37,13 @@ ExtensionToolbarIcons::~ExtensionToolbarIcons()
     release_decoder_if_idle();
 }
 
-Optional<Gfx::ShareableBitmap> ExtensionToolbarIcons::icon_of(Extension const& extension, Web::CSS::PreferredColorScheme color_scheme, bool sidebar)
+Optional<Gfx::ShareableBitmap> ExtensionToolbarIcons::icon_of(Extension const& extension, Web::CSS::PreferredColorScheme color_scheme, bool sidebar, RetryFailedIcon retry_failed_icon)
 {
     auto const& url_path = sidebar ? extension.sidebar_icon_url_path() : extension.action_icon_url_path(color_scheme);
     if (!url_path.has_value())
         return {};
     Key key { extension.load_serial(), *url_path, color_scheme };
-    if (auto icon = m_icons.get(key); icon.has_value() && (!icon->retryable || m_notifying))
+    if (auto icon = m_icons.get(key); icon.has_value() && (!icon->retryable || m_notifying || retry_failed_icon == RetryFailedIcon::No))
         return icon->bitmap;
 
     m_icons.set(key, {});

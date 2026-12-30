@@ -16,6 +16,7 @@
 #include <LibWebView/ExtensionToolbarIcons.h>
 #include <LibWebView/NotificationBackend.h>
 #include <LibWebView/PictureInPictureWindow.h>
+#include <LibWebView/ProcessSnapshot.h>
 
 namespace Hub {
 
@@ -51,6 +52,9 @@ public:
 
     // Puts the toolbar button of the extension with the ID in the toolbar, or takes it off, as the user asked.
     void set_extension_pinned(StringView extension_id, bool pinned);
+
+    // What the task manager shows for the extension that the URL belongs to, if it belongs to one.
+    Optional<WebView::ProcessExtensionSnapshot> extension_snapshot_for_url(URL::URL const&);
 
 private:
     Application();

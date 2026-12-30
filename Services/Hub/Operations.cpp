@@ -380,6 +380,8 @@ void hub_process_snapshots(void* reply)
     for (auto& snapshot : snapshots) {
         if (snapshot.type == WebView::ProcessType::Browser)
             snapshot.type = WebView::ProcessType::Hub;
+        if (snapshot.site_url.has_value())
+            snapshot.extension = Application::the().extension_snapshot_for_url(*snapshot.site_url);
     }
     return respond(reply, snapshots);
 }
