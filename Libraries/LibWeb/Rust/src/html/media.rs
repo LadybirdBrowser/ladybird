@@ -89,10 +89,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 // NB: C++ sees these as GC::Members of the object they hold, see build.rs.
 type MediaErrorMember = InterfaceObjectMember;
-type AudioTrackListMember = InterfaceObjectMember;
-type VideoTrackListMember = InterfaceObjectMember;
-type TextTrackListMember = InterfaceObjectMember;
-type MediaProviderMember = InterfaceObjectMember;
+type InterfaceCellMember = InterfaceObjectMember;
 type MediaSourceMember = InterfaceObjectMember;
 type DocumentObserverMember = WrappableMember;
 
@@ -154,13 +151,13 @@ pub struct MediaCore {
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-error
     pub(crate) error: MediaErrorMember,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-audiotracks
-    pub(crate) audio_tracks: AudioTrackListMember,
+    pub(crate) audio_tracks: InterfaceCellMember,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-videotracks
-    pub(crate) video_tracks: VideoTrackListMember,
+    pub(crate) video_tracks: InterfaceCellMember,
     /// https://html.spec.whatwg.org/multipage/media.html#dom-media-texttracks
-    pub(crate) text_tracks: TextTrackListMember,
+    pub(crate) text_tracks: InterfaceCellMember,
     /// https://html.spec.whatwg.org/multipage/media.html#assigned-media-provider-object
-    pub(crate) assigned_media_provider_object: MediaProviderMember,
+    pub(crate) assigned_media_provider_object: InterfaceCellMember,
     /// https://w3c.github.io/media-source/#mediasource-attach
     // NB: Unlike the assigned media provider object, this is also set when a MediaSource is attached through a blob
     //     URL — so that the media element load algorithm can detach it.
@@ -612,6 +609,12 @@ pub extern "C" fn rust_html_media_core(element: EntryNode<'_>) -> NonNull<MediaC
 }
 
 pub(crate) fn creation_steps(_: &mut MainThread<'_>, element: NodeRef) {
+    let lists = (ops().create_track_lists)(element.cell());
+    let core = media_core(&element);
+    core.audio_tracks.set(lists.audio_tracks);
+    core.video_tracks.set(lists.video_tracks);
+    core.text_tracks.set(lists.text_tracks);
+
     // SAFETY: The element is live.
     unsafe { web_html_media_element_creation_steps(element) };
 }

@@ -14,9 +14,9 @@ use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, RecordedCell, Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::html::html_media_element;
 use crate::html::video_track::VideoTrack;
@@ -157,28 +157,4 @@ impl VideoTrackList {
                 i32::try_from(index).expect("a list has fewer tracks than an index can name")
             })
     }
-}
-
-/// A new VideoTrackList, of the media element if any.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_create(
-    media_element: Option<&LentCppCell<cpp_class::Cell>>,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(VideoTrackList::create(vm, media_element.map(CppCell::from_lent)))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_event_target(list: &InterfaceCell) -> *mut c_void {
-    list.implementation::<VideoTrackList>().event_target.as_ptr()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_length(list: &InterfaceCell) -> usize {
-    list.implementation::<VideoTrackList>().video_tracks.borrow().len()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_video_track_list_selected_index(list: &InterfaceCell) -> i32 {
-    list.implementation::<VideoTrackList>().selected_index_value()
 }

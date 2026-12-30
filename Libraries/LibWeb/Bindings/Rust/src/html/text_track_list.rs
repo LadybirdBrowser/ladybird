@@ -24,10 +24,10 @@ use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::queries::DOCUMENT_POSITION_FOLLOWING;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::on_main_thread;
 use crate::dom::event::Event;
@@ -610,13 +610,6 @@ fn ordering_of(less: bool, greater: bool) -> core::cmp::Ordering {
     } else {
         core::cmp::Ordering::Equal
     }
-}
-
-/// Creates a TextTrackList, which is the list of text tracks of the media element if one is given.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_text_track_list_create(media_element: Option<&LentCppCell<cpp_class::Cell>>) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    cell_into_abi(TextTrackList::create(vm, media_element.map(CppCell::from_lent)))
 }
 
 /// The node that a cell that is a node is.

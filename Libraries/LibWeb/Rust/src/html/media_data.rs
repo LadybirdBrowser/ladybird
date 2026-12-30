@@ -191,8 +191,16 @@ pub enum TimeMarchesOnReason {
     Other,
 }
 
+/// The lists of tracks that a media element has from its creation on.
+pub struct MediaTrackLists {
+    pub audio_tracks: InterfaceObjectRef,
+    pub video_tracks: InterfaceObjectRef,
+    pub text_tracks: InterfaceObjectRef,
+}
+
 /// What the Rust bindings do for media elements.
 pub struct MediaElementOps {
+    pub create_track_lists: fn(element: &NodeCell) -> MediaTrackLists,
     /// Fetches the media resource of the element from a byte offset on, for the fetch that a generation names, and
     /// returns the fetch controller.
     pub fetch_media_resource: fn(element: &NodeCell, first_byte: u64, fetch_generation: u32) -> NonNull<c_void>,

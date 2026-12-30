@@ -410,8 +410,6 @@ namespace Web::HTML {
 enum class CheckIfUnloadingIsCanceledResult;
 enum class HoverUpdatePoint : u8;
 
-class AudioTrack;
-class AudioTrackList;
 class AutoplaySettings;
 class BrowsingContext;
 class CheckUnloadingCanceledState;
@@ -519,11 +517,7 @@ class ScriptRegistry;
 class SessionHistoryEntry;
 class SharedWorkerGlobalScope;
 class Storage;
-class TextTrack;
-class TextTrackList;
 class TimeRanges;
-class VideoTrack;
-class VideoTrackList;
 class VisibilityStateEntry;
 class Window;
 class WindowEnvironmentSettingsObject;

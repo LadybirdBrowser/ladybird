@@ -89,9 +89,14 @@ void toggle_media_fullscreen(HTMLMediaElement&);
 
 bool is_media_playing_audio(HTMLMediaElement const&);
 
-GC::Ref<AudioTrackList> media_audio_tracks(HTMLMediaElement const&);
-GC::Ref<VideoTrackList> media_video_tracks(HTMLMediaElement const&);
-GC::Ref<TextTrackList> media_text_tracks(HTMLMediaElement const&);
+// Defined in Bindings/Rust/src/html/html_media_element.rs.
+extern "C" {
+bool web_rust_html_media_element_has_audio_track(DOM::Node const&);
+bool web_rust_html_media_element_has_enabled_audio_track(DOM::Node const&);
+bool web_rust_html_media_element_has_video_track(DOM::Node const&);
+bool web_rust_html_media_element_has_selected_video_track(DOM::Node const&);
+DOM::EventTarget* web_rust_html_media_element_audio_tracks_event_target(DOM::Node const&);
+}
 
 void add_current_video_sink(HTMLMediaElement&);
 enum class DocumentWasLaidOut {

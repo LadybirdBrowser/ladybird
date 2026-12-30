@@ -111,7 +111,6 @@ set(SOURCES
     Geometry/DOMRect.cpp
     Geometry/DOMRectReadOnly.cpp
     HighResolutionTime/TimeOrigin.cpp
-    HTML/AudioTrackList.cpp
     HTML/AutoplaySettings.cpp
     HTML/BroadcastChannel.cpp
     HTML/BrowsingContext.cpp
@@ -204,9 +203,7 @@ set(SOURCES
     HTML/Storage.cpp
     HTML/StructuredSerialize.cpp
     HTML/StructuredSerializeRustIntegration.cpp
-    HTML/TextTrackList.cpp
     HTML/TimeRanges.cpp
-    HTML/VideoTrackList.cpp
     HTML/VisibilityStateEntry.cpp
     HTML/Window.cpp
     HTML/WindowOrWorkerGlobalScope.cpp
