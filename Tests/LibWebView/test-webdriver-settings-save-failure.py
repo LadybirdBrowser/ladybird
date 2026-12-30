@@ -5,16 +5,31 @@
 # SPDX-License-Identifier: BSD-2-Clause
 
 import argparse
+import contextlib
+import http.server
 import json
 import os
 import runpy
+import sqlite3
 import subprocess
 import tempfile
+import threading
 import time
 
 from pathlib import Path
 
 helpers = runpy.run_path(str(Path(__file__).with_name("test-webdriver-delete-session.py")))
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        self.wfile.write(b"<!doctype html>")
+
+    def log_message(self, format, *args):
+        pass
 
 
 def run_test(webdriver_binary):
@@ -283,6 +298,75 @@ def run_test(webdriver_binary):
             assert cleared == success, cleared
             assert not website.exists()
             assert report.read_text() == "A report"
+
+            @contextlib.contextmanager
+            def site_tab(url):
+                # Visit the site at the earlier time without closing the Settings dialog.
+                status, payload, raw = helpers["request"](port, "GET", f"/session/{session}/window")
+                assert status == 200, raw
+                tab = command("window/new", {"type": "tab"})["handle"]
+                command("window", {"handle": tab})
+                try:
+                    command("url", {"url": url})
+                    yield
+                finally:
+                    status, _, raw = helpers["request"](port, "DELETE", f"/session/{session}/window")
+                    assert status == 200, raw
+                    command("window", {"handle": payload["value"]})
+
+            def fail_site_clear(db, table):
+                # Make the original selection two hours ahead of subsequent writes.
+                script("""
+                    const later = Temporal.Now.zonedDateTimeISO().add({hours: 2});
+                    window.realTime = Temporal.Now.zonedDateTimeISO;
+                    Temporal.Now.zonedDateTimeISO = () => later;
+                    const range = document.querySelector('#clear-browsing-data-time-range');
+                    range.value = 'lastHour';
+                    range.dispatchEvent(new Event('change', {bubbles: true}));
+                """)
+                db.execute(
+                    f"CREATE TRIGGER refuse_clear BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, 'test'); END"
+                )
+                try:
+                    for selection in [("site-data",), ("site-data", "cached-files")]:
+                        failed = clear_data(*selection)
+                        assert failed == failure, (table, selection, failed)
+                finally:
+                    db.execute("DROP TRIGGER refuse_clear")
+                    script("Temporal.Now.zonedDateTimeISO = window.realTime; delete window.realTime;")
+
+            def check_web_storage(url):
+                command("url", {"url": url})
+                script("""
+                    for (const key of ['key', 'same', 'changed'])
+                        localStorage.setItem(key, 'value');
+                """)
+                open_settings()
+                with contextlib.closing(sqlite3.connect(Path(directory) / "data" / "Ladybird.db")) as db:
+                    with db:
+                        db.execute(
+                            "UPDATE WebStorage SET last_access_time = ?", (time.time_ns() // 1_000_000 + 7_200_000,)
+                        )
+                    fail_site_clear(db, "WebStorage")
+                    with site_tab(url):
+                        assert script("return localStorage.getItem('key')") == "value"
+                        script("""
+                            localStorage.setItem('same', 'value');
+                            localStorage.setItem('changed', 'updated');
+                            localStorage.setItem('new', 'earlier');
+                        """)
+                    assert clear_data("site-data", "cached-files") == success
+                    # Only the key created after the clock moved back falls outside the range.
+                    items = db.execute("SELECT bottle_key, bottle_value FROM WebStorage").fetchall()
+                    assert items == [("new", "earlier")], items
+
+            with helpers["LocalHTTPServer"](("127.0.0.1", 0), Handler) as server:
+                threading.Thread(target=server.serve_forever, daemon=True).start()
+                try:
+                    url = f"http://127.0.0.1:{server.server_port}/"
+                    check_web_storage(url)
+                finally:
+                    server.shutdown()
 
             print("PASS: the settings page warns while settings can't be saved")
         finally:

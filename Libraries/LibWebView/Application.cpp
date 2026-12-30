@@ -4524,15 +4524,19 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     }
 
     if (options.delete_site_data == ClearBrowsingDataOptions::Delete::Yes) {
+        // A failure in one store shouldn't prevent clearing the others.
         auto clear_site_data = [&](BrowsingSession& session) {
             session.cookie_jar->expire_cookies_accessed_since(options.since);
-            session.storage_jar->remove_items_accessed_since(options.since);
+            if (!session.storage_jar->remove_items_accessed_since(options.since))
+                failed = true;
             session.hsts_store->remove_policies_observed_since(options.since);
             session.authentication_store.remove_entries_created_since(options.since);
             if (auto& store = session.file_system_store)
                 store->remove_storage_keys_modified_since(options.since);
-            IndexedDBRegistry::the().clear_site_data_since(session, options.since);
-            session.service_worker_registry->clear_site_data_since(options.since);
+            if (!IndexedDBRegistry::the().clear_site_data_since(session, options.since))
+                failed = true;
+            if (!session.service_worker_registry->clear_site_data_since(options.since))
+                failed = true;
         };
         clear_site_data(*m_default_session);
         auto private_sessions = m_replaced_private_sessions;
