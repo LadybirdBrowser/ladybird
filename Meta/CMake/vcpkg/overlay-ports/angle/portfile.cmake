@@ -37,11 +37,11 @@ if ("metal" IN_LIST FEATURES)
     set(USE_METAL ON)
 endif()
 
-# chromium/7258
-set(ANGLE_COMMIT d9fc4a372074b1079c193c422fc4a180e79b6636)
-set(ANGLE_VERSION 7258)
-set(ANGLE_SHA512 483f29b6eaac5c657a3aeb238e5da48b9dd92aaa0b5eb3b4f95ebd771360cea84249ef6870dac9e1fc3b6f6c8686fa46a7a45a89a912f9b4fc258575065a28c7)
-set(ANGLE_THIRDPARTY_ZLIB_COMMIT 4028ebf8710ee39d2286cb0f847f9b95c59f84d8)
+# chromium/8154
+set(ANGLE_COMMIT f55978a48d1c79fb70bea6c60cdf6f20d06ebb8a)
+set(ANGLE_VERSION 8154)
+set(ANGLE_SHA512 cbce113a8c6387ea10bebe3a6e45e15b0c010dbf5d983745b017f4caac33cb2c521a1fcfaae93e3fcee49e808cb99c3675af23b5c814979ea3e1de9d37849947)
+set(ANGLE_THIRDPARTY_ZLIB_COMMIT 9f9f52c60a14e8e772fb561029ae0a121fef7609)
 
 vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
@@ -52,9 +52,7 @@ vcpkg_from_github(
     PATCHES
         001-fix-builder-error.patch
         002-bsd-support.patch
-        003-metal-depth-upload-size.patch
-        004-ignore-image-height-in-2d-uploads.patch
-        005-metal-compressed-upload-pitch.patch
+        003-keep-the-gpu-errors-of-contexts-apart.patch
 )
 
 # Generate angle_commit.h

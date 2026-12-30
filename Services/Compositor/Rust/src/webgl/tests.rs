@@ -330,7 +330,6 @@ unsafe extern "system" fn compressed_tex_image_2d_that_notes_where_its_data_is(
     _: i32,
     _: i32,
     _: i32,
-    _: i32,
     data: *const core::ffi::c_void,
 ) {
     // SAFETY: The replayer passes data that holds the bytes of the call.
@@ -360,7 +359,7 @@ fn contexts_that_note_where_data_is(host: &FakeHost) -> (WebGLContexts, CanvasId
     let mut gl = recording::functions();
     gl.buffer_data = buffer_data_that_notes_where_its_data_is;
     gl.uniform1iv = uniform1iv_that_notes_where_its_data_is;
-    gl.compressed_tex_image2d_robust_angle = compressed_tex_image_2d_that_notes_where_its_data_is;
+    gl.compressed_tex_image2d = compressed_tex_image_2d_that_notes_where_its_data_is;
     gl.tex_image2d_robust_angle = tex_image_2d_that_notes_where_its_data_is;
     let mut contexts = WebGLContexts::with_gl_functions(gl);
     let canvas_id = contexts.create(host, CLIENT, options(false)).unwrap().canvas_id;
@@ -398,12 +397,11 @@ fn uniform1iv_of(values: &[i32]) -> Vec<u8> {
 fn compressed_tex_image_2d_of(bytes: &[u8]) -> Vec<u8> {
     let data = InlineData::Bytes(bytes);
     record_of(
-        &commands::CompressedTexImage2DRobustANGLE {
+        &commands::CompressedTexImage2D {
             target: GL_TEXTURE_2D,
             image_size: bytes.len() as i32,
-            buf_size: bytes.len() as i32,
-            data: DataSpan::following::<commands::CompressedTexImage2DRobustANGLE>(data),
-            ..commands::CompressedTexImage2DRobustANGLE::ZEROED
+            data: DataSpan::following::<commands::CompressedTexImage2D>(data),
+            ..commands::CompressedTexImage2D::ZEROED
         },
         data,
     )
@@ -486,6 +484,155 @@ fn large_data_that_is_not_pixel_values_is_copied_before_gl_reads_it() {
         replay_and_take_data_placements(&mut contexts, &host, canvas_id, &records),
         [(7, false), (3, false), (5, false)]
     );
+}
+
+#[test]
+fn compressed_data_of_another_size_than_its_image_size_is_refused() {
+    let host = FakeHost::default();
+    let data = InlineData::Bytes(&[5; 16]);
+    for image_size in [-1, 0, 15, 17, i32::MAX] {
+        let records = [
+            record_of(
+                &commands::CompressedTexImage2D {
+                    image_size,
+                    data: DataSpan::following::<commands::CompressedTexImage2D>(data),
+                    ..commands::CompressedTexImage2D::ZEROED
+                },
+                data,
+            ),
+            record_of(
+                &commands::CompressedTexSubImage2D {
+                    image_size,
+                    data: DataSpan::following::<commands::CompressedTexSubImage2D>(data),
+                    ..commands::CompressedTexSubImage2D::ZEROED
+                },
+                data,
+            ),
+            record_of(
+                &commands::CompressedTexImage3D {
+                    image_size,
+                    data: DataSpan::following::<commands::CompressedTexImage3D>(data),
+                    ..commands::CompressedTexImage3D::ZEROED
+                },
+                data,
+            ),
+            record_of(
+                &commands::CompressedTexSubImage3D {
+                    image_size,
+                    data: DataSpan::following::<commands::CompressedTexSubImage3D>(data),
+                    ..commands::CompressedTexSubImage3D::ZEROED
+                },
+                data,
+            ),
+        ];
+        for record in records {
+            let (mut contexts, canvas_id) = contexts_with_one(&host, true);
+            let commands = TestMemory::new(&record);
+            assert!(
+                contexts
+                    .execute_commands(&host, CLIENT, canvas_id, Some(&commands), record.len() as u64, &[])
+                    .is_err()
+            );
+            assert!(!take_calls().iter().any(|call| call.contains("glCompressedTex")));
+        }
+    }
+}
+
+fn compressed_uploads_from_pixel_unpack_buffer(offset: i64) -> [Vec<u8>; 4] {
+    [
+        record_of(
+            &commands::CompressedTexImage2DFromPixelUnpackBuffer {
+                offset,
+                ..commands::CompressedTexImage2DFromPixelUnpackBuffer::ZEROED
+            },
+            InlineData::NONE,
+        ),
+        record_of(
+            &commands::CompressedTexSubImage2DFromPixelUnpackBuffer {
+                offset,
+                ..commands::CompressedTexSubImage2DFromPixelUnpackBuffer::ZEROED
+            },
+            InlineData::NONE,
+        ),
+        record_of(
+            &commands::CompressedTexImage3DFromPixelUnpackBuffer {
+                offset,
+                ..commands::CompressedTexImage3DFromPixelUnpackBuffer::ZEROED
+            },
+            InlineData::NONE,
+        ),
+        record_of(
+            &commands::CompressedTexSubImage3DFromPixelUnpackBuffer {
+                offset,
+                ..commands::CompressedTexSubImage3DFromPixelUnpackBuffer::ZEROED
+            },
+            InlineData::NONE,
+        ),
+    ]
+}
+
+fn names_of_compressed_uploads(calls: &[String]) -> Vec<&str> {
+    calls
+        .iter()
+        .filter(|call| call.starts_with("glCompressedTex"))
+        .map(|call| call.split('(').next().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_compressed_upload_from_an_offset_without_a_bound_buffer_raises_an_error_and_never_reaches_gl() {
+    let host = FakeHost::default();
+    for webgl2 in [false, true] {
+        for record in compressed_uploads_from_pixel_unpack_buffer(16) {
+            let (mut contexts, canvas_id) = contexts_with_one(&host, webgl2);
+            replay(&mut contexts, &host, canvas_id, &[record.clone(), record], &[]).unwrap();
+            assert!(names_of_compressed_uploads(&take_calls()).is_empty());
+            let context = contexts.clients.get(&CLIENT).unwrap().get(&canvas_id).unwrap();
+            assert_eq!(context.stashed_errors, [GL_INVALID_OPERATION]);
+        }
+    }
+}
+
+unsafe extern "system" fn get_integerv_with_a_bound_pixel_unpack_buffer(
+    pname: u32,
+    _: i32,
+    _: *mut i32,
+    params: *mut i32,
+) {
+    if pname == GL_PIXEL_UNPACK_BUFFER_BINDING {
+        // SAFETY: The replayer passes room for the binding.
+        unsafe { params.write(1) };
+    }
+}
+
+#[test]
+fn a_compressed_upload_from_an_offset_into_the_bound_buffer_reaches_gl() {
+    let host = FakeHost::default();
+    reset();
+    let mut gl = recording::functions();
+    gl.get_integerv_robust_angle = get_integerv_with_a_bound_pixel_unpack_buffer;
+    let mut contexts = WebGLContexts::with_gl_functions(gl);
+    let canvas_id = contexts.create(&host, CLIENT, options(true)).unwrap().canvas_id;
+    take_calls();
+    replay(
+        &mut contexts,
+        &host,
+        canvas_id,
+        &compressed_uploads_from_pixel_unpack_buffer(16),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(
+        names_of_compressed_uploads(&take_calls()),
+        [
+            "glCompressedTexImage2D",
+            "glCompressedTexSubImage2D",
+            "glCompressedTexImage3D",
+            "glCompressedTexSubImage3D",
+        ]
+    );
+    let context = contexts.clients.get(&CLIENT).unwrap().get(&canvas_id).unwrap();
+    assert!(context.stashed_errors.is_empty());
 }
 
 #[test]
