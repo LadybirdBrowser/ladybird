@@ -924,28 +924,17 @@ pub(crate) fn element_interface(local_name: &Utf16String, element_ns: Option<&Ut
 }
 
 /// The steps of get Trusted Type compliant string for the text of a script element as it is prepared, which the policies
-/// govern whatever world runs, as the element remembers instead whether another world set its text. The hook
-/// trusted_type_compliant_script_text of libweb_rust points here.
+/// govern whatever world runs, as the element remembers instead whether another world set its text.
 /// https://w3c.github.io/trusted-types/dist/spec/#prepare-script-text
-///
-/// # Safety
-///
-/// `element` must be a live element, and `script_text` the raw word of a live string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_script_text(
+pub(crate) fn trusted_type_compliant_script_text(
     element: &NodeCell,
-    script_text: usize,
+    script_text: &Utf16String,
     sink_is_html: bool,
-    compliant_string: &mut usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let script_text = unsafe { Utf16String::from_raw_borrowed(script_text) };
-
+) -> Option<Utf16String> {
     // OPTIMIZATION: Where no require-trusted-types-for directive was ever made, every string is compliant.
     // SAFETY: The service only reads a flag.
     if !unsafe { web_bindings_a_require_trusted_types_for_directive_was_made() } {
-        *compliant_string = script_text.into_raw();
-        return true;
+        return Some(script_text.clone());
     }
 
     let sink = if sink_is_html {
@@ -953,18 +942,15 @@ pub unsafe extern "C" fn web_rust_trusted_types_get_trusted_type_compliant_scrip
     } else {
         "SVGScriptElement text"
     };
-    let Ok(string) = get_trusted_type_compliant_string_whatever_world_runs(
+    get_trusted_type_compliant_string_whatever_world_runs(
         Vm::of_this_thread(),
         TrustedTypeName::TrustedScript,
         relevant_global_object_of_node_document(&element.into()),
-        &TrustedTypeOrString::String(script_text),
+        &TrustedTypeOrString::String(script_text.clone()),
         &Utf16String::from_utf8(sink),
         &Utf16String::from_utf8(SCRIPT_SINK_GROUP),
-    ) else {
-        return false;
-    };
-    *compliant_string = string.into_raw();
-    true
+    )
+    .ok()
 }
 
 /// Gets the Trusted Types-compliant value of the attribute with the local name and the namespace, 0 for none, of the

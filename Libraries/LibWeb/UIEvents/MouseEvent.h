@@ -95,15 +95,7 @@ i32 mouse_event_detail(DOM::Event const&);
 // Makes the offsetX, offsetY, layerX and layerY of the event, which is a mouse event, relative to the target.
 void move_mouse_event_to_target(DOM::Event&, DOM::Node const& target);
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
-WEB_API bool fire_a_synthetic_pointer_event(DOM::Element& target, Utf16FlyString const& type, bool not_trusted);
-
-extern "C" {
-
-// Defined in Bindings/Rust/src/ui_events/platform_event.rs. Each makes an event with the raw identity of its
-// type. All of them bubble, are cancelable unless said otherwise, and are composed.
-// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
-bool web_ui_events_fire_a_synthetic_pointer_event(DOM::Node* target, size_t type, bool not_trusted, u32 modifiers, double unsafe_creation_time);
-}
+// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-click-event
+WEB_API void fire_a_click_event(DOM::Element& target);
 
 }

@@ -17,7 +17,7 @@ use ak::Utf16String;
 use libgfx_rust::image_frame::ImageFrameHandle;
 use libjs_rust::api::{RawDescriptor, Value, Vm};
 use liburl_rust::FfiOrigin;
-use libweb_rust::bindings_hooks::{BindingsHooks, register_bindings_hooks};
+use libweb_rust::bindings_hooks::{BindingsHooks, SecurityHooks, register_bindings_hooks};
 
 use super::broadcast_channel::{BROADCAST_CHANNEL_MESSAGE_CLASS, BroadcastChannel, BroadcastChannelMessage};
 use super::event_source::EventSource;
@@ -41,6 +41,7 @@ use crate::bindings::pending_exception::completed_normally;
 use crate::bindings::structured_data::{TransferDataReader, TransferDataWriter, Transferable};
 use crate::bindings::world::with_call_context;
 use crate::bindings::wrapper;
+use crate::content_security_policy::blocking_algorithms::inline_behavior_is_blocked;
 use crate::css::highlight_registry;
 use crate::dom::event::EventInit;
 use crate::dom::event_hooks;
@@ -56,6 +57,7 @@ use crate::html::{
 };
 use crate::page;
 use crate::storage_api::storage_key::StorageKey;
+use crate::trusted_types::trusted_type_policy::trusted_type_compliant_script_text;
 use crate::webidl;
 
 /// `frame` is a Gfx::DecodedImageFrame that the caller lends for the call, which the ImageBitmap keeps a copy of as its
@@ -245,6 +247,10 @@ pub extern "C" fn web_rust_create_agent_vm() {
         page: page::HOOKS,
         promises: webidl::promise::HOOKS,
         scrolling: navigable_scrolling::HOOKS,
+        security: SecurityHooks {
+            inline_behavior_is_blocked,
+            trusted_type_compliant_script_text,
+        },
     });
     // SAFETY: The caller's thread has no VM.
     unsafe { js_embedder_create_vm() };

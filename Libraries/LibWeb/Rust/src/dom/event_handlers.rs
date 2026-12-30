@@ -18,8 +18,8 @@
 //! IDL attributes are of that world: they are in an event handler map of the target for that world, apart from the
 //! main world's, which content attributes set.
 
+use crate::bindings_hooks::security_hooks;
 use crate::dom::entry_node::EntryEventTarget;
-use crate::dom::hooks;
 use crate::dom::hooks::InlineType;
 use crate::stage::OnMainThread;
 use core::cell::Cell;
@@ -860,7 +860,9 @@ pub(crate) fn element_event_handler_attribute_changed(
     // 5. Otherwise:
     //  1. If the Should element's inline behavior be blocked by Content Security Policy? algorithm returns "Blocked"
     //     when executed upon element, "script attribute", and value, then return. [CSP]
-    if hooks::inline_behavior_is_blocked(main_thread, element, InlineType::ScriptAttribute, value) {
+    // SAFETY: The caller keeps the string alive.
+    let source = unsafe { ak::Utf16String::from_raw_borrowed(value) };
+    if (security_hooks(main_thread).inline_behavior_is_blocked)(element.cell(), InlineType::ScriptAttribute, &source) {
         ak::dbgln!("EventTarget: Refusing to add inline event handler as it violates the Content Security Policy.");
         return;
     }

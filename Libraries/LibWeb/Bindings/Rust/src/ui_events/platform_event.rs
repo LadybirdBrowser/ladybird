@@ -29,7 +29,6 @@ use super::wheel_event::WheelEvent;
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::event_target::CppEventTarget;
 use crate::bindings::interface::{Ref, allocate};
-use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::window_proxy_of_document;
 use crate::dom::event::{AnyEvent, EventInterface, dispatch_an_event_of_the_user_agent};
@@ -254,13 +253,10 @@ pub(crate) fn create_mouse_event(vm: &Vm, r#type: &Utf16FlyString) -> Ref<MouseE
 /// are held. Answers whether it was not canceled.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
 ///
-/// # Safety
-///
-/// The target must be live. Runs script.
-#[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn web_ui_events_fire_a_synthetic_pointer_event(
+/// Runs script.
+pub(crate) fn fire_a_synthetic_pointer_event(
     target: &NodeCell,
-    r#type: LentUtf16FlyString<'_>,
+    r#type: Utf16FlyString,
     not_trusted: bool,
     modifiers: u32,
     unsafe_creation_time: f64,
@@ -271,7 +267,7 @@ pub(crate) unsafe extern "C" fn web_ui_events_fire_a_synthetic_pointer_event(
         modifiers: mouse_event_modifiers(modifiers),
         ..MouseEventData::default()
     };
-    // SAFETY: The caller lends the type for the call.
+    // SAFETY: The type lives for the call.
     let event =
         unsafe { create_synthetic_pointer_event(target, r#type.raw_identity(), unsafe_creation_time, mouse, 0, None) };
 
@@ -285,6 +281,14 @@ pub(crate) unsafe extern "C" fn web_ui_events_fire_a_synthetic_pointer_event(
 
     // 9. Return the result of dispatching event at target.
     dispatch_an_event_of_the_user_agent(DomNode::from(target), event)
+}
+
+/// For MouseEvent.cpp. Runs script.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-click-event
+#[unsafe(no_mangle)]
+extern "C" fn web_ui_events_fire_a_click_event(target: &NodeCell) {
+    let click = Utf16FlyString::from_utf8("click");
+    fire_a_synthetic_pointer_event(target, click, false, 0, unsafe_shared_current_time());
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event

@@ -18,8 +18,6 @@ use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use libwebcommon_rust::high_resolution_time::clocks::unsafe_shared_current_time;
-
 use super::element_steps::FfiPresentationalHint;
 use super::event::EventRef;
 use super::event::RawEventRef;
@@ -260,15 +258,6 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
     pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManager>,
     pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
-    /// See [`fire_a_synthetic_pointer_event`]. C++ registers the function of the bindings itself, so that the call goes from
-    /// Rust to Rust.
-    pub fire_a_synthetic_pointer_event: unsafe extern "C" fn(
-        element: RawNodeRef,
-        event_type: usize,
-        not_trusted: bool,
-        modifiers: u32,
-        unsafe_creation_time: f64,
-    ) -> bool,
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
     pub fullscreen_step: extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
@@ -297,14 +286,6 @@ pub struct ElementStepHooks {
         shared_resource_request: Option<NonNull<c_void>>,
         document: RawNullableNodeRef,
     ) -> usize,
-    pub inline_behavior_is_blocked:
-        unsafe extern "C" fn(element: RawNodeRef, inline_type: InlineType, source: usize) -> bool,
-    pub trusted_type_compliant_script_text: unsafe extern "C" fn(
-        element: RawNodeRef,
-        script_text: usize,
-        sink_is_html: bool,
-        compliant_string: &mut usize,
-    ) -> bool,
     pub rendered_text_box:
         unsafe extern "C" fn(read: *const c_void, node: RawNodeRef, rendered_box: &mut RenderedTextBox),
     pub offset_parent_step:
@@ -699,50 +680,6 @@ pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, element: NodeRe
     match *computed_style_read::resolved_value(main_thread, element, property)?.data() {
         StyleValueData::Keyword { keyword } => Some(keyword),
         _ => None,
-    }
-}
-
-/// Fires a synthetic pointer event at `element`, whose type is the interned string with the raw word `event_type`, a
-/// constant, with the not trusted flag set as `not_trusted` says, while the UIEvents::KeyModifier keys `modifiers` are
-/// held. Answers whether it was not canceled.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-synthetic-pointer-event
-///
-/// Can run script, allocate and change the tree.
-pub(crate) fn fire_a_synthetic_pointer_event(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    event_type: usize,
-    not_trusted: bool,
-    modifiers: u32,
-) -> bool {
-    fire_a_synthetic_pointer_event_at(
-        main_thread,
-        element,
-        event_type,
-        not_trusted,
-        modifiers,
-        unsafe_shared_current_time(),
-    )
-}
-
-/// Like [`fire_a_synthetic_pointer_event`], with the creation time of the triggering input.
-pub(crate) fn fire_a_synthetic_pointer_event_at(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    event_type: usize,
-    not_trusted: bool,
-    modifiers: u32,
-    unsafe_creation_time: f64,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element and the raw word of a static string.
-    unsafe {
-        (hooks(main_thread).element_steps.fire_a_synthetic_pointer_event)(
-            element,
-            event_type,
-            not_trusted,
-            modifiers,
-            unsafe_creation_time,
-        )
     }
 }
 
@@ -1199,46 +1136,6 @@ pub enum InlineType {
     ScriptAttribute,
     Style,
     StyleAttribute,
-}
-
-/// Whether the Should element's inline behavior be blocked by Content Security Policy? algorithm returns "Blocked" when
-/// executed upon `element`, `inline_type`, and the string whose raw word is `source`, which the Rust bindings run.
-/// https://w3c.github.io/webappsec-csp/#should-block-inline
-///
-/// Runs no script, and leaves the tree as it is.
-pub(crate) fn inline_behavior_is_blocked(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    inline_type: InlineType,
-    source: usize,
-) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element and a string the caller holds a reference
-    //         to.
-    unsafe { (hooks(main_thread).element_steps.inline_behavior_is_blocked)(element, inline_type, source) }
-}
-
-/// The Trusted Type compliant string for `script_text`, which is to run as the script of `element`, or none where the
-/// steps threw. The sink is "HTMLScriptElement text" where `sink_is_html` says so, and otherwise "SVGScriptElement
-/// text". Can run script.
-/// https://w3c.github.io/trusted-types/dist/spec/#prepare-script-text
-pub(crate) fn trusted_type_compliant_script_text(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    script_text: &ak::Utf16String,
-    sink_is_html: bool,
-) -> Option<ak::Utf16String> {
-    let mut compliant_string = 0;
-    // SAFETY: The callback is called on the main thread with a live element and a live string, and passes a reference to
-    //         the compliant string where it returns true.
-    unsafe {
-        (hooks(main_thread).element_steps.trusted_type_compliant_script_text)(
-            element,
-            script_text.raw_identity(),
-            sink_is_html,
-            &mut compliant_string,
-        )
-        .then(|| ak::Utf16String::from_raw_owned(compliant_string))
-    }
 }
 
 /// Removes the task whose id is `task_id` from its task queue, if it is still in it.

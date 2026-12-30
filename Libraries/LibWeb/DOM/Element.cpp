@@ -743,15 +743,9 @@ double Element::current_css_zoom() const
     return CSS::effective_zoom(*this);
 }
 
-// Defined in Bindings/Rust/src/content_security_policy/blocking_algorithms.rs.
-extern "C" bool web_rust_content_security_policy_inline_behavior_is_blocked(Node* element, RustFFI::InlineType, size_t source);
-
-bool RustFFI::web_dom_element_style_attribute_is_blocked_by_content_security_policy(Node* element, size_t value)
+bool RustFFI::web_dom_element_is_subject_to_content_security_policies(Node* element)
 {
-    // OPTIMIZATION: Without a policy, nothing blocks the attribute.
-    if (element->document().relevant_settings_object().policy_container()->csp_list.policies().is_empty())
-        return false;
-    return web_rust_content_security_policy_inline_behavior_is_blocked(element, RustFFI::InlineType::StyleAttribute, value);
+    return !element->document().relevant_settings_object().policy_container()->csp_list.policies().is_empty();
 }
 
 void Element::clone_inline_style_from(Element const& source)

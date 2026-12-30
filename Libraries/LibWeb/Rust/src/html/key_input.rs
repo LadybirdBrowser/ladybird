@@ -27,6 +27,7 @@ use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::bindings;
 use crate::dom::cssom_view::document_element;
+use crate::dom::dispatch;
 use crate::dom::dispatch::{
     DispatchOutcome, PlatformInputEvent, PlatformKeyboardEvent, UserInputEventType, create_beforeinput_event,
     create_keyboard_event, create_text_input_event, fire_user_input_event,
@@ -321,7 +322,7 @@ impl KeyEventDescription {
     /// https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-click-event
     fn fire_a_click_event(&self, main_thread: &mut MainThread<'_>, target: NodeRef) {
         // Firing a click event at target means firing a synthetic pointer event named click at target.
-        hooks::fire_a_synthetic_pointer_event_at(
+        dispatch::fire_a_synthetic_pointer_event_at(
             main_thread,
             target,
             ak::fly_string_raw!("click"),

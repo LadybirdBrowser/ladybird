@@ -2343,7 +2343,7 @@ void ConnectionFromClient::perform_accessibility_press(Web::PageId page_id, Web:
 
     Web::HTML::Window::run_activation_notification_steps(document, Web::HTML::Window::NotifyPageClient::No);
     reply(document.id());
-    Web::UIEvents::fire_a_synthetic_pointer_event(*element, Web::UIEvents::EventNames::click, false);
+    Web::UIEvents::fire_a_click_event(*element);
     page->schedule_accessibility_tree_update(PageClient::AccessibilityUpdateDelay::Minimum);
 }
 
