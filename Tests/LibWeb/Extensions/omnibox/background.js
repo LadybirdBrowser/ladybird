@@ -2,6 +2,17 @@ if (localStorage.getItem("leave-origin") === "yes") {
     localStorage.removeItem("leave-origin");
     location.replace("about:blank");
 }
+if (localStorage.getItem("hold-load") === "yes") {
+    localStorage.removeItem("hold-load");
+    browser.webRequest.onBeforeRequest.addListener(
+        () => {
+            browser.runtime.sendMessage("background held");
+            return new Promise(() => {});
+        },
+        { urls: [browser.runtime.getURL("late.js")] },
+        ["blocking"]
+    );
+}
 
 const entered = [];
 browser.omnibox.onInputEntered.addListener((text, disposition) => entered.push([text, disposition]));
