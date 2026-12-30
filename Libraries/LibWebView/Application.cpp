@@ -4503,7 +4503,7 @@ NonnullRefPtr<Core::Promise<Empty>> Application::clear_browsing_data(ClearBrowsi
     bool did_change_history = false;
 
     if (options.delete_cached_files == ClearBrowsingDataOptions::Delete::Yes)
-        promise = m_request_server_manager->clear_cache(options.since);
+        promise = m_request_server_manager->clear_cache(options.since, { .all_private_sessions = true });
 
     if (options.delete_history == ClearBrowsingDataOptions::Delete::Yes) {
         if (auto result = CrashReportStore::the().remove_websites_saved_since(options.since); result.is_error())
