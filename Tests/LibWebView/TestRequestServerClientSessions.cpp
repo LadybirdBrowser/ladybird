@@ -19,6 +19,7 @@
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebCommon/Page/InputEvent.h>
+#include <LibWebSocket/WebSocket.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CookieJar.h>
@@ -58,6 +59,92 @@ public:
         browser_options.disable_sql_database = WebView::DisableSQLDatabase::Yes;
         browser_options.allow_popups = WebView::AllowPopups::Yes;
     }
+};
+
+class ZeroIdleTimeoutApplication : public TestApplication {
+    WEB_VIEW_APPLICATION(ZeroIdleTimeoutApplication)
+
+public:
+    using TestApplication::TestApplication;
+
+    virtual void create_platform_options(WebView::BrowserOptions& browser, WebView::RequestServerOptions& server, WebView::WebContentOptions& content) override
+    {
+        TestApplication::create_platform_options(browser, server, content);
+        server.idle_site_request_server_timeout = AK::Duration::zero();
+    }
+};
+
+class QueuedWebSocket {
+public:
+    explicit QueuedWebSocket(WebView::BrowsingSession& session)
+        : instance(MUST(WebView::RequestServerManager::the().instance_for_site(session, "http://a.example"_utf16)))
+        , m_payload(MUST(ByteBuffer::create_zeroed(8 * MiB)))
+    {
+        auto const& site = *instance->site();
+        Vector<RequestServer::SiteGrant> grants { { .top_level_site = site, .frame_site = site, .may_be_without_cross_site_ancestor = true, .may_be_same_site = true } };
+        auto connection = MUST(WebView::RequestServerManager::the().connect_new_client(*instance, session, RequestServer::SiteBinding::Bound, site, grants));
+        m_client = MUST(connection.end.connect<Requests::RequestClient>(connection.client_id));
+
+        auto listener = MUST(Core::TCPServer::try_create());
+        MUST(listener->listen(IPv4Address { 127, 0, 0, 1 }, 0));
+        listener->on_ready_to_accept = [&] {
+            auto socket = MUST(listener->accept());
+            m_socket = socket.ptr();
+            m_peer = MUST(WebSocket::WebSocket::accept(move(socket), {}));
+            m_peer->on_message = [this](WebSocket::Message message) { m_received = message.release_data(); };
+            m_peer->start();
+        };
+
+        auto url = URL::Parser::basic_parse(ByteString::formatted("ws://127.0.0.1:{}/", *listener->local_port())).release_value();
+        HTTP::NetworkIsolationKey key { .top_level_site = site, .frame_site = site };
+        auto websocket = m_client->websocket_connect(url, key, "http://a.example"sv, {}, {}, HTTP::HeaderList::create(), 0, {});
+        VERIFY(Test::spin_until([&] { return websocket->ready_state() == Requests::WebSocket::ReadyState::Open; }));
+
+        // Leave more than the TCP buffers can take, and read none of it until the last client is gone.
+        m_socket->set_notifications_enabled(false);
+        websocket->send(m_payload, false);
+        VERIFY(websocket->finishing_size() > 0);
+    }
+
+    int client_id() const { return m_client->request_server_client_id(); }
+
+    void disconnect()
+    {
+        m_client->finish_websockets(MonotonicTime::now() + AK::Duration::from_seconds(10));
+        m_client->shutdown();
+        VERIFY(Test::spin_until([&] { return !instance || !instance->has_client(client_id()); }));
+    }
+
+    void expect_waiting()
+    {
+        VERIFY(Test::spin_until([&] { return !instance || instance->client_ids().is_empty(); }));
+        EXPECT(!Test::spin_until([&] { return !instance; }, AK::Duration::from_milliseconds(100)));
+        EXPECT(m_received.is_empty());
+    }
+
+    void expect_delivery()
+    {
+        VERIFY(m_peer->ready_state() == WebSocket::ReadyState::Open);
+        m_socket->set_notifications_enabled(true);
+        EXPECT(Test::spin_until([&] { return !m_received.is_empty() || m_peer->ready_state() == WebSocket::ReadyState::Closed; }));
+        EXPECT(m_received == m_payload);
+    }
+
+    void expect_delivery_and_retirement()
+    {
+        expect_delivery();
+        EXPECT(Test::spin_until([&] { return !instance; }));
+    }
+
+    // A strong reference would keep the UI client connected even after retirement.
+    WeakPtr<WebView::RequestServerInstance> instance;
+
+private:
+    RefPtr<Requests::RequestClient> m_client;
+    Core::TCPSocket* m_socket { nullptr };
+    RefPtr<WebSocket::WebSocket> m_peer;
+    ByteBuffer m_payload;
+    ByteBuffer m_received;
 };
 
 class DownloadDialogApplication : public Test::HeadlessApplication {
@@ -471,6 +558,216 @@ TEST_CASE(a_request_server_that_only_an_extension_uses_ends_with_its_last_client
     // Nothing would use a replacement for one that crashed.
     b_instance->control_client().shutdown();
     EXPECT(Test::spin_until([&] { return b_instance->is_retired(); }));
+}
+
+TEST_CASE(queued_websocket_outlives_the_last_host_permission_client)
+{
+    Test::HeadlessTestEnvironment environment { "TestHostPermissionWebSocket"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    auto extension = TRY_OR_FAIL(load_test_extension(*app, environment.directory(), R"("http://a.example/*")"sv));
+    TRY_OR_FAIL(app->extension_registry().change_granted_permissions(*extension, R"({"permissions":[],"origins":["http://a.example/*"]})"sv, true));
+    auto view = Test::create_view();
+    load_extension_page(*view, *extension);
+    auto& bindings = view->page().client().request_server_site_bindings();
+
+    QueuedWebSocket page(WebView::Application::default_session());
+    auto connection = WebView::ExtensionWebRequests::connect_for_host_permission(bindings, URL::Parser::basic_parse("http://a.example/"sv).release_value());
+    VERIFY(connection.has_value());
+    page.disconnect();
+    EXPECT(page.instance && page.instance->has_client(connection->client_id));
+    connection.clear();
+    page.expect_waiting();
+    page.expect_delivery_and_retirement();
+}
+
+TEST_CASE(queued_websocket_outlives_a_discarded_tab)
+{
+    Test::HeadlessTestEnvironment environment { "TestDiscardWebSocket"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+    QueuedWebSocket page(WebView::Application::default_session());
+    WebView::RequestServerManager::the().retire_without_delay_once_disconnected(page.client_id());
+    page.disconnect();
+    page.expect_waiting();
+    page.expect_delivery_and_retirement();
+
+    auto& manager = WebView::RequestServerManager::the();
+    auto& session = WebView::Application::default_session();
+    auto idle = TRY_OR_FAIL(manager.instance_for_site(session, "http://b.example"_utf16));
+    {
+        auto client = TRY_OR_FAIL(manager.connect_new_client(*idle, session, RequestServer::SiteBinding::Bound));
+        manager.retire_without_delay_once_disconnected(client.client_id);
+    }
+    EXPECT(Test::spin_until([&] { return idle->is_retired(); }));
+}
+
+TEST_CASE(queued_websocket_outlives_a_zero_idle_timeout)
+{
+    Test::HeadlessTestEnvironment environment { "TestIdleWebSocket"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<ZeroIdleTimeoutApplication>());
+    QueuedWebSocket page(WebView::Application::default_session());
+    QueuedWebSocket other(WebView::Application::default_session());
+    page.disconnect();
+    other.disconnect();
+    page.expect_waiting();
+    page.expect_delivery();
+    other.expect_waiting();
+    other.expect_delivery_and_retirement();
+}
+
+static void expect_retirement_after_clear_and_websocket(QueuedWebSocket& page, Core::Promise<Empty>& clearing, bool websocket_ends_first)
+{
+    if (websocket_ends_first)
+        page.instance->control_client().on_detached_websockets_changed(false);
+    EXPECT(Test::spin_until([&] { return clearing.is_resolved() || clearing.is_rejected(); }));
+    EXPECT(clearing.is_resolved());
+    if (websocket_ends_first) {
+        EXPECT(Test::spin_until([&] { return !page.instance; }));
+    } else {
+        page.expect_waiting();
+        page.expect_delivery_and_retirement();
+    }
+}
+
+TEST_CASE(queued_websocket_and_cache_clear_both_outlive_the_idle_timeout)
+{
+    Test::HeadlessTestEnvironment environment { "TestCacheClearWebSocket"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<ZeroIdleTimeoutApplication>());
+    for (auto clear_starts_first : { true, false }) {
+        for (auto websocket_ends_first : { false, true }) {
+            QueuedWebSocket page(WebView::Application::default_session());
+            page.disconnect();
+            if (!clear_starts_first)
+                page.expect_waiting();
+            VERIFY(page.instance);
+            auto clearing = WebView::RequestServerManager::the().clear_cache(UnixDateTime::earliest(), {});
+            expect_retirement_after_clear_and_websocket(page, *clearing, websocket_ends_first);
+        }
+    }
+}
+
+TEST_CASE(queued_websocket_and_cache_clear_both_delay_capacity_eviction)
+{
+    Test::HeadlessTestEnvironment environment { "TestEvictionCacheClear"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>({ { "--max-site-request-servers=1"sv } }));
+    auto& manager = WebView::RequestServerManager::the();
+    auto& session = WebView::Application::default_session();
+    for (auto clear_starts_first : { true, false }) {
+        for (auto websocket_ends_first : { false, true }) {
+            QueuedWebSocket page(session);
+            page.disconnect();
+            auto request_eviction = [&] { EXPECT(!MUST(manager.instance_for_site(session, "http://b.example"_utf16))->site().has_value()); };
+            if (!clear_starts_first)
+                request_eviction();
+            auto clearing = manager.clear_cache(UnixDateTime::earliest(), {});
+            if (clear_starts_first)
+                request_eviction();
+            expect_retirement_after_clear_and_websocket(page, *clearing, websocket_ends_first);
+        }
+    }
+}
+
+TEST_CASE(queued_websocket_delays_capacity_eviction)
+{
+    Test::HeadlessTestEnvironment environment { "TestEvictionWebSocket"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>({ { "--max-site-request-servers=1"sv } }));
+    auto& manager = WebView::RequestServerManager::the();
+    auto& session = WebView::Application::default_session();
+    QueuedWebSocket page(session);
+    page.disconnect();
+    auto other = TRY_OR_FAIL(manager.instance_for_site(session, "http://b.example"_utf16));
+    EXPECT(!other->site().has_value());
+    page.expect_waiting();
+    page.expect_delivery_and_retirement();
+    auto next = TRY_OR_FAIL(manager.instance_for_site(session, "http://c.example"_utf16));
+    EXPECT(next->site() == "http://c.example"_utf16);
+    auto replacement = TRY_OR_FAIL(manager.instance_for_site(session, "http://d.example"_utf16));
+    EXPECT(next->is_retired());
+    EXPECT(replacement->site() == "http://d.example"_utf16);
+}
+
+TEST_CASE(clearing_the_cache_of_one_site_delays_capacity_eviction)
+{
+    Test::HeadlessTestEnvironment environment { "TestSiteCacheClear"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>({ { "--max-site-request-servers=1"sv } }));
+    auto& manager = WebView::RequestServerManager::the();
+    auto& session = WebView::Application::default_session();
+    auto site = "http://a.example"_utf16;
+
+    WeakPtr<WebView::RequestServerInstance> instance = TRY_OR_FAIL(manager.instance_for_site(session, site));
+    manager.clear_cache_of_site(site);
+    EXPECT(!TRY_OR_FAIL(manager.instance_for_site(session, "http://b.example"_utf16))->site().has_value());
+    EXPECT(instance);
+    EXPECT(Test::spin_until([&] { return !instance; }));
+}
+
+TEST_CASE(download_that_outlives_its_client_delays_retirement)
+{
+    Test::HeadlessTestEnvironment environment { "TestDownloadRetirement"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<ZeroIdleTimeoutApplication>());
+    auto& manager = WebView::RequestServerManager::the();
+    auto& session = WebView::Application::default_session();
+    auto site = "http://a.example"_utf16;
+    Test::PageServer server([](StringView) -> Test::PageResponse { return { .body = "download"sv, .hold_last_byte = true }; });
+
+    for (auto stops : { false, true }) {
+        WeakPtr<WebView::RequestServerInstance> instance = TRY_OR_FAIL(manager.instance_for_site(session, site));
+        Vector<RequestServer::SiteGrant> grants { { .top_level_site = site, .frame_site = site, .may_be_without_cross_site_ancestor = true, .may_be_same_site = true } };
+        auto connection = TRY_OR_FAIL(manager.connect_new_client(*instance, session, RequestServer::SiteBinding::Bound, site, grants));
+        auto client = TRY_OR_FAIL(connection.end.connect<Requests::RequestClient>(connection.client_id));
+
+        HTTP::NetworkIsolationKey key { .top_level_site = site, .frame_site = site };
+        auto page_request = client->start_request("GET"sv, server.url("127.0.0.1"sv, "/"sv), {}, {}, {}, HTTP::CacheMode::NoStore, HTTP::Cookie::IncludeCredentials::No, Requests::RequestClient::TransferLease::Yes, {}, Requests::RequestClient::CacheMissNotification::No, 0, key);
+        VERIFY(page_request);
+        page_request->set_body_delivery_paused(true);
+        bool received_headers = false;
+        page_request->set_unbuffered_request_callbacks([&](auto, auto, auto const&, auto) { received_headers = true; }, [](auto) { }, [](auto) { }, [](auto, auto const&, auto) { });
+        VERIFY(Test::spin_until([&] { return received_headers; }));
+
+        auto download = instance->ui_client().adopt_request(connection.client_id, page_request->id(), Requests::RequestClient::TransferLease::No, connection.client_id);
+        VERIFY(download);
+        bool finished = false;
+        download->set_buffered_request_finished_callback([&](auto, auto const&, auto const& error, auto, auto, auto, auto, auto payload) {
+            EXPECT(!error.has_value());
+            EXPECT_EQ(StringView { payload.bytes() }, "download"sv);
+            finished = true;
+        });
+
+        // Reports the last client gone before the end of the download, as when the control connection is read first.
+        instance->control_client().on_client_disconnected(connection.client_id);
+        EXPECT(!Test::spin_until([&] { return !instance; }, AK::Duration::from_milliseconds(100)));
+
+        if (stops)
+            download->stop();
+        else
+            server.send_held_responses();
+        EXPECT(Test::spin_until([&] { return !instance; }));
+        EXPECT(Test::spin_until([&] { return finished; }, AK::Duration::from_milliseconds(stops ? 0 : 5000)) != stops);
+    }
+}
+
+TEST_CASE(queued_websocket_does_not_delay_private_session_teardown)
+{
+    Test::HeadlessTestEnvironment environment { "TestPrivateWebSocket"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<ZeroIdleTimeoutApplication>());
+    RefPtr<WebView::BrowsingSession> session = WebView::Application::session_for_new_view(WebView::IsPrivate::Yes);
+    QueuedWebSocket page(*session);
+    page.disconnect();
+    page.expect_waiting();
+    session = nullptr;
+    EXPECT(!WebView::Application::private_session_if_open());
+    EXPECT(!page.instance);
+}
+
+TEST_CASE(queued_websocket_does_not_keep_a_crashed_server)
+{
+    Test::HeadlessTestEnvironment environment { "TestLostWebSocket"sv };
+    auto app = TRY_OR_FAIL(environment.create_application<ZeroIdleTimeoutApplication>());
+    QueuedWebSocket page(WebView::Application::default_session());
+    page.disconnect();
+    page.expect_waiting();
+    if (page.instance)
+        page.instance->control_client().shutdown();
+    EXPECT(Test::spin_until([&] { return !page.instance; }));
 }
 
 TEST_CASE(a_page_of_an_extension_in_a_frame_of_another_site_gets_no_client_for_its_hosts)

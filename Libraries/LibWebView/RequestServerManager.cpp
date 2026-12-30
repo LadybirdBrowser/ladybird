@@ -59,6 +59,16 @@ RequestServerInstance::RequestServerInstance(BrowsingSession& session, Optional<
 
 RequestServerInstance::~RequestServerInstance() = default;
 
+bool RequestServerInstance::is_idle() const
+{
+    // NB: RequestServer reports over one connection that a client is gone, and over another that a request of the UI
+    //     process has finished. So the last client can go before the UI process hears of the end of a download.
+    return m_client_ids.is_empty()
+        && m_pending_cache_clears == 0
+        && !m_has_detached_websockets
+        && !(m_ui_client && m_ui_client->has_unfinished_requests());
+}
+
 bool RequestServerInstance::has_client_or_ui_client(int client_id) const
 {
     return has_client(client_id) || (m_ui_client && m_ui_client->request_server_client_id() == client_id);
@@ -184,6 +194,13 @@ ErrorOr<void> RequestServerManager::launch_process(RequestServerInstance& instan
         if (auto instance = weak_instance.strong_ref())
             the().client_disconnected(*instance, client_id);
     };
+    control_client->on_detached_websockets_changed = [weak_instance](bool has_detached_websockets) {
+        auto instance = weak_instance.strong_ref();
+        if (!instance)
+            return;
+        instance->m_has_detached_websockets = has_detached_websockets;
+        the().did_finish_work(*instance);
+    };
     control_client->on_request_server_died = [weak_instance] {
         if (auto instance = weak_instance.strong_ref())
             the().did_lose_process(*instance);
@@ -213,6 +230,10 @@ ErrorOr<void> RequestServerManager::launch_process(RequestServerInstance& instan
 
     auto connection = TRY(connect_new_client(instance, *instance.session(), RequestServer::SiteBinding::Unrestricted));
     instance.m_ui_client = TRY(connection.end.connect<Requests::RequestClient>(connection.client_id));
+    instance.m_ui_client->on_request_ended = [weak_instance] {
+        if (auto instance = weak_instance.strong_ref())
+            the().did_finish_work(*instance);
+    };
 
     return {};
 }
@@ -241,6 +262,7 @@ ErrorOr<RequestServerClientConnection> RequestServerManager::connect_new_client(
         if (uses_site_request_servers() && !instance.site().has_value() && top_level_site.has_value())
             instance.m_fallback_client_sites.set(client_id, *top_level_site);
         instance.m_idle_timer = nullptr;
+        instance.m_retire_once_idle = false;
     }
     return RequestServerClientConnection { .end = move(channel.second), .client_id = client_id };
 }
@@ -298,9 +320,8 @@ void RequestServerManager::client_disconnected(RequestServerInstance& instance, 
     auto idle_timeout = retires_without_delay ? AK::Duration::zero() : Application::request_server_options().idle_site_request_server_timeout;
     auto weak_instance = instance.make_weak_ptr();
     instance.m_idle_timer = Core::Timer::create_single_shot(idle_timeout, [weak_instance] {
-        auto instance = weak_instance.strong_ref();
-        if (instance && instance->is_idle())
-            the().retire(*instance);
+        if (auto instance = weak_instance.strong_ref())
+            the().retire_once_idle(*instance);
     });
     instance.m_idle_timer->start();
 }
@@ -317,6 +338,8 @@ void RequestServerManager::did_lose_process(RequestServerInstance& instance)
 
     // The process took every client with it; nothing will report their disconnection.
     auto lost_client_ids = move(instance.m_client_ids);
+    instance.m_has_detached_websockets = false;
+    instance.m_retire_once_idle = false;
     instance.m_fallback_client_sites.clear();
     for (auto client_id : lost_client_ids)
         Application::the().did_disconnect_request_server_client(client_id);
@@ -383,12 +406,30 @@ void RequestServerManager::retire_session(BrowsingSession& session)
     }
 }
 
+void RequestServerManager::retire_once_idle(RequestServerInstance& instance)
+{
+    if (!instance.site().has_value() || !instance.m_client_ids.is_empty())
+        return;
+    instance.m_retire_once_idle = true;
+    if (instance.is_idle())
+        retire(instance);
+}
+
+void RequestServerManager::did_finish_work(RequestServerInstance& instance)
+{
+    if (!instance.m_retire_once_idle || !instance.is_idle())
+        return;
+    // Retiring the instance drops the connection whose callback may be running.
+    Core::deferred_invoke([weak_instance = instance.make_weak_ptr()] {
+        if (auto instance = weak_instance.strong_ref(); instance && instance->m_retire_once_idle)
+            the().retire_once_idle(*instance);
+    });
+}
+
 void RequestServerManager::retire_idle_instances()
 {
-    for (auto& instance : Vector { m_instances }) {
-        if (instance->site().has_value() && instance->is_idle())
-            retire(*instance);
-    }
+    for (auto& instance : Vector { m_instances })
+        retire_once_idle(*instance);
 }
 
 static constexpr auto rejected_certificate_lifetime = AK::Duration::from_seconds(30);
@@ -842,6 +883,28 @@ NonnullRefPtr<Core::Promise<Requests::CacheSizes>> RequestServerManager::estimat
     return estimation->promise;
 }
 
+NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_live_cache(RequestServerInstance& instance, UnixDateTime since)
+{
+    ++instance.m_pending_cache_clears;
+    auto promise = Core::Promise<Empty>::construct();
+    auto did_finish = [weak_instance = instance.make_weak_ptr()] {
+        if (auto instance = weak_instance.strong_ref()) {
+            --instance->m_pending_cache_clears;
+            the().did_finish_work(*instance);
+        }
+    };
+    auto request = instance.control_client().clear_cache(since, helper_response_timeout);
+    request->when_resolved([did_finish, promise](Empty) {
+               did_finish();
+               promise->resolve({});
+           })
+        .when_rejected([did_finish, promise](Error& error) {
+            did_finish();
+            promise->reject(move(error));
+        });
+    return promise;
+}
+
 NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTime since, BrowsingDataScope scope)
 {
     struct Clearing : public RefCounted<Clearing> {
@@ -902,23 +965,12 @@ NonnullRefPtr<Core::Promise<Empty>> RequestServerManager::clear_cache(UnixDateTi
             continue;
         auto is_private = instance->session()->is_private() == IsPrivate::Yes;
         ++clearing->pending;
-        ++instance->m_pending_cache_clears;
-        auto finish = [settle, is_private, weak_instance = instance->make_weak_ptr()](Optional<Error> error = {}) {
-            if (auto instance = weak_instance.strong_ref()) {
-                --instance->m_pending_cache_clears;
-                // If the idle timeout elapsed while clearing the cache, retire the server on
-                // the next turn of the event loop, outside its control connection's callback.
-                if (instance->is_idle() && instance->m_idle_timer && !instance->m_idle_timer->is_active())
-                    instance->m_idle_timer->start(AK::Duration::zero());
-            } else if (is_private) {
-                // Retiring a private server drops its entire in-memory cache.
+        clear_live_cache(*instance, since)->when_resolved([settle](Empty) { settle(); }).when_rejected([settle, is_private, weak_instance = instance->make_weak_ptr()](Error& error) {
+            // Retiring a private server drops its entire in-memory cache.
+            if (is_private && !weak_instance)
                 return settle();
-            }
             settle(move(error));
-        };
-        auto request = instance->control_client().clear_cache(since, helper_response_timeout);
-        request->when_resolved([finish](Empty) { finish(); })
-            .when_rejected([finish](Error& error) { finish(move(error)); });
+        });
     }
 
     // Closing the IPC connection doesn't mean the process has dropped its caches yet.
@@ -975,7 +1027,7 @@ void RequestServerManager::clear_cache_of_site(Utf16String const& site)
     }
     for (auto& instance : m_instances) {
         if (instance->cache_path() == path)
-            (void)instance->control_client().clear_cache(UnixDateTime::earliest(), helper_response_timeout);
+            (void)clear_live_cache(*instance, UnixDateTime::earliest());
     }
 }
 

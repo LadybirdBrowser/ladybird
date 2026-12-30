@@ -89,7 +89,7 @@ private:
 
     RequestServerInstance(BrowsingSession&, Optional<Utf16String> site, ByteString cache_path);
 
-    bool is_idle() const { return m_client_ids.is_empty() && m_pending_cache_clears == 0; }
+    bool is_idle() const;
 
     WeakPtr<BrowsingSession> m_session;
     Optional<Utf16String> m_site;
@@ -110,6 +110,8 @@ private:
     HashMap<int, NavigationClient> m_navigation_clients;
     RefPtr<Core::Timer> m_idle_timer;
     size_t m_pending_cache_clears { 0 };
+    bool m_has_detached_websockets { false };
+    bool m_retire_once_idle { false };
     bool m_retired { false };
 
     // As last reported by the RequestServer.
@@ -168,7 +170,7 @@ public:
     bool uses_site_request_servers() const { return m_maximum_site_instances > 0; }
 
     // The process of the client is about to exit for good, such as for a discarded tab. If no other client of its
-    // RequestServer is left then, nothing is likely to need that server soon, so it is retired right away.
+    // RequestServer is left then, nothing is likely to need that server soon, so it is retired without the idle timeout.
     void retire_without_delay_once_disconnected(int client_id);
 
     void retire_session(BrowsingSession&);
@@ -178,7 +180,10 @@ private:
     ErrorOr<void> launch_process(RequestServerInstance&);
     void did_lose_process(RequestServerInstance&);
     void client_disconnected(RequestServerInstance&, int client_id);
+    NonnullRefPtr<Core::Promise<Empty>> clear_live_cache(RequestServerInstance&, UnixDateTime since);
     void retire(RequestServerInstance&);
+    void retire_once_idle(RequestServerInstance&);
+    void did_finish_work(RequestServerInstance&);
     void retire_idle_instances();
 
     ByteString sites_directory() const;

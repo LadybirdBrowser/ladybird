@@ -46,6 +46,12 @@ void RequestControlClient::client_disconnected(int client_id)
         on_client_disconnected(client_id);
 }
 
+void RequestControlClient::detached_websockets_changed(bool has_detached_websockets)
+{
+    if (on_detached_websockets_changed)
+        on_detached_websockets_changed(has_detached_websockets);
+}
+
 void RequestControlClient::retrieve_http_cookie(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<u64> authentication_entry_id, IPC::Reply<String, Optional<ByteString>, Optional<u64>> reply)
 {
     String cookie;

@@ -45,7 +45,6 @@ use crate::websocket_web_request::{
 const CONNECT_TIMEOUT_IN_SECONDS: c_long = 90;
 
 /// How long a WebSocket has to send the rest once its client can't wait for that.
-// NB: This is shorter than the time after which the UI process ends a RequestServer that has no clients.
 const FINISHING_TIME_LIMIT: Duration = Duration::from_secs(50);
 
 /// More than the pongs and the Close frame that wait to be written take up.
