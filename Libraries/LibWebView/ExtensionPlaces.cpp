@@ -139,6 +139,7 @@ struct ClosedTabForTesting {
     String url;
     i64 closed_at { 0 };
     Optional<u64> window_key;
+    Optional<u64> source_view_id;
 };
 static Vector<ClosedTabForTesting>& closed_tabs_for_testing(String const& extension_id)
 {
@@ -206,6 +207,8 @@ static String read_closed_tabs_for_testing(String const& extension_id)
         JsonObject object;
         object.set("id"sv, closed_tab.id);
         object.set("url"sv, closed_tab.url);
+        if (closed_tab.source_view_id.has_value())
+            object.set("sourceView"sv, *closed_tab.source_view_id);
         object.set("closedAt"sv, closed_tab.closed_at);
         if (closed_tab.window_key.has_value())
             object.set("window"sv, *closed_tab.window_key);
@@ -480,12 +483,16 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
 
 void keep_session_values(u64 source, bool is_window)
 {
+    if (!is_window)
+        FFI::web_extensions_window_model_keep_closed_tab(&ExtensionTabs::window_model(), source);
     for (auto const& extension : Application::extension_registry().extensions())
         extension->keep_session_values(source, is_window);
 }
 
 void release_session_values(u64 source, bool is_window, Optional<u64> destination)
 {
+    if (!is_window)
+        FFI::web_extensions_window_model_release_closed_tab(&ExtensionTabs::window_model(), source);
     if (!is_window && destination.has_value() && !ViewImplementation::find_view_by_id(*destination).has_value())
         destination.clear();
     for (auto const& extension : Application::extension_registry().extensions())
@@ -596,7 +603,13 @@ String play_ui_for_testing(StringView action, StringView json)
         if (!extension)
             return "Unknown extension"_string;
         auto& closed_tabs = closed_tabs_for_testing(extension->id());
-        closed_tabs.prepend({ s_next_closed_tab_id++, url->serialize(), object.get_i64("time"sv).value_or(0), object.get_u64("window"sv) });
+        closed_tabs.prepend({
+            .id = s_next_closed_tab_id++,
+            .url = url->serialize(),
+            .closed_at = object.get_i64("time"sv).value_or(0),
+            .window_key = object.get_u64("window"sv),
+            .source_view_id = object.get_u64("sourceView"sv),
+        });
         // NB: As the UI does, only so many closed tabs are kept.
         if (closed_tabs.size() > max_closed_tabs_for_testing)
             closed_tabs.take_last();

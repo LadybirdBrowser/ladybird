@@ -110,6 +110,7 @@ struct RecentlyClosedSessionUnit {
     Optional<SessionWindowId> source_window_id;
     Optional<i64> source_tab_index;
     bool pinned { false };
+    Optional<u64> source_view_id;
 };
 
 // What startup recovery does with the windows the last run left open.

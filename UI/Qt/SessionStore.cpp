@@ -2493,16 +2493,18 @@ Vector<RecentlyClosedSessionUnit> SessionStore::recently_closed_units(size_t lim
         if (unit.tabs.is_empty())
             continue;
         auto active_tab_index = clamp(unit.active_tab_index, 0, index_as_i64(unit.tabs.size() - 1));
+        auto const& active_tab = unit.tabs[active_tab_index];
         units.append({
             .id = unit.session_id,
-            .active_url = unit.tabs[active_tab_index].active_url,
+            .active_url = active_tab.active_url,
             .tab_count = unit.tabs.size(),
             .was_window = unit.kind == UnitKind::ClosedWindow,
             .from_startup_recovery = unit.origin == ClosedSessionUnit::Origin::StartupRecovery,
             .closed_at = unit.closed_time,
             .source_window_id = unit.source_window_id,
             .source_tab_index = unit.source_tab_index,
-            .pinned = unit.tabs[active_tab_index].pinned,
+            .pinned = active_tab.pinned,
+            .source_view_id = active_tab.extension_values ? Optional<u64> { active_tab.extension_values->source() } : Optional<u64> {},
         });
     }
     return units;

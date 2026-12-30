@@ -3921,6 +3921,16 @@ pub extern "C" fn web_extensions_window_model_next_deadline(model: &WindowModel)
 }
 
 #[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_keep_closed_tab(model: &mut WindowModel, source: u64) {
+    abort_on_panic(|| model.keep_closed_tab(source));
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_release_closed_tab(model: &mut WindowModel, source: u64) {
+    abort_on_panic(|| model.release_closed_tab(source));
+}
+
+#[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_set_opener(model: &mut WindowModel, tab_id: u64, opener: u64) -> bool {
     abort_on_panic(|| model.set_opener(tab_id, (opener != 0).then_some(opener)))
 }
@@ -5811,7 +5821,7 @@ pub unsafe extern "C" fn web_extensions_extension_sessions_recently_closed_resul
             // SAFETY: The caller lends the bytes.
             let closed_tabs_json = unsafe { closed_tabs_json.to_string_lossy() };
             let FfiExtension { tabs, session_ids, .. } = extension;
-            sessions::recently_closed_result(&closed_tabs_json, max_results, session_ids, model.windows(), |url| {
+            sessions::recently_closed_result(&closed_tabs_json, max_results, session_ids, model, |url| {
                 tabs.sees_closed_tab_url(url)
             })
             .map(|result| result.to_string())

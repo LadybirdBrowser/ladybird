@@ -36,10 +36,10 @@
             await internals.reportWindowForTesting(JSON.stringify({ tabs: ["this"], current: 0 }))
         );
         const { windowId } = (await call("tabs.getCurrent")).result;
-        const close = async (url, time, source = windowKey) => {
+        const close = async (url, time, source = windowKey, sourceView) => {
             const answer = await internals.changeHistoryForTesting(
                 "sessions-close",
-                JSON.stringify({ extension, url, time, window: source })
+                JSON.stringify({ extension, url, time, window: source, sourceView })
             );
             if (answer !== "") println(`close: ${answer}`);
             await nextMessage(message => message.changed);
@@ -92,14 +92,35 @@
         if (!current.error) await nextMessage(message => message.changed);
         println(`current window: ${current.error ?? current.result}`);
 
+        const replacement = JSON.parse(
+            await internals.reportWindowForTesting(
+                JSON.stringify({ window: other.window, tabs: [other.tabs[0], "new"], current: 1 })
+            )
+        );
+        // Preserve the time at which the first tab became inactive, even after its window closed.
+        const sourceView = replacement.tabs[0];
+        const lastAccessed = (await call("tabs.get", sourceView)).result.lastAccessed;
+        await internals.changeHistoryForTesting("sessions-keep-values", JSON.stringify({ source: sourceView }));
+        await call("tabs.remove", replacement.tabs[1]);
+        await call("tabs.remove", other.tabs[0]);
+        const closeIndividual = async () => {
+            await close("https://hidden.test/", 2850, windowKey, sourceView);
+            return (await call("getRecentlyClosed", { maxResults: 1 })).result[0].tab;
+        };
+        println(`closed tab keeps access time: ${(await closeIndividual()).lastAccessed === lastAccessed && typeof lastAccessed === "number"}`);
+        await internals.changeHistoryForTesting("sessions-release-values", JSON.stringify({ source: sourceView }));
+        println(`released tab: ${(await closeIndividual()).lastAccessed}`);
+
         // A tab can outlive its source window. Its session ID should still work with WINDOW_ID_NONE.
-        await close("https://old.seen.sessions.test/", 3000, other.window);
+        const orphanSource = JSON.parse(await internals.reportWindowForTesting(JSON.stringify({ tabs: ["new"], current: 0 })));
+        const sourceId = (await call("tabs.get", orphanSource.tabs[0])).result.windowId;
+        await close("https://old.seen.sessions.test/", 3000, orphanSource.window);
         const [{ tab: beforeClose }] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
         await internals.reportWindowForTesting(
-            JSON.stringify({ window: other.window, tabs: [], closing: true, close: other.tabs })
+            JSON.stringify({ window: orphanSource.window, tabs: [], closing: true, close: orphanSource.tabs })
         );
         const [{ tab: orphan }] = (await call("getRecentlyClosed", { maxResults: 1 })).result;
-        println(`same session: ${beforeClose.windowId === otherWindow && orphan.sessionId === beforeClose.sessionId}`);
+        println(`same session: ${beforeClose.windowId === sourceId && orphan.sessionId === beforeClose.sessionId}`);
         println(`gone window: ${orphan.windowId}`);
         println(`other live window: ${(await forget(windowId, orphan.sessionId)).error}`);
         const removed = await forget(orphan.windowId, orphan.sessionId);
