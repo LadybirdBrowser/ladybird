@@ -11,6 +11,8 @@ Updated row: Last search: A Study in Scarlet
 ["","newBackgroundTab"] in Library tab, same in chrome: true
 restart: ""
 queued before background start: true
+second queued input: true
 start: ""
-background input: [["startup","currentTab"]]
+loaded: ""
+background input: [["startup","currentTab"],["next","currentTab"]]
 Unclaimed after unload: true
