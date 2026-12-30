@@ -221,8 +221,10 @@ void SettingsUI::perform_action(FFI::SettingsPageAction const& action)
                 if (auto self = weak_this.strong_ref())
                     self->receive_event({ Event::ClearedBrowsingData, {} });
             })
-            .when_rejected([](Error const& error) {
+            .when_rejected([weak_this = make_weak_ptr<SettingsUI>()](Error const& error) {
                 dbgln("Failed to clear browser data: {}", error);
+                if (auto self = weak_this.strong_ref())
+                    self->async_send_message("browsingDataRemovalFailed"sv, JsonValue {});
             });
         break;
     }

@@ -88,12 +88,15 @@ clearBrowsingDataTimeRange.addEventListener("change", () => {
     estimateBrowsingDataSizes();
 });
 
+let clearingBrowsingData = false;
+
 function setRemoveDataEnabledState() {
     clearBrowsingDataRemoveData.disabled =
-        !clearBrowsingDataCachedFiles.checked &&
-        !clearBrowsingDataHistory.checked &&
-        !clearBrowsingDataDownloadHistory.checked &&
-        !clearBrowsingDataSiteData.checked;
+        clearingBrowsingData ||
+        (!clearBrowsingDataCachedFiles.checked &&
+            !clearBrowsingDataHistory.checked &&
+            !clearBrowsingDataDownloadHistory.checked &&
+            !clearBrowsingDataSiteData.checked);
 }
 
 clearBrowsingDataCachedFiles.addEventListener("change", setRemoveDataEnabledState);
@@ -103,6 +106,8 @@ clearBrowsingDataSiteData.addEventListener("change", setRemoveDataEnabledState);
 
 clearBrowsingDataRemoveData.addEventListener("click", () => {
     const since = computeTimeRange();
+    clearingBrowsingData = true;
+    setRemoveDataEnabledState();
 
     ladybird.sendMessage("clearBrowsingData", {
         since: since?.epochMilliseconds,
@@ -111,8 +116,6 @@ clearBrowsingDataRemoveData.addEventListener("click", () => {
         downloadHistory: clearBrowsingDataDownloadHistory.checked,
         siteData: clearBrowsingDataSiteData.checked,
     });
-
-    browsingDataSettingsDialog.close();
 });
 
 // NB: The list is loaded only when the user asks for it, as the platform can ask the user before it gives the passkeys.
@@ -200,8 +203,17 @@ document.addEventListener("WebUIMessage", event => {
         loadSettings(event.detail.data);
     } else if (event.detail.name === "estimatedBrowsingDataSizes") {
         updateBrowsingDataSizes(event.detail.data);
-    } else if (event.detail.name === "clearedBrowsingData") {
+    } else if (event.detail.name === "clearedBrowsingData" || event.detail.name === "browsingDataRemovalFailed") {
+        clearingBrowsingData = false;
+        setRemoveDataEnabledState();
         estimateBrowsingDataSizes();
+        if (event.detail.name === "clearedBrowsingData") {
+            browsingDataSettingsDialog.close();
+        } else {
+            window.alert(
+                "Ladybird could not remove all the selected browsing data. Some data may already have been removed."
+            );
+        }
     } else if (event.detail.name === "loadPasskeys") {
         updatePasskeys(event.detail.data);
     } else if (event.detail.name === "passkeyRemovalFailed") {
