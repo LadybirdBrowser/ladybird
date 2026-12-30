@@ -28,11 +28,6 @@ NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingPar
     return CSS::Parser::Parser { context }.parse_as_css_stylesheet(css, location, move(media_list));
 }
 
-Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const& context, Utf16View css_text)
-{
-    return CSS::Parser::Parser { context }.parse_as_css_rule(css_text);
-}
-
 // https://drafts.csswg.org/css-syntax/#css-decode-bytes
 ErrorOr<Utf16String> css_decode_bytes(Optional<StringView> const& environment_encoding, Optional<StringView> mime_type_charset, ReadonlyBytes encoded_string)
 {

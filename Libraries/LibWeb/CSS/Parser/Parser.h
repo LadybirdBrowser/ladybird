@@ -13,7 +13,6 @@
 #include <AK/Vector.h>
 #include <LibGC/Ptr.h>
 #include <LibURL/URL.h>
-#include <LibWeb/CSS/Parser/RuleContext.h>
 #include <LibWeb/CSS/Parser/RustSyntaxParsing.h>
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/URL.h>
@@ -34,9 +33,6 @@ struct WEB_API ParsingParams {
 
     GC::Ptr<DOM::Document const> document;
     ParsingMode mode { ParsingMode::Normal };
-
-    Vector<RuleContext> rule_context;
-    RustNamespaceContext declared_namespaces;
 };
 
 // Main-thread context extraction and result wrapping for the Rust CSS parser.
@@ -52,9 +48,6 @@ public:
 
     NonnullRefPtr<CSS::StyleSheetState> parse_as_css_stylesheet(Utf16View, Optional<::URL::URL> location, RustMediaList = {});
     NonnullRefPtr<StyleSheetState> create_css_stylesheet(RustStyleSheetParse const&, Optional<::URL::URL> location, RustMediaList = {});
-
-    Optional<RustRule> parse_as_css_rule(Utf16View);
-    RustRuleList parse_as_stylesheet_contents(Utf16View);
 
 private:
     RustStyleSheetParse parse_stylesheet(Utf16View);
@@ -73,19 +66,10 @@ private:
         ValueParserFFI::ParseContext context {};
     };
 
-    // The rule contexts as the bytes the Rust parser reads them as.
-    ReadonlyBytes rule_context_bytes() const
-    {
-        static_assert(sizeof(RuleContext) == sizeof(u8));
-        return { reinterpret_cast<u8 const*>(m_rule_context.data()), m_rule_context.size() };
-    }
-
     GC::Ptr<DOM::Document const> m_document;
     ParsingMode m_parsing_mode { ParsingMode::Normal };
 
     size_t m_random_function_index = 0;
-    Vector<RuleContext> m_rule_context;
-    RustNamespaceContext m_declared_namespaces;
 };
 
 }
@@ -94,7 +78,6 @@ namespace Web {
 
 NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingParams const&, StringView, Optional<::URL::URL> location = {}, CSS::RustMediaList media_list = {});
 NonnullRefPtr<CSS::StyleSheetState> parse_css_stylesheet(CSS::Parser::ParsingParams const&, Utf16View, Optional<::URL::URL> location = {}, CSS::RustMediaList media_list = {});
-Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const&, Utf16View);
 WEB_API ErrorOr<Utf16String> css_decode_bytes(Optional<StringView> const& environment_encoding, Optional<StringView> mime_type_charset, ReadonlyBytes encoded_string);
 
 }

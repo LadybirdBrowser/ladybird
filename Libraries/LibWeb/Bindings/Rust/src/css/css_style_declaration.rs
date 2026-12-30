@@ -115,7 +115,7 @@ impl DeclaredDeclarations {
         }
         self.parent_rule()
             .and_then(|rule| rule.parent_sheet())
-            .is_some_and(|sheet| sheet.in_quirks_mode())
+            .is_some_and(|sheet| sheet.native().is_parsed_in_quirks_mode(on_main_thread()))
     }
 
     pub(crate) fn parse_value(

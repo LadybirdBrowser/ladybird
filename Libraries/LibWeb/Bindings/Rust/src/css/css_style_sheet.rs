@@ -14,9 +14,7 @@ use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, Trace, Vm};
 use libweb_rust::dom::bindings::OnMainThread;
 use libweb_rust::fonts::ScopeSheet;
-use libweb_rust::{
-    NativeMediaList, NativeRule, NativeRuleList, NativeRuleType, NativeStyleSheet, NativeStyleSheetFlag,
-};
+use libweb_rust::{NativeMediaList, NativeRuleList, NativeRuleType, NativeStyleSheet, NativeStyleSheetFlag};
 
 use super::css_grouping_rule::{insertion_error, validate_rule_removal};
 use super::css_rule::{AnyCSSRule, RuleText, on_main_thread};
@@ -46,9 +44,6 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_css_sheet_state_cssom_sheet(companion: *const c_void) -> *mut c_void;
     fn web_css_sheet_state_external_memory_size(companion: *const c_void) -> usize;
-    fn web_css_sheet_state_in_quirks_mode(companion: *const c_void) -> bool;
-    fn web_css_sheet_state_parse_rule(companion: *const c_void, rule: usize) -> *const c_void;
-    fn web_css_sheet_state_parse_rules(companion: *const c_void, text: usize) -> *const c_void;
 }
 
 /// The union (MediaList or DOMString) of CSSStyleSheetInit.
@@ -122,16 +117,6 @@ impl CSSStyleSheet {
 
     fn companion(&self) -> *const c_void {
         self.native().companion()
-    }
-
-    pub(crate) fn in_quirks_mode(&self) -> bool {
-        let companion = self.companion();
-        // NB: Shared stylesheet contents have no associated parsing document.
-        if companion.is_null() {
-            return false;
-        }
-        // SAFETY: The sheet keeps its state alive.
-        unsafe { web_css_sheet_state_in_quirks_mode(companion) }
     }
 
     /// The list of the rules, which the first call creates.
@@ -254,15 +239,10 @@ impl CSSStyleSheet {
         }
 
         // 3. Let parsed rule be the return value of invoking parse a rule with rule.
-        // SAFETY: The state is live, and the text is handed over.
-        let parsed_rule = unsafe { web_css_sheet_state_parse_rule(self.companion(), rule.into_raw()) };
-
         // 4. If parsed rule is a syntax error, throw a SyntaxError DOMException.
-        if parsed_rule.is_null() {
+        let Some(parsed_rule) = self.native().parse_rule(cx, rule.as_units().into()) else {
             return Err(Exception::dom("SyntaxError", "Unable to parse CSS rule."));
-        }
-        // SAFETY: LibWeb hands over a reference to the rule.
-        let parsed_rule = unsafe { Rc::from_raw(parsed_rule.cast::<NativeRule>()) };
+        };
 
         // 5. If parsed rule is an @import rule, and the constructed flag is set, throw a SyntaxError DOMException.
         if self.style_sheet.flag(NativeStyleSheetFlag::Constructed)
@@ -384,10 +364,7 @@ impl CSSStyleSheet {
     }
 
     fn set_rules_from_text(&self, vm: &Vm, cx: impl OnMainThread, text: Utf16String) {
-        // SAFETY: The state is live, the text is handed over, and LibWeb hands over the list.
-        let rules = unsafe {
-            Rc::from_raw(web_css_sheet_state_parse_rules(self.companion(), text.into_raw()).cast::<NativeRuleList>())
-        };
+        let rules = self.native().parse_rules(cx, text.as_units().into());
         rules.cssom_remove_imports();
 
         // https://drafts.csswg.org/css-font-loading/#font-face-css-connection

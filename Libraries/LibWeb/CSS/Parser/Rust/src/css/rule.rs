@@ -10,7 +10,7 @@ use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::TokenizerInput;
 use crate::css::declaration_block::DeclarationBlock;
 use crate::css::descriptor_block::FfiDescriptorBlock;
-use crate::css::ffi_support::{OwnedArc, OwnedRc, RcRef};
+use crate::css::ffi_support::{OwnedRc, RcRef};
 use crate::css::font_feature_values::FontFeatureValuesRule;
 use crate::css::font_palette_values::FfiFontPaletteValues;
 use crate::css::function_signature::FunctionSignature;
@@ -873,7 +873,7 @@ impl NativeNamespaceContext {
 }
 
 impl NativeRuleList {
-    pub(crate) fn namespace_context(&self) -> Option<Arc<NativeNamespaceContext>> {
+    pub fn namespace_context(&self) -> Option<Arc<NativeNamespaceContext>> {
         let (mut prefixes, mut uris) = (Vec::new(), Vec::new());
         self.for_each_namespace(|namespace| {
             prefixes.push(namespace.prefix.clone());
@@ -886,28 +886,6 @@ impl NativeRuleList {
             })
         })
     }
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_namespace_context(list: &NativeRuleList) -> *const NativeNamespaceContext {
-    list.namespace_context().map_or(std::ptr::null(), Arc::into_raw)
-}
-
-/// # Safety
-/// Context must be null or an owned reference returned by this module.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_namespace_context_retain(
-    context: *const NativeNamespaceContext,
-) -> *const NativeNamespaceContext {
-    if !context.is_null() {
-        unsafe { Arc::increment_strong_count(context) };
-    }
-    context
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_namespace_context_release(context: OwnedArc<NativeNamespaceContext>) {
-    drop(context);
 }
 
 static NEXT_RULE_IDENTITY: AtomicU64 = AtomicU64::new(1);
@@ -1039,17 +1017,6 @@ pub enum RuleInsertionResult {
     IndexSizeError,
     HierarchyRequestError,
     InvalidStateError,
-}
-
-/// https://drafts.csswg.org/cssom/#insert-a-css-rule
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_insert_css_rule(
-    list: &NativeRuleList,
-    index: usize,
-    rule: RcRef<'_, NativeRule>,
-    nested: bool,
-) -> RuleInsertionResult {
-    list.insert_css_rule(index, rule.to_rc(), nested)
 }
 
 /// Whether a rule of the type can be nested in a style rule, directly or in the rules that can be.

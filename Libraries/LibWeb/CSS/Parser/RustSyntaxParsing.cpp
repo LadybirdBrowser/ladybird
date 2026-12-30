@@ -34,7 +34,7 @@ Parser::ParseContextStorage::ParseContextStorage(Parser& parser)
         .is_ua_style_sheet = false,
         .is_content_blocker = parser.m_parsing_mode == ParsingMode::ContentBlocker,
         .value_contexts = {},
-        .declared_namespaces = parser.m_declared_namespaces.handle(),
+        .declared_namespaces = nullptr,
         .document_url = document_url.bytes(),
         .viewport_size = viewport_size.has_value() ? &*viewport_size : nullptr,
         .random_function_index = &parser.m_random_function_index,
@@ -75,19 +75,6 @@ RustRuleList RustStyleSheetParse::native_rules() const
 {
     rust_css_report_parse_errors(m_parse);
     return RustRuleList { rust_css_syntax_native_rules(handle()) };
-}
-
-Optional<RustRule> Parser::parse_as_css_rule(Utf16View source)
-{
-    ParseContextStorage context { *this };
-    RustStyleSheetParse parse { rust_parse_css_rule_syntax(ffi_utf16_view(source), rule_context_bytes(), false, &context.context) };
-    rust_css_report_parse_errors(parse.handle());
-    if (rust_css_syntax_root_count(parse.handle()) != 1)
-        return {};
-    auto rules = RustRuleList { rust_css_syntax_native_rules(parse.handle()) };
-    if (rules.size() != 1)
-        return {};
-    return rules.at(0);
 }
 
 }

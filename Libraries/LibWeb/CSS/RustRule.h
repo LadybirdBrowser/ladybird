@@ -55,33 +55,6 @@ private:
     Parser::ValueParserFFI::NativeRuleView const& m_view;
 };
 
-class RustNamespaceContext {
-public:
-    RustNamespaceContext() = default;
-    explicit RustNamespaceContext(Parser::ValueParserFFI::NativeNamespaceContext const* context)
-        : m_context(context)
-    {
-    }
-    RustNamespaceContext(RustNamespaceContext const& other)
-        : m_context(Parser::ValueParserFFI::rust_namespace_context_retain(other.m_context))
-    {
-    }
-    RustNamespaceContext(RustNamespaceContext&& other)
-        : m_context(exchange(other.m_context, nullptr))
-    {
-    }
-    RustNamespaceContext& operator=(RustNamespaceContext other)
-    {
-        swap(m_context, other.m_context);
-        return *this;
-    }
-    ~RustNamespaceContext() { Parser::ValueParserFFI::rust_namespace_context_release(m_context); }
-    auto* handle() const { return m_context; }
-
-private:
-    Parser::ValueParserFFI::NativeNamespaceContext const* m_context { nullptr };
-};
-
 class RustRuleList {
     AK_MAKE_NONCOPYABLE(RustRuleList);
 

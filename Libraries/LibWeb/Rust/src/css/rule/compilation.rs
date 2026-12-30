@@ -1440,10 +1440,8 @@ mod tests {
 
     #[test]
     fn namespace_parse_context_outlives_the_native_sheet_on_a_worker() {
-        use crate::css::rule::rust_rule_list_namespace_context;
-        use std::sync::Arc;
         let sheet = sheet("@namespace 色 url(urn:color); @namespace 色 url(urn:other);");
-        let namespaces = unsafe { Arc::from_raw(rust_rule_list_namespace_context(sheet.rules())) };
+        let namespaces = sheet.rules().namespace_context().unwrap();
         assert_eq!(namespaces.prefixes.len(), 1);
         sheet.rules().clear();
         drop(sheet);
@@ -1466,16 +1464,15 @@ mod tests {
 
     #[test]
     fn native_cssom_insertion_validates_before_attaching_the_rule() {
-        use crate::css::rule::{RuleInsertionResult, rust_rule_list_insert_css_rule};
+        use crate::css::rule::RuleInsertionResult;
         let target = sheet("@namespace 色 url(urn:color);");
         let source = sheet("@import url(a.css); @namespace 新 url(urn:new); div { color: red; }");
         let rules = source.rules().materialized_rules();
         let import = &rules[0];
         let namespace = &rules[1];
         let style = &rules[2];
-        let insert = |rule: &Rc<NativeRule>, index, nested| {
-            rust_rule_list_insert_css_rule(target.rules(), index, crate::css::ffi_support::RcRef::new(rule), nested)
-        };
+        let insert =
+            |rule: &Rc<NativeRule>, index, nested| target.rules().cssom_insert_rule(index, rule.clone(), nested);
         assert_eq!(insert(style, 2, false), RuleInsertionResult::IndexSizeError);
         assert_eq!(insert(style, 0, false), RuleInsertionResult::HierarchyRequestError);
         assert_eq!(insert(import, 1, false), RuleInsertionResult::HierarchyRequestError);

@@ -2385,11 +2385,6 @@ pub extern "C" fn rust_preparsed_user_agent_stylesheet_source_text(kind: UserAge
         .into_raw()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_syntax_root_count(parse: &ParsedStyleSheet) -> usize {
-    parse.roots.len() + parse.items.len()
-}
-
 /// A declaration that DevTools shows as its author wrote it, whether it is valid or not.
 pub struct AuthoredDeclaration<'a> {
     pub name: &'a [u16],
@@ -4061,47 +4056,6 @@ pub(crate) fn parse_stylesheet_uncached(
     parsed
 }
 
-/// Every rule context, at the index of its discriminant.
-const RULE_CONTEXTS: [RuleContext; RuleContext::AtFontPaletteValues as usize + 1] = {
-    use RuleContext::*;
-    let contexts = [
-        Unknown,
-        Style,
-        AtContainer,
-        AtCounterStyle,
-        AtMedia,
-        AtFontFace,
-        AtFontFeatureValues,
-        FontFeatureValue,
-        AtFunction,
-        AtKeyframes,
-        Keyframe,
-        AtSupports,
-        AtScope,
-        SupportsCondition,
-        AtLayer,
-        AtProperty,
-        AtPage,
-        Margin,
-        AtPositionTry,
-        AtStartingStyle,
-        AtFontPaletteValues,
-    ];
-    let mut index = 0;
-    while index < contexts.len() {
-        assert!(contexts[index] as usize == index);
-        index += 1;
-    }
-    contexts
-};
-
-fn rule_contexts(contexts: &[u8]) -> Option<Vec<RuleContext>> {
-    contexts
-        .iter()
-        .map(|&context| RULE_CONTEXTS.get(usize::from(context)).copied())
-        .collect()
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_parse_css_stylesheet_syntax(
     source: FfiUtf16View,
@@ -4113,24 +4067,8 @@ pub extern "C" fn rust_parse_css_stylesheet_syntax(
     Arc::into_raw(parse_shared_stylesheet(source, parse_context))
 }
 
-/// Parses exactly one CSS rule into a Rust-owned arena.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_css_rule_syntax(
-    source: FfiUtf16View,
-    contexts: ak::Span<'_, u8>,
-    nested: bool,
-    parse_context: Option<&ParseContext<'_>>,
-) -> *const ParsedStyleSheet {
-    let Some(source) = source.units() else {
-        return std::ptr::null_mut();
-    };
-    let Some(contexts) = rule_contexts(contexts.as_slice()) else {
-        return std::ptr::null_mut();
-    };
-    Arc::into_raw(parse_shared_rule(source, contexts, nested, parse_context))
-}
-
-pub(crate) fn parse_shared_rule(
+/// Parses exactly one CSS rule. The parse has no rule if the source is not one.
+pub fn parse_shared_rule(
     source: TokenizerInput<'_>,
     contexts: Vec<RuleContext>,
     nested: bool,
@@ -4152,18 +4090,19 @@ pub(crate) fn parse_shared_rule(
     Arc::new(parse.finish())
 }
 
+/// The rule of a parse that has exactly one.
+pub fn only_rule(parse: Arc<ParsedStyleSheet>) -> Option<Rc<NativeRule>> {
+    let rules = NativeRuleList::from_parsed(parse);
+    (rules.len() == 1).then(|| rules.rule_at(0))
+}
+
 pub(crate) fn parse_one_native_rule(
     source: TokenizerInput<'_>,
     contexts: Vec<RuleContext>,
     nested: bool,
     parse_context: &ParseContext<'_>,
 ) -> Option<Rc<NativeRule>> {
-    let parse = parse_shared_rule(source, contexts, nested, Some(parse_context));
-    if rust_css_syntax_root_count(&parse) != 1 {
-        return None;
-    }
-    let rules = NativeRuleList::from_parsed(parse);
-    (rules.len() == 1).then(|| rules.rule_at(0))
+    only_rule(parse_shared_rule(source, contexts, nested, Some(parse_context)))
 }
 
 pub(crate) fn parse_keyframe_rule(source: TokenizerInput<'_>) -> Option<Rc<NativeRule>> {
@@ -4376,7 +4315,6 @@ mod tests {
             .collect();
         assert_eq!(names, [utf16("未知"), utf16("width")]);
         let parse = parsed;
-        assert_eq!(super::rust_css_syntax_root_count(&parse), 2);
         parse.report_errors();
         let mut errors =
             super::error_reporter::REPORTED_ERRORS.with_borrow(|errors| errors.keys().cloned().collect::<Vec<_>>());

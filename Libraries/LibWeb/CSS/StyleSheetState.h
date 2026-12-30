@@ -74,9 +74,7 @@ public:
     RustStyleSheet const& native_sheet() const { return m_native_sheet; }
 
     // NB: For a test of what an edit of the rules does to a sheet that shares them. Returns whether the rule was inserted.
-    bool insert_rule(Utf16View rule, unsigned index);
-    Optional<RustRule> parse_rule(Utf16View rule) const;
-    RustRuleList parse_rules(Utf16View text) const;
+    bool insert_rule(Utf16View rule, size_t index);
 
     // Returns whether the match state of any media queries changed after evaluation.
     bool evaluate_media_queries(DOM::Document const&);
@@ -86,11 +84,8 @@ public:
     ReadonlySpan<GC::Member<DOM::Node>> owning_documents_or_shadow_roots() const;
     void invalidate_owners();
     GC::Ptr<DOM::Document> owning_document() const;
-    GC::Ptr<DOM::Document> document_for_parsing() const;
     void set_disabled(bool);
     void for_each_owning_style_scope(Function<void(StyleScope const&)> const&) const;
-
-    RustNamespaceContext declared_namespaces() const;
 
     Vector<NonnullRefPtr<StyleSheetImport>> const& import_rules() const { return m_import_rules; }
     bool has_counter_style_rules() const;
@@ -154,8 +149,6 @@ private:
 
     void update_owner_chain();
 
-    Parser::ParsingParams make_parsing_params() const;
-
     RustStyleSheet m_native_sheet;
     mutable GC::Weak<Bindings::RustInterfaceCell> m_cssom_sheet;
     WeakPtr<StyleSheetState> m_parent_style_sheet;
@@ -163,7 +156,6 @@ private:
     Optional<::URL::URL> m_requested_url;
     Optional<ReferrerPolicy::ReferrerPolicy> m_fetched_referrer_policy;
 
-    GC::Ptr<DOM::Document> m_parsing_document;
     Vector<NonnullRefPtr<StyleSheetImport>> m_import_rules;
     HashMap<u64, NonnullRefPtr<StyleSheetImport>> m_imports;
 
