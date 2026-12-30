@@ -54,7 +54,7 @@ use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_slice;
 use crate::dom::trace::WrappableMember;
-use crate::html::available_images::{AvailableImageKey, AvailableImages};
+use crate::html::available_images::AvailableImageKey;
 use crate::html::decoded_image::DecodedImageDataRef;
 use crate::html::html_image_element::{
     ensure_document_observer, note_viewport_size, remove_alt_text_shadow_tree, update_alt_text_shadow_tree,
@@ -568,25 +568,6 @@ impl Image<'_> {
             unsafe { ak::Utf16String::from_raw_owned(raw) }
         });
         AvailableImageKey { url, mode, origin }
-    }
-
-    /// Runs `f` with the list of available images of `document`.
-    fn with_available_images<R>(
-        self,
-        main_thread: &mut MainThread<'_>,
-        document: NodeRef,
-        f: impl FnOnce(&mut AvailableImages) -> R,
-    ) -> R {
-        let images = hooks::image_request_step(
-            main_thread,
-            self.img,
-            ImageRequestStep::AvailableImagesOfDocument,
-            None,
-            Some(document),
-        ) as *mut AvailableImages;
-        // SAFETY: A live document owns its list of available images, which no step that `f` takes destroys, and which
-        //         nothing else borrows while it runs: `f` only calls the methods of the list, which call no other code.
-        f(unsafe { &mut *images })
     }
 
     fn prune_image_resource_caches(self, main_thread: &mut MainThread<'_>, document: NodeRef) {
@@ -1287,7 +1268,7 @@ fn fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &I
             .and_then(SharedResourceRequestRef::image_data)
             .expect("an available image has image data");
         let key = image.available_image_key(main_thread, state.url.clone(), state.cors_setting, originating_document);
-        image.with_available_images(main_thread, originating_document, |images| {
+        originating_document.document_core().available_images().with(|images| {
             images.add(key, image_data, true);
         });
     }
@@ -1404,9 +1385,11 @@ fn use_available_image(
     // 1. Set the ignore higher-layer caching flag for that entry.
     let document = image.img.document();
     let key = image.available_image_key(main_thread, url_string.clone(), image.core.cors_setting.get(), document);
-    let Some(image_data) = image.with_available_images(main_thread, document, |images| {
-        images.get_ignoring_higher_layer_caching(&key)
-    }) else {
+    let Some(image_data) = document
+        .document_core()
+        .available_images()
+        .with(|images| images.get_ignoring_higher_layer_caching(&key))
+    else {
         return false;
     };
 
@@ -1513,7 +1496,10 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     //     1. Set image request's image data to that of the entry.
     let document = image.img.document();
     let key = image.available_image_key(main_thread, url_string, cors_attribute_state, document);
-    let image_data = image.with_available_images(main_thread, document, |images| images.get(&key));
+    let image_data = document
+        .document_core()
+        .available_images()
+        .with(|images| images.get(&key));
     if image_data.is_some() {
         image_request.set_image_data(image_data);
 
@@ -1595,7 +1581,10 @@ fn environment_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, st
         state.document.expect("an environment change has its document"),
     );
     let image_data = image_request.image_data().expect("an available image has image data");
-    image.with_available_images(main_thread, document, |images| images.add(key, image_data, true));
+    document
+        .document_core()
+        .available_images()
+        .with(|images| images.add(key, image_data, true));
     image.prune_image_resource_caches(main_thread, document);
 
     // 5. Upgrade the pending request to the current request.

@@ -9,6 +9,7 @@
 
 use crate::css::style::scope_sheets::{STYLE_SCOPE_INITIAL_FLAGS, StyleScopeField};
 use crate::dom::queries::hovered_element_of;
+use crate::html::available_images::AvailableImagesField;
 use ak::time::Duration;
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -1189,6 +1190,8 @@ pub struct DocumentCore {
     /// The observable array of the adopted style sheets of the document, or none where script did not ask for it, see
     /// Bindings/Rust/src/dom/adopted_style_sheets.rs.
     adopted_style_sheets: WrappableMember,
+    /// https://html.spec.whatwg.org/multipage/images.html#list-of-available-images
+    available_images: AvailableImagesField,
     /// The shadow roots of the document, see document_shadow_roots.rs.
     #[gc(untraced = "the document holds its shadow roots weakly")]
     shadow_roots: ShadowRootLists,
@@ -1268,7 +1271,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 800);
+const _: () = assert!(size_of::<DocumentCore>() == 808);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1373,6 +1376,7 @@ impl DocumentCore {
             has_last_modified: Cell::new(false),
             media_query_lists: WrappableMember::null(),
             adopted_style_sheets: WrappableMember::null(),
+            available_images: AvailableImagesField::null(),
             shadow_roots: ShadowRootLists::default(),
             anchor_names: AnchorNameMapField::empty(),
             subtree_insertion_scope: SubtreeInsertionScopeField::null(),
@@ -1700,6 +1704,8 @@ impl DocumentCore {
         // SAFETY: Nothing reads the highlights of a document that is being destroyed.
         unsafe { self.highlights.release() };
         // SAFETY: As above.
+        unsafe { self.available_images.release() };
+        // SAFETY: As above.
         unsafe { self.accessibility.release() };
         // SAFETY: As above.
         unsafe { self.style.release() };
@@ -1733,6 +1739,10 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn highlights(&self) -> &DocumentHighlightsField {
         &self.highlights
+    }
+
+    pub(crate) fn available_images(&self) -> &AvailableImagesField {
+        &self.available_images
     }
 
     pub(crate) fn adopted_style_sheets(&self) -> &WrappableMember {

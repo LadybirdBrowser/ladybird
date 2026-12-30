@@ -605,8 +605,6 @@ void Document::finalize()
         VERIFY(Layout::RustFFI::render_state_live_slot_count(m_layout_node_arena->host()) == 0);
         m_layout_node_arena->set_document({}, nullptr);
     }
-    if (auto* images = exchange(m_list_of_available_images, nullptr))
-        DOM::RustFFI::rust_html_available_images_destroy(images);
     Base::finalize();
     HTML::main_thread_event_loop().unregister_document({}, *this);
 }
@@ -614,8 +612,6 @@ void Document::finalize()
 void Document::initialize_document()
 {
     m_document_core.selection = Selection::Selection::create(*this);
-
-    m_list_of_available_images = DOM::RustFFI::rust_html_available_images_create();
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#populate-with-html/head/body
@@ -657,12 +653,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_svg_resource_documents);
     visitor.visit(m_svg_resource_document_owner);
     visitor.visit(m_css_image_resources);
-
-    if (m_list_of_available_images) {
-        DOM::RustFFI::rust_html_available_images_visit(m_list_of_available_images, &visitor, [](void* visitor, void* image_data) {
-            static_cast<Cell::Visitor*>(visitor)->visit(static_cast<HTML::DecodedImageData*>(image_data));
-        });
-    }
 
     if (m_layout_node_arena)
         m_layout_node_arena->visit_edges(visitor);
@@ -3342,7 +3332,7 @@ void Document::prune_image_resource_caches()
         size = new_size;
     }
 
-    DOM::RustFFI::rust_html_available_images_prune(m_list_of_available_images, decoded_image_resource_cache_limit, decoded_image_resource_cache_count_limit);
+    DOM::RustFFI::rust_html_available_images_prune(this, decoded_image_resource_cache_limit, decoded_image_resource_cache_count_limit);
 }
 
 // https://www.w3.org/TR/web-animations-1/#dom-document-timeline
