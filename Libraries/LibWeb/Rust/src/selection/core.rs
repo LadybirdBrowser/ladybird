@@ -424,8 +424,9 @@ impl SelectionCore {
         // 1. If the root of the range's boundary points are not the document associated with this, abort these steps.
         // SAFETY: The caller holds the live range.
         let ((start_container, _), _) = range_boundary_points(main_thread, unsafe { range.as_ref() });
-        let start_container = NodeRef::from(start_container);
-        if root(main_thread, start_container) != self.document() {
+        // INTEROP: A range in a shadow tree of the document is added too, as collapse() and setBaseAndExtent() take nodes
+        //          in one.
+        if !self.is_shadow_including_inclusive_ancestor_of_document(NodeRef::from(start_container)) {
             return;
         }
 
