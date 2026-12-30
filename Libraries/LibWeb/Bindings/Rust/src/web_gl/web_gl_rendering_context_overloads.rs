@@ -613,17 +613,8 @@ impl<V: Version> RenderingContext<V> {
         // SAFETY: Recording the command neither runs script nor allocates a cell.
         unsafe {
             self.upload(&bytes, |bytes| {
-                self.proxy.compressed_tex_image2d_robust_angle(
-                    target,
-                    level,
-                    internalformat,
-                    width,
-                    height,
-                    border,
-                    size,
-                    size,
-                    bytes,
-                );
+                self.proxy
+                    .compressed_tex_image2d(target, level, internalformat, width, height, border, size, bytes);
             });
         }
         Ok(())
@@ -657,9 +648,8 @@ impl<V: Version> RenderingContext<V> {
         // SAFETY: Recording the command neither runs script nor allocates a cell.
         unsafe {
             self.upload(&bytes, |bytes| {
-                self.proxy.compressed_tex_sub_image2d_robust_angle(
-                    target, level, xoffset, yoffset, width, height, format, size, size, bytes,
-                );
+                self.proxy
+                    .compressed_tex_sub_image2d(target, level, xoffset, yoffset, width, height, format, size, bytes);
             });
         }
         Ok(())

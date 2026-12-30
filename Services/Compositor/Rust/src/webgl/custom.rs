@@ -390,8 +390,8 @@ impl<H: WebGLHost> Replayer<'_, H> {
         Ok(())
     }
 
-    // The uploads from the pixel unpack buffer give GL a buffer size of 0, so that GL rejects one made while no pixel
-    // unpack buffer is bound, rather than reading client memory at the offset.
+    // The uncompressed uploads from the pixel unpack buffer give GL a buffer size of 0, so that GL rejects one made while
+    // no pixel unpack buffer is bound, rather than reading client memory at the offset.
 
     pub(super) fn tex_image2d_from_pixel_unpack_buffer(&mut self, payload: &[u8]) -> Result<(), ReplayError> {
         let command: commands::TexImage2DFromPixelUnpackBuffer = decode(payload)?;
@@ -481,9 +481,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
         payload: &[u8],
     ) -> Result<(), ReplayError> {
         let command: commands::CompressedTexImage2DFromPixelUnpackBuffer = decode(payload)?;
-        // SAFETY: The context of the replayer is current.
+        if self.refuse_offset_without_pixel_unpack_buffer() {
+            return Ok(());
+        }
+        // SAFETY: The context of the replayer is current, and GL takes the pointer as an offset into the bound buffer.
         unsafe {
-            (self.gl.compressed_tex_image2d_robust_angle)(
+            (self.gl.compressed_tex_image2d)(
                 command.target,
                 command.level,
                 command.internalformat,
@@ -491,7 +494,6 @@ impl<H: WebGLHost> Replayer<'_, H> {
                 command.height,
                 command.border,
                 command.image_size,
-                0,
                 command.offset as isize as *const c_void,
             );
         }
@@ -503,9 +505,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
         payload: &[u8],
     ) -> Result<(), ReplayError> {
         let command: commands::CompressedTexSubImage2DFromPixelUnpackBuffer = decode(payload)?;
-        // SAFETY: The context of the replayer is current.
+        if self.refuse_offset_without_pixel_unpack_buffer() {
+            return Ok(());
+        }
+        // SAFETY: The context of the replayer is current, and GL takes the pointer as an offset into the bound buffer.
         unsafe {
-            (self.gl.compressed_tex_sub_image2d_robust_angle)(
+            (self.gl.compressed_tex_sub_image2d)(
                 command.target,
                 command.level,
                 command.xoffset,
@@ -514,7 +519,6 @@ impl<H: WebGLHost> Replayer<'_, H> {
                 command.height,
                 command.format,
                 command.image_size,
-                0,
                 command.offset as isize as *const c_void,
             );
         }
@@ -526,9 +530,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
         payload: &[u8],
     ) -> Result<(), ReplayError> {
         let command: commands::CompressedTexImage3DFromPixelUnpackBuffer = decode(payload)?;
-        // SAFETY: The context of the replayer is current.
+        if self.refuse_offset_without_pixel_unpack_buffer() {
+            return Ok(());
+        }
+        // SAFETY: The context of the replayer is current, and GL takes the pointer as an offset into the bound buffer.
         unsafe {
-            (self.gl.compressed_tex_image3d_robust_angle)(
+            (self.gl.compressed_tex_image3d)(
                 command.target,
                 command.level,
                 command.internalformat,
@@ -537,7 +544,6 @@ impl<H: WebGLHost> Replayer<'_, H> {
                 command.depth,
                 command.border,
                 command.image_size,
-                0,
                 command.offset as isize as *const c_void,
             );
         }
@@ -549,9 +555,12 @@ impl<H: WebGLHost> Replayer<'_, H> {
         payload: &[u8],
     ) -> Result<(), ReplayError> {
         let command: commands::CompressedTexSubImage3DFromPixelUnpackBuffer = decode(payload)?;
-        // SAFETY: The context of the replayer is current.
+        if self.refuse_offset_without_pixel_unpack_buffer() {
+            return Ok(());
+        }
+        // SAFETY: The context of the replayer is current, and GL takes the pointer as an offset into the bound buffer.
         unsafe {
-            (self.gl.compressed_tex_sub_image3d_robust_angle)(
+            (self.gl.compressed_tex_sub_image3d)(
                 command.target,
                 command.level,
                 command.xoffset,
@@ -562,7 +571,6 @@ impl<H: WebGLHost> Replayer<'_, H> {
                 command.depth,
                 command.format,
                 command.image_size,
-                0,
                 command.offset as isize as *const c_void,
             );
         }
@@ -619,23 +627,42 @@ impl<H: WebGLHost> Replayer<'_, H> {
         self.webgl2 || extension_is_enabled(self.gl, b"GL_EXT_unpack_subimage")
     }
 
-    fn with_pixel_unpack_buffer_unbound(&self, upload: impl FnOnce()) {
-        let has_pixel_buffer_objects = self.supports_pixel_buffer_objects();
+    /// None if the context has no pixel unpack buffer binding, and 0 if nothing is bound to it.
+    fn bound_pixel_unpack_buffer(&self) -> Option<i32> {
+        if !self.supports_pixel_buffer_objects() {
+            return None;
+        }
         let mut bound_buffer = 0;
-        if has_pixel_buffer_objects {
-            // SAFETY: The context of the replayer is current, and the binding is room for one value.
-            unsafe {
-                (self.gl.get_integerv_robust_angle)(
-                    GL_PIXEL_UNPACK_BUFFER_BINDING,
-                    1,
-                    core::ptr::null_mut(),
-                    &raw mut bound_buffer,
-                );
-                (self.gl.bind_buffer)(GL_PIXEL_UNPACK_BUFFER, 0);
-            }
+        // SAFETY: The context of the replayer is current, and the binding is room for one value.
+        unsafe {
+            (self.gl.get_integerv_robust_angle)(
+                GL_PIXEL_UNPACK_BUFFER_BINDING,
+                1,
+                core::ptr::null_mut(),
+                &raw mut bound_buffer,
+            );
+        }
+        Some(bound_buffer)
+    }
+
+    /// GL reads compressed data at the address that it's passed, unless a pixel unpack buffer is bound. So an offset
+    /// must never reach it without one.
+    fn refuse_offset_without_pixel_unpack_buffer(&mut self) -> bool {
+        if self.bound_pixel_unpack_buffer().is_some_and(|buffer| buffer != 0) {
+            return false;
+        }
+        self.stash_error(GL_INVALID_OPERATION);
+        true
+    }
+
+    fn with_pixel_unpack_buffer_unbound(&self, upload: impl FnOnce()) {
+        let bound_buffer = self.bound_pixel_unpack_buffer();
+        if bound_buffer.is_some() {
+            // SAFETY: The context of the replayer is current.
+            unsafe { (self.gl.bind_buffer)(GL_PIXEL_UNPACK_BUFFER, 0) };
         }
         upload();
-        if has_pixel_buffer_objects {
+        if let Some(bound_buffer) = bound_buffer {
             // SAFETY: The context of the replayer is current.
             unsafe { (self.gl.bind_buffer)(GL_PIXEL_UNPACK_BUFFER, bound_buffer as u32) };
         }

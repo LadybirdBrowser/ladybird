@@ -4,7 +4,7 @@ set -e
 
 cd angle
 
-gn gen out --args='
+gn gen out --script-executable=python3 --args='
     is_clang=false
     is_official_build=true
     is_component_build=true
@@ -27,4 +27,7 @@ gn gen out --args='
     use_sysroot=false
     chrome_pgo_phase=0
     is_cfi = false
+    enable_rust=false
+    enable_rust_cxx=false
+    use_system_libwayland=true
 '
