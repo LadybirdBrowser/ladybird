@@ -26,8 +26,6 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::proxy_object::ProxyObject;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::shape::ShapeKey;
-use crate::runtime::string_object::StringObject;
-use crate::runtime::typed_array::{ContentType, TypedArrayBase};
 
 /// The primitive string for an already mapped ASCII word.
 ///
@@ -146,53 +144,30 @@ unsafe fn splice_packed_array<const RETURNS_REMOVED: bool>(
     result.0
 }
 
-/// The property key of a string or symbol, which converting runs no code for.
-fn string_or_symbol_key(vm: &Vm, key: Value) -> Option<PropertyKey> {
-    if !key.is_string() && !key.is_symbol() {
-        return None;
-    }
-    key.to_property_key(vm).ok()
-}
-
 /// Whether looking up properties of the object runs no code and cannot throw. Proxies run traps, the bindings of
 /// module namespaces may be uninitialized, and platform objects may check their embedder's rules.
 fn has_ordinary_lookups(object: Gc<Object>) -> bool {
+    if object.is_platform_object() || object.has_unimplemented_properties() {
+        return false;
+    }
     // NB: Neither class has subclasses.
     let class = object.class();
-    !core::ptr::eq(class, ProxyObject::CLASS)
-        && !core::ptr::eq(class, ModuleNamespaceObject::CLASS)
-        && !object.is_platform_object()
+    !core::ptr::eq(class, ProxyObject::CLASS) && !core::ptr::eq(class, ModuleNamespaceObject::CLASS)
+}
+
+/// Reject exotic receivers before converting a key that the interpreter would have to convert again.
+fn start_property_lookup(vm: &Vm, object: u64, key: u64) -> Option<(Gc<Object>, PropertyKey)> {
+    let object = Value::from_bits(object);
+    if !object.is_object() || !has_ordinary_lookups(object.as_object()) {
+        return None;
+    }
+    let key = PropertyKey::from_value_without_coercion(vm, Value::from_bits(key))?;
+    Some((object.as_object(), key))
 }
 
 /// Whether the object is an ECMAScript function that has the property `key` without having made it yet.
 fn has_lazy_function_property(object: Gc<Object>, key: &PropertyKey) -> bool {
     as_ecmascript_function_object(object).is_some_and(|function| function.has_lazy_property(key))
-}
-
-/// Whether looking up the property `key` of the object creates nothing.
-fn lookup_creates_nothing(object: Gc<Object>, key: &PropertyKey) -> bool {
-    if has_lazy_function_property(object, key) {
-        return false;
-    }
-    if key.is_number() {
-        return !object.is::<StringObject>()
-            && !object
-                .downcast::<TypedArrayBase>()
-                .is_some_and(|typed_array| typed_array.content_type() == ContentType::BigInt);
-    }
-    !key.is_string() || !object.has_intrinsic_accessors()
-}
-
-/// Whether looking up the property `key` creates nothing in the object or in its prototypes.
-fn prototype_chain_lookup_creates_nothing(object: Gc<Object>, key: &PropertyKey) -> bool {
-    let mut holder = Some(object);
-    while let Some(current) = holder {
-        if !lookup_creates_nothing(current, key) {
-            return false;
-        }
-        holder = current.prototype();
-    }
-    true
 }
 
 /// Whether the shape of the object has the own named property `key`. Remember hits and misses in the VM's
@@ -232,35 +207,31 @@ fn has_own_named_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Opt
     Some(metadata.is_some())
 }
 
+/// Check one object that passed has_ordinary_lookups(). Return None before an observable lookup.
+fn has_own_property(vm: &Vm, object: Gc<Object>, key: &PropertyKey) -> Option<bool> {
+    if key.is_number() {
+        // NB: String objects and typed arrays answer this without making a substring or a BigInt.
+        return object.has_own_property(vm, key).ok();
+    }
+    if let Some(result) = has_own_named_property(vm, object, key) {
+        return Some(result);
+    }
+    if has_lazy_function_property(object, key) {
+        return Some(true);
+    }
+    if key.is_string() && object.has_intrinsic_accessors() {
+        return None;
+    }
+    object.has_own_property(vm, key).ok()
+}
+
 /// `Object.prototype.hasOwnProperty` called on `object` with `key`.
 ///
 /// JIT code calls this with its VM.
 #[jit_abi]
 pub extern "C" fn libjs_jit_has_own_property(vm: &Vm, object: u64, key: u64) -> u64 {
-    let (object, key) = (Value::from_bits(object), Value::from_bits(key));
-    if !object.is_object() || !has_ordinary_lookups(object.as_object()) {
-        return Value::EMPTY.0;
-    }
-    let object = object.as_object();
-    let key = if key.is_int32() && key.as_i32() >= 0 {
-        PropertyKey::from(key.as_i32().cast_unsigned())
-    } else {
-        let Some(key) = string_or_symbol_key(vm, key) else {
-            return Value::EMPTY.0;
-        };
-        if let Some(result) = has_own_named_property(vm, object, &key) {
-            return Value::from_bool(result).0;
-        }
-        key
-    };
-    if has_lazy_function_property(object, &key) {
-        return Value::TRUE.0;
-    }
-    if !lookup_creates_nothing(object, &key) {
-        return Value::EMPTY.0;
-    }
-    object
-        .has_own_property(vm, &key)
+    start_property_lookup(vm, object, key)
+        .and_then(|(object, key)| has_own_property(vm, object, &key))
         .map_or(Value::EMPTY, Value::from_bool)
         .0
 }
@@ -270,51 +241,29 @@ pub extern "C" fn libjs_jit_has_own_property(vm: &Vm, object: u64, key: u64) -> 
 /// JIT code calls this with its VM.
 #[jit_abi]
 pub extern "C" fn libjs_jit_has_property(vm: &Vm, key: u64, object: u64) -> u64 {
-    let (key_value, object) = (Value::from_bits(key), Value::from_bits(object));
-    let index_key = key_value.is_int32() && key_value.as_i32() >= 0;
-    if !object.is_object() || !(key_value.is_string() || key_value.is_symbol() || index_key) {
-        return Value::EMPTY.0;
-    }
-    // NB: [[HasProperty]] of ordinary objects asks their prototypes, so every object of the chain must look up its
-    //     properties without running code.
-    let mut holder = Some(object.as_object());
-    while let Some(current) = holder {
-        if !has_ordinary_lookups(current) {
-            return Value::EMPTY.0;
-        }
-        holder = current.prototype();
-    }
-    if index_key {
-        let key = PropertyKey::from(key_value.as_i32().cast_unsigned());
-        if !prototype_chain_lookup_creates_nothing(object.as_object(), &key) {
-            return Value::EMPTY.0;
-        }
-        return object
-            .as_object()
-            .has_property(vm, &key)
-            .map_or(Value::EMPTY, Value::from_bool)
-            .0;
-    }
-    let Some(key) = string_or_symbol_key(vm, key_value) else {
+    let Some((mut current, key)) = start_property_lookup(vm, object, key) else {
         return Value::EMPTY.0;
     };
-    let mut holder = Some(object.as_object());
-    while let Some(current) = holder {
-        match has_own_named_property(vm, current, &key) {
-            Some(true) => return Value::TRUE.0,
-            Some(false) => holder = current.prototype(),
-            None => {
-                if has_lazy_function_property(current, &key) {
-                    return Value::TRUE.0;
-                }
-                if !prototype_chain_lookup_creates_nothing(current, &key) {
-                    return Value::EMPTY.0;
-                }
-                return current.has_property(vm, &key).map_or(Value::EMPTY, Value::from_bool).0;
-            }
+    loop {
+        // NB: A typed array never inherits an integer index. Let its [[HasProperty]] decide
+        //     whether other strings (such as "-1") are canonical numeric index strings.
+        if current.is_typed_array() && key.is_string() {
+            return Value::EMPTY.0;
         }
+        match has_own_property(vm, current, &key) {
+            Some(true) => return Value::TRUE.0,
+            Some(false) if key.is_number() && current.is_typed_array() => return Value::FALSE.0,
+            Some(false) => {}
+            None => return Value::EMPTY.0,
+        }
+        let Some(prototype) = current.prototype() else {
+            return Value::FALSE.0;
+        };
+        if !has_ordinary_lookups(prototype) {
+            return Value::EMPTY.0;
+        }
+        current = prototype;
     }
-    Value::FALSE.0
 }
 
 /// `GetIterator(iterable, sync)` in fast array mode (see `get_iterator()` in the interpreter's slow paths): the
