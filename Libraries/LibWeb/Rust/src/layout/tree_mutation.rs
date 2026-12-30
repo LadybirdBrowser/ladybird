@@ -233,6 +233,7 @@ fn tell_shell_of_style_change(
         (callbacks.shell_style_changed)(
             callbacks.context,
             shell.as_ptr(),
+            facts.kind,
             record,
             payloads.map_or(std::ptr::null(), |payloads| payloads.as_ptr()),
             derived,

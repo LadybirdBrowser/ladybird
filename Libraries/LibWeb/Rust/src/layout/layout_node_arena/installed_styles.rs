@@ -169,6 +169,10 @@ impl LayoutNodeArena {
             );
         }
         crate::layout::tree_update_marks::repaint(self, slot, true);
+        // NB: The layout node keeps the style it was built for where the element's display asks for another kind of box
+        //     (see `layout_box_can_show_style`), and turns down each later style until it hears that the box changed.
+        let attach_resources = self.owe_style_image_resources_once(slot);
+        self.notify_shell_of_style_change(host_calls, slot, attach_resources);
         true
     }
 

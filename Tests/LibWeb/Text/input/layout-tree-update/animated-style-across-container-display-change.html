@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @keyframes move {
+        from { transform: translateY(-50px); width: 40px; }
+        to { transform: translateY(7px); width: 80px; }
+    }
+    @keyframes recolor {
+        from { color: red; }
+        to { color: blue; }
+    }
+    #outer { width: 300px; }
+    #target { height: 20px; }
+    .move { animation: move 100s linear paused; }
+    .recolor { animation: recolor 100s linear paused; }
+    .transition { transition: transform 100s linear; }
+    .image { background-image: url("../../data/loop-count-2.gif"); }
+    .pseudo::before { content: "before"; display: block; width: 10px; height: 10px; }
+    .pseudo.changed::before { display: flex; animation: move 100s linear paused; }
+    .pseudo.wide::before { width: 60px; }
+</style>
+<div id="fixture"></div>
+<script>
+    const displays = ["block", "flex", "grid", "inline-block", "inline-flex", "list-item", "table", "table-cell"];
+    const contents = ["x", "x<div>a</div>"];
+
+    function build(display, markup, className = "") {
+        fixture.innerHTML = `<div id="outer"><div id="target" class="${className}" style="display: ${display}">${markup}</div></div>`;
+        const target = document.getElementById("target");
+        target.getBoundingClientRect();
+        return target;
+    }
+
+    const seek = (target, time) => target.getAnimations({ subtree: true }).forEach(animation => (animation.currentTime = time));
+
+    function geometry() {
+        const outer = document.getElementById("outer").getBoundingClientRect();
+        return [...document.querySelectorAll("#target, #target *")]
+            .map(element => {
+                const { x, y, width, height } = element.getBoundingClientRect();
+                return `${x - outer.x},${y - outer.y} ${width}x${height}`;
+            })
+            .join("; ");
+    }
+
+    // Whether the boxes show the style of their elements: what they show has to be what boxes built anew show.
+    function isStale() {
+        const incremental = [geometry(), internals.dumpDisplayList()];
+        const { matches } = internals.compareLayoutTreeWithFullRebuild();
+        internals.requestFullLayoutTreeUpdate();
+        return !matches || incremental[0] !== geometry() || incremental[1] !== internals.dumpDisplayList();
+    }
+
+    const changes = {
+        "animation that starts with the change": (target, to) => {
+            target.style.display = to;
+            target.classList.add("move");
+        },
+        "animation that runs at the change": (target, to) => {
+            target.classList.add("move");
+            target.getBoundingClientRect();
+            seek(target, 20000);
+            target.getBoundingClientRect();
+            target.style.display = to;
+        },
+        "color animation": (target, to) => {
+            target.style.display = to;
+            target.classList.add("recolor");
+        },
+        "transition that starts with the change": (target, to) => {
+            target.classList.add("transition");
+            target.getBoundingClientRect();
+            target.style.display = to;
+            target.style.transform = "translateX(100px)";
+        },
+        "transition that runs at the change": (target, to) => {
+            target.classList.add("transition");
+            target.getBoundingClientRect();
+            target.style.transform = "translateX(100px)";
+            target.getBoundingClientRect();
+            seek(target, 20000);
+            target.getBoundingClientRect();
+            target.style.display = to;
+        },
+        "script animation": (target, to) => {
+            target.style.display = to;
+            target
+                .animate({ transform: ["translateY(-50px)", "translateY(7px)"], width: ["40px", "80px"] }, 100000)
+                .pause();
+        },
+    };
+
+    promiseTest(async () => {
+        const fixture = document.getElementById("fixture");
+        for (const [name, change] of Object.entries(changes)) {
+            const stale = new Set();
+            for (const markup of contents) {
+                for (const from of displays) {
+                    for (const to of displays) {
+                        if (from === to) continue;
+                        const steps = [
+                            target => change(target, to),
+                            target => seek(target, 99999),
+                            target => (target.style.marginLeft = "30px"),
+                            target => {
+                                target.getAnimations().forEach(animation => animation.cancel());
+                                target.style.transform = "translateY(3px)";
+                            },
+                        ];
+                        // NB: A comparison builds the boxes again, so each step is compared in a run of its own.
+                        for (let count = 1; count <= steps.length; ++count) {
+                            const target = build(from, markup);
+                            for (const step of steps.slice(0, count)) {
+                                step(target);
+                                target.getBoundingClientRect();
+                            }
+                            if (isStale()) stale.add(`${from} to ${to}`);
+                        }
+                    }
+                }
+            }
+            println(`${name}: ${stale.size ? `stale for ${[...stale].join(", ")}` : "shows the current style"}`);
+        }
+
+        const pseudo = build("inline-block", "x", "pseudo");
+        pseudo.classList.add("changed");
+        pseudo.getBoundingClientRect();
+        seek(pseudo, 99999);
+        println(`pseudo-element, animated: ${Math.round(pseudo.getBoundingClientRect().width)}`);
+        pseudo.getAnimations({ subtree: true }).forEach(animation => animation.cancel());
+        pseudo.classList.add("wide");
+        println(`pseudo-element, after the animation: ${Math.round(pseudo.getBoundingClientRect().width)}`);
+
+        const image = new Image();
+        image.src = "../../data/loop-count-2.gif";
+        await image.decode();
+        const clientCount = () => internals.imageAnimationStateForURL(image.src).clientCount;
+        const withoutBox = clientCount();
+        const target = build("block", "x");
+        target.style.display = "flex";
+        target.classList.add("move", "image");
+        target.getBoundingClientRect();
+        println(`boxes that show the new background image: ${clientCount() - withoutBox}`);
+        fixture.remove();
+    });
+</script>
