@@ -32,6 +32,11 @@ define with an invalid name: SyntaxError 'invalid' is not a valid custom element
 define with an extends getter: undefined
 define extending a custom name: NotSupportedError 'x-other' is a custom element name, only non-custom elements can be extended true
 define extending an unknown element: NotSupportedError 'bogus' is an unknown HTML element true
+define extending image: NotSupportedError 'image' is an unknown HTML element true
+define extending math: NotSupportedError 'math' is an unknown HTML element true
+define extending menuitem: NotSupportedError 'menuitem' is an unknown HTML element true
+define extending path: NotSupportedError 'path' is an unknown HTML element true
+define extending svg: NotSupportedError 'svg' is an unknown HTML element true
 log: name.toString name.toString options.extends
 define watched: undefined
 log: C.prototype P.connectedCallback P.disconnectedCallback P.connectedMoveCallback P.adoptedCallback P.attributeChangedCallback C.observedAttributes C.disabledFeatures C.formAssociated P.formAssociatedCallback P.formResetCallback P.formDisabledCallback P.formStateRestoreCallback

@@ -118,7 +118,6 @@ set(SOURCES
     HTML/Canvas/SerializeBitmap.cpp
     HTML/CheckUnloadingCanceledState.cpp
     HTML/CrossOrigin/AbstractOperations.cpp
-    HTML/CustomElements/CustomElementName.cpp
     HTML/CustomElements/CustomElementRegistry.cpp
     HTML/DecodedImageData.cpp
     HTML/DedicatedWorkerGlobalScope.cpp
