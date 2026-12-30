@@ -47,6 +47,13 @@ addEventListener("message", async event => {
             parent.postMessage({ id, result: await optionalValueCallsWithoutSlice(...args) }, "*");
             return;
         }
+        if (name === "withCallback") {
+            const [method, ...parameters] = args;
+            browser.sessions[method](...parameters, result => {
+                parent.postMessage({ id, result, error: browser.runtime.lastError?.message }, "*");
+            });
+            return;
+        }
         if (name === "filterWithToJSON") {
             const filter = Object.defineProperty({ maxResults: 0 }, "toJSON", { value: () => ({ maxResults: 25 }) });
             const result = await browser.sessions.getRecentlyClosed(filter);

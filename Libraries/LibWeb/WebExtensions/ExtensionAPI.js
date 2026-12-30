@@ -4474,6 +4474,14 @@
         // NB: Only closed tabs are kept, so no closed window is listed or restored.
         if (hasPermission("sessions")) {
             const sessionsFunction = hubFunctions("sessions");
+            const checkedCall = checkedCalls("sessions");
+            const closedSession = (name, count, normalize, result) =>
+                checkedCall(
+                    name,
+                    count,
+                    true,
+                    sessionsFunction(name, atMostArguments(`sessions.${name}`, count, normalize), result)
+                );
             // Firefox accepts an unused optional callback slot on value lookups and removals.
             const getOrRemoveValueArguments = args => {
                 if (args.length === 3 && args[2] == null) args.length = 2;
@@ -4488,32 +4496,27 @@
             const sessionValue = items => (items.length === 0 ? undefined : items[0]);
             api.sessions = {
                 MAX_SESSION_RESULTS: 25,
-                getRecentlyClosed: sessionsFunction(
-                    "getRecentlyClosed",
-                    atMostArguments("sessions.getRecentlyClosed", 1, args => {
-                        if (args[0] == null) return [null];
-                        const filter = queryObject(args, "sessions.getRecentlyClosed", ["maxResults"], "filter");
-                        const maxResults = ObjectHasOwn(filter, "maxResults") ? filter.maxResults : undefined;
-                        if (maxResults != null && !NumberIsInteger(maxResults))
-                            throw new TypeErrorConstructor("maxResults must be an integer from 0 to 25");
-                        return [{ __proto__: null, maxResults }];
-                    })
-                ),
-                restore: sessionsFunction(
-                    "restore",
-                    atMostArguments("sessions.restore", 1, args => {
-                        if (args[0] != null && typeof args[0] !== "string")
-                            throw new TypeErrorConstructor("The sessionId is not a string");
-                        return firstArgument(args);
-                    })
-                ),
-                forgetClosedTab: sessionsFunction(
+                getRecentlyClosed: closedSession("getRecentlyClosed", 1, args => {
+                    if (args[0] == null) return [null];
+                    const filter = queryObject(args, "sessions.getRecentlyClosed", ["maxResults"], "filter");
+                    const maxResults = ObjectHasOwn(filter, "maxResults") ? filter.maxResults : undefined;
+                    if (maxResults != null && !NumberIsInteger(maxResults))
+                        throw new TypeErrorConstructor("maxResults must be an integer from 0 to 25");
+                    return [{ __proto__: null, maxResults }];
+                }),
+                restore: closedSession("restore", 1, args => {
+                    if (args[0] != null && typeof args[0] !== "string")
+                        throw new TypeErrorConstructor("The sessionId is not a string");
+                    return firstArgument(args);
+                }),
+                forgetClosedTab: closedSession(
                     "forgetClosedTab",
-                    atMostArguments("sessions.forgetClosedTab", 2, args => {
+                    2,
+                    args => {
                         if (!NumberIsInteger(args[0]) || typeof args[1] !== "string")
                             throw new TypeErrorConstructor("Incorrect argument types for sessions.forgetClosedTab.");
                         return args;
-                    }),
+                    },
                     nothing
                 ),
                 getTabValue: sessionsFunction("getTabValue", getOrRemoveValueArguments, sessionValue),
