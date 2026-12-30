@@ -25,9 +25,11 @@ use libjs_rust::api::{
     MarkedVec, Object, PropertyKey, Realm, Strict, Throw, Trace, Utf16View, Value, Vm, can_be_held_weakly,
     compile_function_now as js_compile_function_now, functions_share_code as js_functions_share_code, wrappable_of,
 };
+use liburl_rust::url::ExcludeFragment;
 use libweb_rust::dom::bindings::{self as dom_bindings, AccessibilityReport, EventCell, HookException, MediaFlag};
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::render_state_testing::{self, FrameHold, StyleRecordsDumpFacts};
+use libweb_rust::html::decoded_image::AnimatedImageFactsForTesting;
 use libweb_rust::html::pointer_input;
 
 use crate::animations::animation::{Animation, existing_animation_object};
@@ -52,7 +54,7 @@ use crate::bindings::world_realms::{principal_realm_of_window, realm_execution_c
 use crate::bindings::wrapper_world::extension_world;
 use crate::css::font_computer::FontComputerRef;
 use crate::css::font_face::FontFace;
-use crate::dom::document::CppDocument;
+use crate::dom::document::{CppDocument, document_of};
 use crate::dom::document_or_shadow_root::query_selector_all_nodes;
 use crate::dom::element::CppElement;
 use crate::dom::event::AnyEvent;
@@ -65,10 +67,12 @@ use crate::geometry::dom_point_read_only::DOMPointReadOnly;
 use crate::geometry::dom_rect::DOMRect;
 use crate::html::animation_frame_callbacks::web_html_global_scope_has_animation_frame_callbacks;
 use crate::html::console_input_completion;
+use crate::html::decoded_image_data::{animated_facts_for_testing, data_from_ref};
 use crate::html::devtools_object_table::{DebuggerObjectProperties, LoggedObjects, OwnedObjectTable, PropertiesError};
 use crate::html::message_port::MessagePort;
 use crate::html::navigable::CppBrowsingContext;
 use crate::html::scripts::javascript_state_of;
+use crate::html::shared_resource_request::for_each_shared_resource_request_of;
 use crate::html::timers::{GlobalTimersRef, timers_of, timers_of_window_if_any, unsafe_shared_current_time};
 use crate::html::window_proxy::{window_in_this_process, window_proxy_core};
 use crate::infra::json::utf16_string_of_utf8;
@@ -262,13 +266,12 @@ unsafe extern "C" {
     fn web_internals_active_media_session_state(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
     fn web_internals_now_playing_state_for_testing(window: *mut c_void, context: *mut c_void, steps: JsonNodeSteps);
 
-    fn web_internals_image_animation_state_for_url(
-        exception: *mut HookException,
+    fn web_internals_image_animation_state(
         window: *mut c_void,
-        url: usize,
+        facts: &AnimatedImageFactsForTesting,
         context: *mut c_void,
         steps: JsonNodeSteps,
-    ) -> bool;
+    );
 
     /// A reference to the text of the JSON value that the steps append.
     fn web_internals_json_text(context: *mut c_void, steps: JsonCloneSteps) -> usize;
@@ -478,7 +481,7 @@ unsafe extern "C" {
     fn web_internals_set_show_line_box_borders(window: *mut c_void, enabled: bool);
     fn web_internals_set_force_dark_thresholds(window: *mut c_void, foreground: i32, background: i32);
     fn web_internals_send_mismatched_visual_context_tree_update_to_compositor(window: *mut c_void);
-    fn web_internals_has_pending_image_loads(window: *mut c_void) -> bool;
+    fn web_internals_still_images_await_pixels(window: *mut c_void) -> bool;
     fn web_internals_discard_pixels_of_still_images(window: *mut c_void, includes_needed_pixels: bool) -> u64;
     fn web_internals_set_delay_before_decoding_still_images_smaller(window: *mut c_void, milliseconds: u32);
     fn web_internals_describe_owners_of_visual_context_nodes(window: *mut c_void) -> u64;
@@ -551,11 +554,6 @@ unsafe extern "C" {
         dispatch_result: &mut bool,
     ) -> bool;
     fn web_internals_active_favicon(window: *mut c_void) -> *mut c_void;
-    fn web_internals_image_request_urls(
-        document: *mut c_void,
-        strings: *mut c_void,
-        append: unsafe extern "C" fn(*mut c_void, usize),
-    );
     fn web_internals_insert_css(window: *mut c_void, css: usize, origin: InternalsCSSOrigin) -> u64;
     fn web_internals_remove_css(window: *mut c_void, css: usize, origin: InternalsCSSOrigin) -> bool;
     fn web_internals_dump_display_list(
@@ -1420,16 +1418,34 @@ impl Internals {
         url: UsvString,
     ) -> WebIdlResult<world::Value<'w>> {
         let url = Utf16String::from(url);
-        let window = self.window.as_ptr();
-        let mut exception = HookException::new();
-        // SAFETY: The window is live, the slot holds no exception, the URL is lent for the call, and the steps
-        // outlive the call.
-        let (report, succeeded) = lent_report(cx, None, &[], |context, steps| unsafe {
-            web_internals_image_animation_state_for_url(&raw mut exception, window, url.raw_identity(), context, steps)
+        let type_error = |message: &str| {
+            Exception::type_error(&format!(
+                "{message}: '{}'",
+                ak::Utf16View::from(url.as_units()).to_utf8()
+            ))
+        };
+        let document = document_of(cx.vm(), associated_document(cx));
+        let parsed_url = document
+            .encoding_parse_url(&url)
+            .ok_or_else(|| type_error("Invalid URL"))?;
+        let mut found_request = None;
+        for_each_shared_resource_request_of(&document, |request| {
+            if *request.url() == parsed_url {
+                found_request = Some(request);
+            }
         });
-        if !succeeded {
-            return Err(hook_exception(cx.vm(), &mut exception));
-        }
+        let facts = found_request
+            .ok_or_else(|| type_error("URL doesn't have any associated shared resource requests"))?
+            .image_data()
+            .ok_or_else(|| type_error("URL's shared resource request doesn't have any associated image data"))
+            .map(|image_data| animated_facts_for_testing(&data_from_ref(image_data)))?
+            .ok_or_else(|| type_error("URL's associated image is not an animated bitmap"))?;
+
+        let window = self.window.as_ptr();
+        // SAFETY: The window is live, and the facts and the steps outlive the call.
+        let (report, ()) = lent_report(cx, None, &[], |context, steps| unsafe {
+            web_internals_image_animation_state(window, &facts, context, steps);
+        });
         Ok(report.expect("C++ lends the report").to_world_value(cx))
     }
 
@@ -4035,9 +4051,14 @@ impl Internals {
         Ok(font_computer(cx).initial_paint_had_pending_fonts())
     }
 
-    pub(crate) fn has_pending_image_loads(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    pub(crate) fn has_pending_image_loads(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        // NB: A shared resource request stays in its fetching state until its image has decoded.
+        let document = document_of(cx.vm(), associated_document(cx));
+        let mut is_fetching = false;
+        for_each_shared_resource_request_of(&document, |request| is_fetching |= request.is_fetching());
+        // NB: An image that is decoded once it is drawn is shown once it is decoded.
         // SAFETY: The window is live.
-        Ok(unsafe { web_internals_has_pending_image_loads(self.window.as_ptr()) })
+        Ok(is_fetching || unsafe { web_internals_still_images_await_pixels(self.window.as_ptr()) })
     }
 
     pub(crate) fn had_user_edits(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
@@ -4697,12 +4718,17 @@ impl Internals {
         _: &BrandedCallContext<'_>,
         document: CppInterface,
     ) -> WebIdlResult<Vec<UsvString>> {
-        let mut urls: Vec<Utf16String> = Vec::new();
-        // SAFETY: The document is live, and the URLs are lent for the call.
-        unsafe {
-            web_internals_image_request_urls(document.cell().as_ptr(), (&raw mut urls).cast(), append_string);
-        }
-        Ok(urls.into_iter().map(UsvString::from_ascii_string).collect())
+        // SAFETY: The interface is a live Document.
+        let document = unsafe { CppDocument::from_raw(document.cell().as_ptr()) };
+        let mut urls = Vec::new();
+        for_each_shared_resource_request_of(&document, |request| {
+            urls.push(request.url().serialize(ExcludeFragment::No).to_owned());
+        });
+        urls.sort_unstable();
+        Ok(urls
+            .iter()
+            .map(|url| UsvString::from_ascii_string(Utf16String::from_utf8(url)))
+            .collect())
     }
 
     pub(crate) fn set_font_display_time(

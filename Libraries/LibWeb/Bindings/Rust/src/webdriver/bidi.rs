@@ -2679,8 +2679,7 @@ pub(crate) fn marked_values<'a, T: Trace + Clone + 'static>(
 
 /// Whether the node is of the class, or of one that descends from it.
 pub(crate) fn is_a(node: DomNode, class: NodeClassId) -> bool {
-    // SAFETY: A DomNode holds a live node, which starts with its wrappable prefix.
-    unsafe { dom_bindings::node_class_id_of_wrappable(NonNull::from(node.cell()).cast()) }.is_a(class)
+    node.class_id().is_a(class)
 }
 
 /// The children of the node that are elements, as the children of a node are for locating nodes.

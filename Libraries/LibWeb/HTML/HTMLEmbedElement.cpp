@@ -13,7 +13,6 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
@@ -77,29 +76,6 @@ bool web_html_embed_element_cross_origin_resource_policy_allows(Node* embed, voi
     auto& document = embed->document();
     auto& response = *static_cast<Fetch::Infrastructure::ResponseView*>(raw_response);
     return Fetch::Fetching::cross_origin_resource_policy_check(document.origin(), document.policy_container()->embedder_policy, *response.record()) != Fetch::Infrastructure::RequestOrResponseBlocking::Blocked;
-}
-
-void* web_html_embed_element_create_image_request(Node* embed, void* raw_response)
-{
-    auto& document = embed->document();
-    auto& response = *static_cast<Fetch::Infrastructure::ResponseView*>(raw_response);
-    return HTML::SharedResourceRequest::create_from_image_response_body(document, *response.url(), *response.body(), !document.origin().is_same_origin(response.url()->origin()), {}).ptr();
-}
-
-void web_html_embed_element_observe_image_request(Node* node, void* image_request, u64 generation)
-{
-    auto& embed = as<HTML::HTMLEmbedElement>(*node);
-    auto steps_for = [&](bool loaded) {
-        return GC::create_function(GC::Heap::the(), GC::captures(embed, generation, loaded), [](auto& embed, auto generation, auto loaded) {
-            rust_html_embed_element_image_request_ended(&embed, generation, loaded);
-        });
-    };
-    static_cast<HTML::SharedResourceRequest*>(image_request)->add_callbacks(steps_for(true), steps_for(false), steps_for(false));
-}
-
-void web_html_embed_element_end_image_request(void* image_request)
-{
-    static_cast<HTML::SharedResourceRequest*>(image_request)->response_body_fetch_was_stopped();
 }
 
 void web_html_embed_element_update_layout(Node* embed)

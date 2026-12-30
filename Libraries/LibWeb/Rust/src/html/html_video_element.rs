@@ -18,7 +18,6 @@ use core::ptr::null_mut;
 
 use libgc_api::Trace;
 use libgc_api::Visitor;
-use liburl_rust::RustUrl;
 use liburl_rust::Url;
 use liburl_rust::url::ExcludeFragment;
 
@@ -53,11 +52,13 @@ use crate::editing::document_editing::WeakNode;
 use crate::html::decoded_image::DecodedImageDataRef;
 use crate::html::event_loop::task::TaskRetention;
 use crate::html::event_loop::task::queue_a_media_element_task;
-use crate::html::image_hooks;
+use crate::html::image::CORS_SETTING_NO_CORS;
+use crate::html::image_hooks::{self, ImageElementFetchEnd};
 use crate::html::image_provider::ElementImage;
 use crate::html::image_provider::SharedResourceRequestMember;
 use crate::html::image_provider::SharedResourceRequestRef;
 use crate::html::image_provider::absent_natural_size;
+use crate::html::image_provider::{fetch_image, shared_resource_request_for_url};
 use crate::html::media;
 use crate::html::media::HAVE_CURRENT_DATA;
 use crate::html::media::HAVE_NOTHING;
@@ -73,7 +74,6 @@ use crate::html::presentational_hints::attribute;
 use crate::layout::used_values::OptionalCssPixels;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::MainThread;
-use crate::svg::svg_image_element::ImageElementFetchEnd;
 
 #[derive(Trace)]
 #[repr(C)]
@@ -87,7 +87,7 @@ const _: () = assert!(HTML_ELEMENT_PAYLOAD_OFFSET + offset_of!(VideoPayload, med
 struct VideoCore {
     /// The poster frame, https://html.spec.whatwg.org/multipage/media.html#poster-frame
     poster_frame: ElementImage,
-    /// The HTML::SharedResourceRequest of the poster frame being fetched, or null.
+    /// The shared resource request of the poster frame being fetched, or null.
     pending_poster_request: SharedResourceRequestMember,
     pending_poster_url: RefCell<Option<Url>>,
     current_poster_fetch_id: Cell<u64>,
@@ -161,12 +161,6 @@ unsafe extern "C" {
         now: f64,
         metadata: *mut VideoFrameCallbackMetadata,
     ) -> bool;
-
-    /// Returns the HTML::SharedResourceRequest of the poster frame of `video` for `url`, a URL::FFI::RustUrl.
-    fn web_html_video_element_poster_request(video: RawNodeRef, url: *const c_void) -> SharedResourceRequestRef;
-    /// Fetches `poster_request` if nothing has yet, and calls rust_html_video_element_poster_fetch_ended() once the
-    /// fetch ends.
-    fn web_html_video_element_fetch_poster(video: RawNodeRef, poster_request: SharedResourceRequestRef, fetch_id: u64);
 }
 
 // SAFETY: Visits the members in place. The other fields hold no cells, as the delayer holds its document weakly.
@@ -484,17 +478,15 @@ fn determine_element_poster_frame(main_thread: &mut MainThread<'_>, video: NodeR
     // 5. Let request be a new request whose URL is the resulting URL record, client is the element's node document's
     //    relevant settings object, destination is "image", initiator type is "video", credentials mode is "include",
     //    and whose use-URL-credentials flag is set.
-    let raw_url = RustUrl::from_url(&url);
-    // SAFETY: The element is live, and the URL lives for the call.
-    let poster_request = unsafe { web_html_video_element_poster_request(video, (&raw const raw_url).cast()) };
+    // NB: fetch_image() makes the request.
+    let poster_request = shared_resource_request_for_url(main_thread, video.document(), &url, CORS_SETTING_NO_CORS);
 
     // 6. Fetch request. This must delay the load event of the element's node document.
     let delayer = DocumentLoadEventDelayer::new(video.document());
     drop(core.load_event_delayer.replace(Some(delayer)));
     core.pending_poster_request.set(poster_request);
     core.pending_poster_url.replace(Some(url));
-    // SAFETY: The element is live, and keeps the request alive.
-    unsafe { web_html_video_element_fetch_poster(video, poster_request, fetch_id) };
+    fetch_image(main_thread, video, poster_request, fetch_id);
 }
 
 /// Ends the algorithm that determines the poster frame of `video`, with the request whose image that is, if there is
@@ -511,14 +503,12 @@ fn set_poster_frame(main_thread: &mut MainThread<'_>, video: NodeRef, request: O
 
 /// Runs the steps of `video` for the end of the fetch `fetch_id` of a poster frame.
 /// https://html.spec.whatwg.org/multipage/media.html#attr-video-poster
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_video_element_poster_fetch_ended(
-    video: EntryNode<'_>,
+pub(crate) fn poster_fetch_ended(
+    main_thread: &mut MainThread<'_>,
+    video: NodeRef,
     fetch_id: u64,
     fetch_end: ImageElementFetchEnd,
 ) {
-    let (mut main_thread, video) = video.enter();
-    let main_thread = &mut main_thread;
     let core = video_core(&video);
     // NB: Shared resource requests carry on for their other users, so an aborted instance of the algorithm still gets
     //     here.

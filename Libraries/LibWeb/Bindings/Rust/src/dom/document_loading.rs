@@ -28,19 +28,19 @@ use libweb_rust::dom::document_loading::{
 };
 use libweb_rust::dom::node_core::{DOCUMENT_OPEN_NAVIGATION_PARSER_WAS_ABORTED, DocumentLoadingFlag};
 use libweb_rust::html::html_image_element::set_resource_from_navigation_response;
-use libweb_rust::html::image_provider::SharedResourceRequestRef;
 use libweb_rust::incremental_document_parser::start_incremental_document_parser;
 use libwebcommon_rust::fetch::mime::extract_mime_type;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::promise::{TaskSource, pending_steps, queue_a_global_task, run_pending_steps};
+use crate::bindings::promise::{OnceSteps, TaskSource, pending_steps, queue_a_global_task, run_pending_steps};
 use crate::bindings::world::on_main_thread;
 use crate::dom::document::CppDocument;
 use crate::fetch::body::{ProcessBody, fully_read};
 use crate::fetch::infrastructure::http::response_view::{InfrastructureResponse, mime_type_if_not_null};
 use crate::html::html_link_element::{LinkHeaderPhase, process_link_headers};
 use crate::html::navigation_params::CppNavigationParams;
+use crate::html::shared_resource_request::create_from_image_response_body;
 
 unsafe extern "C" {
     /// Runs `steps` with `cell` once scripts may run for the document.
@@ -51,12 +51,6 @@ unsafe extern "C" {
     );
     fn web_dom_document_set_parser_cannot_change_the_mode(document: *mut c_void, parser_cannot_change_the_mode: bool);
     fn web_dom_document_set_no_quirks_mode(document: *mut c_void);
-    /// A request that the body of `response` fills with the image that `document` presents, and that acts as if the
-    /// user agent had stopped parsing the document once it read the body.
-    fn web_dom_create_image_request_of_image_document(
-        document: *mut c_void,
-        response: *mut c_void,
-    ) -> SharedResourceRequestRef;
 }
 
 fn navigation_parser_was_aborted(vm: &Vm, document: &CppDocument) -> bool {
@@ -493,14 +487,16 @@ fn load_media_document(vm: &Vm, document: &CppDocument, navigation_params: &CppN
     // FIXME: We should not need to force the media file to load before saying that parsing has completed!
     //        However, if we don't, then we get stuck in HTMLParser::the_end() waiting for the media file to load, which
     //        never happens.
+    let body = fields.body.expect("the response of a navigation has a body");
     if kind == MediaDocumentKind::Image {
         // INTEROP: All major engines present the image from the response that was navigated to rather than fetching it
         //          again. A second fetch would be subject to the Content-Security-Policy of that same response.
-        // SAFETY: The document and the response are live.
-        let request = unsafe { web_dom_create_image_request_of_image_document(document.as_ptr(), response.as_ptr()) };
+        let stop_parsing = OnceSteps::new(vm, document.clone(), |vm, document| {
+            dom_bindings::document_run_the_end_without_an_html_parser(on_main_thread(vm), document.cell());
+        });
+        let request = create_from_image_response_body(vm, document, document.url(), &body, false, Some(stop_parsing));
         set_resource_from_navigation_response(on_main_thread(vm), host.cell(), request);
     } else {
-        let body = fields.body.expect("the response of a navigation has a body");
         let steps = StopParsingMediaDocument {
             document: document.clone(),
         };

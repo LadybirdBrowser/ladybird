@@ -2520,6 +2520,7 @@ version = "0.1.0"
 dependencies = [
  "ak",
  "encoding_rs",
+ "foldhash 0.2.0",
  "indexmap",
  "ladybird_allocator",
  "ladybird_test_links",

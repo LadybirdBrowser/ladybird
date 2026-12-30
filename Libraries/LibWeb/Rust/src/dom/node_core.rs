@@ -945,6 +945,7 @@ pub enum DocumentCell {
     ResizeObservers,
     ViewTransitions,
     CssImageResources,
+    SharedResourceRequests,
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document-load-timing-info
@@ -1125,6 +1126,8 @@ pub struct DocumentCore {
     view_transitions: ForeignCellMember,
     /// See Bindings/Rust/src/css/image_resources.rs.
     css_image_resources: ForeignCellMember,
+    /// See Bindings/Rust/src/html/shared_resource_request.rs.
+    shared_resource_requests: ForeignCellMember,
     /// https://html.spec.whatwg.org/multipage/document-sequences.html#concept-document-bc
     browsing_context: BrowsingContextMember,
     deferred_parser_start: ParserStartMember,
@@ -1274,7 +1277,7 @@ const _: () = assert!(
 );
 // NB: The unload counter, the depth of document.write() calls, the open flags, the visibility state, the lifecycle flags
 //     and the number of things delaying the load event take what was padding.
-const _: () = assert!(size_of::<DocumentCore>() == 808);
+const _: () = assert!(size_of::<DocumentCore>() == 816);
 
 impl DocumentCore {
     pub(super) const CURRENT_SCRIPT_OFFSET: usize = core::mem::offset_of!(DocumentCore, current_script);
@@ -1349,6 +1352,7 @@ impl DocumentCore {
             resize_observers: ForeignCellMember::null(),
             view_transitions: ForeignCellMember::null(),
             css_image_resources: ForeignCellMember::null(),
+            shared_resource_requests: ForeignCellMember::null(),
             browsing_context: BrowsingContextMember::null(),
             deferred_parser_start: ParserStartMember(WrappableMember::null()),
             parser_start_hold_cap: TimerMember::null(),
@@ -1662,6 +1666,7 @@ impl DocumentCore {
             DocumentCell::ResizeObservers => self.resize_observers.get(),
             DocumentCell::ViewTransitions => self.view_transitions.get(),
             DocumentCell::CssImageResources => self.css_image_resources.get(),
+            DocumentCell::SharedResourceRequests => self.shared_resource_requests.get(),
         }
     }
 
@@ -1678,6 +1683,7 @@ impl DocumentCore {
             DocumentCell::ResizeObservers => self.resize_observers.set(cell),
             DocumentCell::ViewTransitions => self.view_transitions.set(cell),
             DocumentCell::CssImageResources => self.css_image_resources.set(cell),
+            DocumentCell::SharedResourceRequests => self.shared_resource_requests.set(cell),
         }
     }
 

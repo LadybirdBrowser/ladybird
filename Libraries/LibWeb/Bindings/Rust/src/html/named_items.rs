@@ -7,7 +7,6 @@
 //! The named items of a Window, a Document and a form element, as JS values in the realm of the named properties lookup.
 
 use core::ffi::c_void;
-use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
 use libjs_rust::api::{Gc, Realm, Value, Vm};
@@ -100,9 +99,7 @@ pub(crate) fn document_named_item_value(realm: Gc<Realm>, document: &NodeCell, n
         //    then return the active WindowProxy of the element's content navigable.
         if let NamedElement::One(element) = element {
             let iframe = node_of(element);
-            // SAFETY: The element is live.
-            let class_id = unsafe { dom_bindings::node_class_id_of_wrappable(NonNull::from(element.cell()).cast()) };
-            if class_id.is_a(NodeClassId::HTMLIFrameElement)
+            if iframe.class_id().is_a(NodeClassId::HTMLIFrameElement)
                 && let Some(window_proxy) = active_window_proxy_of_content_navigable(cx, iframe.cell())
             {
                 return window_proxy_value(cx, window_proxy, Value::NULL);

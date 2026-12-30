@@ -14,14 +14,17 @@ use std::collections::HashMap;
 use libgc_api::{Trace, Visitor};
 
 use super::decoded_image::DecodedImageDataRef;
+use crate::dom::bindings::main_thread_and_node;
 use crate::dom::entry_node::EntryNode;
+use crate::dom::node::NodeCell;
+use crate::stage::OnMainThread;
 
 thread_local! {
     static NEXT_CACHE_TOUCH_SERIAL: Cell<u64> = const { Cell::new(0) };
 }
 
-/// The serial of a use of an entry, which tells which entry was used least recently.
-fn next_cache_touch_serial() -> u64 {
+/// The serial of a use of an image in a cache, which tells which image was used least recently.
+pub fn next_cache_touch_serial() -> u64 {
     NEXT_CACHE_TOUCH_SERIAL.with(|serial| {
         serial.set(serial.get() + 1);
         serial.get()
@@ -40,12 +43,12 @@ fn external_memory_size(image_data: DecodedImageDataRef) -> usize {
 }
 
 /// The key of an image in the list: its URL, the crossorigin attribute state that it was fetched with, and, unless that
-/// state is No CORS, the origin of the document, as C++ tells origins apart.
+/// state is No CORS, the origin of the document.
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(crate) struct AvailableImageKey {
     pub(crate) url: ak::Utf16String,
     pub(crate) mode: u8,
-    pub(crate) origin: Option<ak::Utf16String>,
+    pub(crate) origin: Option<String>,
 }
 
 struct Entry {
@@ -99,43 +102,51 @@ impl AvailableImages {
             },
         );
     }
+}
 
-    /// Removes the least recently used entries until those whose image data has no clients fit the limits, or until
-    /// removing one frees nothing.
-    fn prune_to_limits(&mut self, external_memory_limit: usize, count_limit: usize) {
-        // NB: Entries whose image data still has clients (e.g. a live element displaying it) are not counted or pruned.
-        //     Pruning them frees no memory, since the clients keep the decoded data alive, but it forces a refetch if
-        //     script recreates an element with the same URL, e.g. when a framework re-renders the page.
-        let cache_size = |images: &ImagesByKey| {
-            images
-                .values()
-                .filter(|entry| !entry.image_data.facts().has_clients.get())
-                .fold((0usize, 0usize), |(size, count), entry| {
-                    (size + external_memory_size(entry.image_data), count + 1)
-                })
+/// Removes the least recently used of the images of a cache whose image data has no clients, until what is left of
+/// those fits the limits, or until removing one frees nothing. `image_data` answers the image data of an image that the
+/// cache may remove, and `cache_touch_serial` the serial of its last use.
+pub fn prune_images_to_limits<Key, Image, Hasher>(
+    images: &mut HashMap<Key, Image, Hasher>,
+    external_memory_limit: usize,
+    count_limit: usize,
+    image_data: impl Fn(&Image) -> Option<DecodedImageDataRef>,
+    cache_touch_serial: impl Fn(&Image) -> u64,
+) {
+    // NB: Images whose image data still has clients (e.g. a live element displaying it) are not counted or pruned.
+    //     Pruning them frees no memory, since the clients keep the decoded data alive, but it forces a refetch if
+    //     script recreates an element with the same URL, e.g. when a framework re-renders the page.
+    let prunable_image_data =
+        |image: &Image| image_data(image).filter(|image_data| !image_data.facts().has_clients.get());
+    let cache_size = |images: &HashMap<Key, Image, Hasher>| {
+        images
+            .values()
+            .filter_map(prunable_image_data)
+            .fold((0usize, 0usize), |(size, count), image_data| {
+                (size + external_memory_size(image_data), count + 1)
+            })
+    };
+
+    let mut size = cache_size(images);
+    while size.0 > external_memory_limit || size.1 > count_limit {
+        let least_recently_used = images
+            .values()
+            .filter(|image| prunable_image_data(image).is_some())
+            .map(&cache_touch_serial)
+            .min();
+        let Some(serial) = least_recently_used else {
+            break;
         };
+        // OPTIMIZATION: Every image has a serial of its own, so removing the image by its serial removes it without
+        //               hashing its URL, which can be a long data: URL, again.
+        images.retain(|_, image| cache_touch_serial(image) != serial);
 
-        let mut size = cache_size(&self.images);
-        while size.0 > external_memory_limit || size.1 > count_limit {
-            let least_recently_used = self
-                .images
-                .values()
-                .filter(|entry| !entry.image_data.facts().has_clients.get())
-                .map(|entry| entry.cache_touch_serial)
-                .min();
-            let Some(serial) = least_recently_used else {
-                break;
-            };
-            // OPTIMIZATION: Every entry has a serial of its own, so removing the entry by its serial removes it without
-            //               hashing its URL, which can be a long data: URL, again.
-            self.images.retain(|_, entry| entry.cache_touch_serial != serial);
-
-            let new_size = cache_size(&self.images);
-            if new_size == size {
-                break;
-            }
-            size = new_size;
+        let new_size = cache_size(images);
+        if new_size == size {
+            break;
         }
+        size = new_size;
     }
 }
 
@@ -195,17 +206,22 @@ unsafe impl Trace for AvailableImagesField {
 
 /// Removes the least recently used entries of the list of `document` whose image data has no clients, until those fit
 /// the limits.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_available_images_prune(
-    document: EntryNode<'_>,
+pub fn prune_available_images(
+    cx: impl OnMainThread,
+    document: &NodeCell,
     external_memory_limit: usize,
     count_limit: usize,
 ) {
-    let (_, document) = document.enter();
-    document
-        .document_core()
-        .available_images()
-        .with(|images| images.prune_to_limits(external_memory_limit, count_limit));
+    let (_, document) = main_thread_and_node(cx, document);
+    if let Some(images) = document.document_core().available_images().get() {
+        prune_images_to_limits(
+            &mut images.borrow_mut().images,
+            external_memory_limit,
+            count_limit,
+            |entry| Some(entry.image_data),
+            |entry| entry.cache_touch_serial,
+        );
+    }
 }
 
 /// The number of entries of the list of `document`.

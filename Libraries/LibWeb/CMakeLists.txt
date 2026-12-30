@@ -213,7 +213,6 @@ set(SOURCES
     HTML/Scripting/WorkerEnvironmentSettingsObject.cpp
     HTML/Scripting/WorkletEnvironmentSettingsObject.cpp
     HTML/SessionHistoryEntry.cpp
-    HTML/SharedResourceRequest.cpp
     HTML/SharedWorkerGlobalScope.cpp
     HTML/SourceSnapshotParams.cpp
     HTML/TargetSnapshotParams.cpp

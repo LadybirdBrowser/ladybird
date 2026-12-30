@@ -23,9 +23,6 @@ namespace Web::HTML {
 
 Utf16String image_current_src(HTMLImageElement const&);
 
-// The shared resource request of the current request of the img element, if it has one.
-GC::Ptr<SharedResourceRequest> image_current_shared_resource_request(HTMLImageElement const&);
-
 ResourceRequestSettings image_request_settings(HTMLImageElement const&);
 
 // Repaints the img elements that use the image map the area element `area` belongs to.
@@ -33,6 +30,5 @@ void repaint_images_associated_with_area(HTMLElement const& area);
 
 // NB: libweb_rust calls these, see Rust/src/dom/hooks.rs.
 double run_image_step(DOM::Node*, DOM::RustFFI::ImageStep, size_t string, double const* auto_width);
-size_t run_image_request_step(DOM::Node*, DOM::RustFFI::ImageRequestStep, void* shared_resource_request, DOM::Node* document);
 
 }

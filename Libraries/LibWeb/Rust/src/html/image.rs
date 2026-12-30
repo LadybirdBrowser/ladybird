@@ -10,10 +10,9 @@
 //! IDL attributes of an img element tell of them.
 //! https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
 //!
-//! An img element keeps the state of these algorithms in its payload, an ImageCore. The fetches and the list of
-//! available images are reached through hooks::image_request_step(). Where an algorithm continues later, in a
-//! microtask, a task or once a fetch finishes, it names the point to continue at with an ImageContinuation, and the
-//! Rust bindings keep what it continues with until they call continue_image().
+//! An img element keeps the state of these algorithms in its payload, an ImageCore. Where an algorithm continues
+//! later, in a microtask, a task or once a fetch finishes, it names the point to continue at with an ImageContinuation,
+//! and the Rust bindings keep what it continues with until they call continue_image().
 
 use crate::css::style::replaced_content::record_replaced_content_input;
 use crate::dom::dispatch::{ERROR, LOAD, fire_an_event};
@@ -29,6 +28,7 @@ use std::rc::Rc;
 use ak::Utf16StringUnits;
 use libgc_api::{Trace, Visitor};
 use liburl_rust::Url;
+use liburl_rust::origin::Origin;
 
 use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::css::style::bridge::ElementBoxKind;
@@ -43,7 +43,6 @@ use crate::dom::hooks::IMAGE_REQUEST_STATE_BROKEN;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_COMPLETELY_AVAILABLE;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_PARTIALLY_AVAILABLE;
 use crate::dom::hooks::IMAGE_REQUEST_STATE_UNAVAILABLE;
-use crate::dom::hooks::ImageRequestStep;
 use crate::dom::hooks::ImageStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -67,8 +66,8 @@ use crate::html::image_hooks::{
     ImageContinuationState,
 };
 use crate::html::image_provider::{
-    SharedResourceRequestMember, SharedResourceRequestRef, push_shown_image_paint_facts, register_image_client,
-    shared_resource_request_for_url, shown_image, unregister_image_client,
+    SharedResourceRequestMember, SharedResourceRequestRef, prune_image_caches, push_shown_image_paint_facts,
+    register_image_client, shared_resource_request_for_url, shown_image, unregister_image_client,
 };
 use crate::html::lazy_loading_element::{
     is_lazy, start_intersection_observing_a_lazy_loading_element, stop_intersection_observing_a_lazy_loading_element,
@@ -135,7 +134,7 @@ pub(super) struct ImageCore {
     /// The zoom level of the page that the img element of an image document fits the viewport at, or 0 for any other img
     /// element.
     pub(super) image_document_zoom_level: Cell<f64>,
-    /// The HTML::SharedResourceRequest that the next update of the image data presents instead of fetching the image, or
+    /// The shared resource request that the next update of the image data presents instead of fetching the image, or
     /// null.
     pub(super) resource_from_navigation_response: SharedResourceRequestMember,
 }
@@ -217,7 +216,8 @@ pub(super) const IMAGE_SHOWS_AT_NATURAL_SIZE: u8 = 1 << 3;
 pub(super) const IMAGE_IS_CHILD_OF_PICTURE: u8 = 1 << 4;
 
 /// The state of the crossorigin attribute that requests no CORS, as C++'s HTML::CORSSettingAttribute::NoCORS has it.
-pub(crate) const CORS_SETTING_NO_CORS: u8 = 0;
+pub const CORS_SETTING_NO_CORS: u8 = 0;
+pub const CORS_SETTING_ANONYMOUS: u8 = 1;
 
 /// https://html.spec.whatwg.org/multipage/images.html#image-request
 pub(super) struct ImageRequest {
@@ -437,7 +437,7 @@ impl Image<'_> {
     /// of the img element.
     fn share_resource_request(self, main_thread: &mut MainThread<'_>, request: &ImageRequest, url: &Url) {
         let shared_resource_request =
-            shared_resource_request_for_url(self.img.document(), url, self.core.cors_setting.get());
+            shared_resource_request_for_url(main_thread, self.img.document(), url, self.core.cors_setting.get());
         self.set_shared_resource_request(main_thread, request, shared_resource_request);
     }
 
@@ -461,7 +461,9 @@ impl Image<'_> {
             return;
         };
         for id in ids {
-            (image_hooks::hooks(main_thread).remove_fetch_callbacks)(shared_resource_request, id);
+            (image_hooks::hooks(main_thread)
+                .shared_resource_requests
+                .remove_fetch_callbacks)(shared_resource_request, id);
         }
     }
 
@@ -549,35 +551,16 @@ impl Image<'_> {
 
     /// The key of the image of `url` fetched with the crossorigin attribute state `mode` in the list of available images
     /// of a document whose origin is that of `document`.
-    fn available_image_key(
-        self,
-        main_thread: &mut MainThread<'_>,
-        url: ak::Utf16String,
-        mode: u8,
-        document: NodeRef,
-    ) -> AvailableImageKey {
+    fn available_image_key(self, url: ak::Utf16String, mode: u8, document: NodeRef) -> AvailableImageKey {
         let origin = (mode != CORS_SETTING_NO_CORS).then(|| {
-            let raw = hooks::image_request_step(
-                main_thread,
-                self.img,
-                ImageRequestStep::OriginOfDocument,
-                None,
-                Some(document),
-            );
-            // SAFETY: The step passes a reference to the string to the caller.
-            unsafe { ak::Utf16String::from_raw_owned(raw) }
+            // NB: Two origins serialize the same exactly where they are same origin, but for opaque origins, which are
+            //     told apart by their nonce.
+            match &*document.document_core().origin.get() {
+                Origin::Opaque { nonce, .. } => format!("null {nonce:?}"),
+                origin => origin.serialize(),
+            }
         });
         AvailableImageKey { url, mode, origin }
-    }
-
-    fn prune_image_resource_caches(self, main_thread: &mut MainThread<'_>, document: NodeRef) {
-        hooks::image_request_step(
-            main_thread,
-            self.img,
-            ImageRequestStep::PruneImageResourceCaches,
-            None,
-            Some(document),
-        );
     }
 
     /// https://html.spec.whatwg.org/multipage/rendering.html#restart-the-animation
@@ -1254,25 +1237,21 @@ fn fetch_succeeded(main_thread: &mut MainThread<'_>, image: Image<'_>, state: &I
     //     the document may have pruned its finished request and fetched the URL again with a newer request, whose
     //     image this older one must not replace. So only the request the document still has for its key adds its
     //     image, as no newer request for the key exists while it does.
-    let shared_resource_request = image_request.shared_resource_request();
+    let shared_resource_request = image_request
+        .shared_resource_request()
+        .expect("an image request that fetched has its shared resource request");
     let originating_document = state.document.expect("a fetch has its document");
-    if hooks::image_request_step(
-        main_thread,
-        image.img,
-        ImageRequestStep::SharedResourceRequestIsTheDocumentsForItsKey,
-        shared_resource_request,
-        Some(originating_document),
-    ) != 0
-    {
+    let is_of_document = image_hooks::hooks(main_thread).shared_resource_requests.is_of_document;
+    if is_of_document(originating_document.cell(), shared_resource_request) {
         let image_data = shared_resource_request
-            .and_then(SharedResourceRequestRef::image_data)
+            .image_data()
             .expect("an available image has image data");
-        let key = image.available_image_key(main_thread, state.url.clone(), state.cors_setting, originating_document);
+        let key = image.available_image_key(state.url.clone(), state.cors_setting, originating_document);
         originating_document.document_core().available_images().with(|images| {
             images.add(key, image_data, true);
         });
     }
-    image.prune_image_resource_caches(main_thread, originating_document);
+    prune_image_caches(main_thread, originating_document);
 
     image.image_data_changed(main_thread);
 
@@ -1384,7 +1363,7 @@ fn use_available_image(
 ) -> bool {
     // 1. Set the ignore higher-layer caching flag for that entry.
     let document = image.img.document();
-    let key = image.available_image_key(main_thread, url_string.clone(), image.core.cors_setting.get(), document);
+    let key = image.available_image_key(url_string.clone(), image.core.cors_setting.get(), document);
     let Some(image_data) = document
         .document_core()
         .available_images()
@@ -1495,7 +1474,7 @@ fn react_to_changes_in_the_environment(main_thread: &mut MainThread<'_>, image: 
     // 17. If the list of available images contains an entry for key:
     //     1. Set image request's image data to that of the entry.
     let document = image.img.document();
-    let key = image.available_image_key(main_thread, url_string, cors_attribute_state, document);
+    let key = image.available_image_key(url_string, cors_attribute_state, document);
     let image_data = document
         .document_core()
         .available_images()
@@ -1575,7 +1554,6 @@ fn environment_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, st
     //    set.
     let document = image.img.document();
     let key = image.available_image_key(
-        main_thread,
         state.url.clone(),
         state.cors_setting,
         state.document.expect("an environment change has its document"),
@@ -1585,7 +1563,7 @@ fn environment_image_task(main_thread: &mut MainThread<'_>, image: Image<'_>, st
         .document_core()
         .available_images()
         .with(|images| images.add(key, image_data, true));
-    image.prune_image_resource_caches(main_thread, document);
+    prune_image_caches(main_thread, document);
 
     // 5. Upgrade the pending request to the current request.
     upgrade_pending_request_to_current_request(main_thread, image);
@@ -1906,7 +1884,6 @@ pub(crate) fn current_image_data(img: NodeRef) -> (Option<DecodedImageDataRef>, 
 /// HTML::CORSSettingAttribute has it.
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cors-settings-attribute
 pub fn cors_setting_attribute_from_keyword(value: Option<Utf16StringUnits<'_>>) -> u8 {
-    const CORS_SETTING_ANONYMOUS: u8 = 1;
     const CORS_SETTING_USE_CREDENTIALS: u8 = 2;
     match value {
         // its missing value default is the No CORS state
@@ -2226,16 +2203,6 @@ pub extern "C" fn rust_html_image_current_src(img: EntryNode<'_>) -> usize {
 pub extern "C" fn rust_html_image_cors_setting(img: EntryNode<'_>) -> u8 {
     let (_, img) = img.enter();
     image_core(&img).cors_setting.get()
-}
-
-/// The HTML::SharedResourceRequest of the current request of `img`, which the element keeps alive, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_image_current_shared_resource_request(img: EntryNode<'_>) -> *mut c_void {
-    let (_, img) = img.enter();
-    image_core(&img)
-        .current_request_if_made()
-        .and_then(|request| request.shared_resource_request())
-        .map_or(core::ptr::null_mut(), |request| request.cell().as_ptr())
 }
 
 /// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-naturalwidth

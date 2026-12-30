@@ -26,7 +26,7 @@ use super::embed;
 use super::event_loop::task::{TaskSource, queue_an_element_task, queue_an_element_task_with_discard_steps};
 use super::image::CORS_SETTING_NO_CORS;
 use super::image_provider::{
-    ElementImage, SharedResourceRequestRef, absent_natural_size, shared_resource_request_for_url,
+    ElementImage, SharedResourceRequestRef, absent_natural_size, fetch_image, shared_resource_request_for_url,
 };
 use super::link::code_points;
 use super::navigable::{NavigateParams, NavigationHistoryBehavior, inclusive_ancestor_navigables_with_url};
@@ -50,17 +50,14 @@ use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::trace::WrappableMember;
+use crate::html::image_hooks::ImageElementFetchEnd;
 use crate::painting::host::FfiNaturalSize;
 use crate::stage::MainThread;
-use crate::svg::svg_image_element::ImageElementFetchEnd;
 
 unsafe extern "C" {
     /// Fetches `url`, a URL::FFI::RustUrl, for `object`. Calls rust_html_object_element_resource_did_load(),
     /// rust_html_object_element_resource_did_fail() or rust_html_object_element_fetch_stopped() with `fetch_id`.
     fn web_html_object_element_fetch(object: RawNodeRef, url: *const c_void, fetch_id: u64);
-    /// Fetches `image_request`, the new HTML::SharedResourceRequest of `object`, if nothing has yet, and calls
-    /// rust_html_object_element_image_fetch_ended() once the fetch ends.
-    fn web_html_object_element_fetch_image(object: RawNodeRef, image_request: SharedResourceRequestRef);
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -128,7 +125,7 @@ fn object_core(object: &NodeRef) -> &ObjectCore {
     unsafe { object.payload::<ObjectCore>() }
 }
 
-/// The C++ HTML::SharedResourceRequest of the image that `object` shows, if it has one.
+/// The shared resource request of the image that `object` shows, if it has one.
 pub(crate) fn resource_request(object: NodeRef) -> Option<SharedResourceRequestRef> {
     object_core(&object).image.resource_request()
 }
@@ -698,25 +695,22 @@ fn load_image(main_thread: &mut MainThread<'_>, object: NodeRef) {
     let delayer = DocumentLoadEventDelayer::new(object.document());
     core.load_event_delayers_for_resource_loads.borrow_mut().push(delayer);
 
-    let request = shared_resource_request_for_url(object.document(), &url, CORS_SETTING_NO_CORS);
+    let request = shared_resource_request_for_url(main_thread, object.document(), &url, CORS_SETTING_NO_CORS);
     core.image.set_resource_request(object, Some(request));
     // An image representation has a box only once the new request has image data.
     record_element_facts(main_thread, object, ELEMENT_FACTS_BOX_KIND);
     record_replaced_content_input(main_thread, object);
-    // SAFETY: The element is live, and keeps its resource request alive.
-    unsafe { web_html_object_element_fetch_image(object, request) };
+    fetch_image(main_thread, object, request, 0);
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_object_element_image_fetch_ended(object: EntryNode<'_>, fetch_end: ImageElementFetchEnd) {
-    let (mut main_thread, object) = object.enter();
+pub(crate) fn image_fetch_ended(main_thread: &mut MainThread<'_>, object: NodeRef, fetch_end: ImageElementFetchEnd) {
     let core = object_core(&object);
     match fetch_end {
         ImageElementFetchEnd::Loaded => {
             core.image.register_client(object);
-            run_object_representation_completed_steps(&mut main_thread, object, Representation::Image);
+            run_object_representation_completed_steps(main_thread, object, Representation::Image);
         }
-        ImageElementFetchEnd::Failed => run_object_representation_fallback_steps(&mut main_thread, object),
+        ImageElementFetchEnd::Failed => run_object_representation_fallback_steps(main_thread, object),
         ImageElementFetchEnd::Stopped => {}
     }
     release_load_event_delay(&core.load_event_delayers_for_resource_loads);

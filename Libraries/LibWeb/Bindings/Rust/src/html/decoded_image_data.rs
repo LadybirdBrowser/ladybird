@@ -771,24 +771,18 @@ pub extern "C" fn web_rust_decoded_image_data_animated_first_frame(
     }
 }
 
-/// Writes what tests read of the image to `facts`, and answers whether it is an animated raster image.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_decoded_image_data_animated_facts_for_testing(
-    cell: &EmbedderCell<DecodedImageData>,
-    facts: &mut AnimatedImageFactsForTesting,
-) -> bool {
-    let (_, data) = lent(cell);
+/// What tests read of the image, if it is an animated raster image.
+pub(crate) fn animated_facts_for_testing(data: &DecodedImageData) -> Option<AnimatedImageFactsForTesting> {
     let Content::AnimatedBitmap(animated) = &data.content else {
-        return false;
+        return None;
     };
     let (frame_count, loop_count) = animated.image.frame_count_and_loop_count();
-    *facts = AnimatedImageFactsForTesting {
+    Some(AnimatedImageFactsForTesting {
         image: animated.image.image_as_raw(),
         frame_count,
         loop_count,
         client_count: data.clients.len(),
-    };
-    true
+    })
 }
 
 /// The Gfx::DecodedImageFrame of an SVG image rendered at the size in the color scheme, which the image keeps alive

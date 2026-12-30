@@ -135,6 +135,14 @@ bool ResourceLoader::is_initialized()
     return resource_loader() != nullptr;
 }
 
+// Called by Bindings/Rust/src/html/shared_resource_request.rs.
+extern "C" bool web_resource_loader_is_initialized();
+
+bool web_resource_loader_is_initialized()
+{
+    return ResourceLoader::is_initialized();
+}
+
 ResourceLoader& ResourceLoader::the()
 {
     if (!resource_loader()) {

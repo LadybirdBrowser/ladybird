@@ -109,17 +109,13 @@ pub struct AnimatedImageFactsForTesting {
 /// The offset of the facts in the cell of decoded image data, at which C++ reads them.
 pub const DECODED_IMAGE_DATA_FACTS_OFFSET: usize = 16;
 
-/// The offset of HTML::SharedResourceRequest::Facts in the cell of a shared resource request, at which C++ reads them.
+/// The offset of the facts in the cell of a shared resource request, which start with its image data.
 pub const SHARED_RESOURCE_REQUEST_FACTS_OFFSET: usize = 16;
 
-/// The size of HTML::SharedResourceRequest::Facts, which both sides check their layout of the facts against.
-pub const SHARED_RESOURCE_REQUEST_FACTS_SIZE: usize = 40;
-
-/// The offset of the HTML::SharedResourceRequest::State in the facts of a shared resource request, which C++ asserts.
-pub const SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET: usize = 32;
-/// HTML::SharedResourceRequest::State::New, which C++ asserts.
+/// The offset of the state in the facts of a shared resource request, and the states that SharedResourceRequestRef
+/// tells apart.
+pub const SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET: usize = 8;
 pub const SHARED_RESOURCE_REQUEST_STATE_NEW: u8 = 0;
-/// HTML::SharedResourceRequest::State::Fetching, which C++ asserts.
 pub const SHARED_RESOURCE_REQUEST_STATE_FETCHING: u8 = 1;
 
 /// Live HTML::DecodedImageData. The stack keeps it alive, and so does what traces the reference. Image data belongs to

@@ -201,6 +201,7 @@ pub extern "C" fn web_fetch_process_response_consume_body(
 #[repr(u8)]
 #[derive(Clone, Copy)]
 pub(crate) enum BodyIntent {
+    DeliverStreamToConsumerAgent = 0,
     ConsumeForCallback = 1,
     DrainAndDiscard = 2,
     SyncAccumulate = 3,

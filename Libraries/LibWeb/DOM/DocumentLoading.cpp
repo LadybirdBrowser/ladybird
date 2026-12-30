@@ -23,7 +23,6 @@
 #include <LibWeb/HTML/NavigationParams.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/WebIDL/CallbackType.h>
@@ -47,7 +46,6 @@ void web_dom_load_media_document(DOM::Document&, HTML::NavigationParams const&, 
 // Called by Bindings/Rust/src/dom/document_loading.rs.
 void web_dom_document_set_deferred_parser_start(DOM::Document&, GC::Cell&, void (*steps)(GC::Cell*));
 void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document&, bool);
-void* web_dom_create_image_request_of_image_document(DOM::Document&, Fetch::Infrastructure::ResponseView const&);
 }
 
 static void add_pdf_viewer_ready_listener(DOM::Document& document, GC::Ref<Fetch::Infrastructure::ResponseView> response)
@@ -83,12 +81,6 @@ void web_dom_document_set_deferred_parser_start(DOM::Document& document, GC::Cel
 void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document& document, bool parser_cannot_change_the_mode)
 {
     document.set_parser_cannot_change_the_mode(parser_cannot_change_the_mode);
-}
-
-void* web_dom_create_image_request_of_image_document(DOM::Document& document, Fetch::Infrastructure::ResponseView const& response)
-{
-    auto stop_parsing = GC::create_function(GC::Heap::the(), GC::captures(document), [](auto& document) { HTML::HTMLParser::the_end(document, nullptr); });
-    return HTML::SharedResourceRequest::create_from_image_response_body(document, document.url(), *response.body(), false, stop_parsing).ptr();
 }
 
 static Optional<ByteBuffer>& pdf_viewer_markup()

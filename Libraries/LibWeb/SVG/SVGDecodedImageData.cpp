@@ -49,6 +49,8 @@ GC_DEFINE_ALLOCATOR(SVGPageClient);
 
 extern "C" {
 HTML::DecodedImageData* web_rust_decoded_image_data_create_vector(SVGSVGElement&);
+// Defined in Bindings/Rust/src/html/shared_resource_request.rs.
+void web_rust_shared_resource_request_svg_decoded(GC::ForeignCell& request, HTML::DecodedImageData*, bool is_cors_cross_origin);
 }
 
 static GC::WeakHashMap<Page, SVGPageClient>& shared_svg_page_clients()
@@ -283,9 +285,25 @@ Layout::RustFFI::DocumentHost const* web_svg_image_render(SVGSVGElement& root, i
 Gfx::DecodedImageFrame* web_svg_image_rasterize(SVGSVGElement& root, Layout::RustFFI::DocumentHost const* host, i32 css_width, i32 css_height, u8 color_scheme, i32 width, i32 height);
 void web_svg_image_continue_animations(SVGSVGElement& root);
 void web_svg_image_tear_down(SVGSVGElement& root);
+void web_svg_decode_image_of_shared_resource_request(GC::ForeignCell& request, DOM::Document& document, URL::FFI::RustUrl const& raw_url, ReadonlyBytes bytes, bool is_cors_cross_origin);
 }
 
 extern "C" {
+
+void web_svg_decode_image_of_shared_resource_request(GC::ForeignCell& request, DOM::Document& document, URL::FFI::RustUrl const& raw_url, ReadonlyBytes bytes, bool is_cors_cross_origin)
+{
+    URL::URL url;
+    url.set_from_rust(raw_url);
+    // NB: The decode waits for the image's document to load completely, which it may never do, and its promise keeps
+    //     both handlers. So they hold the request weakly: its document keeps it alive for as long as it is needed.
+    auto finish = [weak_request = GC::Weak<GC::ForeignCell> { request }, is_cors_cross_origin](HTML::DecodedImageData* image_data) {
+        if (auto request = weak_request.ptr())
+            web_rust_shared_resource_request_svg_decoded(*request, image_data, is_cors_cross_origin);
+    };
+    decode_svg_image(document.page(), url, bytes)
+        ->when_resolved([finish](auto& image_data) { finish(image_data.ptr()); })
+        .when_rejected([finish](Error&) { finish(nullptr); });
+}
 
 // https://svgwg.org/svg2-draft/coords.html#SizingSVGInCSS
 void web_svg_image_sizing(SVGSVGElement& root, DOM::RustFFI::VectorSizing* sizing)

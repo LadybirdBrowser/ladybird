@@ -519,7 +519,6 @@ class RemoteWindow;
 class ScriptCompilation;
 class ScriptRegistry;
 class SessionHistoryEntry;
-class SharedResourceRequest;
 class SharedWorkerGlobalScope;
 class Storage;
 class TextTrack;

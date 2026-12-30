@@ -10,7 +10,7 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
+use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Realm, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{self as dom_bindings, ReflectedAttribute};
 use libweb_rust::dom::cssom_view::LayoutMetric;
@@ -22,7 +22,8 @@ use libweb_rust::html::image::{
     wait_for_lazy_load,
 };
 use libweb_rust::html::image_hooks::{
-    IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, ImageContinuation, ImageContinuationState, ImageHooks,
+    IMAGE_CONTINUATION_DELAYS_LOAD_EVENT, IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET, ImageContinuation,
+    ImageContinuationState, ImageHooks,
 };
 
 use crate::bindings::conversions::UsvString;
@@ -41,13 +42,19 @@ use crate::bindings::world::StoredPromise;
 use crate::bindings::world::on_main_thread;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::image_resources;
-use crate::dom::element::long_layout_metric;
+use crate::dom::element::{CppElement, long_layout_metric};
 use crate::dom::node::node_of;
+use crate::fetch::infrastructure::http::requests::{CppRequest, Destination, Initiator, InitiatorType, materialize};
+use crate::html::cors_setting_attribute::cors_setting_attribute_from_keyword;
 use crate::html::decoded_image_data;
-use crate::html::shared_resource_request::{self, PixelUse, RequestRef, add_callbacks, request_from_ref};
+use crate::html::fetch_client::FetchClient;
+use crate::html::fetching::create_a_potential_cors_request;
+use crate::html::html_link_element::{fetch_priority_state, referrer_policy_state};
+use crate::html::shared_resource_request::{
+    self, PixelUse, RequestRef, SharedResourceRequest, add_callbacks, request_from_ref,
+};
 use crate::html::speculative_html_parser;
 use crate::paint_timing::paint_timing;
-use crate::streams::cpp::CppSteps;
 
 unsafe extern "C" {
     /// Once the document that the DOM::DocumentObserver of an img element follows becomes fully active, runs the steps
@@ -73,31 +80,12 @@ unsafe extern "C" {
         cell: *mut c_void,
         steps: unsafe extern "C" fn(*mut c_void),
     );
-
-    /// Creates the request that fetches the image of `selected_source`, a live string, with the IMAGE_CONTINUATION_*
-    /// `flags`, for "react to changes in the environment" if `for_environment` is set, and has the shared resource
-    /// request fetch it if it is new.
-    fn web_html_image_element_fetch(
-        image: *mut c_void,
-        shared_resource_request: NonNull<c_void>,
-        selected_source: usize,
-        flags: u8,
-        for_environment: bool,
-    );
-
-    /// Returns a new GC::Function<void()> that fetches the image if nothing else did by then.
-    fn web_html_image_element_create_deferred_fetch(
-        image: *mut c_void,
-        shared_resource_request: NonNull<c_void>,
-        selected_source: usize,
-        flags: u8,
-    ) -> NonNull<c_void>;
 }
 
 /// What the algorithms of img elements ask of the bindings.
 pub(crate) const HOOKS: ImageHooks = ImageHooks {
     queue_continuation,
-    remove_fetch_callbacks: shared_resource_request::remove_callbacks,
+    shared_resource_requests: shared_resource_request::HOOKS,
     invoke_lazy_load_resumption_steps,
     settle_decode,
     restart_the_animation: decoded_image_data::restart_the_animation,
@@ -436,11 +424,70 @@ impl EmbedderValue for ImageContinuationCaptures {
     const CLASS: &'static EmbedderClass<Self> = &IMAGE_CONTINUATION_CLASS;
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ForEnvironment {
+    No,
+    Yes,
+}
+
+/// The request that fetches the image of the selected source of the captures.
+/// https://html.spec.whatwg.org/multipage/images.html#update-the-image-data
+/// https://html.spec.whatwg.org/multipage/images.html#img-environment-changes
+fn create_image_fetch_request(captures: &ImageContinuationCaptures, for_environment: ForEnvironment) -> CppRequest {
+    // SAFETY: The node is a live img element.
+    let element = unsafe { CppElement::from_raw(captures.image.as_ptr()) };
+    let attribute = |name: &Utf16FlyString| element.get_attribute_ns(None, name);
+    let document = element.document();
+
+    // AD-HOC: create_a_potential_cors_request expects a url, but the following step passes a URL string.
+    let url_record = document
+        .encoding_parse_url(&captures.state.selected_source)
+        .expect("a selected source that is fetched parses");
+
+    // Let request be the result of creating a potential-CORS request given urlString, "image", and the current state of
+    // element's crossorigin content attribute.
+    let mut request = create_a_potential_cors_request(
+        &url_record,
+        Some(Destination::Image),
+        cors_setting_attribute_from_keyword(attribute(&ak::fly_string!("crossorigin")).as_ref()),
+    );
+
+    // Set request's client to element's node document's relevant settings object.
+    request.client = Some(FetchClient::SettingsObject(document.relevant_settings_object()));
+
+    // Set request's initiator type to "img".
+    request.initiator_type = Some(InitiatorType::Img);
+
+    // If element uses srcset or picture, set request's initiator to "imageset".
+    if captures.state.flags & IMAGE_CONTINUATION_INITIATOR_IS_IMAGESET != 0 {
+        request.initiator = Some(Initiator::ImageSet);
+    }
+
+    // Set request's referrer policy to the current state of element's referrerpolicy attribute.
+    request.referrer_policy = referrer_policy_state(attribute(&ak::fly_string!("referrerpolicy")).as_ref()).to_record();
+
+    // Set request's priority to the current state of element's fetchpriority attribute.
+    // FIXME: "React to changes in the environment" does not set the priority yet.
+    if for_environment == ForEnvironment::No {
+        request.priority = fetch_priority_state(attribute(&ak::fly_string!("fetchpriority")).as_ref()).to_record();
+    }
+    materialize(&request)
+}
+
+/// Has the shared resource request fetch the image with `request`, unless something has already.
+fn fetch_if_needed(vm: &Vm, shared_resource_request: RequestRef, request: impl FnOnce() -> CppRequest) {
+    if shared_resource_request.needs_fetching() {
+        SharedResourceRequest::fetch_resource(shared_resource_request, vm, &request());
+    }
+}
+
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#lazy-load-resumption-steps
 #[derive(Trace)]
 struct LazyLoadResumptionSteps {
     captures: ImageContinuationCaptures,
-    fetch_the_image: CppSteps,
+    /// The request that fetches the image, if nothing else did by then.
+    #[gc(untraced)]
+    request: CppRequest,
 }
 
 static LAZY_LOAD_RESUMPTION_STEPS_CLASS: EmbedderClass<LazyLoadResumptionSteps> =
@@ -460,7 +507,9 @@ unsafe fn invoke_lazy_load_resumption_steps(steps: NonNull<c_void>) -> bool {
     let steps = unsafe { Gc::<EmbedderCell<LazyLoadResumptionSteps>>::from_non_null(steps.cast()) };
     let resumes = steps.captures.run();
     if resumes {
-        steps.fetch_the_image.call();
+        fetch_if_needed(Vm::of_this_thread(), steps.captures.shared_resource_request(), || {
+            steps.request.clone()
+        });
     }
     resumes
 }
@@ -547,34 +596,17 @@ fn queue_continuation(img: &NodeCell, continuation: ImageContinuation, state: Im
         ImageContinuation::AwaitTheFetch => await_the_fetch(vm, &captures),
         ImageContinuation::FetchTheImage => {
             let id = await_the_fetch(vm, &captures);
-            // SAFETY: The img element, the shared resource request and the string are live.
-            unsafe {
-                web_html_image_element_fetch(
-                    image.as_ptr(),
-                    captures.shared_resource_request().as_non_null().cast(),
-                    captures.state.selected_source.raw_identity(),
-                    captures.state.flags,
-                    false,
-                );
-            }
+            fetch_if_needed(vm, captures.shared_resource_request(), || {
+                create_image_fetch_request(&captures, ForEnvironment::No)
+            });
             id
         }
         ImageContinuation::DeferFetchingTheImage => {
-            // SAFETY: The img element, the shared resource request and the string are live.
-            let fetch_the_image = unsafe {
-                CppSteps::from_raw(web_html_image_element_create_deferred_fetch(
-                    image.as_ptr(),
-                    captures.shared_resource_request().as_non_null().cast(),
-                    captures.state.selected_source.raw_identity(),
-                    captures.state.flags,
-                ))
-            };
+            let request = create_image_fetch_request(&captures, ForEnvironment::No);
             let mut captures = captures.at(ImageContinuation::LazyLoadResumption);
             captures.state.selected_source = Utf16String::default();
-            let steps = LAZY_LOAD_RESUMPTION_STEPS_CLASS.allocate(vm, |_| LazyLoadResumptionSteps {
-                captures,
-                fetch_the_image,
-            });
+            let steps =
+                LAZY_LOAD_RESUMPTION_STEPS_CLASS.allocate(vm, |_| LazyLoadResumptionSteps { captures, request });
             // SAFETY: The steps are a live cell, which invoke_lazy_load_resumption_steps() runs.
             unsafe { set_lazy_load_resumption_steps(on_main_thread(vm), image.cell(), steps.as_non_null().cast()) };
             0
@@ -600,16 +632,9 @@ fn queue_continuation(img: &NodeCell, continuation: ImageContinuation, state: Im
                 PixelUse::ReadUnlessConnected(image),
                 true,
             );
-            // SAFETY: The img element, the shared resource request and the string are live.
-            unsafe {
-                web_html_image_element_fetch(
-                    image.as_ptr(),
-                    captures.shared_resource_request().as_non_null().cast(),
-                    captures.state.selected_source.raw_identity(),
-                    captures.state.flags,
-                    true,
-                );
-            }
+            fetch_if_needed(vm, captures.shared_resource_request(), || {
+                create_image_fetch_request(&captures, ForEnvironment::Yes)
+            });
             id
         }
         ImageContinuation::LazyLoadResumption

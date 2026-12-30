@@ -10,18 +10,17 @@
 
 //! The image of an input element in the Image Button state,
 //! https://html.spec.whatwg.org/multipage/input.html#image-button-state-(type=image)
-//!
-//! C++ fetches the image, see HTML/HTMLInputElement.cpp.
 
 use core::cell::RefCell;
-use core::ffi::c_void;
 
 use libgc_api::Trace;
-use liburl_rust::RustUrl;
 
 use super::event_loop::task::{TaskSource, queue_an_element_task};
-use super::image::{Dimensions, default_size_of_image, determine_the_dimensions};
-use super::image_provider::{ElementImage, SharedResourceRequestRef, shown_image};
+use super::image::{CORS_SETTING_NO_CORS, Dimensions, default_size_of_image, determine_the_dimensions};
+use super::image_hooks::ImageElementFetchEnd;
+use super::image_provider::{
+    ElementImage, SharedResourceRequestRef, fetch_image, shared_resource_request_for_url, shown_image,
+};
 use super::input_extras::{ensure_input_extras, input_extras};
 use super::input_shadow_tree::update_image_button_alt_text_shadow_tree;
 use super::input_state::type_state;
@@ -32,19 +31,10 @@ use crate::dom::document::{UpdateLayoutReason, is_temporary_document_for_fragmen
 use crate::dom::document_load_event_delayer::DocumentLoadEventDelayer;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
-use crate::dom::entry_node::EntryNode;
 use crate::dom::layout_invalidation::LayoutTreeUpdateReason;
 use crate::dom::layout_invalidation::set_needs_layout_tree_update;
-use crate::dom::node_ref::{NodeRef, RawNodeRef};
+use crate::dom::node_ref::NodeRef;
 use crate::stage::MainThread;
-use crate::svg::svg_image_element::ImageElementFetchEnd;
-
-unsafe extern "C" {
-    /// Returns the HTML::SharedResourceRequest that `input` shows for `url`, a URL::FFI::RustUrl.
-    fn web_html_input_element_image_request(input: RawNodeRef, url: *const c_void) -> SharedResourceRequestRef;
-    /// Fetches `image_request` if nothing has yet, and calls rust_html_input_image_fetch_ended() once the fetch ends.
-    fn web_html_input_element_fetch_image(input: RawNodeRef, image_request: SharedResourceRequestRef);
-}
 
 /// The state that an input element keeps once it was in the Image Button state.
 #[derive(Default)]
@@ -67,7 +57,7 @@ fn image_button_state<'a>(input: NodeRef) -> Option<&'a ImageButtonState> {
     input_extras(input).map(|extras| &extras.image_button)
 }
 
-/// The C++ HTML::SharedResourceRequest of the image that `input` shows, if it has one.
+/// The shared resource request of the image that `input` shows, if it has one.
 pub(crate) fn resource_request(input: NodeRef) -> Option<SharedResourceRequestRef> {
     image_button_state(input)?.image.resource_request()
 }
@@ -158,9 +148,8 @@ fn handle_src_attribute(main_thread: &mut MainThread<'_>, input: NodeRef, value:
     // 3. Let request be a new request whose URL is url, client is the element's node document's relevant settings
     //    object, destination is "image", initiator type is "input", credentials mode is "include", and whose
     //    use-URL-credentials flag is set.
-    let url = RustUrl::from_url(&url);
-    // SAFETY: The element is live, and the URL lives for the call.
-    let image_request = unsafe { web_html_input_element_image_request(input, (&raw const url).cast()) };
+    // NB: fetch_image() makes the request.
+    let image_request = shared_resource_request_for_url(main_thread, input.document(), &url, CORS_SETTING_NO_CORS);
 
     // 4. Fetch request, with processResponseEndOfBody set to the following steps given response response:
     // NB: Fetching the image must delay the load event of the element's node document until the task that is queued by
@@ -170,18 +159,14 @@ fn handle_src_attribute(main_thread: &mut MainThread<'_>, input: NodeRef, value:
         .replace(Some(DocumentLoadEventDelayer::new(input.document())));
     state.image.set_resource_request(input, Some(image_request));
     record_replaced_content_input(main_thread, input);
-    // SAFETY: The element is live, and keeps its resource request alive.
-    unsafe { web_html_input_element_fetch_image(input, image_request) };
+    fetch_image(main_thread, input, image_request, 0);
 
     update_image_button_alt_text_shadow_tree(main_thread, input);
 }
 
 /// Runs the steps of `input` for the end of the fetch of its image.
 /// https://html.spec.whatwg.org/multipage/input.html#attr-input-src
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_input_image_fetch_ended(input: EntryNode<'_>, fetch_end: ImageElementFetchEnd) {
-    let (mut main_thread, input) = input.enter();
-    let main_thread = &mut main_thread;
+pub(crate) fn image_fetch_ended(main_thread: &mut MainThread<'_>, input: NodeRef, fetch_end: ImageElementFetchEnd) {
     let state = image_button_state(input).expect("an image button that fetched has its state");
 
     let event = match fetch_end {

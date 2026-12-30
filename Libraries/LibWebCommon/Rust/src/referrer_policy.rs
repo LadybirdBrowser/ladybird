@@ -7,7 +7,7 @@
 
 /// https://w3c.github.io/webappsec-referrer-policy/#enumdef-referrerpolicy
 #[repr(i32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ReferrerPolicy {
     EmptyString,
     NoReferrer,

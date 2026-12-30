@@ -60,6 +60,12 @@ pub struct Essence<'a> {
     pub subtype: &'a str,
 }
 
+impl core::fmt::Display for Essence<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{}/{}", self.type_, self.subtype)
+    }
+}
+
 impl Essence<'_> {
     pub fn is(self, essence: &str) -> bool {
         essence.split_once('/') == Some((self.type_, self.subtype))

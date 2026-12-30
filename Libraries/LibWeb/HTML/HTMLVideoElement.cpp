@@ -6,7 +6,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibWeb/Compositor/CompositorRustFFI.h>
@@ -14,7 +13,6 @@
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/HTMLVideoElement.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/VideoTrackList.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Page/Page.h>
@@ -146,49 +144,6 @@ void web_html_video_element_enqueue_picture_in_picture_request(HTMLVideoElement*
 }
 
 namespace Web::DOM::RustFFI {
-
-static NonnullRefPtr<Fetch::Infrastructure::Request> create_poster_request(Document& document, URL::URL const& url)
-{
-    // https://html.spec.whatwg.org/multipage/media.html#attr-video-poster
-    // 5. Let request be a new request whose URL is the resulting URL record, client is the element's node document's
-    //    relevant settings object, destination is "image", initiator type is "video", credentials mode is "include",
-    //    and whose use-URL-credentials flag is set.
-    using Request = Fetch::Infrastructure::Request;
-    auto request = Request::create();
-    request->set_url(url);
-    request->set_client(document.relevant_settings_object().address());
-    request->set_destination(Request::Destination::Image);
-    request->set_initiator_type(Request::InitiatorType::Video);
-    request->set_credentials_mode(Request::CredentialsMode::Include);
-    request->set_use_url_credentials(true);
-    return request;
-}
-
-void* web_html_video_element_poster_request(Node* video, void const* raw_url)
-{
-    URL::URL url;
-    url.set_from_rust(*static_cast<URL::FFI::RustUrl const*>(raw_url));
-    auto request = create_poster_request(video->document(), url);
-    return HTML::SharedResourceRequest::get_or_create(video->document(), *request).ptr();
-}
-
-void web_html_video_element_fetch_poster(Node* video, void* raw_poster_request, u64 fetch_id)
-{
-    auto& poster_request = *static_cast<HTML::SharedResourceRequest*>(raw_poster_request);
-    auto steps_for = [&](ImageElementFetchEnd fetch_end) {
-        // NB: The request may outlive the interest of the element in it, so its callbacks must not keep the element alive.
-        return GC::create_function<void()>(GC::Heap::the(), GC::captures(GC::Weak { *video }, fetch_id, fetch_end), [](auto& weak_video, auto& fetch_id, auto& fetch_end) {
-            if (weak_video)
-                rust_html_video_element_poster_fetch_ended(weak_video.ptr().ptr(), fetch_id, fetch_end);
-        });
-    };
-    // NB: The element delays the load event itself, for as long as it waits for this poster frame.
-    using Request = HTML::SharedResourceRequest;
-    poster_request.add_callbacks(steps_for(ImageElementFetchEnd::Loaded), steps_for(ImageElementFetchEnd::Failed), steps_for(ImageElementFetchEnd::Stopped), Request::ReadsPixels::No, Request::DelaysLoadEvent::No);
-
-    if (poster_request.needs_fetching())
-        poster_request.fetch_resource(create_poster_request(video->document(), poster_request.url()));
-}
 
 u32 web_dom_document_increment_video_frame_request_callback_identifier(Node* document)
 {

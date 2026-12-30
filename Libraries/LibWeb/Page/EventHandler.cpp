@@ -511,6 +511,8 @@ EventResult EventHandler::handle_pinch_event(CSSPixelPoint point, PinchEvent con
 extern "C" {
 // Defined in Bindings/Rust/src/clipboard/clipboard_actions.rs.
 DOM::RustFFI::EventResult web_clipboard_perform_paste_action(GC::ForeignCell*, DOM::Document*, Vector<Clipboard::SystemClipboardItem>*, FlatPtr text);
+// Defined in Bindings/Rust/src/html/shared_resource_request.rs.
+void web_rust_lend_current_image_resource(HTML::HTMLImageElement&, void* context, void (*steps)(void*, URL::FFI::RustUrl const&, ReadonlyBytes mime_type));
 }
 
 // https://w3c.github.io/clipboard-apis/#paste-action
@@ -773,11 +775,21 @@ void EventHandler::show_context_menu(ContextMenu const& menu, unsigned modifiers
         if (link_url.has_value())
             link_navigation = HTML::prepare_navigation_from_document(*document, *link_url, link->hyperlink_referrer_policy());
 
-        Optional<String> image_mime_type;
+        struct ImageResource {
+            Optional<URL::URL> url;
+            Optional<String> mime_type;
+        } image_resource;
+        web_rust_lend_current_image_resource(*image_element, &image_resource, [](void* context, URL::FFI::RustUrl const& url, ReadonlyBytes mime_type) {
+            auto& resource = *static_cast<ImageResource*>(context);
+            resource.url = URL::URL {};
+            resource.url->set_from_rust(url);
+            if (!mime_type.is_empty())
+                resource.mime_type = MUST(String::from_utf8(mime_type));
+        });
+        auto& image_mime_type = image_resource.mime_type;
         Optional<BlobURLForContextMenu> blob_url;
-        if (auto request = HTML::image_current_shared_resource_request(*image_element)) {
-            image_mime_type = request->image_mime_type();
-            blob_url.emplace(image_element->document(), request->url());
+        if (image_resource.url.has_value()) {
+            blob_url.emplace(image_element->document(), *image_resource.url);
             if (auto url = blob_url->url(); url.has_value())
                 image_url = url.release_value();
         }
