@@ -22,7 +22,6 @@ from CargoReplay.units import arg  # noqa: E402
 from CargoReplay.units import codegen_option  # noqa: E402
 from CargoReplay.units import crate_types  # noqa: E402
 from CargoReplay.units import externs  # noqa: E402
-from CargoReplay.units import outputs  # noqa: E402
 from CargoReplay.units import required_arg  # noqa: E402
 
 LINKED = ("staticlib", "bin", "proc-macro", "cdylib", "dylib")
@@ -105,7 +104,7 @@ def main():
         if r["kind"] != "rustc":
             continue
         args = r["argv"][1:]
-        outs = outputs(args)
+        outs = r["outputs"]
         # A proc macro is in it too, since rustc loads one that a dependency re-exports.
         rlib = outs.get("link:lib") or outs.get("link:rlib") or outs.get("link:proc-macro")
         if rlib:
@@ -140,7 +139,7 @@ def main():
         argv = r["argv"]
         args = argv[1:]
         crate = arg(args, "--crate-name")
-        outs = outputs(args)
+        outs = r["outputs"]
         ins = externs(args) + [stamps[t] for t in tags] + package_depends.get(package, [])
         if "OUT_DIR" in r["env"] and crate != "build_script_build":
             # What the package's build script generates, which the crate includes.
