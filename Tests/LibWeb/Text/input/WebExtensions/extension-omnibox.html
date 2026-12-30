@@ -36,7 +36,9 @@
             frame.remove();
             println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
             println(`queued before background start: ${(await input("currentTab", "books startup")) === id}`);
+            println(`second queued input: ${(await input("currentTab", "books next")) === id}`);
             println(`start: "${await internals.startExtensionBackgroundPage(id)}"`);
+            println(`loaded: "${await internals.extensionBackgroundPageLoaded(id)}"`);
             const restartedFrame = document.createElement("iframe");
             restartedFrame.src = `moz-extension://${uuid}/page.html`;
             document.body.appendChild(restartedFrame);
