@@ -187,7 +187,9 @@ ClassifiedUserInput classify_user_input(StringView location, AppendTLD append_tl
 
     // NB: Typed text names a file only by an absolute path, as the user cannot see the working directory that a
     //     relative path is resolved against: "home" would go to /home when the browser runs from the root directory.
-    if (LexicalPath::is_absolute_path(location)) {
+    // NB: Looking for a file on a network share contacts the server, and text that nobody typed gets here too, such as
+    //     the suggestions of a search engine.
+    if (LexicalPath::is_absolute_path(location) && !LexicalPath::canonicalized_path(location).starts_with("\\\\"sv)) {
         if (auto url = file_url_for_existing_path(location); url.has_value())
             return { UserInputClassification::InternalURL, url.release_value() };
     }
