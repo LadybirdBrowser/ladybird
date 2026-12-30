@@ -13,7 +13,6 @@
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
-#include <LibWeb/UIEvents/InputEvent.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/ExtensionSidebar.h>

@@ -14,29 +14,13 @@
 #include <LibWeb/DOM/Node.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/Editing/EditingHistory.h>
-#include <LibWeb/HTML/EventNames.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Selection/Selection.h>
-#include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/UIEvents/InputEvent.h>
-#include <LibWeb/UIEvents/InputTypes.h>
 
 namespace Web::Editing {
-
-// INTEROP: Chromium fires a non-cancelable input event with inputType "historyUndo" or "historyRedo" at the undo step's
-//          editing host after applying it, for both execCommand() and the keyboard shortcuts. Its keyboard undo/redo
-//          dispatches a cancelable beforeinput event with the same inputType before touching anything.
-bool RustEditingHooks::dispatch_history_input_event(DOM::Node* editing_host, DOM::RustFFI::HistoryAction action, bool before_input)
-{
-    UIEvents::InputEventOptions event_init;
-    event_init.cancelable = before_input;
-    event_init.input_type = action == DOM::RustFFI::HistoryAction::Undo ? UIEvents::InputTypes::historyUndo : UIEvents::InputTypes::historyRedo;
-    auto event = UIEvents::create_input_event_from_platform_event(before_input ? UIEvents::EventNames::beforeinput : HTML::EventNames::input, event_init);
-    return editing_host->dispatch_event(event);
-}
 
 void RustEditingHooks::editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo)
 {

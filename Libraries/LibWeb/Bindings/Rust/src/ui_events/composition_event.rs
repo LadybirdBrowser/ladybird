@@ -10,7 +10,7 @@ use core::cell::RefCell;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
-use libweb_rust::dom::bindings::{EventRef, InputType, UserInputEventType};
+use libweb_rust::dom::bindings::{EventRef, UserInputEventType};
 use libweb_rust::dom::event::EventKind;
 use libweb_rust::dom::node::NodeCell;
 
@@ -102,8 +102,7 @@ pub(crate) fn create_composition_event(
     event_type: UserInputEventType,
     data: &Utf16String,
 ) -> EventRef {
-    let (ui_event, _) =
-        UIEvent::new_for_user_input::<CompositionEvent>(target, event_type, InputType::InsertCompositionText);
+    let ui_event = UIEvent::new_for_user_input::<CompositionEvent>(target, event_type);
     let event = CompositionEvent::create(Vm::of_this_thread(), ui_event, data.clone());
     AnyEvent::from(event).event_ref()
 }

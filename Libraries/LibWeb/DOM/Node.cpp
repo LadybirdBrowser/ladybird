@@ -92,7 +92,6 @@
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/StyleEngineRustFFI.h>
-#include <LibWeb/UIEvents/InputTypes.h>
 #include <LibWeb/WebExtensions/ContentScripts.h>
 #include <LibWebCommon/ContentSecurityPolicy/Directives/Names.h>
 #include <LibWebCommon/ContentSecurityPolicy/PolicyList.h>
@@ -1383,7 +1382,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .scripting_is_disabled = RustDOMHooks::scripting_is_disabled,
     },
     .editing = {
-        .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,
         .editing_history_state_changed = Editing::RustEditingHooks::editing_history_state_changed,
         .set_inline_style_property = Editing::RustEditingHooks::set_inline_style_property,
         .parse_a_css_color = Editing::RustEditingHooks::parse_a_css_color,
@@ -1397,7 +1395,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .event_handler_of_document = web_page_event_handler_of_document,
         .facts = web_page_key_input_facts,
         .editing_services = Editing::web_page_editing_services,
-        .input_type_name = UIEvents::InputTypes::input_type_name,
         .event_handler_step = Web::EventHandler::key_input_step,
     },
 };

@@ -49,6 +49,7 @@ use libgc_api::{Trace, Visitor};
 
 use crate::dom::character_data;
 use crate::dom::clone::{Cloning, clone_a_node};
+use crate::dom::dispatch::{PlatformInputEvent, create_beforeinput_event, fire_input_event, fire_user_input_event};
 use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::hooks::{self, HookException};
 use crate::dom::insert::insert;
@@ -64,6 +65,7 @@ use crate::dom::trace::WrappableMember;
 use crate::editing::command_values::Command;
 use crate::editing::formatting::attribute_value;
 use crate::html::html_text_area_element;
+use crate::html::key_input::{InputType, TargetRange};
 use crate::html::text_control::{self, SelectionMode, SelectionSource};
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
 use crate::selection::core as selection_core;
@@ -88,6 +90,15 @@ pub enum UndoStepCategory {
 pub enum HistoryAction {
     Undo,
     Redo,
+}
+
+impl HistoryAction {
+    fn input_type(self) -> InputType {
+        match self {
+            Self::Undo => InputType::HistoryUndo,
+            Self::Redo => InputType::HistoryRedo,
+        }
+    }
 }
 
 /// A node the history holds, which it traces.
@@ -1055,7 +1066,10 @@ impl EditingHistory {
         };
 
         self.notify_state_if_changed(main_thread, document);
-        hooks::dispatch_history_input_event(main_thread, editing_host, action, false);
+        // INTEROP: Chromium fires a non-cancelable input event with inputType "historyUndo" or "historyRedo" at the
+        //          undo step's editing host after applying it, for both execCommand() and the keyboard shortcuts.
+        let input_type = action.input_type().name();
+        fire_input_event(main_thread, editing_host, input_type.raw_identity(), None);
         true
     }
 
@@ -1795,7 +1809,16 @@ pub(crate) fn perform_history_action(main_thread: &mut MainThread<'_>, document:
     let Some(editing_host) = history.next_step_editing_host(action) else {
         return;
     };
-    if !hooks::dispatch_history_input_event(main_thread, editing_host, action, true) {
+    let beforeinput_event = PlatformInputEvent {
+        input_type: action.input_type(),
+        data: 0,
+        has_data: false,
+        is_composition: false,
+        target_range: TargetRange::none(),
+    };
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    let event = create_beforeinput_event(main_thread, editing_host, &beforeinput_event);
+    if !fire_user_input_event(main_thread, event, editing_host).not_canceled {
         return;
     }
     history.apply(main_thread, document, action);

@@ -212,16 +212,15 @@ fn dispatch_beforeinput(main_thread: &mut MainThread<'_>, document: NodeRef, tex
     let target_range = get_selection(document)
         .and_then(|selection| selection.points(main_thread))
         .map_or_else(TargetRange::none, |(start, end)| TargetRange::new(start, end));
-    let mut event = PlatformInputEvent {
+    let event = PlatformInputEvent {
         input_type: InputType::InsertCompositionText,
         data: text.raw_identity(),
         has_data: true,
         is_composition: true,
         target_range,
-        input_type_name: 0,
     };
     let target = focused_area(document).unwrap_or_else(|| body_or_root(document));
-    let event = create_beforeinput_event(main_thread, target, &mut event);
+    let event = create_beforeinput_event(main_thread, target, &event);
     fire_user_input_event(main_thread, event, target);
 }
 

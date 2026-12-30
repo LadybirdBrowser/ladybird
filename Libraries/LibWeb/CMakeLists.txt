@@ -302,12 +302,7 @@ set(SOURCES
     SVG/SVGDecodedImageData.cpp
     SVG/SVGGeometryElement.cpp
     SVG/SVGLength.cpp
-    UIEvents/InputEvent.cpp
-    UIEvents/InputTypes.cpp
-    UIEvents/KeyboardEvent.cpp
     UIEvents/MouseEvent.cpp
-    UIEvents/PointerTypes.cpp
-    UIEvents/UIEvent.cpp
     ViewTransition/ViewTransition.cpp
     WebLocks/AbstractOperations.cpp
     WebAuthentication/Ceremony.cpp
