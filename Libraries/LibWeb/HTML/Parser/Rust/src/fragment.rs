@@ -7,7 +7,7 @@
 //! The scanner of the fragment fast path.
 //!
 //! Markup given to innerHTML is very often a small subset of what goes in a body: a few kinds of elements, properly
-//! nested, with quoted attribute values and no character references. The scanner reads such markup once and writes
+//! nested, with simple attributes and no character references. The scanner reads such markup once and writes
 //! down what the tree builder would have made of it as a flat list of operations, which the host then builds nodes
 //! from without a tokenizer or a tree builder. Anything else is turned down before the host has made a single node,
 //! and goes to the general parser.
@@ -580,17 +580,21 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         if has_value {
             self.skip_whitespace();
             let quote = self.peek();
-            if quote != u16::from(b'\'') && quote != u16::from(b'"') {
-                return false;
-            }
-            self.offset += 1;
-            value_start = self.offset;
-            // NB: As with text, the run ends at everything that the general parser has to see to, so it has to end at
-            //     the closing quote.
-            value = scan::quoted_attribute_value_run(&input[value_start..], quote as u8);
-            self.offset = value_start + value.length;
-            if !self.consume(quote as u8) {
-                return false;
+            if quote == u16::from(b'\'') || quote == u16::from(b'"') {
+                self.offset += 1;
+                value_start = self.offset;
+                value = scan::quoted_attribute_value_run(&input[value_start..], quote as u8);
+                self.offset += value.length;
+                if !self.consume(quote as u8) {
+                    return false;
+                }
+            } else {
+                value_start = self.offset;
+                value = scan::unquoted_attribute_value_run(&input[value_start..]);
+                self.offset += value.length;
+                if value.length == 0 || !(is_tag_whitespace(self.peek()) || self.peek() == u16::from(b'>')) {
+                    return false;
+                }
             }
         }
 
@@ -938,7 +942,7 @@ mod tests {
             "</br>",
             "<div",
             "<div class='a",
-            "<div class=a></div>",
+            "<div class=></div>",
             "<div Class='a'></div>",
             "<div class='a' class='b'></div>",
             "<div class='a&amp;b'></div>",
@@ -957,6 +961,36 @@ mod tests {
         let too_deep = "<div>".repeat(MAX_OPEN_ELEMENTS + 1) + &"</div>".repeat(MAX_OPEN_ELEMENTS + 1);
         assert!(!accepts(&too_deep));
         assert!(accepts(&too_deep["<div>".len()..too_deep.len() - "</div>".len()]));
+    }
+
+    #[test]
+    fn unquoted_attribute_values_end_at_whitespace_or_a_greater_than_sign() {
+        for space in [" ", "\n", "\t", "\u{c}"] {
+            let markup = format!("<a href=/path/?q=1{space}title=水>link</a>");
+            assert_eq!(
+                scan_str(&markup).unwrap(),
+                scan_str("<a href='/path/?q=1' title='水'>link</a>").unwrap()
+            );
+        }
+        for (markup, quoted) in [
+            ("<input value=x/>", "<input value='x/'>"),
+            ("<input type=checkbox checked>", "<input type='checkbox' checked>"),
+            (
+                "<div class=a></div><div class=b></div>",
+                "<div class='a'></div><div class='b'></div>",
+            ),
+        ] {
+            assert_eq!(scan_str(markup).unwrap(), scan_str(quoted).unwrap());
+        }
+        for markup in [
+            "<input type=text/>",
+            "<input type=file>",
+            "<div class=x\ry></div>",
+            "<div class=x\0y></div>",
+            "<input value=x",
+        ] {
+            assert!(!accepts(markup), "{markup:?}");
+        }
     }
 
     #[test]

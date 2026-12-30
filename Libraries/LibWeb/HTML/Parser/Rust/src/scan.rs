@@ -423,6 +423,13 @@ pub fn quoted_attribute_value_run<T: CodeUnit>(code_units: &[T], quote: u8) -> R
     text_run(code_units, quoted_attribute_value_stops(quote))
 }
 
+pub const UNQUOTED_ATTRIBUTE_VALUE_STOPS: [u8; 8] = [b'\t', b'\n', 0x0C, b' ', b'>', b'&', 0, b'\r'];
+
+/// Like a quoted value, but whitespace and '>' end it. In particular a '/' before '>' is part of the value.
+pub fn unquoted_attribute_value_run<T: CodeUnit>(code_units: &[T]) -> Run {
+    text_run(code_units, UNQUOTED_ATTRIBUTE_VALUE_STOPS)
+}
+
 #[inline(always)]
 fn text_run<T: CodeUnit, const N: usize>(code_units: &[T], stops: [u8; N]) -> Run {
     let mut length = 0;
