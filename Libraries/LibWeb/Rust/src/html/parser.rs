@@ -14,6 +14,7 @@
 //! field of the state is a `Cell`, the tokenizer and the tree construction stage are only borrowed for as long as no
 //! call into C++ is made, and the functions here take `&self`.
 
+use crate::bindings_hooks::microtask_hooks;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::shadow_root::AttachShadowRootOptions;
 use crate::dom::shadow_root::attach_a_shadow_root;
@@ -125,6 +126,7 @@ use crate::html::fragment_fast_path::newline_then_spaces_string;
 use crate::html::fragment_scrolling::schedule_text_fragment_search_after_parser_progress;
 use crate::html::html_element::the_html_element;
 use crate::html::link;
+use crate::html::media_data;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
@@ -136,6 +138,7 @@ use crate::html::sanitizer_configuration::sanitizer_config_allows_comments;
 use crate::html::sanitizer_configuration::sanitizer_config_allows_processing_instruction_target;
 use crate::html::script;
 use crate::html::script::with_parser_changing_children;
+use crate::html::selected_content::maybe_clone_an_option_into_selectedcontent;
 use crate::html::speculative_html_parser::SpeculativeHtmlParser;
 use crate::html::style_element;
 use crate::html::template::set_template_contents;
@@ -174,8 +177,6 @@ pub enum EncodingConfidence {
 }
 
 unsafe extern "C" {
-    fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
-    fn web_html_parser_perform_pre_progress_microtask_checkpoint();
     /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
     #[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
     fn web_html_parser_defer_resume_check(parser: &HtmlParser);
@@ -187,12 +188,6 @@ unsafe extern "C" {
     fn ladybird_html_parser_document_is_iframe_srcdoc_document(document: &NodeCell) -> bool;
     fn ladybird_html_parser_log_parse_error(message_ptr: *const u8, message_len: usize);
     fn ladybird_html_parser_parse_errors_enabled() -> bool;
-    fn ladybird_html_parser_handle_element_popped(element: &NodeCell);
-
-    // The steps of "create an element for the token" and of the "in body" insertion mode that need the C++ state
-    // of elements.
-    /// Sets up the C++ state of `element`, a media element that the parser just created.
-    fn web_html_parser_did_create_media_element(element: &NodeCell);
 }
 
 /// What the functions of DOCUMENT_TREE_HOST know of the run of tree construction that calls them.
@@ -426,8 +421,7 @@ fn create_an_element_for_the_token(host: &mut HostParser<'_>, token: ElementForT
         }
 
         // 3. If the JavaScript execution context stack is empty, then perform a microtask checkpoint.
-        // SAFETY: This is called on the main thread.
-        unsafe { web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty() };
+        (microtask_hooks(main_thread).perform_a_checkpoint_if_no_script_runs)();
 
         // 4. Push a new element queue onto document's relevant agent's custom element reactions stack.
         // NB: The relevant agent of every node is the agent of the main thread.
@@ -462,8 +456,10 @@ fn create_an_element_for_the_token(host: &mut HostParser<'_>, token: ElementForT
     }
 
     if class_id.is_a(NodeClassId::HTMLMediaElement) {
-        // SAFETY: The element is live.
-        unsafe { web_html_parser_did_create_media_element(element.cell()) };
+        // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+        // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
+        // blocked-on-parser flag to true.
+        (media_data::ops().set_blocked_on_parser)(element.cell());
     }
 
     // NB: An element that a URL's fragment may indicate notes that it is on the stack of open elements of its
@@ -1101,8 +1097,22 @@ fn handle_element_popped(host: &mut HostParser<'_>, element: TreeNode) {
         crate::html::link::process_internal_resource_links_for_element(main_thread, node.document(), node);
     }
 
-    // SAFETY: The element is live.
-    unsafe { ladybird_html_parser_handle_element_popped(node.cell()) };
+    // https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element
+    // When an option element is popped off the stack of open elements of an HTML parser or XML parser,
+    // the user agent must run maybe clone an option into selectedcontent given the option element.
+    // AD-HOC: The tree builder flushes buffered text before it calls this, so the option's content is up-to-date before
+    //         cloning.
+    if node.class_id() == NodeClassId::HTMLOptionElement {
+        maybe_clone_an_option_into_selectedcontent(main_thread, node);
+    }
+
+    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+    // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
+    // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and set
+    // the element's blocked-on-parser flag to false.
+    if node.class_id().is_a(NodeClassId::HTMLMediaElement) {
+        (media_data::ops().popped_off_parser_stack)(node.cell());
+    }
 }
 
 fn set_script_text_from_parser(host: &mut HostParser<'_>, element: TreeNode) {
@@ -1761,8 +1771,7 @@ impl HtmlParser {
         // If the active speculative HTML parser is null and the JavaScript execution context stack is empty, then
         // perform a microtask checkpoint.
         // NB: The active speculative HTML parser is null here; start/stop are paired around the pause below.
-        // SAFETY: This is called on the main thread.
-        unsafe { web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty() };
+        (microtask_hooks(main_thread).perform_a_checkpoint_if_no_script_runs)();
 
         // Let the old insertion point have the same value as the current insertion point.
         self.with_tokenizer(HtmlTokenizer::store_insertion_point);
@@ -1885,8 +1894,9 @@ impl HtmlParser {
 
     fn run_resume_check(&self) {
         self.resume_check_pending.set(false);
-        // SAFETY: This is called on the main thread.
-        unsafe { web_html_parser_perform_pre_progress_microtask_checkpoint() };
+        // SAFETY: The parser runs on the main thread.
+        let mut main_thread = unsafe { main_thread() };
+        (microtask_hooks(&mut main_thread).perform_a_checkpoint_outside_of_script)();
         self.resume_after_parser_blocking_script();
     }
 

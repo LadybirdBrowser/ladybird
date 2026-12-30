@@ -18,6 +18,7 @@ use libjs_rust::api::{
     AgentRecord, EmbedderClass, EmbedderValue, ForeignCellSlot, FunctionObject, Gc, JobCallback, Object,
     OwnedExecutionContext, PromiseJob, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, call,
 };
+use libweb_rust::bindings_hooks::MicrotaskHooks;
 
 use crate::bindings::callback::CallbackFunction;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
@@ -691,6 +692,33 @@ pub extern "C" fn web_html_queue_a_microtask(
         }),
     );
 }
+
+pub(crate) const HOOKS: MicrotaskHooks = MicrotaskHooks {
+    perform_a_checkpoint: || perform_a_microtask_checkpoint(Vm::of_this_thread()),
+    perform_a_checkpoint_if_no_script_runs: || {
+        let vm = Vm::of_this_thread();
+        if vm.execution_context_stack_size() == 0 {
+            perform_a_microtask_checkpoint(vm);
+        }
+    },
+    perform_a_checkpoint_outside_of_script: || {
+        let vm = Vm::of_this_thread();
+        // OPTIMIZATION: Mostly, there is nothing to run.
+        if agent_data(vm)
+            .event_loop()
+            .checkpoint_state()
+            .microtask_queue_size
+            .get()
+            == 0
+        {
+            return;
+        }
+        vm.save_execution_context_stack();
+        vm.clear_execution_context_stack();
+        perform_a_microtask_checkpoint(vm);
+        vm.restore_execution_context_stack();
+    },
+};
 
 /// perform_a_microtask_checkpoint(), for C++.
 #[unsafe(no_mangle)]

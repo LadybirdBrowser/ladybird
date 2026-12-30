@@ -10,7 +10,6 @@
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/HTMLMediaElement.h>
 #include <LibWeb/HTML/Parser/RustUtf16View.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/WebIDL/DOMException.h>
@@ -29,24 +28,6 @@ Optional<Utf16String> XMLParser::parse_document(DOM::Document& document, StringV
     if (rust_xml_parse_document(document, source.bytes(), error))
         return {};
     return Utf16String::adopt_raw(error);
-}
-
-void web_xml_parser_did_create_media_element(HTML::HTMLMediaElement& element)
-{
-    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-    // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
-    // blocked-on-parser flag to true.
-    HTML::set_media_blocked_on_parser(element);
-}
-
-void web_xml_parser_media_element_popped(HTML::HTMLMediaElement& element)
-{
-    HTML::media_element_did_pop_off_parser_stack_of_open_elements(element);
-}
-
-void web_xml_parser_perform_a_microtask_checkpoint()
-{
-    HTML::perform_a_microtask_checkpoint();
 }
 
 void web_xml_parser_spin_the_event_loop_until_script_is_ready(DOM::Document& document, DOM::Element& script)

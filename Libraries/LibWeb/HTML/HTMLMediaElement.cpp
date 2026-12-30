@@ -75,10 +75,6 @@ void* web_rust_html_media_element_buffered(DOM::Node const*);
 void* web_rust_html_media_element_seekable(DOM::Node const*);
 void web_rust_html_media_element_play(DOM::Node const*, WebIDL::Promise*);
 
-// Defined in Bindings/Rust/src/html/text_track_list.rs.
-void web_rust_text_track_list_set_blocked_on_parser(void* list);
-void web_rust_text_track_list_media_element_popped_off_parser_stack(void* list);
-
 // Declared in Bindings/Rust/src/html/text_track_list.rs.
 void web_html_media_element_queue_text_track_event_task(HTMLMediaElement&, TextTrackEventTask, GC::Cell* target, void* other);
 void web_html_media_element_queue_task(HTMLMediaElement&, GC::Cell*, void (*steps)(void*));
@@ -870,18 +866,6 @@ static void upon_has_ended_playback_possibly_changed(HTMLMediaElement& element)
         // playback and the direction of playback was forwards, and false otherwise.
         DOM::RustFFI::rust_html_media_update_ended_attribute(&self);
     }));
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-void set_media_blocked_on_parser(HTMLMediaElement& element)
-{
-    web_rust_text_track_list_set_blocked_on_parser(media_text_tracks(element).ptr());
-}
-
-// https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-void media_element_did_pop_off_parser_stack_of_open_elements(HTMLMediaElement& element)
-{
-    web_rust_text_track_list_media_element_popped_off_parser_stack(media_text_tracks(element).ptr());
 }
 
 void web_html_media_element_queue_task(HTMLMediaElement& element, GC::Cell* cell, void (*steps)(void*))

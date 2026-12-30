@@ -10,6 +10,7 @@
 //! Document, resolving the namespaces of the names. C++ creates the elements, which can be custom elements, and runs
 //! the steps of media and script elements.
 
+use crate::bindings_hooks::microtask_hooks;
 use crate::dom::entry_node::EntryNode;
 use core::ptr::NonNull;
 
@@ -48,6 +49,7 @@ use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::set_custom_element_registry;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::link;
+use crate::html::media_data;
 use crate::html::navigable_container::about_blank;
 use crate::html::parser::set_document_source;
 use crate::html::script;
@@ -69,16 +71,9 @@ pub enum XmlScriptingSupport {
 }
 
 unsafe extern "C" {
-    /// Sets up the C++ state of `element`, a media element that the parser just created.
-    fn web_xml_parser_did_create_media_element(element: &NodeCell);
-    /// Runs the steps for `element`, a media element that the parser pops off its stack of open elements.
-    fn web_xml_parser_media_element_popped(element: &NodeCell);
     /// Spins the event loop until `document` has no style sheet that is blocking scripts and the "ready to be
     /// parser-executed" flag of `script`, a script element, is set. NB: Can run script.
     fn web_xml_parser_spin_the_event_loop_until_script_is_ready(document: &NodeCell, script: &NodeCell);
-    /// https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
-    fn web_xml_parser_perform_a_microtask_checkpoint();
-    fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
 }
 
 /// The rows of a parsed document, and the strings they point into.
@@ -340,10 +335,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         let _registry_root =
             definition_registry.map(|registry| unsafe { libgc_api::ForeignCellRoot::new(registry.cell()) });
         let queue = will_execute_script.then(|| {
-            // SAFETY: This is called on the main thread.
-            unsafe {
-                web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
-            }
+            (microtask_hooks(main_thread).perform_a_checkpoint_if_no_script_runs)();
             push_element_queue(main_thread)
         });
 
@@ -382,8 +374,10 @@ impl<'a> XmlDocumentBuilder<'a> {
         }
 
         if class_id.is_a(NodeClassId::HTMLMediaElement) {
-            // SAFETY: The element is live.
-            unsafe { web_xml_parser_did_create_media_element(element.cell()) };
+            // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
+            // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
+            // blocked-on-parser flag to true.
+            (media_data::ops().set_blocked_on_parser)(element.cell());
         }
         self.insert_element(main_thread, open_elements, rows, element, attributes);
         // NB: It only takes its registry once it is inserted, since becoming connected with one would upgrade it.
@@ -471,8 +465,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and
         // set the element's blocked-on-parser flag to false.
         if element.class_id().is_a(NodeClassId::HTMLMediaElement) {
-            // SAFETY: The element is live.
-            unsafe { web_xml_parser_media_element_popped(element.cell()) };
+            (media_data::ops().popped_off_parser_stack)(element.cell());
         }
 
         // When an XML parser with XML scripting support enabled creates a script element, [...]
@@ -482,8 +475,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         }
 
         // the user agent must perform a microtask checkpoint,
-        // SAFETY: The parser runs on the main thread.
-        unsafe { web_xml_parser_perform_a_microtask_checkpoint() };
+        (microtask_hooks(main_thread).perform_a_checkpoint)();
         if self.was_aborted() {
             return;
         }
@@ -575,8 +567,7 @@ impl<'a> XmlDocumentBuilder<'a> {
             // agent must honor user preferences for automatic text track selection, populate the list of pending text
             // tracks, and set the element's blocked-on-parser flag to false.
             if element.class_id().is_a(NodeClassId::HTMLMediaElement) {
-                // SAFETY: The element is live.
-                unsafe { web_xml_parser_media_element_popped(element.cell()) };
+                (media_data::ops().popped_off_parser_stack)(element.cell());
             }
         }
     }

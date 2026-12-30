@@ -81,7 +81,6 @@ extern "C" bool ladybird_html_parser_parse_errors_enabled();
 static_assert(to_underlying(DOM::QuirksMode::No) == 0 && to_underlying(DOM::QuirksMode::Limited) == 1 && to_underlying(DOM::QuirksMode::Yes) == 2);
 extern "C" void ladybird_html_parser_set_document_quirks_mode(DOM::Document&, DOM::QuirksMode);
 extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(DOM::Document&);
-extern "C" void ladybird_html_parser_handle_element_popped(DOM::Node&);
 
 namespace Parser {
 
@@ -371,14 +370,6 @@ void web_html_the_end_stop_timeout(Platform::Timer& timer)
     timer.stop();
 }
 
-void web_html_parser_did_create_media_element(HTMLMediaElement& element)
-{
-    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-    // When a media element is created by an HTML parser or XML parser, the user agent must set the element's
-    // blocked-on-parser flag to true.
-    set_media_blocked_on_parser(element);
-}
-
 // Called by Rust/src/html/fragment_fast_path.rs.
 extern "C" void web_html_fragment_fast_path_begin_document(DOM::Document&);
 
@@ -446,34 +437,8 @@ Optional<Color> parse_legacy_color_value(Utf16View string)
 
 // Called by Rust/src/html/parser.rs.
 extern "C" {
-void web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
-void web_html_parser_perform_pre_progress_microtask_checkpoint();
 void web_html_parser_set_document_source(DOM::Document&, FlatPtr source);
 void web_html_parser_defer_resume_check(HTMLParser&);
-}
-
-extern "C" void web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty()
-{
-    if (javascript_execution_context_stack_is_empty())
-        perform_a_microtask_checkpoint();
-}
-
-extern "C" {
-// Defined in Bindings/Rust/src/html/microtask_queue.rs.
-void web_html_set_aside_the_javascript_execution_context_stack();
-void web_html_restore_the_javascript_execution_context_stack();
-}
-
-// Perform a microtask checkpoint matching spin_until's pre-check semantics. The empty-queue fast path avoids the
-// save/clear/restore of the execution context stack and notify_about_rejected_promises when there is nothing to drain.
-extern "C" void web_html_parser_perform_pre_progress_microtask_checkpoint()
-{
-    auto& event_loop = main_thread_event_loop();
-    if (event_loop.microtask_queue_empty())
-        return;
-    web_html_set_aside_the_javascript_execution_context_stack();
-    perform_a_microtask_checkpoint();
-    web_html_restore_the_javascript_execution_context_stack();
 }
 
 extern "C" void web_html_parser_defer_resume_check(HTMLParser& parser)
@@ -512,24 +477,6 @@ extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(DOM::Doc
     // FIXME: The document stays an iframe srcdoc document for good, but document.open() gives it the URL of the
     //        document that opened it, after which it is no longer recognized here.
     return url_matches_about_srcdoc(document.url());
-}
-
-extern "C" void ladybird_html_parser_handle_element_popped(DOM::Node& element)
-{
-    // https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element
-    // When an option element is popped off the stack of open elements of an HTML parser or XML parser,
-    // the user agent must run maybe clone an option into selectedcontent given the option element.
-    // AD-HOC: The Rust tree builder flushes buffered text before invoking this hook, so the option's content is
-    // up-to-date before cloning.
-    if (auto* option_element = as_if<HTML::HTMLOptionElement>(element))
-        DOM::RustFFI::rust_html_option_maybe_clone_into_selectedcontent(option_element);
-
-    // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
-    // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
-    // must honor user preferences for automatic text track selection, populate the list of pending text tracks, and set
-    // the element's blocked-on-parser flag to false.
-    if (auto* media_element = as_if<HTMLMediaElement>(element))
-        media_element_did_pop_off_parser_stack_of_open_elements(*media_element);
 }
 
 }

@@ -23,11 +23,13 @@ use std::rc::Rc;
 use libgc_api::Trace;
 use libgc_api::Visitor;
 
+use crate::bindings_hooks::microtask_hooks;
 use crate::dom::dispatch;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::document::is_fully_active;
 use crate::dom::document::set_ready_for_post_load_tasks;
 use crate::dom::document_load_event_delayer::{DocumentLoadEventDelayer, anything_is_delaying_the_load_event};
+use crate::dom::entry_node::EntryNode;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::DocumentLoadingFlag;
@@ -123,7 +125,6 @@ unsafe extern "C" {
     /// Starts a timer that runs rust_html_the_end_timed_out() once the steps have taken too long.
     fn web_html_the_end_start_timeout(document: &NodeCell) -> NonNull<c_void>;
     fn web_html_the_end_stop_timeout(timer: NonNull<c_void>);
-    fn web_html_parser_perform_pre_progress_microtask_checkpoint();
 }
 
 /// The state of the steps of "the end" that spin the event loop, steps 5 to 11, which a Document keeps as its parser
@@ -913,11 +914,12 @@ pub unsafe extern "C" fn rust_html_the_end(document: &NodeCell, parser: Option<&
 
 /// The deferred invocation of a progress check that web_html_the_end_defer_progress_check() asks for.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_the_end_run_progress_check(document: &NodeCell, timer: NonNull<c_void>) {
+pub extern "C" fn rust_html_the_end_run_progress_check(document: EntryNode<'_>, timer: NonNull<c_void>) {
+    let (mut main_thread, document) = document.enter();
+    let document = document.cell();
     // Perform a microtask checkpoint matching spin_until's pre-check semantics: pending microtasks (e.g. image
     // load-event delayer creation from update_the_image_data step 8) must be drained before checking parser progress.
-    // SAFETY: This is called on the main thread.
-    unsafe { web_html_parser_perform_pre_progress_microtask_checkpoint() };
+    (microtask_hooks(&mut main_thread).perform_a_checkpoint_outside_of_script)();
     if let Some(state) = state_with_timeout(document, timer) {
         state.check_progress(document);
         state.check_pending.set(false);

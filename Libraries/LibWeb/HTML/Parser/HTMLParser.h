@@ -38,10 +38,6 @@ void rust_html_the_end_schedule_progress_check(DOM::Document&);
 
 }
 
-extern "C" {
-void web_html_parser_did_create_media_element(HTMLMediaElement&);
-}
-
 // An HTML parser, which Rust/src/html/parser.rs lays out and allocates.
 class WEB_API HTMLParser final : public GC::ForeignCell {
 public:
