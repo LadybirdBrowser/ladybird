@@ -152,7 +152,7 @@ ErrorOr<void, String> Application::open_extension_sidebar(u64 window_id, Extensi
 
 ErrorOr<void, String> Application::open_extension_sidebar(u64 window_id, Extension const& extension, Optional<u64> tab_id)
 {
-    auto state = extension.sidebar_state(tab_id);
+    auto state = extension.sidebar_state(tab_id, window_id);
     if (!state.has_value() && tab_id.has_value())
         return MUST(String::formatted("No active side panel for tabId: {}", *tab_id));
     if (!state.has_value())

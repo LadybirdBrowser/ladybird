@@ -6,6 +6,8 @@
 {"event":"onClosed","path":"/panel.html","own":true}
 {"opened":"ok"}
 {"event":"onOpened","path":"/panel.html","own":true}
+{"panel":"?window","onlyView":true,"outsideTabs":true}
+{"panel":"?changed","onlyView":true,"outsideTabs":true}
 {"panel":"?global","onlyView":true,"outsideTabs":true}
 {"global":["ok",true,"ok",false]}
 {"event":"onClosed","path":"/panel.html","own":true}

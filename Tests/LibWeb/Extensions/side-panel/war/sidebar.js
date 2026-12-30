@@ -53,9 +53,13 @@ browser.runtime.onMessage.addListener(message => send(message));
             close.push(error === `No active side panel for windowId: ${windowId}`, await isOpen());
             close.push(await closeTab(tabId), await isOpen(), await closeTab(tabId));
             await api.setOptions({ enabled: true });
+            await browser.sidebarAction.setPanel({ windowId, panel: "/panel.html?window" });
             target = { windowId };
             send({ close });
         }
+        if (event.data === "change window")
+            await browser.sidebarAction.setPanel({ windowId, panel: "/panel.html?changed" });
+        if (event.data === "reset window") await browser.sidebarAction.setPanel({ windowId, panel: null });
         if (event.data === "close") {
             const global = [await closeTab(tabId), await isOpen()];
             global.push(await result(api.close({ windowId })), await isOpen());
