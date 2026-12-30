@@ -410,11 +410,17 @@ pub fn raw_text_run<T: CodeUnit>(code_units: &[T]) -> Run {
     text_run(code_units, [b'<', 0, b'\r'])
 }
 
+pub const COMMENT_STOPS: [u8; 4] = [b'<', b'-', 0, b'\r'];
+
+pub const fn quoted_attribute_value_stops(quote: u8) -> [u8; 4] {
+    [quote, b'&', 0, b'\r']
+}
+
 /// The number of code units at the start of `code_units` that a quoted attribute value takes as they are, and whether
 /// they are all ASCII: everything up to the first `quote`, U+0026 (&), U+0000 NULL, U+000D CR, or surrogate that isn't
 /// half of a pair.
 pub fn quoted_attribute_value_run<T: CodeUnit>(code_units: &[T], quote: u8) -> Run {
-    text_run(code_units, [quote, b'&', 0, b'\r'])
+    text_run(code_units, quoted_attribute_value_stops(quote))
 }
 
 #[inline(always)]
@@ -438,10 +444,10 @@ fn text_run<T: CodeUnit, const N: usize>(code_units: &[T], stops: [u8; N]) -> Ru
     }
 }
 
-/// The number of code units at the start of `code_units` that a quoted attribute value takes as they are: everything
-/// up to the first `quote`, U+0026 (&), U+0000 NULL, U+000D CR, or surrogate.
-pub fn attribute_value_run<T: CodeUnit>(code_units: &[T], quote: u8) -> usize {
-    find_first(code_units, [quote, b'&', 0, b'\r'], &mut false)
+/// The number of code units before one of the stops or a surrogate. The tokenizer handles the next code point,
+/// including a possible surrogate pair.
+pub fn unchanged_run<T: CodeUnit, const N: usize>(code_units: &[T], stops: [u8; N]) -> usize {
+    find_first(code_units, stops, &mut false)
 }
 
 /// Whether any code unit is something other than the ASCII whitespace the tree builder ignores for "frameset-ok".
@@ -647,18 +653,20 @@ mod tests {
 
     #[test]
     fn attribute_value_runs_stop_at_the_quote_and_characters_the_tokenizer_changes() {
-        assert_eq!(attribute_value_run(b"a b<c>'d\" e" as &[u8], b'"'), 8);
-        assert_eq!(attribute_value_run(b"a b<c>'d\" e" as &[u8], b'\''), 6);
-        assert_eq!(attribute_value_run(b"caf\xe9&amp;" as &[u8], b'"'), 4);
-        assert_eq!(attribute_value_run(b"a\0" as &[u8], b'"'), 1);
-        assert_eq!(attribute_value_run(b"a\r\n" as &[u8], b'"'), 1);
-        assert_eq!(attribute_value_run(&code_units("a\u{2014}b\u{1f600}\""), b'"'), 3);
+        let double_quoted = quoted_attribute_value_stops(b'"');
+        let single_quoted = quoted_attribute_value_stops(b'\'');
+        assert_eq!(unchanged_run(b"a b<c>'d\" e" as &[u8], double_quoted), 8);
+        assert_eq!(unchanged_run(b"a b<c>'d\" e" as &[u8], single_quoted), 6);
+        assert_eq!(unchanged_run(b"caf\xe9&amp;" as &[u8], double_quoted), 4);
+        assert_eq!(unchanged_run(b"a\0" as &[u8], double_quoted), 1);
+        assert_eq!(unchanged_run(b"a\r\n" as &[u8], double_quoted), 1);
+        assert_eq!(unchanged_run(&code_units("a\u{2014}b\u{1f600}\""), double_quoted), 3);
         let length = BLOCK_SIZE * 5 + 7;
         for offset in 0..length {
             let mut input = vec![b'x'; length];
             input[offset] = b'"';
-            assert_eq!(attribute_value_run(&input, b'"'), offset);
-            assert_eq!(attribute_value_run(&input, b'\''), length);
+            assert_eq!(unchanged_run(&input, double_quoted), offset);
+            assert_eq!(unchanged_run(&input, single_quoted), length);
         }
     }
 

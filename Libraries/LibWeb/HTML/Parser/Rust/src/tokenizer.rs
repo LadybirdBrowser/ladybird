@@ -282,7 +282,7 @@ fn scan_tag<T: scan::CodeUnit>(input: &[T], mut offset: usize, token: &mut Token
         attribute.value_start_offset = SourceOffset::new(offset);
         if quote == 0x22 || quote == 0x27 {
             offset += 1;
-            let length = scan::attribute_value_run(&input[offset..], quote as u8);
+            let length = scan::unchanged_run(&input[offset..], scan::quoted_attribute_value_stops(quote as u8));
             if at(offset + length) != quote {
                 return None;
             }
@@ -888,17 +888,16 @@ impl HtmlTokenizer {
         }
     }
 
-    /// Appends the code units that come next to the attribute value being read, as far as a value in quotes takes
-    /// them as they are. This is what the attribute value states do with them one at a time.
-    fn append_attribute_value_run(&mut self, quote: u8) {
+    /// Appends the next run of input that the current state copies to the builder unchanged.
+    fn append_unchanged_run<const N: usize>(&mut self, stops: [u8; N]) {
         let start_offset = self.current_offset;
         let limit = self.fast_scan_limit();
         if start_offset >= limit {
             return;
         }
         let length = match &self.input {
-            CodeUnits::Latin1(code_units) => scan::attribute_value_run(&code_units[start_offset..limit], quote),
-            CodeUnits::Utf16(code_units) => scan::attribute_value_run(&code_units[start_offset..limit], quote),
+            CodeUnits::Latin1(code_units) => scan::unchanged_run(&code_units[start_offset..limit], stops),
+            CodeUnits::Utf16(code_units) => scan::unchanged_run(&code_units[start_offset..limit], stops),
         };
         if length == 0 {
             return;
@@ -1637,7 +1636,7 @@ impl HtmlTokenizer {
                     }
                     Some(cp) => {
                         self.current_builder.push_code_point(cp);
-                        self.append_attribute_value_run(b'"');
+                        self.append_unchanged_run(scan::quoted_attribute_value_stops(b'"'));
                         continue;
                     }
                 },
@@ -1663,7 +1662,7 @@ impl HtmlTokenizer {
                     }
                     Some(cp) => {
                         self.current_builder.push_code_point(cp);
-                        self.append_attribute_value_run(b'\'');
+                        self.append_unchanged_run(scan::quoted_attribute_value_stops(b'\''));
                         continue;
                     }
                 },
@@ -1831,6 +1830,8 @@ impl HtmlTokenizer {
                     }
                     _ => {
                         self.reconsume(State::Comment);
+                        // OPTIMIZATION: Copy the initial run together so the builder can allocate for it once.
+                        self.append_unchanged_run(scan::COMMENT_STOPS);
                         continue;
                     }
                 },
@@ -1879,6 +1880,7 @@ impl HtmlTokenizer {
                     }
                     Some(cp) => {
                         self.current_builder.push_code_point(cp);
+                        self.append_unchanged_run(scan::COMMENT_STOPS);
                         continue;
                     }
                 },
