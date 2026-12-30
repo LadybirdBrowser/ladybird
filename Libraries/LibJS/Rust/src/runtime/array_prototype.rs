@@ -612,7 +612,7 @@ impl ArrayPrototype {
             return Ok(Value::FALSE);
         };
         let value_to_find = vm.argument(0);
-        if let Some(result) = packed_array_includes(this_object, length, value_to_find, from_index) {
+        if let Some(result) = dense_array_includes(this_object, length, value_to_find, from_index) {
             return Ok(result);
         }
         if let Some(index) = host_object_index_of(this_object, length, value_to_find, from_index) {
@@ -655,7 +655,7 @@ impl ArrayPrototype {
             return Ok(Value::from_i32(-1));
         };
 
-        if let Some(result) = packed_array_index_of(object, length, search_element, k) {
+        if let Some(result) = dense_array_index_of(object, length, search_element, k) {
             return Ok(result);
         }
         if let Some(index) = host_object_index_of(object, length, search_element, k) {
@@ -2025,23 +2025,46 @@ fn simple_packed_array(object: Gc<Object>, length: u64) -> Option<Gc<Array>> {
     (array.is_simple_packed_array() && u64::from(array.indexed_array_like_size()) == length).then_some(array)
 }
 
-/// Array.prototype.indexOf of a simple packed array of `length` elements from `k` on, or `None` for other objects.
-fn packed_array_index_of(object: Gc<Object>, length: u64, search_element: Value, k: u64) -> Option<Value> {
-    let array = simple_packed_array(object, length)?;
+/// A dense array that still has the captured length after argument coercion. Packed elements
+/// hide inherited properties. With holes, the prototype chain must have no indexed properties.
+fn simple_dense_array(object: Gc<Object>, length: u64) -> Option<Gc<Array>> {
+    let array = object.downcast::<Array>()?;
+    if u64::from(array.indexed_array_like_size()) != length
+        || array.is_proxy_target()
+        || array.may_interfere_with_indexed_property_access()
+    {
+        return None;
+    }
+    match array.indexed_storage_kind() {
+        IndexedStorageKind::Packed => Some(array),
+        IndexedStorageKind::Holey if array.default_prototype_chain_intact() => Some(array),
+        _ => None,
+    }
+}
+
+fn dense_array_index_of(object: Gc<Object>, length: u64, search_element: Value, k: u64) -> Option<Value> {
+    let array = simple_dense_array(object, length)?;
+    // NB: IsStrictlyEqual differs from SameValueZero only for NaN.
+    if search_element.is_nan() {
+        return Some(Value::from_i32(-1));
+    }
     Some(
-        match array.indexed_packed_index_of(search_element, k as u32, is_strictly_equal) {
+        match array.indexed_index_of(search_element, k as u32, Holes::SkipHoles) {
             Some(index) => number(u64::from(index)),
             None => Value::from_i32(-1),
         },
     )
 }
 
-/// Array.prototype.includes of a simple packed array of `length` elements from `k` on, or `None` for other objects.
-fn packed_array_includes(object: Gc<Object>, length: u64, search_element: Value, k: u64) -> Option<Value> {
-    let array = simple_packed_array(object, length)?;
+fn dense_array_includes(object: Gc<Object>, length: u64, search_element: Value, k: u64) -> Option<Value> {
+    let array = simple_dense_array(object, length)?;
+    // NB: Unallocated indices up to the captured length read as undefined.
+    if search_element.is_undefined() && array.indexed_packed_element_count() < length as u32 {
+        return Some(Value::TRUE);
+    }
     Some(Value::from_bool(
         array
-            .indexed_packed_index_of(search_element, k as u32, same_value_zero)
+            .indexed_index_of(search_element, k as u32, Holes::ReadThroughHoles)
             .is_some(),
     ))
 }
@@ -2057,7 +2080,7 @@ fn host_object_index_of(object: Gc<Object>, length: u64, search_element: Value, 
 }
 
 /// `array.indexOf(search_element, from_index)` (with `includes` set, `array.includes(...)`) of an empty array or of a
-/// simple packed array, which runs no code, or `None` for other objects.
+/// simple dense array, which runs no code, or `None` for other objects.
 #[cfg(feature = "jit")]
 pub(crate) fn try_search_array(
     object: Gc<Object>,
@@ -2071,14 +2094,13 @@ pub(crate) fn try_search_array(
     if length == 0 {
         return Some(if includes { Value::FALSE } else { Value::from_i32(-1) });
     }
-    simple_packed_array(object, length)?;
     let Some(k) = search_start(length, f64::from(from_index)) else {
         return Some(if includes { Value::FALSE } else { Value::from_i32(-1) });
     };
     if includes {
-        packed_array_includes(object, length, search_element, k)
+        dense_array_includes(object, length, search_element, k)
     } else {
-        packed_array_index_of(object, length, search_element, k)
+        dense_array_index_of(object, length, search_element, k)
     }
 }
 

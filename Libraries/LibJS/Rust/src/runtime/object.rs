@@ -36,7 +36,7 @@ use crate::runtime::abstract_operations::{
     validate_and_apply_property_descriptor,
 };
 use crate::runtime::accessor::{Accessor, AccessorPart, NativeAccessor, NativeAccessorFunctions};
-use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array};
+use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes};
 use crate::runtime::class_field_definition::{ClassElementName, ClassFieldDefinition, ClassFieldInitializer};
 use crate::runtime::common_property_names::NAMES;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -680,6 +680,25 @@ pub unsafe fn allocate_object_in_allocator_of_subclass<T: GcCell + Extends<Objec
 ) -> Gc<T> {
     // SAFETY: The caller guarantees what the heap requires of the allocator.
     set_up_named_storage(unsafe { vm.heap().allocate_in_allocator_of_subclass(allocator, build) })
+}
+
+/// Find the first of two bit patterns, which coincide for most search values.
+fn index_of_by_bits(elements: &[Value], value: Value, alternative: Value) -> Option<usize> {
+    use wide::u64x8;
+
+    let first = u64x8::splat(value.to_raw());
+    let second = u64x8::splat(alternative.to_raw());
+    let (chunks, rest) = elements.as_chunks::<8>();
+    for (index, chunk) in chunks.iter().enumerate() {
+        let bits = u64x8::from_array(chunk.map(Value::to_raw));
+        let matches = (bits.simd_eq(first) | bits.simd_eq(second)).to_bitmask();
+        if matches != 0 {
+            return Some(index * 8 + matches.trailing_zeros() as usize);
+        }
+    }
+    rest.iter()
+        .position(|element| *element == value || *element == alternative)
+        .map(|offset| chunks.len() * 8 + offset)
 }
 
 /// The elements of an object that is being built, in storage that no object keeps yet: collections must stay deferred
@@ -5809,36 +5828,41 @@ impl Object {
         result
     }
 
-    pub fn indexed_packed_index_of(
-        &self,
-        value: Value,
-        start: u32,
-        equal: impl Fn(Value, Value) -> bool,
-    ) -> Option<u32> {
-        let count = self.indexed_packed_elements_span_size();
-        if start >= count {
-            return None;
-        }
-        // SAFETY: The count is within the elements buffer, and the comparisons (IsStrictlyEqual, SameValueZero) run no
-        //         code that could write it.
+    /// Find a value in the allocated part of dense storage using SameValueZero. The caller handles NaN for indexOf
+    /// and ensures that no hole can expose an inherited element.
+    pub(crate) fn indexed_index_of(&self, value: Value, start: u32, holes: Holes) -> Option<u32> {
+        assert!(matches!(
+            self.indexed_storage_kind(),
+            IndexedStorageKind::Packed | IndexedStorageKind::Holey
+        ));
+        let count = self.indexed_packed_element_count();
+        // SAFETY: The count is within the elements buffer and none of these comparisons runs user code.
         let elements = unsafe { ak::slice_from_raw_parts(self.indexed_elements.get(), count as usize) };
-        let elements = &elements[start as usize..];
-        // OPTIMIZATION: IsStrictlyEqual and SameValueZero only differ in whether NaN equals itself. They compare
-        //               undefined, null, Booleans, Symbols and Objects by their bits.
+        let elements = &elements[start.min(count) as usize..];
+
         let offset = if value.is_string() {
             let string = value.as_string();
             elements
                 .iter()
                 .position(|element| element.is_string() && *element.as_string() == *string)
-        } else if value.is_number() && !value.is_nan() {
-            let number = value.as_f64();
+        } else if value.is_bigint() {
+            let integer = value.as_bigint();
             elements
                 .iter()
-                .position(|element| element.is_number() && element.as_f64() == number)
-        } else if value.is_number() || value.is_bigint() {
-            elements.iter().position(|element| equal(value, *element))
+                .position(|element| element.is_bigint() && element.as_bigint().big_integer() == integer.big_integer())
         } else {
-            elements.iter().position(|element| element.0 == value.0)
+            // NB: Numbers have a canonical representation, including NaN. Only the two zeros can
+            //     compare equal with different bits. Other values here compare by identity.
+            let alternative = if value == Value::from_i32(0) {
+                Value::from_f64(-0.0)
+            } else if value.is_negative_zero() {
+                Value::from_i32(0)
+            } else if value.is_undefined() && holes == Holes::ReadThroughHoles {
+                Value::EMPTY
+            } else {
+                value
+            };
+            index_of_by_bits(elements, value, alternative)
         };
         offset.map(|offset| start + offset as u32)
     }

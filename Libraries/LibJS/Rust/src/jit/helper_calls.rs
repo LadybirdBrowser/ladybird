@@ -1742,13 +1742,13 @@ extern "C" fn array_species_create(vm: &Vm, _receiver: u64, original_array: u64,
     ValueResult(Value::from_object(array).0)
 }
 
-/// `array.includes(search_element, from_index)` of a simple packed array, or the empty value.
+/// `array.includes(search_element, from_index)` of a simple dense array, or the empty value.
 #[jit_abi]
 extern "C" fn array_includes(_vm: &Vm, receiver: u64, search_element: u64, from_index: i32) -> ValueResult {
     ValueResult(search_array(receiver, search_element, from_index, true))
 }
 
-/// `array.indexOf(search_element, from_index)` of a simple packed array, or the empty value.
+/// `array.indexOf(search_element, from_index)` of a simple dense array, or the empty value.
 #[jit_abi]
 extern "C" fn array_index_of(_vm: &Vm, receiver: u64, search_element: u64, from_index: i32) -> ValueResult {
     ValueResult(search_array(receiver, search_element, from_index, false))
