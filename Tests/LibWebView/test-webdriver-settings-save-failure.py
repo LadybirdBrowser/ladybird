@@ -50,8 +50,8 @@ def run_test(webdriver_binary):
                 assert status == 200, raw
                 return payload["value"]
 
-            def script(source):
-                return command("execute/sync", {"script": source, "args": []})
+            def script(source, *args):
+                return command("execute/sync", {"script": source, "args": args})
 
             def open_settings():
                 command("url", {"url": "about:blank"})
@@ -319,7 +319,7 @@ def run_test(webdriver_binary):
                     assert status == 200, raw
                     command("window", {"handle": payload["value"]})
 
-            def fail_site_clear(db, table):
+            def fail_site_clear(db=None, table=None):
                 # Make the original selection two hours ahead of subsequent writes.
                 script("""
                     const later = Temporal.Now.zonedDateTimeISO().add({hours: 2});
@@ -329,15 +329,17 @@ def run_test(webdriver_binary):
                     range.value = 'lastHour';
                     range.dispatchEvent(new Event('change', {bubbles: true}));
                 """)
-                db.execute(
-                    f"CREATE TRIGGER refuse_clear BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, 'test'); END"
-                )
+                if db is not None:
+                    db.execute(
+                        f"CREATE TRIGGER refuse_clear BEFORE DELETE ON {table} BEGIN SELECT RAISE(ABORT, 'test'); END"
+                    )
                 try:
                     for selection in [("site-data",), ("site-data", "cached-files")]:
                         failed = clear_data(*selection)
                         assert failed == failure, (table, selection, failed)
                 finally:
-                    db.execute("DROP TRIGGER refuse_clear")
+                    if db is not None:
+                        db.execute("DROP TRIGGER refuse_clear")
                     script("Temporal.Now.zonedDateTimeISO = window.realTime; delete window.realTime;")
 
             def check_web_storage(url):
@@ -377,31 +379,69 @@ def run_test(webdriver_binary):
                     saved.rename(path)
 
             def check_file_system(url):
+                def write_files(*names):
+                    script(
+                        """
+                        return (async () => {
+                            const root = await navigator.storage.getDirectory();
+                            for (const name of arguments[0]) {
+                                const file = await root.getFileHandle(name, {create: true});
+                                const stream = await file.createWritable();
+                                await stream.write('saved');
+                                await stream.close();
+                            }
+                        })();
+                    """,
+                        names,
+                    )
+
+                def remove_file(name):
+                    script(
+                        "return navigator.storage.getDirectory().then(root => root.removeEntry(arguments[0]));", name
+                    )
+
                 command("url", {"url": url})
-                script("""
-                    return (async () => {
-                        const root = await navigator.storage.getDirectory();
-                        for (const name of ['file', 'removed', 'replaced', 'source']) {
-                            const file = await root.getFileHandle(name, {create: true});
-                            const stream = await file.createWritable();
-                            await stream.write('saved');
-                            await stream.close();
-                        }
-                    })();
-                """)
+                write_files("old")
                 open_settings()
                 data = Path(directory) / "data" / "FileSystem"
                 with contextlib.closing(sqlite3.connect(data / "Index.db")) as db:
-                    rows = db.execute("SELECT name, id FROM FileSystemEntries WHERE kind = 0")
-                    files = {name: data / "files" / str(file_id) for name, file_id in rows}
-                    later = time.time() + 7200
-                    os.utime(files["file"], (later, later))
-                    fail_site_clear(db, "FileSystemEntries")
 
-                    # An unreadable directory must not make all files look like missing files.
-                    with block_directory(data / "files"):
-                        assert clear_data("site-data", "cached-files") == failure
-                        assert db.execute("SELECT COUNT(*) FROM FileSystemEntries WHERE kind = 0").fetchone()[0] == 4
+                    def files_by_name():
+                        rows = db.execute("SELECT name, id FROM FileSystemEntries WHERE kind = 0")
+                        return {name: data / "files" / str(file_id) for name, file_id in rows}
+
+                    def fail_listing():
+                        with block_directory(data / "files"):
+                            fail_site_clear()
+
+                    later = time.time() + 7200
+                    os.utime(files_by_name()["old"], (later, later))
+                    fail_listing()
+                    # A new file written after the clock rollback is outside the range.
+                    with site_tab(url):
+                        write_files("first")
+                        remove_file("old")
+                    assert clear_data("site-data", "cached-files") == success
+                    assert files_by_name()["first"].read_text() == "saved"
+
+                    # Remember the first file, then see a newer ID with exactly the same timestamp.
+                    os.utime(files_by_name()["first"], (later, later))
+                    fail_listing()
+                    with site_tab(url):
+                        write_files("first", "file", "removed", "replaced", "source")
+                    files = files_by_name()
+                    os.utime(files["file"], (later, later))
+                    # This other file system was already outside the time range of the first clear.
+                    with db:
+                        other_id = db.execute(
+                            "INSERT INTO FileSystemEntries (storage_key, parent, name, kind) "
+                            "VALUES ('https://older.test', 0, 'older', 0)"
+                        ).lastrowid
+                    older = data / "files" / str(other_id)
+                    older.write_text("untouched")
+
+                    fail_listing()
+                    assert len(files_by_name()) == 6
 
                     # A write after a clock rollback must leave the file in range for the retry.
                     with site_tab(url):
@@ -418,27 +458,31 @@ def run_test(webdriver_binary):
                             == "saved"
                         )
                         assert files["file"].stat().st_mtime < time.time() + 3600
+                        remove_file("first")
 
-                        # Drop two rows while their files cannot be unlinked.
-                        with block_unlink(files["removed"]), block_unlink(files["replaced"]):
-                            script("""
-                                return (async () => {
-                                    const root = await navigator.storage.getDirectory();
-                                    await root.removeEntry('removed');
-                                    const source = await root.getFileHandle('source');
-                                    await source.move('replaced');
-                                })();
-                            """)
+                    # Even after the clock rollback the retry must still reach the database delete.
+                    fail_site_clear(db, "FileSystemEntries")
+                    # Drop two rows while their files cannot be unlinked.
+                    with site_tab(url), block_unlink(files["removed"]), block_unlink(files["replaced"]):
+                        script("""
+                            return (async () => {
+                                const root = await navigator.storage.getDirectory();
+                                await root.removeEntry('removed');
+                                const source = await root.getFileHandle('source');
+                                await source.move('replaced');
+                            })();
+                        """)
                     assert db.execute("SELECT COUNT(*) FROM PendingFileRemovals").fetchone()[0] == 2
 
                     # A failed unlink after commit must still report failure on the next clear.
                     with block_unlink(files["file"]):
                         for _ in range(2):
                             assert clear_data("site-data", "cached-files") == failure
-                            assert db.execute("SELECT COUNT(*) FROM FileSystemEntries").fetchone()[0] == 0
+                            assert db.execute("SELECT id FROM FileSystemEntries").fetchall() == [(other_id,)]
                     assert clear_data("site-data", "cached-files") == success
                     assert db.execute("SELECT COUNT(*) FROM PendingFileRemovals").fetchone()[0] == 0
                     assert not any(file.exists() for file in files.values()), files
+                    assert older.read_text() == "untouched"
 
             def check_saved_cookies(url):
                 # Start with saved cookies and a policy. Settings must wait for these deletes

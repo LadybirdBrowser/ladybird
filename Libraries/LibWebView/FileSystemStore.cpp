@@ -479,6 +479,7 @@ Error FileSystemStore::remove_subtrees(String const& storage_key, ReadonlySpan<E
     // NB: All of the entries are removed or none, so that none is left without the directory that it is in.
     Vector<EntryID> files_to_remove;
     auto removal = m_database->transaction([&]() -> ErrorOr<void> {
+        TRY(remember_files_before_change(storage_key));
         for (auto const& entry : entries)
             TRY(remove_entry_in_transaction(storage_key, entry, files_to_remove));
         return {};
@@ -571,8 +572,10 @@ Response FileSystemStore::move_entry(String const& storage_key, Request const& r
     // NB: The file that is replaced is gone and the entry has moved, or neither.
     Vector<EntryID> files_to_remove;
     auto result = m_database->transaction([&]() -> ErrorOr<void> {
-        if (replaced.has_value())
+        if (replaced.has_value()) {
+            TRY(remember_files_before_change(storage_key));
             TRY(remove_entry_in_transaction(storage_key, *replaced, files_to_remove));
+        }
         TRY(m_database->try_execute_statement(m_statements.move_entry, {}, *destination, request.name, entry->id));
         return {};
     });
@@ -744,6 +747,8 @@ Response FileSystemStore::open_file(String const& storage_key, Owner owner, Web:
 
     ErrorOr<NonnullOwnPtr<Core::File>> file = AK::Error::from_errno(EINVAL);
     if (!is_writable_stream) {
+        if (mode != LockMode::ReadOnly && remember_files_before_change(storage_key).is_error())
+            return failure(Error::Failed);
         file = Core::File::open(path, mode == LockMode::ReadOnly ? Core::File::OpenMode::Read : Core::File::OpenMode::ReadWrite | Core::File::OpenMode::DontCreate);
     } else {
         // NB: The [[buffer]] of a FileSystemWritableFileStream is a swap file, which takes the place of the file
@@ -818,6 +823,7 @@ bool FileSystemStore::release(u64 handle_id, bool commit)
     if (handle->swap_path.has_value()) {
         // NB: The file was modified when the swap file took its place, whenever the swap file was written last.
         did_commit = commit
+            && !remember_files_before_change(handle->storage_key).is_error()
             && !FileSystem::set_modification_time(*handle->swap_path, UnixDateTime::now()).is_error()
             && !FileSystem::move_file(file_path(handle->entry), *handle->swap_path).is_error();
         if (!did_commit)
@@ -940,6 +946,63 @@ bool FileSystemStore::remove_pending_files(UnixDateTime since, Function<bool(Str
     return true;
 }
 
+ErrorOr<void> FileSystemStore::account_for_file(StorageKeySizes& sizes, EntryID id)
+{
+    sizes.oldest_file_id = min(sizes.oldest_file_id, id);
+    sizes.newest_file_id = max(sizes.newest_file_id, id);
+    auto path = file_path(id);
+    auto stat = Core::File::stat(path);
+    if (stat.is_error()) {
+        // A missing file holds no data, but if we cannot read its modification time
+        // we do not know whether to clear this storage key.
+        if (stat.error().is_errno() && stat.error().code() == ENOENT)
+            return {};
+        return stat.release_error();
+    }
+    sizes.size += static_cast<u64>(stat.value().st_size);
+    auto modified = UnixDateTime::from_seconds_since_epoch(stat.value().st_mtime);
+    if (m_incomplete_clear_since.has_value() && modified >= *m_incomplete_clear_since)
+        sizes.newest_file_in_range = max(sizes.newest_file_in_range, id);
+    if (!sizes.last_modified.has_value() || *sizes.last_modified < modified)
+        sizes.last_modified = modified;
+    return {};
+}
+
+void FileSystemStore::remember_files_in_range(String const& storage_key, StorageKeySizes const& sizes)
+{
+    if (sizes.newest_file_in_range == ROOT)
+        return;
+
+    // File IDs and modification times advance independently. A later file can have
+    // the same timestamp as an earlier one, or an older timestamp after a clock rollback.
+    auto failed = m_failed_clears.get(storage_key);
+    if (failed.has_value() && sizes.oldest_file_id <= failed->newest_file_id) {
+        failed->newest_file_id = max(failed->newest_file_id, sizes.newest_file_in_range);
+        failed->last_modified = max(failed->last_modified, *sizes.last_modified);
+    } else {
+        m_failed_clears.set(storage_key, { sizes.newest_file_in_range, *sizes.last_modified });
+    }
+}
+
+// If a clear couldn't even list the files, there may be no recorded time for this key.
+// Recover it before a page can replace a file or write it with an earlier timestamp.
+// Only consult this origin, so a failure in one file system does not affect the others.
+ErrorOr<void> FileSystemStore::remember_files_before_change(String const& storage_key)
+{
+    if (!m_incomplete_clear_since.has_value())
+        return {};
+
+    StorageKeySizes sizes;
+    TRY(m_database->try_execute_statement(
+        m_statements.files_of_storage_key,
+        [&](auto statement_id) -> ErrorOr<void> {
+            return account_for_file(sizes, m_database->result_column<i64>(statement_id, 0));
+        },
+        storage_key));
+    remember_files_in_range(storage_key, sizes);
+    return {};
+}
+
 ErrorOr<HashMap<String, FileSystemStore::StorageKeySizes>> FileSystemStore::sizes_of_storage_keys()
 {
     HashMap<String, StorageKeySizes> sizes;
@@ -949,23 +1012,7 @@ ErrorOr<HashMap<String, FileSystemStore::StorageKeySizes>> FileSystemStore::size
             auto& sizes_of_storage_key = sizes.ensure(m_database->result_column<String>(statement_id, 0));
             if (m_database->result_column<i64>(statement_id, 2) != 0)
                 return {};
-            auto id = m_database->result_column<i64>(statement_id, 1);
-            sizes_of_storage_key.oldest_file_id = min(sizes_of_storage_key.oldest_file_id, id);
-            sizes_of_storage_key.newest_file_id = max(sizes_of_storage_key.newest_file_id, id);
-            auto path = file_path(id);
-            auto stat = Core::File::stat(path);
-            if (stat.is_error()) {
-                // A missing file holds no data, but if we cannot read its modification time
-                // we do not know whether to clear this storage key.
-                if (stat.error().is_errno() && stat.error().code() == ENOENT)
-                    return {};
-                return stat.release_error();
-            }
-            sizes_of_storage_key.size += static_cast<u64>(stat.value().st_size);
-            auto modified = UnixDateTime::from_seconds_since_epoch(stat.value().st_mtime);
-            if (!sizes_of_storage_key.last_modified.has_value() || *sizes_of_storage_key.last_modified < modified)
-                sizes_of_storage_key.last_modified = modified;
-            return {};
+            return account_for_file(sizes_of_storage_key, m_database->result_column<i64>(statement_id, 1));
         }));
     // A write after a clock rollback can move a file out of range between a failed clear and its retry.
     // File IDs increase on insertion. Keep the key selected only while it still has a file from that clear.
@@ -985,20 +1032,26 @@ bool FileSystemStore::remove_storage_keys_modified_since(UnixDateTime since)
     auto by_key = sizes_of_storage_keys();
     if (by_key.is_error()) {
         warnln("Unable to list stored file systems: {}", by_key.error());
+        if (since != UnixDateTime::earliest())
+            m_incomplete_clear_since = min(m_incomplete_clear_since.value_or(since), since);
         return false;
     }
 
     bool success = true;
     // NB: A storage key whose file system has no files in it holds nothing that tells when it was last written.
     for (auto const& [storage_key, sizes] : by_key.value()) {
-        if (sizes.last_modified.has_value() && *sizes.last_modified < since)
+        if (sizes.last_modified.has_value() && *sizes.last_modified < since) {
+            // The new selection can be narrower than the clear that failed to list the files.
+            remember_files_in_range(storage_key, sizes);
             continue;
+        }
         if (!remove_entries_of_storage_key(storage_key, sizes.last_modified.value_or(UnixDateTime::latest()))) {
             if (sizes.last_modified.has_value())
                 m_failed_clears.set(storage_key, { sizes.newest_file_id, *sizes.last_modified });
             success = false;
         }
     }
+    m_incomplete_clear_since.clear();
     if (!remove_pending_files(since))
         success = false;
     return success;

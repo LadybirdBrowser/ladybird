@@ -149,8 +149,12 @@ private:
         u64 size { 0 };
         EntryID oldest_file_id { NumericLimits<EntryID>::max() };
         EntryID newest_file_id { ROOT };
+        EntryID newest_file_in_range { ROOT };
         Optional<UnixDateTime> last_modified;
     };
+    ErrorOr<void> account_for_file(StorageKeySizes&, EntryID);
+    void remember_files_in_range(String const& storage_key, StorageKeySizes const&);
+    ErrorOr<void> remember_files_before_change(String const& storage_key);
     ErrorOr<HashMap<String, StorageKeySizes>> sizes_of_storage_keys();
     Web::FileSystem::Response request_capacity(Owner, Web::FileSystem::Request const&);
 
@@ -177,6 +181,7 @@ private:
         UnixDateTime last_modified;
     };
     HashMap<String, FailedClear> m_failed_clears;
+    Optional<UnixDateTime> m_incomplete_clear_since;
 
     HashMap<EntryID, Lock> m_locks;
     HashMap<u64, OpenHandle> m_handles;
