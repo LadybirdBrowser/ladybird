@@ -3765,7 +3765,7 @@
             },
             update(...args) {
                 if (args.length > 3) throw new TypeErrorConstructor("Incorrect argument types for menus.update.");
-                return updateMenu(...args);
+                return ReflectApply(updateMenu, undefined, args);
             },
             // NB: The Hub answers with the IDs of the items that it removed, the item and those under it.
             remove: menusFunction("remove", atMostArguments("menus.remove", 1, firstArgument), removed => {
@@ -4716,7 +4716,7 @@
             (...args) => {
                 if (args.length > count + (takesCallback ? 1 : 0))
                     throw new TypeErrorConstructor(`Incorrect argument types for ${namespaceName}.${name}.`);
-                return invoke(...args);
+                return ReflectApply(invoke, undefined, args);
             };
         const getter = (name, takesCallback = true) =>
             checkedCall(

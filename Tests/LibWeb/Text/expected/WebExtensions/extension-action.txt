@@ -73,6 +73,7 @@ invalid target: true
 target for user settings: true
 getTitle extra argument before callback: true
 getUserSettings extra argument before callback: true
+setTitle without an array iterator: undefined
 chrome.action: undefined, chrome.browserAction: undefined
 badge: undefined
 shown: false

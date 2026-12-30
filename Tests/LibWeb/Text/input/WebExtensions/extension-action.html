@@ -69,6 +69,7 @@
             await run("options");
             await run("invalid changes");
             await run("invalid queries");
+            await run("array iterator");
 
             pageAction = JSON.parse(await internals.loadTestExtension("page-action"));
             const pageActionFrame = document.createElement("iframe");
