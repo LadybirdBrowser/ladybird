@@ -232,7 +232,7 @@ TEST_CASE(retiring_a_private_session_settles_pending_requests)
     Core::EventLoop::current().spin_until([&] { return received; });
 
     auto estimate = manager.estimate_cache_size_accessed_since(UnixDateTime::earliest());
-    auto clear = manager.clear_cache(UnixDateTime::earliest());
+    auto clear = manager.clear_cache(UnixDateTime::earliest(), { .private_session_id = session->id() });
     session = nullptr;
     EXPECT(!instance->control_client().is_open());
     Core::EventLoop::current().spin_until([&] { return finished && estimate->is_resolved() && clear->is_resolved(); });
@@ -422,7 +422,12 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
     Test::HeadlessTestEnvironment environment { "TestPrivateViewSiteData"sv };
     auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv).string()));
-    Test::PageServer server([](StringView path, StringView request) -> Test::PageResponse {
+    size_t requests = 0;
+    Test::PageServer server([&](StringView path, StringView request) -> Test::PageResponse {
+        if (path == "/cached"sv) {
+            ++requests;
+            return { .cache_control = "max-age=3600"sv, .body = "!"sv };
+        }
         if (path == "/copy"sv)
             return { .body = "<script>document.title = 'result:' + (sessionStorage.marker || 'empty')</script>"sv };
         if (path == "/write"sv)
@@ -447,6 +452,15 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
     Core::EventLoop::current().spin_until([] { return !WebView::Application::private_session_if_open(); });
     auto old_view = visit("/read"sv);
     EXPECT_EQ(old_view->title(), "result:empty"sv);
+
+    // Resetting private browsing can leave the old views alive while the next session opens.
+    // A clear for the new session should leave the response in the old view's cache.
+    auto fetch = [](auto& view) {
+        auto title = view->title();
+        view->run_javascript("fetch('/cached').then(response => response.text()).then(text => document.title += text)"_string);
+        EXPECT(Test::spin_until([&] { return title != view->title(); }));
+    };
+    fetch(old_view);
     old_view->run_javascript("sessionStorage.marker = 'previous'; document.title = 'ready'"_string);
     VERIFY(Test::spin_until([&] { return old_view->title() == "ready"sv; }));
     EXPECT_EQ(visit("/copy"sv, old_view->view_id())->title(), "result:previous"sv);
@@ -454,6 +468,23 @@ TEST_CASE(private_views_start_with_fresh_site_data_after_the_last_one_closes)
     auto new_view = visit("/write"sv);
     EXPECT_EQ(visit("/copy"sv, old_view->view_id())->title(), "result:empty"sv);
     EXPECT(!new_view->copy_session_history_from(*old_view));
+
+    fetch(new_view);
+    fetch(old_view);
+    fetch(new_view);
+    EXPECT_EQ(requests, 2u);
+
+    auto& manager = WebView::Application::request_server_manager();
+    TRY_OR_FAIL(manager.clear_cache(UnixDateTime::earliest(), { .private_session_id = new_view->page().client().session().id() })->await());
+    fetch(old_view);
+    EXPECT_EQ(requests, 2u);
+    fetch(new_view);
+    EXPECT_EQ(requests, 3u);
+
+    TRY_OR_FAIL(manager.clear_cache(UnixDateTime::earliest(), { .all_private_sessions = true })->await());
+    fetch(old_view);
+    fetch(new_view);
+    EXPECT_EQ(requests, 5u);
 
     // The host is the same in both views. Clearing its cookie only affects the new session.
     size_t old_removals = 0;
