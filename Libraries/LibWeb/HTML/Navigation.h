@@ -13,8 +13,8 @@
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/StructuredSerializeTypes.h>
-#include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWebCommon/Bindings/Navigation.h>
+#include <LibWebCommon/HTML/UserNavigationInvolvement.h>
 
 namespace Web::HTML {
 

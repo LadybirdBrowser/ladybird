@@ -662,10 +662,6 @@ impl EventCore {
     }
 }
 
-/// An event, as a function that crosses to C++ takes or returns it: C++ sees it as a raw pointer, which every ABI
-/// passes and returns as C does, where a GC::Ref is a class that MSVC returns through a hidden pointer.
-pub type RawEventRef = EventRef;
-
 /// An event that is being dispatched, held by the code that dispatches it, which keeps it alive: the caller of the
 /// dispatch entry point roots it for as long as the dispatch takes. Its core is read anew on every access, so a read
 /// after a call that ran script sees what the script left.

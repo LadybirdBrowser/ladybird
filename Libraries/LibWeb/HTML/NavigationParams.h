@@ -16,7 +16,6 @@
 #include <LibURL/Origin.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWebCommon/Bindings/PerformanceNavigationTiming.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossOriginIsolationMode.h>
@@ -24,6 +23,7 @@
 #include <LibWebCommon/HTML/NavigationParamsDescriptor.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
+#include <LibWebCommon/HTML/UserNavigationInvolvement.h>
 
 namespace Web::HTML {
 

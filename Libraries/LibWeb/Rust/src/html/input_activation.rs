@@ -10,6 +10,7 @@
 //! The legacy-pre-activation and legacy-canceled-activation behaviors are in radio_button_group.rs. Firing events and
 //! asking the page to show pickers stay in C++, which the steps here reach through hooks::input_step().
 
+use crate::dom::dispatch::mouse_event_facts;
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
 use crate::dom::document::is_fully_active;
 use crate::dom::element::as_element;
@@ -23,7 +24,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::entry_node::EntryNode;
 use crate::dom::event::EventRef;
-use crate::dom::hooks;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::html::button::popover_target_attribute_activation_behavior;
@@ -178,15 +178,12 @@ fn run_input_activation_behavior(main_thread: &mut MainThread<'_>, input: NodeRe
 
             // 3. If the user activated the control while explicitly selecting a coordinate, then set the element's
             //    selected coordinate to that coordinate.
-            if event.is_trusted() {
-                let facts = hooks::hyperlink_activation_facts(main_thread, input, event);
-                if facts.is_mouse_event {
-                    // NB: The offsets are CSS pixels in fixed point, which are truncated to integers.
-                    let coordinate = (facts.offset_x / 64, facts.offset_y / 64);
-                    ensure_input_extras(main_thread, input)
-                        .selected_coordinate
-                        .set(coordinate);
-                }
+            if event.is_trusted()
+                && let Some(mouse_event) = mouse_event_facts(main_thread, event)
+            {
+                ensure_input_extras(main_thread, input)
+                    .selected_coordinate
+                    .set((mouse_event.offset_x as i32, mouse_event.offset_y as i32));
             }
 
             // 4. Submit the element's form owner from the element with userInvolvement set to event's user navigation

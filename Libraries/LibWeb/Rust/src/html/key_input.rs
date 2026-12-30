@@ -131,7 +131,7 @@ impl EventHandlerRef {
         NonNull::new(self.0).expect("the steps only use the event handler of a navigable of this process")
     }
 
-    fn non_null(self) -> Option<Self> {
+    pub(super) fn non_null(self) -> Option<Self> {
         (!self.0.is_null()).then_some(self)
     }
 }

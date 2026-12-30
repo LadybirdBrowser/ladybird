@@ -28,7 +28,6 @@
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/UIEvents/EventNames.h>
-#include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
 namespace Web::HTML {
@@ -243,8 +242,7 @@ void web_html_image_element_listen_for_image_document_click(Node* image)
     auto callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*image), GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *image }), [](auto& image, Event* event) {
         if (!event)
             return;
-        if (auto mouse = UIEvents::mouse_event_attributes(*event); mouse.has_value())
-            rust_html_image_toggle_image_document_zoom(image.ptr(), mouse->offset_x, mouse->offset_y);
+        rust_html_image_document_was_clicked(image.ptr(), event);
     }));
     image->add_event_listener(UIEvents::EventNames::click, callback, {});
 }

@@ -227,7 +227,6 @@ set(SOURCES
     HTML/TextTrackList.cpp
     HTML/TimeRanges.cpp
     HTML/TrackEvent.cpp
-    HTML/UserNavigationInvolvement.cpp
     HTML/VideoTrackList.cpp
     HTML/VisibilityStateEntry.cpp
     HTML/Window.cpp

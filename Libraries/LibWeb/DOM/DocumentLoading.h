@@ -11,8 +11,8 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/UserNavigationInvolvement.h>
 #include <LibWebCommon/HTML/DocumentLoading.h>
+#include <LibWebCommon/HTML/UserNavigationInvolvement.h>
 
 namespace Web {
 

@@ -19,8 +19,6 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use super::element_steps::FfiPresentationalHint;
-use super::event::EventRef;
-use super::event::RawEventRef;
 use super::mutation_observers::MutationRecordFacts;
 use super::node_class::NodeClassId;
 use super::node_core::{DOCUMENT_HAS_EDITING_HISTORY, DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE};
@@ -206,7 +204,6 @@ pub struct EditingHooks {
 #[repr(C)]
 pub struct ElementStepHooks {
     pub document_title_changed: extern "C" fn(document: RawNodeRef),
-    pub click_labeled_control: extern "C" fn(label: RawNodeRef, event: RawEventRef, control: RawNodeRef) -> bool,
     pub keyboard_scroll_dom_tree_changed: extern "C" fn(node: RawNodeRef),
     pub theme_color_changed: extern "C" fn(document: RawNodeRef, color: u32),
     pub supported_color_schemes_changed: extern "C" fn(document: RawNodeRef),
@@ -216,7 +213,6 @@ pub struct ElementStepHooks {
     pub accessibility_tree_changed: extern "C" fn(node: RawNodeRef),
     pub set_link_color: extern "C" fn(document: RawNodeRef, kind: LinkColor, has_color: bool, color: u32),
     pub hyperlink_state_changed: extern "C" fn(element: RawNodeRef),
-    pub hyperlink_activation_facts: extern "C" fn(element: RawNodeRef, event: RawEventRef) -> HyperlinkActivationFacts,
     pub repaint_images_associated_with_area: extern "C" fn(area: RawNodeRef),
     pub input_step: extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
     pub format_date_time_parts: unsafe extern "C" fn(
@@ -338,22 +334,6 @@ pub unsafe extern "C" fn rust_dom_register_hooks(hooks: &'static DomHooks) {
 #[inline]
 pub(crate) fn document_title_changed(main_thread: &mut MainThread<'_>, document: NodeRef) {
     (hooks(main_thread).element_steps.document_title_changed)(document);
-}
-
-/// Fires a click event at `control`, the labeled control of `label`, a label element whose activation behavior runs for
-/// `event`, a MouseEvent, as other browsers do: a copy of `event` that keeps its properties, with its offsets relative
-/// to `control`. Answers false, and fires nothing, for a click that ended a drag selection, which leaves the selected
-/// text of the label as it is.
-///
-/// Can run script, allocate and change the tree.
-#[inline]
-pub(crate) fn click_labeled_control(
-    main_thread: &mut MainThread<'_>,
-    label: NodeRef,
-    event: EventRef,
-    control: NodeRef,
-) -> bool {
-    (hooks(main_thread).element_steps.click_labeled_control)(label, event, control)
 }
 
 /// A step that C++ takes for an input element, whose user interface C++ keeps, see [`input_step`].
@@ -1020,39 +1000,6 @@ pub(crate) fn main_thread_task_generation(main_thread: &mut MainThread<'_>) -> u
 #[inline]
 pub(crate) fn hyperlink_state_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     (hooks(main_thread).element_steps.hyperlink_state_changed)(element);
-}
-
-/// What the activation behavior of an element that creates hyperlinks reads of the element and of the event that
-/// activates it, which C++ keeps.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct HyperlinkActivationFacts {
-    /// Whether the event is a MouseEvent.
-    pub is_mouse_event: bool,
-    /// Whether the event is a MouseEvent with the modifier key of the platform for opening a link in a new tab.
-    pub platform_ctrl_key: bool,
-    /// Whether that is the only modifier key of the event, with which the browser opens the link in a background tab,
-    /// and an event that script dispatched may open it there too.
-    pub opens_in_background_tab: bool,
-    /// Whether the element is editable or an editing host.
-    pub is_editable_or_editing_host: bool,
-    /// The user navigation involvement of the event.
-    pub user_involvement: UserNavigationInvolvement,
-    /// The offset of a MouseEvent from the padding edge of its target, in CSS pixels in fixed point with 6 fractional
-    /// bits, as CSSPixels has them.
-    pub offset_x: i32,
-    pub offset_y: i32,
-}
-
-/// What the activation behavior of `element`, an element that creates hyperlinks, reads of it and of `event`.
-///
-/// Runs no script, and leaves the tree as it is.
-pub(crate) fn hyperlink_activation_facts(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    event: EventRef,
-) -> HyperlinkActivationFacts {
-    (hooks(main_thread).element_steps.hyperlink_activation_facts)(element, event)
 }
 
 /// Has the images that use the image map of `area`, an area element, repaint the focus outline of the area.

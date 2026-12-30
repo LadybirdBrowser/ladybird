@@ -15,6 +15,7 @@ use core::ops::ControlFlow;
 use core::ptr::NonNull;
 use std::collections::VecDeque;
 
+use super::document::{UpdateLayoutReason, update_layout};
 use super::element_steps;
 use super::element_steps::ActivationBehaviorStep;
 use super::event::EVENT_PHASE_AT_TARGET;
@@ -182,11 +183,30 @@ pub struct EventHooks {
         modifiers: u32,
         unsafe_creation_time: f64,
     ) -> bool,
+    /// What activation behaviors read of the event, if it is a MouseEvent.
+    pub mouse_event_facts: fn(event: &EventCell) -> Option<MouseEventFacts>,
+    /// Creates the click event for `control`, the labeled control of a label element, from the click `original` on the
+    /// label. Its position in its target is that in `control`, as of the layout of its document, which is up to date.
+    pub create_click_for_labeled_control: fn(control: &NodeCell, original: &EventCell) -> EventRef,
     pub add_event_handler_listener: AddEventHandlerListener,
     pub connect_storage_for_storage_event_listener: fn(window: &EventTargetCell),
     pub notify_page_that_window_listens_for_gamepad_events: fn(window: &EventTargetCell),
     /// Creates the event that the pending animation event queue held for the animation, and dispatches it at its target.
     pub dispatch_pending_animation_event: fn(animation: &AnimationRecordRef, event: &FfiPendingAnimationEvent),
+}
+
+/// What activation behaviors read of a MouseEvent.
+#[derive(Clone, Copy)]
+pub struct MouseEventFacts {
+    pub detail: i32,
+    /// Whether the modifier key of the platform for opening a link in a new tab was held.
+    pub platform_ctrl_key: bool,
+    /// Whether another one of the ctrl, shift, alt and meta keys was held.
+    pub other_modifier_key: bool,
+    pub created_in_isolated_world: bool,
+    /// The offset from the padding edge of the target, in CSS pixels.
+    pub offset_x: f64,
+    pub offset_y: f64,
 }
 
 /// See [`add_event_handler_listener`].
@@ -444,6 +464,24 @@ pub(crate) fn fire_a_synthetic_pointer_event(
         modifiers,
         unsafe_creation_time,
     )
+}
+
+pub(crate) fn mouse_event_facts(main_thread: &mut MainThread<'_>, event: EventRef) -> Option<MouseEventFacts> {
+    (hooks(main_thread).mouse_event_facts)(event.cell())
+}
+
+/// Fires a click event at `control`, the labeled control of a label element that was clicked with `original`. It is a
+/// copy of `original` that keeps its properties, with its offsets relative to `control`.
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn click_labeled_control(main_thread: &mut MainThread<'_>, control: NodeRef, original: EventRef) {
+    update_layout(
+        main_thread,
+        control.document(),
+        UpdateLayoutReason::HTMLLabelElementActivationBehavior,
+    );
+    let click = (hooks(main_thread).create_click_for_labeled_control)(control.cell(), original.cell());
+    dispatch_event_at(main_thread, click, control.into());
 }
 
 /// Like [`fire_a_synthetic_pointer_event`], with the creation time of the triggering input.

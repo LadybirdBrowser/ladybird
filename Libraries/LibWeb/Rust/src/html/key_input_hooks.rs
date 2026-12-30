@@ -24,6 +24,8 @@ pub struct PointersHooks {
     /// The content navigable of a navigable container, if it has one, as Ok of its event handler, or as Err where
     /// another process hosts it.
     pub content_navigable: fn(container: &NodeCell) -> Option<Result<EventHandlerRef, ()>>,
+    /// Whether the mouse is selecting text in the navigable, or did so until it was released just now.
+    pub is_handling_mouse_selection: fn(EventHandlerRef) -> bool,
     /// The element that the release of Space activates, which the event handler holds weakly.
     pub keyboard_activation_target: fn(EventHandlerRef) -> Option<NonNull<NodeCell>>,
     /// Sets that element, which is being activated from now on, or none, which stops the activation.

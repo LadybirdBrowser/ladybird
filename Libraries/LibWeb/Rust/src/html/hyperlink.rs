@@ -36,7 +36,9 @@ use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 use crate::dom::attributes::changed_attribute_value;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::dispatch::mouse_event_facts;
 use crate::dom::document::is_fully_active;
+use crate::dom::editability::is_editable_or_editing_host;
 use crate::dom::element::Element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
@@ -57,6 +59,7 @@ use crate::dom::strings::StringField;
 use crate::dom::trace::{InterfaceObjectMember, InterfaceObjectRef};
 use crate::dom::tree::for_each_shadow_including_descendant;
 use crate::html::environments::EnvironmentSettingsObjectCore;
+use crate::html::form::user_navigation_involvement;
 use crate::html::hover_link::update_hover_link;
 use crate::html::image::referrer_policy_attribute_state;
 use crate::html::microsyntaxes::code_units;
@@ -103,6 +106,8 @@ unsafe extern "C" {
         proposed_filename: usize,
         referrer_policy: usize,
     );
+    /// Whether the page of `document` handles a click of the user that opens a link in a background tab.
+    fn web_dom_document_page_handles_background_tab_click(document: RawNodeRef) -> bool;
 }
 
 /// The raw word of the interned string of the href attribute.
@@ -1187,28 +1192,21 @@ pub(crate) fn has_activation_behavior(main_thread: &MainThread<'_>, element: Nod
 
 /// The activation behavior of an a, area, SVG a or MathML a element.
 pub(crate) fn activation_behavior(main_thread: &mut MainThread<'_>, element: NodeRef, event: EventRef, _: bool) {
-    let facts = hooks::hyperlink_activation_facts(main_thread, element, event);
-
     // INTEROP: Browsers do not follow a hyperlink that the user activates while it is being edited.
     if matches!(
         element.class_id(),
         NodeClassId::HTMLAnchorElement | NodeClassId::MathMLAnchorElement
     ) && event.is_trusted()
-        && facts.is_editable_or_editing_host
+        && is_editable_or_editing_host(main_thread, element)
     {
         return;
     }
 
-    activate_the_hyperlink(main_thread, element, event, facts);
+    activate_the_hyperlink(main_thread, element, event);
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#links-created-by-a-and-area-elements
-fn activate_the_hyperlink(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    event: EventRef,
-    facts: hooks::HyperlinkActivationFacts,
-) {
+fn activate_the_hyperlink(main_thread: &mut MainThread<'_>, element: NodeRef, event: EventRef) {
     // The activation behavior of an a or area element element given an event event is:
 
     // 1. If element has no href attribute, then return.
@@ -1223,12 +1221,20 @@ fn activate_the_hyperlink(
     //          script opens, so it is followed as if it had target="_blank" and rel="noopener". That tab opens in the
     //          background for the same modifier keys as the user's own click, but only if script of another world
     //          dispatched the click, or the page handles such a click of the user.
-    let in_new_top_level_traversable = if !(facts.is_mouse_event && facts.platform_ctrl_key) {
-        InNewTopLevelTraversable::No
-    } else if facts.opens_in_background_tab {
-        InNewTopLevelTraversable::InBackground
-    } else {
-        InNewTopLevelTraversable::InForeground
+    let mouse_event = mouse_event_facts(main_thread, event);
+    let in_new_top_level_traversable = match mouse_event {
+        Some(mouse_event) if mouse_event.platform_ctrl_key => {
+            // SAFETY: The document is live.
+            if !mouse_event.other_modifier_key
+                && (mouse_event.created_in_isolated_world
+                    || unsafe { web_dom_document_page_handles_background_tab_click(element.document()) })
+            {
+                InNewTopLevelTraversable::InBackground
+            } else {
+                InNewTopLevelTraversable::InForeground
+            }
+        }
+        _ => InNewTopLevelTraversable::No,
     };
     if in_new_top_level_traversable != InNewTopLevelTraversable::No && event.is_trusted() {
         return;
@@ -1248,15 +1254,14 @@ fn activate_the_hyperlink(
         // 2. If event's isTrusted attribute is initialized to true, then set x to the distance in CSS pixels from the
         //    left edge of the image to the location of the click, and set y to the distance in CSS pixels from the top
         //    edge of the image to the location of the click.
-        let (x, y) = match event.is_trusted() && facts.is_mouse_event {
-            true => (facts.offset_x, facts.offset_y),
-            false => (0, 0),
+        let (x, y) = match mouse_event {
+            Some(mouse_event) if event.is_trusted() => (mouse_event.offset_x, mouse_event.offset_y),
+            _ => (0.0, 0.0),
         };
 
         // 3. If x is negative, set x to 0.
         // 4. If y is negative, set y to 0.
-        // NB: The offsets are CSS pixels in fixed point, which are clamped before they are truncated to integers.
-        let (x, y) = (x.max(0) >> 6, y.max(0) >> 6);
+        let (x, y) = (x.max(0.0) as i32, y.max(0.0) as i32);
 
         // 5. Set hyperlinkSuffix to the concatenation of U+003F (?), the value of x expressed as a base-ten integer using
         //    ASCII digits, U+002C (,), and the value of y expressed as a base-ten integer using ASCII digits.
@@ -1264,7 +1269,7 @@ fn activate_the_hyperlink(
     }
 
     // 4. Let userInvolvement be event's user navigation involvement.
-    let user_involvement = facts.user_involvement;
+    let user_involvement = user_navigation_involvement(event);
 
     // 5. If the user has expressed a preference to download the hyperlink, then set userInvolvement to "browser UI".
     // NOTE: That is, if the user has expressed a specific preference for downloading, this no longer counts as merely

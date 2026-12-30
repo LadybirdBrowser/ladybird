@@ -51,6 +51,7 @@ pub(crate) const HOOKS: PointersHooks = PointersHooks {
             None => content.is_in_another_process().then_some(Err(())),
         }
     },
+    is_handling_mouse_selection: |handler| pointers_of(&handler).selection.is_going_on(),
     keyboard_activation_target: |handler| pointers_of(&handler).keyboard_activation_target.get().map(cell_of),
     set_keyboard_activation_target: |handler, element| {
         pointers_of(&handler).set_keyboard_activation_target(Vm::of_this_thread(), element.map(DomNode::from));

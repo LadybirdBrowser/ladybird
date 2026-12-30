@@ -7,15 +7,8 @@
 
 #pragma once
 
-#include <AK/Optional.h>
-#include <AK/Span.h>
-#include <AK/Utf16FlyString.h>
-#include <LibGC/Ptr.h>
-#include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
-#include <LibWebCommon/Page/InputEvent.h>
-#include <LibWebCommon/PixelUnits.h>
 #include <LibWebCommon/WebIDL/Types.h>
 
 namespace Web::UIEvents {
@@ -26,74 +19,6 @@ namespace Web::UIEvents {
 // https://w3c.github.io/pointerevents/#dom-pointerevent-pointerid
 // The mouse is the one pointer there is, and this is its id in every pointer event of it.
 constexpr WebIDL::Long mouse_pointer_id = 0;
-
-// What the platform tells of a pointing device as an event of it is created, with the coordinates of the event.
-struct PlatformPointerInput {
-    CSSPixelPoint screen;
-    CSSPixelPoint page;
-    CSSPixelPoint client;
-    CSSPixelPoint offset;
-    CSSPixelPoint layer;
-    CSSPixelPoint movement {};
-    // A MouseButton, MouseButton flags and KeyModifier flags.
-    u32 button { 0 };
-    u32 buttons { 0 };
-    u32 modifiers { 0 };
-    i32 detail { 0 };
-};
-
-// The state of a MouseEvent, which C++ receives with the values of the attributes when it reads one.
-struct MouseEventData {
-    // The modifier keys, https://w3c.github.io/uievents/#dictdef-eventmodifierinit, of which C++ reads only these.
-    enum Modifier : u16 {
-        Ctrl = 1 << 0,
-        Shift = 1 << 1,
-        Alt = 1 << 2,
-        Meta = 1 << 3,
-    };
-
-    double screen_x { 0 };
-    double screen_y { 0 };
-    double page_x { 0 };
-    double page_y { 0 };
-    double client_x { 0 };
-    double client_y { 0 };
-    double offset_x { 0 };
-    double offset_y { 0 };
-    double movement_x { 0 };
-    double movement_y { 0 };
-    i32 layer_x { 0 };
-    i32 layer_y { 0 };
-    i16 button { 0 };
-    u16 buttons { 0 };
-    u16 modifiers { 0 };
-    // Whether script of a world other than the main one created the event.
-    bool created_in_isolated_world { false };
-    // Whether the event occurred at a position, unlike one that a click() call makes.
-    bool has_position { false };
-
-    bool ctrl_key() const { return modifiers & Ctrl; }
-    bool meta_key() const { return modifiers & Meta; }
-    bool platform_ctrl_key() const
-    {
-#if defined(AK_OS_MACOS)
-        return meta_key();
-#else
-        return ctrl_key();
-#endif
-    }
-};
-
-// A PointerEvent for the labeled control, from the click on its label.
-GC::Ref<DOM::Event> create_click_for_labeled_control(DOM::Node& control, DOM::Event const& original);
-
-// The state of the event with the values of the attributes, if it is a mouse event.
-Optional<MouseEventData> mouse_event_attributes(DOM::Event const&);
-
-i32 mouse_event_detail(DOM::Event const&);
-
-// Makes the offsetX, offsetY, layerX and layerY of the event, which is a mouse event, relative to the target.
-void move_mouse_event_to_target(DOM::Event&, DOM::Node const& target);
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fire-a-click-event
 WEB_API void fire_a_click_event(DOM::Element& target);

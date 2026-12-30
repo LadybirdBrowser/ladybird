@@ -9,7 +9,8 @@
 <button><label for="checkbox" id="in-button">Check</label></button><br>
 <label for="checkbox" id="unselectable"><span>Check</span></label><br>
 <label for="checkbox" id="canceled" onmousedown="event.preventDefault()">Check</label><br>
-<label for="checkbox" id="selectable">Select this text</label>
+<label for="checkbox" id="selectable">Select this text</label><br>
+<label for="checkbox" id="across-shadow-root"><span id="host"><template shadowrootmode="open">Select this</template></span> text</label>
 <script>
     test(() => {
         const checkbox = document.getElementById("checkbox");
@@ -30,5 +31,14 @@
         internals.mouseMove(rect.x + 60, y, 0, 1);
         internals.mouseUp(rect.x + 60, y);
         println(`drag: selected=${!selection.isCollapsed}, checked=${checkbox.checked}`);
+
+        checkbox.checked = false;
+        selection.removeAllRanges();
+        const labelRect = document.getElementById("across-shadow-root").getBoundingClientRect();
+        const labelY = labelRect.y + labelRect.height / 2;
+        internals.mouseDown(labelRect.x + 2, labelY);
+        internals.mouseMove(labelRect.right - 2, labelY, 0, 1);
+        internals.mouseUp(labelRect.right - 2, labelY);
+        println(`drag out of a shadow tree: checked=${checkbox.checked}`);
     });
 </script>
