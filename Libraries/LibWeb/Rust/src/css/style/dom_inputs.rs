@@ -346,12 +346,10 @@ pub(crate) fn record_element_custom_states_changed(_: &mut MainThread<'_>, eleme
     let Some((host, node)) = published_host(&element) else {
         return;
     };
-    let atoms: Vec<StyleAtomID> = custom_states::with_custom_states(element, |states| {
-        states
-            .iter()
-            // SAFETY: The state is live for the call.
-            .map(|state| unsafe { host_atoms::intern(host, state.raw_identity()) })
-            .collect()
+    let mut atoms: Vec<StyleAtomID> = Vec::new();
+    custom_states::for_each_matched_custom_state(element, |state| {
+        // SAFETY: The state is live for the call.
+        atoms.push(unsafe { host_atoms::intern(host, state.raw_identity()) });
     });
     host.engine_memo()
         .projection

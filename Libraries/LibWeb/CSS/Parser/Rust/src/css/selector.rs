@@ -125,6 +125,18 @@ pub enum PseudoClassParameterType {
     LevelList,
     RelativeSelectorList,
     SelectorList,
+    ViewTransitionTypeList,
+}
+
+/// The name of the custom state that stands for an active type of the view transition of a document: its document
+/// element is in the state while `:active-view-transition-type()` matches it for `view_transition_type`. It starts with a
+/// null, which no name in a selector has, so that `:state()` never names it.
+#[must_use]
+pub fn view_transition_type_state_name(view_transition_type: &[u16]) -> Vec<u16> {
+    "\0active-view-transition-type "
+        .encode_utf16()
+        .chain(view_transition_type.iter().copied())
+        .collect()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

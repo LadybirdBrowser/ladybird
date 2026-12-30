@@ -34,6 +34,15 @@ pub struct LanguageRange {
     pub is_string: bool,
 }
 
+/// An argument of `:active-view-transition-type()`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ViewTransitionTypeSelector {
+    /// The type as written, or empty for `*`.
+    pub name: SelectorString,
+    /// The process style atom of the custom state that stands for the type.
+    pub state: StyleAtomID,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PseudoClassSelector {
     pub pseudo_class: PseudoClassType,
@@ -45,6 +54,7 @@ pub struct PseudoClassSelector {
     /// The identifier as a process style atom, where the pseudo-class names a state by it.
     pub identifier_identity: StyleAtomID,
     pub levels: Box<[i64]>,
+    pub view_transition_types: Box<[ViewTransitionTypeSelector]>,
     pub is_forgiving: bool,
     /// Whether an odd number of `:not()` are around a `:has-text()`.
     pub is_negated: bool,

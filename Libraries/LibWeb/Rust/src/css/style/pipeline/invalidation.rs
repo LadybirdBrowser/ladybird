@@ -752,9 +752,12 @@ fn own_triggers(simple: &SimpleSelector<'_>, names: &mut AcquiredNames) -> Small
                 PseudoClassType::Heading => smallvec::smallvec![Trigger::Heading],
                 PseudoClassType::HasText => smallvec::smallvec![Trigger::Text(pseudo_class.identifier_identity)],
                 PseudoClassType::Empty => smallvec::smallvec![Trigger::Emptiness],
-                PseudoClassType::State if !pseudo_class.identifier_identity.is_none() => {
-                    smallvec::smallvec![Trigger::CustomState(pseudo_class.identifier_identity)]
-                }
+                PseudoClassType::State | PseudoClassType::ActiveViewTransitionType => pseudo_class
+                    .custom_states
+                    .iter()
+                    .copied()
+                    .map(Trigger::CustomState)
+                    .collect(),
                 _ => SmallVec::new(),
             }
         }

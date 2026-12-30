@@ -17,6 +17,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
+use crate::dom::view_transition_tree::with_active_view_transition_type_states;
 use crate::stage::OnMainThread;
 
 /// The set entries of the CustomStateSet of an element, in insertion order.
@@ -24,15 +25,35 @@ use crate::stage::OnMainThread;
 pub(crate) struct CustomStatesField(RefCell<Vec<Utf16FlyString>>);
 
 /// Calls `callback` with the custom states of `element`, in insertion order.
-pub(crate) fn with_custom_states<R>(element: NodeRef, callback: impl FnOnce(&[Utf16FlyString]) -> R) -> R {
+fn with_custom_states<R>(element: NodeRef, callback: impl FnOnce(&[Utf16FlyString]) -> R) -> R {
     match rare_extras(element).and_then(|extras| extras.rarer()) {
         Some(rarer) => callback(&rarer.custom_states.0.borrow()),
         None => callback(&[]),
     }
 }
 
-/// Whether `element` is in the custom state whose raw identity is `state`.
-pub(crate) fn has_custom_state(element: NodeRef, state: usize) -> bool {
+/// Calls `callback` with each custom state of `element` that selectors match, which are those of its CustomStateSet and
+/// those that stand for the active types of a view transition.
+pub(crate) fn for_each_matched_custom_state(element: NodeRef, mut callback: impl FnMut(&Utf16FlyString)) {
+    with_custom_states(element, |states| {
+        // NB: No selector names a state that starts with a null, which the states of active types do.
+        let is_nameable = |state: &&Utf16FlyString| state.is_empty() || state.as_units().code_unit_at(0) != 0;
+        states.iter().filter(is_nameable).for_each(&mut callback);
+    });
+    with_active_view_transition_type_states(element, |states| {
+        states.unwrap_or_default().iter().for_each(&mut callback);
+    });
+}
+
+/// Whether selectors match `element` as being in the custom state whose raw identity is `state`.
+pub(crate) fn matches_custom_state(element: NodeRef, state: usize) -> bool {
+    let mut matches = false;
+    for_each_matched_custom_state(element, |existing| matches |= existing.raw_identity() == state);
+    matches
+}
+
+/// Whether the CustomStateSet of `element` has the state whose raw identity is `state`.
+fn has_custom_state(element: NodeRef, state: usize) -> bool {
     with_custom_states(element, |states| {
         states.iter().any(|existing| existing.raw_identity() == state)
     })

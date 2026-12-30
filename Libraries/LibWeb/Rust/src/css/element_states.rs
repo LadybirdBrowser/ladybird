@@ -22,6 +22,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::flat_tree_parent;
 use crate::dom::strings::StringField;
 use crate::dom::top_layer::rendered_in_top_layer;
+use crate::dom::view_transition_tree::has_active_view_transition;
 use crate::html::body::{has_link_color_hints, has_link_colors};
 use crate::html::constraint_validation::{is_candidate_for_constraint_validation, satisfies_its_constraints};
 use crate::html::dialog;
@@ -572,6 +573,7 @@ pub(crate) fn arrival_states(
         document.picture_in_picture_element() == Some(element),
     );
     set(FfiStateFact::Active, is_being_activated(element));
+    set(FfiStateFact::ActiveViewTransition, has_active_view_transition(element));
     set(FfiStateFact::Defined, custom_element_state(element).is_defined());
     set(FfiStateFact::Focus, focused);
     set(
@@ -713,6 +715,7 @@ pub(crate) fn element_matches_state(main_thread: &MainThread<'_>, element: NodeR
     let main_thread = &mut owned;
     match fact {
         StateFact::Active => is_being_activated(element),
+        StateFact::ActiveViewTransition => has_active_view_transition(element),
         StateFact::Defined => custom_element_state(element).is_defined(),
         StateFact::Focus => has_the_focus(element, focused_area(element.document())),
         StateFact::FocusVisible => {

@@ -84,7 +84,7 @@ pub(crate) fn never_matches(compound: &CompoundRef<'_>) -> bool {
             PseudoClassType::Has | PseudoClassType::Is | PseudoClassType::Where => {
                 pseudo_class.argument_selector_list.is_empty()
             }
-            PseudoClassType::State => pseudo_class.identifier_identity.is_none(),
+            PseudoClassType::State => pseudo_class.custom_states.is_empty(),
             _ => false,
         },
         SimpleSelector::Invalid(_) => true,
@@ -177,7 +177,8 @@ fn simple_revalidates(simple: &SimpleSelector<'_>) -> bool {
             | PseudoClassType::Lang
             | PseudoClassType::Dir
             | PseudoClassType::Heading
-            | PseudoClassType::State => false,
+            | PseudoClassType::State
+            | PseudoClassType::ActiveViewTransitionType => false,
             PseudoClassType::Is | PseudoClassType::Where | PseudoClassType::Not => {
                 any(pseudo_class.argument_selector_list)
             }
@@ -302,10 +303,17 @@ fn simple_dispatch_keys(simple: &SimpleSelector<'_>) -> Option<SmallVec<[Dispatc
                 .argument_selector_list
                 .single()
                 .and_then(|argument| compound_dispatch_keys(&argument.first_compound())),
-            PseudoClassType::State if !pseudo_class.identifier_identity.is_none() => {
-                Some(smallvec::smallvec![DispatchKey::CustomState(
-                    pseudo_class.identifier_identity
-                )])
+            PseudoClassType::State | PseudoClassType::ActiveViewTransitionType
+                if (1..=MAX_DISPATCH_KEYS).contains(&pseudo_class.custom_states.len()) =>
+            {
+                Some(
+                    pseudo_class
+                        .custom_states
+                        .iter()
+                        .copied()
+                        .map(DispatchKey::CustomState)
+                        .collect(),
+                )
             }
             // NB: A state without a posting names nothing to find its elements by, and admitting it
             //     would take the compound away from names that do.
@@ -487,8 +495,10 @@ impl SelectorSummary {
                 let list = pseudo_class.argument_selector_list;
                 match pseudo_class.pseudo_class {
                     PseudoClassType::Has => self.add_list(list, true),
-                    PseudoClassType::State if !pseudo_class.identifier_identity.is_none() => {
-                        self.arrival_key(in_argument, DispatchKey::CustomState(pseudo_class.identifier_identity));
+                    PseudoClassType::State | PseudoClassType::ActiveViewTransitionType => {
+                        for &state in pseudo_class.custom_states {
+                            self.arrival_key(in_argument, DispatchKey::CustomState(state));
+                        }
                     }
                     PseudoClassType::Lang => self.arrival_key(in_argument, DispatchKey::Language),
                     // NB: Which direction `:dir()` names is a fact of the tree's shape as an arrival

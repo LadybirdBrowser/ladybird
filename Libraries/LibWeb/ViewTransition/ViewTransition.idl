@@ -2,23 +2,25 @@
 callback ViewTransitionUpdateCallback = Promise<any> ();
 
 // https://drafts.csswg.org/css-view-transitions-1/#viewtransition
-[Exposed=Window, ImplementedIn=Rust]
+[Experimental, Exposed=Window, ImplementedIn=Rust]
 interface ViewTransition {
     readonly attribute Promise<undefined> updateCallbackDone;
     readonly attribute Promise<undefined> ready;
     readonly attribute Promise<undefined> finished;
     undefined skipTransition();
+    // https://drafts.csswg.org/css-view-transitions-2/#dom-viewtransition-types
+    [SameObject] readonly attribute ViewTransitionTypeSet types;
 };
 
-// https://drafts.csswg.org/css-view-transitions-1/#additions-to-document-api
-partial interface Document {
-    [Experimental] ViewTransition startViewTransition(optional ViewTransitionUpdateCallback updateCallback);
+// https://drafts.csswg.org/css-view-transitions-2/#dictdef-startviewtransitionoptions
+dictionary StartViewTransitionOptions {
+    ViewTransitionUpdateCallback? update = null;
+    sequence<DOMString>? types = null;
+    // FIXME: sequence<ShadowRoot> shadowRoots = [];
 };
 
 // https://drafts.csswg.org/css-view-transitions-2/#additions-to-document-api
 partial interface Document {
-    // FIXME: ViewTransition startViewTransition(
-    //     optional (ViewTransitionUpdateCallback or StartViewTransitionOptions) callbackOptions = {}
-    // );
+    [Experimental] ViewTransition startViewTransition(optional (ViewTransitionUpdateCallback or StartViewTransitionOptions) callbackOptions = {});
     [Experimental] readonly attribute ViewTransition? activeViewTransition;
 };

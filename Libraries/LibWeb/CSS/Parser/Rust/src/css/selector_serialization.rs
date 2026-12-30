@@ -197,6 +197,11 @@ fn serialize_simple_selector(sink: &mut TextSink, selector: &SimpleSelector, con
                         sink.push_ascii(&level.to_string());
                     });
                 }
+                PseudoClassParameterType::ViewTransitionTypeList => {
+                    sink.push_separated(pseudo_class.view_transition_types.iter(), ", ", |sink, name| {
+                        serialize_identifier(sink, name);
+                    });
+                }
             }
             sink.push_ascii(")");
         }

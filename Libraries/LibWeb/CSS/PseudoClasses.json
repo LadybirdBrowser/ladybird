@@ -15,6 +15,13 @@
   "-webkit-full-screen": {
     "legacy-alias-for": "fullscreen"
   },
+  "active-view-transition": {
+    "argument": "",
+    "style-engine-state": true
+  },
+  "active-view-transition-type": {
+    "argument": "<view-transition-type>#"
+  },
   "active": {
     "argument": "",
     "style-engine-state": true

@@ -16,12 +16,13 @@ use super::parser::rows::{Cv, Name, Rows, Values};
 use super::selector::{
     AnPlusBPattern, AttributeCaseType, AttributeMatchType, Combinator, Direction, NamespaceType,
     PseudoClassParameterType, PseudoClassType, PseudoElementParameterType, PseudoElementType, SelectorString,
+    view_transition_type_state_name,
 };
 use super::selector::{NameSelector, QualifiedName, SelectorListRef, SelectorRef};
 use super::selector_tree::{
     AttributeSelector, CompiledSelector, CompoundSelector, LanguageRange, PseudoClassSelector, PseudoElementSelector,
     PseudoElementValue, SelectorList, SimpleSelector, SimpleSelectorVec, TransitionNameAndClassSelector,
-    TransitionNameSelector, search_text_match_filter,
+    TransitionNameSelector, ViewTransitionTypeSelector, search_text_match_filter,
 };
 use crate::css::style::AtomLease;
 use crate::css::style::index::StyleAtomID;
@@ -73,6 +74,7 @@ fn pseudo_class_selector(pseudo_class: PseudoClassType) -> PseudoClassSelector {
         identifier: None,
         identifier_identity: StyleAtomID::NONE,
         levels: Box::new([]),
+        view_transition_types: Box::new([]),
         is_forgiving: false,
         is_negated: false,
     }
@@ -948,7 +950,8 @@ impl<'a> SelectorParser<'a> {
             PseudoClassParameterType::String
             | PseudoClassParameterType::Ident
             | PseudoClassParameterType::LanguageRanges
-            | PseudoClassParameterType::LevelList => {
+            | PseudoClassParameterType::LevelList
+            | PseudoClassParameterType::ViewTransitionTypeList => {
                 self.parse_pseudo_class_arguments(&mut selector, parameter_type, values)?;
             }
             PseudoClassParameterType::SelectorList | PseudoClassParameterType::RelativeSelectorList => {
@@ -1056,6 +1059,26 @@ impl<'a> SelectorParser<'a> {
                     levels.push(value as i64);
                 }
                 selector.levels = levels.into_boxed_slice();
+            }
+            // https://drafts.csswg.org/css-view-transitions-2/#the-active-view-transition-type-pseudo
+            // :active-view-transition-type( <custom-ident># )
+            // NB: `none` and a name starting with "-ua-" are no <view-transition-type>s, so they match nothing.
+            PseudoClassParameterType::ViewTransitionTypeList => {
+                let mut types = Vec::new();
+                for values in split_on_commas(values) {
+                    let mut stream = values;
+                    stream.discard_whitespace();
+                    let ident = stream.next().and_then(|value| value.ident()).ok_or(())?;
+                    stream.discard_whitespace();
+                    if !stream.is_empty() || is_css_wide_keyword(&ident) || ascii_eq(&ident, "default") {
+                        return Err(());
+                    }
+                    types.push(ViewTransitionTypeSelector {
+                        name: SelectorString::from_utf16(&ident),
+                        state: self.name(&view_transition_type_state_name(&ident)),
+                    });
+                }
+                selector.view_transition_types = types.into_boxed_slice();
             }
             _ => unreachable!("the pseudo-class takes selectors or nothing"),
         }

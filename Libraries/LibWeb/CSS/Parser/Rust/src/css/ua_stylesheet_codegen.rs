@@ -1103,6 +1103,13 @@ impl Emitter {
                 ArgumentRare::Levels { levels } => {
                     format!("ArgumentRare::Levels {{ levels: {} }}", Self::emit_pool_range(levels))
                 }
+                ArgumentRare::ViewTransitionTypes { names, states } => {
+                    format!(
+                        "ArgumentRare::ViewTransitionTypes {{ names: {}, states: {} }}",
+                        Self::emit_pool_range(names),
+                        Self::emit_pool_range(states)
+                    )
+                }
             })
             .collect();
         let arguments_ref = emit_slice(&mut self.decls, "ARGUMENTS", "ArgumentRare", &arguments);

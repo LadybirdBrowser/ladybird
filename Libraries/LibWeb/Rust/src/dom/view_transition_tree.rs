@@ -39,7 +39,9 @@ use crate::animations::animation::AnimationHandle;
 use crate::animations::timeline::TimelineKind;
 use crate::animations::timeline_host::document_animations;
 use crate::animations::timing::AnimationPlayState;
-use crate::css::selector::PseudoElementType;
+use crate::css::selector::{PseudoElementType, view_transition_type_state_name};
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::{record_element_custom_states_changed, record_element_state_changed};
 use crate::css::style::{arrival_walk, departure_walk};
 use crate::painting::replaced_paint_facts::ImagePaintFacts;
 pub use crate::painting::view_transition_image::{ViewTransitionCapture, ViewTransitionImage};
@@ -85,6 +87,9 @@ impl ViewTransitionPseudoElement {
 struct ViewTransitionExtras {
     /// The root of the view transition tree of a document, while it has one.
     tree_root: NodeMember,
+    /// The custom states of the document element of a document that stand for the active types of its active view
+    /// transition, while it has one.
+    active_type_states: RefCell<Option<Vec<Utf16FlyString>>>,
     /// The element whose pseudo-element an element of a view transition tree stands for.
     originating_element: NodeMember,
     pseudo_element: Option<ViewTransitionPseudoElement>,
@@ -137,6 +142,7 @@ fn ensure_document_view_transition_extras<'a>(
         .get_or_init(|| {
             Box::new(ViewTransitionExtras {
                 tree_root: NodeMember::null(),
+                active_type_states: RefCell::new(None),
                 originating_element: NodeMember::null(),
                 pseudo_element: None,
                 name: None,
@@ -144,6 +150,72 @@ fn ensure_document_view_transition_extras<'a>(
                 image: RefCell::new(None),
             })
         })
+}
+
+/// Tells the document the active types of its active view transition, or that it has none, and publishes both to the
+/// style engine.
+/// https://drafts.csswg.org/css-view-transitions-2/#viewtransition-active-types
+pub fn set_active_view_transition_types(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    active_types: Option<&[Utf16FlyString]>,
+) {
+    let (mut main_thread, document) = super::bindings::main_thread_and_node(cx, document);
+    let states = active_types.map(|types| {
+        types
+            .iter()
+            .map(Utf16FlyString::to_utf16)
+            .filter(|name| is_valid_view_transition_type(name))
+            .map(|name| Utf16FlyString::from_utf16(&view_transition_type_state_name(&name)))
+            .collect::<Vec<_>>()
+    });
+    let extras = ensure_document_view_transition_extras(&mut main_thread, document);
+    if *extras.active_type_states.borrow() == states {
+        return;
+    }
+    let is_active = states.is_some();
+    let was_active = extras.active_type_states.replace(states).is_some();
+    let Some(document_element) = document_element(document) else {
+        return;
+    };
+    if was_active != is_active {
+        record_element_state_changed(document_element, FfiStateFact::ActiveViewTransition, is_active);
+    }
+    record_element_custom_states_changed(&mut main_thread, document_element);
+}
+
+// https://drafts.csswg.org/css-view-transitions-2/#typedef-view-transition-type
+// any <custom-ident> other than none, and not starting with the string "-ua-"
+fn is_valid_view_transition_type(name: &[u16]) -> bool {
+    let is = |name: &[u16], expected: &str| {
+        name.len() == expected.len()
+            && name
+                .iter()
+                .zip(expected.bytes())
+                .all(|(&unit, byte)| u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(&byte)))
+    };
+    !name.is_empty() && !is(name, "none") && !name.get(..4).is_some_and(|start| is(start, "-ua-"))
+}
+
+/// Calls `callback` with the custom states of `element` that stand for the active types of the active view transition of
+/// its document, or with none where the element is not the document element or there is no active view transition.
+pub(crate) fn with_active_view_transition_type_states<R>(
+    element: NodeRef,
+    callback: impl FnOnce(Option<&[Utf16FlyString]>) -> R,
+) -> R {
+    // NB: Few documents have view transitions, so this comes before the search for the document element.
+    match view_transition_extras(element.document()) {
+        Some(extras) if document_element(element.document()) == Some(element) => {
+            callback(extras.active_type_states.borrow().as_deref())
+        }
+        _ => callback(None),
+    }
+}
+
+/// Whether `element` is the document element of a document with an active view transition.
+/// https://drafts.csswg.org/css-view-transitions-2/#the-active-view-transition-pseudo
+pub(crate) fn has_active_view_transition(element: NodeRef) -> bool {
+    with_active_view_transition_type_states(element, |states| states.is_some())
 }
 
 /// The root of the view transition tree of `document`, if it has one.
@@ -257,6 +329,7 @@ fn append_element(
         .0
         .set(Box::new(ViewTransitionExtras {
             tree_root: NodeMember::null(),
+            active_type_states: RefCell::new(None),
             originating_element: NodeMember::new(originating_element.pointer()),
             pseudo_element: Some(pseudo_element),
             name: name.cloned(),

@@ -58,7 +58,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::tree::shadow_including_inclusive_descendants;
 use crate::dom::{slots, top_layer};
-use crate::html::custom_states::with_custom_states;
+use crate::html::custom_states::for_each_matched_custom_state;
 use crate::html::focus::publish_is_in_focused_text_control;
 use crate::html::style_element::is_style_element_class;
 use crate::html::text_control::is_text_control;
@@ -595,12 +595,10 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         let focused = self.focused_elements.contains(&element.pointer());
         let states = element_states::arrival_states(main_thread, element, self.host, focused);
         self.custom_states.clear();
-        with_custom_states(element, |states| {
-            for state in states {
-                // SAFETY: The state is live for the call.
-                self.custom_states
-                    .push(unsafe { host_atoms::intern(self.host, state.raw_identity()) }.0);
-            }
+        for_each_matched_custom_state(element, |state| {
+            // SAFETY: The state is live for the call.
+            self.custom_states
+                .push(unsafe { host_atoms::intern(self.host, state.raw_identity()) }.0);
         });
 
         // NB: The tag is computed afresh. One cached where the element used to be says nothing about where it arrives, as

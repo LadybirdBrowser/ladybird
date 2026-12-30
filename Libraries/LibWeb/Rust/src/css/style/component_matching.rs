@@ -1325,10 +1325,12 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
                     .subject
                     .text_matches(node, pseudo_class.identifier_identity, pseudo_class.is_negated))
             }
-            Pc::State => {
+            Pc::State | Pc::ActiveViewTransitionType => {
                 let row = self.subject.row(node)?;
-                Ok(!pseudo_class.identifier_identity.is_none()
-                    && self.subject.has_custom_state(row, pseudo_class.identifier_identity))
+                Ok(pseudo_class
+                    .custom_states
+                    .iter()
+                    .any(|&state| self.subject.has_custom_state(row, state)))
             }
             Pc::Heading => {
                 let row = self.subject.row(node)?;
