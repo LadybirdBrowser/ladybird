@@ -706,10 +706,10 @@ String play_ui_for_testing(StringView action, StringView json)
         auto items = object.get_array("items"sv);
         if (!extension || !items.has_value())
             return "Expected an extension and its bookmarks"_string;
-        if (action == "bookmarks-import"sv)
-            bookmarks_for_testing(*extension).import_items(*items);
-        else
+        if (action == "bookmarks-set"sv)
             s_test_bookmarks->set(extension->load_serial(), make<TestBookmarks>(*items));
+        else if (!bookmarks_for_testing(*extension).import_items(*items))
+            return "Could not import the bookmarks"_string;
         return {};
     }
     if (action.is_one_of("sessions-keep-values"sv, "sessions-release-values"sv)) {

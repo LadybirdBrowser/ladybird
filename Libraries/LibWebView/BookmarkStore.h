@@ -101,7 +101,7 @@ public:
     Optional<BookmarkItem const&> find_bookmark_by_url(URL::URL const&) const;
     Optional<BookmarkItem const&> find_item_by_id(StringView id, BookmarkPosition* = nullptr) const;
 
-    void import_items(JsonArray const& items_array);
+    bool import_items(JsonArray const& items_array);
 
     Optional<String> add_bookmark(URL::URL url, Optional<String> title, Optional<String> favicon_hash, Optional<String const&> target_folder_id = {}, bool favicon_is_site_fallback = false, Optional<size_t> index = {});
     Optional<String> add_folder(Optional<String> title, Optional<String const&> target_folder_id = {}, Optional<size_t> index = {}, Vector<BookmarkItem::Bookmark> bookmarks = {});

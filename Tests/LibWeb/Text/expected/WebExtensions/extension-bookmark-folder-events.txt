@@ -1,3 +1,4 @@
+invalid import rejected: true, items: 0
 created: Imported Bookmarks, Nested, One, Two
 matching stored items: true
 extra removals: 0

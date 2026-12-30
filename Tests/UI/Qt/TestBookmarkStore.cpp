@@ -73,7 +73,7 @@ TEST_CASE(loaded_and_imported_items_get_ids_of_their_own)
 
     auto ids_before_import = move(ids);
     auto imported_items = MUST(JsonValue::from_string(items));
-    bookmarks.import_items(imported_items.as_array());
+    EXPECT(bookmarks.import_items(imported_items.as_array()));
     collect_ids(collect_ids, bookmarks.root_items());
     EXPECT_EQ(ids.size(), 11u);
     EXPECT(!ids.contains(String {}));
@@ -288,6 +288,7 @@ TEST_CASE(moving_several_items_keeps_the_given_order_and_notifies_once)
         { .url = parse_url("https://two.example/"sv), .title = {}, .favicon_hash = {} },
     };
     EXPECT(!bookmarks.add_folder("Saved Tabs"_string, "outer"_string, {}, move(tabs)).has_value());
+    EXPECT(!bookmarks.import_items(bookmarks.serialize_items().as_array()));
     EXPECT(!bookmarks.add_folder("Unsaved"_string).has_value());
     EXPECT(!bookmarks.edit_bookmark("a"sv, parse_url("https://changed.example/"sv), "Unsaved"_string, {}));
     EXPECT(!bookmarks.move_item("a"_string, {}, 0));
