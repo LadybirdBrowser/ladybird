@@ -1,0 +1,8 @@
+name that revert-layer rolls back to in a shadow tree: auto
+name of a style sheet that a shadow tree adopts too: auto
+name inherited from a slot: auto
+name inherited from a slotted element: auto
+transform of an SVG shape: matrix(2, 0, 0, 2, 43, 53)
+type matches the root: true
+type matches an element with a custom state: false
+type is a custom state: false

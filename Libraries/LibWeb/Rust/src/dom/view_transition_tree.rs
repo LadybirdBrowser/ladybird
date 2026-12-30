@@ -23,7 +23,7 @@ use hashbrown::HashMap;
 use libgc_api::Trace;
 
 use super::bindings::OnMainThread;
-use super::cssom_view::document_element;
+use super::cssom_view::{document_element, forced_read};
 use super::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
 use super::element_factory::{CreatedElementName, create_html_element};
 use super::links::change_associated_animation_count;
@@ -32,6 +32,7 @@ use super::node_core::NodeMember;
 use super::node_ref::NodeRef;
 use super::pre_insert::{PreInsertValidity, pre_insert};
 use super::pseudo_element::stand_for_pseudo_element;
+use super::queries::containing_shadow_root;
 use super::rare_extras::{ensure_rare_extras, rare_extras};
 use super::remove::remove_all_children;
 use super::shadow_root::create_view_transition_tree_root;
@@ -42,6 +43,7 @@ use crate::animations::timing::AnimationPlayState;
 use crate::css::selector::{PseudoElementType, view_transition_type_state_name};
 use crate::css::style::bridge::FfiStateFact;
 use crate::css::style::dom_inputs::{record_element_custom_states_changed, record_element_state_changed};
+use crate::css::style::engine_calls::with_engine;
 use crate::css::style::{arrival_walk, departure_walk};
 use crate::painting::replaced_paint_facts::ImagePaintFacts;
 pub use crate::painting::view_transition_image::{ViewTransitionCapture, ViewTransitionImage};
@@ -129,6 +131,28 @@ fn view_transition_extras<'a>(node: NodeRef) -> Option<&'a ViewTransitionExtras>
         .0
         .get()
         .map(|extras| &**extras)
+}
+
+/// Whether the computed value of the tree-scoped `property` of `element` is associated with its document, as what a
+/// style sheet of the document declares is, rather than with a shadow root.
+/// https://drafts.csswg.org/css-shadow-1/#tree-scoped-name
+pub fn tree_scoped_value_is_of_the_document(cx: impl OnMainThread, element: &NodeCell, property: u16) -> bool {
+    let (_main_thread, element) = super::bindings::main_thread_and_node(cx, element);
+    // OPTIMIZATION: Only the style sheets of shadow trees that an element is in, hosts, or is slotted into declare
+    //               something else for it, or for an ancestor that it inherits from.
+    if containing_shadow_root(element).is_none()
+        && std::iter::successors(Some(element), |ancestor| ancestor.parent())
+            .all(|ancestor| ancestor.shadow_root().is_none() && ancestor.assigned_slot().is_none())
+    {
+        return true;
+    }
+    let (Some(host), Some(node)) = (element.document_core().style_engine_host(), element.style_node_id()) else {
+        return false;
+    };
+    let read = host.begun_read_of_script_call(forced_read());
+    with_engine(read, host, |engine| {
+        engine.winning_declaration_is_document_scoped(node, property)
+    })
 }
 
 fn ensure_document_view_transition_extras<'a>(

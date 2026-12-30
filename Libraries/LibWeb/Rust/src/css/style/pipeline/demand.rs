@@ -13,6 +13,7 @@
 use super::super::bridge::{FfiRecordDemand, PseudoElementRecordDemand};
 use super::super::publication::{DemandedEngineRecord, RecordDemand, RecordDemandAnswer};
 use super::super::*;
+use super::cascade::ScopeOfValue;
 use super::live::Live;
 use super::records::{
     ChildImpact, MatchList, PseudoElementRecords, PseudoElementTarget, Record, RecordCells, Records, RetainedRecords,
@@ -606,6 +607,34 @@ impl Live {
         }
     }
 
+    fn winning_declaration_scope(
+        &self,
+        state: &RetainedState,
+        node: StyleNodeID,
+        property: u16,
+    ) -> Option<TreeScopeID> {
+        let root = std::iter::successors(Some(node), |&node| state.projection.inheritance_parent(node)).last()?;
+        let cells = RecordCells::default();
+        let records = Records::new(state, &cells, Some(self.demand_records()));
+        let context = PassContext {
+            uses_caches: false,
+            ..PassContext::new(
+                state,
+                &self.index,
+                &self.initial,
+                &records,
+                traversal::held_root_font(state, &records, root),
+            )
+        };
+        let mut node = node;
+        loop {
+            match traversal::winning_declaration_scope(&context, node, property)? {
+                ScopeOfValue::Scope(scope) => return Some(scope),
+                ScopeOfValue::Inherited => node = state.projection.inheritance_parent(node)?,
+            }
+        }
+    }
+
     /// Style the pseudo-element of `kind` of `node`, whose current record was demanded before, as
     /// `read` says. Where `starting_style` asks, that is its starting style, which the rules inside
     /// `@starting-style` apply to as well: none where no such rule applies to it.
@@ -742,6 +771,16 @@ enum InheritanceParent<'a> {
 }
 
 impl StyleEngine {
+    /// Whether the declaration that wins the cascade of `property` for `node` was written in the scope of the document,
+    /// rather than in that of a shadow tree.
+    pub(crate) fn winning_declaration_is_document_scoped(&self, node: StyleNodeID, property: u16) -> bool {
+        self.retained
+            .live_style
+            .as_ref()
+            .and_then(|live| live.winning_declaration_scope(&self.retained, node, property))
+            .is_some_and(|scope| scope == TreeScopeID::DOCUMENT)
+    }
+
     /// https://drafts.csswg.org/css-values-4/#font-relative-lengths
     /// Has the values of `overlay`, a sample of the animations of `node`, or of its pseudo-element of `pseudo_kind`,
     /// over its record `record`, follow the font it animates: each value that the animations leave alone and that

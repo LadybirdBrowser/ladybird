@@ -88,7 +88,6 @@ fn capture_the_class_list(capture: &mut CapturedElement, element: &CppElement) {
     // 2. If computedClasses is not none and is associated with a root in transition's participating tree roots, set
     //    capture's class list to the list of identifier strings in computedClasses (without their associated root).
     // 3. Otherwise, set capture's class list to an empty list.
-    // FIXME: Check the root computedClasses is associated with.
     capture.class_list = computed_classes;
 }
 

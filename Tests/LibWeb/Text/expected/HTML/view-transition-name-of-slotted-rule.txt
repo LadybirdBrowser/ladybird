@@ -1,0 +1,2 @@
+declared by ::slotted(): false
+declared by the document: true
