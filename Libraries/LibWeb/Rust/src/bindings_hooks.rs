@@ -24,6 +24,7 @@ use crate::html::custom_element_registry::CustomElementHooks;
 use crate::html::file_input::FileListOps;
 use crate::html::form_submission::EntryListOps;
 use crate::html::image_hooks::ImageHooks;
+use crate::html::key_input_hooks::{ClipboardHooks, PointersHooks};
 use crate::html::media_data::MediaElementOps;
 use crate::html::navigation_hooks::NavigationHooks;
 use crate::page::PageHooks;
@@ -50,6 +51,7 @@ pub(crate) fn security_hooks(_main_thread: &mut MainThread<'_>) -> &'static Secu
 }
 
 pub struct BindingsHooks {
+    pub clipboard: ClipboardHooks,
     pub close_watchers: CloseWatcherScriptOps,
     pub custom_elements: CustomElementHooks,
     pub events: EventHooks,
@@ -62,6 +64,7 @@ pub struct BindingsHooks {
     pub navigation: NavigationHooks,
     pub node_objects: NodeObjectHooks,
     pub page: PageHooks,
+    pub pointers: PointersHooks,
     pub promises: PromiseHooks,
     pub scrolling: ScrollHooks,
     pub security: SecurityHooks,

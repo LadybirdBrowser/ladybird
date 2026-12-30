@@ -17,7 +17,7 @@ mod context_menu;
 mod dragging;
 mod exports;
 mod hover;
-mod key_input;
+pub(crate) mod key_input;
 mod legacy_mouse;
 mod list_box;
 mod mouse;
