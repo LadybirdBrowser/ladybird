@@ -21,7 +21,7 @@ namespace Ladybird {
 
 // A sidebar that hides completely leaves nothing in the window to click on, so it shows over the page while the pointer
 // is at the window's left edge, or while something in it has the keyboard focus. It stays until neither it nor anything
-// that was opened from it is in use. This decides when the sidebar shows, and its owner moves it.
+// that was opened from it is in use, or for as long as it is held there. This decides when the sidebar shows, and its owner moves it.
 class SidebarReveal final : public QObject {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -34,11 +34,15 @@ public:
     // The area is as tall as the sidebar, and starts at the window's left edge.
     SidebarReveal(QWidget& area, QWidget& sidebar, Function<bool(QWidget const&)> is_in_sidebar);
 
-    // The sidebar starts out concealed. Neither enabling nor disabling this reports a change.
+    // The sidebar starts out concealed unless it is held. Neither enabling nor disabling this reports a change.
     void set_enabled(bool);
     bool is_enabled() const { return m_enabled; }
     bool is_revealed() const { return m_revealed; }
     void reveal(Animate);
+
+    // While it is held, the sidebar shows whether it is in use or not.
+    void set_held(bool);
+    bool is_held() const { return m_held; }
 
     Function<void(Animate)> on_change;
 
@@ -65,6 +69,7 @@ private:
     bool m_revealed { false };
     // Whether the sidebar last left because it was no longer in use, rather than because the user hid it.
     bool m_left_on_its_own { false };
+    bool m_held { false };
 };
 
 }

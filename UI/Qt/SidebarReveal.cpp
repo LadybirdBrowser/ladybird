@@ -78,7 +78,7 @@ void SidebarReveal::set_enabled(bool enabled)
     if (m_enabled == enabled)
         return;
     m_enabled = enabled;
-    m_revealed = false;
+    m_revealed = enabled && m_held;
     m_left_on_its_own = false;
     m_last_pointer_position.clear();
     m_reveal_timer->stop();
@@ -97,9 +97,27 @@ void SidebarReveal::reveal(Animate animate)
     m_revealed = true;
     m_reveal_timer->stop();
     m_conceal_timer->stop();
-    m_use_poll_timer->start();
+    if (!m_held)
+        m_use_poll_timer->start();
     if (on_change)
         on_change(animate);
+}
+
+void SidebarReveal::set_held(bool held)
+{
+    if (m_held == held)
+        return;
+    m_held = held;
+    if (!m_enabled)
+        return;
+
+    if (!m_held) {
+        m_use_poll_timer->start();
+        return;
+    }
+    m_use_poll_timer->stop();
+    m_conceal_timer->stop();
+    reveal(Animate::Yes);
 }
 
 void SidebarReveal::conceal()

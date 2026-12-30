@@ -3661,6 +3661,7 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
 
         m_bookmarks_bar->bind(as_if<Tab>(m_stacked_widget->widget(index)));
         emit current_tab_changed(index);
+        hold_sidebar_on_new_tab_page();
 
         // The all-tabs list closes as another tab is selected, such as a new tab opened in front of it. Tabs opened or
         // closed behind it only change its rows.
@@ -3769,6 +3770,7 @@ void TabWidget::insert_tab(int index, Tab* widget, QString const& label)
         did_get_view_of(*widget);
     else
         connect(widget, &Tab::loaded, this, [this, widget] { did_get_view_of(*widget); }, Qt::SingleShotConnection);
+    watch_url_of(*widget);
 
     m_tab_bar->insertTab(index, label);
     if (!m_tab_updates_deferred)
@@ -3800,6 +3802,8 @@ Tab* TabWidget::replace_tab(int index, Tab* widget)
         did_get_view_of(*widget);
     else
         connect(widget, &Tab::loaded, this, [this, widget] { did_get_view_of(*widget); }, Qt::SingleShotConnection);
+    watch_url_of(*widget);
+    hold_sidebar_on_new_tab_page();
     m_tab_bar->did_replace_tab(*old_widget, *widget);
     emit tab_replaced(*old_widget, *widget);
 
@@ -3871,6 +3875,23 @@ void TabWidget::forget_view_of(Tab& tab)
 {
     dismiss_context_menu(*tab.context_menu());
     disconnect(&tab, &Tab::loaded, this, nullptr);
+    disconnect(&tab, &Tab::url_changed, this, nullptr);
+}
+
+void TabWidget::watch_url_of(Tab& tab)
+{
+    connect(&tab, &Tab::url_changed, this, [this, &tab] {
+        if (m_stacked_widget->currentWidget() == &tab)
+            hold_sidebar_on_new_tab_page();
+    });
+}
+
+// The new tab page has nothing to look at that the sidebar would be in the way of, and its next step is to go somewhere
+// else, which starts in the sidebar.
+void TabWidget::hold_sidebar_on_new_tab_page()
+{
+    auto* current_tab = qobject_cast<Tab*>(m_stacked_widget->currentWidget());
+    m_sidebar_reveal->set_held(current_tab && current_tab->is_new_tab_page());
 }
 
 void TabWidget::show_page_of(Tab* tab)
@@ -4121,7 +4142,7 @@ void TabWidget::set_sidebar_hidden(bool hidden, SidebarReveal::Animate animate)
         return;
 
     // The sidebar shows while something in it has the focus, but the user just hid it.
-    if (auto* focus_widget = QApplication::focusWidget(); hidden && focus_widget && is_in_sidebar(*focus_widget)) {
+    if (auto* focus_widget = QApplication::focusWidget(); hidden && !m_sidebar_reveal->is_held() && focus_widget && is_in_sidebar(*focus_widget)) {
         if (auto* current_tab = qobject_cast<Tab*>(m_stacked_widget->currentWidget()); current_tab && current_tab->is_loaded())
             current_tab->view().setFocus();
     }

@@ -983,6 +983,47 @@ TEST_CASE(hidden_sidebar_shows_while_it_is_in_use)
     EXPECT(sidebar.wait_until_out_of_window());
 }
 
+TEST_CASE(hidden_sidebar_always_shows_on_the_new_tab_page)
+{
+    auto restore_settings = put_everything_in_sidebar(false);
+    auto& window = new_window_with_blank_tabs(1);
+    auto cleanup = delete_after_test(window);
+    HidingSidebar sidebar(window);
+    VERIFY(sidebar.wait_until_out_of_window());
+    auto& page_tab = *window.current_tab();
+    auto const& new_tab_page = Application::settings().new_tab_page_url();
+
+    // It shows over the page without being used, and leaves once another tab is current.
+    auto& tab = window.new_tab_from_url(new_tab_page, Web::HTML::ActivateTab::Yes, BrowserWindow::TabLocation::end());
+    VERIFY(QTest::qWaitFor([&] { return tab.is_loaded() && tab.is_new_tab_page(); }));
+    window.view().setFocus();
+    VERIFY(sidebar.wait_until_shown());
+    QTest::qWait(500);
+    EXPECT(sidebar.is_shown());
+    EXPECT_EQ(sidebar.page_rect(), sidebar.tabs.rect());
+    EXPECT(!window.is_sidebar_expanded());
+    sidebar.tabs.set_current_tab(&page_tab);
+    VERIFY(sidebar.wait_until_out_of_window());
+    sidebar.tabs.set_current_tab(&tab);
+    window.view().setFocus();
+    VERIFY(sidebar.wait_until_shown());
+
+    // Collapsing the sidebar there only gives the page its room.
+    window.toggle_sidebar();
+    VERIFY(QTest::qWaitFor([&] { return sidebar.is_shown() && sidebar.page_rect().left() == sidebar.column.width(); }));
+    window.toggle_sidebar();
+    EXPECT_EQ(sidebar.column.x(), 0);
+    VERIFY(QTest::qWaitFor([&] { return sidebar.is_shown() && sidebar.page_rect() == sidebar.tabs.rect(); }));
+    QTest::qWait(500);
+    EXPECT(sidebar.is_shown());
+
+    // It leaves as the tab goes to another page.
+    tab.navigate(URL::about_blank());
+    VERIFY(QTest::qWaitFor([&] { return !tab.is_new_tab_page(); }));
+    window.view().setFocus();
+    VERIFY(sidebar.wait_until_out_of_window());
+}
+
 TEST_CASE(collapsed_sidebar_follows_the_tab_layout)
 {
     auto restore_settings = put_everything_in_sidebar(false);
