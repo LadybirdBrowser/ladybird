@@ -1838,7 +1838,14 @@ impl Server {
             return;
         }
         if websocket.finish(0) {
-            self.websockets_without_client.borrow_mut().push(websocket.clone());
+            let mut websockets = self.websockets_without_client.borrow_mut();
+            websockets.push(websocket.clone());
+            if websockets.len() == 1 {
+                // This must reach the UI process before Client::drop reports the disconnection.
+                self.post_to_control(request_server_control_client::messages::DetachedWebsocketsChanged {
+                    has_detached_websockets: true,
+                });
+            }
         }
         websocket.did_lose_client();
     }
@@ -1880,12 +1887,20 @@ impl Server {
             if let Some(this) = this.upgrade() {
                 let websocket = {
                     let mut websockets = this.websockets_without_client.borrow_mut();
-                    let index = websockets
+                    let Some(index) = websockets
                         .iter()
-                        .position(|other| std::ptr::eq(Rc::as_ptr(other), websocket.as_ptr()));
-                    index.map(|index| websockets.swap_remove(index))
+                        .position(|other| std::ptr::eq(Rc::as_ptr(other), websocket.as_ptr()))
+                    else {
+                        return;
+                    };
+                    websockets.swap_remove(index)
                 };
                 drop(websocket);
+                if this.websockets_without_client.borrow().is_empty() {
+                    this.post_to_control(request_server_control_client::messages::DetachedWebsocketsChanged {
+                        has_detached_websockets: false,
+                    });
+                }
             }
         });
     }

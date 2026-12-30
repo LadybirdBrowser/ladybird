@@ -58,6 +58,7 @@ public:
     Function<void(Vector<NetworkUsage>, u64 interval_microseconds)> on_network_usage;
     Function<void(ByteString const& host, u16 port, ByteString const& fingerprint, CertificateError, ByteString const& details)> on_rejected_certificate;
     Function<void(int client_id)> on_client_disconnected;
+    Function<void(bool)> on_detached_websockets_changed;
     Function<String(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, HTTP::Cookie::SameSiteContext)> on_retrieve_http_cookie;
     Function<bool(int client_id, String const& host)> on_look_up_known_hsts_host;
     Function<Optional<Authorization>(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, Optional<u64> entry_id)> on_retrieve_authorization;
@@ -87,6 +88,7 @@ private:
     virtual void network_usage(Vector<NetworkUsage> usage, u64 interval_microseconds) override;
     virtual void rejected_certificate(ByteString host, u16 port, ByteString fingerprint, CertificateError, ByteString details) override;
     virtual void client_disconnected(int client_id) override;
+    virtual void detached_websockets_changed(bool has_detached_websockets) override;
     virtual void retrieve_http_cookie(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<u64> authentication_entry_id, IPC::Reply<String, Optional<ByteString>, Optional<u64>> reply) override;
     virtual void look_up_known_hsts_host(int client_id, String host, IPC::Reply<bool> reply) override;
     virtual void look_up_authentication_entry(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm, IPC::Reply<Optional<u64>> reply) override;
