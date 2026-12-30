@@ -587,7 +587,7 @@ pub fn iterator_to_array(vm: &Vm, pc: u32, values: &mut op::IteratorToArrayValue
         {
             let length = packed_array.indexed_array_like_size();
             let start = (iterated_index as u32).min(length);
-            array.set_packed_slice(&packed_array, start, length - start);
+            array.set_dense_slice(&packed_array, start, length - start);
         } else {
             while let Some((element, next_index)) =
                 asm_try!(vm, pc, fast_array_mode_step(vm, &iterated_array, iterated_index))

@@ -184,6 +184,23 @@ test("indexed getters can change later properties during enumeration", () => {
     ]);
 });
 
+test("spreading dense elements copies own indices and leaves holes alone", () => {
+    const source = [1, , 3];
+    source.name = "source";
+    Object.setPrototypeOf(source, { 1: "inherited" });
+
+    const copy = { a: 10, b: 20, ...source };
+    const merged = { 1: "kept", 2: "old", ...source };
+    const { 0: first, ...rest } = source;
+    source[2] = 4;
+    gc();
+
+    expect(copy).toEqual({ 0: 1, 2: 3, a: 10, b: 20, name: "source" });
+    expect(merged).toEqual({ 0: 1, 1: "kept", 2: 3, name: "source" });
+    expect(first).toBe(1);
+    expect(rest).toEqual({ 2: 3, name: "source" });
+});
+
 test("array storage replaced by array operations", () => {
     const array = Array.from({ length: 2000 }, (_, i) => ({ i }));
     gc();

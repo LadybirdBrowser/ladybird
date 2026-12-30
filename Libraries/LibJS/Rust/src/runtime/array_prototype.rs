@@ -1010,20 +1010,16 @@ impl ArrayPrototype {
         let result = array_species_create_result(vm, &this_object, count as u64)?;
         let new_array = result.object();
 
-        // OPTIMIZATION: Fast path for packed arrays when ArraySpeciesCreate
-        // produced a default Array result.
-        if let Some(array) = this_object.downcast::<Array>()
-            && can_use_packed_array_fast_path(&array)
-            && u64::from(array.indexed_array_like_size()) == initial_length
+        // OPTIMIZATION: Copy a dense range with its holes when no inherited index can be observed.
+        //               A species constructor can supply existing elements that a hole must leave alone,
+        //               so only a packed source can replace the storage of a constructed result.
+        if let Some(array) = simple_dense_array(this_object, initial_length)
+            && (matches!(result, ArraySpeciesResult::Fresh(_))
+                || array.indexed_storage_kind() == IndexedStorageKind::Packed)
             && let Some(result_array) = result.as_fast_array()
             && result_array != array
         {
-            let start = actual_start as u32;
-            let end = final_ as u32;
-            // NB: The result ends up with exactly the elements of the slice, as packed data properties with the
-            //     default attributes: a species constructor can return an array with more elements, which setting
-            //     the length at the end removes, and its storage holds no other attributes.
-            result_array.set_packed_slice(&array, start, end.saturating_sub(start));
+            result_array.set_dense_slice(&array, actual_start as u32, count as u32);
             return Ok(Value::from_object(result_array));
         }
 
