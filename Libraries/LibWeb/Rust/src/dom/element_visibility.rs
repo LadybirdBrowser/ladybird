@@ -320,12 +320,17 @@ fn determine_proximity_to_the_viewport(
 }
 
 /// The elements that are relevant to the user because of what is in them, wherever they are.
-struct ElementsWithRelevantContents(crate::fast_hash::FastSet<NodeRef>);
+#[derive(Default)]
+struct ElementsWithRelevantContents {
+    elements: crate::fast_hash::FastSet<NodeRef>,
+    /// The nodes that the selection touches.
+    selected: SmallVec<[NodeRef; 2]>,
+}
 
 impl ElementsWithRelevantContents {
     /// https://drafts.csswg.org/css-contain/#relevant-to-the-user
     fn of(main_thread: &MainThread<'_>, document: NodeRef) -> Self {
-        let mut elements = Self(Default::default());
+        let mut elements = Self::default();
 
         // Either the element or its contents are focused, as described in the focus section of the HTML spec.
         if let Some(focused_area) = focused_area(document) {
@@ -336,9 +341,9 @@ impl ElementsWithRelevantContents {
         if let Some((start, end)) =
             selection_object_of(document).and_then(|selection| selection.composed_points(main_thread))
         {
-            for node in nodes_touched_by_selection(main_thread, start, end) {
-                elements.insert_around(node);
-            }
+            let selected = nodes_touched_by_selection(main_thread, start, end);
+            selected.iter().for_each(|&node| elements.insert_around(node));
+            elements.selected = selected;
         }
 
         // Either the element or its contents are placed in the top layer.
@@ -370,7 +375,7 @@ impl ElementsWithRelevantContents {
             flat_tree_parent_element(node)
         };
         for element in start.into_iter().flat_map(flat_tree_inclusive_ancestor_elements) {
-            if !self.0.insert(element) {
+            if !self.elements.insert(element) {
                 break;
             }
         }
@@ -382,7 +387,7 @@ fn is_relevant_to_the_user(with_relevant_contents: &ElementsWithRelevantContents
     // An element is relevant to the user if any of the following conditions are true:
     // The element is close to the viewport, or what is in it makes it relevant.
     proximity_to_the_viewport(element) == ProximityToTheViewport::CloseToTheViewport
-        || with_relevant_contents.0.contains(&element)
+        || with_relevant_contents.elements.contains(&element)
 }
 
 /// https://drafts.csswg.org/css-contain-2/#skips-its-contents
@@ -422,6 +427,29 @@ pub(crate) fn update_relevance_to_the_user_around(
     document: NodeRef,
     nodes: impl IntoIterator<Item = NodeRef>,
 ) {
+    update_relevance_to_the_user(main_thread, document, nodes, false);
+}
+
+/// Does [`update_relevance_to_the_user_around`] for what the selection of `document` selects, and for what it selected
+/// between `old_points` before a change of its range.
+pub(crate) fn update_relevance_to_the_user_of_selection(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    old_points: Option<((NodeRef, u32), (NodeRef, u32))>,
+) {
+    let old_nodes = old_points
+        .into_iter()
+        .flat_map(|(start, end)| nodes_touched_by_selection(main_thread, start, end));
+    update_relevance_to_the_user(main_thread, document, old_nodes, true);
+}
+
+/// Does [`update_relevance_to_the_user_around`], also for the nodes that the selection touches if `with_selected`.
+fn update_relevance_to_the_user(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    nodes: impl IntoIterator<Item = NodeRef>,
+    with_selected: bool,
+) {
     let Some(host) = layout_node_arena_host(document, false) else {
         return;
     };
@@ -438,7 +466,7 @@ pub(crate) fn update_relevance_to_the_user_around(
     let mut relevance = Vec::new();
     if !relevant_for_contents.is_empty() {
         let still_relevant: crate::fast_hash::FastSet<_> = with_relevant_contents
-            .0
+            .elements
             .iter()
             .filter_map(|element| element.style_node_id())
             .collect();
@@ -450,7 +478,11 @@ pub(crate) fn update_relevance_to_the_user_around(
             is_relevant
         });
     }
-    for node in nodes {
+    let selected: &[NodeRef] = match with_selected {
+        true => &with_relevant_contents.selected,
+        false => &[],
+    };
+    for node in nodes.into_iter().chain(selected.iter().copied()) {
         let start = if node.is_element() {
             Some(node)
         } else {
@@ -481,19 +513,9 @@ pub(crate) fn update_relevance_to_the_user_around(
     }
 }
 
-/// Does [`update_relevance_to_the_user_around`] for what the selection of `document` selects.
-pub(crate) fn update_relevance_to_the_user_of_selection(main_thread: &MainThread<'_>, document: NodeRef) {
-    if let Some((start, end)) =
-        selection_object_of(document).and_then(|selection| selection.composed_points(main_thread))
-    {
-        let nodes = core::iter::once_with(|| nodes_touched_by_selection(main_thread, start, end)).flatten();
-        update_relevance_to_the_user_around(main_thread, document, nodes);
-    }
-}
-
 /// The nodes a selection from `start` to `end` touches in the flat tree: its boundary point nodes and the nodes it
 /// includes.
-pub(crate) fn nodes_touched_by_selection(
+fn nodes_touched_by_selection(
     main_thread: &MainThread<'_>,
     start: (NodeRef, u32),
     end: (NodeRef, u32),
