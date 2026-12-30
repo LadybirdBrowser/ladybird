@@ -345,6 +345,7 @@ fn name_answers_to_keys(raw: usize, folds: bool, keys: &RelationalArrivalKeys) -
 /// the top layer has an effect beyond its subtree, or a place in the engine's tree other than its parent's child, even
 /// while it is hidden. An animated element keeps its style while hidden.
 fn element_can_wait_to_arrive(main_thread: &MainThread<'_>, element: NodeRef, keys: &RelationalArrivalKeys) -> bool {
+    note_unpublished_inline_style_that_may_follow_scrolling(main_thread, element);
     let class = element.class_id();
     if keys.reached_by_any_arrival
         || class.is_a(NodeClassId::SVGElement)
@@ -1006,6 +1007,25 @@ pub(crate) fn record_waiting_element_classes_changed(main_thread: &MainThread<'_
                     .iter()
                     .any(|class| name_answers_to_keys(class.raw_identity(), folds, keys)))
     });
+}
+
+/// See [`note_unpublished_inline_style_that_may_follow_scrolling`], for C++.
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_note_unpublished_inline_style_that_may_follow_scrolling(element: EntryNode<'_>) {
+    let (main_thread, element) = element.enter();
+    note_unpublished_inline_style_that_may_follow_scrolling(&main_thread, element);
+}
+
+/// The style update that shows a waiting element publishes its inline style only once the event loop has decided which
+/// tasks wait for that update, so what the decision needs is noted ahead of it.
+pub(crate) fn note_unpublished_inline_style_that_may_follow_scrolling(main_thread: &MainThread<'_>, element: NodeRef) {
+    if element.style_node_id().is_none()
+        && let Some(host) = tracking_host(&element)
+        && !host.engine_memo().style_may_follow_scrolling.get()
+        && let Some(declarations) = crate::dom::element::inline_style_declarations(main_thread, element)
+    {
+        host.engine_memo().note_style_that_may_follow_scrolling(&declarations);
+    }
 }
 
 /// Notes that `element` took or left the state of the state fact `fact`.

@@ -525,6 +525,11 @@ pub extern "C" fn style_engine_css_transitions_may_observe_style_changes(host: &
     host.engine_memo().css_transitions_may_observe_style_changes.get()
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_style_may_follow_scrolling(host: &DocumentHost) -> bool {
+    host.engine_memo().style_may_follow_scrolling.get()
+}
+
 /// Publishes what the host wrote of its elements since its last barrier, which the engine takes in order with the
 /// host's other writes.
 #[unsafe(no_mangle)]
@@ -722,6 +727,8 @@ pub(crate) struct EngineMemo {
     /// Geometry reads establish the before-change style used by CSS transitions. This never goes back to false, because
     /// an inactive rule or a later inline edit can expose the transition only after that boundary.
     pub(super) css_transitions_may_observe_style_changes: std::cell::Cell<bool>,
+    /// Whether the document ever had a declaration that may have its style follow its scroll containers.
+    pub(crate) style_may_follow_scrolling: std::cell::Cell<bool>,
 }
 
 impl EngineMemo {
@@ -787,6 +794,9 @@ impl EngineMemo {
                 continue;
             }
             let data = block.map(|block| block.data()).filter(|data| !data.is_empty());
+            if let Some(data) = &data {
+                self.note_style_that_may_follow_scrolling(data);
+            }
             projection.write_inline_declarations(node, data);
         }
         Some(HostPublication {
@@ -794,6 +804,17 @@ impl EngineMemo {
             backing_elements: unpublished.backing_elements.into(),
             declarations: unpublished.declarations.into(),
         })
+    }
+
+    pub(crate) fn note_style_that_may_follow_scrolling(
+        &self,
+        declarations: &crate::css::declaration_block::SharedDeclarationBlock,
+    ) {
+        if !self.style_may_follow_scrolling.get()
+            && super::bridge::style_may_follow_scrolling(declarations.properties())
+        {
+            self.style_may_follow_scrolling.set(true);
+        }
     }
 
     /// Forgets what the host follows of the style nodes the end of a transaction released, and mints their identities
@@ -850,6 +871,7 @@ impl Default for EngineMemo {
             local_link_state_is_withheld: Default::default(),
             validity_state_is_withheld: Default::default(),
             css_transitions_may_observe_style_changes: Default::default(),
+            style_may_follow_scrolling: Default::default(),
         }
     }
 }

@@ -1,0 +1,3 @@
+in-flight, holds tasks: false
+painted by the first update: false
+painted by the next update: true

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<script src="frame-in-flight.js"></script>
+<script src="first-style-flight.js"></script>
+<style>
+    #scroller { container-type: scroll-state; overflow-y: scroll; width: 200px; height: 200px; }
+    #inner { width: 10px; transition: width 1000s step-end; height: 1000px; }
+    @container scroll-state(scrollable: bottom) { #inner { width: 50px; } }
+</style>
+<body>
+<div id="scroller"><div id="inner"></div></div>
+<script>
+    // What a scroll-state() container query answers is known once the document is laid out. The first rendering update holds
+    // the document's tasks until it has applied that.
+    const result = besideFirstStyleUpdate(async (settle, frame) => {
+        const log = [`${internals.frameSchedulerState()}, holds tasks: ${internals.renderingUpdateHoldsTasksOf(document)}`];
+        document.addEventListener("transitionrun", event => log.push(`transitionrun on ${event.target.id}`));
+        await settle();
+        await frame(() => {
+            const [transition] = inner.getAnimations();
+            log.push(`frame 1: ${transition ? `transition of ${transition.transitionProperty}` : "no transition"}`);
+            transition?.finish();
+            log.push(`width: ${getComputedStyle(inner).width}`);
+        });
+        return log;
+    });
+    promiseTest(async () => (await result).forEach(line => println(line)));
+</script>

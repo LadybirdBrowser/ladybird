@@ -1349,6 +1349,32 @@ pub(crate) fn declares_transitions<'a>(
         .any(|declaration| property_defines_a_css_transition(declaration.property_id))
 }
 
+/// Whether `declarations` may have the document's style follow its scroll containers: An animation on a scroll
+/// timeline, or a `scroll-state()` container.
+pub(crate) fn style_may_follow_scrolling<'a>(
+    declarations: impl IntoIterator<Item = crate::css::declaration_block::DeclarationRef<'a>>,
+) -> bool {
+    use crate::css::property_metadata::property_id::{ANIMATION_TIMELINE, CONTAINER_TYPE};
+    declarations.into_iter().any(|declaration| {
+        matches!(declaration.property_id, ANIMATION_TIMELINE | CONTAINER_TYPE)
+            && value_may_follow_scrolling(declaration.property_id, declaration.value)
+    })
+}
+
+fn value_may_follow_scrolling(property_id: u16, value: &crate::css::style_value::StyleValueData) -> bool {
+    use crate::css::{property_metadata::property_id::ANIMATION_TIMELINE, style_value::StyleValueData};
+    match value {
+        StyleValueData::Keyword { keyword } => *keyword == crate::css::css_enums::keyword::SCROLL_STATE,
+        // NB: The `animation` shorthand only resets `animation-timeline`.
+        StyleValueData::PendingSubstitution { .. } => property_id != ANIMATION_TIMELINE,
+        StyleValueData::ValueList { values, .. } => values
+            .as_slice()
+            .iter()
+            .any(|value| value_may_follow_scrolling(property_id, value.data())),
+        _ => true,
+    }
+}
+
 /// Registers an element's native inline declaration block, or clears it when null.
 /// Returns whether the declarations can define transitions.
 #[unsafe(no_mangle)]
@@ -1380,10 +1406,11 @@ pub extern "C" fn style_engine_set_element_inline_style_properties(
 
     memo.unpublished.borrow_mut().inline_declarations.remove(&node);
     let data = block.map(DeclarationBlock::data).filter(|data| !data.is_empty());
-    if let Some(data) = &data
-        && data.reads_attributes()
-    {
-        super::host_atoms::note_attr_names_read_by_block(host, data);
+    if let Some(data) = &data {
+        memo.note_style_that_may_follow_scrolling(data);
+        if data.reads_attributes() {
+            super::host_atoms::note_attr_names_read_by_block(host, data);
+        }
     }
     let previous = memo
         .projection
