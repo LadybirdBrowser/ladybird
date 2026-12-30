@@ -84,8 +84,6 @@ public:
         if (m_ownership == Ownership::Adopt)
             Parser::ValueParserFFI::rust_rule_list_release(m_list);
     }
-    size_t size() const { return Parser::ValueParserFFI::rust_rule_list_count(m_list); }
-    bool has_counter_style_rules() const { return Parser::ValueParserFFI::rust_rule_list_has_counter_style_rules(m_list); }
     void for_each_rule(Function<bool(RustRuleView const&)> const& callback) const
     {
         Parser::ValueParserFFI::rust_rule_list_visit_rule_data(m_list, &callback, [](void const* context, Parser::ValueParserFFI::NativeRuleView const* rule) {
@@ -93,7 +91,6 @@ public:
         });
     }
 
-    RustRule at(size_t index) const { return RustRule { Parser::ValueParserFFI::rust_rule_list_at(m_list, index) }; }
     Parser::ValueParserFFI::NativeRuleList const* handle() const { return m_list; }
 
 private:

@@ -4300,7 +4300,7 @@ mod tests {
             ]
         );
         let rules = crate::css::rule::NativeRuleList::from_parsed(parse);
-        assert_eq!(crate::css::rule::rust_rule_list_count(&rules), 1);
+        assert_eq!(rules.len(), 1);
     }
 
     #[test]

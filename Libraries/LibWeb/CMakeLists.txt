@@ -25,7 +25,6 @@ set(SOURCES
     CSS/CustomPropertyData.cpp
     CSS/Fetch.cpp
     CSS/Invalidation/ElementStateInvalidator.cpp
-    CSS/Invalidation/MediaQueryInvalidator.cpp
     CSS/MediaList.cpp
     CSS/Screen.cpp
     CSS/StyleComputer.cpp

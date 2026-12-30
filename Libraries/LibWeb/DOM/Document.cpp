@@ -44,7 +44,6 @@
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
-#include <LibWeb/CSS/Invalidation/MediaQueryInvalidator.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -2231,7 +2230,7 @@ void Document::evaluate_media_rules()
 {
     set_needs_media_rule_evaluation(false);
     m_steady_viewport_for_media_rules = every_viewport;
-    CSS::Invalidation::evaluate_media_rules_and_publish_conditions(*this);
+    CSS::StyleEngineFFI::rust_css_evaluate_media_rules(this);
     invalidate_dark_color_scheme_query_cache();
 }
 

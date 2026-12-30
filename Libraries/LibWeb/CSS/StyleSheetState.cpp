@@ -198,32 +198,9 @@ void StyleSheetState::set_disabled(bool disabled)
     StyleEngineFFI::rust_sheet_set_disabled(m_native_sheet.handle(), disabled);
 }
 
-void StyleSheetState::for_each_owning_style_scope(Function<void(StyleScope const&)> const& callback) const
-{
-    for (auto& document_or_shadow_root : owning_documents_or_shadow_roots()) {
-        auto style_scope = document_or_shadow_root->is_shadow_root()
-            ? StyleScope { *document_or_shadow_root }
-            : document_or_shadow_root->document().style_scope();
-
-        callback(style_scope);
-    }
-}
-
 void StyleSheetState::invalidate_owners()
 {
     StyleEngineFFI::rust_sheet_invalidate_owners(m_native_sheet.handle());
-}
-
-bool StyleSheetState::has_counter_style_rules() const
-{
-    if (native_rules().has_counter_style_rules())
-        return true;
-    for (auto const& import_rule : m_import_rules) {
-        auto const* imported_sheet = import_rule->loaded_style_sheet();
-        if (imported_sheet && imported_sheet->has_counter_style_rules())
-            return true;
-    }
-    return false;
 }
 
 GC::Ptr<DOM::Document> StyleSheetState::owning_document() const
@@ -246,18 +223,6 @@ Optional<::URL::URL> StyleSheetState::style_resource_base_url() const
     if (auto document = owning_document())
         return HTML::relevant_settings_object(*document).api_base_url();
     return {};
-}
-
-bool StyleSheetState::evaluate_media_queries(DOM::Document const& document)
-{
-    Parser::ValueParserFFI::NativeStyleSheetMediaEvaluation result {};
-    return evaluate_media_queries(document, result);
-}
-
-bool StyleSheetState::evaluate_media_queries(DOM::Document const& document, Parser::ValueParserFFI::NativeStyleSheetMediaEvaluation& result)
-{
-    StyleEngineFFI::rust_sheet_evaluate_media_queries(m_native_sheet.handle(), &document, &result);
-    return result.any_changed;
 }
 
 void StyleSheetState::recalculate_rule_caches()

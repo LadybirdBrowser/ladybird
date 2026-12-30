@@ -302,7 +302,7 @@ fn keyframe_mutation_preserves_exposed_declarations_and_snapshots() {
     assert_eq!(first_value(&original), utf16("29px"));
     let snapshot = exposed_declarations.data();
     children.remove(0);
-    assert_eq!(rust_rule_list_count(retained.child_rules().unwrap()), 2);
+    assert_eq!(retained.child_rules().unwrap().len(), 2);
     assert!(declarations_at(children, 0).shares_owner_with(&early));
     assert!(declarations_at(children, 1).shares_owner_with(&exposed_declarations));
     children.remove(1);
@@ -318,10 +318,10 @@ fn keyframe_mutation_preserves_exposed_declarations_and_snapshots() {
     assert_eq!(*original_frames.keyframes_name().to_utf16(), utf16("色"));
     drop((rules, frames, shared, original_frames));
     let children = second_retained.child_rules().unwrap();
-    assert_eq!(rust_rule_list_count(children), 2);
+    assert_eq!(children.len(), 2);
     assert!(declarations_at(children, 1).shares_owner_with(&exposed_declarations));
     children.remove(0);
-    assert_eq!(rust_rule_list_count(retained.child_rules().unwrap()), 1);
+    assert_eq!(retained.child_rules().unwrap().len(), 1);
     assert_eq!(first_value(&later_declarations), utf16("23px"));
     assert_eq!(
         retained.find_keyframe(&ak::Utf16String::from_utf16(&utf16("to"))),

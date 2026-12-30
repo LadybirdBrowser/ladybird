@@ -1062,7 +1062,7 @@ mod tests {
 
     #[test]
     fn shared_rule_traversal_preserves_identities_without_materializing_owners() {
-        use crate::css::rule::{read::RuleRef, rust_rule_list_count};
+        use crate::css::rule::read::RuleRef;
         use std::ops::ControlFlow;
 
         fn collect(rule: RuleRef<'_>, result: &mut Vec<(u64, u16)>) {
@@ -1088,7 +1088,7 @@ mod tests {
             @function --幅() { @media all { result: 1px; } }",
         );
         let rules = source.rules();
-        assert_eq!(rust_rule_list_count(rules), 5);
+        assert_eq!(rules.len(), 5);
         let before = identities(rules);
         let unique: std::collections::HashSet<_> = before.iter().map(|(identity, _)| *identity).collect();
         assert_eq!(unique.len(), before.len());
