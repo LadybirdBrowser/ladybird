@@ -13,7 +13,6 @@
 #include <AK/Vector.h>
 #include <LibGC/Ptr.h>
 #include <LibURL/URL.h>
-#include <LibWeb/CSS/DescriptorID.h>
 #include <LibWeb/CSS/Parser/RuleContext.h>
 #include <LibWeb/CSS/Parser/RustSyntaxParsing.h>
 #include <LibWeb/CSS/RustMediaList.h>

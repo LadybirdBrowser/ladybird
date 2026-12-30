@@ -188,7 +188,6 @@ class StyleScope;
 class StyleSheetImport;
 class URL;
 
-enum class Keyword : u16;
 enum class LayoutTreeRebuildRoot : u8;
 enum class PropertyID : u16;
 

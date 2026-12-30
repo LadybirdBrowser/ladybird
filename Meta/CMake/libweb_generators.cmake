@@ -1,16 +1,6 @@
 function (generate_css_implementation)
     set(LIBWEB_INPUT_FOLDER "${CMAKE_CURRENT_SOURCE_DIR}")
 
-
-    invoke_py_generator(
-        "DescriptorID.cpp"
-        "generate_libweb_css_descriptors.py"
-        "${LIBWEB_INPUT_FOLDER}/CSS/Descriptors.json"
-        "CSS/DescriptorID.h"
-        "CSS/DescriptorID.cpp"
-        arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/Descriptors.json"
-    )
-
     invoke_py_header_generator(
         "Enums.h"
         "generate_libweb_css_enums.py"
@@ -32,14 +22,6 @@ function (generate_css_implementation)
                      "${LADYBIRD_SOURCE_DIR}/Meta/Utils/utils.py"
     )
 
-    invoke_py_header_generator(
-        "PseudoClass.h"
-        "generate_libweb_css_pseudo_class.py"
-        "${LIBWEB_INPUT_FOLDER}/CSS/PseudoClasses.json"
-        "CSS/PseudoClass.h"
-        arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/PseudoClasses.json"
-    )
-
     invoke_py_generator(
         "PseudoElement.cpp"
         "generate_libweb_css_pseudo_element.py"
@@ -47,14 +29,6 @@ function (generate_css_implementation)
         "CSS/PseudoElement.h"
         "CSS/PseudoElement.cpp"
         arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/PseudoElements.json"
-    )
-
-    invoke_py_header_generator(
-        "TransformFunctions.h"
-        "generate_libweb_css_transform_functions.py"
-        "${LIBWEB_INPUT_FOLDER}/CSS/TransformFunctions.json"
-        "CSS/TransformFunctions.h"
-        arguments -j "${LIBWEB_INPUT_FOLDER}/CSS/TransformFunctions.json"
     )
 
     invoke_py_header_generator(
@@ -78,9 +52,7 @@ function (generate_css_implementation)
        "CSS/Enums.h"
        "CSS/Keyword.h"
        "CSS/PropertyID.h"
-       "CSS/PseudoClass.h"
        "CSS/PseudoElement.h"
-       "CSS/TransformFunctions.h"
     )
     list(TRANSFORM CSS_GENERATED_HEADERS PREPEND "${CMAKE_CURRENT_BINARY_DIR}/")
     if (ENABLE_INSTALL_HEADERS)

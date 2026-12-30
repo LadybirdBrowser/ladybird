@@ -517,9 +517,9 @@ fn write_enum_and_from_ffi(output: &mut String, enum_name: &str, variants: &[Str
     writeln!(output).unwrap();
 }
 
-// Generates the Rust twins of the C++ PseudoClass and PseudoElement enums from the same JSON
-// sources as Meta/Generators/generate_libweb_css_pseudo_{class,element}.py, so the numeric
-// values that cross the selector FFI cannot drift out of sync with the C++ side.
+// Generates the pseudo-class enum, and the Rust twin of the C++ PseudoElement enum from the same JSON source as
+// Meta/Generators/generate_libweb_css_pseudo_element.py, so the numeric values that cross the selector FFI cannot drift
+// out of sync with the C++ side.
 pub fn generate_selector_pseudo_types(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let css_dir = manifest_dir.join("../..");
     let pseudo_classes_path = css_dir.join("PseudoClasses.json");
@@ -1927,7 +1927,7 @@ fn generate_environment_variables(manifest_dir: &Path, out_dir: &Path) -> Result
 }
 
 // Generates transform function names for the Rust serializer from TransformFunctions.json,
-// following the C++ generator's enum member order (the file's key order).
+// in the order of the file's keys.
 fn generate_transform_functions(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
     let path = manifest_dir.join("../../TransformFunctions.json");
     println!("cargo:rerun-if-changed={}", path.display());
@@ -1945,8 +1945,7 @@ fn generate_transform_functions(manifest_dir: &Path, out_dir: &Path) -> Result<(
     }
     output.push_str("];\n\n");
 
-    // Function index constants mirroring the C++ TransformFunction enum, which
-    // the generator emits in the JSON object's order.
+    // Function index constants, in the JSON object's order.
     output.push_str("pub mod transform_function {\n");
     for (index, name) in functions.keys().enumerate() {
         let mut constant = String::new();
