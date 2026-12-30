@@ -17,6 +17,7 @@ addEventListener("message", async event => {
     lines.push(`missing message: ${await rejected(tabId)}`);
     lines.push(`string tab ID: ${await rejected(String(tabId), message)}`);
     lines.push(`misspelled frame: ${await rejected(tabId, message, { frameID: 1 })}`);
+    lines.push(`non-finite frame: ${await rejected(tabId, message, { frameId: NaN })}`);
     lines.push(`Map as options: ${await rejected(tabId, message, new Map())}`);
     lines.push(`extra options: ${await rejected(tabId, message, {}, { frameId: 1 })}`);
 

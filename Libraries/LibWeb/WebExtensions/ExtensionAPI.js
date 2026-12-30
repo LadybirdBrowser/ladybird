@@ -1861,7 +1861,7 @@
                         if (isObject && (isContentScript || getBackgroundPage() === globalObject.window)) throw error;
                         throw new ErrorConstructor(errorMessage(error));
                     }
-                    return `[${serialize(normalized[0])},${message},${serialize(normalized[2])}]`;
+                    return `[${serialize(normalized[0])},${message},${serialize(normalized[2], true)}]`;
                 });
                 return call(PromisePrototypeThen, promise, readMessage);
             },
