@@ -191,9 +191,9 @@ impl StyleImages {
 
 /// A client set of the CSS image resources of a document.
 pub(super) struct ImageClientSet {
-    /// The resources that hold the set. The document holds the resources, so they only go when the document is
-    /// collected, which collects the client sets that are left along with them.
-    resources: WeakImpl,
+    /// The document whose resources hold the set. They only go when the document is collected, which collects the
+    /// client sets that are left along with them.
+    document: WeakImpl,
     id: u64,
 }
 
@@ -202,11 +202,10 @@ impl ImageClientSet {
     ///
     /// # Safety
     ///
-    /// `resources` must be the live CSS image resources of a live document, and `client` must stay where it is until
-    /// the set is dropped.
+    /// `client` must stay where it is until the set is dropped.
     pub(super) unsafe fn new(
         main_thread: &mut MainThread<'_>,
-        resources: NonNull<c_void>,
+        document: &NodeCell,
         client: &(dyn ImageClient + 'static),
         previous: Option<&Self>,
         images: &[Option<&StyleValueData>],
@@ -215,31 +214,29 @@ impl ImageClientSet {
     ) -> Self {
         let create = image_hooks::hooks(main_thread).create_image_client_set;
         let previous = previous.map(|previous| previous.id);
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            Self {
-                resources: WeakImpl::for_cell(resources),
-                id: create(
-                    resources,
+        Self {
+            document: weak_node(document),
+            // SAFETY: Guaranteed by the caller.
+            id: unsafe {
+                create(
+                    document,
                     client.into(),
                     previous,
                     images,
                     paint_timing_count,
                     image_data,
-                ),
-            }
+                )
+            },
         }
     }
 }
 
 impl Drop for ImageClientSet {
     fn drop(&mut self) {
-        if let Some(resources) = self.resources.cell() {
-            // SAFETY: Client sets are only used on the main thread, and the resources are live.
-            unsafe {
-                let mut main_thread = MainThread::of(OnMainThreadByContract::new());
-                (image_hooks::hooks(&mut main_thread).drop_image_client_set)(resources, self.id);
-            }
+        // SAFETY: Client sets are only used on the main thread.
+        let mut main_thread = MainThread::of(unsafe { OnMainThreadByContract::new() });
+        if let Some(document) = node_of(&self.document, &main_thread) {
+            (image_hooks::hooks(&mut main_thread).drop_image_client_set)(document.cell(), self.id);
         }
     }
 }
@@ -342,22 +339,20 @@ impl ImageClient for StyleImages {
 }
 
 /// Gives the box `slot` the images its style `style` asks for, or none where it is null, as the style holds no image:
-/// the resources of the CSS image resources `resources` of the document `document` that they name, of the option of an
-/// image-set() that a device with `device_pixels_per_css_pixel` device pixels per CSS pixel shows. Paint timing hears
-/// of the background images once they are available, as the associated background image requests of
-/// `background_image_element`, if any.
+/// the CSS image resources of the document `document` that they name, of the option of an image-set() that a device
+/// with `device_pixels_per_css_pixel` device pixels per CSS pixel shows. Paint timing hears of the background images
+/// once they are available, as the associated background image requests of `background_image_element`, if any.
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread, `document` its live document, `resources` the live
-/// CSS image resources of the document, and `style` null or the live style of the box.
+/// `host` must be a live document host, on its document's thread, `document` its live document, and `style` null
+/// or the live style of the box.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn layout_attach_style_images(
     host: EntryHost<'_>,
     slot: NodeSlotId,
     style: Option<&StyleRecordGroups>,
     document: &NodeCell,
-    resources: NonNull<c_void>,
     device_pixels_per_css_pixel: f64,
     background_image_element: Option<&NodeCell>,
 ) {
@@ -416,14 +411,13 @@ pub unsafe extern "C" fn layout_attach_style_images(
     }
     // TODO: Observe other <image> accepting properties once we support them.
 
-    let document = weak_node(document);
     let background_image_element = background_image_element.map(weak_node);
     // OPTIMIZATION: A style whose images name no image resources, as gradients do not, needs no client set.
     let names_resources = urls.iter().any(Option::is_some);
     let style_images = Box::new(StyleImages {
         host: NonNull::from(host),
         slot,
-        document,
+        document: weak_node(document),
         images,
         background_image_element,
         client_set: OnceCell::new(),
@@ -447,7 +441,7 @@ pub unsafe extern "C" fn layout_attach_style_images(
         let client_set = unsafe {
             ImageClientSet::new(
                 &mut main_thread,
-                resources,
+                document,
                 &*style_images,
                 previous,
                 &urls,

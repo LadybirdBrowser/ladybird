@@ -215,10 +215,8 @@ void web_html_window_timers_document_audio_play_state_changed(HTML::Window&);
 void web_rust_rtc_close_peer_connections(HTML::EnvironmentSettingsObject&);
 
 // Defined in Bindings/Rust/src/css/image_resources.rs.
-void* web_rust_css_image_resources_create(Document&);
-void web_rust_css_image_resources_remove_unused(GC::ForeignCell&);
 struct ShownImageData;
-ShownImageData* web_rust_css_image_resources_shown_image_data(GC::ForeignCell&);
+ShownImageData* web_rust_css_image_resources_shown_image_data(Document&);
 bool web_rust_css_image_resources_shows_image_data_of(ShownImageData const&, HTML::SharedResourceRequest const*);
 void web_rust_css_image_resources_destroy_shown_image_data(ShownImageData*);
 
@@ -652,7 +650,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_shared_resource_requests);
     visitor.visit(m_svg_resource_documents);
     visitor.visit(m_svg_resource_document_owner);
-    visitor.visit(m_css_image_resources);
 
     if (m_layout_node_arena)
         m_layout_node_arena->visit_edges(visitor);
@@ -3252,26 +3249,13 @@ HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>> 
     return m_shared_resource_requests;
 }
 
-GC::ForeignCell& Document::css_image_resources()
-{
-    if (!m_css_image_resources)
-        m_css_image_resources = static_cast<GC::ForeignCell*>(web_rust_css_image_resources_create(*this));
-    return *m_css_image_resources;
-}
-
-void Document::remove_unused_css_image_resources()
-{
-    if (m_css_image_resources)
-        web_rust_css_image_resources_remove_unused(*m_css_image_resources);
-}
-
 void Document::prune_image_resource_caches()
 {
     static constexpr size_t decoded_image_resource_cache_limit = 8 * MiB;
     static constexpr size_t decoded_image_resource_cache_count_limit = 96;
 
     // NB: The image data the CSS image resources show is collected once, for every request the prune asks about.
-    auto* shown_image_data = m_css_image_resources ? web_rust_css_image_resources_shown_image_data(*m_css_image_resources) : nullptr;
+    auto* shown_image_data = web_rust_css_image_resources_shown_image_data(*this);
     ScopeGuard destroy_shown_image_data = [&] {
         if (shown_image_data)
             web_rust_css_image_resources_destroy_shown_image_data(shown_image_data);
