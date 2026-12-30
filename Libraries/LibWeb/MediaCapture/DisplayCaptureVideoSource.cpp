@@ -4,8 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Random.h>
 #include <LibGC/WeakInlines.h>
-#include <LibWeb/Crypto/Crypto.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
@@ -31,7 +31,7 @@ ErrorOr<NonnullRefPtr<DisplayCaptureVideoSource>> DisplayCaptureVideoSource::cre
 
 DisplayCaptureVideoSource::DisplayCaptureVideoSource(HTML::Window& window, ScreenCapture::SurfaceKind surface_kind, bool shows_cursor, OnStarted on_started)
     : m_window(window)
-    , m_device_id(Utf16String::from_utf8(Crypto::generate_random_uuid()))
+    , m_device_id(Utf16String::from_utf8(generate_random_uuid()))
     , m_surface_kind(surface_kind)
     , m_shows_cursor(shows_cursor)
     , m_on_started(move(on_started))

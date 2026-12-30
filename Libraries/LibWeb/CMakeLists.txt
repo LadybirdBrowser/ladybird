@@ -17,7 +17,6 @@ set(SOURCES
     Compositor/RenderClock.cpp
     ContentSecurityPolicy/BlockingAlgorithms.cpp
     CookieStore/CookieStore.cpp
-    Crypto/Crypto.cpp
     Crypto/CryptoKey.cpp
     CSS/ColorResolutionStyle.cpp
     CSS/ComputedValues.cpp
@@ -27,7 +26,6 @@ set(SOURCES
     CSS/CustomPropertyData.cpp
     CSS/Fetch.cpp
     CSS/FontLoading.cpp
-    CSS/Invalidation/EmbeddedContentInvalidator.cpp
     CSS/Invalidation/ElementStateInvalidator.cpp
     CSS/Invalidation/MediaQueryInvalidator.cpp
     CSS/MediaList.cpp
@@ -129,7 +127,6 @@ set(SOURCES
     HTML/DirectiveState.cpp
     HTML/DocumentState.cpp
     HTML/DragDataStore.cpp
-    HTML/DragEvent.cpp
     HTML/EventLoop/ClockPlan.cpp
     HTML/EventLoop/EventLoop.cpp
     HTML/EventLoop/FrameCompletion.cpp

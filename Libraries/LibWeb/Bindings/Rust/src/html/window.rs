@@ -242,7 +242,7 @@ impl Window {
     // https://html.spec.whatwg.org/multipage/window-object.html#dom-frames
     // https://html.spec.whatwg.org/multipage/window-object.html#dom-self
     // NB: An HTML::WindowProxy.
-    fn window(&self) -> *mut c_void {
+    pub(crate) fn window(&self) -> *mut c_void {
         // The window, frames, and self getter steps are to return this's relevant realm.[[GlobalEnv]].[[GlobalThisValue]].
         // SAFETY: The Window is live.
         unsafe { web_html_global_this_window_proxy_of_window(self.window.non_null()) }
