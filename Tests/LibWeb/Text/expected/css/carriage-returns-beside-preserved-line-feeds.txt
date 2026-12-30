@@ -1,0 +1,13 @@
+space before CR LF: pre-line 3, pre 3, pre-wrap 3, break-spaces 3, textarea 3
+space after CR LF: pre-line 3, pre 3, pre-wrap 3, break-spaces 3, textarea 3
+CR LF alone: pre-line 3, pre 3, pre-wrap 3, break-spaces 3, textarea 3
+CR alone: pre-line 1, pre 1, pre-wrap 1, break-spaces 1, textarea 3
+CR CR LF: pre-line 3, pre 3, pre-wrap 3, break-spaces 3, textarea 5
+LF CR: pre-line 3, pre 3, pre-wrap 3, break-spaces 3, textarea 5
+CR LF at the start: pre-line 3, pre 3, pre-wrap 3, break-spaces 3, textarea 3
+CR LF at the end: pre-line 2, pre 2, pre-wrap 2, break-spaces 2, textarea 3
+several in a row: pre-line 6, pre 6, pre-wrap 6, break-spaces 6, textarea 6
+tabs: pre-line 3, pre 3, pre-wrap 3, break-spaces 3, textarea 3
+combining marks: pre-line 3, pre 3, pre-wrap 3, break-spaces 3, textarea 3
+right-to-left text: pre-line 3, pre 3, pre-wrap 3, break-spaces 3, textarea 3
+text in both directions: pre-line 3, pre 3, pre-wrap 3, break-spaces 3, textarea 3

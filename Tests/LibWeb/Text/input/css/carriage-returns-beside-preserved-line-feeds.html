@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .text {
+        position: absolute;
+        font: 20px/20px monospace;
+        tab-size: 4;
+    }
+    .generated::after {
+        content: attr(data-text);
+    }
+    textarea {
+        border: 0;
+        padding: 0;
+        width: 400px;
+        height: 20px;
+        font: 20px/20px monospace;
+    }
+</style>
+<script>
+    // Every row gives the number of lines for each value of white-space, and then for a textarea, where a lone CR
+    // becomes a line feed too.
+    test(() => {
+        const texts = {
+            "space before CR LF": "a \r\nb \r\nc",
+            "space after CR LF": "a\r\n b\r\n c",
+            "CR LF alone": "a\r\nb\r\nc",
+            "CR alone": "a\rb \r c",
+            "CR CR LF": "a \r\r\nb \r\r\nc",
+            "LF CR": "a \n\rb \n\rc",
+            "CR LF at the start": "\r\na \r\nb",
+            "CR LF at the end": "a \r\nb \r\n",
+            "several in a row": "a \r\n\r\n \r\n b \r\n\r\nc",
+            "tabs": "a\t\r\n\tb \t\r\n\t c",
+            "combining marks": "a \u0301\r\n\u0301b \u0301\r\n\u0301c",
+            "right-to-left text": "\u05d0 \r\n\u05d1 \r\n\u05d2",
+            "text in both directions": "a \u05d0 \r\n\u05d1 b \r\nc \u05d2",
+        };
+
+        const countLines = (text, whiteSpace, direction, isGenerated) => {
+            const element = document.body.appendChild(document.createElement("div"));
+            element.className = "text";
+            element.dir = direction;
+            element.style.whiteSpace = whiteSpace;
+            if (isGenerated) {
+                element.classList.add("generated");
+                element.dataset.text = text;
+            } else {
+                element.textContent = text;
+            }
+            const { height } = element.getBoundingClientRect();
+            element.remove();
+            return height / 20;
+        };
+
+        for (const [name, text] of Object.entries(texts)) {
+            const results = ["pre-line", "pre", "pre-wrap", "break-spaces"].map(whiteSpace => {
+                const lines = new Set();
+                for (const direction of ["ltr", "rtl"]) {
+                    for (const isGenerated of [false, true])
+                        lines.add(countLines(text, whiteSpace, direction, isGenerated));
+                }
+                return `${whiteSpace} ${[...lines].join(" or ")}`;
+            });
+            const textarea = document.body.appendChild(document.createElement("textarea"));
+            textarea.value = text;
+            results.push(`textarea ${Math.floor(textarea.scrollHeight / 20)}`);
+            textarea.remove();
+            println(`${name}: ${results.join(", ")}`);
+        }
+    });
+</script>
