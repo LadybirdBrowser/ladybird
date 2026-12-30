@@ -9,9 +9,11 @@ use crate::painting::paint_read::{GeometryRead, PaintRead};
 use crate::painting::paintable_geometry;
 use crate::painting::record::trace::Observer;
 
+use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{image_rendering, object_fit, overflow};
 use crate::css::css_pixels::CssPixelSize;
 use crate::css::css_pixels::CssPixels;
+use crate::css::style_value::StyleValueData;
 use crate::layout::node_data::{NodeKind, NodeSlotId};
 use crate::layout::replaced_sizing::run_default_sizing_algorithm;
 use crate::painting::border_radii::border_radii;
@@ -331,6 +333,26 @@ fn paint_captured_image<O: Observer>(
     });
 }
 
+/// The gradient or color image that the image box `paintable` shows, with the style that names it: the one that replaces
+/// the contents of its element or pseudo-element, or the `list-style-image` of the marker it is in.
+fn generated_gradient<'a, O: Observer>(
+    recorder: &PaintRecorder<'a, O>,
+    paintable: NodeSlotId,
+) -> Option<(ComputedValuesView<'a>, &'a StyleValueData)> {
+    use crate::layout::generated_content::{content_replacement_gradient, marker_gradient};
+    let source = recorder.source;
+    let style = source.node_style_if_live(paintable)?;
+    if let Some(gradient) = content_replacement_gradient(style) {
+        return Some((style, gradient));
+    }
+    let parent = source.node_parent_if_live(paintable)?;
+    if source.node_kind_if_live(parent) != Some(NodeKind::ListItemMarkerBox) {
+        return None;
+    }
+    let marker = source.node_style_if_live(parent)?;
+    marker_gradient(marker).map(|gradient| (marker, gradient))
+}
+
 pub(crate) fn paint_image_foreground<O: Observer>(recorder: &mut PaintRecorder<'_, O>, paintable: NodeSlotId) {
     let facts = recorder
         .source
@@ -343,21 +365,22 @@ pub(crate) fn paint_image_foreground<O: Observer>(recorder: &mut PaintRecorder<'
     if facts.content != crate::painting::image_content::ImageContent::None {
         paint_fitted_image(recorder, paintable, &facts, object_fit, image_rendering);
     } else if !image_rect_device_pixels.is_empty()
-        && let Some(parent) = recorder.source.node_parent_if_live(paintable)
-        && recorder.source.node_kind_if_live(parent) == Some(NodeKind::ListItemMarkerBox)
-        && let Some(marker) = recorder.source.node_style_if_live(parent)
-        && let Some(gradient) = crate::layout::generated_content::marker_gradient(marker)
+        && let Some((style, gradient)) = generated_gradient(recorder, paintable)
     {
         use super::gradient_resolution::{record_resolved_gradient_fill, resolve_gradient_paint};
-        let paint = resolve_gradient_paint(marker, gradient, image_rect.size());
-        record_resolved_gradient_fill(
-            &mut recorder.recorder,
-            recorder.converter,
-            &paint,
-            image_rect_device_pixels.to_float(),
-            Blend::NORMAL,
-            ForceDarkRole::Foreground,
-        );
+        let paint = resolve_gradient_paint(style, gradient, image_rect.size());
+        let (content_rect, corner_radii) = replaced_content_clip_geometry(recorder, paintable);
+        let clip = corner_radii.map(|radii| PendingInlineClip::intersecting_rounded_rect(content_rect, radii));
+        recorder.record_with_inline_clips(clip.as_slice(), |recorder| {
+            record_resolved_gradient_fill(
+                &mut recorder.recorder,
+                recorder.converter,
+                &paint,
+                image_rect_device_pixels.to_float(),
+                Blend::NORMAL,
+                ForceDarkRole::Foreground,
+            );
+        });
     }
 
     paint_custom_highlight_washes(recorder, paintable, image_rect_device_pixels);

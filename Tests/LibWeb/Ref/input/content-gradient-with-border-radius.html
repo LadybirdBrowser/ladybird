@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/content-gradient-with-border-radius-ref.html">
+<style>
+    div, section::before { display: block; width: 100px; height: 100px; border-radius: 50%; }
+    div { content: linear-gradient(purple, yellow); }
+    section::before { content: linear-gradient(purple, yellow); }
+</style>
+<div></div>
+<section></section>
