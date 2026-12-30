@@ -51,7 +51,6 @@ pub(crate) fn serialize_a_javascript_value_to_json_bytes(
 
 /// An Infra value that converts to a JSON-compatible JavaScript value, of the kinds that something here serializes.
 pub(crate) enum InfraValue {
-    Null,
     Number(u32),
     String(Utf16String),
     Map(Vec<(&'static str, InfraValue)>),
@@ -70,7 +69,6 @@ fn convert_an_infra_value_to_a_json_compatible_javascript_value(
 ) -> Value {
     match value {
         // 1. If value is a string, boolean, number, or null, then return value.
-        InfraValue::Null => Value::NULL,
         InfraValue::Number(number) => Value::from_f64(f64::from(*number)),
         InfraValue::String(string) => Value::from_utf16_string(vm, string.clone()),
 

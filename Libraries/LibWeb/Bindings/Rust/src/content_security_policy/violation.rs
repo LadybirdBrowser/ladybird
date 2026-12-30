@@ -144,6 +144,13 @@ fn strip_url_for_use_in_reports(url: &Url) -> String {
     url.serialize(ExcludeFragment::No).to_string()
 }
 
+fn stripped_url(url: Option<&Url>) -> UsvString {
+    // AD-HOC: CSP requires stripping the referrer URL but allows a null referrer. Use the empty string in both the
+    // report and the event when there's no URL to strip.
+    // https://github.com/w3c/webappsec-csp/issues/406
+    UsvString::from_utf8(&url.map(strip_url_for_use_in_reports).unwrap_or_default())
+}
+
 impl Violation {
     /// https://w3c.github.io/webappsec-csp/#create-violation-for-global
     ///
@@ -259,21 +266,13 @@ impl Violation {
             //    The result of executing § 5.4 Strip URL for use in reports on violation's url.
             (
                 "document-uri",
-                string(
-                    self.url()
-                        .as_ref()
-                        .map(strip_url_for_use_in_reports)
-                        .unwrap_or_default(),
-                ),
+                InfraValue::String(stripped_url(self.url().as_ref()).into_utf16_string()),
             ),
             // "referrer"
             //    The result of executing § 5.4 Strip URL for use in reports on violation's referrer.
-            // FIXME: File spec issue that referrer can be null here.
             (
                 "referrer",
-                self.referrer.as_ref().map_or(InfraValue::Null, |referrer| {
-                    string(strip_url_for_use_in_reports(referrer))
-                }),
+                InfraValue::String(stripped_url(self.referrer.as_ref()).into_utf16_string()),
             ),
             // "blocked-uri"
             //    The result of executing § 5.2 Obtain the blockedURI of a violation’s resource on violation’s resource.
@@ -414,8 +413,6 @@ impl Violation {
         let Some(event_target) = self.event_target() else {
             return;
         };
-        let stripped_url =
-            |url: Option<&Url>| UsvString::from_utf8(&url.map(strip_url_for_use_in_reports).unwrap_or_default());
         let effective_directive = Utf16String::from_utf8(directive_name(self.effective_directive));
         let source_location = self.source_location.as_ref();
         let event_init = SecurityPolicyViolationEventInit {
@@ -436,7 +433,6 @@ impl Violation {
             document_uri: stripped_url(self.url().as_ref()),
             // referrer
             //    The result of executing § 5.4 Strip URL for use in reports on violation's referrer.
-            // FIXME: File spec issue for referrer being potentially null.
             referrer: stripped_url(self.referrer.as_ref()),
             // blockedURI
             //    The result of executing § 5.2 Obtain the blockedURI of a violation's resource on violation’s
