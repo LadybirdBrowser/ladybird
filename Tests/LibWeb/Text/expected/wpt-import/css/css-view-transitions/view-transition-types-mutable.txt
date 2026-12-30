@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	ViewTransition.types is a ViewTransitionTypeSet
+Pass	ViewTransitionTypeSet behaves like an ordinary Set of strings
+Pass	ViewTransitionTypeSet should reflect its members for a non-active transition
