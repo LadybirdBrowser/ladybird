@@ -16,6 +16,7 @@
 #include <LibWebView/ExtensionPlaces.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/FileDownloader.h>
+#include <LibWebView/IndexedDBRegistry.h>
 #include <LibWebView/StorageJar.h>
 #include <LibWebView/ViewImplementation.h>
 
@@ -41,6 +42,12 @@ static ErrorOr<void> clear_site_data(BrowsingSession& session, JsonObject const&
         return hosts->contains(url->serialized_host());
     };
     Function<bool(String const&)> matches_origin = [&](String const& key) { return matches(key, IncludePort::Yes); };
+
+    // https://developer.chrome.com/docs/extensions/reference/api/browsingData#method-removeIndexedDB
+    if (options.get_bool("indexedDB"sv).value()) {
+        if (!IndexedDBRegistry::the().clear_site_data_since(session, since, matches_origin))
+            return Error::from_string_literal("Could not clear IndexedDB");
+    }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browsingData/removeLocalStorage
     if (options.get_bool("localStorage"sv).value()) {
@@ -81,7 +88,7 @@ void remove(Extension const& extension, StringView options_json, ExtensionAPIRep
     auto removal = MUST(JsonValue::from_string(options_json));
     auto const& options = removal.as_object();
     bool history = options.get_bool("history"sv).value();
-    bool site_data = options.get_bool("cookies"sv).value() || options.get_bool("localStorage"sv).value();
+    bool site_data = options.get_bool("cookies"sv).value() || options.get_bool("localStorage"sv).value() || options.get_bool("indexedDB"sv).value();
     if (!options.get_bool("downloads"sv).value() && !site_data) {
         if (history)
             return ExtensionPlaces::clear_history(extension, move(reply));

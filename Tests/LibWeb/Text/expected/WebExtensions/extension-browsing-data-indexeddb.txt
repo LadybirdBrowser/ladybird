@@ -1,0 +1,10 @@
+future: resolved
+other store: resolved
+without port: resolved
+before: open, blue / open, blue
+parent: resolved
+parent connection closed
+after parent: gone, blue / open, blue
+child: resolved
+child connection closed
+after child: gone, blue / gone, blue

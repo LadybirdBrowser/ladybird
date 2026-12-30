@@ -101,7 +101,7 @@ u64 IndexedDBRegistry::usage(BrowsingSession& session, String const& storage_key
     return backend_for_session(session).usage(storage_key);
 }
 
-bool IndexedDBRegistry::clear_site_data_since(BrowsingSession& session, UnixDateTime since)
+bool IndexedDBRegistry::clear_site_data_since(BrowsingSession& session, UnixDateTime since, Function<bool(String const&)> const& matches)
 {
     Vector<String> storage_keys;
     if (session.indexed_db_store) {
@@ -119,6 +119,8 @@ bool IndexedDBRegistry::clear_site_data_since(BrowsingSession& session, UnixDate
                 storage_keys.append(move(storage_key));
         }
     }
+    if (matches)
+        storage_keys.remove_all_matching([&](auto const& key) { return !matches(key); });
     return clear_storage_keys(session, storage_keys);
 }
 
