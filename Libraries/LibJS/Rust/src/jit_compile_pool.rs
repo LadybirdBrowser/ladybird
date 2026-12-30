@@ -15,6 +15,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use ak::thread_qos::{ThreadQoS, set_current_thread_qos};
+
 pub type Task = Box<dyn FnOnce() + Send>;
 
 /// The queue of the tasks that belong to no client, and outlive the client that made them.
@@ -60,6 +62,7 @@ pub struct CompilePool {
     task_available: Condvar,
     max_thread_count: usize,
     thread_name: &'static str,
+    thread_qos: ThreadQoS,
     idle_delay: Duration,
     on_idle: Box<dyn Fn() + Send + Sync>,
 }
@@ -70,6 +73,7 @@ impl CompilePool {
     pub fn new(
         max_thread_count: usize,
         thread_name: &'static str,
+        thread_qos: ThreadQoS,
         idle_delay: Duration,
         on_idle: impl Fn() + Send + Sync + 'static,
     ) -> Arc<Self> {
@@ -81,6 +85,7 @@ impl CompilePool {
             task_available: Condvar::new(),
             max_thread_count: max_thread_count.max(1),
             thread_name,
+            thread_qos,
             idle_delay,
             on_idle: Box::new(on_idle),
         })
@@ -142,6 +147,8 @@ impl CompilePool {
     }
 
     fn run_thread(&self) {
+        // NB: A thread still runs its tasks at another class.
+        let _ = set_current_thread_qos(self.thread_qos, 0);
         let mut has_run_tasks_since_idle = false;
         loop {
             match self.next_task(has_run_tasks_since_idle) {
@@ -224,7 +231,7 @@ mod tests {
     const LONG_ENOUGH: Duration = Duration::from_secs(30);
 
     fn pool(max_thread_count: usize) -> Arc<CompilePool> {
-        CompilePool::new(max_thread_count, "test pool", NEVER, || {})
+        CompilePool::new(max_thread_count, "test pool", ThreadQoS::Default, NEVER, || {})
     }
 
     /// Takes the only thread of a pool until the returned sender is used or dropped.
@@ -391,9 +398,15 @@ mod tests {
     fn a_thread_reports_idle_once_after_it_ran_tasks() {
         let idle_calls = Arc::new(AtomicUsize::new(0));
         let idle_calls_of_pool = Arc::clone(&idle_calls);
-        let pool = CompilePool::new(1, "test pool", Duration::from_millis(10), move || {
-            idle_calls_of_pool.fetch_add(1, Ordering::SeqCst);
-        });
+        let pool = CompilePool::new(
+            1,
+            "test pool",
+            ThreadQoS::Default,
+            Duration::from_millis(10),
+            move || {
+                idle_calls_of_pool.fetch_add(1, Ordering::SeqCst);
+            },
+        );
         let client = pool.add_client();
         let (log_sender, log) = channel();
         client.submit(logging_task(&log_sender, "task"));

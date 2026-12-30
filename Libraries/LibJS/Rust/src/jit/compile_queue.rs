@@ -15,6 +15,8 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
+use ak::thread_qos::ThreadQoS;
+
 use crate::jit_compile_pool::{CompilePool, CompilePoolClient};
 use libjs_jit::CompileFailure;
 use libjs_jit::code::CompiledCode;
@@ -225,13 +227,21 @@ static POOL: OnceLock<Arc<CompilePool>> = OnceLock::new();
 /// The compile threads of the process. The first VM to compile decides how many there can be.
 fn compile_pool(thread_count: usize) -> &'static Arc<CompilePool> {
     POOL.get_or_init(|| {
-        CompilePool::new(thread_count, "LibJS JIT", IDLE_MEMORY_RELEASE_DELAY, || {
-            SCRATCH.with_borrow_mut(Scratch::release_memory);
-            note_thread_is_idle();
-            // NB: A compile can allocate a lot for a while, and the allocator keeps the memory a thread freed until
-            //     the thread allocates again, which an idle thread may never do.
-            ak::release_unused_allocator_memory();
-        })
+        // NB: Until its code is there, a hot function runs in the interpreter, so the compile should not wait behind the
+        //     threads of other processes. It stays below the threads that a frame waits for.
+        CompilePool::new(
+            thread_count,
+            "LibJS JIT",
+            ThreadQoS::UserInitiated,
+            IDLE_MEMORY_RELEASE_DELAY,
+            || {
+                SCRATCH.with_borrow_mut(Scratch::release_memory);
+                note_thread_is_idle();
+                // NB: A compile can allocate a lot for a while, and the allocator keeps the memory a thread freed until
+                //     the thread allocates again, which an idle thread may never do.
+                ak::release_unused_allocator_memory();
+            },
+        )
     })
 }
 
