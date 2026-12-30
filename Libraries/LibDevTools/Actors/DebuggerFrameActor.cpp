@@ -31,7 +31,7 @@ void DebuggerFrameActor::handle_message(Message const& message)
         if (auto thread = m_thread.strong_ref())
             thread->get_frame_environment(*this, message, m_frame.id);
         else
-            send_response(message, {});
+            send_unknown_actor_error(message, name());
         return;
     }
 

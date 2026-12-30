@@ -56,7 +56,6 @@ private:
     JsonObject serialize_property_descriptor(WebView::DebuggerProperty const&, WebView::DebuggerObjectScope);
     void clear_pause_actors();
     void attach();
-    void send_wrong_state_error(Message const&, StringView message);
 
     WeakPtr<TabActor> m_tab;
     WeakPtr<WatcherActor> m_watcher;

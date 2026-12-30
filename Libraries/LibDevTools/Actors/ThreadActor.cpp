@@ -313,14 +313,6 @@ void ThreadActor::release_pause_actor(Actor& actor)
     unregister_child_actor(actor);
 }
 
-void ThreadActor::send_wrong_state_error(Message const& message, StringView error_message)
-{
-    JsonObject response;
-    response.set("error"sv, "wrongState"sv);
-    response.set("message"sv, error_message);
-    send_response(message, move(response));
-}
-
 ObjectActor& ThreadActor::object_actor_for(u64 object_id, String const& class_name, WebView::DebuggerObjectScope scope)
 {
     auto& object_actors = scope == WebView::DebuggerObjectScope::Console ? m_console_object_actors : m_object_actors;
@@ -509,8 +501,8 @@ JsonObject ThreadActor::serialize_environment_chain(Vector<WebView::DebuggerEnvi
 void ThreadActor::get_frame_environment(DebuggerFrameActor& frame_actor, Actor::Message const& message, u64 frame_id)
 {
     auto tab = m_tab.strong_ref();
-    if (!tab) {
-        frame_actor.send_response(message, {});
+    if (!tab || !has_child_actor(frame_actor)) {
+        frame_actor.send_unknown_actor_error(message, frame_actor.name());
         return;
     }
 
@@ -519,12 +511,17 @@ void ThreadActor::get_frame_environment(DebuggerFrameActor& frame_actor, Actor::
         [weak_self = make_weak_ptr<ThreadActor>(), weak_frame = frame_actor.make_weak_ptr<DebuggerFrameActor>(), message_id](auto result) mutable {
             auto frame = weak_frame.strong_ref();
             auto self = weak_self.strong_ref();
-            if (!frame || !self)
+            if (!frame)
                 return;
-            JsonObject response;
-            if (!result.is_error() && !result.value().is_empty())
-                response = self->serialize_environment_chain(result.release_value());
-            frame->send_response({ .id = message_id }, move(response));
+            if (!self || !self->has_child_actor(*frame)) {
+                frame->send_unknown_actor_error({ .id = message_id }, frame->name());
+                return;
+            }
+            if (result.is_error() || result.value().is_empty()) {
+                frame->send_wrong_state_error({ .id = message_id }, "The paused frame's environment is unavailable"sv);
+                return;
+            }
+            frame->send_response({ .id = message_id }, self->serialize_environment_chain(result.release_value()));
         });
 }
 
@@ -548,7 +545,7 @@ JsonObject ThreadActor::serialize_property_descriptor(WebView::DebuggerProperty 
 void ThreadActor::get_object_properties(ObjectActor& object_actor, Actor::Message const& message, ObjectPropertiesRequest request, Optional<String> property_name)
 {
     auto tab = m_tab.strong_ref();
-    if (!tab) {
+    if (!tab || !has_child_actor(object_actor)) {
         object_actor.send_unknown_actor_error(message, object_actor.name());
         return;
     }
@@ -560,8 +557,12 @@ void ThreadActor::get_object_properties(ObjectActor& object_actor, Actor::Messag
         [weak_self = make_weak_ptr<ThreadActor>(), weak_object = object_actor.make_weak_ptr<ObjectActor>(), message_id, request, scope, property_name = move(property_name), options = move(options)](auto result) mutable {
             auto self = weak_self.strong_ref();
             auto object = weak_object.strong_ref();
-            if (!self || !object)
+            if (!object)
                 return;
+            if (!self || !self->has_child_actor(*object)) {
+                object->send_unknown_actor_error({ .id = message_id }, object->name());
+                return;
+            }
             if (result.is_error()) {
                 JsonObject response;
                 response.set("error"sv, "unknownActor"sv);
