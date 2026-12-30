@@ -369,10 +369,18 @@ bool dispatch_command(ViewImplementation& source, StringView shortcut, CommandDi
     if (&source != &*tab && !source.is_extension_popup() && !source.extension_sidebar_window().has_value())
         return false;
 
+    auto const& name = target->name;
+    if (name == "_execute_sidebar_action"sv && !extension->has_sidebar_action())
+        return false;
+    if (name.is_one_of("_execute_action"sv, "_execute_browser_action"sv, "_execute_page_action"sv)) {
+        auto action = name == "_execute_action"sv ? "action"sv : name == "_execute_browser_action"sv ? "browserAction"sv
+                                                                                                     : "pageAction"sv;
+        if (extension->action_namespace() != action)
+            return false;
+    }
     if (dispatch == CommandDispatch::CheckOnly)
         return true;
 
-    auto const& name = target->name;
     if (auto executed = dispatch_action_command(*tab, *extension, name); executed.has_value())
         return *executed;
 

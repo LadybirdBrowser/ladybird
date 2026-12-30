@@ -27,6 +27,11 @@
             editor.contentEditable = "true";
             document.body.appendChild(editor);
             editor.focus();
+            const inapplicableTyped = new Promise(resolve => editor.addEventListener("input", resolve, { once: true }));
+            internals.sendTextThroughUIProcess(key, internals.MOD_ALT);
+            await inapplicableTyped;
+            println(`inapplicable action types: ${editor.textContent === key}`);
+            editor.textContent = "";
             const typed = new Promise(resolve => editor.addEventListener("input", () => resolve({ clicked: false })));
             const action = nextMessage(message => message.clicked !== undefined);
             internals.sendTextThroughUIProcess(key, internals.MOD_ALT | internals.MOD_SHIFT);
