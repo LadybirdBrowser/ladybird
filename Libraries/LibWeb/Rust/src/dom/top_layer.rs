@@ -31,8 +31,6 @@ use libgc_api::Trace;
 use super::element_core::ELEMENT_EXTRA_CONTAINED_IN_TOP_LAYER;
 use super::element_core::ELEMENT_EXTRA_IN_TOP_LAYER;
 use super::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
-use super::hooks;
-use super::hooks::TopLayerStep;
 use super::layout_invalidation::LayoutTreeUpdateReason;
 use super::layout_invalidation::set_needs_layout_tree_update;
 use super::node_ref::NodeRef;
@@ -341,7 +339,7 @@ fn process_top_layer_removals(main_thread: &mut MainThread<'_>, document: NodeRe
     while index < lists.pending_top_layer_removals.len() {
         let element = lists.pending_top_layer_removals.get(index);
         // FIXME: Implement the overlay property.
-        if hooks::top_layer_step(main_thread, element, TopLayerStep::IsRendered) {
+        if element.cpp_flags().is_rendered() {
             index += 1;
             continue;
         }

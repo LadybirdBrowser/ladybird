@@ -57,6 +57,7 @@ use crate::html::text_control::selection_was_changed;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
+use crate::html::window_hooks::window_inner_height;
 use crate::page;
 use crate::painting::ffi::{TextCaretMovement, text_caret_move};
 use crate::selection::caret_navigation::SelectionAlteration;
@@ -829,7 +830,7 @@ fn move_cursor_by_page(main_thread: &mut MainThread<'_>, control: NodeRef, forwa
             .page_padding_box_rect()
             .height()
             .to_int()
-            .min(hooks::window_inner_height(main_thread, document));
+            .min(window_inner_height(main_thread, document));
         if page_height <= 0 {
             return;
         }

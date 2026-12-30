@@ -109,12 +109,6 @@ void RustSelectionHooks::selection_moved_by_user(DOM::Node* document_node, bool 
         selection->scroll_focus_into_view();
 }
 
-i32 RustSelectionHooks::window_inner_height(DOM::Node* document_node)
-{
-    auto window = as<DOM::Document>(*document_node).window();
-    return window ? window->inner_height() : 0;
-}
-
 // https://w3c.github.io/selection-api/#dom-selection-modify
 GC::Ref<Selection> Selection::create(GC::Ref<DOM::Document> document)
 {
