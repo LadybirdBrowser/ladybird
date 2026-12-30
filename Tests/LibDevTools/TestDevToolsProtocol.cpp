@@ -1250,6 +1250,11 @@ public:
             return;
         }
         last_debugger_frame_id = frame_id;
+        on_complete(debugger_environments());
+    }
+
+    static Vector<WebView::DebuggerEnvironment> debugger_environments()
+    {
         Vector<WebView::DebuggerEnvironment> environments;
         WebView::DebuggerEnvironment function_environment;
         function_environment.id = 1;
@@ -1274,7 +1279,7 @@ public:
         global_environment.type = WebView::DebuggerEnvironmentType::Object;
         global_environment.object = move(window_value);
         environments.append(move(global_environment));
-        on_complete(move(environments));
+        return environments;
     }
 
     virtual void evaluate_javascript_in_debugger_frame(DevTools::TabDescription const&, u64 frame_id, String const& source_text, OnDebuggerEvaluationComplete on_complete) const override
@@ -3005,7 +3010,7 @@ TEST_CASE(debugger_source_blackboxing)
     EXPECT_EQ(session->delegate.last_debugger_blackbox_ranges.size(), 1u);
 }
 
-static void emit_debugger_pause(TestSession& session, u64 id)
+static WebView::DebuggerPause make_debugger_pause(TestSession& session, u64 id)
 {
     WebView::DebuggerPause pause {
         .reason = WebView::DebuggerPauseReason::DebuggerStatement,
@@ -3020,12 +3025,12 @@ static void emit_debugger_pause(TestSession& session, u64 id)
         .this_value = {},
         .arguments = {},
     });
-    session.delegate.on_debugger_paused(move(pause));
+    return pause;
 }
 
 static String pause_debugger(TestSession& session)
 {
-    emit_debugger_pause(session, 1);
+    session.delegate.on_debugger_paused(make_debugger_pause(session, 1));
     auto paused = read_resource(*session.client, "thread-state"sv);
     return actor_from(paused.get_object("frame"sv).value(), "actor"sv);
 }
@@ -3070,7 +3075,7 @@ TEST_CASE(debugger_answers_requests_when_the_pause_ends)
             (void)client.request(thread, "resume"sv);
             break;
         case EndPause::NextPause:
-            emit_debugger_pause(*session, 2);
+            session->delegate.on_debugger_paused(make_debugger_pause(*session, 2));
             break;
         case EndPause::Navigation:
             session->delegate.emit_navigation();
@@ -3084,7 +3089,8 @@ TEST_CASE(debugger_answers_requests_when_the_pause_ends)
         }
         if (reason != EndPause::Detach) {
             spin_until(session->loop, [&] { return !session->server->actor_registry().contains(frame); });
-            session->delegate.pending_environment(Vector<WebView::DebuggerEnvironment> {});
+            auto complete = move(session->delegate.pending_environment);
+            complete(Vector<WebView::DebuggerEnvironment> {});
         }
 
         auto messages = client.take_messages_from(frame);
@@ -3170,7 +3176,7 @@ TEST_CASE(debugger_evaluation_finishes_when_the_frame_or_target_goes_away)
             session->delegate.pending_evaluation("Request canceled"_string);
             EXPECT(client.take_messages_from(console).is_empty());
         } else {
-            emit_debugger_pause(*session, 2);
+            session->delegate.on_debugger_paused(make_debugger_pause(*session, 2));
             session->delegate.pending_evaluation(WebView::DebuggerEvaluationResult {});
             expect_evaluation_error(client, console, result_id);
         }
@@ -3213,6 +3219,101 @@ TEST_CASE(debugger_source_error_does_not_block_the_next_reply)
         return;
     EXPECT_EQ(messages[0].get_string("error"sv).value(), "unknownError"sv);
     EXPECT_EQ(messages[1].get_string("error"sv).value(), "wrongState"sv);
+}
+
+TEST_CASE(debugger_keeps_the_paused_frame_when_loading_finishes)
+{
+    for (bool finish_before_pause : { false, true }) {
+        auto session = create_session();
+        auto& client = *session->client;
+        (void)client.read_message();
+        auto target = get_frame_target(client, actor_from(get_tab(client), "actor"sv));
+        auto thread = actor_from(target, "threadActor"sv);
+        (void)client.request(thread, "attach"sv);
+        session->delegate.emit_navigation_start();
+        if (finish_before_pause)
+            session->delegate.emit_navigation_finish();
+        auto frame = pause_debugger(*session);
+        if (!finish_before_pause) {
+            request_environment(*session, frame);
+            session->delegate.emit_navigation_finish();
+        }
+
+        (void)client.request("root"sv, "listTabs"sv);
+        EXPECT_EQ(session->delegate.attach_debugger_call_count, 1u);
+        if (session->delegate.attach_debugger_call_count != 1)
+            continue;
+        if (!finish_before_pause) {
+            session->delegate.defer_environment = false;
+            auto complete = move(session->delegate.pending_environment);
+            complete(TestDevToolsDelegate::debugger_environments());
+            auto messages = client.take_messages_from(frame);
+            EXPECT_EQ(messages.size(), 1u);
+            if (messages.size() == 1)
+                EXPECT(messages[0].has_object("bindings"sv));
+        }
+        EXPECT(client.request(frame, "getEnvironment"sv).has_object("bindings"sv));
+        (void)client.request(thread, "resume"sv);
+        auto replacement = read_packet_with_type(client, "target-available-form"sv);
+        EXPECT_NE(actor_from(replacement.get_object("target"sv).value(), "threadActor"sv), thread);
+    }
+}
+
+TEST_CASE(debugger_target_switch_rechecks_the_pause_after_resume)
+{
+    auto session = create_session();
+    auto& client = *session->client;
+    (void)client.read_message();
+    auto target = get_frame_target(client, actor_from(get_tab(client), "actor"sv));
+    auto thread = actor_from(target, "threadActor"sv);
+    (void)client.request(thread, "attach"sv);
+    session->delegate.emit_navigation_start();
+    (void)pause_debugger(*session);
+    session->delegate.emit_navigation_finish();
+    (void)client.request("root"sv, "listTabs"sv);
+    session->delegate.on_debugger_resumed();
+    session->delegate.on_debugger_paused(make_debugger_pause(*session, 2));
+    (void)client.request("root"sv, "listTabs"sv);
+    EXPECT_EQ(session->delegate.attach_debugger_call_count, 1u);
+    if (session->delegate.attach_debugger_call_count != 1)
+        return;
+    EXPECT_EQ(client.request(thread, "frames"sv).get_array("frames"sv)->size(), 1u);
+
+    session->delegate.emit_navigation_start();
+    (void)client.request("root"sv, "listTabs"sv);
+    EXPECT_EQ(session->delegate.attach_debugger_call_count, 1u);
+    EXPECT_EQ(session->delegate.resume_debugger_call_count, 1u);
+    session->delegate.emit_navigation_finish();
+    (void)read_packet_with_type(client, "target-available-form"sv);
+    EXPECT_EQ(session->delegate.attach_debugger_call_count, 2u);
+}
+
+TEST_CASE(debugger_ignores_notifications_from_the_previous_target)
+{
+    auto session = create_session();
+    auto& client = *session->client;
+    (void)client.read_message();
+    auto tab = actor_from(get_tab(client), "actor"sv);
+    auto target = get_frame_target(client, tab);
+    auto thread = actor_from(target, "threadActor"sv);
+    (void)client.request(thread, "attach"sv);
+    auto previous_pause = move(session->delegate.on_debugger_paused);
+    auto previous_resume = move(session->delegate.on_debugger_resumed);
+    session->delegate.emit_navigation();
+    auto replacement = read_packet_with_type(client, "target-available-form"sv);
+    auto new_thread = actor_from(replacement.get_object("target"sv).value(), "threadActor"sv);
+    auto frame = pause_debugger(*session);
+    previous_resume();
+    previous_pause(make_debugger_pause(*session, 2));
+    (void)client.request("root"sv, "listTabs"sv);
+    EXPECT(session->server->actor_registry().contains(frame));
+    auto response = client.request(new_thread, "frames"sv);
+    auto frames = response.get_array("frames"sv);
+    EXPECT(frames.has_value() && frames->size() == 1);
+    if (frames.has_value() && !frames->is_empty())
+        EXPECT_EQ(actor_from(frames->at(0).as_object(), "actor"sv), frame);
+    EXPECT_EQ(actor_from(get_frame_target(client, tab), "threadActor"sv), new_thread);
+    EXPECT_EQ(session->delegate.navigation_listener_count(), 1u);
 }
 
 TEST_CASE(debugger_pause_and_resume)
