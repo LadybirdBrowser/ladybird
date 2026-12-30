@@ -26,8 +26,13 @@ class WEBVIEW_API ExtensionToolbarIcons final : public Weakable<ExtensionToolbar
 public:
     AK_ALLOC_WITH_KMALLOC;
 
+    enum class Use {
+        Toolbar,
+        Menu,
+    };
+
     // Calls `on_icon_decoded` once an icon that was not decoded is, or failed to be.
-    explicit ExtensionToolbarIcons(Function<void()> on_icon_decoded);
+    explicit ExtensionToolbarIcons(Function<void()> on_icon_decoded, Use = Use::Toolbar);
     ~ExtensionToolbarIcons();
 
     // Whether to try again to decode an icon that failed because the process that rendered it did.
@@ -38,6 +43,10 @@ public:
 
     // The icon of the toolbar button of the extension, if it is decoded. One that is not yet starts decoding.
     Optional<Gfx::ShareableBitmap> icon_of(Extension const&, Web::CSS::PreferredColorScheme, bool sidebar = false, RetryFailedIcon = RetryFailedIcon::Yes);
+
+    static constexpr size_t maximum_menu_icons = 32;
+    void prepare_for_menu();
+    Optional<Gfx::ShareableBitmap> icon_for_path(Extension const&, String const& path, Web::CSS::PreferredColorScheme, RetryFailedIcon = RetryFailedIcon::Yes);
 
     // Forgets the icons of the loads of extensions that are not in the list.
     void keep_only(Vector<u64> const& load_serials);
@@ -72,6 +81,7 @@ private:
     void finish_svg(Key, Optional<Gfx::ShareableBitmap>, bool retryable);
 
     Function<void()> m_on_icon_decoded;
+    Use m_use;
     // NB: The icon of each load of an extension, as one that loads again may have another.
     HashMap<Key, Icon, KeyTraits> m_icons;
     Vector<SVGIcon> m_svg_icons;

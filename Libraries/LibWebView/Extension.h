@@ -500,7 +500,7 @@ public:
     // Reads the file that the path of an extension URL names, if the access allows it for the requester, off the main
     // thread, and calls back on this thread later. A file that the access does not allow is missing, as one that does
     // not exist is.
-    void read_resource_in_background(StringView url_path, ExtensionResourceAccess, ExtensionResourceRequester const&, Function<void(Optional<ExtensionResource>)> on_complete) const;
+    void read_resource_in_background(StringView url_path, ExtensionResourceAccess, ExtensionResourceRequester const&, Function<void(Optional<ExtensionResource>)> on_complete, size_t size_limit = maximum_resource_size) const;
     // Whether the access lets the requester load the file that the path of an extension URL names.
     bool may_load_resource(StringView url_path, ExtensionResourceAccess, ExtensionResourceRequester const&) const;
     // Narrows the access and the requester of a load that a redirect led to the file that the path names. Returns

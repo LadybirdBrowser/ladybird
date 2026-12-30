@@ -8,6 +8,8 @@
 #include <LibCore/EventLoop.h>
 #include <LibGfx/Bitmap.h>
 #include <LibImageDecoderClient/Client.h>
+#include <LibURL/Parser.h>
+#include <LibWebCommon/Fetch/Infrastructure/DataURL.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionToolbarIcons.h>
@@ -24,8 +26,9 @@ static constexpr int MAXIMUM_ICON_SIZE = 512;
 // The size that the decoder is asked for, for the formats that it can decode at any size.
 static constexpr Gfx::IntSize IDEAL_ICON_SIZE { 32, 32 };
 
-ExtensionToolbarIcons::ExtensionToolbarIcons(Function<void()> on_icon_decoded)
+ExtensionToolbarIcons::ExtensionToolbarIcons(Function<void()> on_icon_decoded, Use use)
     : m_on_icon_decoded(move(on_icon_decoded))
+    , m_use(use)
 {
 }
 
@@ -42,12 +45,50 @@ Optional<Gfx::ShareableBitmap> ExtensionToolbarIcons::icon_of(Extension const& e
     auto const& url_path = sidebar ? extension.sidebar_icon_url_path() : extension.action_icon_url_path(color_scheme);
     if (!url_path.has_value())
         return {};
-    Key key { extension.load_serial(), *url_path, color_scheme };
+    return icon_for_path(extension, *url_path, color_scheme, retry_failed_icon);
+}
+
+void ExtensionToolbarIcons::prepare_for_menu()
+{
+    // Make room for a new menu before starting any reads. Keep pending entries so that their
+    // callbacks cannot be mistaken for replies to later requests for the same file.
+    if (m_icons.size() > maximum_menu_icons)
+        m_icons.remove_all_matching([](Key const&, Icon const& icon) { return !icon.is_pending; });
+}
+
+Optional<Gfx::ShareableBitmap> ExtensionToolbarIcons::icon_for_path(Extension const& extension, String const& path, Web::CSS::PreferredColorScheme color_scheme, RetryFailedIcon retry_failed_icon)
+{
+    Key key { extension.load_serial(), path, color_scheme };
     if (auto icon = m_icons.get(key); icon.has_value() && (!icon->retryable || m_notifying || retry_failed_icon == RetryFailedIcon::No))
         return icon->bitmap;
 
+    // Menus can have many more icons than toolbar buttons, and change on every opening. As each
+    // request completes the open menu looks up its outstanding icons again, starting the next one.
+    if (m_use == Use::Menu) {
+        size_t pending = 0;
+        for (auto const& entry : m_icons)
+            pending += entry.value.is_pending;
+        if (pending >= 4 || m_icons.size() >= 2 * maximum_menu_icons)
+            return {};
+    }
+
     m_icons.set(key, {});
-    extension.read_resource_in_background(*url_path, ExtensionResourceAccess::All, {}, [weak_this = make_weak_ptr(), key](Optional<ExtensionResource> resource) {
+    if (m_use == Use::Menu && path.bytes_as_string_view().starts_with("data:"sv)) {
+        Core::deferred_invoke([weak_this = make_weak_ptr(), key] {
+            if (!weak_this)
+                return;
+            if (auto url = URL::Parser::basic_parse(key.path); url.has_value()) {
+                auto data = Web::Fetch::Infrastructure::process_data_url(*url);
+                if (!data.is_error() && !data.value().body.is_empty() && data.value().mime_type.essence().bytes_as_string_view().starts_with("image/"sv)) {
+                    weak_this->decode(key, move(data.value().body), data.value().mime_type.essence().to_byte_string());
+                    return;
+                }
+            }
+            weak_this->did_finish(key, {});
+        });
+        return {};
+    }
+    auto on_read = [weak_this = make_weak_ptr(), key](Optional<ExtensionResource> resource) {
         if (!weak_this || !weak_this->m_icons.contains(key))
             return;
         if (!resource.has_value() || resource->data.is_empty() || resource->data.size() > MAXIMUM_ICON_FILE_SIZE) {
@@ -60,7 +101,8 @@ Optional<Gfx::ShareableBitmap> ExtensionToolbarIcons::icon_of(Extension const& e
                 mime_type = header.value;
         }
         weak_this->decode(key, move(resource->data), move(mime_type));
-    });
+    };
+    extension.read_resource_in_background(path, ExtensionResourceAccess::All, {}, move(on_read), MAXIMUM_ICON_FILE_SIZE);
     return {};
 }
 
@@ -118,7 +160,9 @@ void ExtensionToolbarIcons::decode(Key key, ByteBuffer data, Optional<ByteString
         if (!weak_this)
             return {};
         auto bitmap = image.first_frame->bitmap_sharing_pixels();
-        if (bitmap->width() > MAXIMUM_ICON_SIZE || bitmap->height() > MAXIMUM_ICON_SIZE) {
+        // Bound the decoded menu cache to 4 MiB of pixels per extension.
+        auto max_size = weak_this->m_use == Use::Menu ? 128 : MAXIMUM_ICON_SIZE;
+        if (bitmap->width() > max_size || bitmap->height() > max_size) {
             weak_this->did_finish(key, {});
             return {};
         }
