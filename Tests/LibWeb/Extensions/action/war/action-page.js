@@ -101,6 +101,17 @@ const commands = {
         );
         return lines;
     },
+    async "array iterator"() {
+        const iterator = Array.prototype[Symbol.iterator];
+        let operation;
+        try {
+            delete Array.prototype[Symbol.iterator];
+            operation = browser.action.setTitle({ title: "Without an iterator" });
+        } finally {
+            Array.prototype[Symbol.iterator] = iterator;
+        }
+        return [`setTitle without an array iterator: ${await describe(operation)}`];
+    },
     async enable(tabId) {
         await browser.action.enable(tabId);
         return [];
