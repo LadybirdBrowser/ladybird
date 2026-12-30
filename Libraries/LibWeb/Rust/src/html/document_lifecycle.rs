@@ -40,8 +40,8 @@ use super::xml_parser;
 use crate::animations::animated_style_updates::flush_throttled_animation_style_update;
 use crate::dom::dispatch::EVENT_INIT_BUBBLES;
 use crate::dom::dispatch::fire_an_event;
-use crate::dom::dispatch::fire_an_event_at_the_window;
 use crate::dom::dispatch::relevant_window;
+use crate::dom::dispatch::{fire_an_event_at_the_window, fire_beforeunload_event};
 use crate::dom::document::descendant_navigables;
 use crate::dom::document::did_change_whether_it_delays_its_container;
 use crate::dom::document::invalidate_full_activity;
@@ -157,8 +157,6 @@ unsafe extern "C" {
         unload_event_start_time: f64,
         unload_event_end_time: f64,
     );
-    /// Answers false if the event was canceled.
-    fn web_html_fire_beforeunload(document: RawNodeRef, return_value_is_empty: &mut bool) -> bool;
     /// `check_id` is an HTML::CrossProcessId.
     fn web_html_confirm_unload(document: RawNodeRef, check_id: *const c_void) -> bool;
     /// Leaves out the child navigables that another process hosts.
@@ -976,9 +974,8 @@ pub(super) fn steps_to_fire_beforeunload(
 
     // 4. Let eventFiringResult be the result of firing an event named beforeunload at document's relevant global object,
     //    using BeforeUnloadEvent, with the cancelable attribute initialized to true.
-    let mut return_value_is_empty = true;
-    // SAFETY: The document is live.
-    let event_firing_result = unsafe { web_html_fire_beforeunload(document, &mut return_value_is_empty) };
+    // NB: This is whether eventFiringResult is true and the returnValue attribute of event is the empty string.
+    let may_unload = fire_beforeunload_event(main_thread, document);
 
     // 5. Decrease document's relevant agent's event loop's termination nesting level by 1.
     run(main_thread, document, Operation::DecrementTerminationNestingLevel);
@@ -993,7 +990,7 @@ pub(super) fn steps_to_fire_beforeunload(
         //    - document's relevant global object has sticky activation;
         && query(main_thread, document, Query::WindowHasStickyActivation)
         //    - eventFiringResult is false, or the returnValue attribute of event is not the empty string; and
-        && (!event_firing_result || !return_value_is_empty)
+        && !may_unload
         //    - showing an unload prompt is unlikely to be annoying, deceptive, or pointless,
         && query(main_thread, document, Query::ShowingAnUnloadPromptIsUnlikelyToBeAnnoyingDeceptiveOrPointless)
     {

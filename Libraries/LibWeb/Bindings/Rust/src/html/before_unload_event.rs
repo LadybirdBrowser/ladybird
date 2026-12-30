@@ -8,15 +8,14 @@
 //! BeforeUnloadEvent, https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-beforeunloadevent-interface
 
 use core::cell::RefCell;
-use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::bindings::EventRef;
 use libweb_rust::dom::event::EventCell;
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
-use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::dom::event::inherits_event;
 use crate::dom::event::{AnyEvent, Event, EventInit};
@@ -65,35 +64,28 @@ impl BeforeUnloadEvent {
     }
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_before_unload_event_create(
-    r#type: LentUtf16FlyString<'_>,
-    bubbles: bool,
-    cancelable: bool,
-    composed: bool,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
+/// Creates the trusted beforeunload event that the document lifecycle in libweb_rust fires.
+pub(crate) fn create_beforeunload_event() -> EventRef {
     let event_init = EventInit {
-        bubbles,
-        cancelable,
-        composed,
+        cancelable: true,
+        ..EventInit::default()
     };
-    let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    let event = BeforeUnloadEvent::create(vm, &r#type, &event_init);
-    cell_into_abi(event)
+    let event = BeforeUnloadEvent::create(
+        Vm::of_this_thread(),
+        &Utf16String::from_utf8("beforeunload"),
+        &event_init,
+    );
+    AnyEvent::from(event).event_ref()
+}
+
+/// Whether the returnValue attribute of `event`, a BeforeUnloadEvent, is the empty string.
+pub(crate) fn beforeunload_return_value_is_empty(event: &EventCell) -> bool {
+    AnyEvent::of_cell(event)
+        .downcast::<BeforeUnloadEvent>()
+        .is_some_and(|event| event.return_value_is_empty())
 }
 
 pub(crate) fn create_before_unload_event_for_create_event(vm: &Vm) -> Ref<BeforeUnloadEvent> {
     let event_init = EventInit::default();
     BeforeUnloadEvent::create(vm, &Utf16String::from_utf8(""), &event_init)
-}
-
-/// Returns false if the event is not a BeforeUnloadEvent. The caller adopts `return_value`.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_before_unload_event_return_value(event: &EventCell, return_value: &mut usize) -> bool {
-    let Some(event) = AnyEvent::of_cell(event).downcast::<BeforeUnloadEvent>() else {
-        return false;
-    };
-    *return_value = event.return_value.borrow().clone().into_raw();
-    true
 }

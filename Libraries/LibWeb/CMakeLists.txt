@@ -116,7 +116,6 @@ set(SOURCES
     HighResolutionTime/TimeOrigin.cpp
     HTML/AudioTrackList.cpp
     HTML/AutoplaySettings.cpp
-    HTML/BeforeUnloadEvent.cpp
     HTML/BroadcastChannel.cpp
     HTML/BrowsingContext.cpp
     HTML/Canvas/Canvas2DContextBase.cpp

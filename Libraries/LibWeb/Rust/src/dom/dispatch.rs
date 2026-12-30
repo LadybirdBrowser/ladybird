@@ -168,6 +168,10 @@ pub struct EventHooks {
         new_state_is_open: bool,
         source: Option<&NodeCell>,
     ) -> EventRef,
+    /// Creates a trusted, cancelable BeforeUnloadEvent named beforeunload.
+    pub create_beforeunload_event: fn() -> EventRef,
+    /// Whether the returnValue attribute of the BeforeUnloadEvent is the empty string.
+    pub beforeunload_return_value_is_empty: fn(event: &EventCell) -> bool,
     pub create_page_transition_event: fn(event_name: ak::Utf16FlyString, persisted: bool) -> EventRef,
     /// Creates a trusted ContentVisibilityAutoStateChangeEvent whose skipped attribute is `skipped`.
     pub create_content_visibility_auto_state_change_event: fn(skipped: bool) -> EventRef,
@@ -427,6 +431,19 @@ pub(crate) fn fire_an_event_at_the_window(main_thread: &mut MainThread<'_>, docu
         document.into(),
         &mut legacy_output_did_listeners_throw,
     );
+}
+
+/// Fires an event named beforeunload at the relevant global object of `document`, a Window, using BeforeUnloadEvent,
+/// with the cancelable attribute initialized to true. Answers whether the event was not canceled and its returnValue
+/// attribute is the empty string.
+///
+/// Can run script, allocate and change the tree.
+pub(crate) fn fire_beforeunload_event(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    let event = (hooks(main_thread).create_beforeunload_event)();
+    let window = relevant_window(main_thread, document.into()).expect("the document has a Window");
+    dispatch_event_at(main_thread, event, window).not_canceled
+        && (hooks(main_thread).beforeunload_return_value_is_empty)(event.cell())
 }
 
 /// Fires an event whose type is the interned string whose raw word is `event_type`, with the EVENT_INIT_* bits `init`,

@@ -80,7 +80,6 @@
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/FileSystem/Locks.h>
 #include <LibWeb/HTML/AttributeNames.h>
-#include <LibWeb/HTML/BeforeUnloadEvent.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -4491,14 +4490,6 @@ void* web_dom_document_create_active_refresh_timer(Node* document, u32 time, voi
         auto rust_url_record = url_record.to_rust();
         RustFFI::rust_html_declarative_refresh_came_due(document.ptr(), &rust_url_record, meta_is_given);
     })).ptr();
-}
-
-bool web_html_fire_beforeunload(Node* document, bool* return_value_is_empty)
-{
-    auto event = HTML::create_before_unload_event(HTML::EventNames::beforeunload, { .cancelable = true });
-    auto event_firing_result = HTML::relevant_window(*document).dispatch_event(*event);
-    *return_value_is_empty = HTML::before_unload_event_return_value(*event)->is_empty();
-    return event_firing_result;
 }
 
 bool web_html_confirm_unload(Node* document, void const* check_id)
