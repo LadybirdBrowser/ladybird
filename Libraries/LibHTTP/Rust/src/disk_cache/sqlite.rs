@@ -37,6 +37,7 @@ const SQLITE_TRANSIENT: isize = -1;
 unsafe extern "C" {
     fn sqlite3_open(filename: *const c_char, database: *mut *mut Sqlite3) -> c_int;
     fn sqlite3_close(database: *mut Sqlite3) -> c_int;
+    fn sqlite3_busy_timeout(database: *mut Sqlite3, milliseconds: c_int) -> c_int;
     fn sqlite3_errstr(error_code: c_int) -> *const c_char;
     fn sqlite3_exec(
         database: *mut Sqlite3,
@@ -131,6 +132,8 @@ pub enum Value<'a> {
     Integer(i64),
 }
 
+const BUSY_TIMEOUT_MS: c_int = 250;
+
 #[derive(Clone)]
 pub struct Database {
     connection: Rc<Connection>,
@@ -170,6 +173,10 @@ impl Database {
             database_path,
         };
         sql_try(result)?;
+
+        // The last connection of another process locks the database while it closes.
+        // SAFETY: The connection is open.
+        sql_try(unsafe { sqlite3_busy_timeout(sql_database, BUSY_TIMEOUT_MS) })?;
 
         // https://www.sqlite.org/pragma.html#pragma_journal_mode
         database.set_journal_mode_pragma()?;
