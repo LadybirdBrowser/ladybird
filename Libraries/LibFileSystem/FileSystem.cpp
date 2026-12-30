@@ -546,8 +546,6 @@ ErrorOr<u64> size_from_stat(StringView path)
 
 ErrorOr<void> set_modification_time(StringView path, UnixDateTime time)
 {
-    static constexpr i64 HUNDREDS_OF_NANOSECONDS_FROM_1601_TO_UNIX_EPOCH = 116'444'736'000'000'000;
-
     auto wide_path = TRY(to_wide_string(path));
     auto file = Core::Handle::adopt(CreateFileW(
         wide_path.data(),
@@ -560,6 +558,12 @@ ErrorOr<void> set_modification_time(StringView path, UnixDateTime time)
     if (!file.is_valid())
         return Error::from_windows_error();
 
+    return set_modification_time(file, time);
+}
+
+ErrorOr<void> set_modification_time(Core::Handle const& file, UnixDateTime time)
+{
+    static constexpr i64 HUNDREDS_OF_NANOSECONDS_FROM_1601_TO_UNIX_EPOCH = 116'444'736'000'000'000;
     auto hundreds_of_nanoseconds = static_cast<u64>(time.nanoseconds_since_epoch() / 100 + HUNDREDS_OF_NANOSECONDS_FROM_1601_TO_UNIX_EPOCH);
     FILETIME modification_time {
         .dwLowDateTime = static_cast<DWORD>(hundreds_of_nanoseconds),
@@ -583,6 +587,17 @@ ErrorOr<void> set_modification_time(StringView path, UnixDateTime time)
         time.to_timespec(),
     };
     return Core::System::utimensat(AT_FDCWD, path, times, 0);
+}
+
+ErrorOr<void> set_modification_time(Core::Handle const& file, UnixDateTime time)
+{
+    struct timespec const times[2] = {
+        { .tv_sec = 0, .tv_nsec = UTIME_OMIT },
+        time.to_timespec(),
+    };
+    if (futimens(file.fd(), times) < 0)
+        return Error::from_errno(errno);
+    return {};
 }
 #endif
 
