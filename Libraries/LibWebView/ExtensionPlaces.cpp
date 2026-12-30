@@ -22,9 +22,9 @@
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/FaviconStore.h>
 #include <LibWebView/HistoryStore.h>
+#include <LibWebView/StringFFI.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
-#include <RustFFI.h>
 
 namespace WebView {
 
@@ -500,10 +500,18 @@ void handle_request(Extension const& extension, CanonicalNavigable const& sender
         done(IPC::ReplyError::PeerDisconnected);
 }
 
-void keep_session_values(u64 source, bool is_window)
+void keep_session_values(u64 source, bool is_window, ViewImplementation const* tab)
 {
-    if (!is_window)
-        FFI::web_extensions_window_model_keep_closed_tab(&ExtensionTabs::window_model(), source);
+    if (!is_window) {
+        String page_url;
+        ByteString icon_url;
+        if (tab && tab->is_private() == IsPrivate::No) {
+            icon_url = tab->favicon_url_for_extensions();
+            if (!icon_url.is_empty())
+                page_url = tab->url().serialize();
+        }
+        FFI::web_extensions_window_model_keep_closed_tab(&ExtensionTabs::window_model(), source, ffi_bytes(page_url), ffi_bytes(icon_url));
+    }
     for (auto const& extension : Application::extension_registry().extensions())
         extension->keep_session_values(source, is_window);
 }
@@ -588,7 +596,7 @@ String play_ui_for_testing(StringView action, StringView json)
             return "Invalid source"_string;
         auto is_window = object.get_bool("window"sv).value_or(false);
         if (action == "sessions-keep-values"sv)
-            keep_session_values(*source, is_window);
+            keep_session_values(*source, is_window, is_window ? nullptr : ViewImplementation::find_view_by_id(*source).ptr());
         else
             release_session_values(*source, is_window, object.get_u64("destination"sv));
         return {};

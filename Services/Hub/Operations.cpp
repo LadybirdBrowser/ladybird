@@ -115,6 +115,11 @@ void hub_close_immediately(View* view)
     view->prepare_for_immediate_close();
 }
 
+void hub_keep_extension_session_values(u64 source, bool is_window, View const* tab)
+{
+    WebView::ExtensionPlaces::keep_session_values(source, is_window, tab);
+}
+
 template<typename... Fields>
 static void respond(void* output, Fields const&... fields)
 {

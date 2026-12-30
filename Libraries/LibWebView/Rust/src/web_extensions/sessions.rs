@@ -315,15 +315,17 @@ pub fn recently_closed_result(
             json!(closed_tab.get("pinned").and_then(Value::as_bool).unwrap_or(false)),
         );
         tab.insert("incognito".to_owned(), json!(false));
-        if let Some(view) = closed_tab.get("sourceView").and_then(Value::as_u64)
-            && let Some(time) = model.closed_last_accessed(view)
-        {
+        let source = closed_tab.get("sourceView").and_then(Value::as_u64);
+        if let Some(time) = source.and_then(|view| model.closed_last_accessed(view)) {
             tab.insert("lastAccessed".to_owned(), json!(time.milliseconds_since_epoch()));
         }
         if let Some(url) = closed_tab.get("url").and_then(Value::as_str)
             && sees_url(url)
         {
             tab.insert("url".to_owned(), json!(url));
+            if let Some(icon) = source.and_then(|view| model.closed_tab_icon(view, url)) {
+                tab.insert("favIconUrl".to_owned(), json!(icon));
+            }
         }
         sessions.push(json!({
             "lastModified": closed_tab.get("closedAt").and_then(Value::as_i64).unwrap_or(0),

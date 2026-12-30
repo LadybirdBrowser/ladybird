@@ -77,6 +77,7 @@ RUST_ONLY = {
     "view_history_step_at_delta",
     "view_prepare_for_close_without_prompting",
     "view_prepare_for_immediate_close",
+    "extension_keep_session_values",
 }
 
 # Direct bindings have the same arguments as the corresponding LibWebView method. The Rust handler
@@ -116,7 +117,6 @@ EXTENSION_PLACES_METHODS = {
     "history_title_changed",
     "history_pages_removed",
     "closed_tabs_changed",
-    "extension_keep_session_values",
     "extension_release_session_values",
 }
 

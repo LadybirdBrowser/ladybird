@@ -16,6 +16,7 @@ unsafe extern "C" {
     pub fn hub_quit();
     pub fn hub_prepare_close(view: *mut CppView) -> PreparedClose;
     pub fn hub_close_immediately(view: *mut CppView);
+    pub fn hub_keep_extension_session_values(source: u64, is_window: bool, tab: *const CppView);
 }
 
 macro_rules! application_commands {
@@ -519,6 +520,21 @@ impl Handler for Rc<Service> {
         Ok(message.apply(view))
     }
 
+    fn extension_keep_session_values(
+        &mut self,
+        message: messages::ExtensionKeepSessionValues,
+    ) -> Result<(), Misbehavior> {
+        let tab = if message.is_window {
+            None
+        } else {
+            self.browser.tab_for_closed_session(message.source)
+        };
+        let view = tab.as_ref().map_or(std::ptr::null(), |tab| tab.as_ptr().cast_const());
+        // SAFETY: We retain the optional tab for the duration of the call.
+        unsafe { hub_keep_extension_session_values(message.source, message.is_window, view) };
+        Ok(())
+    }
+
     application_commands! {
         add_web_ui_page => AddWebUiPage,
         send_web_ui_message => SendWebUiMessage,
@@ -573,7 +589,6 @@ impl Handler for Rc<Service> {
         history_title_changed => HistoryTitleChanged,
         history_pages_removed => HistoryPagesRemoved,
         closed_tabs_changed => ClosedTabsChanged,
-        extension_keep_session_values => ExtensionKeepSessionValues,
         extension_release_session_values => ExtensionReleaseSessionValues,
         update_settings => UpdateSettings,
         set_private_force_dark_for_host => SetPrivateForceDarkForHost,
