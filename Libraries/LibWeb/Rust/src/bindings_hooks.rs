@@ -27,6 +27,7 @@ use crate::html::image_hooks::ImageHooks;
 use crate::html::key_input_hooks::{ClipboardHooks, PointersHooks};
 use crate::html::media_data::MediaElementOps;
 use crate::html::navigation_hooks::NavigationHooks;
+use crate::html::window_hooks::WindowHooks;
 use crate::page::PageHooks;
 use crate::stage::MainThread;
 
@@ -68,6 +69,7 @@ pub struct BindingsHooks {
     pub promises: PromiseHooks,
     pub scrolling: ScrollHooks,
     pub security: SecurityHooks,
+    pub windows: WindowHooks,
 }
 
 static HOOKS: OnceLock<BindingsHooks> = OnceLock::new();

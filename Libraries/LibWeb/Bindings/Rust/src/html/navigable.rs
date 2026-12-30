@@ -231,17 +231,6 @@ pub(crate) const HOOKS: NavigationHooks = NavigationHooks {
     reload: |navigable| {
         CppNavigable::from(navigable).reload(Vm::of_this_thread(), None, UserNavigationInvolvement::None, None);
     },
-    active_window_has_transient_activation: |navigable| {
-        CppNavigable::from(navigable)
-            .active_window()
-            .is_some_and(|window| window.has_transient_activation())
-    },
-    consume_user_activation_of_active_window: |navigable| {
-        CppNavigable::from(navigable)
-            .active_window()
-            .expect("the navigable has an active window")
-            .consume_user_activation();
-    },
 };
 
 impl From<LocalNavigableRef> for CppNavigable {

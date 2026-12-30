@@ -21,8 +21,6 @@ use core::ptr::NonNull;
 use super::element_steps::FfiPresentationalHint;
 use super::event::EventRef;
 use super::event::RawEventRef;
-use super::event_target::EventTargetRef;
-use super::event_target::RawEventTargetRef;
 use super::mutation_observers::MutationRecordFacts;
 use super::node_class::NodeClassId;
 use super::node_core::{DOCUMENT_HAS_EDITING_HISTORY, DOCUMENT_OPEN_HAS_HAD_KEYBOARD_SCROLL_STATE};
@@ -37,7 +35,6 @@ use crate::css::property_metadata::property_id;
 use crate::css::style::computed_style_read;
 use crate::css::style_value::StyleValueData;
 use crate::editing::history::HistoryAction;
-use crate::html::close_watcher::CloseWatcherManager;
 use crate::html::image_provider::SharedResourceRequestRef;
 use crate::html::key_input::{EventHandlerRef, EventHandlerStep, EventResult, InputType, KeyInputFacts};
 use crate::html::navigable::{NavigableRef, UserNavigationInvolvement};
@@ -234,8 +231,6 @@ pub struct ElementStepHooks {
     pub form_step: extern "C" fn(target: RawNodeRef, step: FormStep) -> bool,
     pub plan_form_navigation:
         unsafe extern "C" fn(form: RawNodeRef, navigation: &FormNavigation, submitter: RawNodeRef) -> u64,
-    pub close_watcher_manager: unsafe extern "C" fn(window: RawEventTargetRef) -> NonNull<CloseWatcherManager>,
-    pub window_step: unsafe extern "C" fn(window: RawEventTargetRef, step: WindowStep) -> bool,
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     pub focus_action: extern "C" fn(node: RawNodeRef, action: FocusAction, value: u8),
     pub fullscreen_step: extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
@@ -573,41 +568,6 @@ pub(crate) fn plan_form_navigation(
     // SAFETY: The callback is called on the main thread with a live form and a navigation whose parts live for the
     //         call, and takes the entry list.
     unsafe { (hooks(main_thread).element_steps.plan_form_navigation)(form, navigation, submitter) }
-}
-
-/// The close watcher manager of `window`, a Window, see html/close_watcher.rs.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn close_watcher_manager(
-    main_thread: &mut MainThread<'_>,
-    window: EventTargetRef,
-) -> NonNull<CloseWatcherManager> {
-    // SAFETY: The callback is called on the main thread with a live window.
-    unsafe { (hooks(main_thread).element_steps.close_watcher_manager)(window) }
-}
-
-/// A step that C++ takes for a Window, see [`window_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WindowStep {
-    /// Answers whether the window has a navigable that has been destroyed, as that of a removed iframe is.
-    NavigableHasBeenDestroyed,
-    /// Answers whether the window has history-action activation.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#history-action-activation
-    HasHistoryActionActivation,
-    /// Consumes history-action user activation given the window.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#consume-history-action-user-activation
-    ConsumeHistoryActionUserActivation,
-}
-
-/// Runs `step` for `window`, a Window, and answers what the step answers, or false.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn window_step(main_thread: &mut MainThread<'_>, window: EventTargetRef, step: WindowStep) -> bool {
-    // SAFETY: The callback is called on the main thread with a live window.
-    unsafe { (hooks(main_thread).element_steps.window_step)(window, step) }
 }
 
 /// What the editing algorithms ask of the resolved value of the 'display' of an element, or none where it has none.
@@ -950,21 +910,11 @@ pub enum SelectStep {
     ForgetTypeAhead,
     /// Answers whether a type-ahead search of the element is under way, which the next key typed continues.
     TypeAheadIsSearching,
-    /// Answers whether the relevant global object of the element, which may be an input element, has transient
-    /// activation.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
-    HasTransientActivation,
-    /// Consumes user activation given the relevant global object of the element, which may be an input element.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
-    ConsumeUserActivation,
-    /// Answers whether the origin of the relevant settings object of the element, which may be an input element, is
-    /// same origin with its top-level origin.
-    IsSameOriginWithTopLevelOrigin,
 }
 
-/// Runs `step` for `select`, a select element, or an input element for the steps that say so.
+/// Runs `step` for `select`, a select element.
 ///
-/// Can run script, allocate and change the tree, where `step` fires events.
+/// Runs no script, and leaves the tree as it is.
 #[inline]
 pub(crate) fn select_step(main_thread: &mut MainThread<'_>, select: NodeRef, step: SelectStep) -> bool {
     (hooks(main_thread).element_steps.select_step)(select, step)

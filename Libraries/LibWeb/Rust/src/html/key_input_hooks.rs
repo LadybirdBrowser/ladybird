@@ -39,9 +39,6 @@ pub struct PointersHooks {
 }
 
 pub struct ClipboardHooks {
-    /// Whether script may write to the clipboard, which it may do while the window of the document has transient
-    /// activation.
-    pub script_may_access_clipboard: fn(document: &NodeCell) -> bool,
     /// Fires the event of the copy or cut action at `target`, a node of `document`, with a data store of its own. Where
     /// the event is canceled, the script may access the clipboard, and the document is still fully active, writes the
     /// content that the listeners left to the clipboard. Answers whether the event was not canceled. Runs script.

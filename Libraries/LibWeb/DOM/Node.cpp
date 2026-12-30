@@ -1199,28 +1199,6 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static RustFFI::CloseWatcherManager* close_watcher_manager(EventTarget* window)
-    {
-        return &as<HTML::Window>(*window).close_watcher_manager();
-    }
-
-    static bool window_step(EventTarget* target, RustFFI::WindowStep step)
-    {
-        auto& window = as<HTML::Window>(*target);
-        switch (step) {
-        case RustFFI::WindowStep::NavigableHasBeenDestroyed: {
-            auto navigable = window.navigable();
-            return navigable && navigable->has_been_destroyed();
-        }
-        case RustFFI::WindowStep::HasHistoryActionActivation:
-            return window.has_history_action_activation();
-        case RustFFI::WindowStep::ConsumeHistoryActionUserActivation:
-            window.consume_history_action_user_activation();
-            return false;
-        }
-        VERIFY_NOT_REACHED();
-    }
-
     // The top-level traversable whose currently focused area the focus algorithms compare against.
     static GC::Ptr<HTML::Navigable> focus_root(Document& document)
     {
@@ -1433,34 +1411,14 @@ public:
 
     static bool select_step(Node* select, RustFFI::SelectStep step)
     {
-        // NB: An input element asks these too, as it shows its picker, see Rust/src/html/input_activation.rs.
-        switch (step) {
-        case RustFFI::SelectStep::HasTransientActivation: {
-            auto* window = as_if<HTML::Window>(*select->document().relevant_global_event_target());
-            return window && window->has_transient_activation();
-        }
-        case RustFFI::SelectStep::ConsumeUserActivation:
-            HTML::relevant_window(*select).consume_user_activation();
-            return false;
-        case RustFFI::SelectStep::IsSameOriginWithTopLevelOrigin: {
-            auto& settings = HTML::relevant_settings_object(*select);
-            return settings.origin().is_same_origin(settings.top_level_origin().value());
-        }
-        default:
-            break;
-        }
-        auto& element = as<HTML::HTMLSelectElement>(*select);
+        auto is_searching_in_select = type_ahead_search().select == select->unique_id();
         switch (step) {
         case RustFFI::SelectStep::ForgetTypeAhead:
-            if (type_ahead_search().select == element.unique_id())
+            if (is_searching_in_select)
                 type_ahead_search() = {};
             return false;
         case RustFFI::SelectStep::TypeAheadIsSearching:
-            return type_ahead_search().select == element.unique_id() && type_ahead_search().search.is_searching();
-        case RustFFI::SelectStep::HasTransientActivation:
-        case RustFFI::SelectStep::ConsumeUserActivation:
-        case RustFFI::SelectStep::IsSameOriginWithTopLevelOrigin:
-            VERIFY_NOT_REACHED();
+            return is_searching_in_select && type_ahead_search().search.is_searching();
         }
         VERIFY_NOT_REACHED();
     }
@@ -1619,8 +1577,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .text_control_step = RustDOMHooks::text_control_step,
         .form_step = RustDOMHooks::form_step,
         .plan_form_navigation = RustDOMHooks::plan_form_navigation,
-        .close_watcher_manager = RustDOMHooks::close_watcher_manager,
-        .window_step = RustDOMHooks::window_step,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
         .fullscreen_step = RustDOMHooks::fullscreen_step,

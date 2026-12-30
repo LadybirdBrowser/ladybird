@@ -68,17 +68,12 @@ public:
     // https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
     bool has_transient_activation() const;
 
-    // https://html.spec.whatwg.org/multipage/interaction.html#history-action-activation
-    bool has_history_action_activation() const;
-
     // JS API functions
     GC::Ref<WindowProxy> window() const;
     GC::Ref<Navigation> navigation() const;
     void focus();
 
     GC::Ptr<MediaCapture::MediaDevices> media_devices_if_created() const;
-    // https://html.spec.whatwg.org/multipage/interaction.html#close-watcher-manager
-    DOM::RustFFI::CloseWatcherManager& close_watcher_manager() const;
 
     void queue_posted_message(SerializedTransferRecord, Variant<Utf16String, URL::Origin> const& target_origin, URL::Origin const& source_origin, GC::Ptr<WindowProxy> source);
 
@@ -97,8 +92,6 @@ public:
     };
     static void run_activation_notification_steps(DOM::Document&, NotifyPageClient = NotifyPageClient::Yes);
     void consume_user_activation();
-
-    void consume_history_action_user_activation();
 
     // Steps 4 and 5 of both consumptions for the windows a page hosts. The UI process runs this in every page of the
     // tab, since the navigables of top's active document span its pages.

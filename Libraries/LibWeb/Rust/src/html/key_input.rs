@@ -30,13 +30,14 @@ use crate::dom::cssom_view::document_element;
 use crate::dom::dispatch;
 use crate::dom::dispatch::{
     DispatchOutcome, PlatformInputEvent, PlatformKeyboardEvent, UserInputEventType, create_beforeinput_event,
-    create_keyboard_event, create_text_input_event, fire_user_input_event,
+    create_keyboard_event, create_text_input_event, fire_user_input_event, window_of_document,
 };
 use crate::dom::document::is_fully_active;
 use crate::dom::editability::{editing_host, is_editable_or_editing_host};
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_NUMBER, INPUT_TYPE_STATE_PASSWORD, INPUT_TYPE_STATE_RADIO_BUTTON, INPUT_TYPE_STATE_RANGE,
 };
+use crate::dom::event_handlers::WindowOfDocument;
 use crate::dom::fullscreen::fullscreen_element;
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, FocusStep, SelectStep};
 use crate::dom::node::NodeCell;
@@ -69,6 +70,7 @@ use crate::html::media_controls;
 use crate::html::select_rendering::{self, DropDownKey, ListBoxKey};
 use crate::html::text_control::{self, SELECTION_DIRECTION_NONE, SelectionSource, is_text_control, text_control_core};
 use crate::html::text_control_editing;
+use crate::html::window_hooks;
 use crate::page;
 use crate::selection::caret_navigation::{
     CharacterArrowStep, SelectionAlteration, SelectionDirection, SelectionGranularity, character_arrow_origin,
@@ -157,13 +159,18 @@ impl Drop for UserKeyPressOrPaste {
     }
 }
 
+/// Whether script may write to the clipboard, which it may do while the window of `document` has transient activation.
+fn script_may_access_clipboard(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    window_of_document(main_thread, document, WindowOfDocument::Any)
+        .is_some_and(|window| (window_hooks::hooks(main_thread).has_transient_activation)(window.cell()))
+}
+
 /// Whether a script that edits `document` now edits for the user, such as with execCommand("insertText") from a keydown
 /// handler, or from the click handler of a toolbar button, which gives the window transient activation. That edit is the
 /// user's, unlike one a script makes on its own.
 pub(crate) fn script_edits_for_the_user(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     // NB: Script may access the clipboard while the window has transient activation.
-    HANDLES_KEY_PRESS_OR_PASTE_OF_USER.get()
-        || (clipboard_hooks(main_thread).script_may_access_clipboard)(document.cell())
+    HANDLES_KEY_PRESS_OR_PASTE_OF_USER.get() || script_may_access_clipboard(main_thread, document)
 }
 
 /// What handling an input event answers to the UI process, as Web::EventResult does, in its order.
@@ -2178,8 +2185,8 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         //       1. Return false from the copy action, terminate this algorithm
         // INTEROP: Browsers fire the copy event before they check whether script may access the clipboard, so that web
         //          apps can implement their own editor. They do not change the clipboard in that case.
-        let may_access_clipboard = trigger == ClipboardActionTrigger::User
-            || (clipboard_hooks(self.main_thread).script_may_access_clipboard)(document.cell());
+        let may_access_clipboard =
+            trigger == ClipboardActionTrigger::User || script_may_access_clipboard(self.main_thread, document);
 
         // INTEROP: With clipboard access, a script clipboard command on a selected password input is a successful no-op.
         if trigger == ClipboardActionTrigger::Script
@@ -2233,8 +2240,8 @@ impl<'a, 'b> KeyInput<'a, 'b> {
         //       1. Return false from the cut action, terminate this algorithm
         // INTEROP: Browsers fire the cut event before they check whether script may access the clipboard, so that web
         //          apps can implement their own editor. They do not change the clipboard or the document in that case.
-        let may_access_clipboard = trigger == ClipboardActionTrigger::User
-            || (clipboard_hooks(self.main_thread).script_may_access_clipboard)(document.cell());
+        let may_access_clipboard =
+            trigger == ClipboardActionTrigger::User || script_may_access_clipboard(self.main_thread, document);
 
         // INTEROP: With clipboard access, a script clipboard command on a selected password input is a successful no-op.
         if trigger == ClipboardActionTrigger::Script

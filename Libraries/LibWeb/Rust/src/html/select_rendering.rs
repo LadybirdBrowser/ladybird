@@ -65,6 +65,7 @@ use crate::html::select::SELECT_LIST_BOX_UPDATE_QUEUED;
 use crate::html::select::SELECT_PICKER_UPDATE_QUEUED;
 use crate::html::select::SELECT_USER_VALIDITY;
 use crate::html::select::select_core;
+use crate::html::window_hooks;
 use crate::page::{self, SelectPickerItem, SelectPickerItemKind};
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
@@ -674,7 +675,7 @@ fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, select: NodeR
     // To show the picker, if applicable for a select element element:
 
     // 1. If element's relevant global object does not have transient activation, then return.
-    if !hooks::select_step(main_thread, select, SelectStep::HasTransientActivation) {
+    if !window_hooks::has_transient_activation(main_thread, select) {
         return;
     }
 
@@ -684,7 +685,7 @@ fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, select: NodeR
     }
 
     // 3. Consume user activation given element's relevant global object.
-    hooks::select_step(main_thread, select, SelectStep::ConsumeUserActivation);
+    window_hooks::consume_user_activation(main_thread, select);
 
     // 4. If element does not support a picker, then return.
     // NB: Select elements always support a picker.
@@ -822,7 +823,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> 
 
     // 2. If this's relevant settings object's origin is not same origin with this's relevant settings object's
     //    top-level origin, and this is a select element, then throw a "SecurityError" DOMException.
-    if !hooks::select_step(main_thread, select, SelectStep::IsSameOriginWithTopLevelOrigin) {
+    if !window_hooks::is_same_origin_with_top_level_origin(main_thread, select) {
         return Err(ShowPickerException {
             name: "SecurityError",
             message: "Cross origin pickers are not allowed",
@@ -831,7 +832,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> 
 
     // 3. If this's relevant global object does not have transient activation, then throw a "NotAllowedError"
     //    DOMException.
-    if !hooks::select_step(main_thread, select, SelectStep::HasTransientActivation) {
+    if !window_hooks::has_transient_activation(main_thread, select) {
         return Err(ShowPickerException {
             name: "NotAllowedError",
             message: "Too long since user activation to show picker",
